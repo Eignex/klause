@@ -2,6 +2,8 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.util.numbers.BIG_ONE
 
+private const val COMPACT_AUTHORITY_SCALAR_RADIUS = 8
+
 // Stored normalized Long/IEEE data is authoritative; probe sides are absent, origins stay finite.
 internal fun LpModel.authoritativeModel(): ExactLpModel? = authoritativeModel(null)
 
@@ -12,11 +14,13 @@ internal fun LpModel.authoritativeModel(
     if (!finiteExactInput()) return null
     val dv = doubleView
     val integralRows = logicalIntegrality()
-    return ExactLpModel(
+    val compactScalars = if (dv == null) CompactAuthorityScalars() else null
+    val pointers = dv?.colPtr ?: csc.colPtr
+    return ExactLpModel.fromOwnedStorage(
         List(n) { column ->
-            buildList {
-                if (dv == null) {
-                    forEachInColumn(column) { row, value -> add(ExactLpEntry(row, ExactLpNumber.of(value))) }
+            buildList(pointers[column + 1] - pointers[column]) {
+                if (compactScalars != null) {
+                    forEachInColumn(column) { row, value -> add(ExactLpEntry(row, compactScalars.value(value))) }
                 } else {
                     forEachInColumnD(column) { row, value -> add(ExactLpEntry(row, ExactLpNumber.ofIeee(value))) }
                 }
@@ -24,7 +28,7 @@ internal fun LpModel.authoritativeModel(
         },
         dv?.let { view ->
             List(m) { view.shifts.value.rhs(it)?.let(ExactLpNumber::of) ?: ExactLpNumber.ofIeee(view.rhs[it]) }
-        } ?: rhs.map(ExactLpNumber::of),
+        } ?: List(m) { requireNotNull(compactScalars).value(rhs[it]) },
         List(numVars) { column ->
             // The adapter validates prepared columns against this normalized layout before import.
             (if (column < n && dv == null) structuralColumn?.invoke(column) else null) ?: ExactLpColumn(
@@ -46,7 +50,7 @@ internal fun LpModel.authoritativeModel(
             )
         },
         ExactLpObjective(
-            dv?.cost?.map(ExactLpNumber::ofIeee) ?: cost.map(ExactLpNumber::of),
+            dv?.cost?.map(ExactLpNumber::ofIeee) ?: List(numVars) { requireNotNull(compactScalars).value(cost[it]) },
             dv?.let { view ->
                 val exact = view.exactObjConstant()
                 if (exact == exactDouble(view.objConstant)) {
@@ -58,6 +62,18 @@ internal fun LpModel.authoritativeModel(
             sense = sense,
         ),
     )
+}
+
+private class CompactAuthorityScalars {
+    private val values = arrayOfNulls<ExactLpNumber>(2 * COMPACT_AUTHORITY_SCALAR_RADIUS + 1)
+
+    fun value(scalar: Long): ExactLpNumber {
+        if (scalar < -COMPACT_AUTHORITY_SCALAR_RADIUS || scalar > COMPACT_AUTHORITY_SCALAR_RADIUS) {
+            return ExactLpNumber.of(scalar)
+        }
+        val index = scalar.toInt() + COMPACT_AUTHORITY_SCALAR_RADIUS
+        return values[index] ?: ExactLpNumber.of(scalar).also { values[index] = it }
+    }
 }
 
 private fun LpModel.logicalIntegrality(): BooleanArray {
