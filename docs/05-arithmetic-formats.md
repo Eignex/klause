@@ -38,11 +38,14 @@ defaults.
 
 MPS has no infinity token, so `SourceMagnitudes` declares the marker: a parsed bound or
 row side of magnitude 10^20 or more is absent. Bounds supplied as doubles on a
-programmatic model are kept literally. The same policy carries two coefficient
-thresholds that are off by default: a coefficient of magnitude at most
-`smallCoefficient` leaves its row or the objective, and one of magnitude at least
-`largeCoefficient` raises `MpsLoweringException`. All three apply when the linear
-source is captured, so exact and numerical execution read the same rows.
+programmatic model are kept literally. The same policy carries two constraint
+coefficient thresholds: an entry of magnitude at most `smallCoefficient` (10^-9)
+leaves its row, and one of magnitude at least `largeCoefficient` (10^15) raises
+`MpsLoweringException`. Duplicate entries are summed first, and objective
+coefficients are read as written. The coefficient thresholds are numerical policy:
+a zero feasibility tolerance, including `--exact`, switches them off unless the
+caller sets its own. All three apply when the linear source is captured, so every
+execution of one source reads the same rows.
 
 MPS defaults to `SourceTolerance(absolute=1/10000000)`: an absolute slack with no
 relative component. Each component can be replaced independently. Zero in both requires

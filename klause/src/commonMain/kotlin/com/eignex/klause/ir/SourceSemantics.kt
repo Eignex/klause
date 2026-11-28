@@ -131,15 +131,17 @@ data class OptimalityTolerance(
 
 /**
  * Magnitude conventions of a numeric source. A bound or row side of magnitude at least [infiniteBound] is
- * absent. A coefficient of magnitude at most [smallCoefficient] is zero. A coefficient of magnitude at least
- * [largeCoefficient] is rejected; null admits every magnitude.
+ * absent. A constraint coefficient of magnitude at most [smallCoefficient] is zero, and one of magnitude at
+ * least [largeCoefficient] is rejected; null admits every magnitude. Objective coefficients are read as written.
+ * The coefficient thresholds are numerical policy: a zero feasibility tolerance switches them off unless the
+ * caller supplies its own.
  */
 data class SourceMagnitudes(
     /** Least magnitude at which a bound or row side is infinite. */
     val infiniteBound: SemanticRational,
-    /** Greatest coefficient magnitude read as zero. */
+    /** Greatest constraint coefficient magnitude read as zero. */
     val smallCoefficient: SemanticRational = SemanticRational.ZERO,
-    /** Least coefficient magnitude that is rejected, or null for no limit. */
+    /** Least constraint coefficient magnitude that is rejected, or null for no limit. */
     val largeCoefficient: SemanticRational? = null,
 ) {
     init {
@@ -229,7 +231,7 @@ data class SourceSemantics(
                 feasibilityTolerance = overrides.feasibilityTolerance ?: feasibilityTolerance,
                 pinAbsentOptionalValues = overrides.pinAbsentOptionalValues ?: pinAbsentOptionalValues,
                 optimalityTolerance = effectiveOptimality(overrides),
-                magnitudes = overrides.magnitudes ?: magnitudes,
+                magnitudes = effectiveMagnitudes(overrides),
             ),
         )
     }
@@ -244,6 +246,14 @@ data class SourceSemantics(
             "a positive optimality tolerance requires a positive feasibility tolerance"
         }
         return OptimalityTolerance()
+    }
+
+    // Exact feasibility reads every written coefficient, so only a caller's own thresholds apply beside it.
+    private fun effectiveMagnitudes(overrides: SemanticOverrides): SourceMagnitudes? {
+        overrides.magnitudes?.let { return it }
+        val declared = magnitudes ?: return null
+        val feasibility = overrides.feasibilityTolerance ?: feasibilityTolerance
+        return if (feasibility?.isExact == true) SourceMagnitudes(declared.infiniteBound) else declared
     }
 }
 
