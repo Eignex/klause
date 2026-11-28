@@ -389,6 +389,17 @@ internal class ExactLpModel private constructor(
             rowGlobal = BooleanArray(m) { rows[it].global }, rowPremises = premises, flippedRhs = flipped,
         )
     }
+
+    companion object {
+        // Import owns every list, including the individual columns.
+        fun fromOwnedStorage(
+            matrix: List<List<ExactLpEntry>>,
+            rhs: List<ExactLpNumber>,
+            columns: List<ExactLpColumn>,
+            rows: List<ExactLpRow>,
+            objective: ExactLpObjective,
+        ): ExactLpModel = ExactLpModel(matrix, rhs, columns, rows, objective, validateMatrix = true)
+    }
 }
 
 private fun ExactLpBounds.recentered(delta: BigFraction): ExactLpBounds {
