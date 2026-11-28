@@ -114,7 +114,10 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
         }
         val columns = basisColumns.copyOf()
         val units = unitRows.copyOf()
-        fun attempt(order: SymbolicLu?) = LuConstruction(source, columns, units, policy, order, buffers).build()
+        fun attempt(order: SymbolicLu?): LuAttemptResult {
+            val identity = order == null && policy.absoluteTolerance <= 1.0 && isTrailingIdentity(columns)
+            return LuConstruction(source, columns, units, policy, order, buffers, identity).build()
+        }
 
         val proposal = proposedOrder?.let { copyOrderProposal(it, dimension) }
         if (proposal != null) {
@@ -152,6 +155,23 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
         }
         val fresh = attempt(null)
         return fresh.result(LuBuildReport(false, false, false, null, null, fresh.work))
+    }
+
+    private fun isTrailingIdentity(columns: IntArray): Boolean {
+        val first = source.cols - dimension
+        if (first < 0 || columns.firstOrNull() != first) return false
+        val pointers = ownedSource.pointers
+        val rows = ownedSource.rows
+        val values = ownedSource.values
+        if (pointers[source.cols] - pointers[first] != dimension) return false
+        for (slot in columns.indices) {
+            val column = first + slot
+            val entry = pointers[column]
+            if (columns[slot] != column || pointers[column + 1] != entry + 1 ||
+                rows[entry] != slot || values[entry] != 1.0
+            ) return false
+        }
+        return true
     }
 }
 
@@ -202,18 +222,20 @@ private class LuConstruction(
     private val policy: LuPivotPolicy,
     private val proposedOrder: SymbolicLu?,
     buffers: LuBuffers,
+    private val identity: Boolean,
 ) {
     private val n = source.rows
-    private val columns = Array(n) { MutableIntDoubleMap() }
-    private val rows = Array(n) { IntHashSet() }
-    private val rowBuckets = LuCountBuckets(n)
-    private val columnBuckets = LuCountBuckets(n)
-    private val columnMax = DoubleArray(n)
+    private val activeDimension = if (identity) 0 else n
+    private val columns = Array(activeDimension) { MutableIntDoubleMap() }
+    private val rows = Array(activeDimension) { IntHashSet() }
+    private val rowBuckets = LuCountBuckets(activeDimension)
+    private val columnBuckets = LuCountBuckets(activeDimension)
+    private val columnMax = DoubleArray(activeDimension)
     private val rowOrder = IntArray(n)
     private val columnOrder = IntArray(n)
     private val lower = LuEntries()
     private val upper = LuEntries()
-    private val activeRows = BooleanArray(n) { true }
+    private val activeRows = BooleanArray(activeDimension) { true }
     private val stagedRows = buffers.stagedRows
     private val stagedValues = buffers.stagedValues
     private val candidatePositions = buffers.candidatePositions
@@ -263,6 +285,7 @@ private class LuConstruction(
     }
 
     fun build(): LuAttemptResult {
+        if (identity) return buildIdentity()
         if (!load()) return rejected(stopReason(LuBuildRejection.NONFINITE_INPUT))
         var inKernel = false
         while (pivots < n) {
@@ -285,6 +308,31 @@ private class LuConstruction(
             columnOrder[pivots] = pivot.column
             pivots++
         }
+        return finish()
+    }
+
+    // Preserve the sparse builder's work and interruption points when each column has its own unit pivot.
+    private fun buildIdentity(): LuAttemptResult {
+        repeat(n) {
+            inputEntries++
+            reserveEntry()
+            if (storageStopped || !permitted()) return rejected(stopReason(LuBuildRejection.WORK))
+            maximumEntries++
+        }
+        while (pivots < n) {
+            if (!permitted()) return rejected(stopReason(LuBuildRejection.WORK))
+            candidates++
+            if (!reserveEntry()) return rejected(stopReason(LuBuildRejection.WORK))
+            upper.add(pivots, pivots, 1.0)
+            rowOrder[pivots] = pivots
+            columnOrder[pivots] = pivots
+            singletonPivots++
+            pivots++
+        }
+        return finish()
+    }
+
+    private fun finish(): LuAttemptResult.Built {
         val symbolic = SymbolicLu(rowOrder, columnOrder)
         val l = lower.matrix(n, symbolic.rowPosition, null)
         val u = upper.matrix(n, null, symbolic.columnPosition)
