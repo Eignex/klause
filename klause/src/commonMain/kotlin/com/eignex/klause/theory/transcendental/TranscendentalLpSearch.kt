@@ -37,7 +37,9 @@ internal class TranscendentalLpSearch(
     private var active = polynomial.execution.operation {
         formula.conjunctiveAtoms(polynomial, Int.MAX_VALUE)?.let { Region(it, BooleanArray(source.boolCount)) }
     }
-    private val regions = if (active == null) polynomial.execution.iterator(formula.booleanRegions(polynomial)) else null
+    private val regions = if (active == null) {
+        polynomial.execution.iterator(formula.booleanRegions(polynomial))
+    } else null
     private val pending = ArrayDeque<Map<Int, EnvelopeInterval>>().also {
         if (active != null) it.addLast(emptyMap())
     }
