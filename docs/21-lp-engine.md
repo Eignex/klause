@@ -69,7 +69,8 @@ A nonfinite update falls back to a fresh RHS solve. Budget stops keep the numeri
 iterate available as a bound proposal for downstream checking.
 
 Columns with at most eight stored entries price and accumulate directly from the
-installed CSC arrays; larger columns use Koblas's validated kernels. Dual leaving
+installed CSC arrays. Wider sparse columns use Koblas's validated scalar kernels
+for pricing, scatter, accumulation and basis residuals. Dual leaving
 selection uses verified Devex, reselecting when a maintained weight falls below
 `0.25 * norm(rho)^2`. Entering selection uses a scaled Harris window, a ministep
 floor and a breakpoint walk. Zero-objective solves choose between `MIN_BOUND_SUPPORT`
