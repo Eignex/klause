@@ -1,0 +1,7 @@
+(set-logic QF_NRA)
+(declare-const x Real)
+(declare-const y Real)
+(declare-const gate Bool)
+(assert (= gate (> x y)))
+(assert (and gate (= (+ (* 2 x) y) 5) (= (+ (* x x) (* y y)) 5) (> y 0)))
+(check-sat)

@@ -1,0 +1,3 @@
+smtlib-witness-split-controls/guarded-affine
+smtlib-witness-split-controls/product-repeated
+smtlib-witness-split-controls/bounded-product-repeated
