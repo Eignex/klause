@@ -14,6 +14,7 @@ import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.klause.util.SharingMemorySnapshot
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.pollStop
+import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -997,10 +998,16 @@ class PropagationSession private constructor(
             registerIntegerRow(row, lbd)
         }
 
-    private fun registerIntegerRow(row: IntegerConflictRow, lbd: Int): Int {
+    private fun registerIntegerRow(row: IntegerConflictRow, lbd: Int, deferred: Boolean = false): Int {
         val before = state.work
         try {
-            return state.addLearnedIntegerRow(row, lbd)
+            val factor = state.addLearnedIntegerRow(row, lbd)
+            if (deferred) {
+                state.deferLearnedAttachment(factor)
+                state.integerRowDeferredAttachments++
+                state.work++
+            }
+            return factor
         } finally {
             state.integerRowAttachmentWork += state.work - before
         }
@@ -1010,11 +1017,15 @@ class PropagationSession private constructor(
         val publicationBase = state.undoTop
         val capture = state.arithmeticLearningTrace?.beginIntegerAttachment(state, decisionLevel) == true
         val fallback = learned.fallbackClause
+        val before = state.work
         val defer = try {
-            state.integerRowAdmission && decisionLevel > 0 && liveIntegerFallbackUnit(fallback.literals)
+            state.integerRowAdmission && decisionLevel > 0 && learned.row.guard == Lit.NONE &&
+                hasDisjointUnitOrderLiteral(fallback.literals, learned.row.variables)
         } catch (_: FinitePropagationInterrupted) {
             state.runCancelled = true
             return PropagationResult.Implied.EMPTY
+        } finally {
+            state.integerRowAttachmentWork += state.work - before
         }
         if (!state.integerRowAdmission) {
             state.integerRowAdmissionsDeclined++
@@ -1028,28 +1039,29 @@ class PropagationSession private constructor(
         }
         if (defer && result is PropagationResult.Implied && !fixpointCancelled) {
             // Publish the unit clause's fixpoint before letting the row take part in a later fixpoint.
-            val factor = registerIntegerRow(learned.row, learned.lbd)
+            val factor = registerIntegerRow(learned.row, learned.lbd, deferred = true)
             noteLearnedAttachment(factor)
-            state.deferLearnedAttachment(factor)
             if (capture) state.arithmeticLearningTrace?.record("attachment.row-deferred", factor.toLong())
         }
         return result
     }
 
-    private fun liveIntegerFallbackUnit(literals: IntArray): Boolean {
-        var open = false
+    private fun hasDisjointUnitOrderLiteral(literals: IntArray, support: IntArray): Boolean {
+        var found = false
         for (literal in literals) {
             state.checkFiniteWork()
             when (state.litTruth(literal)) {
                 true -> return false
                 false -> Unit
                 null -> {
-                    if (open) return false
-                    open = true
+                    val atom = Lit.variable(literal) - problem.numBoolVars
+                    if (found || atom < 0 || state.atoms.kind[atom] == AtomKind.EQ ||
+                        support.binarySearchInt(state.atoms.intVar[atom]) >= 0) return false
+                    found = true
                 }
             }
         }
-        return open
+        return found
     }
 
     internal fun learnedConstraintSatisfied(learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint): Boolean =
@@ -1457,6 +1469,7 @@ class PropagationSession private constructor(
             "learningIntegerRetainedSeedUses" to it.integerRowRetainedSeedUses,
             "learningIntegerRetainedEndpointUses" to it.integerRowRetainedEndpointUses,
             "learningIntegerAttachmentWork" to it.integerRowAttachmentWork,
+            "learningIntegerDeferredAttachments" to it.integerRowDeferredAttachments,
             "learningIntegerPropagationWork" to it.integerRowPropagationWork,
             "learningIntegerPostInitialFires" to it.integerRowPostInitialFires,
             "learningIntegerPostInitialUsefulFires" to it.integerRowPostInitialUsefulFires,

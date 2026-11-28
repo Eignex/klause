@@ -48,20 +48,27 @@ import kotlin.test.assertTrue
 
 class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     @Test
-    fun `an asserting nonroot clause should publish before its retained row fires`() {
-        val native = PropagationSession(Problem(0, 3,
-            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+    fun `a disjoint first UIP order literal should publish before the retained row fires`() {
+        val native = PropagationSession(Problem(0, 4,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24), IntDomain(0, 6)), arrayOf(
                 Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
                 Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(intArrayOf(-1, 1), intArrayOf(0, 3), LinearOp.LE, 0),
             )), pbLearning = false).apply { enableIntegerRowLearning() }
         assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
-        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
-        native.popToLevel(learned.backjumpLevel)
+        val state = native.explanationState
+        val row = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 2),
+            arrayOf(bigIntOf(4), bigIntOf(-1)), bigIntOf(0), useLo = true))
+        val fallback = ConflictAnalyzer.AnalysisResult.Learned(
+            intArrayOf(Lit.make(state.atomVarLe(2, 7), false), Lit.make(state.atomVarLe(3, 1), true)),
+            backjumpLevel = 1, lbd = 2, decisionLevels = intArrayOf(1, 2),
+        )
+        val learned = ConflictAnalyzer.AnalysisResult.LearnedIntegerRow(row,
+            backjumpLevel = 1, lbd = 2, decisionLevels = intArrayOf(1, 2), fallbackClause = fallback)
 
         assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned))
 
-        assertEquals(1L, native.intDomain(0).max)
+        assertEquals(1L, native.intDomain(3).max)
         assertEquals(0L, native.learnedLifecycle()["learningIntegerAsserted"] ?: 0L)
         assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 3))
         assertEquals(0L, native.intDomain(0).max)
