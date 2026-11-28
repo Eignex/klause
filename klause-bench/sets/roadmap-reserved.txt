@@ -45,3 +45,9 @@ smtlib-transcendental-confirmation-v1/integer-log-sum
 smtlib-transcendental-confirmation-v1/inverse-loop-gap
 smtlib-transcendental-confirmation-v1/selected-temperature
 smtlib-transcendental-confirmation-v1/shifted-oscillator
+
+# #4654 owns these objective core confirmation families and their related encodings.
+klause-generated-4654-v1/library-coverage-18
+klause-generated-4654-v1/library-coverage-30
+klause-generated-4654-v1/crossbar-capacity-14
+klause-generated-4654-v1/crossbar-capacity-23
