@@ -9,7 +9,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
-import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.toSortedIntArray
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExact
@@ -718,43 +717,39 @@ internal class LpBuilder {
 
     // >= rows negate to <= and repeated columns within a row are summed.
     private fun buildCsc(n: Int): Csc {
-        val colRowBuckets = Array(n) { IntArrayList() }
-        val colValBuckets = Array(n) { LongArrayList() }
+        val colPtr = IntArray(n + 1)
+        val sums = LongArray(n)
+        forEachCompactEntry(sums) { _, column, _ -> colPtr[column + 1]++ }
+        for (j in 0 until n) colPtr[j + 1] += colPtr[j]
+
+        val rowIdx = IntArray(colPtr[n])
+        val colVal = LongArray(rowIdx.size)
+        val next = colPtr.copyOf()
+        // Traversing rows establishes the CSC order within every column, including unsorted source terms.
+        forEachCompactEntry(sums) { row, column, coefficient ->
+            val position = next[column]++
+            rowIdx[position] = row
+            colVal[position] = coefficient
+        }
+        return Csc(colPtr, rowIdx, colVal)
+    }
+
+    private inline fun forEachCompactEntry(sums: LongArray, emit: (Int, Int, Long) -> Unit) {
         for ((i, row) in rows.withIndex()) {
             val flip = row.rel == Relation.GE
-            val summed = MutableIntLongMap(row.cols.size)
             for (k in row.cols.indices) {
-                val j = row.cols[k]
+                val column = row.cols[k]
                 val coeff = if (flip) -row.vals[k] else row.vals[k]
-                summed.put(j, addExact(summed.getOrDefault(j, 0L), coeff))
+                sums[column] = addExact(sums[column], coeff)
             }
-            // Ascending column order keeps the CSC deterministic; i ascends ⇒ rows ascend within a column.
-            val summedCols = IntArrayList()
-            summed.forEach { j, _ -> summedCols.add(j) }
-            val sortedCols = summedCols.toSortedIntArray()
-            for (j in sortedCols) {
-                val v = summed.getOrDefault(j, 0L)
-                if (v != 0L) {
-                    colRowBuckets[j].add(i)
-                    colValBuckets[j].add(v)
+            for (column in row.cols) {
+                val value = sums[column]
+                if (value != 0L) {
+                    sums[column] = 0L
+                    emit(i, column, value)
                 }
             }
         }
-        val colPtr = IntArray(n + 1)
-        for (j in 0 until n) colPtr[j + 1] = colPtr[j] + colRowBuckets[j].size
-        val rowIdx = IntArray(colPtr[n])
-        val colVal = LongArray(colPtr[n])
-        for (j in 0 until n) {
-            val br = colRowBuckets[j]
-            val bv = colValBuckets[j]
-            var w = colPtr[j]
-            for (k in 0 until br.size) {
-                rowIdx[w] = br[k]
-                colVal[w] = bv[k]
-                w++
-            }
-        }
-        return Csc(colPtr, rowIdx, colVal)
     }
 }
 

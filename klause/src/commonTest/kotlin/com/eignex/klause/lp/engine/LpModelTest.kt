@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -85,6 +86,31 @@ class LpModelTest {
         assertContentEquals(doubleArrayOf(5.0, 3.5, 0.0, 0.0), view.upper)
         assertContentEquals(doubleArrayOf(2.0, -1.0), view.loShift)
         assertEquals(-6.5, view.objConstant)
+    }
+
+    @Test
+    fun `integer columns should retain row order through duplicate cancellation`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 2L)
+            val y = addVar(0L, 2L)
+            val z = addVar(0L, 2L)
+            addRow(intArrayOf(z, x, y, z, y, y), longArrayOf(4L, 2L, 3L, -4L, -3L, 1L), Relation.GE, 0L)
+            addRow(intArrayOf(y, x, z), longArrayOf(5L, 0L, -6L), Relation.EQ, 0L)
+        }.build(Sense.MINIMIZE)
+
+        assertContentEquals(intArrayOf(0, 1, 3, 4), model.csc.colPtr)
+        assertContentEquals(intArrayOf(0, 0, 1, 1), model.csc.rowIdx)
+        assertContentEquals(longArrayOf(-2L, -1L, 5L, -6L), model.csc.colVal)
+    }
+
+    @Test
+    fun `integer coalescing should reject an overflowing prefix before cancellation`() {
+        val builder = LpBuilder().apply {
+            val column = addVar(0L, 2L)
+            addRow(IntArray(4) { column }, longArrayOf(Long.MAX_VALUE, 1L, -Long.MAX_VALUE, -1L), Relation.LE, 0L)
+        }
+
+        assertFailsWith<CheckedLongOverflowException> { builder.build(Sense.MINIMIZE) }
     }
 
     @Test
