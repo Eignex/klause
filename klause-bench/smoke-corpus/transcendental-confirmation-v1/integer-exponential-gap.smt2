@@ -1,0 +1,11 @@
+; SPDX-License-Identifier: Apache-2.0
+(set-logic ALL)
+(set-info :status unsat)
+(declare-const slot Int)
+(declare-const scale Real)
+(assert (<= 0 slot))
+(assert (<= slot 3))
+(assert (= scale (/ (to_real slot) 2)))
+(assert (> (exp scale) (/ 6 5)))
+(assert (< (exp scale) (/ 3 2)))
+(check-sat)

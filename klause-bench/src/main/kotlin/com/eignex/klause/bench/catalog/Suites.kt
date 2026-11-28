@@ -26,6 +26,7 @@ internal object Suites {
             smtlibCore, xcsp3Core, mpsCore, mznSmoke, satCrafted, lpComponentSplit, productAliases,
         ) + QfNraSuites.all + QfNraCanonicalSuite.suite + QfNraPartialConflictSuite.suite +
             QfNraCoupledSuite.suite + QfNraPreparedSupportSuite.suite + TranscendentalLinearizationSuite.suite +
+            TranscendentalConfirmationSuite.suite +
             NonlinearIntegerSuite.suite + NonlinearIntegerCellSuite.suite + NonlinearIntegerResidueSuite.suite +
             NonlinearIntegerImageSuite.suite +
             NonlinearIntegerBooleanResidueSuite.suite +
