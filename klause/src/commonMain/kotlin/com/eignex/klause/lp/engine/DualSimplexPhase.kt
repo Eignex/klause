@@ -78,7 +78,7 @@ internal class DualSimplexPhase(
         termination = null
         var useCached = cachedValues
         var valueUpdates = 0
-        val carryValues = model.exactState != null && !artificialBounds.active && control.effectiveWorkLimit == 0L
+        val carryValues = model.exactState != null && !artificialBounds.active
         val beta = workspace.dualBeta
         val pivotRowEntry = pivotRowEntries // ρ·A_j per nonbasic, reused by the bound-flip ratio test
         val ratioBuf = enteringRatios // |d_j / a_j| per eligible nonbasic
@@ -104,9 +104,8 @@ internal class DualSimplexPhase(
             if (control.workExhausted()) {
                 return stop(LpFloatTermination.WORK, haveBeta)
             }
-            val finalIteration = carryValues && !control.iterationsRemain(progress)
             // β = B⁻¹ (b − Σ_{j nonbasic at upper} A_j·u_j)
-            if (!useCached || (finalIteration && valueUpdates > 0)) {
+            if (!useCached) {
                 operations.basicValues(beta)
                 valueUpdates = 0
             }
@@ -124,7 +123,7 @@ internal class DualSimplexPhase(
 
                 SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
             }
-            haveBeta = valueUpdates == 0
+            haveBeta = true
             monitor.sample(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL, beta)
             // Leaving: the most infeasible basic bound, scored by Devex — violation² / γ_i (approximate
             // dual steepest edge). Verify the chosen weight against the pivotal row which this iteration
@@ -183,7 +182,7 @@ internal class DualSimplexPhase(
                     )
                 }
                 if (control.workExhausted()) {
-                    return stop(LpFloatTermination.WORK, haveBeta)
+                    return stop(LpFloatTermination.WORK, true)
                 }
             }
 
@@ -293,13 +292,12 @@ internal class DualSimplexPhase(
             progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
                 ratioBuf[q], tolerance)
             val leaving = basicVar[r]
-            val enteringSeat = if (carryValues && !finalIteration && choice.flipCount == 0 &&
+            val enteringSeat = if (carryValues && choice.flipCount == 0 &&
                 valueUpdates < DUAL_VALUE_REFRESH_INTERVAL - 1
             ) seat(numerical, status[q], q) else Double.NaN
             val leavingSide = sideStatus(model, leaving, upper = !belowLower)
             val carried = enteringSeat.isFinite() &&
                 carryPivotValues(beta, spike, r, seat(numerical, leavingSide, leaving), enteringSeat)
-            if (carryValues && !finalIteration) haveBeta = false
             status[leaving] = leavingSide
             basicVar[r] = q
             status[q] = VarStatus.BASIC
