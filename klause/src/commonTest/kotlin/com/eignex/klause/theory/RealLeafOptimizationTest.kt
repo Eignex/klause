@@ -339,6 +339,29 @@ class RealLeafOptimizationTest {
         assertEquals(0.0, reals[2] - reals[3])
     }
 
+    @Test
+    fun `candidate completion should optimize over the current discrete pins`() {
+        val source = Problem(
+            0, 1, arrayOf(IntDomain(0, 1)),
+            arrayOf(
+                RealAbs(0, 2),
+                RealAbs(1, 3),
+                Linear(intArrayOf(0), doubleArrayOf(-0.5), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
+            ),
+            numRealVars = 4, realLower = oppositeMagnitudes.realLower, realUpper = oppositeMagnitudes.realUpper,
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 1.0, -1.0))
+        val completion = LeafRealCompletion(source, objective)
+
+        val objectives = listOf(0L, 1L, 0L).map { value ->
+            val candidate = Sample(BooleanArray(0), longArrayOf(value))
+            val result = assertIs<Completion.Witness>(completion.complete(candidate, ExecutionControl.Never))
+            objective.evaluate(result.sample)
+        }
+
+        assertEquals(listOf(0.0, -0.5, 0.0), objectives)
+    }
+
     // `y = abs(x)` with `x` in `[-2, 3]` and `y` in `[0, 5]`, exact or within a tenth.
     private fun magnitude(tolerance: SourceTolerance?) = Problem(
         0, 0, emptyArray(), arrayOf(RealAbs(0, 1)),
@@ -581,6 +604,24 @@ class RealLeafOptimizationTest {
             assertEquals(uninterrupted.work, optimization.work)
             assertTrue(slices > 2)
         }
+    }
+
+    @Test
+    fun `an infimum cutoff should admit equality in a sibling real cell`() {
+        val source = Problem(
+            0, 0, emptyArray(),
+            arrayOf(
+                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.NE, 0.0),
+                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.GE, 0.0),
+            ),
+            numRealVars = 2, realLower = doubleArrayOf(0.0, -1.0), realUpper = doubleArrayOf(1.0, 1.0),
+        )
+
+        val step = AbsRealCompletion(source).optimize(leaf, costs(1, 0)).use { it.advance(ExecutionControl.Never) }
+
+        val optimum = assertIs<RealOptimizationResult.Optimum>(assertIs<RealOptimizationStep.Completed>(step).result)
+        assertEquals(BigFraction.ZERO, optimum.value)
+        assertTrue(optimum.reals[1].signum() < 0)
     }
 
     private class PollStop(private val firing: Long = Long.MAX_VALUE) : ExecutionControl() {

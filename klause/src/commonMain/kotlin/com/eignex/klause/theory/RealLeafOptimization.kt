@@ -88,6 +88,7 @@ internal class RealLeafOptimization(
     private val tolerant = search.readsTolerance
     private var encoded = false
     private var encoding: Problem? = null
+    private var preparedSearch: PreparedLeafRealSearch? = null
     private var incumbent: List<BigFraction>? = null
     private var value: BigFraction? = null
 
@@ -159,6 +160,7 @@ internal class RealLeafOptimization(
         closed = true
         val cursor = pending
         pending = null
+        preparedSearch = null
         cursor?.close()
     }
 
@@ -172,14 +174,18 @@ internal class RealLeafOptimization(
 
         // A model with coordinates of its own has points the search does not report in full.
         val model = encoding?.takeIf { it.numRealVars == search.realCount } ?: return decide(undecided())
+        val prepared = preparedSearch ?: search.prepareSearch(sample, model, cancellation).also {
+            if (cancellation()) return
+            preparedSearch = it
+        } ?: return decide(undecided())
         val attained = value
         val floor = infimum?.takeIf { attained == null || it < attained }
         val cutoff = when {
-            floor != null -> listOf(objectiveRow(floor, strict = false))
-            attained != null -> listOf(objectiveRow(attained, strict = true))
-            else -> emptyList()
+            floor != null -> objectiveRow(floor, strict = false)
+            attained != null -> objectiveRow(attained, strict = true)
+            else -> null
         }
-        val found = search.openSearch(sample, model, cutoff, cancellation, solveContext = context).use { cursor ->
+        val found = prepared.openSearch(cutoff, cancellation, solveContext = context).use { cursor ->
             var step = cursor.advance(shouldPause = { shouldPause(spent) })
             while (step is LpSolveStep.Paused) {
                 pauseAt(spent)
@@ -228,6 +234,7 @@ internal class RealLeafOptimization(
 
     private fun decide(result: RealOptimizationResult) {
         decided = result
+        preparedSearch = null
     }
 
     // `sum(costs * x) < bound`, or `<=` when not [strict].
