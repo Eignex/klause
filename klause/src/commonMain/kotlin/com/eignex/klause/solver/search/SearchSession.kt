@@ -276,9 +276,12 @@ class SearchSession(
     }
 
     /** Initialize all components at the shared root. */
-    fun initialize(): ComponentResult {
+    fun initialize(): ComponentResult = initialize {}
+
+    internal fun initialize(afterComponents: () -> Unit): ComponentResult {
         initializationStarted = true
         val result = runComponents { it.initialize(this) }
+        afterComponents()
         return if (result is ComponentResult.Consistent) propagate() else result
     }
 
