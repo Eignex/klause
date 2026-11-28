@@ -42,6 +42,7 @@ internal class LinearAuthoritySession(
     private var query: Query? = null
     private var completed: LpRootGuidance? = null
     private var completedPolicy: SparseSourceLpPolicy? = null
+    private var completedPoint = false
     private var lifetime: LpFloatAllowance? = null
     private var appendPending = false
     private var currentToken: ExecutionControl = ExecutionControl.Never
@@ -157,6 +158,7 @@ internal class LinearAuthoritySession(
         cancellation: ExecutionControl,
         policy: SparseSourceLpPolicy,
         observer: LpCertificationObserver,
+        certifyPoint: Boolean = false,
         consume: (LpRootGuidance, SparseSourceLp, ExecutionControl) -> T?,
     ): T? {
         if (cancellation()) {
@@ -218,7 +220,7 @@ internal class LinearAuthoritySession(
                 ?: return@resumeSparse null
             completed?.let {
                 val usable = it.primal != null || it.bound != null || it.conflict != null
-                if (completedPolicy?.certificate == policy.certificate &&
+                if (completedPolicy?.certificate == policy.certificate && completedPoint == certifyPoint &&
                     (usable || completedPolicy?.floating == profile)) {
                     onLifecycle("QueryReused", 1L)
                     return@resumeSparse consume(it, prepared, token)
@@ -230,7 +232,7 @@ internal class LinearAuthoritySession(
             val preparation = current.metrics.preparationWork
             try {
                 val guidance = current.advanceRootGuidance(quantum, profile,
-                    policy.certificate, token, observer)
+                    policy.certificate, token, observer, certifyPoint = certifyPoint)
                     .also {
                         val work = it.certificateMetrics?.work ?: 0L
                         if (it.termination == LpFloatTermination.INFEASIBLE_CANDIDATE) {
@@ -238,9 +240,20 @@ internal class LinearAuthoritySession(
                         } else {
                             budget.observe(boundCertification = work)
                         }
+                        it.pointMetrics?.let { metrics ->
+                            budget.observe(refinement = metrics.work)
+                            funding?.charge(0L, metrics.allocation)
+                            onLifecycle("PointCertificate${metrics.decline?.name ?: "COMPLETE"}", 1L)
+                        }
+                        it.pointBasisMetrics?.let { metrics ->
+                            budget.observe(refinement = metrics.work)
+                            funding?.charge(0L, metrics.allocation)
+                            onLifecycle("PointCertificateBasis${metrics.decline?.name ?: "COMPLETE"}", 1L)
+                        }
                         if (!it.paused) {
                             completed = it
                             completedPolicy = policy.copy(floating = profile)
+                            completedPoint = certifyPoint
                         }
                     }
                 consume(guidance, prepared, token)

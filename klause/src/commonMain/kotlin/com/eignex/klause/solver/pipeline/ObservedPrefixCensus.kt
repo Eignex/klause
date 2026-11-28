@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.engine.LpFloatAllowance
+import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.optimization.LinearAuthorityCut
 import com.eignex.klause.lp.optimization.LinearAuthorityLp
 import com.eignex.klause.lp.optimization.LinearAuthorityQuery
@@ -28,7 +29,8 @@ internal class ObservedPrefixCensus(
     private val budget: SourceLpBudget,
 ) {
     private val funding = requireNotNull(budget.funding)
-    private val allowance = SparseSourceLpPolicy(floating = LpFloatAllowance(600_000L, 256), quantum = 600_000L)
+    private val allowance = SparseSourceLpPolicy(floating = LpFloatAllowance(600_000L, 256),
+        quantum = 600_000L, certificate = ReconstructionLimits(maxWork = 320_000L, maxAllocation = 2_000_000L))
     private var next = 0
     private var work = 0L
     private var allocation = 0L
@@ -44,6 +46,12 @@ internal class ObservedPrefixCensus(
                 allocation + funding.allocated - startAllocation >= 16L * 1024L * 1024L
         }
         if (next >= prefixes.size || stop()) return
+        val lp = LinearAuthorityLp(budget, guidancePolicy = allowance, retain = true,
+            onCutMetric = { stage, amount ->
+                if (stage.startsWith("PointCertificate") || stage == "OwnerReused" || stage == "OwnerPrepared") {
+                    count(stage, amount)
+                }
+            })
         try {
             while (!stop()) {
                 val prefix = prefixes.sample(next) ?: break
@@ -52,11 +60,14 @@ internal class ObservedPrefixCensus(
                         counts["Sample${next}${kind}Int${coordinate.id}"] = value.num.toLongExact()
                     }
                 }
-                next++
+                val sampleIndex = next++
                 count("Queries")
-                count(probe(prefix, stop))
+                val outcome = probe(prefix, stop, lp)
+                count(outcome)
+                count("Sample${sampleIndex}Outcome$outcome")
             }
         } finally {
+            budget.closeOwner(lp)
             val spent = funding.spent - startWork
             val allocated = funding.allocated - startAllocation
             work += spent
@@ -67,7 +78,7 @@ internal class ObservedPrefixCensus(
         }
     }
 
-    private fun probe(prefix: SourceCondition, stop: ExecutionControl): String {
+    private fun probe(prefix: SourceCondition, stop: ExecutionControl, lp: LinearAuthorityLp): String {
         if (!query.unconditionalRows) return "GuardedParent"
         val source = query.context
         val indices = query.coordinates.withIndex().associate { it.value to it.index }
@@ -91,18 +102,16 @@ internal class ObservedPrefixCensus(
                 SourceEvidence(source.scope, SourceClaim.Consequence(cut.inequality), cut.derivation))
         }
         val setup = 1L + 4L * query.cited.size + 4L * query.coordinates.size
-        funding.charge(setup, 256L + 128L * (rows.size + query.coordinates.size))
+        funding.charge(0L, 256L + 128L * (rows.size + query.coordinates.size))
         budget.observe(preparation = setup)
         if (stop()) return "Stopped"
 
         val scope = source.scope.copy(condition = prefix)
-        val lp = LinearAuthorityLp(budget, guidancePolicy = allowance)
-        val guide = try {
-            lp.advance(rows, List(indices.size) { BigFraction.ZERO }, BigFraction.ZERO, scope, stop,
-                emptySet(), unconditionalRows = true)
-        } finally {
-            budget.closeOwner(lp)
-        }
+        val guide = lp.advance(rows, List(indices.size) { BigFraction.ZERO }, BigFraction.ZERO, scope, stop,
+            emptySet(), unconditionalRows = true, certifyPoint = true)
+        if (guide == null) count("NoGuidance")
+        guide?.phase?.let { count("Phase${it.name}") }
+        if (guide?.paused == true) count("QueryPaused")
         guide?.termination?.let { count("Termination${it.name}") }
         val conflict = guide?.coordinateConflictWeights ?: guide?.result?.conflictWeights
         if (conflict?.size == rows.size) {
@@ -111,7 +120,7 @@ internal class ObservedPrefixCensus(
             }
             val evidence = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.Combination(terms))
             val checking = stop or ExecutionControl {
-                funding.charge(1L, 64L)
+                funding.charge(0L, 64L)
                 budget.observe(conflictCertification = 1L)
                 false
             }
@@ -126,15 +135,13 @@ internal class ObservedPrefixCensus(
             return if (sourceLpPoint(rows.subList(0, parentSize), indices.size, budget, stop, allowance) != null)
                 "NovelRefutation" else "ParentPointUnavailable"
         }
-        val candidate = guide?.point
+        val candidate = guide?.exactPoint ?: guide?.point
         if (candidate != null) {
             val work = indices.size.toLong() + rows.sumOf { it.columns.size.toLong() + 1L }
-            funding.charge(work)
             budget.observe(refinement = work)
             if (!stop() && candidate.satisfiesSourceRows(rows, stop)) return "SelectedFeasible"
         }
-        return if (sourceLpPoint(rows, indices.size, budget, stop, allowance) != null) "SelectedFeasible"
-            else "Unresolved"
+        return "Unresolved"
     }
 
     private fun count(key: String, count: Long = 1L) {
