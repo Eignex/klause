@@ -389,7 +389,8 @@ internal fun certifyLpResult(
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
     certificationGrant: (() -> LpCertificationGrant)? = null,
 ): CertifiedLpResult {
-    require(certificationGrant == null || (claim == LpClaim.ATTAINED_OPTIMUM && observer != null))
+    require(certificationGrant == null ||
+        (observer != null && (claim == LpClaim.ATTAINED_OPTIMUM || claim == LpClaim.FEASIBLE_COMPLETION)))
     val observation = observer as? LpClaimObservation ?: observer?.let { LpClaimObservation(claim, it) }
     val pairing = observer?.let { LpRejectionPairing() }
     var completed = false
@@ -440,9 +441,25 @@ private fun certifyLpResultWithin(
     certificationGrant: (() -> LpCertificationGrant)?,
 ): CertifiedLpResult {
     val meteredProofs = certificationGrant != null
-    val continueFeasibility = !meteredProofs
-    fun reconstructionGrant() = certificationGrant?.invoke()?.restrict(reconstructionLimits) ?: reconstructionLimits
-    fun basisGrant() = certificationGrant?.invoke()?.restrict(basisLimits) ?: basisLimits
+    val continueFeasibility = !meteredProofs || claim == LpClaim.FEASIBLE_COMPLETION
+    var capturedTarget: LpContinuationTarget? = null
+    var settledTarget = false
+    // Continuation reports target export as part of its cost. Other stages leave room for that pending debit.
+    fun remainingGrant() = certificationGrant?.invoke()?.let { grant ->
+        val pending = capturedTarget?.metrics.takeUnless { settledTarget }
+        LpCertificationGrant((grant.work - (pending?.work ?: 0L)).coerceAtLeast(0L),
+            (grant.allocation - (pending?.allocation ?: 0L)).coerceAtLeast(0L))
+    }
+    fun reconstructionGrant() = remainingGrant()?.restrict(reconstructionLimits) ?: reconstructionLimits
+    fun basisGrant() = remainingGrant()?.restrict(basisLimits) ?: basisLimits
+    fun continuationGrant() = certificationGrant?.invoke()?.let { grant ->
+        continuationLimits.copy(maxWork = minOf(continuationLimits.maxWork, grant.work),
+            maxAllocation = minOf(continuationLimits.maxAllocation, grant.allocation))
+    } ?: continuationLimits
+    fun reportContinuation(metrics: ExactContinuationMetrics) {
+        settledTarget = true
+        observer?.observeContinuation(metrics)
+    }
     fun stopped(): Boolean = cancellation().also {
         if (it) {
             pairing?.stopObserved = true
@@ -455,14 +472,13 @@ private fun certifyLpResultWithin(
         return CertifiedLpResult(null, null, null, null, null, false, { null })
     }
     val state = model.exactState
-    var capturedTarget: LpContinuationTarget? = null
     var earlyContinuation: LpContinuationVerification? = null
     var earlyWitness: ExactLpWitness? = null
     fun continuationTarget(): LpContinuationTarget = capturedTarget ?: captureContinuationTarget(
         model,
         solver,
         result,
-        continuationLimits,
+        continuationGrant(),
         cancellation,
         continuationCache,
     ).also { capturedTarget = it }
@@ -502,12 +518,12 @@ private fun certifyLpResultWithin(
                 continuationTarget().basis,
                 continuationCache,
                 cancellation,
-                continuationLimits,
+                continuationGrant(),
                 fullEffort = fullContinuation,
                 targetMetrics = continuationTarget().metrics,
             )
             pairing?.observe(continued, LpContinuationSite.EARLY, result != null)
-            observer?.observeContinuation(continued.metrics)
+            reportContinuation(continued.metrics)
             val accepted = policy.acceptNullable(LpCertifier.RATIONAL, continued.takeIf { it.metrics.success })
             val point = accepted?.witness?.let { policy.acceptNullable(LpCertifier.EXACT_BASIS, it) }
             val refutation = accepted?.conflict?.let { policy.acceptNullable(LpCertifier.EXACT_FARKAS, it) }
@@ -522,7 +538,7 @@ private fun certifyLpResultWithin(
             if ((continued.metrics.success && (point == null || boxedObjective)) ||
                 refinement?.source?.state !== state
             ) {
-                val constantBound = if (continued.conflict == null && !stopped() &&
+                val constantBound = if (!meteredProofs && continued.conflict == null && !stopped() &&
                     (0 until model.numVars).all { model.exactCost(it).isZero }
                 ) {
                     certifyLpBound(model, DoubleArray(model.m), observer, policy).takeUnless { stopped() }
@@ -596,7 +612,7 @@ private fun certifyLpResultWithin(
             additionalSourceWork = pointRecovery?.work ?: 0L,
             diagnostic = pairing?.newRefinement(result != null && policy === ProductionLpCertificationPolicy),
             claim = claim,
-            grant = certificationGrant?.invoke(),
+            grant = remainingGrant(),
         )
         refined = recovered
         refinementMetrics = refinementMetrics?.plus(recovered.metrics) ?: recovered.metrics
@@ -819,12 +835,12 @@ private fun certifyLpResultWithin(
             continuationTarget().basis,
             continuationCache,
             cancellation,
-            continuationLimits,
+            continuationGrant(),
             fullEffort = fullContinuation,
             targetMetrics = continuationTarget().metrics,
         )
         pairing?.observe(continued, LpContinuationSite.LATE, result != null)
-        observer?.observeContinuation(continued.metrics)
+        reportContinuation(continued.metrics)
         observer?.observe(LpCertifier.RATIONAL, continued.metrics.success, LpCertifierCost.Reported)
         numericalWitness = continued.witness
         numericalConflict = continued.conflict
@@ -839,11 +855,9 @@ private fun certifyLpResultWithin(
             refine()
     }
     if (continued == null) {
-        capturedTarget?.let {
-            observer?.observeContinuation(it.metrics)
-        }
+        capturedTarget?.let { reportContinuation(it.metrics) }
     }
-    if ((claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION) &&
+    if (!meteredProofs && (claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION) &&
         witness != null && bound == null && ray == null && conflict == null &&
         (0 until model.numVars).all { model.exactCost(it).isZero } && !stopped()
     ) {
