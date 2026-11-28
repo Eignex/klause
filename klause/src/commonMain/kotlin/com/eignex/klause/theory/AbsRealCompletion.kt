@@ -35,6 +35,8 @@ import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.RealCompletionOptimization
 import com.eignex.klause.solver.validation.ToleranceRealSearch
 import com.eignex.klause.solver.validation.ToleranceSearchResult
+import com.eignex.klause.theory.AbsRealCompletion.Result
+import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.counting
@@ -77,11 +79,10 @@ internal class AbsRealCompletion(private val source: Problem, tolerance: SourceT
         val counted = cancellation.counting { units ->
             work = if (units > Long.MAX_VALUE - work) Long.MAX_VALUE else work + units
         }
-        val encoding = encoding(sample, counted)
-        val result = when (val found = search(sample, encoding, emptyList(), counted, controls, solveContext)) {
-            is Result.Witness -> Result.Witness(found.reals, withinTolerance = layout != null)
-            else -> found
-        }
+        val search = encoding(sample, counted)?.let { prepareSearch(sample, it, counted) }
+        val found = search?.openSearch(null, counted, controls ?: SearchExecutionControlAdapter(counted), solveContext)
+            ?.use { cursor -> (cursor.advance() as LpSolveStep.Completed).value } ?: Result.Undecided
+        val result = if (found is Result.Witness) Result.Witness(found.reals, withinTolerance = layout != null) else found
         return Completed(if (counted()) Result.Undecided else result, work)
     }
 
@@ -99,23 +100,33 @@ internal class AbsRealCompletion(private val source: Problem, tolerance: SourceT
         layout?.model(encoders, sample, cancellation) ?: encoders.finiteLinearModel(sample, cancellation)
             .takeIf { layout == null }
 
-    // A point of [encoding] at [sample]'s discrete coordinates under which [extra] holds as well.
-    fun search(
-        sample: Sample,
-        encoding: Problem?,
-        extra: List<Factor>,
-        cancellation: ExecutionControl,
-        controls: SearchExecutionControls? = null,
-        solveContext: LpSolveContext = LpSolveContext.Production,
-    ): Result = openSearch(sample, encoding, extra, cancellation,
-        controls ?: SearchExecutionControlAdapter(cancellation), solveContext).use { cursor ->
-        (cursor.advance() as LpSolveStep.Completed).value
+    fun prepareSearch(sample: Sample, encoding: Problem, stop: ExecutionControl): PreparedLeafRealSearch? {
+        val factors = ArrayList<Factor>()
+        factors.addAll(encoding.factors)
+        for (id in 0 until source.numBoolVars) {
+            if (stop()) return null
+            stop.charge(1)
+            factors += Clause(intArrayOf(Lit.make(id, sample.boolValue(id))))
+        }
+        for (id in 0 until source.numIntVars) {
+            if (stop()) return null
+            stop.charge(1)
+            factors += ExactSearchRow.of(intArrayOf(Term.ofIntVar(id)), listOf(BigFraction.ONE), LinearOp.EQ,
+                BigFraction.of(sample.exactIntValue(id), BIG_ONE))
+        }
+        val model = encoding.rebindEncoding(encoding, factors.toTypedArray(), null)
+        val factory = prepareExactLiraSource(model, stop) ?: return null
+        return PreparedLeafRealSearch(factory, model.numBoolVars, source.numRealVars)
     }
+}
 
+internal class PreparedLeafRealSearch(
+    private val base: PreparedExactLiraComponentFactory,
+    private val booleanCount: Int,
+    private val realCount: Int,
+) {
     fun openSearch(
-        sample: Sample,
-        encoding: Problem?,
-        extra: List<Factor>,
+        cutoff: ExactSearchRow?,
         cancellation: ExecutionControl,
         controls: SearchExecutionControls = SearchExecutionControlAdapter(cancellation),
         solveContext: LpSolveContext = LpSolveContext.Production,
@@ -127,23 +138,8 @@ internal class AbsRealCompletion(private val source: Problem, tolerance: SourceT
         val metered = object : SearchExecutionControls by controls {
             override val cancellation: ExecutionControl = counted
         }
-        val encoded = encoding ?: return@LpSolveCursor Result.Undecided
-        val factors = ArrayList<Factor>()
-        factors.addAll(encoded.factors)
-        factors.addAll(extra)
-        for (id in 0 until source.numBoolVars) {
-            if (counted()) return@LpSolveCursor Result.Undecided
-            counted.charge(1)
-            factors += Clause(intArrayOf(Lit.make(id, sample.boolValue(id))))
-        }
-        for (id in 0 until source.numIntVars) {
-            if (counted()) return@LpSolveCursor Result.Undecided
-            counted.charge(1)
-            factors += ExactSearchRow.of(intArrayOf(Term.ofIntVar(id)), listOf(BigFraction.ONE), LinearOp.EQ,
-                BigFraction.of(sample.exactIntValue(id), BIG_ONE))
-        }
-        val model = encoded.rebindEncoding(encoded, factors.toTypedArray(), null)
-        val factory = prepareExactLiraSource(model, counted) ?: return@LpSolveCursor Result.Undecided
+        val factory = if (cutoff == null) base else base.withTrailingFactor(cutoff, counted)
+            ?: return@LpSolveCursor Result.Undecided
         factory.open { assignment, values ->
             assignment.ints.forEachIndexed { id, value ->
                 values.contribute(SearchExactIntValue(SourceIntId(id)), value)
@@ -154,12 +150,12 @@ internal class AbsRealCompletion(private val source: Problem, tolerance: SourceT
         }.use { component ->
             component.solveWith(solveContext)
             val session = SearchComponentSet(listOf(component)).session(cancellation = counted,
-                atoms = SearchAtomRegistry(model.numBoolVars), executionControls = metered)
+                atoms = SearchAtomRegistry(booleanCount), executionControls = metered)
             when (session.initialize()) {
                 is ComponentResult.Conflict -> Result.Refuted
                 ComponentResult.Indeterminate -> Result.Undecided
                 ComponentResult.Consistent -> {
-                    val run = session.openRun(model.numBoolVars, nodePolicy = object : SearchNodePolicy {
+                    val run = session.openRun(booleanCount, nodePolicy = object : SearchNodePolicy {
                         override fun beforeBranch(context: SearchContext): SearchNodeDisposition =
                             if (shouldPause(work)) SearchNodeDisposition.Pause else SearchNodeDisposition.Expand
                     })
@@ -174,7 +170,7 @@ internal class AbsRealCompletion(private val source: Problem, tolerance: SourceT
                         SearchRunEvent.Exhausted -> Result.Refuted
                         is SearchRunEvent.Indeterminate, SearchRunEvent.Paused -> Result.Undecided
                         is SearchRunEvent.Satisfied -> {
-                            val reals = List(source.numRealVars) { id ->
+                            val reals = List(realCount) { id ->
                                 found.model.valueOf(SearchExactRealValue(SourceRealId(id)))
                                     ?: return@LpSolveCursor Result.Undecided
                             }

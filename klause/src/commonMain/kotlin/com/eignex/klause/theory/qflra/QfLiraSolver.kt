@@ -153,7 +153,7 @@ class ExactLiraAssignment(
 }
 
 /** Incremental source arithmetic on the shared LP and search lifecycles. */
-class ExactLiraSearchComponent private constructor(
+class ExactLiraSearchComponent internal constructor(
     private val preparedSource: PreparedExactLiraSource,
     private val modelContribution: ((ExactLiraAssignment, SearchModel) -> Unit)?,
     private val finiteIntVars: IntArray = intArrayOf(),
@@ -2033,16 +2033,6 @@ class ExactLiraSearchComponent private constructor(
         floatCandidate = null
         pointHintValues = null
         dirty = true
-    }
-
-    internal companion object {
-        fun prepareSource(fragment: Problem, stop: ExecutionControl): PreparedExactLiraComponentFactory? {
-            val source = sharedExactLiraSource(fragment, stop) ?: return null
-            val factory = PreparedExactLiraComponentFactory { contribution, finite ->
-                ExactLiraSearchComponent(source, contribution, finite)
-            }
-            return factory.takeUnless { stop() }
-        }
     }
 
     /** Owned exact mixed assignment contributed by this component. */

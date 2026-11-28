@@ -98,9 +98,13 @@ undecided while publishing a checked incumbent. Such a leaf is retried without
 blocking its discrete assignment or sharing a nogood from its unfinished proof.
 Real-choice optimization also retains unfinished rounds within a worker slice:
 the round owns its cutoff and component search, including the shared trail, branch
-stack and work already charged. Safe search boundaries suspend that owner rather
-than decline its proof; candidate cells, incumbents and unattained infima survive
-the pause. [Exact cell certification](21-lp-engine.md#refinement-and-strict-inequalities)
+stack and work already charged. Rounds of one optimization share the immutable
+linear preparation for its encoded source and fixed discrete coordinates. A new
+round prepares only its appended cutoff row and opens a fresh component and trail.
+A different source, tolerance or discrete candidate requires a new preparation.
+Safe search boundaries suspend the round while retaining its proof state,
+candidate cells, incumbents and unattained infima.
+[Exact cell certification](21-lp-engine.md#refinement-and-strict-inequalities)
 retains its in-progress query and spends the remaining leaf allowance. An explicit
 resource stop retains the checked point, leaves the leaf unresolved and lets the
 traversal visit other alternatives. Run-end cancellation retires the unfinished
