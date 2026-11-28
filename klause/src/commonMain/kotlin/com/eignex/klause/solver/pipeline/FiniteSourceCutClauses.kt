@@ -14,6 +14,7 @@ import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.solver.evidence.hasDeclaredBinarySides
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
@@ -107,6 +108,10 @@ internal class FiniteSourceCutClauses(
         if (!binding.matches(model, source) || model.numBoolVars != 0 || !pay(1L, 256L)) return emptyMap()
         for (cut in cuts.take(2)) {
             if (proved == MAX_CLAUSES || !pay(1L, 128L)) break
+            if (cut.claim == SourceClaim.Refutation) {
+                publishPrefix(cut)
+                continue
+            }
             if (cut.scope != source.scope) continue
             val row = (cut.claim as? SourceClaim.Consequence)?.inequality ?: continue
             if (row.supportSize !in 1..8 || !scalar(row.rhs) ||
@@ -180,26 +185,13 @@ internal class FiniteSourceCutClauses(
                 val scope = source.scope.copy(condition = condition)
                 // Every published literal discharges exactly one of these freshly checked restrictions.
                 val evidence = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.Combination(terms))
-                val contextBytes = 256L + 128L * (source.coordinateCount + source.premiseCount)
-                if (!pay(1L + source.coordinateCount + source.premiseCount, contextBytes)) break
-                val checking = ExecutionControl { !pay(1L, 64L) }
-                observe("RefutationChecks")
-                if (SourceEvidenceVerifier(source.atScope(scope)).verify(evidence, checking) !=
-                    SourceEvidenceCheck.Checked || checking()) continue
+                when (check(evidence)) {
+                    null -> break
+                    false -> continue
+                    true -> Unit
+                }
                 provedMasks[coverCount++] = cover
-                proved++
-                observe("Proved")
-                if (!pay(2L + pins.size * 8L, 8_448L + atoms.size * Long.SIZE_BYTES + pins.size * 8L)) break
-                val clause = SharedClause(emptyIntArray(), atoms, pins.size)
-                val funding = requireNotNull(budget.funding)
-                val published = pool.publish(listOf(clause), origin = origin, isGlobal = true,
-                    maxWork = minOf(MAX_WORK - work, funding.availableWork), maxScratchEntries = 1024,
-                    cancelled = { stop() || funding.paused }, charge = {
-                        work++
-                        budget.observe(conflictCertification = 1L)
-                    })
-                observe("Published", published.toLong())
-                observe("DuplicatesOrDeclined", (1 - published).toLong())
+                if (publish(atoms, pins.size) == null) break
             }
         }
         observe("Work", work)
@@ -207,17 +199,61 @@ internal class FiniteSourceCutClauses(
         return observations.toMap()
     }
 
-    private fun binary(coordinate: SourceCoordinate): Boolean {
-        if (!pay(2L)) return false
-        for ((upper, value) in listOf(false to BigFraction.ZERO, true to BigFraction.ONE)) {
-            val premise = source.premise("int/${coordinate.id}/${if (upper) "upper" else "lower"}") ?: return false
-            val sign = if (upper) BigFraction.ONE else BigFraction.MINUS_ONE
-            if (premise.guards.isNotEmpty() || premise.integerPins.isNotEmpty() || premise.inequality.strict ||
-                premise.inequality.supportSize != 1 || premise.inequality.coefficient(coordinate) != sign ||
-                premise.inequality.rhs != value * sign) return false
+    private fun publishPrefix(evidence: SourceEvidence) {
+        val condition = evidence.scope.condition
+        if (evidence.scope.copy(condition = source.scope.condition) != source.scope ||
+            condition.bools.isNotEmpty() || condition.integerRows.isNotEmpty()) return
+        val lower = condition.lower
+        val upper = condition.upper
+        val size = lower.size + upper.size
+        if (size !in 1..4 || lower.keys.any { it in upper } || !pay(1L + size, 256L + size * 96L)) return
+        val atoms = LongArray(size * SharedClause.QUAD)
+        var atom = 0
+        for ((bounds, value) in listOf(lower to BigFraction.ONE, upper to BigFraction.ZERO)) {
+            for ((coordinate, bound) in bounds) {
+                if (bound != value || coordinate.id !in 0 until model.numIntVars || !binary(coordinate)) return
+                val one = value == BigFraction.ONE
+                atoms[atom++] = coordinate.id.toLong()
+                atoms[atom++] = if (one) 1L else 0L
+                atoms[atom++] = if (one) 0L else 1L
+                atoms[atom++] = 0L
+            }
         }
+        observe("ConditionedOffers")
+        if (check(evidence) != true) return
+        observe("ConditionedChecked")
+        publish(atoms, size)?.let { observe("ConditionedPublished", it.toLong()) }
+    }
+
+    private fun check(evidence: SourceEvidence): Boolean? {
+        val contextBytes = 256L + 128L * (source.coordinateCount + source.premiseCount)
+        if (!pay(1L + source.coordinateCount + source.premiseCount, contextBytes)) return null
+        val checking = ExecutionControl { !pay(1L, 64L) }
+        observe("RefutationChecks")
+        if (SourceEvidenceVerifier(source.atScope(evidence.scope)).verify(evidence, checking) !=
+            SourceEvidenceCheck.Checked || checking()) return false
+        proved++
+        observe("Proved")
         return true
     }
+
+    private fun publish(atoms: LongArray, size: Int): Int? {
+        if (!pay(2L + size * 8L, 8_448L + atoms.size * Long.SIZE_BYTES + size * 8L)) return null
+        val clause = SharedClause(emptyIntArray(), atoms, size)
+        val funding = requireNotNull(budget.funding)
+        val published = pool.publish(listOf(clause), origin = origin, isGlobal = true,
+            maxWork = minOf(MAX_WORK - work, funding.availableWork), maxScratchEntries = 1024,
+            cancelled = { stop() || funding.paused }, charge = {
+                work++
+                budget.observe(conflictCertification = 1L)
+            })
+        observe("Published", published.toLong())
+        observe("DuplicatesOrDeclined", (1 - published).toLong())
+        return published
+    }
+
+    private fun binary(coordinate: SourceCoordinate): Boolean =
+        pay(2L) && source.hasDeclaredBinarySides(coordinate)
 
     private companion object {
         const val MAX_WORK = 65_536L

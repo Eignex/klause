@@ -202,6 +202,16 @@ internal class LinearAuthority(
                 result += SourceEvidence(source.scope, SourceClaim.Consequence(cut.inequality), cut.derivation)
                 if (result.size == 2) break
             }
+            if (result.isEmpty() && budget.funding?.paused == false && !cancellation()) {
+                val cuts = (family.ordinaryCuts until rows.size).asSequence()
+                    .filter { it in prepared.installedCuts }.map { rows[it] }.filter {
+                        it.mixed && (it.family == CutFamily.SOURCE_AGGREGATION || it.family == CutFamily.AGGREGATION_MIR)
+                    }
+                val probe = LinearAuthorityPrefixRefutation(prepared, budget, cancellation) { stage, count ->
+                    pointPolicy?.observe("DenseFiniteConditioned$stage", count)
+                }
+                probe.find(cuts)?.let(result::add)
+            }
         }
         return result
     }

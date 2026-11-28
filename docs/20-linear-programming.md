@@ -648,6 +648,15 @@ withholds the cut. Slack and scope ordering choose premises only. Every candidat
 keeps its owners and nested derivation and needs source verification before
 admission.
 
+If the unrestricted dense root has no cover offer, a private receiving query can
+fix up to four declared binary coordinates at the adverse ends of an installed
+selected cut. It minimizes that cut's activity over the active original rows.
+A certified lower activity combines with the checked cut to prove a scoped
+contradiction. Only binary restrictions cited by the certificate are discharged
+by the portable clause. The finite receiver rechecks the proof against its own
+accepted-set context. The auxiliary objective and its lower activity supply no
+source objective bound or primal guidance.
+
 ### Root preparation
 
 Finite satisfaction and optimization share root hull pruning and cut harvesting;

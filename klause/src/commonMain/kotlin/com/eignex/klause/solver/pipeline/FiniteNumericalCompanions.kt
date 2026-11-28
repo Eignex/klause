@@ -258,8 +258,10 @@ internal class FiniteNumericalCompanions private constructor(
                         val published = FiniteSourceCutClauses(cutBinding, model, context, budget, stop,
                             requireNotNull(cutPool), cutOrigin).publish(cuts)
                         if (limits.sourceJointDistanceRepair) {
+                            val ordinary = (published["SourceCutClausePublished"] ?: 0L) -
+                                (published["SourceCutClauseConditionedPublished"] ?: 0L)
                             repairGuidance?.settleFiniteCut(context,
-                                (published["SourceCutClausePublished"] ?: 0L) > 0L, budget, stop)
+                                ordinary > 0L, budget, stop)
                         }
                         published
                     }
