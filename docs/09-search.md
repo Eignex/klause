@@ -684,6 +684,11 @@ forward traversal; matching state and SCC memoization belong to each path.
 Assignment-dependent payloads such as live tuples and diagram reachability stay
 state-owned.
 
+Global cardinality stores its flow graph in paired forward and reverse edges.
+Their residual capacities sum to the initial edge capacity, and the reverse
+capacity records the assigned flow. Rebuilt graphs reuse their edge storage.
+Persistent graphs trail their residual capacities and blocked edges together.
+
 Unguarded affine integer Distinct projects unit operands onto a shared value graph
 without adding finite coordinates. Exact offsets identify values; a compact
 translated universe uses signed words when its width fits, otherwise value keys
