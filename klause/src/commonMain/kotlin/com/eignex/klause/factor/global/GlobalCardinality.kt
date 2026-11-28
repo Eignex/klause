@@ -35,7 +35,7 @@ import com.eignex.util.collections.MutableLongIntMap
  * https://mlanthology.org/aaai/1996/regin1996aaai-generalized
  */
 class GlobalCardinality(
-    /** Variable ids the constraint ranges over. */
+    /** Variable ids the constraint ranges over. An empty array gives every cover value a count of zero. */
     val xs: IntArray,
     /** Values whose occurrence counts are bounded. */
     val cover: LongArray,
@@ -50,8 +50,7 @@ class GlobalCardinality(
     OptionalFactor {
 
     init {
-        require(xs.isNotEmpty()) { "gcc: empty xs" }
-        require(cover.isNotEmpty()) { "gcc: empty cover" }
+        require(cover.isNotEmpty() || xs.isEmpty()) { "gcc: empty cover" }
         if (countVars != null) {
             require(countVars.size == cover.size) { "gcc: countVars size mismatch" }
             require(countLow == null && countHigh == null) { "gcc: pass either countVars OR countLow+countHigh" }

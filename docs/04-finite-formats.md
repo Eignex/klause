@@ -307,7 +307,9 @@ defines the composition rule.
 The library normalizes circuit and symmetric-permutation indexes before flattening;
 FlatZinc successors are one-based independently of their value bounds. Empty counted
 arrays require zero occurrences, and occurrence bounds are intersected with array
-length before narrowing. Strict disjunctive scheduling adds separation for zero-duration
+length before narrowing. Global cardinality and `distribute` over an empty base
+lower variable counts to equalities with zero and require each fixed interval to
+contain zero. Strict disjunctive scheduling adds separation for zero-duration
 tasks: they may touch an endpoint but cannot lie inside another task. Ordinary
 disjunctive scheduling permits that placement.
 

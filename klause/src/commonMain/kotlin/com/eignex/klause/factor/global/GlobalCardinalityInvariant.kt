@@ -270,6 +270,7 @@ internal class GlobalCardinalityInvariant(
                     state.assignment.setInt(xs[pos], cover[k])
                     counts[k]++
                 }
+                if (counts[k] > hi[k]) return false
             }
             for (fi in 0 until free.size) {
                 val pos = free[fi]
@@ -341,9 +342,9 @@ internal class GlobalCardinalityInvariant(
                 val lo = requireNotNull(countLow)[k]
                 val hi = requireNotNull(countHigh)[k]
                 if (cnt < lo) {
-                    deg += (lo - cnt).toLong()
+                    deg += lo.toLong() - cnt
                 } else if (cnt > hi) {
-                    deg += (cnt - hi).toLong()
+                    deg += cnt.toLong() - hi
                 }
             }
         }
