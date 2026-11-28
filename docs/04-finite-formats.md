@@ -233,6 +233,9 @@ retain one-based `Element` relations with ordered repeated entries. Set selectio
 shares one index across membership indicators and forbids members outside the result
 universe. Integer set membership keeps signed-word values.
 
+Set difference requires every left-hand member outside the result universe to
+belong to the right input.
+
 `int_div` and `int_mod` share truncating
 [DivMod](02-model.md#integer-division-relations) relations for identical operands,
 linking separately declared outputs by exact equalities. A divisor domain containing
