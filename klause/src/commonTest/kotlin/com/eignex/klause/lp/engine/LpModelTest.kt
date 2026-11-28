@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -100,6 +101,16 @@ class LpModelTest {
         assertContentEquals(intArrayOf(0, 1, 3, 4), model.csc.colPtr)
         assertContentEquals(intArrayOf(0, 0, 1, 1), model.csc.rowIdx)
         assertContentEquals(longArrayOf(-2L, -1L, 5L, -6L), model.csc.colVal)
+    }
+
+    @Test
+    fun `integer coalescing should reject an overflowing prefix before cancellation`() {
+        val builder = LpBuilder().apply {
+            val column = addVar(0L, 2L)
+            addRow(IntArray(4) { column }, longArrayOf(Long.MAX_VALUE, 1L, -Long.MAX_VALUE, -1L), Relation.LE, 0L)
+        }
+
+        assertFailsWith<CheckedLongOverflowException> { builder.build(Sense.MINIMIZE) }
     }
 
     @Test

@@ -718,66 +718,38 @@ internal class LpBuilder {
     // >= rows negate to <= and repeated columns within a row are summed.
     private fun buildCsc(n: Int): Csc {
         val colPtr = IntArray(n + 1)
-        val lastRow = IntArray(n)
-        for ((i, row) in rows.withIndex()) {
-            val mark = i + 1
-            for (k in row.cols.indices) {
-                val column = row.cols[k]
-                if (row.vals[k] != 0L && lastRow[column] != mark) {
-                    lastRow[column] = mark
-                    colPtr[column + 1]++
-                }
-            }
-        }
+        val sums = LongArray(n)
+        forEachCompactEntry(sums) { _, column, _ -> colPtr[column + 1]++ }
         for (j in 0 until n) colPtr[j + 1] += colPtr[j]
 
         val rowIdx = IntArray(colPtr[n])
         val colVal = LongArray(rowIdx.size)
         val next = colPtr.copyOf()
-        var nonzeros = rowIdx.size
         // Traversing rows establishes the CSC order within every column, including unsorted source terms.
+        forEachCompactEntry(sums) { row, column, coefficient ->
+            val position = next[column]++
+            rowIdx[position] = row
+            colVal[position] = coefficient
+        }
+        return Csc(colPtr, rowIdx, colVal)
+    }
+
+    private inline fun forEachCompactEntry(sums: LongArray, emit: (Int, Int, Long) -> Unit) {
         for ((i, row) in rows.withIndex()) {
             val flip = row.rel == Relation.GE
             for (k in row.cols.indices) {
-                val j = row.cols[k]
+                val column = row.cols[k]
                 val coeff = if (flip) -row.vals[k] else row.vals[k]
-                if (coeff == 0L) continue
-                val position = next[j]
-                if (position > colPtr[j] && rowIdx[position - 1] == i) {
-                    val before = colVal[position - 1]
-                    val combined = addExact(before, coeff)
-                    if (before == 0L) nonzeros++
-                    if (combined == 0L) nonzeros--
-                    colVal[position - 1] = combined
-                } else {
-                    rowIdx[position] = i
-                    colVal[position] = coeff
-                    next[j]++
-                }
+                sums[column] = addExact(sums[column], coeff)
             }
-        }
-        return if (nonzeros == rowIdx.size) Csc(colPtr, rowIdx, colVal)
-        else compactCsc(colPtr, rowIdx, colVal, nonzeros)
-    }
-
-    private fun compactCsc(colPtr: IntArray, rowIdx: IntArray, colVal: LongArray, size: Int): Csc {
-        val compactRows = IntArray(size)
-        val compactValues = LongArray(size)
-        var write = 0
-        for (j in 0 until colPtr.lastIndex) {
-            val start = colPtr[j]
-            colPtr[j] = write
-            for (k in start until colPtr[j + 1]) {
-                val value = colVal[k]
+            for (column in row.cols) {
+                val value = sums[column]
                 if (value != 0L) {
-                    compactRows[write] = rowIdx[k]
-                    compactValues[write] = value
-                    write++
+                    sums[column] = 0L
+                    emit(i, column, value)
                 }
             }
         }
-        colPtr[colPtr.lastIndex] = write
-        return Csc(colPtr, compactRows, compactValues)
     }
 }
 
