@@ -108,6 +108,11 @@ or certificate authority.
 
 ## LP certification
 
+Compact integer authority import determines logical-column integrality by
+scanning the nonzero entries of continuous columns. Integer coefficients,
+right-hand sides and origins preserve the logical lattice under translation.
+IEEE imports use exact shifted row origins to classify logical columns.
+
 Certification checks numerical proposals against the exact active model. Different
 claims need different evidence packages; where certification is required, a floating
 optimum or failed check cannot prune or prove a result.
