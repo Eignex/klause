@@ -280,9 +280,11 @@ internal object SolverInvocation {
                 add(it)
             }
             for (param in s.params) {
-                if (param.startsWith("source-tolerance-envelope=")) {
-                    add("--source-tolerance-envelope")
-                    add(param.substringAfter('='))
+                val assignment = param.indexOf('=')
+                val name = param.substringBefore('=')
+                if (assignment >= 0 && name in sourceToleranceFlags) {
+                    add("--$name")
+                    add(param.substring(assignment + 1))
                 } else {
                     add("--param")
                     add(param)
@@ -290,6 +292,12 @@ internal object SolverInvocation {
             }
         }
     }
+
+    private val sourceToleranceFlags = setOf(
+        "source-tolerance-envelope",
+        "source-absolute-tolerance",
+        "source-relative-tolerance",
+    )
 
     // klause-cli speaks the output convention of the input format; XCSP3, MPS, OPB, CNF and WCNF share the
     // `s`/`o`/`v`/`c` shape.

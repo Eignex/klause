@@ -299,7 +299,7 @@ object BenchCli {
             |           files=true (model/data/includeDirs) features=true (structure/logic/themes)
             |solve-one: engine=fixed|cp|mixed|ls|alns processors=N solver-seed=N timeout=<ms>
             |           lp=off|conservative|default|aggressive[±id] presolve=off|conservative|default|aggressive[,±pass]
-            |           param=key=value (repeatable klause-cli --param) exact=true (klause-cli --exact)
+            |           param=key=value (repeatable CLI setting) exact=true (klause-cli --exact)
             |
             |Experiments, comparisons, references, witness checks and profiling run through klause-lab.
             """.trimMargin(),
