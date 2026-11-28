@@ -676,10 +676,12 @@ internal class LpScopedSolver(
         val childMonolithicPreparationWork = monolithicPreparationWork?.let {
             if (allowance == null) it else preparationCeiling(it, allowance.work)
         }
+        // Funded corrections carry a whole-model warm basis and meter a single numerical owner.
+        val childSplit = componentSplit && allowance == null
         val scopeToken = cancellation or token
         val child = LpScopedSolver(
             working.state, scopeToken, context, refactorUpdateLimit, childIterations, childWork,
-            trackDegeneracy, maxRetainedRows, pricing, componentSplit, componentAdmission,
+            trackDegeneracy, maxRetainedRows, pricing, childSplit, componentAdmission.takeIf { childSplit },
             childMonolithicPreparationWork,
         )
         val scope = LpWorkingScope(working, child, scopeToken)
