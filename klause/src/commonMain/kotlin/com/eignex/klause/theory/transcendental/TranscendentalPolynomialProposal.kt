@@ -4,9 +4,13 @@ import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalDistinct
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
+import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
+import com.eignex.klause.theory.qfnra.PolynomialAtom
+import com.eignex.util.numbers.BigFraction
 
 internal fun polynomialProposal(
     source: TranscendentalFormula,
@@ -34,6 +38,37 @@ internal fun polynomialProposal(
         }
     }
     return PolynomialRealFormula.And(atoms)
+}
+
+internal fun polynomialRegion(
+    atoms: List<PolynomialAtom>,
+    sourceVariables: Int,
+    arithmetic: TranscendentalArithmetic,
+): PolynomialRealFormula? {
+    val source = atoms.filter { atom ->
+        arithmetic.step()
+        atom.polynomial.variables.all { it < sourceVariables }
+    }
+    if (source.none { atom ->
+            atom.polynomial.terms.any { term ->
+                arithmetic.step()
+                val monomial = term.monomial
+                monomial.variableCount > 1 || monomial.variables.any { monomial.exponent(it) > 1 }
+            }
+        }) return null
+    val zero = constant(BigFraction.ZERO)
+    return PolynomialRealFormula.And(source.map { atom ->
+        val terms = atom.polynomial.terms.map { term ->
+            arithmetic.step()
+            val factors = term.monomial.variables.map { variable ->
+                arithmetic.step()
+                PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(variable)),
+                    term.monomial.exponent(variable))
+            }
+            PolynomialExpression.Product(listOf(constant(term.coefficient)) + factors)
+        }
+        PolynomialRealFormula.Atom(PolynomialExpression.Sum(terms), atom.relation, zero)
+    })
 }
 
 private fun polynomial(
