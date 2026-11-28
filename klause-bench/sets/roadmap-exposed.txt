@@ -192,3 +192,14 @@ klause-generated-4655-v1/signal-mesh-11
 klause-generated-4655-v1/signal-mesh-17
 klause-generated-4655-v1/kiln-windows-10
 klause-generated-4655-v1/kiln-windows-16
+
+# #4649 transcendental linearization development controls
+smtlib-transcendental-linearization-v1/algebraic-function-input
+smtlib-transcendental-linearization-v1/bounded-integer-gap
+smtlib-transcendental-linearization-v1/cosine-coupled-argument
+smtlib-transcendental-linearization-v1/exp-inverse-witness
+smtlib-transcendental-linearization-v1/exp-support
+smtlib-transcendental-linearization-v1/inactive-log
+smtlib-transcendental-linearization-v1/log-guard-support
+smtlib-transcendental-linearization-v1/sine-cosine-witness
+smtlib-transcendental-linearization-v1/sine-window-conflict
