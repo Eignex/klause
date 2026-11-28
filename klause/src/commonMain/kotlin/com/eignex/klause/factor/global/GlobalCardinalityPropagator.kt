@@ -6,6 +6,7 @@ import com.eignex.klause.factor.global.internals.GccAssignmentReplay
 import com.eignex.klause.factor.global.internals.GccIncrementalState
 import com.eignex.klause.factor.global.internals.GccPropCache
 import com.eignex.klause.factor.table.internals.allEventWatches
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
@@ -123,21 +124,32 @@ internal class GlobalCardinalityPropagator(
         presence()
     }
 
+    private fun mayHaveOutsideValue(domain: IntDomain, walkCap: Long): Boolean {
+        val values = domain.spanOrNull(walkCap) ?: return true
+        var found = false
+        values.forEach { if (!found && !coverIndexByValue.containsKey(it)) found = true }
+        return found
+    }
+
     // Only an edge leaving a reached variable could reopen a path, so the reason is every var→value edge the
     // reached variables lack, plus the count bounds the capacities read.
     private fun cutReason(
         state: PropagationState,
         xs: IntArray,
         reach: BooleanArray,
-        otherNode: Int,
         xToOther: IntArray,
     ): Reason = Reason(state).apply {
         val n = xs.size
         for (i in 0 until n) {
             if (!reach[2 + i]) continue
-            val d = state.intDomains[xs[i]]
-            for (k in cover.indices) if (cover[k] !in d) lacks(xs[i], cover[k])
-            if (otherNode >= 0 && xToOther[i] < 0) lacksOthers(xs[i])
+            val x = xs[i]
+            val d = state.intDomains[x]
+            for (k in cover.indices) if (cover[k] !in d) lacks(x, cover[k])
+            // A missing outside edge can depend on domain restrictions even when the graph omits its node.
+            if (!closed && xToOther[i] < 0 && state.currentLevel > 0) {
+                val root = state.rootDomains[x]
+                if (d !== root && mayHaveOutsideValue(root, cover.size.toLong())) lacksOthers(x)
+            }
         }
         for (k in cover.indices) countBounds(k)
         presence()
@@ -449,13 +461,7 @@ internal class GlobalCardinalityPropagator(
                 for (i in 0 until n) {
                     val d = state.intDomains[effectiveXs[i]]
                     // A domain past the walk cap is over-approximated as holding a value outside the cover.
-                    val found = if (d.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null) {
-                        true
-                    } else {
-                        var f = false
-                        d.values.forEach { if (!f && !coverIndexByValue.containsKey(it)) f = true }
-                        f
-                    }
+                    val found = mayHaveOutsideValue(d, DEFAULT_DOMAIN_WALK_CAP)
                     hasOtherVar[i] = found
                     if (found) any = true
                 }
@@ -545,7 +551,7 @@ internal class GlobalCardinalityPropagator(
             if (obtained < requiredSSFlow) {
                 val reach = flow.residualReachable(superSource)
                 state.propagatorFailures[this] =
-                    cutReason(state, effectiveXs, reach, otherNode, xToOtherEdgeIdx).build()
+                    cutReason(state, effectiveXs, reach, xToOtherEdgeIdx).build()
                 return false
             }
             if (persistentEligible && cache.structBuilt && !flow.frozen) flow.freeze(state)
@@ -573,7 +579,7 @@ internal class GlobalCardinalityPropagator(
         // around what it reaches is shared by every value of its component.
         val cutBySource = HashMap<Int, IntArray?>()
         fun cutFrom(node: Int): IntArray? = cutBySource.getOrPut(sccId[node]) {
-            cutReason(state, effectiveXs, flow.residualReachable(node), otherNode, xToOtherEdgeIdx).build()
+            cutReason(state, effectiveXs, flow.residualReachable(node), xToOtherEdgeIdx).build()
         }
         for (i in 0 until n) {
             for (k in 0 until m) {
