@@ -4,9 +4,9 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.model.LinearOp
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
@@ -64,6 +64,19 @@ class CoreRefinementTest {
             onProbe = { probes++ }) {}
 
         assertContentEquals(literals, refined)
+    }
+
+    @Test
+    fun `refinement charges only the scan when construction cannot be funded`() {
+        val literals = IntArray(3) { Lit.make(it, true) }
+        val problem = Problem(3, 0, emptyArray(), arrayOf(Clause(literals.copyOfRange(1, 3)))).bake()
+        var work = 0L
+
+        CoreRefinement.refine(problem, literals, Assumptions.None, ExecutionControl.Never, workLimit = 7L) {
+            work += it
+        }
+
+        assertEquals(1L, work)
     }
 
     @Test

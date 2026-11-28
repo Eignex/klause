@@ -71,8 +71,7 @@ internal object CoreRefinement {
             if (size > workLimit - buildEntries - used || cancellation()) return literals
             buildEntries += size
         }
-        spend(buildEntries)
-        if (used >= workLimit || cancellation()) return literals
+        if (buildEntries >= workLimit - used || cancellation()) return literals
         var session: PropagationSession? = null
         var propagationWork: (() -> Long)? = null
         var settled = 0L
@@ -90,6 +89,7 @@ internal object CoreRefinement {
             deductions.intMaxKeys.size + deductions.intHoleVarIds.size + deductions.intSetKeys.size +
             deductions.intSetValues.size
         return try {
+            spend(buildEntries)
             session = PropagationSession(PropagationProblem(problem), stop, propagationCancelFloor = 0,
                 onPropagationWork = { propagationWork = it })
             var current = literals

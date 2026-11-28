@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.resolveSearchClauses
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.collections.IntHashSet
 
 internal fun PropagationSession.projectSeedCore(
     assumptions: Assumptions,
@@ -75,8 +76,8 @@ private class AssumptionCoreProjection(
     }
     fun project(clause: IntArray, failed: Int = -1): IntArray? {
         var resolvent = clause
-        val resolved = HashSet<Int>()
-        val needed = HashSet<Int>()
+        val resolved = IntHashSet()
+        val needed = IntHashSet()
         repeat(128) {
             if (resolvent.isEmpty() || resolvent.size > 128 || !spend(resolvent.size)) return null
             needed.clear()
@@ -99,7 +100,7 @@ private class AssumptionCoreProjection(
             }
             if (pivot == null) {
                 if (needed.isEmpty() || needed.size >= applied || !spend(needed.size)) return null
-                return needed.sorted().toIntArray()
+                return needed.toIntArray().also { it.sort() }
             }
             val literal = requireNotNull(pivot)
             val variable = Lit.variable(literal)

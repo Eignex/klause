@@ -145,6 +145,7 @@ internal class CoreGuidedSearch(
     private var coreLiterals = IntArray(0)
     private var completedCores = 0L
     private var largestCore = 0
+    private var installedPremises = 0L
     private var refinementProbes = 0L
     private var refinementRemoved = 0L
     private var refinementWork = 0L
@@ -169,6 +170,7 @@ internal class CoreGuidedSearch(
         return current.copy(
             search = current.search.copy(learning = current.search.learning +
                 mapOf("coreQueryPreparationWork" to preparationVisits, "coreQueryCount" to queryCount,
+                    "coreInstalledPremises" to installedPremises,
                     "corePropagationProbes" to refinementProbes, "corePropagationPremisesRemoved" to refinementRemoved,
                     "corePropagationProbeWork" to refinementWork) +
                 (queryLearning?.statistics() ?: emptyMap())),
@@ -440,6 +442,7 @@ internal class CoreGuidedSearch(
         queryLearning?.retireCore(coreLiterals, ::recordPreparation)
         lower += coreWeight
         completedCores++
+        installedPremises = saturatedAdd(installedPremises, selected.size.toLong())
         largestCore = maxOf(largestCore, selected.size)
         publishLowerBound()
         fundContinuation()
