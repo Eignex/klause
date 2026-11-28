@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
@@ -15,6 +16,7 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ZERO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -26,11 +28,12 @@ class TranscendentalWorkerAdapterTest {
     @Test
     fun `unresolved numeric root should keep its charges across slices`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
+        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, x)
         val source = TranscendentalProblem(
             TranscendentalFormula.Atom(
-                TranscendentalExpression.Function(TranscendentalFunction.EXP, x),
+                TranscendentalExpression.Sum(listOf(exp, x)),
                 PolynomialRelation.EQ,
-                x,
+                TranscendentalExpression.Constant(PolynomialExpression.Constant.of(BIG_ZERO)),
             ),
             emptyMap(),
             mapOf("x" to 0),

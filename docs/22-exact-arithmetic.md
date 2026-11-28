@@ -252,7 +252,11 @@ uncertainty returns that whole range.
 
 Exp convexity gives a secant upper bound and a rational line below the tangent at
 any anchor; log concavity gives a chord lower bound and a tangent upper line. Each
-relaxation holds only on its domain.
+relaxation holds on its stated domain. Sine and cosine use an enclosed value and
+derivative at the anchor. Their second derivative has magnitude at most one, so
+the squared maximum distance to the interval endpoints, divided by two, bounds
+the Taylor remainder. The derivative interval contributes a separate error for
+each direction away from the anchor.
 
 ### Refinement and resources
 
