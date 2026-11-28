@@ -24,6 +24,7 @@ import com.eignex.klause.solver.pipeline.ObjectiveCoordinateView
 import com.eignex.klause.solver.pipeline.PreparedSourceHints
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.klause.solver.result.SearchEvent
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.util.concurrent.Mutex
 
 /**
@@ -104,6 +105,7 @@ object PortfolioBuilder {
         acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
         onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
         onSession: ((String, PropagationSession) -> Unit)? = null,
+        onOrdinaryCommit: ((SearchDecision, Int) -> Unit)? = null,
     ): List<FinitePortfolioFactory> {
         val facts = ProblemFacts.of(problem, profile, scenario.lpCeiling, objective) { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
@@ -171,8 +173,11 @@ object PortfolioBuilder {
                     tuned.withLpQueryObserver(onLpQuery) else tuned
                 val guided = if (onGuidance != null && queried is BacktrackWorkerConfig)
                     queried.withGuidanceObserver(onGuidance) else queried
-                val bounded = if (onSession != null && guided is BacktrackWorkerConfig)
+                val sessionObserved = if (onSession != null && guided is BacktrackWorkerConfig)
                     guided.withSessionObserver(onSession) else guided
+                val bounded = if (onOrdinaryCommit != null && sessionObserved is BacktrackWorkerConfig &&
+                    sessionObserved.label == BacktrackArm.LpDefault.label)
+                    sessionObserved.withCommitObserver(onOrdinaryCommit) else sessionObserved
                 val privateCoordinates = objectiveCoordinates != null && bounded is LocalSearchWorkerConfig &&
                     config.label == LocalSearchArm.CblsPlateauIlsBasin.label &&
                     scenario.cores == 1 && scenario.engine == EngineMix.MIXED &&

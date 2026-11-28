@@ -20,9 +20,9 @@ internal fun sourceLpPoint(
     variables: Int,
     budget: SourceLpBudget,
     cancellation: ExecutionControl,
+    policy: SparseSourceLpPolicy = SparseSourceLpPolicy(),
 ): List<BigFraction>? {
     if (variables < 0 || cancellation()) return null
-    val policy = SparseSourceLpPolicy()
     return budget.runSparse(cancellation, { token ->
         SparseSourceLp.prepare(rows, ConstantList(variables, ExactLpColumn(ExactLpBounds(), integral = false)),
             ConstantList(variables, BigFraction.ZERO), BigFraction.ZERO, policy, token, pointMargin = true)

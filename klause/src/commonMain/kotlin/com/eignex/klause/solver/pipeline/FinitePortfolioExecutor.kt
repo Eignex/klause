@@ -128,6 +128,9 @@ internal fun FinitePipeline.portfolioExecutor(
     }
     val identity = ModelIdentity.of(problem, objective)
     val binding = EngineInvocation(preparedPlan, identity, objective)
+    val observedPrefixes = if (curatedPortfolio && cutBinding != null &&
+        numericalCompanions?.sourceDenseRootCutTrial == true) OrdinaryFinitePrefixes() else null
+    cutBinding?.observedPrefixes = observedPrefixes
     val companionArms = FiniteCompanionArms.assemble(problem, scenario, objective,
         FiniteCompanionControls(params = numericalCompanions, incumbentCompletionCheck = incumbentCompletionCheck,
             funded = fundedCompanions, waitForImprovement = waitForCompanionImprovement,
@@ -140,7 +143,7 @@ internal fun FinitePipeline.portfolioExecutor(
         acceptedIncumbents = companionArms.incumbents?.let { canonical ->
             IncumbentSource { canonical.projected()?.takeIf { it.objective.isFinite() } }
         },
-        onGuidance = onGuidance, onSession = onSession,
+        onGuidance = onGuidance, onSession = onSession, onOrdinaryCommit = observedPrefixes?.let { it::commit },
     ).map { factory ->
         PortfolioArmFactory(preparedPlan, factory.armId, factory.family, binding = { worker ->
             SourceWorkerBinding(

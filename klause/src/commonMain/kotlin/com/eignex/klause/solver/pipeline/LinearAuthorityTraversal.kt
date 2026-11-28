@@ -8,7 +8,9 @@ import com.eignex.klause.lp.optimization.LinearActiveRows
 import com.eignex.klause.lp.optimization.LinearApproach
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
+import com.eignex.klause.lp.optimization.LinearAuthorityCut
 import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
+import com.eignex.klause.lp.optimization.LinearAuthorityQuery
 import com.eignex.klause.lp.optimization.LinearAuthorityResult
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.floorSplit
@@ -86,6 +88,7 @@ internal class LinearAuthorityTraversal(
     private val onRootConditionalCuts:
     ((List<SourceEvidence>, SourceLpBudget, ExecutionControl) -> Map<String, Long>)? = null,
     private val denseRootCutTrial: Boolean = false,
+    private val observedPrefixes: OrdinaryFinitePrefixes? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val onUncutRootPoint: ((List<SourceCoordinate>, List<BigFraction>) -> Unit)? =
@@ -168,7 +171,16 @@ internal class LinearAuthorityTraversal(
     private var peakPending = 1L
     private var retained = 1L
 
+    private var observedCensus: ObservedPrefixCensus? = null
+
+    fun inspectObservedPrefixes() {
+        val prefixes = observedPrefixes ?: return
+        observedCensus?.inspect(prefixes, cancellation or ExecutionControl { pause() })
+    }
+
     fun observations(): Map<String, Long> = observations + activeRows?.observations.orEmpty() +
+        observedCensus?.observations.orEmpty() +
+        (observedPrefixes?.let { mapOf("numericalObservedPrefixCaptured" to it.size.toLong()) } ?: emptyMap()) +
         authority.cutObservations().mapValues { (key, value) ->
             if ("Max" in key || "Peak" in key) value else value - (initialCutObservations[key] ?: 0L)
         } + mapOf(
@@ -516,10 +528,16 @@ internal class LinearAuthorityTraversal(
         if (current === root) rootBound = result.bound
         result.incumbent?.let(onIncumbent)
         if (current === root && onRootConditionalCuts != null) {
-            val cuts = authority.rootConditionalCuts(source, cancellation)
+            val capture = observedPrefixes?.let {
+                { query: LinearAuthorityQuery, selected: List<LinearAuthorityCut> ->
+                    observedCensus = ObservedPrefixCensus(query, selected, budget)
+                }
+            }
+            val cuts = authority.rootConditionalCuts(source, cancellation, capture)
             for ((stage, count) in onRootConditionalCuts.invoke(cuts, budget, cancellation)) {
                 observations["numerical$stage"] = count
             }
+            inspectObservedPrefixes()
         }
         if (current === root && repairGuidance?.remember(source, result.relaxedPoint, budget, cancellation) == true) {
             observe("numericalRepairGuidancePublished")

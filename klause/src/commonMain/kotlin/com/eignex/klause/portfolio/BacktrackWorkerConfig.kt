@@ -28,6 +28,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SharingChannel
+import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 
@@ -88,6 +89,25 @@ internal class BacktrackWorkerConfig(
         }
         val observed = BacktrackRecipe(recipe.label) { seed, events ->
             recipe.build(seed, events).let { it.copy(variableSelector = observing(it.variableSelector)) }
+        }
+        return BacktrackWorkerConfig(observed, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery,
+            onGuidance, numericalLp, optimalityGap)
+    }
+
+    fun withCommitObserver(observe: (SearchDecision, Int) -> Unit): BacktrackWorkerConfig {
+        val observed = BacktrackRecipe(recipe.label) { seed, events ->
+            val params = recipe.build(seed, events)
+            val delegate = params.branchObserver
+            params.copy(branchObserver = object : SearchBranchAttemptObserver {
+                override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                    delegate?.onAttempt(decision, context)
+                }
+
+                override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+                    delegate?.onCommit(decision, decisionLevel)
+                    observe(decision, decisionLevel)
+                }
+            })
         }
         return BacktrackWorkerConfig(observed, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery,
             onGuidance, numericalLp, optimalityGap)

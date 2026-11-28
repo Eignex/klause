@@ -263,7 +263,7 @@ internal class FiniteNumericalCompanions private constructor(
                         }
                         published
                     }
-                } else null)
+                } else null, observedPrefixes = cutBinding?.observedPrefixes)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null

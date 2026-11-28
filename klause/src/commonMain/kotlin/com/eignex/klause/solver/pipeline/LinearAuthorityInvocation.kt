@@ -74,6 +74,7 @@ internal class LinearAuthorityInvocation(
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     onRootConditionalCuts: ((List<SourceEvidence>, SourceLpBudget, ExecutionControl) -> Map<String, Long>)? = null,
+    observedPrefixes: OrdinaryFinitePrefixes? = null,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -155,7 +156,7 @@ internal class LinearAuthorityInvocation(
         offerUncutRootGuidance = !params.sourceIncumbentCompletion && params.sourcePointCuts && params.sourceAggregateCuts,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent, onRootConditionalCuts = onRootConditionalCuts,
-        denseRootCutTrial = params.sourceDenseRootCutTrial)
+        denseRootCutTrial = params.sourceDenseRootCutTrial, observedPrefixes = observedPrefixes)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation || params.sourceRefutationResolution) SearchAtomRegistry(
             context.coordinates.filter {
@@ -234,6 +235,7 @@ internal class LinearAuthorityInvocation(
             if (stop()) return finish(null, if (params.timeout()) TerminationReason.Timeout
             else TerminationReason.Cancelled)
             if (funding.exhausted) return finish(null, TerminationReason.BudgetExhausted)
+            component.inspectObservedPrefixes()
             if (!initialized) {
                 initialized = true
                 if (session.initialize() !is ComponentResult.Consistent) {

@@ -27,6 +27,7 @@ internal class FiniteSourceCutBinding private constructor(
     private val authority: LinearToleranceAuthority,
 ) {
     private var context: SourceProofContext? = null
+    var observedPrefixes: OrdinaryFinitePrefixes? = null
 
     fun capture(working: Problem, costs: LinearObjective, stop: ExecutionControl): SourceProofContext? {
         if (working !== model || costs !== objective || stop()) return null

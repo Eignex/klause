@@ -139,7 +139,9 @@ internal class LinearAuthority(
     private var primalAttempt: PrimalAttempt? = null
     private var cutConflictQuery: LinearAuthorityQuery? = null
 
-    fun rootConditionalCuts(source: SourceProofContext, cancellation: ExecutionControl): List<SourceEvidence> {
+    fun rootConditionalCuts(source: SourceProofContext, cancellation: ExecutionControl,
+        onUnprojectedSelection: ((LinearAuthorityQuery, List<LinearAuthorityCut>) -> Unit)? = null,
+    ): List<SourceEvidence> {
         val denseBaseline = denseRootBaseline
         val prepared = query ?: run {
             if (denseBaseline != null) pointPolicy?.observe("DenseFiniteQueryUnavailable")
@@ -201,6 +203,12 @@ internal class LinearAuthority(
                 pointPolicy?.observe("DenseFiniteSelectedOffered")
                 result += SourceEvidence(source.scope, SourceClaim.Consequence(cut.inequality), cut.derivation)
                 if (result.size == 2) break
+            }
+            if (result.isEmpty() && installed > 0 && onUnprojectedSelection != null &&
+                !cancellation() && budget.funding?.paused != true) {
+                val selectedRows = prepared.installedCuts.asSequence().filter { it >= family.ordinaryCuts }
+                    .sorted().map(rows::get).take(6).toList()
+                onUnprojectedSelection(prepared, selectedRows)
             }
         }
         return result
