@@ -82,7 +82,7 @@ internal class AbsRealCompletion(private val source: Problem, tolerance: SourceT
         val search = encoding(sample, counted)?.let { prepareSearch(sample, it, counted) }
         val found = search?.openSearch(null, counted, controls ?: SearchExecutionControlAdapter(counted), solveContext)
             ?.use { cursor -> (cursor.advance() as LpSolveStep.Completed).value } ?: Result.Undecided
-        val result = if (found is Result.Witness) Result.Witness(found.reals, withinTolerance = layout != null) else found
+        val result = if (found is Result.Witness) Result.Witness(found.reals, readsTolerance) else found
         return Completed(if (counted()) Result.Undecided else result, work)
     }
 

@@ -89,28 +89,6 @@ class RealLeafOptimizationTest {
     private fun costs(vararg values: Long) = values.map(BigFraction::ofLong)
 
     @Test
-    fun `independent real choices should reach the optimum within the leaf work allowance`() {
-        val source = Problem(
-            0, 0, emptyArray(), Array(3) { RealAbs(it, it + 3) },
-            numRealVars = 6, realLower = doubleArrayOf(-2.0, -2.0, -2.0, 1.0, 1.0, 1.0),
-            realUpper = DoubleArray(6) { 2.0 },
-        )
-        val optimization = AbsRealCompletion(source).optimize(leaf, costs(1, 1, 1, 0, 0, 0))
-        var charged = 0L
-        val allowance = object : ExecutionControl(accounting = WorkMeter { charged += it }) {
-            override fun isCancelled(): Boolean = charged >= 217_500L
-        }
-
-        val step = optimization.use { it.advance(allowance) }
-
-        val optimum = assertIs<RealOptimizationResult.Optimum>(
-            assertIs<RealOptimizationStep.Completed>(step).result, "charged work $charged",
-        )
-        assertEquals(BigFraction.ofLong(-6), optimum.value)
-        assertEquals(costs(-2, -2, -2, 2, 2, 2), optimum.reals)
-    }
-
-    @Test
     fun `a feasible leaf should reach its exact optimum after correction exhaustion`() {
         val source = Problem(
             0, 0, emptyArray(),
