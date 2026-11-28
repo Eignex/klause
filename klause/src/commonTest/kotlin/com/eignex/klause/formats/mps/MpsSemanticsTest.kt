@@ -8,6 +8,7 @@ import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.ir.UndeclaredRealBounds
@@ -460,4 +461,52 @@ class MpsSemanticsTest {
         assertNull(source.checkMpsWitness(listOf(BigFraction.ONE, BigFraction.ONE)))
         assertNotNull(source.checkMpsWitness(listOf(BigFraction.ZERO, BigFraction.ZERO)))
     }
+
+    @Test
+    fun `a bound beyond binary64 should read as an absent bound`() {
+        val source = assertNotNull(Mps.parse(
+            "ROWS\n N COST\nCOLUMNS\n X COST 1\nBOUNDS\n UP B X 1e400\nENDATA",
+        ).toLinearSourceProblem())
+
+        assertNull(source.variables.single().upper)
+    }
+
+    @Test
+    fun `the infinite bound threshold should decide which bounds are absent`() {
+        val model = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1\nBOUNDS\n UP B X 1e25\nENDATA")
+        val raised = SemanticOverrides(magnitudes = SourceMagnitudes(powerOfTen(30)))
+
+        val declared = assertNotNull(model.toLinearSourceProblem())
+        val widened = assertNotNull(model.toLinearSourceProblem(raised))
+
+        assertNull(declared.variables.single().upper)
+        assertEquals(powerOfTen(25), widened.variables.single().upper)
+    }
+
+    @Test
+    fun `a coefficient within the small threshold should leave its row`() {
+        val model = Mps.parse(
+            "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1\n Y COST 1 R 1e-12\nRHS\n RHS R 1\nENDATA",
+        )
+        val overrides = SemanticOverrides(magnitudes = SourceMagnitudes(
+            powerOfTen(20), smallCoefficient = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000_000L)),
+        ))
+
+        val source = assertNotNull(model.toLinearSourceProblem(overrides))
+
+        assertEquals(listOf(0), source.rows.single().terms.map { it.column })
+    }
+
+    @Test
+    fun `a coefficient reaching the large threshold should be rejected`() {
+        val model = Mps.parse("ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e16\nRHS\n RHS R 1\nENDATA")
+        val overrides = SemanticOverrides(magnitudes = SourceMagnitudes(
+            powerOfTen(20), largeCoefficient = powerOfTen(15),
+        ))
+
+        assertFailsWith<MpsLoweringException> { model.toLinearSourceProblem(overrides) }
+    }
+
+    private fun powerOfTen(exponent: Int): SemanticRational =
+        SemanticRational.of(parseBigInt("1" + "0".repeat(exponent)))
 }

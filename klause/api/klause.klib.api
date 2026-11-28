@@ -9626,12 +9626,14 @@ final class com.eignex.klause.ir/SearchHints { // com.eignex.klause.ir/SearchHin
 }
 
 final class com.eignex.klause.ir/SemanticOverrides { // com.eignex.klause.ir/SemanticOverrides|null[0]
-    constructor <init>(com.eignex.klause.ir/FloatSemantics? = ..., com.eignex.klause.ir/BoundsOverride<kotlin/Long>? = ..., com.eignex.klause.ir/BoundsOverride<com.eignex.klause.ir/SemanticRational>? = ..., com.eignex.klause.ir/SourceTolerance? = ..., kotlin/Boolean? = ..., com.eignex.klause.ir/OptimalityTolerance? = ...) // com.eignex.klause.ir/SemanticOverrides.<init>|<init>(com.eignex.klause.ir.FloatSemantics?;com.eignex.klause.ir.BoundsOverride<kotlin.Long>?;com.eignex.klause.ir.BoundsOverride<com.eignex.klause.ir.SemanticRational>?;com.eignex.klause.ir.SourceTolerance?;kotlin.Boolean?;com.eignex.klause.ir.OptimalityTolerance?){}[0]
+    constructor <init>(com.eignex.klause.ir/FloatSemantics? = ..., com.eignex.klause.ir/BoundsOverride<kotlin/Long>? = ..., com.eignex.klause.ir/BoundsOverride<com.eignex.klause.ir/SemanticRational>? = ..., com.eignex.klause.ir/SourceTolerance? = ..., kotlin/Boolean? = ..., com.eignex.klause.ir/OptimalityTolerance? = ..., com.eignex.klause.ir/SourceMagnitudes? = ...) // com.eignex.klause.ir/SemanticOverrides.<init>|<init>(com.eignex.klause.ir.FloatSemantics?;com.eignex.klause.ir.BoundsOverride<kotlin.Long>?;com.eignex.klause.ir.BoundsOverride<com.eignex.klause.ir.SemanticRational>?;com.eignex.klause.ir.SourceTolerance?;kotlin.Boolean?;com.eignex.klause.ir.OptimalityTolerance?;com.eignex.klause.ir.SourceMagnitudes?){}[0]
 
     final val feasibilityTolerance // com.eignex.klause.ir/SemanticOverrides.feasibilityTolerance|{}feasibilityTolerance[0]
         final fun <get-feasibilityTolerance>(): com.eignex.klause.ir/SourceTolerance? // com.eignex.klause.ir/SemanticOverrides.feasibilityTolerance.<get-feasibilityTolerance>|<get-feasibilityTolerance>(){}[0]
     final val floats // com.eignex.klause.ir/SemanticOverrides.floats|{}floats[0]
         final fun <get-floats>(): com.eignex.klause.ir/FloatSemantics? // com.eignex.klause.ir/SemanticOverrides.floats.<get-floats>|<get-floats>(){}[0]
+    final val magnitudes // com.eignex.klause.ir/SemanticOverrides.magnitudes|{}magnitudes[0]
+        final fun <get-magnitudes>(): com.eignex.klause.ir/SourceMagnitudes? // com.eignex.klause.ir/SemanticOverrides.magnitudes.<get-magnitudes>|<get-magnitudes>(){}[0]
     final val optimalityTolerance // com.eignex.klause.ir/SemanticOverrides.optimalityTolerance|{}optimalityTolerance[0]
         final fun <get-optimalityTolerance>(): com.eignex.klause.ir/OptimalityTolerance? // com.eignex.klause.ir/SemanticOverrides.optimalityTolerance.<get-optimalityTolerance>|<get-optimalityTolerance>(){}[0]
     final val pinAbsentOptionalValues // com.eignex.klause.ir/SemanticOverrides.pinAbsentOptionalValues|{}pinAbsentOptionalValues[0]
@@ -9647,7 +9649,8 @@ final class com.eignex.klause.ir/SemanticOverrides { // com.eignex.klause.ir/Sem
     final fun component4(): com.eignex.klause.ir/SourceTolerance? // com.eignex.klause.ir/SemanticOverrides.component4|component4(){}[0]
     final fun component5(): kotlin/Boolean? // com.eignex.klause.ir/SemanticOverrides.component5|component5(){}[0]
     final fun component6(): com.eignex.klause.ir/OptimalityTolerance? // com.eignex.klause.ir/SemanticOverrides.component6|component6(){}[0]
-    final fun copy(com.eignex.klause.ir/FloatSemantics? = ..., com.eignex.klause.ir/BoundsOverride<kotlin/Long>? = ..., com.eignex.klause.ir/BoundsOverride<com.eignex.klause.ir/SemanticRational>? = ..., com.eignex.klause.ir/SourceTolerance? = ..., kotlin/Boolean? = ..., com.eignex.klause.ir/OptimalityTolerance? = ...): com.eignex.klause.ir/SemanticOverrides // com.eignex.klause.ir/SemanticOverrides.copy|copy(com.eignex.klause.ir.FloatSemantics?;com.eignex.klause.ir.BoundsOverride<kotlin.Long>?;com.eignex.klause.ir.BoundsOverride<com.eignex.klause.ir.SemanticRational>?;com.eignex.klause.ir.SourceTolerance?;kotlin.Boolean?;com.eignex.klause.ir.OptimalityTolerance?){}[0]
+    final fun component7(): com.eignex.klause.ir/SourceMagnitudes? // com.eignex.klause.ir/SemanticOverrides.component7|component7(){}[0]
+    final fun copy(com.eignex.klause.ir/FloatSemantics? = ..., com.eignex.klause.ir/BoundsOverride<kotlin/Long>? = ..., com.eignex.klause.ir/BoundsOverride<com.eignex.klause.ir/SemanticRational>? = ..., com.eignex.klause.ir/SourceTolerance? = ..., kotlin/Boolean? = ..., com.eignex.klause.ir/OptimalityTolerance? = ..., com.eignex.klause.ir/SourceMagnitudes? = ...): com.eignex.klause.ir/SemanticOverrides // com.eignex.klause.ir/SemanticOverrides.copy|copy(com.eignex.klause.ir.FloatSemantics?;com.eignex.klause.ir.BoundsOverride<kotlin.Long>?;com.eignex.klause.ir.BoundsOverride<com.eignex.klause.ir.SemanticRational>?;com.eignex.klause.ir.SourceTolerance?;kotlin.Boolean?;com.eignex.klause.ir.OptimalityTolerance?;com.eignex.klause.ir.SourceMagnitudes?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.ir/SemanticOverrides.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.ir/SemanticOverrides.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.ir/SemanticOverrides.toString|toString(){}[0]
@@ -9690,8 +9693,27 @@ final class com.eignex.klause.ir/SourceIntDomains { // com.eignex.klause.ir/Sour
     }
 }
 
+final class com.eignex.klause.ir/SourceMagnitudes { // com.eignex.klause.ir/SourceMagnitudes|null[0]
+    constructor <init>(com.eignex.klause.ir/SemanticRational, com.eignex.klause.ir/SemanticRational = ..., com.eignex.klause.ir/SemanticRational? = ...) // com.eignex.klause.ir/SourceMagnitudes.<init>|<init>(com.eignex.klause.ir.SemanticRational;com.eignex.klause.ir.SemanticRational;com.eignex.klause.ir.SemanticRational?){}[0]
+
+    final val infiniteBound // com.eignex.klause.ir/SourceMagnitudes.infiniteBound|{}infiniteBound[0]
+        final fun <get-infiniteBound>(): com.eignex.klause.ir/SemanticRational // com.eignex.klause.ir/SourceMagnitudes.infiniteBound.<get-infiniteBound>|<get-infiniteBound>(){}[0]
+    final val largeCoefficient // com.eignex.klause.ir/SourceMagnitudes.largeCoefficient|{}largeCoefficient[0]
+        final fun <get-largeCoefficient>(): com.eignex.klause.ir/SemanticRational? // com.eignex.klause.ir/SourceMagnitudes.largeCoefficient.<get-largeCoefficient>|<get-largeCoefficient>(){}[0]
+    final val smallCoefficient // com.eignex.klause.ir/SourceMagnitudes.smallCoefficient|{}smallCoefficient[0]
+        final fun <get-smallCoefficient>(): com.eignex.klause.ir/SemanticRational // com.eignex.klause.ir/SourceMagnitudes.smallCoefficient.<get-smallCoefficient>|<get-smallCoefficient>(){}[0]
+
+    final fun component1(): com.eignex.klause.ir/SemanticRational // com.eignex.klause.ir/SourceMagnitudes.component1|component1(){}[0]
+    final fun component2(): com.eignex.klause.ir/SemanticRational // com.eignex.klause.ir/SourceMagnitudes.component2|component2(){}[0]
+    final fun component3(): com.eignex.klause.ir/SemanticRational? // com.eignex.klause.ir/SourceMagnitudes.component3|component3(){}[0]
+    final fun copy(com.eignex.klause.ir/SemanticRational = ..., com.eignex.klause.ir/SemanticRational = ..., com.eignex.klause.ir/SemanticRational? = ...): com.eignex.klause.ir/SourceMagnitudes // com.eignex.klause.ir/SourceMagnitudes.copy|copy(com.eignex.klause.ir.SemanticRational;com.eignex.klause.ir.SemanticRational;com.eignex.klause.ir.SemanticRational?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.ir/SourceMagnitudes.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.ir/SourceMagnitudes.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.ir/SourceMagnitudes.toString|toString(){}[0]
+}
+
 final class com.eignex.klause.ir/SourceSemantics { // com.eignex.klause.ir/SourceSemantics|null[0]
-    constructor <init>(com.eignex.klause.ir/SourceFormat, com.eignex.klause.ir/NumericAuthority = ..., com.eignex.klause.ir/FloatSemantics? = ..., com.eignex.klause.ir/UndeclaredIntegerBounds? = ..., com.eignex.klause.ir/UndeclaredRealBounds? = ..., com.eignex.klause.ir/SourceTolerance? = ..., kotlin/Boolean? = ..., com.eignex.klause.ir/OptimalityTolerance? = ...) // com.eignex.klause.ir/SourceSemantics.<init>|<init>(com.eignex.klause.ir.SourceFormat;com.eignex.klause.ir.NumericAuthority;com.eignex.klause.ir.FloatSemantics?;com.eignex.klause.ir.UndeclaredIntegerBounds?;com.eignex.klause.ir.UndeclaredRealBounds?;com.eignex.klause.ir.SourceTolerance?;kotlin.Boolean?;com.eignex.klause.ir.OptimalityTolerance?){}[0]
+    constructor <init>(com.eignex.klause.ir/SourceFormat, com.eignex.klause.ir/NumericAuthority = ..., com.eignex.klause.ir/FloatSemantics? = ..., com.eignex.klause.ir/UndeclaredIntegerBounds? = ..., com.eignex.klause.ir/UndeclaredRealBounds? = ..., com.eignex.klause.ir/SourceTolerance? = ..., kotlin/Boolean? = ..., com.eignex.klause.ir/OptimalityTolerance? = ..., com.eignex.klause.ir/SourceMagnitudes? = ...) // com.eignex.klause.ir/SourceSemantics.<init>|<init>(com.eignex.klause.ir.SourceFormat;com.eignex.klause.ir.NumericAuthority;com.eignex.klause.ir.FloatSemantics?;com.eignex.klause.ir.UndeclaredIntegerBounds?;com.eignex.klause.ir.UndeclaredRealBounds?;com.eignex.klause.ir.SourceTolerance?;kotlin.Boolean?;com.eignex.klause.ir.OptimalityTolerance?;com.eignex.klause.ir.SourceMagnitudes?){}[0]
 
     final val feasibilityTolerance // com.eignex.klause.ir/SourceSemantics.feasibilityTolerance|{}feasibilityTolerance[0]
         final fun <get-feasibilityTolerance>(): com.eignex.klause.ir/SourceTolerance? // com.eignex.klause.ir/SourceSemantics.feasibilityTolerance.<get-feasibilityTolerance>|<get-feasibilityTolerance>(){}[0]
@@ -9699,6 +9721,8 @@ final class com.eignex.klause.ir/SourceSemantics { // com.eignex.klause.ir/Sourc
         final fun <get-floats>(): com.eignex.klause.ir/FloatSemantics? // com.eignex.klause.ir/SourceSemantics.floats.<get-floats>|<get-floats>(){}[0]
     final val format // com.eignex.klause.ir/SourceSemantics.format|{}format[0]
         final fun <get-format>(): com.eignex.klause.ir/SourceFormat // com.eignex.klause.ir/SourceSemantics.format.<get-format>|<get-format>(){}[0]
+    final val magnitudes // com.eignex.klause.ir/SourceSemantics.magnitudes|{}magnitudes[0]
+        final fun <get-magnitudes>(): com.eignex.klause.ir/SourceMagnitudes? // com.eignex.klause.ir/SourceSemantics.magnitudes.<get-magnitudes>|<get-magnitudes>(){}[0]
     final val numericAuthority // com.eignex.klause.ir/SourceSemantics.numericAuthority|{}numericAuthority[0]
         final fun <get-numericAuthority>(): com.eignex.klause.ir/NumericAuthority // com.eignex.klause.ir/SourceSemantics.numericAuthority.<get-numericAuthority>|<get-numericAuthority>(){}[0]
     final val optimalityTolerance // com.eignex.klause.ir/SourceSemantics.optimalityTolerance|{}optimalityTolerance[0]
@@ -9718,7 +9742,8 @@ final class com.eignex.klause.ir/SourceSemantics { // com.eignex.klause.ir/Sourc
     final fun component6(): com.eignex.klause.ir/SourceTolerance? // com.eignex.klause.ir/SourceSemantics.component6|component6(){}[0]
     final fun component7(): kotlin/Boolean? // com.eignex.klause.ir/SourceSemantics.component7|component7(){}[0]
     final fun component8(): com.eignex.klause.ir/OptimalityTolerance? // com.eignex.klause.ir/SourceSemantics.component8|component8(){}[0]
-    final fun copy(com.eignex.klause.ir/SourceFormat = ..., com.eignex.klause.ir/NumericAuthority = ..., com.eignex.klause.ir/FloatSemantics? = ..., com.eignex.klause.ir/UndeclaredIntegerBounds? = ..., com.eignex.klause.ir/UndeclaredRealBounds? = ..., com.eignex.klause.ir/SourceTolerance? = ..., kotlin/Boolean? = ..., com.eignex.klause.ir/OptimalityTolerance? = ...): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.ir/SourceSemantics.copy|copy(com.eignex.klause.ir.SourceFormat;com.eignex.klause.ir.NumericAuthority;com.eignex.klause.ir.FloatSemantics?;com.eignex.klause.ir.UndeclaredIntegerBounds?;com.eignex.klause.ir.UndeclaredRealBounds?;com.eignex.klause.ir.SourceTolerance?;kotlin.Boolean?;com.eignex.klause.ir.OptimalityTolerance?){}[0]
+    final fun component9(): com.eignex.klause.ir/SourceMagnitudes? // com.eignex.klause.ir/SourceSemantics.component9|component9(){}[0]
+    final fun copy(com.eignex.klause.ir/SourceFormat = ..., com.eignex.klause.ir/NumericAuthority = ..., com.eignex.klause.ir/FloatSemantics? = ..., com.eignex.klause.ir/UndeclaredIntegerBounds? = ..., com.eignex.klause.ir/UndeclaredRealBounds? = ..., com.eignex.klause.ir/SourceTolerance? = ..., kotlin/Boolean? = ..., com.eignex.klause.ir/OptimalityTolerance? = ..., com.eignex.klause.ir/SourceMagnitudes? = ...): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.ir/SourceSemantics.copy|copy(com.eignex.klause.ir.SourceFormat;com.eignex.klause.ir.NumericAuthority;com.eignex.klause.ir.FloatSemantics?;com.eignex.klause.ir.UndeclaredIntegerBounds?;com.eignex.klause.ir.UndeclaredRealBounds?;com.eignex.klause.ir.SourceTolerance?;kotlin.Boolean?;com.eignex.klause.ir.OptimalityTolerance?;com.eignex.klause.ir.SourceMagnitudes?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.ir/SourceSemantics.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.ir/SourceSemantics.hashCode|hashCode(){}[0]
     final fun resolve(com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.ir/SourceSemantics.resolve|resolve(com.eignex.klause.ir.SemanticOverrides){}[0]

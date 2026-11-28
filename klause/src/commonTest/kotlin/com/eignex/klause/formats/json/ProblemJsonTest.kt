@@ -27,6 +27,7 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.StructuralKey
@@ -192,6 +193,11 @@ class ProblemJsonTest {
             optimalityTolerance = OptimalityTolerance(
                 SemanticRational.of(BIG_ONE, bigIntOf(1_000_000)),
                 SemanticRational.of(BIG_ONE, bigIntOf(10_000)),
+            ),
+            magnitudes = SourceMagnitudes(
+                SemanticRational.ofLong(1_000_000),
+                SemanticRational.of(BIG_ONE, bigIntOf(1_000_000)),
+                SemanticRational.ofLong(1_000_000_000),
             ),
         ).resolve(
             SemanticOverrides(

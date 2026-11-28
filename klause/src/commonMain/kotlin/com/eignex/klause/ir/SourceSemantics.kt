@@ -129,6 +129,28 @@ data class OptimalityTolerance(
     val isExact: Boolean get() = absolute.numerator.isZero() && relative.numerator.isZero()
 }
 
+/**
+ * Magnitude conventions of a numeric source. A bound or row side of magnitude at least [infiniteBound] is
+ * absent. A coefficient of magnitude at most [smallCoefficient] is zero. A coefficient of magnitude at least
+ * [largeCoefficient] is rejected; null admits every magnitude.
+ */
+data class SourceMagnitudes(
+    /** Least magnitude at which a bound or row side is infinite. */
+    val infiniteBound: SemanticRational,
+    /** Greatest coefficient magnitude read as zero. */
+    val smallCoefficient: SemanticRational = SemanticRational.ZERO,
+    /** Least coefficient magnitude that is rejected, or null for no limit. */
+    val largeCoefficient: SemanticRational? = null,
+) {
+    init {
+        require(infiniteBound.numerator.signum() > 0) { "infinite bound threshold must be positive" }
+        require(smallCoefficient.numerator.signum() >= 0) { "small coefficient threshold must be nonnegative" }
+        require(largeCoefficient == null || largeCoefficient > smallCoefficient) {
+            "large coefficient threshold must exceed the small coefficient threshold"
+        }
+    }
+}
+
 // Slack of the formats that accept numerical results by default. It is absolute only, so a row's slack does not
 // grow with the magnitude of its terms; a caller who wants a scale-dependent slack overrides the relative part.
 internal val numericalSourceTolerance: SourceTolerance = SourceTolerance(
@@ -164,6 +186,8 @@ data class SourceSemantics(
     val pinAbsentOptionalValues: Boolean? = null,
     /** Numerical optimality gap; zero components require equal objective values, null makes this inapplicable. */
     val optimalityTolerance: OptimalityTolerance? = null,
+    /** Infinity and coefficient magnitude conventions, or null when the source reads every number literally. */
+    val magnitudes: SourceMagnitudes? = null,
 ) {
     /** Resolve caller semantics before lowering, rejecting every inapplicable override. */
     fun resolve(overrides: SemanticOverrides = SemanticOverrides()): EffectiveSourceSemantics {
@@ -182,6 +206,9 @@ data class SourceSemantics(
         }
         require(overrides.optimalityTolerance == null || optimalityTolerance != null) {
             "optimality tolerance does not apply to $format"
+        }
+        require(overrides.magnitudes == null || magnitudes != null) {
+            "magnitude thresholds do not apply to $format"
         }
         return EffectiveSourceSemantics(
             declared = this,
@@ -202,6 +229,7 @@ data class SourceSemantics(
                 feasibilityTolerance = overrides.feasibilityTolerance ?: feasibilityTolerance,
                 pinAbsentOptionalValues = overrides.pinAbsentOptionalValues ?: pinAbsentOptionalValues,
                 optimalityTolerance = effectiveOptimality(overrides),
+                magnitudes = overrides.magnitudes ?: magnitudes,
             ),
         )
     }
@@ -259,6 +287,8 @@ data class SemanticOverrides(
     val pinAbsentOptionalValues: Boolean? = null,
     /** Replacement absolute and relative optimality gap. */
     val optimalityTolerance: OptimalityTolerance? = null,
+    /** Replacement infinity and coefficient magnitude conventions. */
+    val magnitudes: SourceMagnitudes? = null,
 )
 
 /** Declared defaults and the effective caller contract retained with a lowered source and its results. */
