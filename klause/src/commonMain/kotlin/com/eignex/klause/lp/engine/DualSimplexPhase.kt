@@ -78,8 +78,7 @@ internal class DualSimplexPhase(
         termination = null
         var useCached = cachedValues
         var valueUpdates = 0
-        val carryValues = model.exactState != null && !artificialBounds.active &&
-            (0 until model.numVars).all { numerical.costD(it) == 0.0 }
+        val carryValues = model.exactState != null && !artificialBounds.active
         val beta = workspace.dualBeta
         val pivotRowEntry = pivotRowEntries // ρ·A_j per nonbasic, reused by the bound-flip ratio test
         val ratioBuf = enteringRatios // |d_j / a_j| per eligible nonbasic
@@ -124,7 +123,7 @@ internal class DualSimplexPhase(
 
                 SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
             }
-            haveBeta = true
+            haveBeta = valueUpdates == 0
             monitor.sample(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL, beta)
             // Leaving: the most infeasible basic bound, scored by Devex — violation² / γ_i (approximate
             // dual steepest edge). Verify the chosen weight against the pivotal row which this iteration
@@ -183,7 +182,7 @@ internal class DualSimplexPhase(
                     )
                 }
                 if (control.workExhausted()) {
-                    return stop(LpFloatTermination.WORK, true)
+                    return stop(LpFloatTermination.WORK, haveBeta)
                 }
             }
 
@@ -295,8 +294,12 @@ internal class DualSimplexPhase(
             val leaving = basicVar[r]
             val enteringSeat = if (carryValues && choice.flipCount == 0 &&
                 valueUpdates < DUAL_VALUE_REFRESH_INTERVAL - 1
-            ) seat(numerical, q) else Double.NaN
-            status[leaving] = sideStatus(model, leaving, upper = !belowLower)
+            ) seat(numerical, status[q], q) else Double.NaN
+            val leavingSide = sideStatus(model, leaving, upper = !belowLower)
+            val carried = enteringSeat.isFinite() &&
+                carryPivotValues(beta, spike, r, seat(numerical, leavingSide, leaving), enteringSeat)
+            if (carryValues) haveBeta = false
+            status[leaving] = leavingSide
             basicVar[r] = q
             status[q] = VarStatus.BASIC
             observations.pivots++
@@ -305,7 +308,7 @@ internal class DualSimplexPhase(
             // frame; a failed one gives up soundly.
             when (operations.foldPivot(r, q, leaving)) {
                 PivotFold.UPDATED -> {
-                    if (enteringSeat.isFinite() && carryPivotValues(beta, spike, r, seat(numerical, leaving), enteringSeat)) {
+                    if (carried) {
                         useCached = true
                         valueUpdates++
                     }
@@ -319,7 +322,7 @@ internal class DualSimplexPhase(
         return stop(LpFloatTermination.PIVOTS, haveBeta)
     }
 
-    private fun seat(numerical: LpScalingView, column: Int): Double = when (status[column]) {
+    private fun seat(numerical: LpScalingView, side: VarStatus, column: Int): Double = when (side) {
         VarStatus.AT_UPPER -> numerical.upperD(column)
         VarStatus.AT_LOWER, VarStatus.FIXED -> numerical.lowerD(column)
         VarStatus.BASIC, VarStatus.FREE -> 0.0
