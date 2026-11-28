@@ -6,16 +6,17 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 
 // Edges come in forward/reverse pairs: even indices are forward edges, odd ones their residual reverses.
+// Their residual capacities sum to the original capacity, and the reverse capacity is the forward flow.
 //
-// Two lifetimes. Rebuild (reset + addEdge) refills plain lists per fire, for the count-var, optional and
+// Two lifetimes. Rebuild (reset + addEdge) refills primitive storage per fire, for the count-var, optional and
 // first-fire paths. Persistent (freeze) copies the residual capacities onto the undo trail, so the flow
 // survives across fires and restores on backtrack: the edge set spans the root domains, and a fire only
 // blocks edges whose value left, rerouting any unit they carried.
 internal class GccFlowBuilder {
     private var adj: Array<IntArrayList> = emptyArray()
-    private val edgeTo = IntArrayList()
-    private val cap = IntArrayList()
-    private val originalCap = IntArrayList()
+    private var edgeTo = emptyIntArray()
+    private var cap = emptyIntArray()
+    private var edgeCount = 0
 
     // Non-null once frozen; capGet and capSet route through it so the flow rolls back with the trail.
     private var revCap: RevIntArray? = null
@@ -33,7 +34,9 @@ internal class GccFlowBuilder {
 
     private fun isRemoved(e: Int): Boolean = (removed?.get(e) ?: 0) == 1
 
-    private fun capGet(e: Int): Int = if (isRemoved(e)) 0 else (revCap?.get(e) ?: cap[e])
+    private fun storedCap(e: Int): Int = revCap?.get(e) ?: cap[e]
+
+    private fun capGet(e: Int): Int = if (isRemoved(e)) 0 else storedCap(e)
 
     private fun capSet(e: Int, v: Int) {
         val r = revCap
@@ -52,21 +55,17 @@ internal class GccFlowBuilder {
             edgeIter = IntArray(nodes)
         }
         for (i in 0 until nodes) adj[i].clear()
-        edgeTo.clear()
-        cap.clear()
-        originalCap.clear()
+        edgeCount = 0
         revCap = null
         removed = null
         numNodes = nodes
     }
 
-    val edgeCount: Int get() = edgeTo.size
-
     fun freeze(state: PropagationState) {
-        val r = RevIntArray(state, cap.size)
-        for (e in 0 until cap.size) r[e] = cap[e]
+        val r = RevIntArray(state, edgeCount)
+        for (e in 0 until edgeCount) r[e] = cap[e]
         revCap = r
-        removed = RevIntArray(state, cap.size)
+        removed = RevIntArray(state, edgeCount)
     }
 
     val frozen: Boolean get() = revCap != null
@@ -80,8 +79,8 @@ internal class GccFlowBuilder {
     }
 
     fun resetFlow() {
-        for (e in 0 until edgeTo.size step 2) {
-            capSet(e, originalCap[e])
+        for (e in 0 until edgeCount step 2) {
+            capSet(e, storedCap(e) + storedCap(e + 1))
             capSet(e + 1, 0)
         }
     }
@@ -156,19 +155,23 @@ internal class GccFlowBuilder {
     }
 
     fun addEdge(u: Int, v: Int, c: Int): Int {
-        val eIdx = edgeTo.size
-        edgeTo.add(v)
-        cap.add(c)
-        originalCap.add(c)
+        val eIdx = edgeCount
+        if (eIdx == edgeTo.size) {
+            val capacity = maxOf(8, 2 * eIdx)
+            edgeTo = edgeTo.copyOf(capacity)
+            cap = cap.copyOf(capacity)
+        }
+        edgeTo[eIdx] = v
+        cap[eIdx] = c
         adj[u].add(eIdx)
-        edgeTo.add(u)
-        cap.add(0)
-        originalCap.add(0)
+        edgeTo[eIdx + 1] = u
+        cap[eIdx + 1] = 0
         adj[v].add(eIdx + 1)
+        edgeCount += 2
         return eIdx
     }
 
-    fun flowOf(eIdx: Int): Int = if (isRemoved(eIdx)) 0 else originalCap[eIdx] - (revCap?.get(eIdx) ?: cap[eIdx])
+    fun flowOf(eIdx: Int): Int = if (eIdx % 2 == 0) capGet(eIdx + 1) else -capGet(eIdx)
 
     fun residualReachable(source: Int): BooleanArray {
         val seen = BooleanArray(numNodes)
