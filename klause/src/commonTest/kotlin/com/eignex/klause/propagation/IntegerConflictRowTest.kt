@@ -218,6 +218,19 @@ class IntegerConflictRowTest {
     }
 
     @Test
+    fun `resolution should floor the negative bound after coefficient normalization`() {
+        val left = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1, 2),
+            arrayOf(bigIntOf(2), bigIntOf(1), bigIntOf(3)), bigIntOf(-1), useLo = true))
+        val right = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1, 2),
+            arrayOf(bigIntOf(-2), bigIntOf(1), bigIntOf(1)), bigIntOf(-2), useLo = true))
+
+        val result = requireNotNull(left.resolve(right, 0))
+
+        assertEquals(listOf(bigIntOf(1), bigIntOf(2)), result.coefficients.toList())
+        assertEquals(bigIntOf(-2), result.bound)
+    }
+
+    @Test
     fun `large coefficient arithmetic should observe cancellation before its primitive`() {
         val row = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
             arrayOf(bigIntOf(1) shl 4096, bigIntOf(1)), bigIntOf(0), useLo = true))

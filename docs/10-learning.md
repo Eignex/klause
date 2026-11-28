@@ -395,6 +395,9 @@ exact activity and gcd normalization with downward rounding of the upper bound.
 Normalized rows retain sorted coordinates; cancellation merges their terms in linear
 time and removes zero coefficients before normalization.
 Unit cancellation scales retain immutable coefficient values without identity products.
+When both scaled terms and their sum fit by construction, cancellation combines them
+in signed words. Wider operands use exact arithmetic. Both paths use the same scalar
+work and modeled allocation charges.
 Ordered source coordinates use array normalization directly; unordered, repeated or
 zero terms pass through aggregation before normalization.
 Once the coefficient gcd reaches one, normalization copies the canonical terms and

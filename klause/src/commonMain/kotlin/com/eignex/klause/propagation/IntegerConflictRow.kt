@@ -25,8 +25,10 @@ import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toLong
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
+import kotlin.math.abs
 
 internal class IntegerConflictRow private constructor(
     val variables: IntArray,
@@ -166,8 +168,12 @@ internal class IntegerConflictRow private constructor(
         return false
     }
 
-    fun resolve(other: IntegerConflictRow, variable: Int,
-        budget: ArithmeticLearningBudget? = null): IntegerConflictRow? {
+    fun resolve(
+        other: IntegerConflictRow,
+        variable: Int,
+        budget: ArithmeticLearningBudget? = null,
+        compact: Boolean = true,
+    ): IntegerConflictRow? {
         if (guard != Lit.NONE && other.guard != Lit.NONE && guard != other.guard) return null
         val a = coefficient(variable)
         val b = other.coefficient(variable)
@@ -175,9 +181,11 @@ internal class IntegerConflictRow private constructor(
         budget?.scalar(a, b)
         val aMagnitude = a.abs()
         val bMagnitude = b.abs()
-        val divisor = aMagnitude.gcd(bMagnitude)
+        val divisor = coefficientGcd(aMagnitude, bMagnitude, compact)
         val left = if (bMagnitude == divisor) BIG_ONE else bMagnitude / divisor
         val right = if (aMagnitude == divisor) BIG_ONE else aMagnitude / divisor
+        val leftWord = if (compact && fitsProductWord(left)) left.toLong() else 0L
+        val rightWord = if (compact && fitsProductWord(right)) right.toLong() else 0L
         val required = variables.size.toLong() + other.variables.size
         budget?.spend(bytes = required * 16)
         if (required > Int.MAX_VALUE) return null
@@ -192,22 +200,35 @@ internal class IntegerConflictRow private constructor(
             val firstVariable = variables.getOrElse(first) { Int.MAX_VALUE }
             val secondVariable = other.variables.getOrElse(second) { Int.MAX_VALUE }
             val nextVariable = minOf(firstVariable, secondVariable)
-            var coefficient = BIG_ZERO
-            if (first < variables.size && firstVariable == nextVariable) {
-                budget?.scalar(coefficients[first], left)
-                coefficient = if (left == BIG_ONE) coefficients[first] else coefficients[first] * left
-                first++
-            }
-            if (second < other.variables.size && secondVariable == nextVariable) {
-                budget?.scalar(other.coefficients[second], right)
-                val contribution = if (right == BIG_ONE) {
-                    other.coefficients[second]
-                } else {
-                    other.coefficients[second] * right
+            val coefficient = when {
+                firstVariable < secondVariable || second == other.variables.size -> {
+                    val term = coefficients[first++]
+                    budget?.scalar(term, left)
+                    scaled(term, left, leftWord)
                 }
-                budget?.scalar(coefficient, contribution)
-                coefficient += contribution
-                second++
+                secondVariable < firstVariable || first == variables.size -> {
+                    val term = other.coefficients[second++]
+                    budget?.scalar(term, right)
+                    val contribution = scaled(term, right, rightWord)
+                    budget?.scalar(BIG_ZERO, contribution)
+                    contribution
+                }
+                else -> {
+                    val firstTerm = coefficients[first++]
+                    val secondTerm = other.coefficients[second++]
+                    budget?.scalar(firstTerm, left)
+                    budget?.scalar(secondTerm, right)
+                    val word = compactSum(firstTerm, leftWord, secondTerm, rightWord)
+                    if (word != null) {
+                        budget?.scalarWordPair()
+                        bigIntOf(word)
+                    } else {
+                        val firstProduct = scaled(firstTerm, left, leftWord)
+                        val secondProduct = scaled(secondTerm, right, rightWord)
+                        budget?.scalar(firstProduct, secondProduct)
+                        firstProduct + secondProduct
+                    }
+                }
             }
             if (coefficient != BIG_ZERO) {
                 mergedVariables[size] = nextVariable
@@ -216,10 +237,10 @@ internal class IntegerConflictRow private constructor(
         }
         budget?.scalar(bound, left)
         budget?.scalar(other.bound, right)
-        val firstBound = if (left == BIG_ONE) bound else bound * left
-        val secondBound = if (right == BIG_ONE) other.bound else other.bound * right
-        return normalizedSorted(mergedVariables, mergedCoefficients, size, firstBound + secondBound,
-            if (guard != Lit.NONE) guard else other.guard, budget)
+        val mergedBound = compactSum(bound, leftWord, other.bound, rightWord)?.let { bigIntOf(it) } ?:
+            (scaled(bound, left, leftWord) + scaled(other.bound, right, rightWord))
+        return normalizedSorted(mergedVariables, mergedCoefficients, size, mergedBound,
+            if (guard != Lit.NONE) guard else other.guard, budget, compact)
     }
 
     companion object {
@@ -293,12 +314,12 @@ internal class IntegerConflictRow private constructor(
         }
 
         private fun normalizedSorted(variables: IntArray, coefficients: Array<BigInt>, size: Int,
-            bound: BigInt, guard: Int, budget: ArithmeticLearningBudget?): IntegerConflictRow? {
+            bound: BigInt, guard: Int, budget: ArithmeticLearningBudget?, compact: Boolean = false): IntegerConflictRow? {
             if (size == 0) return null
             var divisor = BIG_ZERO
             for (index in 0 until size) {
                 budget?.scalar(divisor, coefficients[index])
-                divisor = divisor.gcd(coefficients[index].abs())
+                divisor = coefficientGcd(divisor, coefficients[index], compact)
                 if (divisor == BIG_ONE) break
             }
             budget?.spend(work = size.toLong(), bytes = size.toLong() * 16)
@@ -306,13 +327,46 @@ internal class IntegerConflictRow private constructor(
                 for (index in 0 until size) budget?.scalar(coefficients[index], BIG_ONE)
                 return IntegerConflictRow(variables.copyOf(size), coefficients.copyOfRange(0, size), bound, guard)
             }
-            val normalized = Array(size) {
-                budget?.scalar(coefficients[it], divisor)
-                coefficients[it] / divisor
+            val divisorWord = if (compact && divisor.fitsLong()) divisor.toLong() else 0L
+            val normalized = Array(size) { index ->
+                val coefficient = coefficients[index]
+                budget?.scalar(coefficient, divisor)
+                if (divisorWord != 0L && coefficient.fitsLong()) bigIntOf(coefficient.toLong() / divisorWord)
+                else coefficient / divisor
             }
             budget?.scalar(bound, divisor)
-            return IntegerConflictRow(variables.copyOf(size), normalized, floorDiv(bound, divisor), guard)
+            val rounded = if (divisorWord != 0L && bound.fitsLong()) {
+                bigIntOf(floorDivLong(bound.toLong(), divisorWord))
+            } else floorDiv(bound, divisor)
+            return IntegerConflictRow(variables.copyOf(size), normalized, rounded, guard)
         }
+
+        private fun coefficientGcd(left: BigInt, right: BigInt, compact: Boolean): BigInt {
+            if (!compact || left.magnitudeBitLength() >= Long.SIZE_BITS ||
+                right.magnitudeBitLength() >= Long.SIZE_BITS) return left.gcd(right.abs())
+            var a = abs(left.toLong())
+            var b = abs(right.toLong())
+            while (b != 0L) {
+                val remainder = a % b
+                a = b
+                b = remainder
+            }
+            return bigIntOf(a)
+        }
+
+        private fun scaled(coefficient: BigInt, scale: BigInt, scaleWord: Long): BigInt = when {
+            scale == BIG_ONE -> coefficient
+            scaleWord != 0L && fitsProductWord(coefficient) -> bigIntOf(coefficient.toLong() * scaleWord)
+            else -> coefficient * scale
+        }
+
+        private fun compactSum(first: BigInt, left: Long, second: BigInt, right: Long): Long? {
+            if (left == 0L || right == 0L || !fitsProductWord(first) || !fitsProductWord(second)) return null
+            return first.toLong() * left + second.toLong() * right
+        }
+
+        // Two signed products of 31-bit magnitudes and their sum fit in a signed word.
+        private fun fitsProductWord(value: BigInt): Boolean = value.magnitudeBitLength() < Int.SIZE_BITS
 
         internal fun endpoint(residual: BigInt, coefficient: BigInt): BigInt =
             if (coefficient > BIG_ZERO) floorDiv(residual, coefficient) else ceilDiv(residual, coefficient)
