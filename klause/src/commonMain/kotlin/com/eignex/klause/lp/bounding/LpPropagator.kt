@@ -22,6 +22,7 @@ import com.eignex.klause.lp.engine.LpPrimalGuidance
 import com.eignex.klause.lp.engine.LpScopedMetrics
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
+import com.eignex.klause.lp.engine.RootLpQueryProbe
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolver
@@ -469,6 +470,7 @@ internal class LpPropagator(
         token: ExecutionControl = cancellation,
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+        rootProbe: RootLpQueryProbe? = null,
     ): CertifiedLpResult? =
         solveOwned {
             floatContinuation = 0L
@@ -480,6 +482,7 @@ internal class LpPropagator(
                 observer = certificationObserver,
                 sparsePointRecovery = sparsePointRecovery,
                 claim = claim,
+                rootProbe = rootProbe,
             ).also { solved = true }
         }
 
