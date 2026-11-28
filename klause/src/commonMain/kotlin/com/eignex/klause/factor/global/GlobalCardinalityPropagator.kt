@@ -3,6 +3,7 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.factor.global.internals.GccAssignmentReplay
+import com.eignex.klause.factor.global.internals.GccCover
 import com.eignex.klause.factor.global.internals.GccIncrementalState
 import com.eignex.klause.factor.global.internals.GccPropCache
 import com.eignex.klause.factor.table.internals.allEventWatches
@@ -23,22 +24,21 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
-import com.eignex.util.collections.MutableLongIntMap
 
 internal class GlobalCardinalityPropagator(
     val boolVars: IntArray,
     val intVars: IntArray,
     private val xs: IntArray,
-    private val cover: LongArray,
+    private val coverGroups: GccCover,
     private val countVars: IntArray?,
-    private val countLow: IntArray?,
-    private val countHigh: IntArray?,
     private val closed: Boolean,
     private val presents: IntArray,
-    private val coverIndexByValue: MutableLongIntMap,
     private val definitelyPresentGccFn: (Int, PropagationState) -> Boolean,
     private val definitelyAbsentGccFn: (Int, PropagationState) -> Boolean,
 ) : Propagator {
+
+    private val cover = coverGroups.values
+    private val coverIndexByValue = coverGroups.indexByValue
 
     override val expensiveBake: Boolean get() = xs.isNotEmpty()
 
@@ -49,14 +49,7 @@ internal class GlobalCardinalityPropagator(
 
     override val consumesIntEventDelta: Boolean = presents.isEmpty()
 
-    private val closedCover by lazy {
-        val sorted = cover.sortedArray()
-        var size = 0
-        for (value in sorted) {
-            if (size == 0 || sorted[size - 1] != value) sorted[size++] = value
-        }
-        if (size == sorted.size) sorted else sorted.copyOf(size)
-    }
+    private val closedCover by lazy { cover.sortedArray() }
 
     private val xsIndexOf: MutableIntIntMap = MutableIntIntMap(xs.size)
 
@@ -136,6 +129,13 @@ internal class GlobalCardinalityPropagator(
             bounds(cv[k])
         }
 
+        fun countBound(entry: Int, isMin: Boolean) {
+            val x = requireNotNull(countVars)[entry]
+            val domain = state.intDomains[x]
+            val value = if (isMin) domain.min else domain.max
+            add(state.boundLiteral(x, isMin, value, state.undo.size, state.currentLevel))
+        }
+
         fun presence() {
             presencePremiseLits(state).forEach { add(it) }
         }
@@ -205,7 +205,7 @@ internal class GlobalCardinalityPropagator(
                 if (d !== root && mayHaveOutsideValue(root, cover.size.toLong())) lacksOutside(x)
             }
         }
-        for (k in cover.indices) countBounds(k)
+        if (countVars != null) for (entry in countVars.indices) countBounds(entry)
         presence()
     }
 
@@ -323,6 +323,99 @@ internal class GlobalCardinalityPropagator(
         for (i in 0 until n) inc.domRef[i].set(state.intDomains[inc.xs[i]])
     }
 
+    private fun checkFixedCounts(
+        state: PropagationState,
+        effectiveXs: IntArray,
+        counted: IntArray,
+        definite: IntArray,
+        possible: IntArray,
+    ): Boolean {
+        val lo = requireNotNull(coverGroups.lowerBounds)
+        val hi = requireNotNull(coverGroups.upperBounds)
+        for (k in cover.indices) {
+            if (lo[k] > hi[k]) return false
+            if (lo[k] > possible[k]) {
+                state.propagatorFailures[this] = possibleReason(state, counted, k).build()
+                return false
+            }
+            if (hi[k] < definite[k]) {
+                state.propagatorFailures[this] = pinnedReason(state, effectiveXs, k).build()
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun tightenVariableCounts(
+        state: PropagationState,
+        countVars: IntArray,
+        effectiveXs: IntArray,
+        counted: IntArray,
+        definite: IntArray,
+        possible: IntArray,
+    ): Boolean {
+        for (entry in countVars.indices) {
+            val k = coverGroups.groupOf(entry)
+            val cv = countVars[entry]
+            if (definite[k] > state.intDomains[cv].min &&
+                !state.tightenIntMin(cv, definite[k].toLong(), pinnedReason(state, effectiveXs, k).build())
+            ) {
+                state.propagatorFailures[this] =
+                    pinnedReason(state, effectiveXs, k).apply { countBounds(entry) }.build()
+                return false
+            }
+            if (possible[k] < state.intDomains[cv].max &&
+                !state.tightenIntMax(cv, possible[k].toLong(), possibleReason(state, counted, k).build())
+            ) {
+                state.propagatorFailures[this] =
+                    possibleReason(state, counted, k).apply { countBounds(entry) }.build()
+                return false
+            }
+        }
+        return !coverGroups.hasRepeatedValues || shareCountBounds(state, countVars)
+    }
+
+    // Entry equality holds independently of which counted positions are present.
+    private fun shareCountBounds(state: PropagationState, countVars: IntArray): Boolean {
+        val lowerEntry = IntArray(cover.size) { -1 }
+        val upperEntry = IntArray(cover.size) { -1 }
+        for (entry in countVars.indices) {
+            val k = coverGroups.groupOf(entry)
+            val domain = state.intDomains[countVars[entry]]
+            val lower = lowerEntry[k]
+            val upper = upperEntry[k]
+            if (lower < 0 || domain.min > state.intDomains[countVars[lower]].min) lowerEntry[k] = entry
+            if (upper < 0 || domain.max < state.intDomains[countVars[upper]].max) upperEntry[k] = entry
+        }
+        for (entry in countVars.indices) {
+            val k = coverGroups.groupOf(entry)
+            val cv = countVars[entry]
+            val lower = lowerEntry[k]
+            val upper = upperEntry[k]
+            val min = state.intDomains[countVars[lower]].min
+            val max = state.intDomains[countVars[upper]].max
+            if (min > state.intDomains[cv].min &&
+                !state.tightenIntMin(cv, min, Reason(state).apply { countBound(lower, isMin = true) }.build())
+            ) {
+                state.propagatorFailures[this] = Reason(state).apply {
+                    countBound(lower, isMin = true)
+                    countBound(entry, isMin = false)
+                }.build()
+                return false
+            }
+            if (max < state.intDomains[cv].max &&
+                !state.tightenIntMax(cv, max, Reason(state).apply { countBound(upper, isMin = false) }.build())
+            ) {
+                state.propagatorFailures[this] = Reason(state).apply {
+                    countBound(upper, isMin = false)
+                    countBound(entry, isMin = true)
+                }.build()
+                return false
+            }
+        }
+        return true
+    }
+
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val cache = (state.refPayload[factorId] as? GccPropCache) ?: run {
             val fresh = GccPropCache(arrayOfNulls(intVars.size))
@@ -397,48 +490,23 @@ internal class GlobalCardinalityPropagator(
                 possible[k] = incCounts.possible[k]
             }
         }
-        for (k in cover.indices) {
-            val target = cover[k]
-            if (cvArr != null) {
-                val cv = cvArr[k]
-                if (definite[k] > state.intDomains[cv].min &&
-                    !state.tightenIntMin(cv, definite[k].toLong(), pinnedReason(state, effectiveXs, k).build())
-                ) {
-                    state.propagatorFailures[this] =
-                        pinnedReason(state, effectiveXs, k).apply { countBounds(k) }.build()
-                    return false
-                }
-                if (possible[k] < state.intDomains[cv].max &&
-                    !state.tightenIntMax(cv, possible[k].toLong(), possibleReason(state, counted, k).build())
-                ) {
-                    state.propagatorFailures[this] = possibleReason(state, counted, k).apply { countBounds(k) }.build()
-                    return false
-                }
-            } else {
-                if (requireNotNull(countLow)[k] > possible[k]) {
-                    state.propagatorFailures[this] = possibleReason(state, counted, k).build()
-                    return false
-                }
-                if (requireNotNull(countHigh)[k] < definite[k]) {
-                    state.propagatorFailures[this] = pinnedReason(state, effectiveXs, k).build()
-                    return false
-                }
+        val countsFeasible = if (cvArr == null) {
+            checkFixedCounts(state, effectiveXs, counted, definite, possible)
+        } else {
+            tightenVariableCounts(state, cvArr, effectiveXs, counted, definite, possible)
+        }
+        if (!countsFeasible) return false
+        if (xs.isEmpty() || maybeXs.isNotEmpty()) return true
+        val lo = coverGroups.lowerBounds ?: IntArray(m)
+        val hi = coverGroups.upperBounds ?: IntArray(m) { n }
+        if (cvArr != null) {
+            for (entry in cvArr.indices) {
+                val k = coverGroups.groupOf(entry)
+                val cd = state.intDomains[cvArr[entry]]
+                lo[k] = maxOf(lo[k], cd.min.toInt())
+                hi[k] = minOf(hi[k], cd.max.toInt())
             }
         }
-        if (xs.isEmpty()) return true
-        val lo = IntArray(m)
-        val hi = IntArray(m)
-        for (k in 0 until m) {
-            if (cvArr != null) {
-                val cd = state.intDomains[cvArr[k]]
-                lo[k] = cd.min.toInt()
-                hi[k] = cd.max.toInt()
-            } else {
-                lo[k] = requireNotNull(countLow)[k]
-                hi[k] = requireNotNull(countHigh)[k]
-            }
-        }
-        if (maybeXs.isNotEmpty()) return true
         val source = 0
         val sink = 1
         // Node ids: variable i is `2 + i`, cover value k is `2 + n + k`.
@@ -554,10 +622,12 @@ internal class GlobalCardinalityPropagator(
                 if (otherNode != -1 && hasOtherVar[i]) xToOtherEdgeIdx[i] = flow.addEdge(2 + i, otherNode, 1)
             }
             for (k in 0 until m) {
-                if (lo[k] > hi[k]) return false
-                excess[2 + n + k] -= lo[k]
-                excess[sink] += lo[k]
-                val aboveMinimum = flow.addEdge(firstValue + k, sink, hi[k] - lo[k])
+                val minimum = maxOf(0, lo[k])
+                val maximum = minOf(n, hi[k])
+                if (minimum > maximum) return false
+                excess[2 + n + k] -= minimum
+                excess[sink] += minimum
+                val aboveMinimum = flow.addEdge(firstValue + k, sink, maximum - minimum)
                 replay?.aboveMinimum?.set(k, aboveMinimum)
             }
             if (otherNode != -1) flow.addEdge(otherNode, sink, n)

@@ -138,6 +138,53 @@ class GlobalCardinalityInvariantTest {
     }
 
     @Test
+    fun `feasible seeding should fill one occurrence for both cover entries`() {
+        val p = problem(intArrayOf(0, 1), intArrayOf(0, 0), intArrayOf(1, 1), intArrayOf(1, 1))
+        val state = LocalSearchState(LocalSearchModel.open(p), Random(0))
+
+        assertTrue(state.factors[0].seedFeasible(state, 0))
+
+        state.recompute()
+        assertFalse(state.factors[0].isViolated(state, 0))
+    }
+
+    @Test
+    fun `feasible seeding should reject an invalid seed with repeated positions and cover entries`() {
+        val p = problem(intArrayOf(0, 0, 1), intArrayOf(0, 0), intArrayOf(1, 1), intArrayOf(1, 1), domainHi = 1)
+        val state = LocalSearchState(LocalSearchModel.open(p), Random(0))
+
+        assertFalse(state.factors[0].seedFeasible(state, 0))
+    }
+
+    @Test
+    fun `moving to a repeated cover value should satisfy both count entries`() {
+        val p = problem(intArrayOf(0), intArrayOf(1, 1), intArrayOf(1, 1), intArrayOf(1, 1))
+        val state = LocalSearchState(LocalSearchModel.open(p), Random(0))
+        state.assignment.setInt(0, 0)
+        state.recompute()
+
+        val delta = state.factors[0].deltaIfIntSet(state, 0, 0, 1)
+        state.apply(Move.IntSet(0, 1))
+
+        assertEquals(-2, delta)
+        assertEquals(0L, state.cost)
+    }
+
+    @Test
+    fun `a saturated repeated count deviation should retain the closed cover violation`() {
+        val factor = GlobalCardinality(intArrayOf(0, 1), longArrayOf(1, 1), countVars = intArrayOf(2, 3), closed = true)
+        val expected = Long.MIN_VALUE + 1
+        val domains = arrayOf(IntDomain(1, 1), IntDomain(2, 2), IntDomain(expected, expected), IntDomain(1, 1))
+        val p = Problem(0, domains.size, domains, arrayOf(factor))
+        val state = LocalSearchState(LocalSearchModel.open(p), Random(0))
+        for (v in domains.indices) state.assignment.setInt(v, domains[v].min)
+
+        state.recompute()
+
+        assertTrue(state.factors[0].isViolated(state, 0))
+    }
+
+    @Test
     fun `delta should predict degree change when reassigning to a cover value`() {
         val p = problem(intArrayOf(0, 1, 2), intArrayOf(1), intArrayOf(2), intArrayOf(2))
         val state = LocalSearchState(p.bake(), Random(0))

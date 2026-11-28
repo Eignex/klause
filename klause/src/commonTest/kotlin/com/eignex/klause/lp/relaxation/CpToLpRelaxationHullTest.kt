@@ -274,6 +274,19 @@ class CpToLpRelaxationHullTest {
     }
 
     @Test
+    fun `gcc count hull should channel both repeated entries to the same selectors`() {
+        val gcc = GlobalCardinality(intArrayOf(0), longArrayOf(1, 1), countVars = intArrayOf(1, 2))
+        val problem = Problem(0, 3, arrayOf(IntDomain(1, 2), IntDomain(0, 1), IntDomain(0, 1)), arrayOf(gcc))
+        val objective = LinearObjective(intCoefficients = longArrayOf(0, -1, -1))
+
+        val relaxation = CpToLpRelaxation(problem, objective, gccCountHull = true).build(PropagationSession(problem))
+        val hull = solveLp(relaxation.model)
+
+        assertEquals(FloatLpStatus.OPTIMAL, hull.status)
+        assertEquals(-2.0, hull.objectiveValue, eps)
+    }
+
+    @Test
     fun `regular flow hull should give the exact optimum on an even-count DFA`() {
         val p = regularProblem()
         val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(1, 1, 1)), regularHull = true)

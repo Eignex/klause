@@ -17,13 +17,13 @@ internal fun GlobalCardinality.emitLpRelaxation(builder: RelaxationBuilder) {
     var cells = 0L
     for (x in xs) cells += builder.rootDomain(x).values.size.toLong()
     if (cells == 0L || cells > MAX_GCC_CELLS) return
-    val selByCover = Array(cover.size) { IntArrayList() }
+    val selByCover = Array(coverGroups.values.size) { IntArrayList() }
     for ((position, x) in xs.withIndex()) {
         if (!builder.emitOneHotValues(
                 x,
                 definition = { value -> LpAuxiliaryColumn(listOf(position.toLong(), value), 1L, true) },
                 selector = { value, column ->
-                    val ci = coverIndexByValue.getOrDefault(value, -1)
+                    val ci = coverGroups.indexByValue.getOrDefault(value, -1)
                     if (ci >= 0) selByCover[ci].add(column)
                 },
             )
@@ -31,7 +31,7 @@ internal fun GlobalCardinality.emitLpRelaxation(builder: RelaxationBuilder) {
     }
     // A cover value in no domain forces its count to 0.
     for (k in cover.indices) {
-        val sel = selByCover[k]
+        val sel = selByCover[coverGroups.groupOf(k)]
         val cols = IntArray(sel.size + 1)
         val vals = LongArray(sel.size + 1)
         for (i in 0 until sel.size) {

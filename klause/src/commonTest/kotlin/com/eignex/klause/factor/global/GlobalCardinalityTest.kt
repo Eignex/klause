@@ -9,6 +9,16 @@ import kotlin.test.assertEquals
 
 class GlobalCardinalityTest {
     @Test
+    fun `repeated count variables should equal the same occurrence count in every solution`() {
+        val factor = GlobalCardinality(intArrayOf(0), longArrayOf(1, 1), countVars = intArrayOf(1, 2))
+        val problem = Problem(0, 3, arrayOf(IntDomain(1, 2), IntDomain(0, 1), IntDomain(0, 1)), arrayOf(factor))
+
+        val solutions = BacktrackSolver(problem.bake()).enumerate().map { it.ints.toList() }.toSet()
+
+        assertEquals(setOf(listOf(1L, 1L, 1L), listOf(2L, 0L, 0L)), solutions)
+    }
+
+    @Test
     fun `an empty base should fix each count to zero in a direct model`() {
         val factor = GlobalCardinality(intArrayOf(), longArrayOf(7, 8), countVars = intArrayOf(0, 1), closed = true)
         val problem = Problem(0, 2, arrayOf(IntDomain(-1, 1), IntDomain(0, 2)), arrayOf(factor))

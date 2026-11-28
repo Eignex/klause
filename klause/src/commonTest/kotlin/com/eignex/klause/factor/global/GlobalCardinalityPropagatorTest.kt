@@ -33,6 +33,74 @@ import kotlin.test.assertTrue
 class GlobalCardinalityPropagatorTest {
 
     @Test
+    fun `an open cover should count a pinned value for both entries`() {
+        val factor = GlobalCardinality(
+            intArrayOf(0),
+            longArrayOf(1, 1),
+            countLow = intArrayOf(1, 1),
+            countHigh = intArrayOf(1, 1),
+        )
+        val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(1, 1)), arrayOf(factor)))
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 1))
+    }
+
+    @Test
+    fun `repeated signed intervals should admit their nonnegative occurrence count`() {
+        val factor = GlobalCardinality(
+            intArrayOf(0),
+            longArrayOf(1, 1),
+            countLow = intArrayOf(-1, -1),
+            countHigh = intArrayOf(Int.MAX_VALUE, Int.MAX_VALUE),
+        )
+        val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(1, 1)), arrayOf(factor)))
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 1))
+    }
+
+    @Test
+    fun `disjoint intervals on a repeated value should conflict before presence is decided`() {
+        val factor = GlobalCardinality(
+            intArrayOf(0),
+            longArrayOf(1, 1),
+            countLow = intArrayOf(0, 1),
+            countHigh = intArrayOf(0, 1),
+            presents = intArrayOf(Lit.make(0, true)),
+        )
+        val session = PropagationSession(Problem(1, 1, arrayOf(IntDomain(1, 2)), arrayOf(factor)))
+
+        assertIs<PropagationResult.Unsat>(session.pinIntAtMost(0, 2))
+    }
+
+    @Test
+    fun `repeated count bounds should constrain flow again after undo`() {
+        val xsDomain = IntDomain(1, 2)
+        val countsDomain = IntDomain(0, 2)
+        val factor = GlobalCardinality(
+            intArrayOf(0, 1),
+            longArrayOf(1, 2, 1),
+            countVars = intArrayOf(2, 3, 4),
+            closed = true,
+        )
+        val problem = Problem(
+            0,
+            5,
+            arrayOf(xsDomain, xsDomain, countsDomain, countsDomain, countsDomain),
+            arrayOf(factor),
+        )
+        val session = PropagationSession(problem)
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtLeast(4, 2))
+        assertEquals(IntDomain(1, 1), session.intDomain(0))
+        assertEquals(IntDomain(2, 2), session.intDomain(2))
+
+        session.popToLevel(0)
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(2, 0))
+        assertEquals(IntDomain(2, 2), session.intDomain(0))
+        assertEquals(IntDomain(0, 0), session.intDomain(4))
+    }
+
+    @Test
     fun `wide cover exclusions should cite presence before and after atom creation`() {
         val session = PropagationSession(optionalClosedCover(longArrayOf(10, 9000)))
         val state = session.explanationState

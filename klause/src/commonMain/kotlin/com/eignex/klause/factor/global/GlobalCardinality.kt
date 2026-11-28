@@ -2,6 +2,7 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.OptPresence
 import com.eignex.klause.factor.OptionalFactor
+import com.eignex.klause.factor.global.internals.GccCover
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.MixedVars
@@ -9,7 +10,6 @@ import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.MutableLongIntMap
 
 /**
  * Global Cardinality Constraint (GCC). Covers the MiniZinc variants in one factor:
@@ -22,11 +22,11 @@ import com.eignex.util.collections.MutableLongIntMap
  *    the cover set may appear. Pass [closed] = `true`.
  *
  * Exactly one of ([countVars], [countLow]+[countHigh]) is non-null — the constructor
- * validates.
+ * validates. Repeated cover entries each constrain the same occurrence count.
  *
  * Propagation: count-bound tightening (definite/possible counts per cover value) plus
- * max-flow GAC. The flow has lower bounds on `cover_k → sink` (the cover lo/hi or the current
- * `countVars(k)` domain), is reduced to standard max-flow via the super-source/super-sink
+ * max-flow GAC. The flow has one node per distinct cover value, bounded by the
+ * intersection of its count intervals. It is reduced to standard max-flow via the super-source/super-sink
  * construction, solved by blocking flows (Dinic), then the residual graph is split into SCCs.
  * Any `xᵢ → cover_k` edge with zero flow whose endpoints sit in different SCCs cannot extend to a
  * feasible solution and is pruned from `dom(xᵢ)`.
@@ -114,6 +114,5 @@ class GlobalCardinality(
         boolVars = OptPresence.presenceVarIds(presents),
     )
 
-    internal val coverIndexByValue: MutableLongIntMap =
-        MutableLongIntMap().apply { for (i in cover.indices) put(cover[i], i) }
+    internal val coverGroups = GccCover(cover, countLow, countHigh)
 }

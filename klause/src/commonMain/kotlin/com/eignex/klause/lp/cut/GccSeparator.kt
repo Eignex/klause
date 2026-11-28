@@ -67,41 +67,44 @@ internal class GccSeparator : CutSeparator {
 
     // `[minSum, maxSum]`, or null when the distribution is infeasible, the cover too large, or arithmetic overflows.
     private fun sumBounds(gcc: GlobalCardinality, n: Int, session: PropagationSession): LongArray? {
-        val cover = gcc.cover
+        val groups = gcc.coverGroups
+        val cover = groups.values
         if (cover.isEmpty() || cover.size > MAX_VALUES) return null
         val low = LongArray(cover.size)
         val cap = LongArray(cover.size)
         var forcedSlots = 0L
         var totalCap = 0L
-        val countLow = gcc.countLow
-        val countHigh = gcc.countHigh
         val countVars = gcc.countVars
-        for (k in cover.indices) {
-            val lo: Long
-            val hi: Long
-            if (countLow != null && countHigh != null) {
-                lo = countLow[k].toLong()
-                hi = countHigh[k].toLong()
-            } else if (countVars != null) {
-                val d = session.intDomain(countVars[k])
-                lo = d.min
-                hi = d.max
-            } else {
-                return null
+        if (countVars != null) {
+            cap.fill(n.toLong())
+            for (entry in countVars.indices) {
+                val k = groups.groupOf(entry)
+                val d = session.intDomain(countVars[entry])
+                low[k] = maxOf(low[k], d.min)
+                cap[k] = minOf(cap[k], d.max)
             }
+        } else {
+            val countLow = requireNotNull(groups.lowerBounds)
+            val countHigh = requireNotNull(groups.upperBounds)
+            for (k in cover.indices) {
+                low[k] = countLow[k].toLong()
+                cap[k] = countHigh[k].toLong()
+            }
+        }
+        for (k in cover.indices) {
+            val lo = low[k]
+            val hi = cap[k]
             if (hi < lo || lo < 0L) return null
-            low[k] = lo
             cap[k] = hi - lo
             forcedSlots += lo
             totalCap += hi
         }
         if (forcedSlots > n || totalCap < n) return null
 
-        var forcedSum = 0L
-        for (k in cover.indices) forcedSum = addExact(forcedSum, mulExact(low[k], cover[k]))
-
         val order = cover.indices.sortedBy { cover[it] }
         return try {
+            var forcedSum = 0L
+            for (k in cover.indices) forcedSum = addExact(forcedSum, mulExact(low[k], cover[k]))
             longArrayOf(
                 fill(forcedSum, n - forcedSlots, cover, cap, order),
                 fill(forcedSum, n - forcedSlots, cover, cap, order.asReversed()),
