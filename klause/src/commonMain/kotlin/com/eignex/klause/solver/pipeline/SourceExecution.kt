@@ -592,9 +592,9 @@ private fun executeCapturedSource(
             )
             // A source whose acceptance reads a slack has one reading, its widened formula. The exact formula only
             // searches for a witness in a share of the budget, since an exact point is a tolerance point.
-            val (reading, tolerance) = if (invocation.linearSource == null) {
-                PolynomialTolerance.reading(original.resolvedModel().source)
-            } else PolynomialToleranceReading.EXACT to null
+            val tolerance = if (invocation.linearSource == null) {
+                PolynomialTolerance.of(original.resolvedModel().source)
+            } else null
             if (tolerance != null) {
                 val started = TimeSource.Monotonic.markNow()
                 val probe = params.exactProbe()
@@ -622,13 +622,9 @@ private fun executeCapturedSource(
                 }
                 return result.also { it.preparationStats = source.stats }
             }
-            val inside = reading == PolynomialToleranceReading.INSIDE
             val source = presolved(params)
             if (source.infeasible) {
-                val refuted = if (inside) {
-                    SourceExecutionResult.Declined(invocation, TerminationReason.RepresentationDeclined)
-                } else SourceExecutionResult.Refuted(invocation)
-                return refuted.also { it.preparationStats = source.stats }
+                return SourceExecutionResult.Refuted(invocation).also { it.preparationStats = source.stats }
             }
             val prepared = original.afterSourcePreparation(source, params.cancellation.includingStop( params.timeout))
                 ?: return SourceExecutionResult.Declined(invocation, TerminationReason.BudgetExhausted).also {
@@ -636,7 +632,7 @@ private fun executeCapturedSource(
                 }
             val result = if (objective == null) {
                 val exact = OpenTheoryPipeline.execute(prepared, params, engine, request.cores)
-                SourceExecutionResult.Polynomial(invocation, if (inside) exact.insideTolerance() else exact)
+                SourceExecutionResult.Polynomial(invocation, exact)
             } else {
                 val exact = OpenTheoryPipeline.optimize(
                     prepared,
@@ -647,7 +643,7 @@ private fun executeCapturedSource(
                     request.cores,
                     callbacks.onQuadraticIncumbent,
                 )
-                SourceExecutionResult.Quadratic(invocation, if (inside) exact.insideTolerance() else exact)
+                SourceExecutionResult.Quadratic(invocation, exact)
             }
             result.also { it.preparationStats = source.stats }
         }

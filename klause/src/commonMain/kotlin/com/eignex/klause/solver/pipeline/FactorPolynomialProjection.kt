@@ -39,7 +39,7 @@ internal class FactorPolynomialProjection(
         finiteOwnership.factorOwner(it) == FactorOwner.CP
     }
     val refutesSource: Boolean = finiteOwnership == null ||
-        PolynomialToleranceReading.of(original) == PolynomialToleranceReading.EXACT
+        PolynomialTolerance.of(original) == null
 
     init {
         projections.requireSource(model)

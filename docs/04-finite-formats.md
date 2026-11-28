@@ -486,11 +486,11 @@ exactly, its strict rows included. A real product without finite
 choices or a power above one routes to the polynomial theory, which states each
 unconditional strict row as its closed row. Under a positive tolerance it decides one
 formula, the [widened formula](19-nonlinear-arithmetic.md#tolerance-widened-formulas),
-which reads the slack where acceptance does with the slack acceptance grants at a zero
-bound; a relation whose result is also one of its operands, such as
-`float_times(x, z, z)`, stays exact there although acceptance reads it within the slack.
+with the absolute and relative slack of each source relation. Zero-bound rows
+can receive relative slack from their term magnitudes. A relation such as
+`float_times(x, z, z)` uses the source coordinate in both roles when measuring slack.
 A bounded search for an exact witness comes first, since an exact point is also a
-tolerance point; an exact refutation decides nothing. A widened witness is published only
+tolerance point. A widened witness is published only
 when its printed floats pass acceptance, an optimum reports the objective of those
 floats, a widened refutation is the verdict, and a limit leaves the source unknown. Completed search reports its optimum or refutation under this
 numerical policy.
