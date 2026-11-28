@@ -3,6 +3,7 @@ package com.eignex.klause.theory.transcendental
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalRelaxation
+import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.arithmetic.transcendental.expRelaxation
 import com.eignex.klause.arithmetic.transcendental.logRelaxation
 import com.eignex.klause.arithmetic.transcendental.trigRelaxation
@@ -48,16 +49,32 @@ internal class TranscendentalLpEnvelope(
             }
         }
         val rows = ArrayList<ExactRationalInequality>()
-        fun addLine(slope: BigFraction, intercept: BigFraction, upper: Boolean) {
+        fun addLine(slope: BigFraction, intercept: BigFraction, upper: Boolean): Boolean {
+            if (!slope.fitsLp() || !intercept.fitsLp()) return false
             val value = arithmetic.add(arithmetic.multiply(slope, x), intercept)
-            if (if (upper) y <= value else y >= value) return
-            if (!slope.fitsLp() || !intercept.fitsLp()) return
+            if (if (upper) y <= value else y >= value) return false
             val sign = if (upper) BigFraction.ONE else BigFraction.MINUS_ONE
             rows += envelopeRow(listOf(
                 application.argument to if (upper) slope.negated() else slope,
                 application.result to sign,
             ), if (upper) intercept else intercept.negated())
+            return true
         }
+
+        fun addBoundedLine(slope: BigFraction, intercept: BigFraction, upper: Boolean, domain: RationalEnclosure) {
+            val rounded = try {
+                val roundedSlope = round(slope, upper = false)
+                val delta = arithmetic.add(slope, roundedSlope.negated())
+                val endpoint = if (upper) domain.upper else domain.lower
+                // Rounding the slope down keeps an outward line when the intercept is offset at this endpoint.
+                val shifted = arithmetic.add(intercept, arithmetic.multiply(delta, endpoint))
+                addLine(roundedSlope, round(shifted, upper), upper)
+            } catch (_: TranscendentalResourceLimit) {
+                false
+            }
+            if (!rounded) addLine(slope, intercept, upper)
+        }
+
         if (function == TranscendentalFunction.EXP) addLine(BigFraction.ONE, BigFraction.ONE, upper = false)
         if (log) addLine(BigFraction.ONE, BigFraction.MINUS_ONE, upper = true)
         if (rows.isNotEmpty()) return TranscendentalCut(rows, null)
@@ -72,11 +89,11 @@ internal class TranscendentalLpEnvelope(
                 val rounded = round(x, upper = false)
                 val anchor = if (rounded < domain.lower) domain.lower else rounded
                 val line = lines(domain, anchor)
-                addLine(line.lowerSlope, line.lowerIntercept, upper = false)
-                addLine(line.upperSlope, line.upperIntercept, upper = true)
+                addBoundedLine(line.lowerSlope, line.lowerIntercept, upper = false, domain)
+                addBoundedLine(line.upperSlope, line.upperIntercept, upper = true, domain)
             }
         } else if (function == TranscendentalFunction.EXP || log) {
-            addMonotoneLines(x, ::addLine)
+            addMonotoneLines(x) { slope, intercept, upper -> addLine(slope, intercept, upper) }
         }
         return TranscendentalCut(rows, domain?.takeUnless { it.isPoint }?.let {
             application.argument to arithmetic.divide(arithmetic.add(it.lower, it.upper), BigFraction.ofLong(2))
