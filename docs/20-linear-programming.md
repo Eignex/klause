@@ -391,7 +391,9 @@ before writing and stops at two million entries or eight million work units;
 declines publish no factors or rank claim. Sparse admission never changes the dense
 exact-continuation caps.
 
-Opt-in automatic admission (`+automatic-sparse`) applies only to pure-integer
+The curated single-core mixed optimization portfolio permits automatic sparse
+admission under the DEFAULT LP ceiling. An explicit `+automatic-sparse` or
+`-automatic-sparse` overrides that choice. Admission applies to pure-integer
 optimization over closed declarations whose dense tableau exceeds the ordinary cell
 cap, without component ownership, the best-bound tree or the objective cone. It
 evaluates source and work guards inside the LP owner

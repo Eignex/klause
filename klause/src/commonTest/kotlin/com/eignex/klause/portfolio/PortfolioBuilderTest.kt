@@ -17,6 +17,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.VariableSelection
@@ -53,6 +54,28 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PortfolioBuilderTest {
+    @Test
+    fun `the default single-core mixed ceiling should consult a funded sparse root`() {
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) }, listOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+        ), settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1_000L)).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
+        val workers = PortfolioBuilder.build(problem, scenario, objective)
+
+        try {
+            val worker = workers.first { it.label == "bt/lp-default" }
+            val result = worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256)
+                .last()
+
+            assertEquals(1L, result.stats.lp.sparseTrial["Admitted"])
+        } finally {
+            workers.forEach { it.close() }
+        }
+    }
+
     @Test
     fun `a native factory should guide its first descent from accepted canonical incumbents`() {
         val problem = Problem(8, 0, emptyArray(), arrayOf<Factor>(

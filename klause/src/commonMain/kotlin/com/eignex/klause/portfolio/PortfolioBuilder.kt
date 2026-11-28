@@ -6,7 +6,10 @@ import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.InvariantNetworkPreparation
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchPreparation
+import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpRootPointObservation
+import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
@@ -102,7 +105,7 @@ object PortfolioBuilder {
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
         }
-        val plan = PortfolioComposition.plan(scenario, facts)
+        val plan = PortfolioComposition.plan(scenario.withSparseRootDefault(problem, objective), facts)
         val residuals = if (scenario.reportLsResiduals) plan.arms.map { it.withLsResiduals() } else plan.arms
         val timed = if (scenario.reportLsPhaseTimes) residuals.map { it.withLsPhaseTimes() } else residuals
         val configs = if (bufferedPublications) timed.map {
@@ -206,6 +209,19 @@ object PortfolioBuilder {
                 worker
             }
         }
+    }
+
+    private fun PortfolioScenario.withSparseRootDefault(
+        problem: BakedProblem,
+        objective: LinearObjective?,
+    ): PortfolioScenario {
+        if (cores != 1 || engine != EngineMix.MIXED || kind != Kind.COP) return this
+        if (btPool != null || lsPool != null || objective == null) return this
+        if (problem.numRealVars != 0 || problem.intBounds.hasOpenSides) return this
+        val ceiling = lpCeiling
+        if (ceiling.emphasis != LpEmphasis.DEFAULT || LpTechnique.AUTOMATIC_SPARSE in ceiling.overrides) return this
+        val overrides = ceiling.overrides + (LpTechnique.AUTOMATIC_SPARSE to true)
+        return copy(lpCeiling = LpConfig(ceiling.emphasis, overrides, ceiling.sourcePreparation))
     }
 
     /**
