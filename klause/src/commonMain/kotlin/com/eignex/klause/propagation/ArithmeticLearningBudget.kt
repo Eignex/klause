@@ -40,6 +40,8 @@ internal class ArithmeticLearningBudget(
         val rightWords = integerWords(right)
         spend(leftWords * rightWords, 64 + (leftWords + rightWords) * 16)
     }
+
+    fun scalarWordPair() = spend(work = 1, bytes = 96)
 }
 
 internal fun PropagationState.checkIntegerScalarWork(left: BigInt, right: BigInt = left) {

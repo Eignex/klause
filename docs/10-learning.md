@@ -406,7 +406,9 @@ Historical assertion checks use checked words for contributions and residuals wh
 they fit, and retry exact arithmetic on overflow without changing raw-target or hole checks.
 Saturation expresses the row as a positive cover over integer distances from declared
 box endpoints and caps each weight at its degree. Box degree accumulation uses checked
-words and promotes the partial sum on overflow; wide coefficients remain exact.
+words and promotes the partial sum on overflow. A degree and divisor that fit in words
+allow word saturation and rounding, including caps on wide magnitudes. Bound
+reconstruction promotes its partial value before overflow.
 If ordinary cancellation loses the conflict, scaled mixed-integer rounding can reduce
 the reason before another combination. These reductions cite only declared domains,
 never live branch bounds.

@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -138,5 +139,71 @@ class IntegerRowReductionTest {
 
         assertTrue(before.subsumes(after))
         assertTrue(after.subsumes(before))
+    }
+    @Test
+    fun `scaled word rounding should keep the exact guarded cover`() {
+        val guard = Lit.make(0, true)
+        val row = assertNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+            arrayOf(bigIntOf(3), bigIntOf(5)), bigIntOf(2), useLo = true, guard))
+        val problem = Problem(1, 2, Array(2) { IntDomain(0, 1) }, emptyArray())
+
+        val results = listOf(false, true).map { useWord ->
+            val state = PropagationState(problem, Assumptions.None)
+            val reduced = assertNotNull(row.reduced(state, bigIntOf(4), ArithmeticLearningBudget(state), useWord))
+            reduced to state.work
+        }
+
+        for ((result, work) in results) {
+            assertEquals(listOf(bigIntOf(2), bigIntOf(3)), result.coefficients.toList())
+            assertEquals(bigIntOf(1), result.bound)
+            assertEquals(guard, result.guard)
+            assertEquals(results.first().second, work)
+        }
+    }
+
+    @Test
+    fun `word saturation should preserve a bound reconstructed beyond long range`() {
+        val large = 8_000_000_000_000_000_000L
+        val endpoints = longArrayOf(large, large / 2, large, large / 2, large, large / 2, 1)
+        val state = PropagationState(Problem(0, endpoints.size,
+            Array(endpoints.size) { IntDomain(endpoints[it], endpoints[it]) }, emptyArray()), Assumptions.None)
+        val terms = longArrayOf(1, -2, 1, -2, 1, -2, 1)
+        val row = assertNotNull(IntegerConflictRow.source(IntArray(terms.size) { it },
+            Array(terms.size) { bigIntOf(terms[it]) }, bigIntOf(0), useLo = true))
+
+        val result = assertNotNull(row.reduced(state, budget = ArithmeticLearningBudget(state)))
+
+        assertEquals(bigIntOf(large / 2) * bigIntOf(3), result.bound)
+    }
+
+    @Test
+    fun `word saturation should cap the magnitude of the minimum signed coefficient`() {
+        val row = assertNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+            arrayOf(bigIntOf(Long.MIN_VALUE), bigIntOf(1)), bigIntOf(0), useLo = true))
+        val state = PropagationState(Problem(0, 2, Array(2) { IntDomain(0, 1) }, emptyArray()), Assumptions.None)
+
+        val reduced = assertNotNull(row.reduced(state, budget = ArithmeticLearningBudget(state)))
+
+        assertEquals(listOf(bigIntOf(-1), bigIntOf(1)), reduced.coefficients.toList())
+        assertEquals(bigIntOf(0), reduced.bound)
+    }
+
+    @Test
+    fun `word rounding should respect the same modeled allocation limit`() {
+        val row = assertNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+            arrayOf(bigIntOf(3), bigIntOf(5)), bigIntOf(2), useLo = true))
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, emptyArray())
+        val limits = ArithmeticLearningLimits(allocationBytes = 1_775)
+
+        val declines = listOf(false, true).map { useWord ->
+            val state = PropagationState(problem, Assumptions.None)
+            val error = assertFailsWith<ArithmeticLearningDeclined> {
+                row.reduced(state, bigIntOf(4), ArithmeticLearningBudget(state, limits), useWord)
+            }
+            error.reason to state.work
+        }
+
+        assertEquals("allocation", declines.last().first)
+        assertEquals(declines.first(), declines.last())
     }
 }

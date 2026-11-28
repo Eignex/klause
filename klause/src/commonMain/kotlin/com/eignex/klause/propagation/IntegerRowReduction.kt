@@ -18,11 +18,13 @@ import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
+import kotlin.math.abs
 
 internal fun IntegerConflictRow.reduced(
     state: PropagationState,
     divisor: BigInt = BIG_ONE,
     budget: ArithmeticLearningBudget? = null,
+    useWord: Boolean = true,
 ): IntegerConflictRow? {
     require(divisor > BIG_ZERO)
     if (budget == null) state.checkIntegerScalarWork(bound) else budget.scalar(bound)
@@ -60,6 +62,10 @@ internal fun IntegerConflictRow.reduced(
         wide += contribution
     }
     if (!promoted) budget?.spend(bytes = 48)
+    if (useWord && !promoted && divisor.fitsLong()) {
+        if (narrow <= 0L) return null
+        return reducedWord(state, narrow, divisor, largestWeight, budget)
+    }
     val degree = if (promoted) wide else bigIntOf(narrow)
     if (degree <= BIG_ZERO) return null
     budget?.scalar(degree, divisor)
@@ -87,4 +93,52 @@ internal fun IntegerConflictRow.reduced(
         signed
     }
     return IntegerConflictRow.source(variables, nextCoefficients, nextBound, useLo = true, guard, budget)
+}
+
+private fun IntegerConflictRow.reducedWord(
+    state: PropagationState,
+    degree: Long,
+    divisor: BigInt,
+    largestWeight: BigInt,
+    budget: ArithmeticLearningBudget?,
+): IntegerConflictRow? {
+    budget?.scalarWordPair()
+    val scale = divisor.toLongExact()
+    val remainder = degree % scale
+    if (remainder == 0L && largestWeight.fitsLong() && largestWeight.toLongExact() <= degree) return this
+    budget?.spend(bytes = variables.size.toLong() * 64)
+    budget?.scalarWordPair()
+    // The rounded degree is at most the available degree.
+    val nextDegree = if (remainder == 0L) degree else remainder * (degree / scale + 1L)
+    var wordBound = -nextDegree
+    var wideBound: BigInt? = null
+    val nextCoefficients = Array(variables.size) { index ->
+        val coefficient = coefficients[index]
+        val declared = checkNotNull(state.problem.intDomainOrNull(variables[index]))
+        val positive = coefficient > BIG_ZERO
+        val origin = if (positive) declared.max else declared.min
+        budget?.scalar(coefficient, divisor)
+        val word = coefficient.toLongExact()
+        val weight = if (word == Long.MIN_VALUE) degree else minOf(abs(word), degree)
+        val reduced = if (remainder == 0L) weight else
+            remainder * (weight / scale) + minOf(weight % scale, remainder)
+        val signed = if (positive) reduced else -reduced
+        budget?.scalarWordPair()
+        val product = mulExactOrNull(signed, origin)
+        val narrowSum = if (wideBound == null && product != null) addExactOrNull(wordBound, product) else null
+        if (narrowSum != null) {
+            budget?.scalarWordPair()
+            wordBound = narrowSum
+        } else {
+            val contribution = if (product != null) bigIntOf(product) else bigIntOf(signed) * bigIntOf(origin)
+            val partial = wideBound ?: bigIntOf(wordBound)
+            budget?.scalar(partial, contribution)
+            wideBound = partial + contribution
+        }
+        if (signed == word) coefficient else bigIntOf(signed)
+    }
+    val rebuilt = IntegerConflictRow.source(variables, nextCoefficients, wideBound ?: bigIntOf(wordBound),
+        useLo = true, guard, budget) ?: return null
+    state.integerRowWordBoxReductions++
+    return rebuilt
 }
