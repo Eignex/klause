@@ -492,4 +492,45 @@ class InprocessingTest {
             assertEquals(true, session.boolValue(0))
         }
     }
+
+    @Test
+    fun `memory pressure should preserve a paused root publication with a grown store`() {
+        for (native in listOf(false, true)) {
+            val rootVariable = 512
+            val rootLiteral = Lit.make(rootVariable, true)
+            val source = Problem(rootVariable + 1, 0, emptyArray(), arrayOf<Factor>(
+                Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 3)),
+                Clause(intArrayOf(1, rootLiteral)),
+            ))
+            val session = PropagationSession(source, nativeSat = native)
+            val cp = CpSearchComponent(session)
+            val context = SearchSession(listOf(cp))
+            assertIs<ComponentResult.Consistent>(context.initialize())
+            repeat(1024) { session.addLearnedClause(Clause(intArrayOf(2, 3)), 9) }
+            val loop = Inprocessing(listOf(RootProbingPass()), cadence = 1)
+            val params = BacktrackParams(rootProbeBatch = 2)
+            assertTrue(loop.onRestart(session, params))
+            val work = session.work
+            assertNull(loop.refreshRoot(cp, context, params.copy(
+                cancellation = ExecutionControl { session.work > work })))
+            assertTrue(session.work > work)
+            assertNull(context.boolValue(rootVariable))
+            val count = session.learnedClauseCount
+            val revision = session.learnedClauseRevision
+
+            val released = loop.releaseRetainedBuffers()
+            val reclamation = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L,
+                maxScratchBytes = 4_194_304L,
+                publicationPending = loop.retainsPublication)
+
+            assertFalse(session.fixpointCancelled)
+            assertFalse(released)
+            assertEquals(ReclamationStatus.DEFERRED, reclamation.status)
+            assertEquals(assertNotNull(reclamation.beforeBytes), reclamation.afterBytes)
+            assertEquals(count, session.learnedClauseCount)
+            assertEquals(revision, session.learnedClauseRevision)
+            assertIs<ComponentResult.Consistent>(loop.refreshRoot(cp, context, params))
+            assertEquals(true, context.boolValue(rootVariable))
+        }
+    }
 }
