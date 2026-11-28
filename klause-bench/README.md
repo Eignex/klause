@@ -514,6 +514,12 @@ override targets an adapter parameter with its own `param.` prefix, so overridin
 that setting uses `param.param.NAME`. Retain the actual CLI command as the consumed
 configuration; a problem-level case identity can be shared by several arms.
 
+Ordinary JVM CLI cases accept `jvm-tier=1|4`. Use `param.jvm-tier` in a lab
+configuration to compare tiers on the same installed distribution. The adapter
+appends the override to the solver JVM's launcher options and retains it in the
+case record. The preflight keeps the installation's launcher default. An omitted
+tier uses the installed launcher options.
+
 Profile mains live in [bench/profile/](src/main/kotlin/com/eignex/klause/bench/profile/)
 and run as lab profile jobs; consult the selected main for its arguments and
 retain its output through `$OUT`.

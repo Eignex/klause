@@ -1,13 +1,35 @@
 package com.eignex.klause.bench.lab
 
 import com.eignex.lab.bench.BenchCase
+import com.eignex.lab.bench.BenchContext
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class LabRuntimeTest {
+    @TempDir
+    lateinit var worktree: Path
+
+    @ParameterizedTest
+    @ValueSource(strings = ["", "1", "4"])
+    fun `tier override reaches only the installed solver JVM`(tier: String) {
+        val parameters = if (tier.isEmpty()) emptyMap() else mapOf("jvm-tier" to tier)
+        val settings = LabSettings(parameters)
+        val case = BenchCase("case", settings.caseParameters("cp", 1), settings.resources())
+
+        LabRuntime.environment(case, BenchContext(worktree, worktree = worktree))
+
+        val preflight = Files.readAllLines(worktree.resolve("preflight.args"))
+        val cli = Files.readAllLines(worktree.resolve("cli.args"))
+        val expected = if (tier.isEmpty()) preflight else preflight + "\"-XX:TieredStopAtLevel=$tier\""
+        assertEquals(expected, cli)
+        assertTrue(preflight.none { "TieredStopAtLevel" in it })
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `harness recording is separate from CLI measurement`(recording: Boolean) {
