@@ -1275,6 +1275,8 @@ the ordinary elapsed schedule and recipe settings supply their own controls.
 Catalog `trace=first-integer-attachment` compares integer derivation with admission
 disabled and enabled under the same typed settings. It records the first publication
 frontier, separate row and clause fixpoint boundaries, and their net bound changes.
+Its bounded decline census covers the whole observed native session and distinguishes
+mapped targets, guards and bound premises. A repeated check can count more than once.
 `route=single` is the default fixed-seed backtrack traversal below and rejects `seed`.
 Catalog capture records at most four native sessions in creation order, with worker
 labels, initial levels and learned counts, canonical source and actual worker models,

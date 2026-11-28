@@ -93,15 +93,14 @@ class CpSearchComponent(
         }
 
     private fun usableIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
-        val usable = checkIntegerRow(learned)
-        if (!usable) session.explanationState.arithmeticLearningTrace?.record(
-            "integer.decline.shared-assertion-or-premise")
-        return usable
-    }
-
-    private fun checkIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
+        val state = session.explanationState
+        val trace = state.arithmeticLearningTrace
+        fun decline(cause: String): Boolean {
+            trace?.record(cause)
+            return false
+        }
         try {
-            val context = sharedContext as? SearchSession ?: return false
+            val context = sharedContext as? SearchSession ?: return decline("integer.decline.shared-context")
             var nativeTarget = sharedRootLevel
             for (level in minOf(nativeLevelBySharedLevel.size - 1, analysisSharedLevel - 1) downTo 0) {
                 if (nativeLevelBySharedLevel[level] <= learned.backjumpLevel) {
@@ -109,9 +108,9 @@ class CpSearchComponent(
                     break
                 }
             }
-            val state = session.explanationState
-            val trail = state.integerLearningTrailAtLevel?.invoke(nativeTarget) ?: return false
-            if (!learned.row.assertsAt(state, trail)) return false
+            val trail = state.integerLearningTrailAtLevel?.invoke(nativeTarget)
+                ?: return decline("integer.decline.shared-target-unavailable")
+            if (!learned.row.assertsAt(state, trail)) return decline("integer.decline.shared-target-nonasserting")
             if (learned.row.guard != Lit.NONE) {
                 val guard = learned.row.guard
                 val variable = Lit.variable(guard)
@@ -119,29 +118,38 @@ class CpSearchComponent(
                     SearchAtomPremise.Asserted(SearchDecision.Bool(guard))
                 } else {
                     val atom = state.atomIdOf(variable)
-                    if (!Lit.isPositive(guard) || state.atoms.kind[atom] != AtomKind.EQ) return false
+                    if (!Lit.isPositive(guard) || state.atoms.kind[atom] != AtomKind.EQ) {
+                        return decline("integer.decline.shared-guard-atom")
+                    }
                     val source = sourceIntId(state.atoms.intVar[atom])
                     val value = state.atoms.threshold[atom]
-                    if (context.intLowerBound(source) != value || context.intUpperBound(source) != value) return false
+                    if (context.intLowerBound(source) != value || context.intUpperBound(source) != value) {
+                        return decline("integer.decline.shared-guard-value")
+                    }
                     SearchAtomPremise.All(listOf(context.intLowerBoundPremise(source),
                         context.intUpperBoundPremise(source)))
                 }
                 if (!context.canExplainAtoms(premise, maxNodes = 128)) {
-                    return false
+                    return decline("integer.decline.shared-guard-premise")
                 }
             }
             for (variable in learned.row.variables) {
-                if (context.cancelled()) return false
+                if (context.cancelled()) return decline("integer.decline.shared-cancelled")
                 val source = sourceIntId(variable)
-                if (!context.canExplainAtoms(context.intLowerBoundPremise(source), maxNodes = 128)) return false
-                if (!context.canExplainAtoms(context.intUpperBoundPremise(source), maxNodes = 128)) return false
+                if (!context.canExplainAtoms(context.intLowerBoundPremise(source), maxNodes = 128)) {
+                    return decline("integer.decline.shared-lower-premise")
+                }
+                if (!context.canExplainAtoms(context.intUpperBoundPremise(source), maxNodes = 128)) {
+                    return decline("integer.decline.shared-upper-premise")
+                }
             }
-            return !context.cancelled()
+            if (context.cancelled()) return decline("integer.decline.shared-cancelled")
+            return true
         } catch (_: CheckedLongOverflowException) {
-            return false
+            return decline("integer.decline.shared-overflow")
         } catch (_: FinitePropagationInterrupted) {
-            session.explanationState.runCancelled = true
-            return false
+            state.runCancelled = true
+            return decline("integer.decline.shared-interrupted")
         }
     }
 

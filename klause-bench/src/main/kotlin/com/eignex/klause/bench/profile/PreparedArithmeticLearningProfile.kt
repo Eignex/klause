@@ -263,6 +263,8 @@ internal object PreparedArithmeticLearningProfile {
                 .invoke(trace, captureFirstPb)
             trace.javaClass.getMethod("setCaptureFirstIntegerAttachment", Boolean::class.javaPrimitiveType)
                 .invoke(trace, captureFirstIntegerAttachment)
+            trace.javaClass.getMethod("setCollectDeclines", Boolean::class.javaPrimitiveType)
+                .invoke(trace, captureFirstIntegerAttachment)
             field.set(LivePropagationState.require(native), trace)
         }
 
@@ -288,6 +290,14 @@ internal object PreparedArithmeticLearningProfile {
             put("omittedPayloads", trace.javaClass.getMethod("getOmittedPayloads").invoke(trace) as Int)
             put("focusedIntegerId", trace.javaClass.getMethod("getFocusedIntegerId").invoke(trace) as Int?)
             put("focusedPbId", trace.javaClass.getMethod("getFocusedPbId").invoke(trace) as Int?)
+            if (trace.javaClass.getMethod("getCollectDeclines").invoke(trace) == true) {
+                put("declineCensus", buildJsonObject {
+                    val counts = trace.javaClass.getMethod("getDeclineCensus").invoke(trace) as Map<*, *>
+                    for ((key, value) in counts) put(key as String, (value as Number).toLong())
+                })
+                put("declineCensusTruncated", trace.javaClass.getMethod("getDeclineCensusTruncated").invoke(trace) as Boolean)
+                put("declineCensusSaturated", trace.javaClass.getMethod("getDeclineCensusSaturated").invoke(trace) as Boolean)
+            }
             for (name in listOf("discardedWindows", "discardedEvents", "discardedWords", "omittedObservations")) {
                 val getter = "get" + name.replaceFirstChar { it.uppercase() }
                 put(name, trace.javaClass.getMethod(getter).invoke(trace) as Long)
