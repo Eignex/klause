@@ -416,6 +416,11 @@ the lab; the bench records `validationPolicy=reported-result-v1`.
 Solver stdout is written to disk as the bench reads it. The record takes its
 MiniZinc objective and witness from the last complete solution frame. An unfinished
 frame stays in the output artifact for diagnosis.
+For a floating-point MiniZinc solution, `finalWitness` retains the native FlatZinc
+decimals and coordinate comments. `objective` carries the native numerical value
+and `exactObjective` carries the rational exact-coordinate report when available.
+The `finalModelOutputArtifact` statistic names the rendered `<problem>.model.dzn`
+with model names and aliases. The rendering may round numbers.
 
 Failed MiniZinc identity queries retain `compilerDiscovery` evidence separately
 from an accepted `compilerIdentity`. `solve.log` retains query lifecycle receipts,
@@ -443,10 +448,9 @@ Complete artifact capture certifies emitted bytes, not successful solving or log
 termination. Check the recorded process exit and producer termination events too.
 
 `complete-assignment=true` also works in lab request parameters and stays off by
-default. The final witness preserves its framed comments after model reconstruction;
-normal model output stays unchanged. Retain `report/model.fzn`, `model.ozn`, the
-native output and compiler identity with the witness. A missing or unavailable
-block cannot certify hidden coordinates; capture itself is not an independent check.
+default. The final witness preserves its framed comments. Retain
+`report/model.fzn`, `model.ozn`, the native output and compiler identity with the
+witness. Hidden coordinates require a complete block and an independent check.
 
 ## Run through eignex-lab
 
