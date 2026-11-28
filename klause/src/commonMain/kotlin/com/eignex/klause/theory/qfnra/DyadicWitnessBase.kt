@@ -281,6 +281,7 @@ internal class DyadicWitnessBase(private val arithmetic: PolynomialArithmetic) {
 
 internal fun PolynomialArithmetic.admitsWitnessFraction(value: BigFraction): Boolean {
     step()
+    witnessSplitFraction()
     return value.num.magnitudeBitLength() <= MAX_WITNESS_BITS &&
         value.den.magnitudeBitLength() <= MAX_WITNESS_BITS
 }

@@ -584,7 +584,10 @@ internal class WitnessProbe(
             retentionVariables = active.toSet()
         }
         val variables = active.sorted()
-        val rows = affineRows(affine, variables) ?: return null
+        val rows = if (affine.isEmpty()) affineRows(affine, variables) else {
+            measureWitnessSplit(WitnessSplitPhase.AFFINE, work) { affineRows(affine, variables) }
+        }
+        if (rows == null) return null
         val pivots = rows.map { row ->
             variables.indices.first { column ->
                 arithmetic.step()
@@ -604,9 +607,11 @@ internal class WitnessProbe(
                 it.dyadicAttempts += minOf(1L, Long.MAX_VALUE - it.dyadicAttempts)
                 it.dyadicPreExtraction = true
             }
-            DyadicWitnessBase(arithmetic).base(
-                atoms, atomTermCounts, seed, active, fixed, coupledTerms, work,
-            ).also { base ->
+            measureWitnessSplit(WitnessSplitPhase.DYADIC, work) {
+                DyadicWitnessBase(arithmetic).base(
+                    atoms, atomTermCounts, seed, active, fixed, coupledTerms, work,
+                )
+            }.also { base ->
                 work?.let {
                     it.dyadicPreExtraction = false
                     if (base != null) it.dyadicBases += minOf(1L, Long.MAX_VALUE - it.dyadicBases)
@@ -737,7 +742,7 @@ internal class WitnessProbe(
             if (sameCoupledPoint(base, previousBase) && sameCoupledPoint(direction, previousDirection)) return null
         }
         seen.add(base to direction)
-        return coupledLine(atoms, base, direction)
+        return measureWitnessSplit(WitnessSplitPhase.LINE, work) { coupledLine(atoms, base, direction) }
     }
 
     private fun sameCoupledPoint(left: List<BigFraction>, right: List<BigFraction>): Boolean {

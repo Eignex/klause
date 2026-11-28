@@ -269,12 +269,14 @@ internal class QfNraQuery(
                     (boolCount <= MAX_WITNESS_BOOLS && reducedFormula.refuteBooleans(arithmetic, MAX_WITNESS_ATOMS,
                         MAX_WITNESS_TERMS, MAX_WITNESS_BITS))
                 )
-            if (refuted) null else WitnessProbe(reducedFormula, boolCount, arithmetic, algebraic, work)
-                .also {
-                    it.failureCapture = failureCapture
-                    it.captureSnapshot = progress.searchSnapshot
-                }
-                .probeWitness(realCount, fixed, work::coupled)
+            if (refuted) null else measureWitnessSplit(WitnessSplitPhase.PROBE, work) {
+                WitnessProbe(reducedFormula, boolCount, arithmetic, algebraic, work)
+                    .also {
+                        it.failureCapture = failureCapture
+                        it.captureSnapshot = progress.searchSnapshot
+                    }
+                    .probeWitness(realCount, fixed, work::coupled)
+            }
         }
         probeCompleted = true
         if (refuted || witness != null) {
