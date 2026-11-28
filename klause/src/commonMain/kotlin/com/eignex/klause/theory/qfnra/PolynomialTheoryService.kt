@@ -56,24 +56,38 @@ internal class PolynomialCondition(
     }
 }
 
-internal class PolynomialTheoryService(
-    formula: PolynomialRealFormula,
+internal class PolynomialTheoryService private constructor(
     val boolCount: Int,
     val realCount: Int,
-    fixedReals: Map<Int, BigFraction> = emptyMap(),
+    val formula: PolynomialRealFormula,
+    private val fixedReals: Map<Int, BigFraction>,
 ) {
-    private val fixedReals = fixedReals.toMap()
-    val formula: PolynomialRealFormula = if (fixedReals.isEmpty()) formula else PolynomialRealFormula.And(
-        listOf(formula) + fixedReals.map { (id, value) ->
-            PolynomialRealFormula.Atom(
-                PolynomialExpression.Variable(SourceRealId(id)), PolynomialRelation.EQ,
-                PolynomialExpression.Constant.of(value.num, value.den),
-            )
-        },
-    )
+    constructor(
+        formula: PolynomialRealFormula,
+        boolCount: Int,
+        realCount: Int,
+        fixedReals: Map<Int, BigFraction> = emptyMap(),
+    ) : this(boolCount, realCount, withFixedReals(formula, fixedReals), fixedReals.toMap())
+
     fun invocation(params: QfNraParams = QfNraParams()): PolynomialTheoryInvocation =
         PolynomialTheoryInvocation(formula, boolCount, realCount, params, fixedReals)
+
+    fun restrictedBy(restrictions: List<PolynomialRealFormula>): PolynomialTheoryService =
+        PolynomialTheoryService(boolCount, realCount, PolynomialRealFormula.And(listOf(formula) + restrictions),
+            fixedReals)
 }
+
+private fun withFixedReals(
+    formula: PolynomialRealFormula,
+    fixedReals: Map<Int, BigFraction>,
+): PolynomialRealFormula = if (fixedReals.isEmpty()) formula else PolynomialRealFormula.And(
+    listOf(formula) + fixedReals.map { (id, value) ->
+        PolynomialRealFormula.Atom(
+            PolynomialExpression.Variable(SourceRealId(id)), PolynomialRelation.EQ,
+            PolynomialExpression.Constant.of(value.num, value.den),
+        )
+    },
+)
 
 internal class PolynomialTheoryInvocation(
     private val formula: PolynomialRealFormula,

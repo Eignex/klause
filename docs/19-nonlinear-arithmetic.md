@@ -305,18 +305,29 @@ replace row equalities and fixed declarations by full-dimensional regions that e
 reduction cannot eliminate, so projection and lifting grow, and widened points lie on band
 boundaries. The exact formula, presolved, first searches for a witness in a quarter of
 the remaining deadline and work allowance, or a fixed allowance when neither bounds the
-invocation. An exact point holds every relation and so is a point of the tolerance model:
-an exact witness is the verdict, and exact incumbents are points the widened run must
-improve on, published in one improving sequence with its own. An exact refutation or
-optimum is discarded. A widened refutation is the verdict, and a limit leaves the source
-unknown, with the best point found, if any. A widened witness is published at the nearest floats of its coordinates, and only when
-those floats pass the source acceptance. An optimum reports the objective of the floats
-it prints, and is optimal when that value agrees with the widened optimum within the
-optimality gap; otherwise it is the best point found, bounded by that optimum. When every
-point found rounds outside acceptance, a band shrunk by 2^-8 of the slack supplies the
-point; its optimum is the best point found, bounded by the full band's optimum. A shrunken
-band refutes nothing beyond itself: if it holds no point, the source holds within the
-tolerance only at points whose floats acceptance refuses, and the result is unknown.
+invocation. An exact probe supplies a witness or an incumbent when its printed
+coordinates pass source acceptance. Exact refutations and optima have no
+full-band authority. A full-band refutation decides infeasibility, and a limit
+leaves the source unknown with the best accepted point, if any.
+
+Publication checks the entire point against the captured source using both its
+binary64 coordinates and the exact values of their decimal strings. It tries
+nearest rounding first, then nearby representable coordinates. An approved
+adjustment accompanies the exact coordinates through rendering. A band shrunk
+by 2^-8 of the slack can supply another point. Recovery also searches the full
+band with exclusions over the rejecting relation's real operands, conditioned on
+its discrete operands. A cell excludes points that would produce the same failed
+operands under nearest rounding. The ordinary polynomial completion path
+searches outside those cells and checks each candidate for publication. Recovery
+spends the caller's remaining allowance. Exhaustion leaves publication undecided.
+Refutations of the shrunken band and publication restrictions have private scope.
+
+The widened objective uses the published numeric coordinates. A rounded full-band
+optimum closes the result when both binary64 and exact-decimal objective readings
+agree with the full-band bound within the optimality gap. A result that closes
+only the gap carries the bound certificate. An incumbent from a restricted search
+participates in the same improving sequence. A certified full-band objective
+bound accompanies the incumbent only when it is compatible with both readings.
 
 #### Conditioned theory service
 
@@ -422,10 +433,9 @@ The evidence is in-memory, not an exported CAD proof.
 captures Boolean buffers and exact real scalars, each represented by its rational
 defining polynomial and root index and never rounded for publication. The
 [API contract](23-api.md#exact-assignment-values) defines their public access.
-The theory publishes these scalars as captured, except that a widened witness is
-narrowed first, within the invocation's budget, because its nearest floats decide its
-acceptance. Consumers that print a binary64 value narrow afterwards, outside that
-budget, as
+The theory publishes these scalars as captured. Tolerance publication checks
+their narrowed floats within the invocation's budget and retains the exact
+coordinates. Consumers can also narrow exact witnesses outside that budget, as
 [Binary64 values of algebraic scalars](22-exact-arithmetic.md#binary64-values-of-algebraic-scalars)
 describes.
 

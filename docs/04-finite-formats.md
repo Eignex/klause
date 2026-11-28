@@ -514,6 +514,8 @@ fails, the writer tries adjacent binary64 values within a bounded publication al
 `% klause-float-rounding: x = tolerance` identifies an adjusted coordinate. Failure to
 find a checked point withholds the solution block with an explicit publication error.
 Exact-coordinate comments retain the original witness, independently of this decimal point.
+The [polynomial route](19-nonlinear-arithmetic.md#tolerance-widened-formulas) supplies
+its checked adjustments to the writer and the `.ozn` applier.
 For optimization, `% objective=` reads the named source objective from this same
 published decimal assignment. At zero tolerance it instead uses the exact coordinate
 when available. `% klause-exact: _objective` always describes the exact-coordinate

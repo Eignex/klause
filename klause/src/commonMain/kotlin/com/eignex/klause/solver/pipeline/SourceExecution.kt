@@ -15,6 +15,7 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
@@ -591,25 +592,31 @@ private fun executeCapturedSource(
             )
             // A source whose acceptance reads a slack has one reading, its widened formula. The exact formula only
             // searches for a witness in a share of the budget, since an exact point is a tolerance point.
-            val reading = if (invocation.linearSource == null) {
-                PolynomialToleranceReading.of(original.resolvedModel().source)
-            } else PolynomialToleranceReading.EXACT
-            if (reading == PolynomialToleranceReading.WIDENED) {
+            val (reading, tolerance) = if (invocation.linearSource == null) {
+                PolynomialTolerance.reading(original.resolvedModel().source)
+            } else PolynomialToleranceReading.EXACT to null
+            if (tolerance != null) {
                 val started = TimeSource.Monotonic.markNow()
                 val probe = params.exactProbe()
+                val publication = PolynomialPublicationAttempt(tolerance)
                 val source = presolved(probe)
                 val exact = if (source.infeasible) null else {
                     original.afterSourcePreparation(source, probe.cancellation.includingStop(probe.timeout))
                 }
                 val result = if (objective == null) {
-                    val witness = exact?.let { OpenTheoryPipeline.execute(it, probe, engine, request.cores) }
+                    val witness = exact?.let {
+                        executePolynomial(it, probe, engine, request.cores, publication)
+                            .withSourceSemantics(it.preparedPlan.sourceSemantics)
+                    }
                     SourceExecutionResult.Polynomial(invocation,
-                        original.executeWidened(params, engine, request.cores, witness).since(started))
+                        original.executeWidened(tolerance, params, engine, request.cores, witness).since(started))
                 } else {
-                    SourceExecutionResult.Quadratic(invocation, original.optimizeWidened(objective, params, engine,
-                        sense, request.cores, callbacks.onQuadraticIncumbent) { observe ->
+                    val spec = objective.toQuadraticObjectiveSpec()
+                    SourceExecutionResult.Quadratic(invocation, original.optimizeWidened(tolerance, objective, params,
+                        engine, sense, request.cores, callbacks.onQuadraticIncumbent) { observe ->
                         exact?.let {
-                            OpenTheoryPipeline.optimize(it, objective, probe, engine, sense, request.cores, observe)
+                            optimizeQuadratic(it.affineOperation(objective, sense), spec, probe, engine, sense,
+                                request.cores, observe, publication)
                         }
                     }.since(started))
                 }
