@@ -72,42 +72,54 @@ internal class LinearAuthorityPrefixRefutation(
             observe("NoBinaryPrefix", 1L)
             return null
         }
-        val restrictions = prefix.map { (coordinate, coefficient) ->
+        val ranked = prefix.map { (coordinate, coefficient) ->
             SourceDerivation.Assumption(coordinate, upper = coefficient < BigFraction.ZERO)
         }
-        val condition = restrictions.fold(SourceCondition()) { scope, side -> scope.withPrefixSide(side) }
-        if (stop() || !attempted.add(cut.inequality to condition)) return null
-        observe("Queries", 1L)
-        observe("PrefixLiterals", restrictions.size.toLong())
-        val rows = base + restrictions.map { side ->
-            val sign = if (side.upper) BigFraction.ONE else BigFraction.MINUS_ONE
-            SourceInequality(mapOf(side.coordinate to sign),
-                if (side.upper) BigFraction.ZERO else BigFraction.MINUS_ONE).row(indices)
-        }
         val costs = query.coordinates.map { activity[it] ?: BigFraction.ZERO }
-        val scope = source.scope.copy(condition = condition)
-        val lp = LinearAuthorityLp(budget, guidancePolicy = SparseSourceLpPolicy(quantum = 600_000L))
-        val guide = try {
-            lp.advance(rows, costs, BigFraction.ZERO, scope, stop, emptySet(), unconditionalRows = true)
-        } finally {
-            budget.closeOwner(lp)
+        for (size in ranked.size downTo 1) {
+            val restrictions = ranked.take(size)
+            val condition = restrictions.fold(SourceCondition()) { scope, side -> scope.withPrefixSide(side) }
+            if (stop() || !attempted.add(cut.inequality to condition)) return null
+            if (size != ranked.size) observe("PrefixBackoffs", 1L)
+            observe("Queries", 1L)
+            observe("PrefixLiterals", restrictions.size.toLong())
+            budget.observe(preparation = 1L + base.size + size)
+            funding.charge(0L, 256L + 8L * base.size + 128L * size)
+            val rows = base + restrictions.map { side ->
+                val sign = if (side.upper) BigFraction.ONE else BigFraction.MINUS_ONE
+                SourceInequality(mapOf(side.coordinate to sign),
+                    if (side.upper) BigFraction.ZERO else BigFraction.MINUS_ONE).row(indices)
+            }
+            val scope = source.scope.copy(condition = condition)
+            val lp = LinearAuthorityLp(budget, guidancePolicy = SparseSourceLpPolicy(quantum = 600_000L))
+            val guide = try {
+                lp.advance(rows, costs, BigFraction.ZERO, scope, stop, emptySet(), unconditionalRows = true)
+            } finally {
+                budget.closeOwner(lp)
+            }
+            if (guide == null) {
+                observe("QueryUnavailable", 1L)
+                return null
+            }
+            guide.termination?.let { observe("Termination${it.name}", 1L) }
+            if (guide.paused) {
+                observe("QueryPaused", 1L)
+                return null
+            }
+            if (guide.coordinateConflictWeights != null || guide.result.result.verdict == LpVerdict.INFEASIBLE) {
+                observe("BaseConflict", 1L)
+                continue
+            }
+            return refute(cut, restrictions, guide.result)
         }
-        if (guide == null) {
-            observe("QueryUnavailable", 1L)
-            return null
-        }
-        guide.termination?.let { observe("Termination${it.name}", 1L) }
-        if (guide.paused) {
-            observe("QueryPaused", 1L)
-            return null
-        }
-        if (guide.coordinateConflictWeights != null || guide.result.result.verdict == LpVerdict.INFEASIBLE) {
-            observe("BaseConflict", 1L)
-            return null
-        }
-        val bound = guide.result.result.bound?.value
-        val weights = guide.result.boundWeights
-        if (bound == null || weights == null || weights.size != rows.size) {
+        return null
+    }
+
+    private fun refute(cut: LinearAuthorityCut, restrictions: List<SourceDerivation.Assumption>,
+        result: LinearAuthorityLpResult): SourceEvidence? {
+        val bound = result.result.bound?.value
+        val weights = result.boundWeights
+        if (bound == null || weights == null || weights.size != base.size + restrictions.size) {
             observe("NoCheckedLowerBound", 1L)
             return null
         }
