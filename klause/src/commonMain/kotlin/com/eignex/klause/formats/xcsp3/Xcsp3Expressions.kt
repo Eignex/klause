@@ -356,10 +356,21 @@ private fun Compiler.Builder.directProduct(vSide: FExpr, mulSide: FExpr): Produc
     return if (boolean == 0) Product(channel, other, v) else Product(other, channel, v)
 }
 
+// The format gives a truth value to 0 and 1 only, so any other logical operand is rejected rather than guessed.
 internal fun Compiler.Builder.compileBool(e: FExpr): Int = when (e) {
-    is FExpr.Num -> if (e.value != 0) trueLit() else Lit.negate(trueLit())
+    is FExpr.Num -> when (e.value) {
+        0 -> Lit.negate(trueLit())
+        1 -> trueLit()
+        else -> throw UnsupportedXcsp3Exception("integer ${e.value} used as a logical operand")
+    }
 
-    is FExpr.Ref -> reifyRel(FExpr.Call("ge", listOf(e, FExpr.Num(1))))
+    is FExpr.Ref -> {
+        val domain = domains[ref(e.name)]
+        if (domain.min < 0 || domain.max > 1) {
+            throw UnsupportedXcsp3Exception("variable '${e.name}' used as a logical operand outside 0..1")
+        }
+        reifyRel(FExpr.Call("ge", listOf(e, FExpr.Num(1))))
+    }
 
     is FExpr.SetLit -> throw UnsupportedXcsp3Exception("set literal outside 'in'")
 
