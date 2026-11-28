@@ -4,12 +4,14 @@ import kotlin.time.TimeSource
 
 internal abstract class SimplexPhaseMonitor {
     abstract val trace: SimplexProgressTrace?
+    open val ownerProbe: SimplexOwnerProbe? get() = null
 
     abstract fun sample(phase: SimplexPhase, beta: DoubleArray)
 
     abstract suspend fun checkpoint(progress: SolveProgress)
 
     inline fun <T> profiled(phase: SimplexProfilePhase, block: () -> T): T {
+        ownerProbe?.let { return it.record(phase, block) }
         val trace = trace?.takeIf { it.profile } ?: return block()
         val started = TimeSource.Monotonic.markNow()
         val checkpoints = trace.checkpointNanos

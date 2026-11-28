@@ -21,6 +21,7 @@ import com.eignex.koblas.DenseVector
 import com.eignex.koblas.SparseMatrix
 import com.eignex.koblas.koblas
 import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.process.processProperty
 import kotlin.math.abs
 import kotlin.time.TimeSource
 
@@ -218,6 +219,7 @@ internal class RevisedSimplex(
         private set
     private val phaseMonitor = object : SimplexPhaseMonitor() {
         override val trace: SimplexProgressTrace? get() = progressTrace
+        override val ownerProbe: SimplexOwnerProbe? get() = numericalOwnerProbe
 
         override fun sample(phase: SimplexPhase, beta: DoubleArray) = traceProgress(phase, beta)
 
@@ -286,6 +288,8 @@ internal class RevisedSimplex(
     private var pendingProbeValues = false
 
     private val work = solveControl.work
+    private val numericalOwnerProbe =
+        if (processProperty("klause.bench.owner-phases") == "true") SimplexOwnerProbe(work) else null
 
     // Building a scaling view is preparation the next solve reports, apart from the iterations its work limit caps.
     private val pendingNumericalWork = LpWork().apply { add(numerical.metrics.work) }
@@ -589,6 +593,7 @@ internal class RevisedSimplex(
         val failure = basisLifecycle.retire()
         basicValueCache.invalidate()
         solvedExactState = null
+        numericalOwnerProbe?.report(hashCode(), m, n)
         if (failure != null) {
             if (cleanup == null) cleanup = failure else if (cleanup !== failure) cleanup.addSuppressed(failure)
         }
@@ -702,10 +707,18 @@ internal class RevisedSimplex(
                 buildAfter.refactorization.attempts <= buildBefore.refactorization.attempts
             ) null else operationDelta(buildBefore, buildAfter) { it.refactorization.mergedWith(it.repair) }
             if (measured == null) observations.basisBuildUnmeasured++ else observations.basisBuildWork += measured
+            if (measured != null) {
+                numericalOwnerProbe?.let { probe ->
+                    probe.backendWork += measured
+                    probe.backendBuilds++
+                }
+            }
             if (buildBefore != null && buildAfter != null) {
-                observations.basisBuildDeclines += maxOf(0L,
+                val declined = maxOf(0L,
                     buildAfter.refactorization.declines - buildBefore.refactorization.declines) + maxOf(0L,
                     buildAfter.repair.declines - buildBefore.repair.declines)
+                observations.basisBuildDeclines += declined
+                numericalOwnerProbe?.let { it.backendDeclines += declined }
             }
         }
     }
@@ -1283,12 +1296,17 @@ internal class RevisedSimplex(
         val previous = progressTrace?.takeIf { it.profile }
         val checkpoints = previous?.checkpointNanos ?: 0L
         val started = previous?.let { TimeSource.Monotonic.markNow() }
+        val observedStart = numericalOwnerProbe?.let { TimeSource.Monotonic.markNow() }
         try {
             return runChargedSolve(progress, block)
         } finally {
             observations.lastPreparationOps = saturatedAdd(observations.lastPreparationOps,
                 takePendingPreparationWork())
             solveControl.chargeWork()
+            if (observedStart != null) {
+                println("; phase8-solve ${hashCode()} $m $n ${observations.pivots} ${work.ops} " +
+                    "${observedStart.elapsedNow().inWholeNanoseconds} ${observations.termination}")
+            }
             val trace = progressTrace
             if (started != null && trace != null) {
                 val excluded = trace.checkpointNanos - if (trace === previous) checkpoints else 0L
