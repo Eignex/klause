@@ -172,8 +172,6 @@ class RootInprocessingSearchTest {
                 propagation.learnedLifecycle() to shared.learnedLifecycle()
             }
 
-            search.close()
-
             val sample = SharingMemoryObservation(1_000_000L, 65_536, { false }, {})
             val released = assertNotNull(sample.snapshot { shared.retainedLearningMemory(sample) }.completeValues)
             assertEquals(SharingMemoryStatus.STALE, propagation.sharingMemory().status)

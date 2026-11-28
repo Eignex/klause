@@ -221,6 +221,29 @@ class LearnedReclamationTest {
     }
 
     @Test
+    fun `reclamation should keep the live reason usable after sibling undo`() {
+        for (native in listOf(false, true)) {
+            val session = PropagationSession(Problem(3, 0, emptyArray(),
+                arrayOf(Clause(intArrayOf(4, 5)))), nativeSat = native)
+            assertEquals(native, session.usesNativeSat)
+            session.addLearnedClause(Clause(intArrayOf(4, 5)), 4)
+            session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
+            session.pinBool(0, false)
+            val reason = assertNotNull(session.boolReasonClause(1)).toList()
+
+            val reclaimed = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L)
+            assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
+            session.popToLevel(0)
+            session.pinBool(0, false)
+
+            assertEquals(ReclamationStatus.RECLAIMED, reclaimed.status)
+            assertEquals(1, session.learnedClauseCount)
+            assertEquals(true, session.boolValue(1))
+            assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
+        }
+    }
+
+    @Test
     fun `reclamation of a grown store should retain a branch reason through sibling undo`() {
         for (native in listOf(false, true)) {
             val session = PropagationSession(Problem(3, 0, emptyArray(),
@@ -268,6 +291,27 @@ class LearnedReclamationTest {
             assertEquals(true, session.boolValue(1))
             assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
         }
+    }
+
+    @Test
+    fun `reclamation should remap an integer reason held only in undo history`() {
+        val session = PropagationSession(Problem(1, 1, arrayOf(IntDomain(0, 10)),
+            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))))
+        session.addLearnedClause(Clause(intArrayOf(0, 1)), 4)
+        val row = requireNotNull(IntegerConflictRow.source(
+            LinearPropagator(intArrayOf(), intArrayOf(0), longArrayOf(1), intArrayOf(0), LinearOp.LE, 8),
+            useLo = true))
+        session.addLearnedIntegerRow(row, 2)
+        session.pinIntAtMost(0, 4)
+
+        val reclaimed = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L)
+        session.popLast()
+
+        assertEquals(ReclamationStatus.RECLAIMED, reclaimed.status)
+        assertEquals(IntDomain(0, 8), session.intDomain(0))
+        assertEquals(1, session.learnedClauseCount)
+        assertEquals(1, session.explanationState.intMaxReason[0])
+        assertIs<LearnedIntegerPropagator>(session.explanationState.factorAt(1))
     }
 
     @Test

@@ -466,6 +466,34 @@ class InprocessingTest {
     }
 
     @Test
+    fun `memory pressure should preserve completed root facts awaiting publication`() {
+        for (native in listOf(false, true)) {
+            val source = Problem(2, 0, emptyArray(), arrayOf<Factor>(
+                Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 3)),
+            ))
+            val session = PropagationSession(source, nativeSat = native)
+            val loop = Inprocessing(listOf(RootProbingPass()), cadence = 1)
+            assertNull(session.boolValue(0))
+            val publicationNeeded = loop.onRestart(session, BacktrackParams(rootProbeBatch = 2))
+            session.addLearnedClause(Clause(intArrayOf(0, 1)), 9)
+            val count = session.learnedClauseCount
+            val revision = session.learnedClauseRevision
+
+            val released = loop.releaseRetainedBuffers()
+            val reclamation = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L,
+                publicationPending = loop.retainsPublication)
+
+            assertTrue(publicationNeeded)
+            assertFalse(session.fixpointCancelled)
+            assertFalse(released)
+            assertEquals(ReclamationStatus.DEFERRED, reclamation.status)
+            assertEquals(count, session.learnedClauseCount)
+            assertEquals(revision, session.learnedClauseRevision)
+            assertEquals(true, session.boolValue(0))
+        }
+    }
+
+    @Test
     fun `memory pressure should preserve a paused root publication with a grown store`() {
         for (native in listOf(false, true)) {
             val rootVariable = 512

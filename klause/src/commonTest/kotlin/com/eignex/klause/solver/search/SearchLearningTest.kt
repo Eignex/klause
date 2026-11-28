@@ -668,6 +668,28 @@ class SearchLearningTest {
     }
 
     @Test
+    fun `growing soft reclamation should protect pending attachments through suspension and resume`() {
+        val session = SearchSession(emptyList(), learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
+        session.initialize()
+        val run = session.openRun(2)
+        run.pauseBeforeDecision = { true }
+        assertIs<SearchRunEvent.Paused>(run.next())
+        repeat(1000) { session.learn(SearchExplanation(intArrayOf(it * 4 + 8, it * 4 + 10))) }
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        session.learn(SearchExplanation(intArrayOf(0, 2)))
+        session.learn(SearchExplanation(intArrayOf(1)))
+
+        repeat(200) { session.reclaimLearningMemory() }
+        val retained = session.learnedClauseCount
+        run.pauseBeforeDecision = { false }
+        assertIs<SearchRunEvent.Satisfied>(run.next())
+
+        assertEquals(2, retained)
+        assertEquals(false, session.boolValue(0))
+        assertEquals(true, session.boolValue(1))
+    }
+
+    @Test
     fun `growing soft reclamation should protect a root reason through suspended peer delivery`() {
         var blocked = true
         var publications = 0
@@ -691,6 +713,7 @@ class SearchLearningTest {
         val retained = session.learnedClauseCount
         assertIs<ComponentResult.Indeterminate>(session.propagate())
         val protected = requireNotNull(session.reclaimLearningMemory())
+        assertEquals(2, session.learnedClauseCount)
         blocked = false
         assertIs<ComponentResult.Consistent>(session.propagate())
 
