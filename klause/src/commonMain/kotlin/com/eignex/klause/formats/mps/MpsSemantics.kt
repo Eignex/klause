@@ -11,21 +11,31 @@ import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 
-// MPS has no infinity token, so writers mark an absent bound with a magnitude of 1e20 or more.
+// MPS has no infinity token, so writers mark an absent bound with a magnitude of 1e20 or more. The coefficient
+// thresholds are those of numerical MIP solvers: an entry within 1e-9 is noise, and one at 1e15 or more leaves
+// binary64 no digits beside an ordinary activity.
 internal val mpsMagnitudes: SourceMagnitudes = SourceMagnitudes(
     infiniteBound = SemanticRational.of(parseBigInt("100000000000000000000")),
+    smallCoefficient = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000_000L)),
+    largeCoefficient = SemanticRational.ofLong(1_000_000_000_000_000L),
 )
 
-internal fun EffectiveSourceSemantics.effectiveMpsMagnitudes(): SourceMagnitudes = effective.magnitudes ?: mpsMagnitudes
+// Every written constraint coefficient is kept: the reading of a zero feasibility tolerance.
+internal val mpsLiteralMagnitudes: SourceMagnitudes = SourceMagnitudes(mpsMagnitudes.infiniteBound)
+
+internal fun EffectiveSourceSemantics.effectiveMpsMagnitudes(): SourceMagnitudes = effective.magnitudes
+    ?: if (relaxesFeasibility) mpsMagnitudes else mpsLiteralMagnitudes
 
 internal fun SemanticRational.toBigFraction(): BigFraction = BigFraction.of(numerator, denominator)
 
 /**
- * Decimal authority, wholly unranged declaration defaults, an absolute feasibility slack, an optimality gap and
- * the infinity marker at 1e20.
+ * Decimal authority, wholly unranged declaration defaults, an absolute feasibility slack, an optimality gap, the
+ * infinity marker at 1e20 and the constraint coefficient thresholds 1e-9 and 1e15.
  */
 val mpsSemantics: SourceSemantics = SourceSemantics(
     format = SourceFormat.MPS,

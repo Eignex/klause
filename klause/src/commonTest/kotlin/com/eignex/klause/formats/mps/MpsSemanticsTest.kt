@@ -484,27 +484,45 @@ class MpsSemanticsTest {
     }
 
     @Test
-    fun `a coefficient within the small threshold should leave its row`() {
+    fun `a constraint coefficient within the small threshold should leave its row`() {
         val model = Mps.parse(
             "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1\n Y COST 1 R 1e-12\nRHS\n RHS R 1\nENDATA",
         )
-        val overrides = SemanticOverrides(magnitudes = SourceMagnitudes(
-            powerOfTen(20), smallCoefficient = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000_000L)),
-        ))
 
-        val source = assertNotNull(model.toLinearSourceProblem(overrides))
+        val source = assertNotNull(model.toLinearSourceProblem())
 
         assertEquals(listOf(0), source.rows.single().terms.map { it.column })
     }
 
     @Test
-    fun `a coefficient reaching the large threshold should be rejected`() {
+    fun `a constraint coefficient reaching the large threshold should be rejected`() {
         val model = Mps.parse("ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e16\nRHS\n RHS R 1\nENDATA")
-        val overrides = SemanticOverrides(magnitudes = SourceMagnitudes(
-            powerOfTen(20), largeCoefficient = powerOfTen(15),
-        ))
 
-        assertFailsWith<MpsLoweringException> { model.toLinearSourceProblem(overrides) }
+        assertFailsWith<MpsLoweringException> { model.toLinearSourceProblem() }
+    }
+
+    @Test
+    fun `objective coefficients should be read as written beside the coefficient thresholds`() {
+        val model = Mps.parse(
+            "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1e16 R 1\n Y COST 1e-12 R 1\nRHS\n RHS R 1\nENDATA",
+        )
+
+        val source = assertNotNull(model.toLinearSourceProblem())
+
+        assertEquals(listOf(0, 1), assertNotNull(source.objective).terms.map { it.column })
+    }
+
+    @Test
+    fun `a zero feasibility tolerance should keep every constraint coefficient`() {
+        val model = Mps.parse(
+            "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e16\n Y COST 1 R 1e-12\nRHS\n RHS R 1\nENDATA",
+        )
+
+        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+
+        val source = assertNotNull(model.toLinearSourceProblem(exact))
+
+        assertEquals(listOf(0, 1), source.rows.single().terms.map { it.column })
     }
 
     private fun powerOfTen(exponent: Int): SemanticRational =

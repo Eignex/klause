@@ -2,6 +2,7 @@ package com.eignex.klause.cli
 
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toProblem
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.SourceSetup
@@ -279,10 +280,15 @@ class MpsModeTest {
         for (flags in listOf(emptyArray(), arrayOf("--exact"))) {
             val loaded = MpsMode.newSession().load(
                 source.absolutePath,
-                CommonOptions().apply { exact = flags.isNotEmpty() },
+                CommonOptions().apply {
+                    exact = flags.isNotEmpty()
+                    sourceOptions.smallCoefficient = SemanticRational.ZERO
+                },
             )
             val text = captureStdout {
-                assertEquals(0, runCli(arrayOf("-s", "-p", "1", *flags, source.absolutePath)))
+                assertEquals(0, runCli(arrayOf(
+                    "-s", "-p", "1", "--source-small-coefficient", "0", *flags, source.absolutePath,
+                )))
             }
 
             val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation

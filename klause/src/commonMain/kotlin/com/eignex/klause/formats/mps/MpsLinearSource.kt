@@ -51,12 +51,13 @@ internal fun MpsModel.captureLinearSource(
     val infinite = magnitudes.infiniteBound.toBigFraction()
     val small = magnitudes.smallCoefficient.toBigFraction()
     val large = magnitudes.largeCoefficient?.toBigFraction()
+
     // Null drops a coefficient the policy reads as zero; a zero threshold keeps every written term.
-    fun retained(coefficient: MpsSourceNumber, column: Int, owner: String): SemanticRational? {
+    fun retained(coefficient: MpsSourceNumber, column: Int, row: String): SemanticRational? {
         val magnitude = coefficient.absolute().fraction
         if (large != null && magnitude >= large) {
             throw MpsLoweringException(
-                "coefficient of '${variables[column].name}' in $owner reaches the large coefficient threshold",
+                "coefficient of '${variables[column].name}' in row '$row' reaches the large coefficient threshold",
             )
         }
         return if (small.signum() > 0 && magnitude <= small) null else coefficient.toSemanticRational()
@@ -78,7 +79,7 @@ internal fun MpsModel.captureLinearSource(
             cancellation.charge(1L)
             if (cancellation()) return null
             val coefficient = retained(numbers.constraintCoefficients[index][entry], row.indices[entry],
-                "row '${row.name}'") ?: continue
+                row.name) ?: continue
             terms += LinearSourceTerm(row.indices[entry], coefficient)
         }
         val (lower, upper) = numbers.constraintBounds[index]
@@ -92,9 +93,8 @@ internal fun MpsModel.captureLinearSource(
         for (entry in original.indices.indices) {
             cancellation.charge(1L)
             if (cancellation()) return null
-            val coefficient = retained(numbers.objectiveCoefficients[entry], original.indices[entry],
-                "the objective") ?: continue
-            terms += LinearSourceTerm(original.indices[entry], coefficient)
+            terms += LinearSourceTerm(original.indices[entry],
+                numbers.objectiveCoefficients[entry].toSemanticRational())
         }
         LinearSourceObjective(terms, numbers.objectiveConstant.toSemanticRational(), sense)
     }
