@@ -88,6 +88,21 @@ class LpModelTest {
     }
 
     @Test
+    fun `integer columns should retain row order through duplicate cancellation`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 2L)
+            val y = addVar(0L, 2L)
+            val z = addVar(0L, 2L)
+            addRow(intArrayOf(z, x, y, z, y, y), longArrayOf(4L, 2L, 3L, -4L, -3L, 1L), Relation.GE, 0L)
+            addRow(intArrayOf(y, x, z), longArrayOf(5L, 0L, -6L), Relation.EQ, 0L)
+        }.build(Sense.MINIMIZE)
+
+        assertContentEquals(intArrayOf(0, 1, 3, 4), model.csc.colPtr)
+        assertContentEquals(intArrayOf(0, 0, 1, 1), model.csc.rowIdx)
+        assertContentEquals(longArrayOf(-2L, -1L, 5L, -6L), model.csc.colVal)
+    }
+
+    @Test
     fun `IEEE recenter should not erase source authority by deriving integral values`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
