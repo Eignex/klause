@@ -2,6 +2,7 @@ package com.eignex.klause.theory.transcendental
 
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.arithmetic.transcendental.expRelaxation
 import com.eignex.klause.arithmetic.transcendental.logRelaxation
 import com.eignex.klause.ir.PolynomialExpression
@@ -12,7 +13,6 @@ import com.eignex.klause.ir.TranscendentalDistinct
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
-import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.and
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.not
@@ -26,15 +26,17 @@ internal class TranscendentalRelaxationModel(
     private val arithmetic: TranscendentalArithmetic,
     private val boxes: Map<Int, RationalEnclosure> = emptyMap(),
     private val terms: Int = 8,
+    private val incremental: Boolean = false,
 ) {
-    private val lowering = PolynomialRealLowering(firstAuxiliary)
     private val conditions = ArrayList<PolynomialRealFormula>()
+    private val applications = ArrayList<TranscendentalApplication>()
     private var next = firstAuxiliary
-    val numericCount: Int get() = maxOf(next, lowering.realCount)
+    val numericCount: Int get() = next
+    val functions: List<TranscendentalApplication> get() = applications
 
     fun formula(source: TranscendentalFormula): PolynomialRealFormula {
         val result = boolean(source, PolynomialRealFormula.Constant(true))
-        return lowering.formula(listOf(result) + conditions)
+        return and(listOf(result) + conditions)
     }
 
     private fun enforce(guard: PolynomialRealFormula, consequence: PolynomialRealFormula) {
@@ -43,7 +45,7 @@ internal class TranscendentalRelaxationModel(
 
     private fun fresh(): PolynomialExpression.Variable {
         arithmetic.step()
-        next = maxOf(next, lowering.realCount)
+        if (next == Int.MAX_VALUE) throw TranscendentalResourceLimit()
         return PolynomialExpression.Variable(SourceRealId(next++))
     }
 
@@ -168,6 +170,15 @@ internal class TranscendentalRelaxationModel(
             )
             TranscendentalFunction.SIN, TranscendentalFunction.COS -> range(value, RationalEnclosure.UNIT)
         }
+        if (incremental) {
+            // A private column lets even a nonlinear argument receive scoped LP bounds.
+            val input = argument as? PolynomialExpression.Variable ?: fresh().also {
+                conditions += relation(it, PolynomialRelation.EQ, argument)
+            }
+            applications += TranscendentalApplication(source.function, input.id.index, value.id.index,
+                guard == PolynomialRealFormula.Constant(true))
+            return value to null
+        }
         val enclosure = when (source.function) {
             TranscendentalFunction.EXP -> box?.let { arithmetic.exp(it, terms) }
             TranscendentalFunction.LOG -> box?.takeIf { it.lower.signum() > 0 }?.let { arithmetic.log(it, terms) }
@@ -195,3 +206,10 @@ internal class TranscendentalRelaxationModel(
         return value to enclosure
     }
 }
+
+internal data class TranscendentalApplication(
+    val function: TranscendentalFunction,
+    val argument: Int,
+    val result: Int,
+    val requiresDefinedness: Boolean,
+)

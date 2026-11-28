@@ -46,3 +46,26 @@ internal fun TranscendentalArithmetic.logRelaxation(
         divide(BigFraction.ONE, anchor), add(atAnchor.upper, BigFraction.MINUS_ONE),
     )
 }
+
+internal fun TranscendentalArithmetic.trigRelaxation(
+    domain: RationalEnclosure,
+    anchor: BigFraction,
+    terms: Int,
+    cosine: Boolean,
+): TranscendentalRelaxation = execution.operation {
+    require(domain.contains(anchor))
+    val point = RationalEnclosure.point(anchor)
+    val atAnchor = if (cosine) cos(point, terms) else sin(point, terms)
+    val derivative = if (cosine) negate(sin(point, terms)) else cos(point, terms)
+    val left = add(anchor, domain.lower.negated())
+    val right = add(domain.upper, anchor.negated())
+    val radius = if (left >= right) left else right
+    val slope = derivative.lower
+    // The slope error is nonnegative and both second derivatives have magnitude at most one.
+    val slopeError = add(derivative.upper, slope.negated())
+    val remainder = divide(multiply(radius, radius), BigFraction.ofLong(2))
+    val base = multiply(slope, anchor).negated()
+    TranscendentalRelaxation(domain, slope,
+        add(add(atAnchor.lower, base), add(multiply(left, slopeError), remainder).negated()),
+        slope, add(add(atAnchor.upper, base), add(multiply(right, slopeError), remainder)))
+}
