@@ -574,9 +574,10 @@ cannot certify the requested assumption set.
 Search-time holes keep their reason, level and undo position in trail order, with
 a per-variable value index for lookup. Retraction removes index entries with the
 discarded witness tail. Unconditional root runs remain separate from that index.
-Scoped survivor restrictions retain reversible before/after domains with their level
-and undo position, so late equality atoms recover conditional exclusions without
-enumerating the gaps.
+Scoped survivor restrictions retain reversible before/after domains with their
+premises, level and undo position. Existing and late equality atoms recover
+conditional exclusions without enumerating the gaps. A tightened bound also cites
+earlier exclusions of allowed values on that side.
 
 Root snapshot capture compares enumerable survivors with the saturated hole count,
 independently of numeric span. Sparse sets are captured as ascending survivor
