@@ -430,6 +430,7 @@ class OpenTheoryEngine internal constructor(
         try {
             val automaticRealLinear = automaticRealLinearScheduling && plan.theoryPipeline == ProblemPipeline.EXACT_LRA
             (planned.theory as? ExactLiraSearchComponent)?.let {
+                it.observeRootInitialization()
                 it.observePrimaryLpWith(stats.lp.certificationObserver(LpRoute.STANDALONE))
                 it.observeCompleteTraversal()
                 it.useMixedPointCompletion()
@@ -444,6 +445,7 @@ class OpenTheoryEngine internal constructor(
             trace.mark("captureBeforeRoot")
             val rootResult = planned.session.initialize { trace.mark("initializeComponents") }
             trace.mark("propagateRoot")
+            (planned.theory as? ExactLiraSearchComponent)?.finishRootInitialization()
             trace.recordRoot(beforeRoot, trace.snapshot(state, planned.session), rootResult is ComponentResult.Consistent)
             trace.mark("captureAfterRoot")
             when (rootResult) {

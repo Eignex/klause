@@ -255,6 +255,18 @@ class ExactLiraSearchComponent internal constructor(
     private var partialLinearProducerNs = 0L
     private var partialLinearAssertionNs = 0L
     private var partialLinearNumericalNs = 0L
+    private var observeRoot = false
+    private var rootFinished = false
+    private var rootInitializationNs = 0L
+    private var rootPropagationNs = 0L
+    private var firstPropagationNs = 0L
+    private var firstQueryNs = 0L
+    private var firstQueryAtRoot = false
+    private var diagnosticPropagations = 0L
+    private var diagnosticFeasibleQueries = 0L
+    private var diagnosticBoundQueries = 0L
+    private var diagnosticPointRows = 0L
+    private var rootVisits: LongArray? = null
     private var linearOperationStops = 0L
     private var sourceInstalled = false
     private var solveContext = LpSolveContext.Production
@@ -491,6 +503,22 @@ class ExactLiraSearchComponent internal constructor(
         partialLinearCost = true
         system.observeAssertionCost = true
     }
+
+    internal fun observeRootInitialization() {
+        observeRoot = true
+    }
+
+    internal fun finishRootInitialization() {
+        rootFinished = true
+        rootVisits = diagnosticVisits()
+    }
+
+    private fun diagnosticVisits(): LongArray = longArrayOf(
+        diagnosticPropagations, diagnosticFeasibleQueries, diagnosticBoundQueries,
+        sourceRowVisits, sourceRowTouches, sourceRowInvalidations, partialLinearInvocations, partialLinearVisited,
+        partialLinearEligible, partialLinearEvaluations, partialLinearUnchanged, partialLinearDeductions,
+        diagnosticPointRows,
+    )
 
     internal fun useIndividualSourceBounds() {
         check(context == null || context?.decisionLevel == 0)
@@ -823,6 +851,7 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     override fun initialize(context: SearchContext): ComponentResult {
+        val started = if (observeRoot) TimeSource.Monotonic.markNow() else null
         check(this.context == null) { "a theory component belongs to one immutable source session" }
         this.context = context
         val contextStop = context.executionControls.cancellation
@@ -837,6 +866,7 @@ class ExactLiraSearchComponent internal constructor(
             }
         } finally {
             endOperation(context)
+            if (started != null) rootInitializationNs = started.elapsedNow().inWholeNanoseconds
         }
     }
 
@@ -856,7 +886,19 @@ class ExactLiraSearchComponent internal constructor(
             endOperation(context)
         }
     }
-    override fun propagate(context: SearchContext): ComponentResult = lp.propagate(context)
+    override fun propagate(context: SearchContext): ComponentResult {
+        if (!observeRoot) return lp.propagate(context)
+        val first = diagnosticPropagations++ == 0L
+        if (rootFinished) return lp.propagate(context)
+        val started = TimeSource.Monotonic.markNow()
+        return try {
+            lp.propagate(context)
+        } finally {
+            val elapsed = started.elapsedNow().inWholeNanoseconds
+            rootPropagationNs += elapsed
+            if (first) firstPropagationNs = elapsed
+        }
+    }
     override fun check(context: SearchContext): ComponentCheck = if (finiteIntVars.any { variable ->
             context.intLowerBound(variable) == null ||
                 context.intLowerBound(variable) != context.intUpperBound(variable)
@@ -979,6 +1021,13 @@ class ExactLiraSearchComponent internal constructor(
         lp.onRestart(context)
     }
     override fun close() {
+        if (observeRoot) {
+            println(
+                "; phase10-linear ${hashCode()} $rootInitializationNs $rootPropagationNs " +
+                    "$firstPropagationNs $firstQueryNs $firstQueryAtRoot " +
+                    "${rootVisits?.joinToString(",") ?: "-"} ${diagnosticVisits().joinToString(",")}",
+            )
+        }
         floatCandidate = null
         partialLinearSharedInputs.clear()
         partialLinearInputModel = null
@@ -1636,7 +1685,7 @@ class ExactLiraSearchComponent internal constructor(
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
-            lp.solve(sparsePointRecovery = true, claim = LpClaim.FEASIBLE_COMPLETION)
+            observeRootQuery { lp.solve(sparsePointRecovery = true, claim = LpClaim.FEASIBLE_COMPLETION) }
         }
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
@@ -1647,6 +1696,7 @@ class ExactLiraSearchComponent internal constructor(
                 projectedWitness = checkedCompleteWitness(result.exactPrimal?.take(model.numRealVars))
             }
             if (projectedWitness == null) {
+                if (observeRoot) diagnosticBoundQueries++
                 result = lp.solve(sparsePointRecovery = true, claim = LpClaim.BOUND) ?: result
             }
         }
@@ -1712,6 +1762,17 @@ class ExactLiraSearchComponent internal constructor(
         return ComponentResult.Consistent
     }
 
+    private inline fun <T> observeRootQuery(query: () -> T): T {
+        if (!observeRoot || diagnosticFeasibleQueries++ != 0L) return query()
+        val started = TimeSource.Monotonic.markNow()
+        firstQueryAtRoot = !rootFinished
+        return try {
+            query()
+        } finally {
+            firstQueryNs = started.elapsedNow().inWholeNanoseconds
+        }
+    }
+
     private fun acceptsRetainedSourcePoint(): Boolean {
         val point = retainedLpPoint ?: return false
         if (model.numIntVars != 0 || solveContext.certificationPolicy !== ProductionLpCertificationPolicy ||
@@ -1737,6 +1798,7 @@ class ExactLiraSearchComponent internal constructor(
         var visited = 0L
         for (index in selected) {
             visited++
+            if (observeRoot) diagnosticPointRows++
             val prepared = preparedRows[index]
             operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
             if (lpStop.poll()) return false
