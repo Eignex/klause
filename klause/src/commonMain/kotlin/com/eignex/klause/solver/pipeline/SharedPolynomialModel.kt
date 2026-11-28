@@ -93,11 +93,8 @@ internal class SharedPolynomialModel private constructor(
                 return !stopped()
             }
             if (stopped()) return null
-            if ((0 until source.numIntVars).any {
-                if (!visit()) return null
-                !source.intBounds.hasLower(it) || !source.intBounds.hasUpper(it)
-            }) {
-                return null
+            for (id in 0 until source.numIntVars) {
+                if (!visit() || !source.intBounds.hasLower(id) || !source.intBounds.hasUpper(id)) return null
             }
             val participating = BooleanArray(source.numFactors)
             val relevantIntegers = BooleanArray(source.numIntVars)
