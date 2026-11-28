@@ -38,6 +38,8 @@ private const val MAX_DIMENSION = 65_536L
 private const val MAX_ENTRIES = 1_000_000L
 internal const val SPARSE_LP_MAX_PREPARATION_WORK = 8_000_000L
 private const val MAX_AUTOMATIC_FILL_RISK = 8_000_000L
+private const val MAX_SPARSE_PAIR_RATIO = 8L
+private const val EXACT_BINARY64_INTEGER_BITS = 53
 
 internal class SparseLpAdmission(val metrics: Map<String, Long>, val sourceLayout: LpRelaxation? = null) {
     val admitted: Boolean get() = metrics["Admitted"] == 1L
@@ -213,6 +215,7 @@ internal fun estimateSparseLpAdmission(
     }
     var entries = 0L
     var scalarBits = 1
+    var columnPairs = 0L
     val integralStorage = !model.hasContinuous
     fun number(value: BigFraction) {
         scalarBits = maxOf(scalarBits, value.num.magnitudeBitLength(), value.den.magnitudeBitLength())
@@ -224,6 +227,7 @@ internal fun estimateSparseLpAdmission(
     }
     for (column in 0 until model.n) {
         if (cancellation()) return decline("Cancelled")
+        val before = entries
         if (integralStorage) {
             model.forEachInColumn(column) { row, value ->
                 scalarBits = maxOf(scalarBits, signedMagnitudeBits(value))
@@ -236,6 +240,8 @@ internal fun estimateSparseLpAdmission(
             }
         }
         if (entries > MAX_ENTRIES) return decline("Entries")
+        val degree = entries - before
+        columnPairs += degree * (degree - 1L)
     }
     if (integralStorage) {
         scalarBits = maxOf(scalarBits, integralVectorBits(model))
@@ -274,8 +280,14 @@ internal fun estimateSparseLpAdmission(
     val storage = sparseLpStorage(model.m.toLong(), model.n.toLong(), entries)
     val queryWork = sparseQueryWork(model.m.toLong(), model.n.toLong(), entries, fillRisk)
     // Sparse updates cannot connect these emitted blocks; ordering and recovery still use one owner.
-    val factorAttemptForecast = componentRowCubes + model.m.toLong() * model.m
+    val orderingWork = model.m.toLong() * model.m
+    val factorAttemptForecast = componentRowCubes + orderingWork
     val factorAttemptWork = minOf(factorAttemptForecast, SPARSE_LP_MAX_FACTOR_WORK)
+    // Low two-hop support in both orientations can justify paying the full hard factor grant.
+    val reserveSparseFactor = automatic && factorAttemptForecast > SPARSE_LP_MAX_FACTOR_WORK &&
+        orderingWork <= SPARSE_LP_MAX_FACTOR_WORK &&
+        integralStorage && scalarBits <= EXACT_BINARY64_INTEGER_BITS &&
+        fillRisk + columnPairs <= MAX_SPARSE_PAIR_RATIO * entries
     // One funded attempt can supply a checked automatic root bound. Continuations pay their own work.
     val factorAttempts = if (automatic) 1L else 2L
     val probeWork = factorAttempts * factorAttemptWork +
@@ -285,7 +297,7 @@ internal fun estimateSparseLpAdmission(
         storage > SPARSE_LP_MAX_ALLOCATION -> "Storage"
         preparationWork > SPARSE_LP_MAX_PREPARATION_WORK -> "PreparationWork"
         automatic && fillRisk > MAX_AUTOMATIC_FILL_RISK -> "FillRisk"
-        automatic && factorAttemptForecast > SPARSE_LP_MAX_FACTOR_WORK -> "FactorForecast"
+        automatic && factorAttemptForecast > SPARSE_LP_MAX_FACTOR_WORK && !reserveSparseFactor -> "FactorForecast"
         automatic && preparationWork + probeWork > queryWorkAllowance -> "QueryWork"
         else -> null
     }
@@ -299,6 +311,8 @@ internal fun estimateSparseLpAdmission(
         put("LargestComponentColumns", largestColumns)
         put("ScalarBits", scalarBits.toLong())
         put("RowIntersectionRisk", fillRisk)
+        put("ColumnIntersectionRisk", columnPairs)
+        if (reserveSparseFactor) put("FullFactorGrantForecast", 1L)
         if (automatic) put("FillRiskLimit", MAX_AUTOMATIC_FILL_RISK)
         put("EstimatedMonolithicQueryWork", queryWork)
         put("EstimatedFactorAttemptWork", factorAttemptWork)
