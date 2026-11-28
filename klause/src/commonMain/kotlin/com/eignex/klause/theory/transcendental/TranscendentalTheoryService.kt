@@ -20,6 +20,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraParams
+import com.eignex.klause.theory.qfnra.QfNraQuery
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.solveQfNra
 import com.eignex.klause.util.ArithmeticWorkSource
@@ -103,9 +104,13 @@ internal class TranscendentalTheoryService(
         }
     }
     private val transcendental = TranscendentalArithmetic(stop, maximumBits)
-    private val arithmetic = ExactRealArithmetic(
-        transcendental, AlgebraicArithmetic(PolynomialArithmetic(stop, polynomialLimits)),
-    )
+    private val polynomial = PolynomialArithmetic(stop, polynomialLimits)
+    private val arithmetic = ExactRealArithmetic(transcendental, AlgebraicArithmetic(polynomial))
+
+    private fun remainingWork(): Long = minOf(
+        (maximumWork ?: Long.MAX_VALUE) - work,
+        cancellation.admission?.quotaRemaining ?: Long.MAX_VALUE,
+    ).coerceAtLeast(0L)
 
     init {
         require(maximumWork == null || maximumWork >= 0)
@@ -143,11 +148,6 @@ internal class TranscendentalTheoryService(
         if (pins.lower.any { (id, lower) -> pins.upper[id]?.let { it < lower } == true }) {
             return TranscendentalCheckResult.Refuted
         }
-        val boxes = pins.lower.mapNotNull { (id, lower) ->
-            pins.upper[id]?.let { id to RationalEnclosure(lower, it) }
-        }.toMap()
-        val relaxation = TranscendentalRelaxationModel(source.numericCount, transcendental, boxes)
-        val relaxed = relaxation.formula(source.formula)
         val strict = buildList {
             fun addBounds(ids: Set<Int>, values: Map<Int, BigFraction>, relation: PolynomialRelation) {
                 for (id in ids) {
@@ -159,10 +159,61 @@ internal class TranscendentalTheoryService(
             addBounds(condition.lowerStrict, pins.lower, PolynomialRelation.GT)
             addBounds(condition.upperStrict, pins.upper, PolynomialRelation.LT)
         }
-        val result = solveQfNra(
-            PolynomialRealFormula.And(listOf(relaxed) + strict), source.boolCount, relaxation.numericCount,
-            QfNraParams(stop, 4096, polynomialLimits), pins,
-        )
+        val lp = try {
+            TranscendentalLpSearch(source, condition, polynomial, transcendental, stop, ::remainingWork, strict)
+        } catch (_: PolynomialResourceLimit) {
+            null
+        } catch (_: TranscendentalResourceLimit) {
+            null
+        }
+        var lpPending = lp != null
+        var legacy: QfNraQuery? = null
+        var proposalsPending = true
+        try {
+            while (lpPending || proposalsPending) {
+                if (lpPending) {
+                    val result = checkNotNull(lp).advance { point, bools ->
+                        certify(List(source.numericCount) { arithmetic.rational(point[it]) }, bools, condition)
+                    }
+                    if (result != null && result != TranscendentalCheckResult.Unknown) return result
+                    lpPending = result == null
+                    if (!lpPending) lp.close()
+                }
+                if (proposalsPending) {
+                    val query = legacy ?: legacyRelaxation(condition, strict).also { legacy = it }
+                    val result = query.next() ?: continue
+                    proposalsPending = false
+                    remainingProposals(result, strict, condition, maximumProposals)?.let { return it }
+                }
+            }
+            return TranscendentalCheckResult.Unknown
+        } finally {
+            lp?.close()
+            legacy?.close()
+        }
+    }
+
+    private fun legacyRelaxation(
+        condition: TranscendentalCondition,
+        strict: List<PolynomialRealFormula>,
+    ): QfNraQuery {
+        val pins = condition.rational
+        val boxes = pins.lower.mapNotNull { (id, lower) ->
+            pins.upper[id]?.let { id to RationalEnclosure(lower, it) }
+        }.toMap()
+        val relaxation = TranscendentalRelaxationModel(source.numericCount, transcendental, boxes)
+        val relaxed = relaxation.formula(source.formula)
+        return QfNraQuery(PolynomialRealFormula.And(listOf(relaxed) + strict), source.boolCount,
+            relaxation.numericCount, QfNraParams(stop, 4096, polynomialLimits), pins)
+    }
+
+    private fun remainingProposals(
+        result: QfNraResult,
+        strict: List<PolynomialRealFormula>,
+        condition: TranscendentalCondition,
+        maximumProposals: Int,
+    ): TranscendentalCheckResult? {
+        val pins = condition.rational
         if (result is QfNraResult.Unsatisfiable) return TranscendentalCheckResult.Refuted
         val bools = (result as? QfNraResult.Satisfiable)?.assignment?.bools
             ?: BooleanArray(source.boolCount) { pins.bools[it] ?: false }
@@ -211,7 +262,7 @@ internal class TranscendentalTheoryService(
             }
             certify(proposed, bools, condition)?.let { return TranscendentalCheckResult.Witness(it) }
         }
-        return TranscendentalCheckResult.Unknown
+        return null
     }
 
     private fun certify(
