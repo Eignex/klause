@@ -854,7 +854,9 @@ their built-in descriptors.
 Regular and MDD projections share layered-flow row buffers and emission; each provider
 owns arc enumeration, auxiliary identities and preparation admission. GCC and NValue
 share per-variable one-hot selectors and value channels while retaining their own
-count relations, exceptions and column roles.
+count relations, exceptions and column roles. Repeated GCC cover entries share a
+selector sum, with a row for each original count variable. GCC sum cuts aggregate
+the intersected occurrence intervals over distinct cover values.
 
 ---
 

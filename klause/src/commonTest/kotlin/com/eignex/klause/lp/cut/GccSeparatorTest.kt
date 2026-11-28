@@ -86,6 +86,19 @@ class GccSeparatorTest {
     }
 
     @Test
+    fun `gcc cuts should charge a repeated minimum only once`() {
+        val gcc = GlobalCardinality(
+            xs = intArrayOf(0, 1, 2),
+            cover = longArrayOf(0, 1, 1, 2),
+            countLow = intArrayOf(0, 1, 1, 0),
+            countHigh = intArrayOf(3, 3, 3, 3),
+            closed = true,
+        )
+
+        assertEquals(1L, lower(gcc, 2))
+    }
+
+    @Test
     fun `open gcc should not be separated`() {
         val gcc = GlobalCardinality(
             xs = intArrayOf(0, 1, 2),
