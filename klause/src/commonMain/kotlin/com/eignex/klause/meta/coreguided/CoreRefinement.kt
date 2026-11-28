@@ -61,11 +61,13 @@ internal object CoreRefinement {
                 is Clause -> factor.literals.size.toLong()
                 is Cardinality -> factor.literals.size.toLong()
                 is ReifiedCardinality -> factor.literals.size.toLong() + 1L
-                is PseudoBoolean -> if (factor.integerConstants != null) factor.literals.size.toLong() else return literals
+                is PseudoBoolean ->
+                    if (factor.integerConstants != null) factor.literals.size.toLong() else return literals
                 is ReifiedPseudoBoolean ->
                     if (factor.integerConstants != null) factor.literals.size.toLong() + 1L else return literals
                 is Linear -> if (factor.integerConstants != null) factor.vars.size.toLong() else return literals
-                is ReifiedLinear -> if (factor.integerConstants != null) factor.vars.size.toLong() + 1L else return literals
+                is ReifiedLinear ->
+                    if (factor.integerConstants != null) factor.vars.size.toLong() + 1L else return literals
                 else -> return literals
             }
             if (size > workLimit - buildEntries - used || cancellation()) return literals
