@@ -761,7 +761,6 @@ internal object FinitePortfolioLpCapture {
                 "SourceInspectedFillRisk",
                 "SourceEstimatedPassWork",
                 "SourceEstimatedPassTotalWork",
-                "SourceFactorAttemptForecast",
                 "SourceColumnIntersectionRisk",
                 "DeclineProjection",
                 "DeclineShape",
@@ -775,7 +774,8 @@ internal object FinitePortfolioLpCapture {
                 "DeclineScalarWidth",
                 "DeclineEntries",
                 "DeclineFactorForecast",
-                "DeclineSourceFactorForecast",
+                "DeclineSourceOverlap",
+                "DeclineOverlap",
             )
 
             private fun completedGuard(evaluated: Long, passed: Long, count: Int): Boolean {

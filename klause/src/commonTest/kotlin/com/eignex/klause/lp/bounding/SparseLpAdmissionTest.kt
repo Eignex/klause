@@ -237,22 +237,25 @@ class SparseLpAdmissionTest {
     }
 
     @Test
-    fun `overlapping source rows can decline before compact assembly`() {
+    fun `default overlap screening keeps explicitly requested sparse roots eligible`() {
         val width = 12
-        val rowCount = 201
+        val rowCount = 32
         val columns = IntArray(width) { it }
         val row = Linear(IntArray(width) { 1 }, columns, LinearOp.GE, 1)
-        val problem = Problem(0, width, Array(width) { IntDomain(0, 1) }, List(rowCount) { row })
-        var admission: SparseLpAdmission? = null
+        val source = Problem(0, width, Array(width) { IntDomain(0, 1) }, List(rowCount) { row })
+        val problem = source.bake(FactorProjectionProviders.Default.prepare(source))
+        val objective = LinearObjective(intCoefficients = LongArray(width))
+        val admissions = ArrayList<SparseLpAdmission>()
 
         sequence<Unit> {
-            admission = prepareSparseLpAdmission(problem, LinearObjective(intCoefficients = LongArray(width)),
-                automatic = true)
+            admissions += prepareSparseLpAdmission(problem, objective, automatic = true)
+            admissions += prepareSparseLpAdmission(problem, objective, automatic = true, lowOverlapOnly = true)
         }.forEach { }
 
-        val declined = requireNotNull(admission)
-        assertEquals(1L, declined.metrics["DeclineSourceFactorForecast"])
-        assertTrue(declined.work < 32L * (rowCount.toLong() * (width + 1) + width))
+        val (explicit, declined) = admissions
+        assertTrue(explicit.admitted)
+        assertEquals(1L, declined.metrics["DeclineSourceOverlap"])
+        assertEquals(rowCount.toLong(), declined.work)
     }
 
     @Test
@@ -790,8 +793,10 @@ class SparseLpAdmissionTest {
         }.build(Sense.MINIMIZE)
         val fullGrant = SPARSE_LP_MAX_FACTOR_WORK + (400L + 200L + 201L) * 200L + 400L
 
-        val funded = estimateSparseLpAdmission(model, automatic = true, queryWorkAllowance = fullGrant)
-        val unfunded = estimateSparseLpAdmission(model, automatic = true, queryWorkAllowance = fullGrant - 1L)
+        val funded = estimateSparseLpAdmission(model, automatic = true, queryWorkAllowance = fullGrant,
+            lowOverlapOnly = true)
+        val unfunded = estimateSparseLpAdmission(model, automatic = true, queryWorkAllowance = fullGrant - 1L,
+            lowOverlapOnly = true)
 
         assertTrue(funded.admitted)
         assertEquals(1L, unfunded.metrics["DeclineQueryWork"])
@@ -804,9 +809,9 @@ class SparseLpAdmissionTest {
             repeat(200) { addRow(intArrayOf(column), longArrayOf(1L), Relation.LE, 3L) }
         }.build(Sense.MINIMIZE)
 
-        val estimate = estimateSparseLpAdmission(model, automatic = true)
+        val estimate = estimateSparseLpAdmission(model, automatic = true, lowOverlapOnly = true)
 
-        assertEquals(1L, estimate.metrics["DeclineFactorForecast"])
+        assertEquals(1L, estimate.metrics["DeclineOverlap"])
     }
 
     @Test

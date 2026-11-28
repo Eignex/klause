@@ -6,7 +6,6 @@ import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.InvariantNetworkPreparation
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchPreparation
-import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -220,8 +219,7 @@ object PortfolioBuilder {
         if (problem.numRealVars != 0 || problem.intBounds.hasOpenSides) return this
         val ceiling = lpCeiling
         if (ceiling.emphasis != LpEmphasis.DEFAULT || LpTechnique.AUTOMATIC_SPARSE in ceiling.overrides) return this
-        val overrides = ceiling.overrides + (LpTechnique.AUTOMATIC_SPARSE to true)
-        return copy(lpCeiling = LpConfig(ceiling.emphasis, overrides, ceiling.sourcePreparation))
+        return copy(lpCeiling = ceiling.withDefaultSparseAdmission())
     }
 
     /**

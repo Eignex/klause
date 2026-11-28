@@ -405,22 +405,21 @@ under the existing root and solve allowances. Resolved cut plans keep the ordina
 LP path. A scan can decline once its nonzero and fill counts exceed the funded
 pass forecast. The diagnostic observer records completed admission decisions and their evaluated
 guards, including preparation and query allowances at the producer and helper.
-When funding covers a topology scan, the integer-only path can also decline
-before compact assembly if declared row connectivity and pair incidence fail
-the factor forecast. Emitted layouts have their own forecast because implied
-rows and unused columns can be absent.
-The compact forecast covers the initial factor attempt and full source pass.
-When the component-based factor forecast exceeds the hard limit, a compact
-layout with exactly representable integer scalars can reserve that entire limit.
-Ordering work must fit within it, and the total pair incidences in rows and
-columns must be at most eight times the nonzero count. This test bounds the
-support used to make the forecast. The factor's live limits still govern its fill
-and work. Later attempts draw on the live continuation allowance.
+The default screen requires ordering work within the factor cap and total pair
+incidence in rows and columns within eight times the nonzero count. It checks
+the source declarations before assembly and checks the emitted layout and its
+scalar width before numerical work. Implied rows and unused columns can be
+absent from the emitted layout. An explicit opt-in uses the component forecast
+for factor funding and can admit higher-overlap layouts.
+The compact forecast pays for the initial factor attempt and full source pass.
+A default layout with exactly representable integer scalars can reserve the
+entire factor cap when the component forecast exceeds it. The factor's live
+limits bound fill and work. Later attempts draw on the live continuation allowance.
 Automatic workers on the same baked source can reuse one admitted compact layout
-and its forecasts from the preparation cache. The identical source and objective
-and grants covering its preparation and source pass allow a paid lookup. Each
-worker still needs a query grant covering the compact forecast to consume the
-layout. An unfunded compact forecast returns the query decline. Each admitted
+and its forecasts from the preparation cache. The identical source, objective
+and admission policy, with grants covering preparation and the source pass, allow
+a paid lookup. Each worker needs a query grant covering the compact forecast.
+An unfunded compact forecast returns the query decline. Each admitted
 worker installs its own root state and pays for its numerical preparation and queries.
 Root point events identify the original owner, model and point through queries,
 retention and search consultations. A consultation supplies ordering guidance.
