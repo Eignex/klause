@@ -665,7 +665,9 @@ function ranges before the feasibility query.
 
 Rejected LP points can trigger affine cuts from
 [certified enclosures](22-exact-arithmetic.md#certified-transcendental-enclosures).
-Each cut uses the argument bounds proved in its LP scope. Exp and log also
+Each cut uses the argument bounds proved in its LP scope. Bounded lines can use
+coefficients rounded outward over that interval. Refinement tries the original
+coefficients if the rounded row cannot separate the point. Exp and log also
 have supporting lines on their full defined domains. A rejected point can
 request certified coordinate bounds for an argument with missing endpoints.
 A new spatial child gets its own LP model. Complementary spatial splits cover
