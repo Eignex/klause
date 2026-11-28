@@ -514,7 +514,7 @@ internal fun PropagationState.seedConflictFactor(fid: Int) {
 internal fun PropagationState.setIntImpl(v: Int, value: Long, antecedents: IntArray?): Boolean =
     tightenIntMinImpl(v, value, antecedents) && tightenIntMaxImpl(v, value, antecedents)
 
-// Intersect with sorted, distinct survivors in one reversible mutation. Antecedents establish
+// Intersect with sorted, distinct, immutable survivors in one reversible mutation. Antecedents establish
 // membership in the full set. Bounds that skip survivors also cite their earlier exclusions.
 internal fun PropagationState.restrictIntToSurvivors(
     v: Int,
@@ -562,7 +562,7 @@ internal fun PropagationState.restrictIntToSurvivors(
         null
     }
     if (undoLogging) logIntChange(v) // one record restores the full prior domain + bound atoms
-    if (undoLogging) recordSurvivorRestriction(v, d, newDomain, antecedents)
+    recordSurvivorRestriction(v, d, newDomain, survivors, antecedents)
     intDomains[v] = newDomain
     noteLearnedUse(currentFactor)
     intLevel[v] = maxOf(intLevel[v], currentLevel)
