@@ -11,17 +11,7 @@ internal fun LpModel.authoritativeModel(
     exactState?.let { return it.model }
     if (!finiteExactInput()) return null
     val dv = doubleView
-    val integralRows = BooleanArray(m) { true }
-    val rowOrigins = MutableList(m) { exactRhs(it) }
-    for (column in 0 until n) {
-        forEachRationalColumn(column) { row, value ->
-            if (!value.isZero) {
-                if (colContinuous[column] || value.den != BIG_ONE) integralRows[row] = false
-                rowOrigins[row] += value * exactShift(column)
-            }
-        }
-    }
-    for (row in 0 until m) integralRows[row] = integralRows[row] && (rowOrigins[row].den == BIG_ONE)
+    val integralRows = logicalIntegrality()
     return ExactLpModel(
         List(n) { column ->
             buildList {
@@ -68,6 +58,31 @@ internal fun LpModel.authoritativeModel(
             sense = sense,
         ),
     )
+}
+
+private fun LpModel.logicalIntegrality(): BooleanArray {
+    val integral = BooleanArray(m) { true }
+    if (doubleView == null) {
+        // Integral coefficients, RHS and shifts leave only continuous participation to check.
+        for (column in 0 until n) {
+            if (!colContinuous[column]) continue
+            forEachInColumn(column) { row, value ->
+                if (value != 0L) integral[row] = false
+            }
+        }
+        return integral
+    }
+    val rowOrigins = MutableList(m) { exactRhs(it) }
+    for (column in 0 until n) {
+        forEachRationalColumn(column) { row, value ->
+            if (!value.isZero) {
+                if (colContinuous[column] || value.den != BIG_ONE) integral[row] = false
+                rowOrigins[row] += value * exactShift(column)
+            }
+        }
+    }
+    for (row in 0 until m) integral[row] = integral[row] && (rowOrigins[row].den == BIG_ONE)
+    return integral
 }
 
 private fun LpModel.authoritativeBounds(column: Int): ExactLpBounds = ExactLpBounds(
