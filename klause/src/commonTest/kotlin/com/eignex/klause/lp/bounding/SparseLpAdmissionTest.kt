@@ -762,6 +762,35 @@ class SparseLpAdmissionTest {
     }
 
     @Test
+    fun `a low-overlap connected layout admits one fully funded factor attempt`() {
+        val model = LpBuilder().apply {
+            repeat(201) { addVar(0L, 10L) }
+            repeat(200) { row ->
+                addRow(intArrayOf(row, row + 1), longArrayOf(1L, 1L), Relation.LE, 3L)
+            }
+        }.build(Sense.MINIMIZE)
+        val fullGrant = SPARSE_LP_MAX_FACTOR_WORK + (400L + 200L + 201L) * 200L + 400L
+
+        val funded = estimateSparseLpAdmission(model, automatic = true, queryWorkAllowance = fullGrant)
+        val unfunded = estimateSparseLpAdmission(model, automatic = true, queryWorkAllowance = fullGrant - 1L)
+
+        assertTrue(funded.admitted)
+        assertEquals(1L, unfunded.metrics["DeclineQueryWork"])
+    }
+
+    @Test
+    fun `a high-overlap column declines the full factor grant forecast`() {
+        val model = LpBuilder().apply {
+            val column = addVar(0L, 10L)
+            repeat(200) { addRow(intArrayOf(column), longArrayOf(1L), Relation.LE, 3L) }
+        }.build(Sense.MINIMIZE)
+
+        val estimate = estimateSparseLpAdmission(model, automatic = true)
+
+        assertEquals(1L, estimate.metrics["DeclineFactorForecast"])
+    }
+
+    @Test
     fun `ordinary root bounding consumes a sparse trial certificate beyond the size proxy`() {
         val problem = Problem(
             0, 3, Array(3) { IntDomain(0, 1) },
