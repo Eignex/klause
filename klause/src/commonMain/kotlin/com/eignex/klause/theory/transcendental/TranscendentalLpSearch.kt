@@ -2,7 +2,7 @@ package com.eignex.klause.theory.transcendental
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.real.ExactRealArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.TranscendentalProblem
@@ -22,12 +22,13 @@ internal class TranscendentalLpSearch(
     private val source: TranscendentalProblem,
     private val condition: TranscendentalCondition,
     private val polynomial: PolynomialArithmetic,
-    private val arithmetic: TranscendentalArithmetic,
+    real: ExactRealArithmetic,
     private val control: ExecutionControl,
     private val remainingWork: () -> Long,
     strict: List<PolynomialRealFormula>,
 ) : AutoCloseable {
-    private val model = TranscendentalRelaxationModel(source.numericCount, arithmetic, incremental = true)
+    private val arithmetic = real.transcendental
+    private val model = TranscendentalRelaxationModel(source.numericCount, real)
     private val formula = polynomial.execution.operation {
         val relaxed = polynomial.execution.handoff { model.formula(source.formula) }
         val conditioned = condition.rational.apply(PolynomialRealFormula.And(listOf(relaxed) + strict),
@@ -46,14 +47,18 @@ internal class TranscendentalLpSearch(
     private var scope: Scope? = null
     private var incomplete = false
 
-    fun advance(accept: (List<BigFraction>, BooleanArray) -> TranscendentalWitness?): TranscendentalCheckResult? = try {
-        advanceScope(accept)
+    fun advance(
+        accept: (List<BigFraction>, BooleanArray) -> TranscendentalWitness?,
+        complete: (List<PolynomialAtom>, BooleanArray) -> TranscendentalCheckResult,
+    ): TranscendentalCheckResult? = try {
+        advanceScope(accept, complete)
     } catch (_: PolynomialResourceLimit) {
         TranscendentalCheckResult.Unknown
     }
 
     private fun advanceScope(
         accept: (List<BigFraction>, BooleanArray) -> TranscendentalWitness?,
+        complete: (List<PolynomialAtom>, BooleanArray) -> TranscendentalCheckResult,
     ): TranscendentalCheckResult? {
         arithmetic.step()
         val region = active ?: run {
@@ -62,36 +67,37 @@ internal class TranscendentalLpSearch(
             pending.addLast(emptyMap())
             capture(next).also { active = it }
         }
-        val current = scope ?: run {
-            if (pending.isEmpty()) {
-                active = null
-                return null
-            }
-            val window = pending.removeLast()
-            val lp = polynomial.execution.operation {
-                PolynomialLpRelaxation.prepare(region.atoms, model.numericCount, polynomial, control,
-                    window, requireProducts = false, remainingWork = remainingWork)
-            }
-            if (lp == null) {
-                incomplete = true
-                return null
-            }
-            Scope(lp, window).also { scope = it }
-                .also { seedFixedRanges(it.lp) }
+        if (scope == null && pending.isEmpty()) {
+            active = null
+            return if (regions == null) finished() else null
         }
-        val solved = current.lp.solve()
+        val current = scope ?: openScope(region, pending.removeLast())
+        val solved = current?.lp?.solve()
         arithmetic.step()
         if (solved.exactConflict()) {
             retire()
             return if (regions == null && pending.isEmpty()) finished() else null
         }
         val point = solved?.exactPrimal
-        if (point != null) {
+        if (current != null && point != null) {
             if (refineFixedArguments(current, point)) return null
             accept(point, region.bools)?.let { return TranscendentalCheckResult.Witness(it) }
-            if (refine(current, point)) {
-                return if (scope == null && regions == null && pending.isEmpty()) finished() else null
+        }
+        if (!region.exactChecked) {
+            region.exactChecked = true
+            when (val exact = complete(region.atoms, region.bools)) {
+                is TranscendentalCheckResult.Witness -> return exact
+                TranscendentalCheckResult.Refuted -> {
+                    retire()
+                    pending.clear()
+                    active = null
+                    return if (regions == null) finished() else null
+                }
+                TranscendentalCheckResult.Unknown -> Unit
             }
+        }
+        if (current != null && point != null && refine(current, point)) {
+            return if (scope == null && regions == null && pending.isEmpty()) finished() else null
         }
         incomplete = true
         retire()
@@ -99,6 +105,17 @@ internal class TranscendentalLpSearch(
     }
 
     private fun finished() = if (incomplete) TranscendentalCheckResult.Unknown else TranscendentalCheckResult.Refuted
+
+    private fun openScope(region: Region, window: Map<Int, EnvelopeInterval>): Scope? {
+        val lp = polynomial.execution.operation {
+            PolynomialLpRelaxation.prepare(region.atoms, model.numericCount, polynomial, control,
+                window, requireProducts = false, remainingWork = remainingWork)
+        } ?: return null
+        return Scope(lp, window).also {
+            scope = it
+            seedFixedRanges(lp)
+        }
+    }
 
     private fun capture(region: PolynomialBooleanRegion): Region {
         val atoms = region.atoms.map { (id, positive) ->
@@ -229,7 +246,9 @@ internal class TranscendentalLpSearch(
     private fun CertifiedLpResult?.exactConflict(): Boolean = this != null &&
         (boundConflict != null || rationalConflict != null || farkasRay != null)
 
-    private class Region(val atoms: List<PolynomialAtom>, val bools: BooleanArray)
+    private class Region(val atoms: List<PolynomialAtom>, val bools: BooleanArray) {
+        var exactChecked = false
+    }
     private class Scope(val lp: PolynomialLpRelaxation, val window: Map<Int, EnvelopeInterval>) {
         val queriedBounds = HashSet<Int>()
     }
