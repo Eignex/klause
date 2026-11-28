@@ -35,3 +35,9 @@ klause-generated-4651-v1/thermal-duty
 # #3828 owns these generated source families and their related encodings.
 klause-generated-3828-v1/folio-lines
 klause-generated-3828-v1/district-spectrum
+
+# #4654 owns these objective core confirmation families and their related encodings.
+klause-generated-4654-v1/library-coverage-18
+klause-generated-4654-v1/library-coverage-30
+klause-generated-4654-v1/crossbar-capacity-14
+klause-generated-4654-v1/crossbar-capacity-23
