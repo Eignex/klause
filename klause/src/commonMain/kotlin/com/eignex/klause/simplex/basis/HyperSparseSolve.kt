@@ -181,17 +181,21 @@ internal class HyperSparseSolve(
         val rhs = work.values[j]
         if (rhs == 0.0) return 0
         val column = matrix.columns[j]
-        val pivot = if (unitDiagonal) 1.0 else column[j]
-        val value = basisQuotient(rhs, pivot)
-        // The diagonal is a solve, not a scatter contribution. CSC support is sorted.
-        var diagonal = 0
-        while (diagonal < column.count && column.indices[column.offset + diagonal] < j) diagonal++
-        work.scatter(-value, column, length = diagonal)
-        val after = diagonal + if (diagonal < column.count && column.indices[column.offset + diagonal] == j) 1 else 0
-        work.scatter(-value, column, start = after, length = column.count - after)
-        work.set(j, value)
-        val entries = (diagonal + column.count - after).toLong()
-        return entries
+        val diagonal = column.storedIndexOf(j)
+        val value = if (unitDiagonal) basisFinite(rhs) else {
+            val pivot = if (diagonal < 0) 0.0 else column.values[diagonal]
+            basisQuotient(rhs, pivot)
+        }
+        if (diagonal < 0) {
+            if (column.count > 0) work.scatter(-value, column)
+            return column.count.toLong()
+        }
+        val before = diagonal - column.offset
+        val after = before + 1
+        if (before > 0) work.scatter(-value, column, length = before)
+        if (after < column.count) work.scatter(-value, column, start = after, length = column.count - after)
+        if (!unitDiagonal) work.set(j, value)
+        return (column.count - 1).toLong()
     }
 }
 
@@ -218,8 +222,10 @@ internal class BasisSlice(
     val offset: Int = 0,
     val count: Int = indices.size,
 ) {
+    fun storedIndexOf(index: Int): Int = indices.binarySearchInt(index, offset, offset + count)
+
     operator fun get(index: Int): Double {
-        val found = indices.binarySearchInt(index, offset, offset + count)
+        val found = storedIndexOf(index)
         return if (found < 0) 0.0 else values[found]
     }
 }
