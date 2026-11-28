@@ -1,0 +1,12 @@
+; SPDX-License-Identifier: Apache-2.0
+(set-logic ALL)
+(set-info :status unsat)
+(declare-const input Real)
+(declare-const image Real)
+(declare-const restored Real)
+(assert (<= 1 input))
+(assert (<= input 2))
+(assert (= image (log input)))
+(assert (= restored (exp image)))
+(assert (< restored (- input (/ 1 4))))
+(check-sat)

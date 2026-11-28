@@ -1,0 +1,11 @@
+; SPDX-License-Identifier: Apache-2.0
+(set-logic ALL)
+(set-info :status sat)
+(declare-const feed Real)
+(declare-const offset Real)
+(declare-const use-mixture Bool)
+(assert (= feed 3))
+(assert (= offset (- 2)))
+(assert (= use-mixture (> feed offset)))
+(assert (ite use-mixture (> (log (+ feed offset)) (- 1)) (> (log offset) 0)))
+(check-sat)

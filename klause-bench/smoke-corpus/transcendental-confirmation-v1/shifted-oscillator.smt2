@@ -1,0 +1,10 @@
+; SPDX-License-Identifier: Apache-2.0
+(set-logic ALL)
+(set-info :status sat)
+(declare-const phase Real)
+(declare-const shifted Real)
+(assert (= phase (/ pi 6)))
+(assert (= shifted (+ phase (/ pi 2))))
+(assert (< (sin phase) (sin shifted)))
+(assert (< (cos shifted) 0))
+(check-sat)

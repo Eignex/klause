@@ -1,0 +1,12 @@
+; SPDX-License-Identifier: Apache-2.0
+(set-logic ALL)
+(set-info :status unsat)
+(declare-const first-phase Real)
+(declare-const second-phase Real)
+(assert (<= (/ 31 20) first-phase))
+(assert (<= first-phase (/ 8 5)))
+(assert (<= (/ 31 20) second-phase))
+(assert (<= second-phase (/ 8 5)))
+(assert (= (+ first-phase second-phase) pi))
+(assert (> (+ (cos first-phase) (cos second-phase)) (/ 1 4)))
+(check-sat)
