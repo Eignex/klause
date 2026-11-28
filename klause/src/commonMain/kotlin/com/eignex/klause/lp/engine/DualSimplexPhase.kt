@@ -302,6 +302,7 @@ internal class DualSimplexPhase(
             basicVar[r] = q
             status[q] = VarStatus.BASIC
             observations.pivots++
+            monitor.rootQueryProbe?.pivot()
             // Hand the solver back the spike and the pivotal row it just produced, so folding the pivot
             // in costs one FTRAN rather than a recomputation. A rebuild opens a fresh Devex reference
             // frame; a failed one gives up soundly.
