@@ -49,6 +49,10 @@ builder; wider coefficients use an exact positive row normalization whose ration
 entries remain certificate authority beside the floating projection. A
 normalization that cannot project to finite nonzero floating values declines.
 
+The compact builder counts occupied row and column positions before writing the
+compressed columns. It combines duplicate terms with checked arithmetic, in
+source order, and removes positions whose sum is zero.
+
 Exact-linear preparation keeps templates for every source row and original column.
 Unconditional rows are installed up front; guarded, Boolean-dependent and
 disjunctive rows materialize when asserted, and a row enabled by an integer

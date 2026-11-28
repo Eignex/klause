@@ -9,7 +9,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
-import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.toSortedIntArray
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExact
@@ -718,43 +717,67 @@ internal class LpBuilder {
 
     // >= rows negate to <= and repeated columns within a row are summed.
     private fun buildCsc(n: Int): Csc {
-        val colRowBuckets = Array(n) { IntArrayList() }
-        val colValBuckets = Array(n) { LongArrayList() }
+        val colPtr = IntArray(n + 1)
+        val lastRow = IntArray(n)
         for ((i, row) in rows.withIndex()) {
-            val flip = row.rel == Relation.GE
-            val summed = MutableIntLongMap(row.cols.size)
+            val mark = i + 1
             for (k in row.cols.indices) {
-                val j = row.cols[k]
-                val coeff = if (flip) -row.vals[k] else row.vals[k]
-                summed.put(j, addExact(summed.getOrDefault(j, 0L), coeff))
-            }
-            // Ascending column order keeps the CSC deterministic; i ascends ⇒ rows ascend within a column.
-            val summedCols = IntArrayList()
-            summed.forEach { j, _ -> summedCols.add(j) }
-            val sortedCols = summedCols.toSortedIntArray()
-            for (j in sortedCols) {
-                val v = summed.getOrDefault(j, 0L)
-                if (v != 0L) {
-                    colRowBuckets[j].add(i)
-                    colValBuckets[j].add(v)
+                val column = row.cols[k]
+                if (row.vals[k] != 0L && lastRow[column] != mark) {
+                    lastRow[column] = mark
+                    colPtr[column + 1]++
                 }
             }
         }
-        val colPtr = IntArray(n + 1)
-        for (j in 0 until n) colPtr[j + 1] = colPtr[j] + colRowBuckets[j].size
+        for (j in 0 until n) colPtr[j + 1] += colPtr[j]
+
         val rowIdx = IntArray(colPtr[n])
-        val colVal = LongArray(colPtr[n])
-        for (j in 0 until n) {
-            val br = colRowBuckets[j]
-            val bv = colValBuckets[j]
-            var w = colPtr[j]
-            for (k in 0 until br.size) {
-                rowIdx[w] = br[k]
-                colVal[w] = bv[k]
-                w++
+        val colVal = LongArray(rowIdx.size)
+        val next = colPtr.copyOf()
+        var nonzeros = rowIdx.size
+        // Traversing rows establishes the CSC order within every column, including unsorted source terms.
+        for ((i, row) in rows.withIndex()) {
+            val flip = row.rel == Relation.GE
+            for (k in row.cols.indices) {
+                val j = row.cols[k]
+                val coeff = if (flip) -row.vals[k] else row.vals[k]
+                if (coeff == 0L) continue
+                val position = next[j]
+                if (position > colPtr[j] && rowIdx[position - 1] == i) {
+                    val before = colVal[position - 1]
+                    val combined = addExact(before, coeff)
+                    if (before == 0L) nonzeros++
+                    if (combined == 0L) nonzeros--
+                    colVal[position - 1] = combined
+                } else {
+                    rowIdx[position] = i
+                    colVal[position] = coeff
+                    next[j]++
+                }
             }
         }
-        return Csc(colPtr, rowIdx, colVal)
+        return if (nonzeros == rowIdx.size) Csc(colPtr, rowIdx, colVal)
+        else compactCsc(colPtr, rowIdx, colVal, nonzeros)
+    }
+
+    private fun compactCsc(colPtr: IntArray, rowIdx: IntArray, colVal: LongArray, size: Int): Csc {
+        val compactRows = IntArray(size)
+        val compactValues = LongArray(size)
+        var write = 0
+        for (j in 0 until colPtr.lastIndex) {
+            val start = colPtr[j]
+            colPtr[j] = write
+            for (k in start until colPtr[j + 1]) {
+                val value = colVal[k]
+                if (value != 0L) {
+                    compactRows[write] = rowIdx[k]
+                    compactValues[write] = value
+                    write++
+                }
+            }
+        }
+        colPtr[colPtr.lastIndex] = write
+        return Csc(colPtr, compactRows, compactValues)
     }
 }
 
