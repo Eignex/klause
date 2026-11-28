@@ -12,6 +12,7 @@ import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.BasisUpdate
 import com.eignex.klause.simplex.basis.IndexedVector
+import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.simplex.basis.MAX_SCALAR_COLUMN_ENTRIES
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.SymbolicLu
@@ -710,7 +711,11 @@ internal class RevisedSimplex(
         }
     }
 
+    private var observedFactorEpoch = 0
+
     private fun recordFactorization(solver: BasisSolver, basisChanged: Boolean) {
+        observedFactorEpoch++
+        println("; basis-epoch ${hashCode()} $observedFactorEpoch $m ${solver.updateCount} ${solver.nnz}")
         numericalFailure = false
         observations.factorEntriesBuilt += solver.nnz.toLong()
         // Read off the solver, so unlike the work meter this measures the basis solver in play.
@@ -849,13 +854,25 @@ internal class RevisedSimplex(
         chargeSolve(carrier, SimplexBasisOperation.DENSE_FTRAN)
         val solver = solver()
         val before = operationWork(solver)
+        val support = carrier.count
         profiled(SimplexProfilePhase.FTRAN) { solver.ftran(carrier, expectedDensity = 1.0) }
+        val measured = operationDelta(before, operationWork(solver)) { it.ftran }
+        observeFtran(solver, if (boundUpdateFtran) "restore" else "rhs", support, 1.0, measured)
         refactorPolicy.recordBasisSolve(
-            operationDelta(before, operationWork(solver)) { it.ftran },
+            measured,
             boundUpdateFtran,
         )
         sampleSolveQuality(solver, b, carrier, transpose = false)
         return carrier.gather(out)
+    }
+
+    private fun observeFtran(solver: BasisSolver, role: String, support: Int, hint: Double, work: Long?) {
+        val details = (solver as? KotlinBasisSolver)?.lastSolveWork
+        println("; ftran-age ${hashCode()} $observedFactorEpoch $m ${solver.updateCount} $role $support $hint $work " +
+            "${details?.outputSupport} ${details?.first?.sparse} ${details?.first?.pivotVisits} " +
+            "${details?.first?.reachEntries} ${details?.first?.arithmeticEntries} ${details?.transformEntries} " +
+            "${details?.second?.sparse} ${details?.second?.pivotVisits} ${details?.second?.reachEntries} " +
+            "${details?.second?.arithmeticEntries}")
     }
 
     private fun requireFiniteRhs(b: DoubleArray) {
@@ -880,8 +897,11 @@ internal class RevisedSimplex(
         chargeSolve(spikeVec, SimplexBasisOperation.ENTERING_FTRAN)
         val solver = solver()
         val before = operationWork(solver)
+        val support = spikeVec.count
         profiled(SimplexProfilePhase.FTRAN) { solver.ftran(spikeVec, ftranDensity) }
-        refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
+        val measured = operationDelta(before, operationWork(solver)) { it.ftran }
+        observeFtran(solver, "spike", support, ftranDensity, measured)
+        refactorPolicy.recordBasisSolve(measured)
         if (shouldSampleQuality()) {
             sampleSolveQuality(solver, denseColumn(q), spikeVec, transpose = false, cadenceChecked = true)
         }
@@ -1887,6 +1907,7 @@ internal class RevisedSimplex(
         if (pricingResourceStopped()) return TheoryProbe.ResourceStopped
         val solver = solver()
         val before = operationWork(solver)
+        val supportIn = pricingSpikeVec.count
         var failed = false
         try {
             profiled(SimplexProfilePhase.FTRAN) { solver.ftran(pricingSpikeVec, ftranDensity) }
@@ -1895,7 +1916,9 @@ internal class RevisedSimplex(
         } catch (_: ArithmeticException) {
             failed = true
         } finally {
-            refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
+            val measured = operationDelta(before, operationWork(solver)) { it.ftran }
+            observeFtran(solver, if (failed) "pricing-declined" else "pricing", supportIn, ftranDensity, measured)
+            refactorPolicy.recordBasisSolve(measured)
         }
         if (pricingResourceStopped()) return TheoryProbe.ResourceStopped
         if (failed) return TheoryProbe.ArithmeticDeclined
