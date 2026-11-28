@@ -15,8 +15,9 @@ skipped, and anything after `ENDATA` is ignored.
 
 Columns between `'MARKER'` `INTORG` and `INTEND` lines are integers. `BOUNDS` accepts
 `UP`, `LO`, `FX`, `FR`, `MI`, `PL`, `BV`, `UI` and `LI`. `INDICATORS` lines read
-`IF <row> <column> <0|1>`: the row holds when the binary column takes that value.
-The trigger must equal zero or one as an exact rational.
+`IF <row> <column> <0|1>`: the row holds when the integer column takes that value and
+is free at every other value of a wider column. The trigger must equal zero or one as
+an exact rational, and a continuous column is malformed.
 Numbers are parsed as exact rationals; a decimal scale beyond 10^5 in magnitude is
 rejected. Malformed input raises `MpsFormatException`.
 
