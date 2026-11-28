@@ -323,6 +323,14 @@ class MpsTest {
     }
 
     @Test
+    fun `an INDICATORS entry naming a continuous column should be rejected`() {
+        val text = "ROWS\n N COST\n L C1\nCOLUMNS\n X1 COST 1.0 C1 1.0\n B1 COST 0.0\n" +
+            "BOUNDS\n UP BND B1 1\nINDICATORS\n IF C1 B1 1\nENDATA"
+
+        assertFailsWith<MpsFormatException> { Mps.parse(text) }
+    }
+
+    @Test
     fun `an unknown row type should be rejected`() {
         val text = "ROWS\n X BADROW\nENDATA"
         assertFailsWith<MpsFormatException> { Mps.parse(text) }
