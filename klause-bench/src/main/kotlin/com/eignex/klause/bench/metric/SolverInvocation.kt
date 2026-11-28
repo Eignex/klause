@@ -101,7 +101,7 @@ internal object SolverInvocation {
                 { input, checkpoint, solve -> SmtModelInput.withInput(input, checkpoint, solve) }
             } else null,
         ) { plain, remaining ->
-            val cmd = klauseCommand(entry, settings, remaining, optimize, plain)
+            val cmd = witnessSplitAffineCommand(plain, settings, remaining)
             try {
                 invoke(
                     cmd,
@@ -116,6 +116,16 @@ internal object SolverInvocation {
         }.copy(buildProvenance = InstalledBuild.current)
     }
 
+    private fun witnessSplitAffineCommand(file: File, settings: Settings, budget: Budget): List<String> {
+        val launcher = klauseCliBin()
+        val lib = launcher.parentFile.parentFile.resolve("lib")
+        val runtime = File(System.getProperty("java.home"), "bin/java")
+        return listOf(runtime.absolutePath, System.getenv("KLAUSE_CLI_OPTS").trim('"'),
+            "--enable-native-access=ALL-UNNAMED", "--add-modules=jdk.incubator.vector",
+            "-cp", lib.resolve("*").absolutePath, "com.eignex.klause.theory.qfnra.WitnessSplitAffineMainKt",
+            file.absolutePath, budget.timeoutMillis.toString(),
+            settings.params.single { it.startsWith("nra-work-limit=") }.substringAfter('='))
+    }
     internal fun withSourceInput(
         file: File,
         budget: Budget,
