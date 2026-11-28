@@ -184,20 +184,15 @@ class PolynomialToleranceTest {
         solve $solve;
     """.trimIndent()
 
-    private fun inconsistentRows(solve: String = "satisfy") = """
-        var 1.0..2.0: x;
-        var -1.0..-1.0: y;
-        constraint float_lin_eq([1.0, 1.0], [x, y], 0.0);
-        constraint float_lin_eq([1.0, 1.0], [x, y], 0.125);
-        constraint float_times(x, x, x);
-        solve $solve;
-    """.trimIndent()
-
     @Test
-    fun `a zero bound row should admit slack from mixed sign activity after exact presolve refutes`() {
-        val source = inconsistentRows()
-        val exactResult = assertIs<SourceExecutionResult.Refuted>(execute(source, exact))
-        assertTrue(assertNotNull(exactResult.preparationStats).infeasible)
+    fun `a zero bound row should admit slack from mixed sign activity`() {
+        val source = """
+            var 1.0..1.25: x;
+            var -0.75..-0.75: y;
+            constraint float_lin_le([1.0, 1.0], [x, y], 0.0);
+            constraint float_times(x, x, x);
+            solve satisfy;
+        """.trimIndent()
 
         val result = assertIs<SourceExecutionResult.Polynomial>(execute(source, relative))
 
@@ -272,8 +267,18 @@ class PolynomialToleranceTest {
 
     @Test
     fun `the exact presolve refutation should not prevent a relative optimum`() {
-        val result = assertIs<SourceExecutionResult.Quadratic>(
-            execute(inconsistentRows("minimize x"), relative))
+        val source = """
+            var 1.0..2.0: x;
+            var -1.0..-1.0: y;
+            constraint float_lin_eq([1.0, 1.0], [x, y], 0.0);
+            constraint float_lin_eq([1.0, 1.0], [x, y], 0.125);
+            constraint float_times(x, x, x);
+            solve minimize x;
+        """.trimIndent()
+        val refuted = assertIs<SourceExecutionResult.Refuted>(execute(source, exact))
+        assertTrue(assertNotNull(refuted.preparationStats).infeasible)
+
+        val result = assertIs<SourceExecutionResult.Quadratic>(execute(source, relative))
 
         val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result.result)
         assertEquals(BigFraction.of(bigIntOf(7L), bigIntOf(8L)), optimum.incumbent.value.rational)
