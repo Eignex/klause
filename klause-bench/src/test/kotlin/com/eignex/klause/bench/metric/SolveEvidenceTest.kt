@@ -7,6 +7,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class SolveEvidenceTest {
@@ -299,6 +300,26 @@ class SolveEvidenceTest {
 
         assertEquals(listOf("X_INTRODUCED_3_ = [1, 2];"), seen)
         assertEquals("c = [Red, Green];\n% klause-float-component: none", witness)
+    }
+
+    @Test
+    fun `a floating MiniZinc witness should retain native decimals beside the model output`() {
+        val assignments = listOf("X_INTRODUCED_3_ = 1.0000000999999998;", "_objective = 1.0000000999999998;")
+        val comments = "% klause-float-semantics: flatzinc-binary64\n" +
+            "% klause-exact: _objective = 10000001/10000000;"
+        val report = "% objective=1.0000000999999998"
+        val raw = SolverOutput.Text("X_INTRODUCED_3_ = 1.0;\n----------\n$report\n" +
+            assignments.joinToString("\n") + "\n$comments\n----------\nX_INTRODUCED_3_ = 3.0;\n")
+        val display = "y = 1.0000001;\n_objective = 1.0000001;"
+
+        val evidence = assertNotNull(SolveEvidence.miniZincWitness(raw) { lines, _ ->
+            assertEquals(assignments, lines.toList())
+            display
+        })
+
+        assertEquals(assignments.joinToString("\n") + "\n$comments\n$report", evidence.text)
+        assertEquals("flatzinc", evidence.level)
+        assertEquals(display, evidence.modelOutput)
     }
 
     @Test

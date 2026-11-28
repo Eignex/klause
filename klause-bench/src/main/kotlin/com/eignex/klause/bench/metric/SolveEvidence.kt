@@ -14,6 +14,7 @@ import java.util.Locale
 // The solver's own report, unchecked by the bench.
 internal const val REPORTED_RESULT_POLICY = "reported-result-v1"
 internal const val MINIZINC_SOLUTION_SEPARATOR = "----------"
+internal const val MINIZINC_OBJECTIVE_COMMENT = "% objective="
 
 internal object SolveEvidence {
     private const val MAX_WITNESS_CHARS = 8 * 1024 * 1024
@@ -72,9 +73,7 @@ internal object SolveEvidence {
         }
     }
 
-    /** [raw]'s final candidate as [SolveRecord.finalWitness], or null when it holds none or it exceeds [maxChars].
-     *  [modelOutput], when given, maps a MiniZinc solution's FlatZinc-level DZN to the model's own output
-     *  (see [com.eignex.klause.bench.runner.MiniZincRunner.modelOutput]) before its comment lines are appended. */
+    // The final candidate, bounded independently of the amount of stdout.
     fun finalWitness(
         format: Format,
         raw: String,
@@ -91,7 +90,7 @@ internal object SolveEvidence {
         modelOutput: ((Sequence<String>, Int) -> String?)? = null,
     ): String? {
         val witness = when (format) {
-            Format.MINIZINC -> miniZincWitness(raw, maxChars, modelOutput)
+            Format.MINIZINC -> miniZincWitness(raw, maxChars, modelOutput)?.text
 
             Format.SMTLIB -> finalSmtModel(raw, maxChars)
 
@@ -148,40 +147,61 @@ internal object SolveEvidence {
         trimmed.isNotEmpty() && !trimmed.startsWith('%') && !trimmed.startsWith("=====")
     }.dropWhile { !ASSIGNMENT.containsMatchIn(it) }
 
-    // Append exact coordinates and complete-assignment comments from the same solution as the mapped DZN.
-    private fun miniZincWitness(
+    data class MiniZincWitness(
+        val text: String?,
+        val level: String,
+        val modelOutput: String?,
+        val mappingFailure: Throwable?,
+    )
+
+    fun miniZincWitness(
         raw: SolverOutput,
-        maxChars: Int,
-        modelOutput: ((Sequence<String>, Int) -> String?)?,
-    ): String? {
+        maxChars: Int = MAX_WITNESS_CHARS,
+        modelOutput: ((Sequence<String>, Int) -> String?)? = null,
+    ): MiniZincWitness? {
         val frame = miniZincFrame(raw) ?: return null
         return raw.reader().useLines { lines ->
             val comments = BoundedWitness(maxChars)
+            val nativeAssignments = BoundedWitness(maxChars)
             var exactCoordinates = false
+            var floatCoordinates = false
+            var reportedObjective: String? = null
             val solution = miniZincAssignments(frame.select(lines).onEach { line ->
                 val exact = line.startsWith("% klause-exact: ") || line.startsWith("% klause-coordinate: ")
                 if (exact || line.startsWith("% klause-float-") || line.startsWith("% klause-assignment")) {
                     comments.append(line)
                     exactCoordinates = exactCoordinates || exact
                 }
-            }).iterator()
-            val candidate = when {
-                solution.hasNext() -> if (modelOutput == null) {
-                    boundedLines(solution.asSequence(), maxChars)
-                } else {
-                    modelOutput(solution.asSequence(), maxChars)
-                }
-                exactCoordinates -> ""
-                else -> null
-            } ?: return@useLines null
-            while (solution.hasNext()) solution.next()
-            val evidence = comments.text() ?: return@useLines null
-            when {
-                evidence.isEmpty() -> candidate
-                candidate.length < maxChars - evidence.length -> candidate + "\n" + evidence
-                else -> null
+                floatCoordinates = floatCoordinates || line.startsWith("% klause-float-semantics:")
+                if (line.startsWith(MINIZINC_OBJECTIVE_COMMENT)) reportedObjective = line
+            }).onEach { nativeAssignments.append(it) }.iterator()
+            val hasAssignments = solution.hasNext()
+            if (!hasAssignments && !exactCoordinates) return@useLines null
+            val mapping = if (hasAssignments && modelOutput != null) {
+                runCatching { modelOutput(solution.asSequence(), maxChars) }
+            } else {
+                null
             }
+            while (solution.hasNext()) solution.next()
+            val mapped = mapping?.getOrNull()
+            // Output rendering can round decimals across the solver's publication boundary.
+            val modelWitness = mapped.takeUnless { floatCoordinates }
+            if (floatCoordinates) reportedObjective?.let { comments.append(it) }
+            val candidate = modelWitness ?: nativeAssignments.text()
+            MiniZincWitness(
+                text = appendWitnessComments(candidate, comments.text(), maxChars),
+                level = if (modelWitness != null) "model" else "flatzinc",
+                modelOutput = mapped.takeIf { floatCoordinates },
+                mappingFailure = mapping?.exceptionOrNull(),
+            )
         }
+    }
+
+    private fun appendWitnessComments(candidate: String?, comments: String?, maxChars: Int): String? = when {
+        candidate == null || comments == null -> null
+        comments.isEmpty() -> candidate
+        candidate.length < maxChars - comments.length -> candidate + "\n" + comments
+        else -> null
     }
 
     private fun xcspInstantiation(lines: Sequence<String>, maxChars: Int): String? {

@@ -59,6 +59,7 @@ internal object SolverInvocation {
         val stderrComplete: Boolean = false,
         val stderrCapture: StderrCaptureStatus? = null,
         val compiledInputHashes: Map<String, String> = emptyMap(),
+        val outputMapping: File? = null,
     )
 
     internal class Failure(val result: Result, message: String, cause: Throwable? = null) :
@@ -70,11 +71,12 @@ internal object SolverInvocation {
         } else {
             CorpusFetcher.resolve(entry.ref.source)
         }
-        val compiled = if (entry.ref.format == Format.MINIZINC) {
+        val outputMapping = if (entry.ref.format == Format.MINIZINC) MiniZincRunner().outputFile(file) else null
+        val compiled = if (outputMapping != null) {
             SolveEvidence.fileHashes(
                 mapOf(
                     "flatzinc" to file,
-                    "outputMapping" to MiniZincRunner().outputFile(file),
+                    "outputMapping" to outputMapping,
                 )
             ) + ("flatzincContentV1" to SolveEvidence.flatZincContentHash(file))
         } else {
@@ -95,7 +97,7 @@ internal object SolverInvocation {
                     captureDirectory = settings.captureDirectory,
                     measureResources = settings.measureResources,
                     stdoutFile = settings.stdoutFile,
-                ).copy(compiledInputHashes = compiled)
+                ).copy(compiledInputHashes = compiled, outputMapping = outputMapping)
             } catch (failure: Failure) {
                 throw Failure(failure.result.copy(compiledInputHashes = compiled), failure.message.orEmpty(), failure)
             }
@@ -355,7 +357,9 @@ internal object SolverInvocation {
         val attribution = ArrayList<Attribution>()
         var objective: Double? = null
         var exactObjective: String? = null
-        var pendingMiniZincObjective: ExactObjective? = null
+        var pendingMiniZincObjective: String? = null
+        var pendingReportedMiniZincObjective: String? = null
+        var pendingExactMiniZincObjective: ExactObjective? = null
         var timeToBestMs: Long? = null
         var timeToFirstFeasibleMs: Long? = null
         var proven = false
@@ -416,9 +420,17 @@ internal object SolverInvocation {
                 when (dialect) {
                     Dialect.MINIZINC -> when (line) {
                         MINIZINC_SOLUTION_SEPARATOR -> {
-                            objective = pendingMiniZincObjective?.approximate()
-                            exactObjective = pendingMiniZincObjective?.toString()
+                            val assignment = pendingMiniZincObjective?.let(ExactObjective::parse)
+                            val printed = pendingMiniZincObjective.takeIf { assignment != null }
+                                ?: pendingReportedMiniZincObjective
+                            val parsed = assignment ?: printed?.let(ExactObjective::parse)
+                            val exact = pendingExactMiniZincObjective ?: parsed
+                            objective = printed?.toDoubleOrNull()?.takeIf(Double::isFinite)
+                                ?: (parsed ?: exact)?.approximate()
+                            exactObjective = exact?.toString()
                             pendingMiniZincObjective = null
+                            pendingReportedMiniZincObjective = null
+                            pendingExactMiniZincObjective = null
                             markIncumbent()
                         }
 
@@ -447,13 +459,16 @@ internal object SolverInvocation {
                                 LINEAR_RESULT_KEYS -> recordStat(line.removePrefix(RESULT_COMMENT_PREFIX).trim())
 
                             line.startsWith("% klause-exact: _objective = ") ||
-                                line.startsWith("% klause-coordinate: _objective = ") ||
-                                line.startsWith(OBJECTIVE_KEY) || line.startsWith(MODEL_OBJECTIVE_KEY) -> {
-                                val value = ExactObjective.parse(
-                                    line.substringAfter('=').trim().removeSuffix(";").trim(),
-                                )
-                                if (value != null) pendingMiniZincObjective = value
+                                line.startsWith("% klause-coordinate: _objective = ") -> {
+                                ExactObjective.parse(objectiveText(line))?.let { pendingExactMiniZincObjective = it }
                             }
+
+                            line.startsWith(MINIZINC_OBJECTIVE_COMMENT) || line.startsWith(OBJECTIVE_KEY) ->
+                                pendingReportedMiniZincObjective = objectiveText(line)
+
+                            line.startsWith(MODEL_OBJECTIVE_KEY) &&
+                                line.substringBefore('=').trimEnd() == MODEL_OBJECTIVE_KEY ->
+                                pendingMiniZincObjective = objectiveText(line)
                         }
                     }
 
@@ -637,6 +652,9 @@ internal object SolverInvocation {
             elapsedMs = kv["time"]?.toLongOrNull() ?: return null,
         )
     }
+
+    private fun objectiveText(line: String): String =
+        line.substringAfter('=').trim().removeSuffix(";").trim()
 
     const val KLAUSE = "klause"
     const val DEFAULT_SEED = 3L

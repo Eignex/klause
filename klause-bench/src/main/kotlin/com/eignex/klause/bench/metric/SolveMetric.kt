@@ -23,6 +23,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.time.Instant
 
 // The durable per-problem record the lab reads.
@@ -103,6 +106,7 @@ internal object SolveMetric {
         val sha = timings.measure("harnessGitIdentityMs") { Reports.readGitSha() }
         val name = Reports.fileStem(ref.name)
         val stdoutFile = File(outDir, "$name.out")
+        val modelOutputFile = if (ref.format == Format.MINIZINC) File(outDir, "$name.model.dzn") else null
         val (rec, raw) = runCatching {
             timings.measure("harnessModelResolveMs") {
                 SourcePreparationCapture.measure("model-resolve") { Runners.resolve(ref, settings.exact) }
@@ -122,7 +126,7 @@ internal object SolveMetric {
                     }
                 }
                 solve(entry, settings.copy(stdoutFile = settings.stdoutFile ?: stdoutFile), budget, timestamp, sha,
-                    timings = timings)
+                    modelOutputFile = modelOutputFile, timings = timings)
             },
             { failure ->
                 if (failure is MiniZincCompileFailure) {
@@ -138,11 +142,19 @@ internal object SolveMetric {
                 } to null
             },
         )
-        val outputStats = try {
-            raw?.copyTo(stdoutFile)
-            emptyMap()
-        } catch (failure: IOException) {
-            mapOf("outputArtifactFailure" to outputFailureReason(failure))
+        val outputStats = buildMap {
+            try {
+                raw?.copyTo(stdoutFile)
+            } catch (failure: IOException) {
+                put("outputArtifactFailure", outputFailureReason(failure))
+            }
+            if (modelOutputFile?.isFile == true && "finalModelOutputArtifact" !in rec.stats) {
+                try {
+                    Files.deleteIfExists(modelOutputFile.toPath())
+                } catch (failure: IOException) {
+                    put("staleModelOutputArtifact", outputFailureReason(failure))
+                }
+            }
         }
         // Excludes serialization and writing of the timing record itself.
         timings.finish("harnessSolveOneMs", started)
@@ -209,7 +221,7 @@ internal object SolveMetric {
         installedBuild: () -> BuildProvenance? = { InstalledBuild.current },
         invoke: (ResolvedProblem, SolverInvocation.Settings, Budget, Boolean) -> SolverInvocation.Result =
             SolverInvocation::run,
-        modelOutput: (ProblemRef, Sequence<String>, Int) -> String? = MiniZincRunner()::modelOutput,
+        modelOutputFile: File? = null,
         timings: HarnessTimings = HarnessTimings(),
     ): Pair<SolveRecord, SolverOutput?> {
         val started = timings.start()
@@ -239,28 +251,22 @@ internal object SolveMetric {
                     "multiple SMT queries require sequence-aware source validation"
                 else -> null
             }
-            val (witness, witnessStats) = if (unavailable != null) {
-                null to mapOf("finalWitnessUnavailable" to unavailable)
-            } else if (r.feasible == true) {
-                timings.measure("harnessWitnessMs") {
-                    try {
-                        witness(entry.ref, r.stdout) { ref, lines, limit ->
-                            timings.measure("harnessOutputMappingMs") { modelOutput(ref, lines, limit) }
-                        }
-                    } catch (failure: IOException) {
-                        null to mapOf("finalWitnessUnavailable" to outputFailureReason(failure))
-                    }
-                }
-            } else {
-                null to emptyMap()
-            }
             record(entry, settings, budget, kind, timestamp, sha, r).let { reported ->
-                reported.copy(
-                    stats = reported.stats + witnessStats,
-                    compilerIdentity = compiler,
-                    sourceHashes = sourceHashes,
-                    finalWitness = witness,
-                )
+                val identified = reported.copy(compilerIdentity = compiler, sourceHashes = sourceHashes)
+                when {
+                    unavailable != null -> identified.copy(
+                        stats = identified.stats + ("finalWitnessUnavailable" to unavailable),
+                    )
+                    r.feasible == true -> timings.measure("harnessWitnessMs") {
+                        try {
+                            retainWitness(identified, entry.ref.format, r, modelOutputFile, timings)
+                        } catch (failure: IOException) {
+                            identified.copy(stats = identified.stats +
+                                ("finalWitnessUnavailable" to outputFailureReason(failure)))
+                        }
+                    }
+                    else -> identified
+                }
             } to r.stdout
         }.getOrElse { failure ->
             val invocation = (failure as? SolverInvocation.Failure)?.result
@@ -285,23 +291,46 @@ internal object SolveMetric {
         return result.first.copy(stats = result.first.stats + timings.stats()) to result.second
     }
 
-    // Klause solves the compiled FlatZinc, so its witness names FlatZinc variables and gives enums as integers; the
-    // output mapping turns it into the model's output (`finalWitnessLevel=model`). An unmappable witness keeps its
-    // FlatZinc text, with why under `stats.finalWitnessMappingError`.
-    private fun witness(
-        ref: ProblemRef,
-        raw: SolverOutput,
-        modelOutput: (ProblemRef, Sequence<String>, Int) -> String?,
-    ): Pair<String?, Map<String, String>> {
-        if (ref.format != Format.MINIZINC) {
-            return SolveEvidence.finalWitness(ref.format, raw) to emptyMap()
+    private fun retainWitness(
+        record: SolveRecord,
+        format: Format,
+        invocation: SolverInvocation.Result,
+        modelOutputFile: File?,
+        timings: HarnessTimings,
+    ): SolveRecord {
+        if (format != Format.MINIZINC) {
+            return record.copy(finalWitness = SolveEvidence.finalWitness(format, invocation.stdout))
         }
-        return runCatching {
-            val witness = SolveEvidence.finalWitness(ref.format, raw) { lines, limit -> modelOutput(ref, lines, limit) }
-            witness to mapOf("finalWitnessLevel" to "model")
-        }.getOrElse { failure ->
-            SolveEvidence.finalWitness(ref.format, raw) to
-                mapOf("finalWitnessLevel" to "flatzinc", "finalWitnessMappingError" to outputFailureReason(failure))
+        val evidence = SolveEvidence.miniZincWitness(invocation.stdout) { lines, limit ->
+            timings.measure("harnessOutputMappingMs") {
+                val mapping = checkNotNull(invocation.outputMapping) { "no compiled MiniZinc output mapping" }
+                val hash = invocation.compiledInputHashes.getValue("outputMapping")
+                MiniZincRunner().modelOutput(mapping, hash, lines, limit)
+            }
+        } ?: return record
+        val stats = buildMap {
+            putAll(record.stats)
+            if (evidence.text != null) put("finalWitnessLevel", evidence.level)
+            evidence.mappingFailure?.let { put("finalWitnessMappingError", outputFailureReason(it)) }
+            if (modelOutputFile != null && evidence.modelOutput != null) {
+                try {
+                    writeModelOutput(modelOutputFile, evidence.modelOutput)
+                    put("finalModelOutputArtifact", modelOutputFile.name)
+                } catch (failure: IOException) {
+                    put("finalModelOutputError", outputFailureReason(failure))
+                }
+            }
+        }
+        return record.copy(finalWitness = evidence.text, stats = stats)
+    }
+
+    private fun writeModelOutput(file: File, text: String) {
+        val temporary = File.createTempFile("klause-model-", ".tmp", file.absoluteFile.parentFile)
+        try {
+            temporary.writeText(text)
+            Files.move(temporary.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        } finally {
+            temporary.delete()
         }
     }
 

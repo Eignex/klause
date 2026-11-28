@@ -410,15 +410,18 @@ class SolverInvocationTest {
     }
 
     @Test
-    fun `exact FlatZinc objective comments should override decimal display`() {
-        val lines = "_objective = 0.3333333333333333;\n% klause-exact: _objective = 1/3;\n----------"
+    fun `a MiniZinc objective should retain its native numeric and exact coordinates`() {
+        val lines = "% objective=1.0000000999999998\n" +
+            "_objective = 1.0000000999999998;\n% klause-exact: _objective = 10000001/10000000;\n----------\n" +
+            "% objective=2.0\n_objective = 2.0;\n% klause-exact: _objective = 2;"
 
         val result = SolverInvocation.invoke(
             listOf("sh", "-c", "printf '%s\\n' '$lines'"),
             SolverInvocation.Dialect.MINIZINC,
         )
 
-        assertEquals("1/3", result.exactObjective)
+        assertEquals(1.0000000999999998, result.objective)
+        assertEquals("10000001/10000000", result.exactObjective)
     }
 
     @Test
