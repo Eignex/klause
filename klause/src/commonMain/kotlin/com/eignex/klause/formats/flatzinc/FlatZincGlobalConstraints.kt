@@ -86,7 +86,6 @@ internal fun FlatZincCompiler.emitSymmetricAllDifferent(c: FznConstraint) {
     factors.add(SymmetricAllDifferent(xs, indexOffset = 1))
 }
 
-/** Emit `regular(seq, Q, S, d, q0, F)`. */
 internal fun FlatZincCompiler.emitRegular(c: FznConstraint) {
     expectArity(c, 6)
     val seq = evalIntVarArray(c.args[0])
@@ -102,12 +101,11 @@ internal fun FlatZincCompiler.emitRegular(c: FznConstraint) {
     factors.add(Regular(seq, numStates, numSymbols, transitions, q0, accepting))
 }
 
-/** Emit `mdd(x, ...)` from FlatZinc's node/edge representation. */
 internal fun FlatZincCompiler.emitMdd(c: FznConstraint) {
     expectArity(c, 7)
     val seq = evalIntVarArray(c.args[0])
     val n = seq.size
-    val level = evalIntConstArray(c.args[2]) // level[node-1], 1-based, nodes 1..N
+    val level = evalIntConstArray(c.args[2]) // level(node − 1), nodes 1..N
     val from = evalIntConstArray(c.args[4]) // edge source node (1..N)
     val to = evalIntConstArray(c.args[6]) // edge target node (0=terminal, else 1..N)
 
@@ -389,7 +387,7 @@ internal fun FlatZincCompiler.emitGcc(c: FznConstraint, variant: GccVariant) {
     if (variant.lowUp) {
         val lo = evalIntConstArray(c.args[2])
         val up = evalIntConstArray(c.args[3])
-        factors.add(
+        postGcc(
             GlobalCardinality(
                 xs = xs,
                 cover = cover,
@@ -401,7 +399,7 @@ internal fun FlatZincCompiler.emitGcc(c: FznConstraint, variant: GccVariant) {
     } else {
         val countsAsConst = tryEvalIntConstArray(c.args[2])
         if (countsAsConst != null) {
-            factors.add(
+            postGcc(
                 GlobalCardinality(
                     xs = xs,
                     cover = cover,
@@ -413,7 +411,7 @@ internal fun FlatZincCompiler.emitGcc(c: FznConstraint, variant: GccVariant) {
             return
         }
         val countVars = evalIntVarArray(c.args[2])
-        factors.add(
+        postGcc(
             GlobalCardinality(
                 xs = xs,
                 cover = cover,
@@ -429,10 +427,25 @@ internal fun FlatZincCompiler.emitDistribute(c: FznConstraint) {
     val card = evalIntVarArray(c.args[0])
     val value = evalIntConstArrayLong(c.args[1])
     val base = evalIntVarArray(c.args[2])
-    factors.add(GlobalCardinality(xs = base, cover = value, countVars = card))
+    postGcc(GlobalCardinality(xs = base, cover = value, countVars = card))
 }
 
-/** Emit `count_eq(x, y, c)` for constant `y` through GCC. */
+private fun FlatZincCompiler.postGcc(factor: GlobalCardinality) {
+    if (factor.xs.isNotEmpty()) {
+        factors.add(factor)
+        return
+    }
+    val counts = factor.countVars
+    if (counts != null) {
+        for (count in counts) factors.add(Linear(intArrayOf(1), intArrayOf(count), LinearOp.EQ, 0))
+    } else {
+        val low = requireNotNull(factor.countLow)
+        val high = requireNotNull(factor.countHigh)
+        if (low.indices.any { low[it] > 0 || high[it] < 0 }) postFalseFactor()
+    }
+}
+
+// Through GCC, for a constant y.
 internal fun FlatZincCompiler.emitCountEq(c: FznConstraint) {
     expectArity(c, 3)
     val xs = evalIntVarArray(c.args[0])
@@ -459,7 +472,7 @@ internal fun FlatZincCompiler.emitCountEq(c: FznConstraint) {
     }
 }
 
-/** Emit `among(n, x, v)` through GCC counts plus a sum constraint. */
+// GCC counts plus a sum constraint.
 internal fun FlatZincCompiler.emitAmong(c: FznConstraint) {
     expectArity(c, 3)
     val n = resolveIntVar(c.args[0])

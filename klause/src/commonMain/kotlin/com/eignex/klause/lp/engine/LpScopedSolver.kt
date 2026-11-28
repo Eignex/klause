@@ -20,6 +20,7 @@ internal class LpScopedSolver(
     private val maxRetainedRows: Int = Int.MAX_VALUE,
     private val pricing: LpPricingOptions = LpPricingOptions(),
     private val componentSplit: Boolean = false,
+    private var preparationAllocationLimit: Long = Long.MAX_VALUE,
 ) : AutoCloseable {
     private val queryOwner = context.onQuery?.let { Any() }
     private var querySequence = 0L
@@ -59,6 +60,8 @@ internal class LpScopedSolver(
     private var preparationAttempts = 0L
     private var preparationSuccesses = 0L
     private var preparationWork = 0L
+    private var preparationWorkLimit = Long.MAX_VALUE
+    private var preparationAllocation = 0L
     private var preparationRefactorizations = 0L
     private var createdOwners = 0L
     private var closedOwners = 0L
@@ -86,7 +89,7 @@ internal class LpScopedSolver(
         editAttempts, editSuccesses, preparationAttempts, preparationSuccesses,
         preparationWork, preparationRefactorizations, createdOwners, closedOwners, peakOwners,
         state.rows.size, state.rows.activeCount,
-        appendBasisWork, appendUnknownWork, reservedConstructionWork, constructionWork,
+        appendBasisWork, appendUnknownWork, reservedConstructionWork, constructionWork, preparationAllocation,
     )
 
     val primalGuidanceState: String
@@ -383,6 +386,20 @@ internal class LpScopedSolver(
         allowance: LpFloatAllowance? = null,
     ): Pair<LpSolver, FloatLpResult?>? {
         require(warm == null || allowance == null) { "an explicit allowance requires retained factors" }
+        return solveFloatQuery(warm, token, allowance)
+    }
+
+    fun solveRefinementFloat(
+        warm: Basis?,
+        token: ExecutionControl,
+        allowance: LpFloatAllowance,
+    ): Pair<LpSolver, FloatLpResult?>? = solveFloatQuery(warm, token, allowance)
+
+    private fun solveFloatQuery(
+        warm: Basis?,
+        token: ExecutionControl,
+        allowance: LpFloatAllowance?,
+    ): Pair<LpSolver, FloatLpResult?>? {
         requireAvailable()
         discardFloatProgress()
         lastResult = null
@@ -395,15 +412,18 @@ internal class LpScopedSolver(
         var solveStarted = false
         val result = try {
             try {
-                if (!current.adopt(state, token)) return null
+                if (!adoptPrepared(current, state, token)) return null
                 solveStarted = true
                 val queryAllowance = allowance ?: if (current is ComponentLpSolver) {
                     LpFloatAllowance(workLimit, iterationLimit)
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
-                (if (warm == null) current.resolveBounds(
-                    queryAllowance,
-                ) else current.solve(warm)).also {
+                when {
+                    warm == null -> current.resolveBounds(queryAllowance)
+                    allowance != null && current is PersistentLpSolver ->
+                        current.withFloatAllowance(allowance) { current.solve(warm) }
+                    else -> current.solve(warm)
+                }.also {
                     lastFloatTermination = current.lastTermination
                 }
             } catch (primary: Throwable) {
@@ -461,9 +481,11 @@ internal class LpScopedSolver(
             pending.allowance = allowance
         }
         if (pending == null) {
-            if (!current.adopt(state, floatInvocationToken)) {
-                solver = null
-                closeOwner(current)
+            if (!adoptPrepared(current, state, floatInvocationToken)) {
+                if (solver === current) {
+                    solver = null
+                    closeOwner(current)
+                }
                 return null
             }
             observeFloatQuery(current, current === previous, allowance, token,
@@ -566,11 +588,43 @@ internal class LpScopedSolver(
 
     private fun adoptNumerical(next: LpExactState, token: ExecutionControl): Boolean {
         val current = solver ?: return !token.pollStop()
-        if (next.canProjectWorkingModel(token)) return current.adopt(next, token)
+        val funded = preparationAllocationLimit != Long.MAX_VALUE || preparationWorkLimit != Long.MAX_VALUE
+        if (next !== state && funded) {
+            val projection = LpProjectionMeter(
+                workLimit = (preparationWorkLimit - preparationWork).coerceAtLeast(0L),
+                allocationLimit = (preparationAllocationLimit - preparationAllocation).coerceAtLeast(0L),
+                cancellation = token,
+            )
+            var constructionBound = 0L
+            try {
+                val model = next.ownerWorkingModel(projection) ?: return false
+                projection.reserveVectors(next.model)
+                val bound = LpScalingView.constructionWorkBound(model)
+                projection.reserve(bound, 0L, matrix = true)
+                constructionBound = bound
+                return adoptPrepared(current, next, token)
+            } catch (_: LpProjectionStop) {
+                return false
+            } finally {
+                preparationWork = saturatedAdd(preparationWork, projection.work)
+                preparationAllocation = saturatedAdd(preparationAllocation, projection.allocation)
+                reservedConstructionWork = saturatedAdd(reservedConstructionWork, constructionBound)
+                constructionWork = saturatedAdd(constructionWork,
+                    (current as? PersistentLpSolver)?.takePendingPreparationWork() ?: 0L)
+            }
+        }
+        if (next.canProjectWorkingModel(token)) return adoptPrepared(current, next, token)
         if (token.pollStop()) return false
         retireNumerical()
         return !token.pollStop()
     }
+
+    private fun adoptPrepared(current: RetainedLpSolver, next: LpExactState, token: ExecutionControl): Boolean =
+        try {
+            current.adopt(next, token)
+        } finally {
+            if (current is ComponentLpSolver && current.isClosed) retireNumerical()
+        }
 
     private fun retireNumerical() {
         val current = solver ?: return
@@ -581,6 +635,12 @@ internal class LpScopedSolver(
 
     internal fun requireAvailable() {
         check(!workingActive) { "source owner is suspended by a working scope" }
+    }
+
+    internal fun restrictPreparation(grant: LpCertificationGrant) {
+        preparationWorkLimit = minOf(preparationWorkLimit, saturatedAdd(preparationWork, grant.work))
+        preparationAllocationLimit = minOf(preparationAllocationLimit,
+            saturatedAdd(preparationAllocation, grant.allocation))
     }
 
     fun <T> withWorkingModel(
@@ -869,7 +929,9 @@ internal class LpScopedSolver(
         var accepted = false
         var failure: Throwable? = null
         val projection = LpProjectionMeter(
-            workLimit = if (workBudget > 0L) workBudget else Long.MAX_VALUE,
+            workLimit = minOf(if (workBudget > 0L) workBudget else Long.MAX_VALUE,
+                (preparationWorkLimit - preparationWork).coerceAtLeast(0L)),
+            allocationLimit = (preparationAllocationLimit - preparationAllocation).coerceAtLeast(0L),
             cancellation = token,
         )
         var constructionBound = 0L
@@ -943,6 +1005,7 @@ internal class LpScopedSolver(
             throw primary
         } finally {
             preparationWork = saturatedAdd(preparationWork, projection.work)
+            preparationAllocation = saturatedAdd(preparationAllocation, projection.allocation)
             reservedConstructionWork = saturatedAdd(reservedConstructionWork, constructionBound)
             if (!accepted && candidate != null) {
                 closeRejectedCandidate(candidate, recordRejectedAppendWork, failure)

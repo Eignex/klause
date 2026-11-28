@@ -1,11 +1,16 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.ir.BoundOverride
+import com.eignex.klause.ir.BoundsOverride
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 
 class FlatZincGlobalConstraintsTest {
     @Test
@@ -24,6 +29,71 @@ class FlatZincGlobalConstraintsTest {
         val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().toList()
 
         assertEquals(0, samples.size)
+    }
+
+    @Test
+    fun `an empty cardinality base should fix every variable count to zero`() {
+        for (constraint in listOf(
+            "global_cardinality([],[7,8],[a,b])",
+            "fzn_global_cardinality_closed([],[7,8],[a,b])",
+            "distribute([a,b],[7,8],[])",
+        )) {
+            val program = parseFlatZinc(
+                "var -1..1: a; var 0..2: b; constraint $constraint; solve satisfy;",
+                exactFloats = true,
+            )
+
+            val sample = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().single()
+
+            assertEquals(0L, sample.ints[program.intVarsByName.getValue("a")])
+            assertEquals(0L, sample.ints[program.intVarsByName.getValue("b")])
+        }
+    }
+
+    @Test
+    fun `an empty cardinality base should refute a nonzero open count`() {
+        val program = parseFlatZinc(
+            "var int: count; constraint global_cardinality([], [7], [count]); " +
+                "constraint int_ne(count, 0); solve satisfy;",
+            exactFloats = true,
+            semanticOverrides = SemanticOverrides(
+                undeclaredIntegers = BoundsOverride(BoundOverride.Open, BoundOverride.Open),
+            ),
+        )
+
+        val result = BacktrackSolver.source(program.problem).solve()
+
+        assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    @Test
+    fun `an empty cardinality base should accept fixed intervals containing zero`() {
+        for (constraint in listOf(
+            "global_cardinality([],[7],[0])",
+            "global_cardinality_low_up([],[7],[-1],[2])",
+            "fzn_global_cardinality_low_up_closed([],[],[],[])",
+        )) {
+            val program = parseFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true)
+
+            val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().toList()
+
+            assertEquals(1, samples.size)
+        }
+    }
+
+    @Test
+    fun `an empty cardinality base should reject fixed intervals excluding zero`() {
+        for (constraint in listOf(
+            "global_cardinality_closed([],[7],[1])",
+            "global_cardinality_low_up([],[7],[1],[2])",
+            "fzn_global_cardinality_low_up_closed([],[7],[-2],[-1])",
+        )) {
+            val program = parseFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true)
+
+            val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().toList()
+
+            assertEquals(0, samples.size)
+        }
     }
 
     @Test

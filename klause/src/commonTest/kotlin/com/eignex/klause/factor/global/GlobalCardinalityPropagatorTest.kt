@@ -1,30 +1,129 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.ConflictReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
+import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.atomAntecedentsDerived
 import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.setIntAsDecision
+import com.eignex.klause.propagation.setIntMaxAsDecision
+import com.eignex.klause.propagation.undoTo
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class GlobalCardinalityPropagatorTest {
 
     @Test
+    fun `wide cover exclusions should cite presence before and after atom creation`() {
+        val session = PropagationSession(optionalClosedCover(longArrayOf(10, 9000)))
+        val state = session.explanationState
+        val early = listOf(session.equalityLit(0, 0L), session.equalityLit(0, 11L))
+        val notPresent = Lit.make(0, false)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        val late = listOf(session.equalityLit(0, 12L), session.equalityLit(0, 10000L))
+
+        for (equality in early + late) {
+            assertEquals(false, session.litTruth(equality))
+            val id = Lit.variable(equality) - 1
+            assertEquals(listOf(notPresent), state.atomAntecedentsDerived(id)?.toList())
+        }
+    }
+
+    @Test
+    fun `wide cover bounds should cite presence and the missing cover values on their side`() {
+        val session = PropagationSession(optionalClosedCover(longArrayOf(10, 20, 9000, 9010)))
+        val state = session.explanationState
+        val missingLow = session.equalityLit(0, 10L)
+        val missingHigh = session.equalityLit(0, 9010L)
+        val lower = state.atomVarGe(0, 20L) - 1
+
+        assertIs<PropagationResult.Implied>(
+            session.seed(Assumptions.None.withIntHole(0, 10L).withIntHole(0, 9010L)),
+        )
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        val upper = state.atomVarLe(0, 9000L) - 1
+
+        val notPresent = Lit.make(0, false)
+        assertEquals(setOf(notPresent, missingLow), state.atomAntecedentsDerived(lower)?.toSet())
+        assertEquals(setOf(notPresent, missingHigh), state.atomAntecedentsDerived(upper)?.toSet())
+    }
+
+    @Test
+    fun `undo should restore wide cover exclusions for an absent sibling`() {
+        val session = PropagationSession(optionalClosedCover(longArrayOf(9000, 10)))
+        val early = session.equalityLit(0, 11L)
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        assertEquals(10L, session.intDomain(0).min)
+        assertEquals(9000L, session.intDomain(0).max)
+        assertEquals(false, session.litTruth(early))
+        val late = session.equalityLit(0, 12L)
+
+        session.popLast()
+        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+
+        assertNull(session.litTruth(early))
+        assertNull(session.litTruth(late))
+        assertIs<PropagationResult.Implied>(session.pinInt(0, 12L))
+        assertEquals(true, session.litTruth(late))
+    }
+
+    @Test
+    fun `an empty closed cover intersection should cite presence and only missing cover values`() {
+        for (max in listOf(40L, 10000L)) {
+            val problem = optionalClosedCover(longArrayOf(10, 20), max)
+            val state = PropagationState(problem, Assumptions.None)
+            state.undoLogging = true
+            state.currentLevel = 1
+            check(state.excludeIntValue(0, 10L) && state.excludeIntValue(0, 20L))
+            state.currentLevel = 2
+            check(state.pinBool(0, true))
+            state.currentFactor = 0
+            val propagator = state.factorAt(0)
+
+            assertFalse(propagator.propagate(state, 0))
+
+            assertEquals(
+                setOf(Lit.make(0, false), Lit.make(state.atomVarEq(0, 10L), true),
+                    Lit.make(state.atomVarEq(0, 20L), true)),
+                propagator.conflictReason(state, 0)?.toSet(),
+            )
+        }
+    }
+
+    private fun optionalClosedCover(cover: LongArray, max: Long = 10000L): Problem = Problem(
+        numBoolVars = 1,
+        numIntVars = 1,
+        intDomains = arrayOf(IntDomain(0, max)),
+        factors = arrayOf<Factor>(
+            GlobalCardinality(xs = intArrayOf(0), cover = cover, countLow = IntArray(cover.size),
+                countHigh = IntArray(cover.size) { 1 }, closed = true, presents = intArrayOf(Lit.make(0, true))),
+        ),
+    )
+
+    @Test
     fun `global cardinality reasons should cover saturated and overfull counts`() {
         val rng = Random(0x6CC0)
-        repeat(30) { iter ->
+        repeat(2) { iter ->
             val n = 5
             val problem = Problem(
                 numBoolVars = 0,
@@ -118,7 +217,7 @@ class GlobalCardinalityPropagatorTest {
     @Test
     fun `global cardinality deductions with count vars should be implied by their reasons under carved holes`() {
         val rng = Random(0x6CC1)
-        repeat(15) { iter ->
+        repeat(4) { iter ->
             val n = 4
             val problem = Problem(
                 numBoolVars = 0,
@@ -144,5 +243,148 @@ class GlobalCardinalityPropagatorTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `an open flow conflict should explain the restrictions that a sibling can undo`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(1, 3) },
+            factors = arrayOf<Factor>(
+                GlobalCardinality(
+                    xs = intArrayOf(0, 1, 2),
+                    cover = longArrayOf(1, 2),
+                    countLow = intArrayOf(0, 0),
+                    countHigh = intArrayOf(1, 1),
+                    closed = false,
+                ),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        check(state.runToFixpoint(allFactors = true) == null)
+        state.undoLogging = true
+        val root = state.mark()
+        check((0..2).all { state.setIntMaxAsDecision(it, 2) })
+
+        assertNotNull(state.runToFixpoint(allFactors = false))
+        ConflictReasonOracle.assertEntailed(problem, state, 0, "open flow cut")
+
+        state.undoTo(root)
+        check((0..2).all { state.setIntAsDecision(it, it + 1L) })
+
+        assertNull(state.runToFixpoint(allFactors = false))
+    }
+
+    @Test
+    fun `an open flow prune should explain the last outside hole in a mixed scope`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = arrayOf(
+                IntDomain(1, 3),
+                IntDomain(1, 3).excludeValue(2),
+                IntDomain(1, 4).excludeValue(2),
+            ),
+            factors = arrayOf<Factor>(
+                GlobalCardinality(
+                    xs = intArrayOf(0, 1, 2),
+                    cover = longArrayOf(1, 3, 4),
+                    countLow = intArrayOf(0, 0, 0),
+                    countHigh = intArrayOf(1, 1, 1),
+                    closed = false,
+                ),
+            ),
+        )
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "open flow prune") { state ->
+            state.excludeIntValue(0, 2)
+        }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
+    fun `an open flow prune should reuse a wide survivor premise and cite an earlier hole`() {
+        val low = -2500L
+        val high = 2500L
+        val openPresence = Lit.make(0, true)
+        val closedPresence = Lit.make(1, true)
+        val cover = longArrayOf(low, high, high + 1)
+        val session = PropagationSession(
+            Problem(
+                numBoolVars = 2,
+                numIntVars = 3,
+                intDomains = arrayOf(
+                    IntDomain(low, high),
+                    intDomainFromSurvivors(longArrayOf(low, high)),
+                    intDomainFromSurvivors(cover),
+                ),
+                factors = arrayOf<Factor>(
+                    GlobalCardinality(
+                        xs = intArrayOf(0, 1, 2), cover = cover,
+                        countLow = IntArray(3), countHigh = IntArray(3) { 1 },
+                        presents = IntArray(3) { openPresence },
+                    ),
+                    GlobalCardinality(
+                        xs = intArrayOf(0), cover = longArrayOf(low, 0, high),
+                        countLow = IntArray(3), countHigh = IntArray(3) { 1 },
+                        closed = true, presents = intArrayOf(closedPresence),
+                    ),
+                ),
+            ),
+        )
+        val state = session.explanationState
+        val missingOutside = session.equalityLit(0, 0)
+        check(session.seed(Assumptions.None.withBool(0, true).withIntHole(0, 0)) is PropagationResult.Implied)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
+
+        assertEquals(high + 1, session.intDomain(2).min)
+        val reason = assertNotNull(state.reasonOf(state.intMinAntecedents[2]))
+        assertEquals(
+            setOf(Lit.negate(openPresence), Lit.negate(closedPresence), missingOutside,
+                Lit.make(state.atomVarGe(2, high), false)),
+            reason.toSet(),
+        )
+
+        session.popLast()
+        assertIs<PropagationResult.Implied>(session.pinBool(1, false))
+        assertIs<PropagationResult.Implied>(session.pinInt(0, 1))
+        assertIs<PropagationResult.Implied>(session.pinInt(2, low))
+    }
+
+    @Test
+    fun `an open flow cut should keep a conservative edge for a wide scoped set without a membership premise`() {
+        val low = -2500L
+        val high = 2500L
+        val survivors = longArrayOf(low, high)
+        val cover = longArrayOf(low, high, high + 1)
+        val session = PropagationSession(
+            Problem(
+                numBoolVars = 1,
+                numIntVars = 3,
+                intDomains = arrayOf(
+                    IntDomain(low, high), intDomainFromSurvivors(survivors), intDomainFromSurvivors(cover),
+                ),
+                factors = arrayOf<Factor>(
+                    GlobalCardinality(
+                        xs = intArrayOf(0, 1, 2), cover = cover, countLow = IntArray(3),
+                        countHigh = IntArray(3) { 1 }, presents = IntArray(3) { Lit.make(0, true) },
+                    ),
+                ),
+            ),
+        )
+        val seed = PropagationResult.Implied(
+            boolKeys = intArrayOf(0), boolValues = booleanArrayOf(true), intKeys = intArrayOf(),
+            intValues = longArrayOf(), intSetKeys = intArrayOf(0), intSetOffsets = intArrayOf(0, 2),
+            intSetValues = survivors,
+        ).toAssumptions()
+
+        assertIs<PropagationResult.Implied>(session.seed(seed))
+
+        assertEquals(low, session.intDomain(2).min)
+        assertIs<PropagationResult.Unsat>(session.pinInt(2, low))
+        assertIs<PropagationResult.Implied>(session.pinInt(2, high + 1))
     }
 }

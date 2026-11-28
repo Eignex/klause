@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.util.numbers.saturatedAdd
+
 internal data class LpScopedMetrics(
     val editAttempts: Long,
     val editSuccesses: Long,
@@ -18,10 +20,13 @@ internal data class LpScopedMetrics(
     // the ledger swaps that bound for the work the owners reported building their scaling views.
     val reservedConstructionWork: Long = 0L,
     val constructionWork: Long = 0L,
+    val preparationAllocation: Long = 0L,
 ) {
     val editDeclines: Long get() = editAttempts - editSuccesses
     val preparationDeclines: Long get() = preparationAttempts - preparationSuccesses
     val currentOwners: Long get() = createdOwners - closedOwners
+    val measuredPreparationWork: Long
+        get() = saturatedAdd((preparationWork - reservedConstructionWork).coerceAtLeast(0L), constructionWork)
 }
 
 internal fun basisWorkUnits(work: com.eignex.klause.simplex.basis.BasisOperationWork?): Long? =

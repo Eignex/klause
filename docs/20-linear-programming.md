@@ -274,8 +274,9 @@ form.
 
 ## Consumers, explanations and cuts
 
-Polynomial adapters use `LinearEnvelopes` and `CertifiedEnvelopeLp` to assemble
-exact square and bilinear relaxations outside the engine. An owner retains its
+Polynomial adapters use the envelope rows of `LinearEnvelopes.kt` and
+`CertifiedEnvelopeLp` to assemble exact square and bilinear relaxations outside the
+engine. An owner retains its
 matrix for coordinate objectives and tangent additions inside one immutable query
 scope. A forward and reverse pass of exact row certificates tightens its bounds
 before numerical solving. Row
@@ -390,7 +391,10 @@ before writing and stops at two million entries or eight million work units;
 declines publish no factors or rank claim. Sparse admission never changes the dense
 exact-continuation caps.
 
-Opt-in automatic admission evaluates source and work guards inside the LP owner
+Opt-in automatic admission (`+automatic-sparse`) applies only to pure-integer
+optimization over closed declarations whose dense tableau exceeds the ordinary cell
+cap, without component ownership, the best-bound tree or the objective cone. It
+evaluates source and work guards inside the LP owner
 under the existing root and solve allowances. Resolved cut plans keep the ordinary
 LP path. A scan can decline once its nonzero and fill counts exceed the funded
 pass forecast. The diagnostic observer records completed admission decisions and their evaluated
@@ -428,8 +432,8 @@ and target reset, reseed and engine close release the preferences.
 
 ### Immutable component ownership
 
-The explicit `lp-component-ownership=true` setting lets finite node bounding retain
-one numerical owner per independent row-coupled block. Each child keeps its basis
+A direct finite-worker `LpPlan` with component ownership retains one numerical
+owner per independent row-coupled block. Each child keeps its basis
 and exact result authority; empty structural rows form one logical-only child that
 retains feasibility, strict sides and logical costs. Bound, cost, row activation and
 premise changes invalidate only affected children, and unchanged children reuse
@@ -440,6 +444,8 @@ ordinary component root uses the same scoped owner for its initial bound and lat
 node queries; when no owner exists, preparation partitions source and cuts together,
 and a declined live append falls back to the ordinary owner. Finite basis entry
 limits are divided among the blocks.
+If adoption stops after some children change, the numerical collection retires.
+The next preparation rebuilds the numerical owners from the accepted exact trail.
 
 Child bounds stay exact rationals until their sum, isolated-column contributions and
 the objective constant, scale and sense are combined; rounding applies to that
@@ -458,7 +464,7 @@ without a result before projection. Node consumers may prune against the existin
 cutoff, but publish no branching coordinates or directional history from a partial
 aggregate. Returned child coordinates can feed a masked rounding guide.
 
-The same setting dispatches root tableau separation to the owning block. Lifted cuts
+The component plan dispatches root tableau separation to the owning block. Lifted cuts
 keep every row multiplier, bound substitution, integrality premise and source
 address for the ordinary source mapper and cut pool. Rows confined to existing
 blocks replace only those children; cross-block rows, new columns and other
@@ -626,9 +632,10 @@ bounds and basis; changed bounds, objective, rows or trail scope discard the cur
 Sparse source preparation transposes emitted support into exact CSC once per
 admission, which neither authorizes ordinary admission nor bounds basis fill;
 `SparseSourceLpPolicy` carries the preparation, floating, consultation and
-certificate allowances, and retained MIP callers fund consultations through
-`SourceLpFunding`, where caller cancellation closes the owner and exhaustion is an
-incomplete result.
+certificate allowances. Retained source callers fund consultations through
+`SourceLpFunding`. Sparse preparation intersects its allocation safeguard with the
+remaining caller allowance before reserving storage. Caller cancellation closes the
+owner and cumulative exhaustion is an incomplete result.
 
 Source primal statistics report each returned guidance consultation's native phase,
 floating termination, native and projected point availability and pause status.
@@ -669,9 +676,7 @@ invocation window and Boolean substitution stay bound to each entry.
 `source-refutation-propagation=true` adds integral unit-prefix deductions: the only
 eligible case is a single missing inclusive bound on a source integer with an
 integral endpoint, and the augmented scope's import check proves the excluded
-sibling. `source-refutation-resolution=true` adds bounded pairwise resolution over
-named integral predicates, checking each resolvent through a source integer-split
-derivation. The index bounds entries, proof storage and support traversal, evicts
+sibling. The index bounds entries, proof storage and support traversal, evicts
 its oldest entry and charges cumulative source funding; reaching its separate
 allocation limit clears it and leaves ordinary traversal running. Unknown or
 cancelled checks close nothing.

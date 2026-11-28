@@ -3,7 +3,9 @@ package com.eignex.klause.bench.runner
 import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
+import com.eignex.klause.bench.metric.MINIZINC_SOLUTION_SEPARATOR
 import com.eignex.klause.bench.metric.SolveEvidence
+import com.eignex.klause.bench.metric.SolverOutput
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.FlatZincObjective
 import com.eignex.klause.formats.flatzinc.linearObjective
@@ -17,12 +19,8 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-/**
- * Resolves [Format.MINIZINC] problems. The system `minizinc` CLI is used **only to compile**
- * `.mzn`(+`.dzn`) → `.fzn` against klause's redefinition library; the resulting FlatZinc is
- * passed to the CLI for subprocess solves. In-process consumers request parsing and
- * finite compatibility lazily through [ResolvedProblem].
- */
+// The system `minizinc` CLI only compiles to FlatZinc against klause's redefinition library; in-process consumers
+// request parsing lazily through ResolvedProblem.
 internal class MiniZincRunner(
     private val timeoutSec: Int = System.getProperty("klause.bench.mzn.timeoutSec")?.toIntOrNull() ?: 60,
     private val exactFloats: Boolean = false,
@@ -51,12 +49,8 @@ internal class MiniZincRunner(
         )
     }
 
-    /** Compile [ref]'s `.mzn`(+`.dzn`) to FlatZinc and return the `.fzn` file; [fresh] recompiles
-     *  even when a cached compile is up to date.
-     *
-     *  The cache binds model/data, compiler identity and solver-library contents to paired FlatZinc and `.ozn`
-     *  output mappings. Each compile publishes the output mapping before the `.fzn`, which acts as the commit
-     *  marker; concurrent compiles use unique temporary files and atomic replacement. */
+    // The cache binds model/data, compiler identity and solver-library contents to paired FlatZinc and `.ozn` output
+    // mappings. The output mapping is published before the `.fzn`, which acts as the commit marker.
     fun compileFzn(ref: ProblemRef, fresh: Boolean = false): File {
         require(supports(ref)) { "${ref.name}: MiniZincRunner only resolves MINIZINC problems" }
         val root = CorpusFetcher.workspaceRoot()
@@ -86,17 +80,17 @@ internal class MiniZincRunner(
 
     fun compileOutput(ref: ProblemRef): File = outputFile(compileFzn(ref))
 
-    /**
-     * [ref]'s model-level DZN for [flatSolution], one solution of a FlatZinc solver's DZN output for [ref]'s compiled
-     * FlatZinc: `minizinc --ozn-file` (solns2out) evaluates the compiled output mapping on it, so the result assigns
-     * the model's output variables, enum values by name and no FlatZinc-introduced variables, plus `_objective` for an
-     * optimisation model. Throws, saying why, when the mapping fails.
-     */
-    fun modelOutput(ref: ProblemRef, flatSolution: String): String {
+    // solns2out evaluates the compiled output mapping, so the result assigns the model's output variables, enum values
+    // by name and `_objective`, never FlatZinc-introduced variables. Throws, saying why, when the mapping fails.
+    fun modelOutput(ref: ProblemRef, flatSolution: Sequence<String>, maxChars: Int): String? {
         val ozn = compileOutput(ref)
         val dir = Files.createTempDirectory("klause-ozn-").toFile()
         try {
-            val input = File(dir, "flat.dzn").apply { writeText("$flatSolution\n----------\n") }
+            val input = File(dir, "flat.dzn")
+            input.bufferedWriter().use { writer ->
+                for (line in flatSolution) writer.appendLine(line)
+                writer.appendLine(MINIZINC_SOLUTION_SEPARATOR)
+            }
             val output = File(dir, "model.dzn")
             val log = File(dir, "solns2out.log")
             val proc = ProcessBuilder(MiniZincCompatibility.compiler.executable, "--ozn-file", ozn.absolutePath)
@@ -105,13 +99,12 @@ internal class MiniZincRunner(
                 check(proc.waitFor(OUTPUT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
                     "minizinc --ozn-file timed out after ${OUTPUT_TIMEOUT_SECONDS}s"
                 }
-                val text = output.readText()
                 check(proc.exitValue() == 0) {
-                    "minizinc --ozn-file failed (exit ${proc.exitValue()}): ${(log.readText() + text).trim().take(500)}"
+                    val diagnostic = CharArray(500)
+                    val size = log.bufferedReader().use { it.read(diagnostic).coerceAtLeast(0) }
+                    "minizinc --ozn-file failed (exit ${proc.exitValue()}): ${diagnostic.concatToString(0, size).trim()}"
                 }
-                return checkNotNull(SolveEvidence.miniZincSolution(text)) {
-                    "minizinc --ozn-file printed no complete solution: ${text.trim().take(500)}"
-                }
+                return SolveEvidence.mappedMiniZincSolution(SolverOutput.Spool(output), maxChars)
             } finally {
                 if (proc.isAlive) proc.destroyForcibly().waitFor()
             }
@@ -129,8 +122,7 @@ internal class MiniZincRunner(
         }
         val msc = File(root, "klause-mzn-lib/share/minizinc/solvers/klause.msc")
         val libDir = File(root, "klause-mzn-lib/share/minizinc/klause")
-        // Concurrent compiles of the same instance each write their own temp, and the atomic rename
-        // means a reader never sees a truncated file.
+        // Each concurrent compile writes its own temp; the atomic rename means a reader never sees a truncated file.
         val tmp = File.createTempFile("${out.nameWithoutExtension}-", ".fzn.tmp", out.parentFile)
         val tmpOzn = File.createTempFile("${out.nameWithoutExtension}-", ".ozn.tmp", out.parentFile)
         val cmd = buildList {
@@ -206,11 +198,8 @@ internal class MiniZincRunner(
     }
 }
 
-/**
- * The seed every MiniZinc compile and reference solve runs with. Some models draw their data at compile time
- * (`uniform`, `bernoulli`, ...), and an unseeded compile draws afresh on every run, so klause and the reference
- * would otherwise solve different instances.
- */
+// Some models draw their data at compile time (`uniform`, `bernoulli`, ...), so an unseeded compile would make klause
+// and the reference solve different instances.
 internal const val MZN_RANDOM_SEED = 1
 
 private const val OUTPUT_TIMEOUT_SECONDS = 30L

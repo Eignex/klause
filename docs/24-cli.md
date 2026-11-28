@@ -17,6 +17,27 @@ seconds ends before optimized code repays its compilation, which shares the solv
 `JAVA_OPTS` or `KLAUSE_CLI_OPTS` follow the launcher defaults, so `-XX:TieredStopAtLevel=4` there restores
 the optimizing tier for long runs.
 
+### JVM startup cache
+
+On HotSpot JDK 25, train an ahead-of-time cache with `--help` to reuse startup classes across
+short JVM invocations. These POSIX shell commands use the installed launcher on `PATH`.
+
+```sh
+aot_options="-XX:-AOTClassLinking"
+KLAUSE_CLI_OPTS="$aot_options -XX:AOTCacheOutput=klause.aot" klause-cli --help > /dev/null
+KLAUSE_CLI_OPTS="$aot_options -XX:AOTCache=klause.aot -Xlog:aot*=off:stdout -Xlog:aot*=warning:stderr" \
+  klause-cli input.cnf
+```
+
+HotSpot builds the cache when the help command exits. Keep the cache outside the installation and
+use the same installed distribution, JDK build, platform and JVM runtime settings for training
+and reuse. Rebuild the cache when any of those change.
+
+The reuse command sends AOT diagnostics to stderr. HotSpot can fall back to a normal run if the
+cache is missing or incompatible. For troubleshooting, add `-XX:AOTMode=on` to fail if the JVM
+cannot load the cache.
+See the [Java launcher reference](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html#ahead-of-time-cache).
+
 ## Formats and dispatch
 
 | Format name | Extensions | Output |
@@ -30,13 +51,19 @@ the optimizing tier for long runs.
 | `mps` | `.mps` | Linear/mixed-integer status, objective and named values |
 
 `--format <name>` (alias `--mode`) takes priority over the input extension; an
-unrecognized extension defaults to MiniZinc mode. Compressed `.zst` inputs require
-`zstd` on `PATH`. MiniZinc source models go through the
+unrecognized extension defaults to MiniZinc mode. A trailing `.zst`, `.xz`, `.gz` or `.bz2`
+suffix is set aside before the extension is matched, and reading it can require the
+matching decompressor (`zstd`, `xz`, `gzip`, `bzip2`) on `PATH`. MiniZinc source
+models go through the
 [MiniZinc integration](../klause-mzn-lib/README.md), which compiles them to FlatZinc
 first. The registry in
 [Main.kt](../klause-cli/src/commonMain/kotlin/com/eignex/klause/cli/Main.kt) and the
 flags in [CliMode.kt](../klause-cli/src/commonMain/kotlin/com/eignex/klause/cli/CliMode.kt)
 define supported names, aliases and help text.
+
+Usage, configuration and format errors exit with status 2. Status 3 reports an
+`UnsoundnessException` that reached the CLI: an independent check refuted an engine verdict.
+It marks a solver defect, never a property of the input.
 
 Each loader closes its input source when parsing returns or fails, including when
 the parser stops before end of file. Compressed sources release their readers and
@@ -111,7 +138,9 @@ proof. A representation decline does not mean that a search budget was exhausted
 
 ## Flags
 
-Solver-control flags are common to every mode; `--help` lists every parameter.
+Solver-control flags are common to every mode; `--help` lists every flag. Unknown flags
+are ignored with a note on stderr, since MiniZinc may pass standard flags that Klause does
+not implement.
 
 The `source-cuts`, `source-point-cuts` and `source-aggregate-cuts` Boolean parameters
 configure [source cut selection](20-linear-programming.md#cuts) in admitted numerical
@@ -163,9 +192,9 @@ this is separate from heap measurements and diagnostic payload-category sums.
   - `backtrack` (aliases `bt`, `cp`; `-f` / `--free-search`): backtrack-only
     portfolio ignoring search annotations. Selector `--param`s edit the whole pool;
     `bt-arm=label,…` pins named arms.
-  - `mixed` (default): backtrack plus local search.
-  - `localsearch` (alias `ls`): local-search portfolio. Strategy `--param`s and the
-    recipe axes `sources`, `scoring` and `acceptance` edit the pool; `arm=label`
+  - `mixed` (default; aliases `portfolio`, `pf`): backtrack plus local search.
+  - `localsearch` (aliases `ls`, `local-search`): local-search portfolio. Strategy
+    `--param`s and the recipe axes `sources`, `scoring` and `acceptance` edit the pool; `arm=label`
     pins one catalog arm, which the axes still edit.
   - `alns` (aliases `lns`, `hybrid-lns`): adaptive large-neighbourhood search.
 - `--presolve <strength>`: `off`, `conservative`, `default` or `aggressive`, with
@@ -176,7 +205,8 @@ this is separate from heap measurements and diagnostic payload-category sums.
   across finite presolve and consuming LP engines independently of that intensity.
   Earned selective reuse is the default; `preparation=index` selects complete-index reuse.
   Arms choose intensity below it. `--lp-pricing` selects zero-objective
-  entering policy. Native arithmetic routes reject explicit LP flags.
+  entering policy. `-e fixed` accepts only `off`, and native arithmetic routes reject
+  explicit LP flags.
 - `--exact`: continuous float interpretation and zero source feasibility and optimality
   tolerances for the format's declared policies. MPS and FlatZinc declare a positive tolerance, so their
   finite LP deductions are [numerical](21-lp-engine.md#numerical-and-exact-deductions)
@@ -381,6 +411,7 @@ replaces its default independently, and explicit source bounds stay authoritativ
 | `--float-semantics continuous` | Continuous source real coordinates |
 | `--source-absolute-tolerance N` / `--source-relative-tolerance N` | Source feasibility slack components |
 | `--source-absolute-optimality-tolerance N` / `--source-relative-optimality-tolerance N` | Source optimality gap components |
+| `--pin-absent-optional-values true\|false` | Canonical value of absent optional coordinates |
 
 `--source-tolerance-envelope true` opts an MPS source into exact LP separation and
 completion over its absolute-tolerance accepted set. It requires zero relative

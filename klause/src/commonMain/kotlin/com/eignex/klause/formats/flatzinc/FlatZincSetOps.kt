@@ -37,7 +37,6 @@ internal fun FlatZincCompiler.emitAllDisjoint(c: FznConstraint) {
     }
 }
 
-/** Emit `set_partition_into(arr, U)`. */
 internal fun FlatZincCompiler.emitSetPartitionInto(c: FznConstraint) {
     expectArity(c, 2)
     val sets = resolveSetVarArray(c.args[0])
@@ -85,7 +84,7 @@ internal fun FlatZincCompiler.emitSetPartitionInto(c: FznConstraint) {
     }
 }
 
-/** Shared `eqLit ↔ (S = T)` channel used by set equality/inequality emitters. */
+// r ↔ (S = T).
 internal fun FlatZincCompiler.emitSetEqChannel(s: SetVarLayout, t: SetVarLayout, r: Int) {
     val auxes = IntArrayList()
     val emitEqAux: (Int, Int, Int) -> Unit = { sBit, tBit, aux ->
@@ -249,5 +248,17 @@ internal fun FlatZincCompiler.emitSetDiff(c: FznConstraint) {
             factors.add(Clause(intArrayOf(Lit.make(uBit, false), Lit.make(tBit, false))))
             factors.add(Clause(intArrayOf(Lit.make(sBit, false), Lit.make(tBit, true), Lit.make(uBit, true))))
         }
+    }
+    for (i in s.elements.indices) {
+        val e = s.elements[i]
+        if (u.layout.indexOf(e) >= 0) continue
+        val notS = Lit.make(s.indicatorBoolIds[i], false)
+        val tIdx = t.layout.indexOf(e)
+        val lits = if (tIdx >= 0) {
+            intArrayOf(notS, Lit.make(t.indicatorBoolIds[tIdx], true))
+        } else {
+            intArrayOf(notS)
+        }
+        factors.add(Clause(lits))
     }
 }

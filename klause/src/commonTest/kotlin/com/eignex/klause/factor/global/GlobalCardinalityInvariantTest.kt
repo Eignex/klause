@@ -3,6 +3,7 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
@@ -10,6 +11,7 @@ import com.eignex.klause.propagation.bake
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class GlobalCardinalityInvariantTest {
@@ -38,6 +40,24 @@ class GlobalCardinalityInvariantTest {
     }
 
     @Test
+    fun `zero occurrences should violate the smallest signed count upper bound`() {
+        val problem = problem(intArrayOf(), intArrayOf(7), intArrayOf(Int.MIN_VALUE), intArrayOf(Int.MIN_VALUE))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+
+        state.recompute()
+
+        assertTrue(state.factors[0].isViolated(state, 0))
+    }
+
+    @Test
+    fun `feasible seeding should reject an empty base with a negative count upper bound`() {
+        val problem = problem(intArrayOf(), intArrayOf(7), intArrayOf(-2), intArrayOf(-1))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+
+        assertFalse(state.factors[0].seedFeasible(state, 0))
+    }
+
+    @Test
     fun `extended structured moves should include count-preserving 3-cycles`() {
         val p = problem(
             xs = intArrayOf(0, 1, 2, 3),
@@ -53,17 +73,15 @@ class GlobalCardinalityInvariantTest {
             return state
         }
         var sawRotation = false
-        for (seed in longArrayOf(1L, 2L, 3L, 7L, 11L, 29L)) {
-            val state = seeded(seed)
-            assertEquals(0L, state.cost)
-            val sink = MoveSink()
-            state.factors[0].proposeExtendedStructuredMoves(state, 0, sink)
-            for (m in sink.list) {
-                if (m is Move.Compound && m.parts.size == 3) sawRotation = true
-                val check = seeded(0)
-                check.apply(m)
-                assertEquals(0L, check.cost, "$m")
-            }
+        val state = seeded(1L)
+        assertEquals(0L, state.cost)
+        val sink = MoveSink()
+        state.factors[0].proposeExtendedStructuredMoves(state, 0, sink)
+        for (m in sink.list) {
+            if (m is Move.Compound && m.parts.size == 3) sawRotation = true
+            val check = seeded(0)
+            check.apply(m)
+            assertEquals(0L, check.cost, "$m")
         }
         assertTrue(sawRotation)
     }

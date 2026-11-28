@@ -204,14 +204,15 @@ private class RefinementRun(
         )
         output.dual = y
         output.dualUsesBasis = false
-        if (sufficient(output) || meter.limits.maxRounds == 0) return
+        val remainingRounds = (meter.limits.maxRounds - meter.metrics.rounds).coerceAtLeast(0)
+        if (sufficient(output) || remainingRounds == 0) return
         var residual = a.residual(x, y, basis, 0, 0)
         var nextReconstruction = 1
         var stalls = 0
         withChild(residual.working, anchor) { scope, firstAllowance ->
-            for (round in 1..(meter.limits.maxRounds - meter.metrics.rounds).coerceAtLeast(0)) {
+            for (round in 1..remainingRounds) {
                 meter.poll()
-                if (round > 1 && !scope.replaceState(residual.working)) {
+                if (round > 1 && !replaceResidual(scope, residual.working)) {
                     meter.poll()
                     meter.stop(LpRefinementDecline.ADOPTION)
                 }
@@ -262,6 +263,7 @@ private class RefinementRun(
                     if (!output.luAttempted) exactCandidate(a, requireNotNull(basis), factors, output)
                     break
                 }
+                if (round == remainingRounds) break
                 residual = a.residual(x, y, basis, residual.primalExponent, residual.dualExponent)
             }
         }
@@ -273,15 +275,27 @@ private class RefinementRun(
         firstAllowance: LpFloatAllowance,
         first: Boolean,
     ): Pair<LpSolver, FloatLpResult?>? {
-        val before = scope.metrics
         val allowance = if (first) firstAllowance else meter.allowance(false)
+        scope.restrictPreparation(LpCertificationGrant(meter.remainingWork, meter.remainingAllocation))
+        val beforeSetup = scope.metrics.owners
+        val beforeWork = meter.spentWork
+        val prepared = try {
+            scope.prepareFloat(allowance.work)
+        } finally {
+            chargePreparation(beforeSetup, scope.metrics.owners)
+        }
+        if (!prepared) return null
+        val remaining = minOf(allowance.work - (meter.spentWork - beforeWork), meter.remainingWork)
+        if (remaining <= 0L) meter.stop(LpRefinementDecline.WORK)
+        val before = scope.metrics
         return try {
-            scope.solveFloat(warm, if (warm != null) null else allowance)
+            scope.solveRefinementFloat(warm, allowance.copy(work = remaining))
         } finally {
             val after = scope.metrics
-            val preparation = after.owners.preparationWork - before.owners.preparationWork
+            val preparation = after.solves.preparationOps - before.solves.preparationOps
             val work = after.solves.workOps - before.solves.workOps
             val pivots = after.solves.pivots - before.solves.pivots
+            chargePreparation(before.owners, after.owners)
             meter.completed(saturatedAdd(preparation, work), pivots = pivots)
             meter.metrics = meter.metrics.copy(
                 floatWork = saturatedAdd(meter.metrics.floatWork, work),
@@ -292,6 +306,22 @@ private class RefinementRun(
                 observedPivots = meter.metrics.observedPivots + pivots,
             )
         }
+    }
+
+    private fun replaceResidual(scope: LpWorkingScope, working: LpWorkingModel): Boolean {
+        val before = scope.metrics.owners
+        scope.restrictPreparation(LpCertificationGrant(meter.remainingWork, meter.remainingAllocation))
+        return try {
+            scope.replaceState(working)
+        } finally {
+            chargePreparation(before, scope.metrics.owners)
+        }
+    }
+
+    private fun chargePreparation(before: LpScopedMetrics, after: LpScopedMetrics) {
+        val work = after.measuredPreparationWork - before.measuredPreparationWork
+        meter.completed(work, after.preparationAllocation - before.preparationAllocation)
+        meter.metrics = meter.metrics.copy(preparationWork = saturatedAdd(meter.metrics.preparationWork, work))
     }
 
     private fun <T> withChild(
@@ -732,10 +762,18 @@ internal fun refineLp(
     additionalSourceWork: Long = 0L,
     diagnostic: LpRefinementPath? = null,
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+    grant: LpCertificationGrant? = null,
 ): LpRefinementResult {
     val state = model.exactState
-    val limits = request.effectiveLimits(additionalSourceWork)
     val cache = request.cache
+    val allowed = request.effectiveLimits(additionalSourceWork)
+    val limits = grant?.let {
+        allowed.copy(
+            maxWork = minOf(allowed.maxWork, saturatedAdd(saturatedAdd(cache.work, directWork), it.work)),
+            maxAllocation = minOf(allowed.maxAllocation,
+                saturatedAdd(saturatedAdd(cache.allocation, directAllocation), it.allocation)),
+        )
+    } ?: allowed
     val meter = RefinementMeter(limits, cache, cancellation, request.onBasisVerification, diagnostic = diagnostic)
     var run: RefinementRun? = null
     var reason: LpRefinementDecline? = LpRefinementDecline.FAILURE
@@ -776,9 +814,9 @@ internal fun refineLp(
                 current.candidate.point != null)
         ) {
             null
-        } else {
-            LpRefinementDecline.CANDIDATE
-        }
+        } else if (limits.maxRounds > 0 && meter.metrics.rounds == limits.maxRounds) {
+            LpRefinementDecline.ROUNDS
+        } else LpRefinementDecline.CANDIDATE
     } catch (stop: RefinementStop) {
         reason = stop.reason
     } finally {

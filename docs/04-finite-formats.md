@@ -95,7 +95,7 @@ Constraints keep their global structure where Klause has a matching factor:
 |---|---|
 | `extension` | Positive tables become `Table` with wildcards and ranges in short tuples; negative tables are complemented into a `Table` when the domain product is at most 10^6 and become nogood clauses otherwise |
 | `intension` | Linear relations become `Linear` or `ReifiedLinear`; disjunctions of single-variable comparisons become one `ComparisonClause`; other Boolean structure uses Tseitin literals |
-| `sum`, `count`, `knapsack`, `binPacking` | Exact linear rows over the terms or over reified 0/1 channels; `count` needs one constant value, `binPacking` constant sizes and a `le` capacity or loads |
+| `sum`, `count`, `knapsack`, `binPacking` | Exact linear rows over the terms or over reified 0/1 channels; `count` needs one constant value, `binPacking` constant sizes and a `le` capacity, constant per-bin limits or loads |
 | `allDifferent`, `allEqual`, `ordered`, `instantiation` | `AllDifferent` (with `except`, per row and column for matrices), `AllDifferentTuples` for multiple lists, pairwise equalities, `Increasing` chains (or difference rows with lengths) and fixings |
 | `element`, `channel`, `minimum`, `maximum` | `Element` (including constant and variable matrices), `Inverse` and channel rows, `ArrayMinMax` with optional index |
 | `cardinality`, `nValues`, `precedence`, `lex` | `GlobalCardinality` (with `closed`), `NValue`, `ValuePrecede`, `LexLess` chains including matrix rows and columns |
@@ -233,6 +233,9 @@ retain one-based `Element` relations with ordered repeated entries. Set selectio
 shares one index across membership indicators and forbids members outside the result
 universe. Integer set membership keeps signed-word values.
 
+Set difference requires every left-hand member outside the result universe to
+belong to the right input.
+
 `int_div` and `int_mod` share truncating
 [DivMod](02-model.md#integer-division-relations) relations for identical operands,
 linking separately declared outputs by exact equalities. A divisor domain containing
@@ -307,7 +310,9 @@ defines the composition rule.
 The library normalizes circuit and symmetric-permutation indexes before flattening;
 FlatZinc successors are one-based independently of their value bounds. Empty counted
 arrays require zero occurrences, and occurrence bounds are intersected with array
-length before narrowing. Strict disjunctive scheduling adds separation for zero-duration
+length before narrowing. Global cardinality and `distribute` over an empty base
+lower variable counts to equalities with zero and require each fixed interval to
+contain zero. Strict disjunctive scheduling adds separation for zero-duration
 tasks: they may touch an endpoint but cannot lie inside another task. Ordinary
 disjunctive scheduling permits that placement.
 
@@ -337,9 +342,10 @@ route under the declared feasibility tolerance, or exactly at zero tolerance. A 
 without an admitted strategy returns undecided.
 
 Supported float operations retain exact relations: strict and reified comparisons,
-`RealAbs`, `RealArrayMinMax`, constant-array `RealElement`, constant scaling and
-products. Finite float choices become `RealFiniteDomain` memberships, products with
-a finite operand keep `ContinuousProduct` with the declared values, and
+`RealAbs`, `RealArrayMinMax`, constant-array `RealElement`, constant scaling,
+products and division, a product with a nonzero divisor. Finite float choices
+become `RealFiniteDomain` memberships, products with a finite operand keep
+`ContinuousProduct` with the declared values, and
 unrestricted products go to [polynomial completion](19-nonlinear-arithmetic.md#polynomial-real-arithmetic). Linear
 consumers install alternatives privately; an LP relaxation alone never establishes
 membership or a product.
@@ -511,6 +517,8 @@ fails, the writer tries adjacent binary64 values within a bounded publication al
 `% klause-float-rounding: x = tolerance` identifies an adjusted coordinate. Failure to
 find a checked point withholds the solution block with an explicit publication error.
 Exact-coordinate comments retain the original witness, independently of this decimal point.
+The [polynomial route](19-nonlinear-arithmetic.md#tolerance-widened-formulas) supplies
+its checked adjustments to the writer and the `.ozn` applier.
 For optimization, `% objective=` reads the named source objective from this same
 published decimal assignment. At zero tolerance it instead uses the exact coordinate
 when available. `% klause-exact: _objective` always describes the exact-coordinate
@@ -523,8 +531,8 @@ settles it. `% klause-float-rounding: x = undetermined` marks a coordinate whose
 narrowing ran out of allowance, printed as its interval's rounded midpoint, and
 `overflow` one past binary64, printed as the largest finite value of its sign. The
 fraction or root description retains source authority.
-A completion accepted within tolerance carries binary64 coordinates only, so its
-block has decimal assignments and no exact comments.
+A completion that carries only binary64 coordinates emits decimal assignments.
+A polynomial witness can also carry exact coordinates for the tolerance-widened formula.
 Float component comments identify source real coordinates. With `-s`, a source
 declaring float variables reports `floatApproximation=false`. Accepted source
 satisfaction and completed optimization use the standard terminal marker;

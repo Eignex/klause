@@ -1,12 +1,19 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
+import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.RationalInterval
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
+import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.VarList
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
@@ -16,7 +23,6 @@ import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolvePreparationStage
@@ -25,8 +31,11 @@ import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.validation.adjacentPublishedReals
+import com.eignex.klause.solver.validation.decimalValue
 import com.eignex.klause.solver.validation.withinOptimalityGap
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
@@ -73,13 +82,14 @@ internal fun PolynomialTheoryRequest.reconstructSource(
     objective: QuadraticObjectiveSpec,
     params: PolynomialTheoryParams,
     verification: ExecutionControl,
+    publication: PolynomialPublicationAttempt? = null,
+    recordRejection: Boolean = true,
 ): QuadraticIncumbent? {
-    if (sourcePreparation?.changed != true && sourceTolerance == null) return incumbent
-    return reconstructSource(incumbent.sample, params, verification)?.let { point ->
+    if (sourcePreparation?.changed != true && sourceTolerance == null && publication == null) return incumbent
+    return reconstructSource(incumbent.sample, params, verification, publication, recordRejection)?.let { point ->
         when {
+            sourceTolerance != null || publication != null -> objective.publishedIncumbent(point, verification)
             point === incumbent.sample -> incumbent
-            // A widened point is published as its floats, so the value it reports is the objective of those floats.
-            sourceTolerance != null -> QuadraticIncumbent(point, rationalScalar(objective.publishedValue(point)))
             else -> incumbent.copy(sample = point)
         }
     }
@@ -90,22 +100,26 @@ internal fun PolynomialTheoryRequest.publishSource(
     objective: QuadraticObjectiveSpec,
     params: PolynomialTheoryParams,
     verification: ExecutionControl,
+    publication: PolynomialPublicationAttempt? = null,
 ): QuadraticOptimizationResult {
-    if (sourcePreparation == null && sourceTolerance == null) return result
+    if (sourcePreparation == null && sourceTolerance == null && publication == null) return result
     val stats = preparationStats(result.stats)
-    val point = (result as? QuadraticOptimizationResult.WithIncumbent)?.let {
-        reconstructSource(it.incumbent, objective, params, verification)
+    val withPoint = result as? QuadraticOptimizationResult.WithIncumbent
+    val bound = withPoint?.publicationBound()
+    val point = withPoint?.let {
+        reconstructSource(it.incumbent, objective, params, verification, publication)
     }
-    if (result is QuadraticOptimizationResult.WithIncumbent && point == null) {
+    if (withPoint != null && point == null) {
         val reason = params.sourceVerificationReason(verification)
-        return QuadraticOptimizationResult.Unknown((result as? QuadraticOptimizationResult.Optimal)?.bound, reason,
-            result.sense, stats)
+        if (publication?.refused == true) publication.unpublishedOptimum = withPoint
+        return QuadraticOptimizationResult.Unknown(bound, reason, result.sense, stats)
     }
-    if (result is QuadraticOptimizationResult.Optimal && sourceTolerance != null &&
-        !publishesOptimum(objective, requireNotNull(point), result.bound)
-    ) {
-        return QuadraticOptimizationResult.BestFound(point, result.bound, TerminationReason.RepresentationDeclined,
-            result.sense, stats)
+    if (point != null && bound != null && sourceTolerance != null) {
+        val gap = publicationGap().takeIf { result is QuadraticOptimizationResult.Optimal }
+        val authority = objective.publicationAuthority(bound, point, result.sense, params, verification, gap)
+        val stopped = params.sourceVerificationReason(verification)
+        val reason = if (stopped == TerminationReason.Unsupported) TerminationReason.RepresentationDeclined else stopped
+        return requireNotNull(withPoint).withPublicationAuthority(point, authority, reason).withPortfolioStats(stats)
     }
     return when (result) {
         is QuadraticOptimizationResult.Optimal -> result.copy(incumbent = requireNotNull(point), stats = stats)
@@ -117,10 +131,108 @@ internal fun PolynomialTheoryRequest.publishSource(
     }
 }
 
+internal fun QuadraticOptimizationResult.WithIncumbent.publicationBound(): QuadraticObjectiveBound? = when (this) {
+    is QuadraticOptimizationResult.Optimal -> bound
+    is QuadraticOptimizationResult.UnattainedLimit -> bound
+    is QuadraticOptimizationResult.BestFound -> bound
+    is QuadraticOptimizationResult.Unbounded -> null
+}
+
+internal enum class PolynomialPublicationAuthority {
+    NONE,
+    BOUND,
+    GAP,
+    ATTAINED,
+}
+
+internal fun QuadraticOptimizationResult.WithIncumbent.withPublicationAuthority(
+    point: QuadraticIncumbent,
+    authority: PolynomialPublicationAuthority,
+    reason: TerminationReason,
+): QuadraticOptimizationResult.WithIncumbent {
+    val retained = publicationBound()?.takeUnless { authority == PolynomialPublicationAuthority.NONE }
+    if (retained == null || (this is QuadraticOptimizationResult.Optimal &&
+            authority == PolynomialPublicationAuthority.BOUND)
+    ) {
+        return QuadraticOptimizationResult.BestFound(point, retained,
+            (this as? QuadraticOptimizationResult.BestFound)?.reason ?: reason, sense, stats)
+    }
+    return when (this) {
+        is QuadraticOptimizationResult.Optimal -> if (authority == PolynomialPublicationAuthority.GAP) {
+            copy(incumbent = point, certificate = retained.certificate, evidence = null, gapClosed = true)
+        } else copy(incumbent = point)
+        is QuadraticOptimizationResult.UnattainedLimit -> copy(incumbent = point)
+        is QuadraticOptimizationResult.BestFound -> copy(incumbent = point)
+        is QuadraticOptimizationResult.Unbounded -> copy(incumbent = point)
+    }
+}
+
+// The original policy can admit rounded values beyond an objective bound proved on the uniform band.
+internal fun QuadraticObjectiveSpec.publicationAuthority(
+    bound: QuadraticObjectiveBound,
+    point: QuadraticIncumbent,
+    sense: ObjectiveSense,
+    params: PolynomialTheoryParams,
+    control: ExecutionControl,
+    gap: OptimalityTolerance?,
+): PolynomialPublicationAuthority {
+    fun admissible(order: Int) = (order == 0 && !bound.strict) ||
+        (if (sense == ObjectiveSense.MINIMIZE) order > 0 else order < 0)
+
+    val binaryOrder = bound.comparePublished(point.value, params, control)
+        ?: return PolynomialPublicationAuthority.NONE
+    if (!admissible(binaryOrder)) return PolynomialPublicationAuthority.NONE
+    val decimal = publishedObjective(point.sample, control, decimal = true, needsScale = gap?.isExact == false)
+        ?: return PolynomialPublicationAuthority.NONE
+    val decimalOrder = if (decimal.value == point.value.rational) binaryOrder else {
+        bound.comparePublished(rationalScalar(decimal.value), params, control)
+            ?: return PolynomialPublicationAuthority.NONE
+    }
+    if (!admissible(decimalOrder)) return PolynomialPublicationAuthority.NONE
+    if (binaryOrder == 0 && decimalOrder == 0) return PolynomialPublicationAuthority.ATTAINED
+    if (gap == null || gap.isExact) return PolynomialPublicationAuthority.BOUND
+
+    fun withinGap(reading: PublishedObjective): Boolean =
+        withinOptimalityGap(gap, reading.value, bound.value.lowerBound, reading.scale) &&
+            withinOptimalityGap(gap, reading.value, bound.value.upperBound, reading.scale)
+
+    if (!withinGap(decimal)) return PolynomialPublicationAuthority.BOUND
+    val binary = publishedObjective(point.sample, control, needsScale = true)
+        ?: return PolynomialPublicationAuthority.BOUND
+    return if (withinGap(binary)) PolynomialPublicationAuthority.GAP else PolynomialPublicationAuthority.BOUND
+}
+
+private fun QuadraticObjectiveBound.comparePublished(
+    objective: AlgebraicReal,
+    params: PolynomialTheoryParams,
+    control: ExecutionControl,
+): Int? {
+    return when {
+        objective.upperBound < value.lowerBound -> -1
+        objective.lowerBound > value.upperBound -> 1
+        value.rational != null && objective.rational != null -> {
+            requireNotNull(objective.rational).compareTo(requireNotNull(value.rational))
+        }
+        else -> {
+            if (control()) return null
+            val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
+            try {
+                AlgebraicArithmetic(PolynomialArithmetic(control, limits)).compare(objective, value)
+            } catch (_: PolynomialInterrupted) {
+                null
+            } catch (_: PolynomialResourceLimit) {
+                null
+            }
+        }
+    }
+}
+
 internal fun PolynomialTheoryRequest.reconstructSource(
     sample: Sample,
     params: PolynomialTheoryParams,
     verification: ExecutionControl,
+    publication: PolynomialPublicationAttempt? = null,
+    recordRejection: Boolean = true,
 ): Sample? {
     val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
     val preparation = sourcePreparation?.takeIf { it.changed }
@@ -129,47 +241,70 @@ internal fun PolynomialTheoryRequest.reconstructSource(
             checkQuadraticSourceWitness(originalPlan, it, verification, limits) == SourceEvidenceCheck.Checked
         } ?: return null
     }
-    val tolerance = sourceTolerance ?: return lifted
-    // A widened witness may use the slack, so the float point it publishes is the one the source acceptance judges.
+    val widening = sourceTolerance
+    val tolerance = publication?.tolerance ?: widening ?: return lifted
     val published = lifted.publishedFloats(verification, limits) ?: return null
-    return published.takeIf { tolerance.accepts(it, verification) is Verification.Accepted }
+    var rejected: VarList? = null
+    val adjusted = if (tolerance.acceptsPublished(published, verification) { rejected = it }) null else {
+        val checking = verification.includingStop(publicationNarrowing())
+        adjacentPublishedReals(published.reals, checking) { reals ->
+            tolerance.acceptsPublished(published.copy(reals = reals), checking, null)
+        } ?: run {
+            if (recordRejection) rejected?.let { publication?.reject(published, it, verification) }
+            return null
+        }
+    }
+    val narrowed = published.algebraicReals
+    val point = when {
+        widening != null -> published
+        narrowed != null && lifted.exactReals == null -> lifted.withNarrowedReals(published.reals, narrowed)
+        else -> lifted
+    }
+    return if (adjusted == null) point else point.withPublishedReals(adjusted)
 }
 
-// Each term activity of this objective at the floats [point] publishes.
-private fun QuadraticObjectiveSpec.publishedTerms(point: Sample): List<BigFraction> {
+private class PublishedObjective(val value: BigFraction, val scale: BigFraction)
+
+private fun QuadraticObjectiveSpec.publishedObjective(
+    point: Sample,
+    control: ExecutionControl,
+    decimal: Boolean = false,
+    needsScale: Boolean = false,
+): PublishedObjective? {
     fun value(variable: QuadraticVariable): BigFraction = when (variable) {
         is QuadraticVariable.Bool -> if (point.boolValue(variable.id.index)) BigFraction.ONE else BigFraction.ZERO
         is QuadraticVariable.Int -> BigFraction.of(point.exactIntValue(variable.id.index), BIG_ONE)
-        is QuadraticVariable.Real -> requireNotNull(BigFraction.ofDouble(point.approximateRealValue(variable.id.index)))
+        is QuadraticVariable.Real -> {
+            val id = variable.id.index
+            val coordinate = point.publishedRealValue(id) ?: point.approximateRealValue(id)
+            if (decimal) decimalValue(coordinate) else requireNotNull(BigFraction.ofDouble(coordinate))
+        }
     }
-    return terms.map { term ->
+    var total = BigFraction.of(constant.numerator, constant.denominator)
+    var scale = BigFraction.ZERO
+    for (term in terms) {
+        control.charge(1)
+        if (control()) return null
         val product = term.second?.let { value(term.first) * value(it) } ?: value(term.first)
-        BigFraction.of(term.coefficient.numerator, term.coefficient.denominator) * product
+        val weighted = BigFraction.of(term.coefficient.numerator, term.coefficient.denominator) * product
+        total += weighted
+        if (needsScale) scale = if (weighted.signum() < 0) scale - weighted else scale + weighted
     }
+    return if (control()) null else PublishedObjective(total, scale)
 }
 
-// The objective of [point] at the floats it publishes.
-private fun QuadraticObjectiveSpec.publishedValue(point: Sample): BigFraction =
-    publishedTerms(point).fold(BigFraction.of(constant.numerator, constant.denominator)) { sum, term -> sum + term }
+internal fun QuadraticObjectiveSpec.publishedIncumbent(
+    point: Sample,
+    control: ExecutionControl,
+): QuadraticIncumbent? = publishedObjective(point, control)?.let { QuadraticIncumbent(point, rationalScalar(it.value)) }
 
-// Whether the floats of a widened optimum, [point], report it: their objective, an evaluation of the optimal point
-// apart from rounding, agrees with the optimum [bound] across its isolating interval within the source's optimality
-// gap, or within its feasibility slack when it declares no gap.
-private fun PolynomialTheoryRequest.publishesOptimum(
-    objective: QuadraticObjectiveSpec,
-    point: QuadraticIncumbent,
-    bound: QuadraticObjectiveBound,
-): Boolean {
-    val value = point.value.rational ?: return false
+internal fun PolynomialTheoryRequest.publicationGap(): OptimalityTolerance {
     val semantics = resolvedModel().source.semantics.effective
-    val policy = semantics.optimalityTolerance ?: semantics.feasibilityTolerance?.let {
-        OptimalityTolerance(it.absolute, it.relative)
-    }
-    val scale = objective.publishedTerms(point.sample).fold(BigFraction.ZERO) { sum, term ->
-        if (term.signum() < 0) sum - term else sum + term
-    }
-    return withinOptimalityGap(policy, value, bound.value.lowerBound, scale) &&
-        withinOptimalityGap(policy, value, bound.value.upperBound, scale)
+    return semantics.optimalityTolerance ?: semantics.feasibilityTolerance?.let {
+        // Relative feasibility slack can use a value outside the domain of an optimality gap.
+        val relative = it.relative.takeIf { value -> value < SemanticRational.ONE } ?: SemanticRational.ZERO
+        OptimalityTolerance(it.absolute, relative)
+    } ?: OptimalityTolerance()
 }
 
 private fun rationalScalar(value: BigFraction): AlgebraicReal =

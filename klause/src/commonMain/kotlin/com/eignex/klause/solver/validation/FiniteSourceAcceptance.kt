@@ -68,7 +68,6 @@ internal sealed interface RealOptimizationStep {
 internal sealed interface RealOptimizationResult {
     val withinTolerance: Boolean
 
-    // A point attaining the minimum.
     class Optimum(
         val reals: List<BigFraction>,
         val value: BigFraction,
@@ -82,7 +81,6 @@ internal sealed interface RealOptimizationResult {
         override val withinTolerance: Boolean,
     ) : RealOptimizationResult
 
-    // No point holds every relation.
     class Refuted(override val withinTolerance: Boolean) : RealOptimizationResult
 
     // The minimum was not decided: a stop, a declining encoder, or an infimum the model does not attain. [incumbent]
@@ -92,8 +90,11 @@ internal sealed interface RealOptimizationResult {
         val incumbent: List<BigFraction>?,
         override val withinTolerance: Boolean,
         val infimum: BigFraction? = null,
+        val stop: RealOptimizationStop? = null,
     ) : RealOptimizationResult
 }
+
+internal enum class RealOptimizationStop { WORK, ALLOCATION, DIMENSION, SCALAR, PIVOTS, TIME, CANCELLED }
 
 // [widened], the optimization within the source tolerance, and [exact] in its place when [widened] is absent or cannot
 // state the point; null when neither is. Under a tolerance only a [widened] result decides the point: a caller reads an
@@ -122,7 +123,7 @@ private class ToleranceFirstOptimization(
             val step = active.advance(cancellation, remaining, shouldPause)
             val result = (step as? RealOptimizationStep.Completed)?.result ?: return step
             val stated = result !is RealOptimizationResult.Undecided || result.incumbent != null ||
-                result.infimum != null || cancellation()
+                result.infimum != null || result.stop != null || cancellation()
             val fallback = exact.takeUnless { stated } ?: return step
             exact = null
             val next = fallback() ?: return step
@@ -179,7 +180,6 @@ internal sealed interface ToleranceSearchResult {
 internal fun ((Sample) -> Boolean)?.permitsToleranceOptimum(): Boolean =
     this != null && (this as? FiniteSourceAcceptance)?.permitsToleranceOptimum != false
 
-// The tolerance search of an acceptance that admits tolerance points, or null.
 internal fun ((Sample) -> Boolean)?.toleranceSearch(): ToleranceRealSearch? =
     (this as? FiniteSourceAcceptance)?.takeIf { it.permitsToleranceOptimum }?.search
 

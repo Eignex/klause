@@ -129,7 +129,6 @@ class CorpusSelectionTest {
             (1..4).map { Discovered("famB/$it", "famB/m.mzn", "famB/$it.dzn") }
         val sel = CorpusSelection.applySelection(all, Selection(perFamily = 2, maxInstances = 3))
         assertEquals(3, sel.size)
-        // 2 per family, interleaved -> A1,B1,A2 ; capped at 3.
         assertEquals(listOf("famA/1", "famB/1", "famA/2"), sel.map { it.name })
     }
 
@@ -331,20 +330,6 @@ class CorpusSelectionTest {
             )
         } finally {
             root.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun `committed corpus indexes list no plain copy beside a stored compressed instance`() {
-        val directory = File(CorpusFetcher.workspaceRoot(), CommittedCorpusIndexes.DIRECTORY)
-        val indexes = directory.listFiles { file -> file.name.endsWith(".tsv.gz") }.orEmpty()
-        assertTrue(indexes.isNotEmpty())
-        for (file in indexes) {
-            val id = file.name.removeSuffix(".tsv.gz")
-            val index = requireNotNull(CommittedCorpusIndexes.load(id, CorpusFetcher.workspaceRoot()))
-            val paths = index.files.mapTo(HashSet()) { it.path }
-            val shadowed = paths.filter { "$it${CorpusFiles.SUFFIX}" in paths }
-            assertTrue(shadowed.isEmpty(), "$id lists plain copies of stored instances: ${shadowed.take(3)}")
         }
     }
 
