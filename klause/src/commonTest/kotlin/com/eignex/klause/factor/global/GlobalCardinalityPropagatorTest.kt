@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.ConflictReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.Factor
@@ -13,8 +14,12 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.atomAntecedentsDerived
 import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.setIntAsDecision
+import com.eignex.klause.propagation.setIntMaxAsDecision
+import com.eignex.klause.propagation.undoTo
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -237,5 +242,64 @@ class GlobalCardinalityPropagatorTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `an open flow conflict should explain the restrictions that a sibling can undo`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(1, 3) },
+            factors = arrayOf<Factor>(
+                GlobalCardinality(
+                    xs = intArrayOf(0, 1, 2),
+                    cover = longArrayOf(1, 2),
+                    countLow = intArrayOf(0, 0),
+                    countHigh = intArrayOf(1, 1),
+                    closed = false,
+                ),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        check(state.runToFixpoint(allFactors = true) == null)
+        state.undoLogging = true
+        val root = state.mark()
+        check((0..2).all { state.setIntMaxAsDecision(it, 2) })
+
+        assertNotNull(state.runToFixpoint(allFactors = false))
+        ConflictReasonOracle.assertEntailed(problem, state, 0, "open flow cut")
+
+        state.undoTo(root)
+        check((0..2).all { state.setIntAsDecision(it, it + 1L) })
+
+        assertNull(state.runToFixpoint(allFactors = false))
+    }
+
+    @Test
+    fun `an open flow prune should explain the last outside hole in a mixed scope`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = arrayOf(
+                IntDomain(1, 3),
+                IntDomain(1, 3).excludeValue(2),
+                IntDomain(1, 4).excludeValue(2),
+            ),
+            factors = arrayOf<Factor>(
+                GlobalCardinality(
+                    xs = intArrayOf(0, 1, 2),
+                    cover = longArrayOf(1, 3, 4),
+                    countLow = intArrayOf(0, 0, 0),
+                    countHigh = intArrayOf(1, 1, 1),
+                    closed = false,
+                ),
+            ),
+        )
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "open flow prune") { state ->
+            state.excludeIntValue(0, 2)
+        }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
     }
 }

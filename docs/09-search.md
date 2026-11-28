@@ -628,7 +628,9 @@ Global cardinality retains a previous variable-to-value flow assignment. When th
 network needs a new flow, a surviving assignment seeds one unit along its recorded
 residual edges if the value minimum or the remaining total capacity can receive it.
 Maximum flow completes or reroutes these seeds before residual filtering or conflict
-explanation.
+explanation. For an open cover, a residual cut cites the domain restrictions that
+remove outside-cover choices from reached variables, even when the network omits
+the outside-value node.
 
 Shared CP assertions also poll the search context's containing allowance. A cancelled
 assertion retracts to its completed parent and retains the same alternative for a
