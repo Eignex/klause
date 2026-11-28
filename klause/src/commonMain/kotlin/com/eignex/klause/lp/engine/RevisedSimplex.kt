@@ -218,6 +218,7 @@ internal class RevisedSimplex(
         private set
     private val phaseMonitor = object : SimplexPhaseMonitor() {
         override val trace: SimplexProgressTrace? get() = progressTrace
+        override val rootQueryProbe: RootLpQueryProbe? get() = this@RevisedSimplex.rootQueryProbe
 
         override fun sample(phase: SimplexPhase, beta: DoubleArray) = traceProgress(phase, beta)
 
@@ -225,6 +226,8 @@ internal class RevisedSimplex(
             if (activeSolve != null) pauseAtIteration(progress)
         }
     }
+
+    internal var rootQueryProbe: RootLpQueryProbe? = null
 
     private val primalOperations = object : PrimalBasisOperations {
         override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
@@ -601,6 +604,7 @@ internal class RevisedSimplex(
     // A singular factorization goes to basis repair; [SimplexBasisRefactor.FAILED] leaves this engine unable to solve
     // until a later call succeeds.
     private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
+        rootQueryProbe?.refactor(reason)
         if (repairStop != null) {
             observations.termination = repairTermination()
             return@profiled SimplexBasisRefactor.FAILED
@@ -1586,7 +1590,10 @@ internal class RevisedSimplex(
         return when (dualPhase.run(
             model, numerical, enforced, progress, finiteLower, finiteUpper, rowCols, rowVals, useCached,
         )) {
-            DualPhaseResult.OPTIMAL -> optimal(beta)
+            DualPhaseResult.OPTIMAL -> {
+                rootQueryProbe?.feasible("DUAL", observations.pivots)
+                optimal(beta)
+            }
             DualPhaseResult.RESTART -> restartDual(enforced, progress)
             DualPhaseResult.PRIMAL_HANDOFF -> handArtificialBasisToPrimal(progress)
             DualPhaseResult.NUMERICAL_FAILURE -> {
@@ -1771,6 +1778,7 @@ internal class RevisedSimplex(
         basicVar[row] = q
         status[q] = VarStatus.BASIC
         observations.pivots++
+        rootQueryProbe?.pivot()
         progress.dualIterations++
         observations.numericalMetrics.singletonStarts++
         when (foldPivot(row, q, leaving, withPivotEta = false)) {
@@ -1867,6 +1875,7 @@ internal class RevisedSimplex(
             basicVar[r] = sc
             status[sc] = VarStatus.BASIC
             observations.pivots++
+            rootQueryProbe?.pivot()
             // No pivotal row here: this is a designated primal-style pivot, so the solver computes the
             // transposed solve itself if its update needs one.
             when (foldPivot(r, sc, evicted, withPivotEta = false)) {
@@ -1926,6 +1935,7 @@ internal class RevisedSimplex(
     private fun pricingResourceStopped(): Boolean = solveControl.pricingResourceStopped()
 
     private fun optimal(beta: DoubleArray): FloatLpResult = profiled(SimplexProfilePhase.OUTPUT) {
+        rootQueryProbe?.optimal(observations.pivots)
         basisLifecycle.kept = true
         solvedExactState = model.exactState
         basicValueCache.retain(model, numerical, status, beta)
@@ -2552,6 +2562,7 @@ internal class RevisedSimplex(
             basicValues(beta)
             if (!primalFeasible(beta)) return null // phase-1 could not reach feasibility
         }
+        rootQueryProbe?.feasible("PRIMAL", observations.pivots)
         return when (primalPhases.optimize(model, numerical, progress, beta, primalPricingTolerance)) {
             PrimalPhaseResult.COMPLETE -> optimal(beta)
             PrimalPhaseResult.RESTART, PrimalPhaseResult.BASIS_CHANGED -> restartPrimal(progress)
