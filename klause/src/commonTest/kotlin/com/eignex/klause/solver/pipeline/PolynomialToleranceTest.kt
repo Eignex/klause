@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.formats.flatzinc.SolveDirective
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.prepareSourceExecution
@@ -55,10 +56,13 @@ class PolynomialToleranceTest {
         params: PolynomialTheoryParams = PolynomialTheoryParams(),
     ): SourceExecutionResult {
         val program = parseFlatZinc(source, semanticOverrides = overrides)
-        val objective = program.sourceProgram.linearObjective()
+        val original = program.sourceProgram
+        val minimized = original.linearObjective()
+        val maximize = original.solve is SolveDirective.Maximize
+        val objective = if (maximize) minimized?.negated() else minimized
         val invocation = program.prepareSourceExecution(SourceSetupRequest(program.sourceAttachment(),
             if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE,
-            FiniteEngine.BACKTRACK, objective = objective))
+            FiniteEngine.BACKTRACK, objective = objective, maximize = maximize))
         return SourceSetup.execute(SourceExecutionRequest(invocation, polynomial = params))
     }
 
@@ -152,8 +156,10 @@ class PolynomialToleranceTest {
         }
         val problem = program.problem
         val policy = assertNotNull(problem.semantics.effective.feasibilityTolerance)
-        assertTrue(RealToleranceScope.of(problem).acceptsPublished(problem, Sample(BooleanArray(0), LongArray(0), reals),
-            policy, ExecutionControl.Never))
+        val bools = BooleanArray(problem.numBoolVars, point::boolValue)
+        val ints = LongArray(problem.numIntVars) { point.intValue(it).toLong() }
+        assertTrue(RealToleranceScope.of(problem).acceptsPublished(problem, Sample(bools, ints, reals),
+            policy, ExecutionControl.Never), lines.joinToString("\n"))
     }
 
     @Test
@@ -181,10 +187,9 @@ class PolynomialToleranceTest {
     private fun inconsistentRows(solve: String = "satisfy") = """
         var 1.0..2.0: x;
         var -1.0..-1.0: y;
-        var float: z;
         constraint float_lin_eq([1.0, 1.0], [x, y], 0.0);
         constraint float_lin_eq([1.0, 1.0], [x, y], 0.125);
-        constraint float_times(x, x, z);
+        constraint float_times(x, x, x);
         solve $solve;
     """.trimIndent()
 
@@ -208,12 +213,11 @@ class PolynomialToleranceTest {
     @Test
     fun `a wider zero bound row should count each signed term magnitude`() {
         val source = """
-            var 2.0..2.5: x;
-            var -1.0..-1.0: y;
-            var 0.5..0.5: w;
-            var float: z;
+            var 1.0..1.25: x;
+            var -0.5..-0.5: y;
+            var 0.25..0.25: w;
             constraint float_lin_le([1.0, 1.0, -1.0], [x, y, w], 0.0);
-            constraint float_times(x, x, z);
+            constraint float_times(x, x, x);
             solve satisfy;
         """.trimIndent()
 
@@ -257,8 +261,7 @@ class PolynomialToleranceTest {
     fun `an aliased product result should use both roles in the relative residual`() {
         val source = """
             var 0.8..0.85: x;
-            var 1.0..1.25: z;
-            constraint float_times(x, z, z);
+            constraint float_times(x, x, x);
             solve satisfy;
         """.trimIndent()
 

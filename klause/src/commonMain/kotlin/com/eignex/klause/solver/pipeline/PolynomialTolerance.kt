@@ -103,7 +103,7 @@ internal class PolynomialTolerance private constructor(
     }
 
     fun acceptsPublished(sample: Sample, control: ExecutionControl, onRejected: ((VarList) -> Unit)?): Boolean =
-        scope.acceptsPublished(source, sample, policy, control.withBoundedBatches(), onRejected)
+        scope.acceptsPublished(source, sample, policy, control.withAdmittedCharges(), onRejected)
 
     fun scaled(scale: BigFraction): PolynomialTolerance = PolynomialTolerance(source, policy, scope, this.scale * scale)
 
@@ -131,21 +131,34 @@ private fun PolynomialTheoryRequest.widened(
     val source = resolvedModel().source
     val projections = preparedPlan.factorProjections ?: return null
     val plan = source.preparePolynomialExecutionPlan(original = preparedPlan.originalSource,
-        projections = projections, cancellation = native.polynomial.withBoundedBatches(), widening = tolerance)
+        projections = projections, cancellation = native.polynomial.withAdmittedCharges(), widening = tolerance)
     return if (plan.execution is PreparedExecution.Polynomial) plan.polynomialRequest() else null
 }
 
 // Selected encoders and the source verifier debit whole rows before doing their work.
-private fun ExecutionControl.withBoundedBatches(): ExecutionControl {
-    if (admission?.metered != true) return this
+private fun ExecutionControl.withAdmittedCharges(): ExecutionControl {
+    val source = admission?.takeIf { it.metered } ?: return this
     val parent = this
     return object : ExecutionControl(parent) {
+        private var stopped = false
+
         override val accounting = WorkMeter { units ->
-            if (units <= 1L) parent.charge(units)
-            else ScanMeter(parent).use { it.visit(units) }
+            var remaining = units
+            while (remaining > 0L && !isCancelled()) {
+                val grant = source.reserve(minOf(remaining, Int.MAX_VALUE.toLong()).toInt())
+                if (grant == null) {
+                    stopped = true
+                } else {
+                    grant.settle(grant.capacity)
+                    remaining -= grant.capacity
+                }
+            }
         }
 
-        override fun isCancelled(): Boolean = parent() || parent.admission?.exhausted == true
+        override fun isCancelled(): Boolean {
+            stopped = stopped || parent() || source.exhausted
+            return stopped
+        }
     }
 }
 
