@@ -1641,6 +1641,21 @@ class ExactLiraSearchComponent internal constructor(
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
             !system.hasPositiveMargin(result.exactPrimal) && !operationStop()
         ) {
+            val projected = result.exactPrimal?.take(model.numRealVars)
+            if (complete && projected != null &&
+                solveContext.certificationPolicy === ProductionLpCertificationPolicy
+            ) {
+                observeCompleteStage("STRICT_SOURCE_POINT_ATTEMPT")
+                captureCompleteWitness(projected)
+                if (operationStop()) return ComponentResult.Indeterminate
+                if (outcome == ComponentCheck.Feasible) {
+                    dirty = false
+                    observeCompleteStage("STRICT_SOURCE_POINT_ACCEPTED")
+                    smtStats?.observeCompleteSearchLinearPoint()
+                    LpClaim.FEASIBLE_COMPLETION.consumed(primaryLpObserver)
+                    return ComponentResult.Consistent
+                }
+            }
             result = lp.solve(sparsePointRecovery = true, claim = LpClaim.BOUND) ?: result
         }
         if (complete) {
