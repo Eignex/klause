@@ -47,6 +47,7 @@ internal class CertifiedEnvelopeLp private constructor(
     private var witness = 0L
     private var owner: LpScopedSolver? = null
     private var closed = false
+
     // Numerical stages enforce their grants internally and report cost through metrics.
     private val numericalControl = if (remainingWork == null) control else object : ExecutionControl(control) {
         override val accounting: WorkMeter? get() = null

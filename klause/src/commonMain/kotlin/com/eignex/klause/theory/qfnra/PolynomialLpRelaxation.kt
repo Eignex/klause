@@ -203,12 +203,12 @@ private class PolynomialEnvelopeBuilder(
 
     fun prepare(requireProducts: Boolean): Boolean {
         if (requireProducts && atoms.none { atom ->
-            arithmetic.step()
-            atom.polynomial.terms.any { term ->
                 arithmetic.step()
-                term.monomial.variableCount > 1 || term.monomial.variables.any { term.monomial.exponent(it) > 1 }
-            }
-        }) return false
+                atom.polynomial.terms.any { term ->
+                    arithmetic.step()
+                    term.monomial.variableCount > 1 || term.monomial.variables.any { term.monomial.exponent(it) > 1 }
+                }
+            }) return false
         arithmetic.matrixCells(1, variables.toLong())
         repeat(variables) { variable ->
             arithmetic.step()
