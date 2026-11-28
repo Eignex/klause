@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.transcendental
 
+import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceBoolId
@@ -236,6 +237,73 @@ class TranscendentalTheoryServiceTest {
         val witness = assertIs<TranscendentalCheckResult.Witness>(result).value
         assertEquals(2, witness.reals.size)
         assertNull(witness.reals[1].algebraic)
+    }
+
+    @Test
+    fun `repeated applications should agree on one result in the same scope`() {
+        val x = TranscendentalExpression.Variable(SourceRealId(0))
+        val sin = TranscendentalExpression.Function(TranscendentalFunction.SIN, x)
+        val formula = TranscendentalFormula.And(listOf(
+            atom(sin, PolynomialRelation.GT, constant(0)),
+            atom(sin, PolynomialRelation.LT, constant(0)),
+        ))
+        val source = TranscendentalProblem(formula, emptyMap(), mapOf("x" to 0), emptyMap())
+
+        val result = TranscendentalTheoryService(source).check()
+
+        assertEquals(TranscendentalCheckResult.Refuted, result)
+    }
+
+    @Test
+    fun `a fixed function result should refute both sides of a disequality`() {
+        val x = TranscendentalExpression.Variable(SourceRealId(0))
+        val cos = TranscendentalExpression.Function(TranscendentalFunction.COS, x)
+        val formula = TranscendentalFormula.And(listOf(
+            atom(x, PolynomialRelation.EQ, constant(0)),
+            TranscendentalFormula.Not(atom(cos, PolynomialRelation.EQ, constant(1))),
+        ))
+        val source = TranscendentalProblem(formula, emptyMap(), mapOf("x" to 0), emptyMap())
+
+        val result = TranscendentalTheoryService(source).check()
+
+        assertEquals(TranscendentalCheckResult.Refuted, result)
+    }
+
+    @Test
+    fun `a tight LP allocation should preserve a selected algebraic witness`() {
+        val x = TranscendentalExpression.Variable(SourceRealId(0))
+        val guard = TranscendentalFormula.BooleanVariable(SourceBoolId(0))
+        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, x)
+        val selected = TranscendentalFormula.And(listOf(
+            atom(TranscendentalExpression.Power(x, 2), PolynomialRelation.EQ, constant(2)),
+            atom(x, PolynomialRelation.GT, constant(0)),
+            atom(exp, PolynomialRelation.GT, constant(0)),
+        ))
+        val formula = TranscendentalFormula.Conditional(guard, selected, TranscendentalFormula.Constant(false))
+        val source = TranscendentalProblem(formula, emptyMap(), mapOf("x" to 0), mapOf("b" to 0))
+        val condition = TranscendentalCondition(PolynomialCondition(bools = mapOf(0 to true)))
+        val service = TranscendentalTheoryService(source, polynomialLimits = PolynomialLimits(maxMatrixCells = 32))
+
+        val result = service.check(condition)
+
+        assertIs<TranscendentalCheckResult.Witness>(result)
+    }
+
+    @Test
+    fun `a monotone comparison should preserve direct algebraic completion`() {
+        val x = TranscendentalExpression.Variable(SourceRealId(0))
+        val square = TranscendentalExpression.Power(x, 2)
+        val left = TranscendentalExpression.Function(TranscendentalFunction.EXP, square)
+        val right = TranscendentalExpression.Function(TranscendentalFunction.EXP, constant(2))
+        val formula = TranscendentalFormula.And(listOf(
+            atom(x, PolynomialRelation.GT, constant(0)),
+            atom(left, PolynomialRelation.EQ, right),
+        ))
+        val source = TranscendentalProblem(formula, emptyMap(), mapOf("x" to 0), emptyMap())
+
+        val result = TranscendentalTheoryService(source).check()
+
+        assertIs<TranscendentalCheckResult.Witness>(result)
     }
 
     private fun atom(

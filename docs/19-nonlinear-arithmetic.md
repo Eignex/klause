@@ -668,16 +668,16 @@ Rejected LP points can trigger affine cuts from
 Each cut uses the argument bounds proved in its LP scope. Exp and log also
 have supporting lines on their full defined domains. A rejected point can
 request certified coordinate bounds for an argument with missing endpoints.
-A new spatial child gets
-its own LP model. Complementary spatial splits cover the parent interval, and
-integer splits cover all integral values between certified finite bounds. The
-service consults an exact polynomial relaxation with fixed initial enclosures
-alongside LP refinement. A scope is refuted only when a checked contradiction
-covers it or every region of an exhaustive split has been refuted.
+A new spatial child gets its own LP model. Complementary spatial splits cover
+the parent interval, and integer splits cover all integral values between
+certified finite bounds. A scope is refuted when a checked contradiction covers
+it or every region of an exhaustive split has been refuted.
 
 #### Proposals and repair
 
-Relaxation points and rational proposals undergo symbolic repairs. For a
+The exact polynomial kernel also checks mandatory source conjuncts and signed
+polynomial predicates from the active Boolean region. It supplies algebraic
+witnesses and can refute a scope. LP points and rational proposals undergo symbolic repairs. For a
 conjunctive equality with a variable, or a function of a variable, on one side, the
 repair assigns that variable the exact value of the other side, through the inverse
 function where needed. These proposals carry no refutation authority; each point
