@@ -416,6 +416,9 @@ coordinate order breaking ties. Unsupported projection kinds are excluded before
 marker reconstruction; eligible endpoints share one lazily allocated array of packed
 trail and coordinate priorities. Eager reasons supply their priority from the bound
 journal; source expansion and marker reconstruction wait until an endpoint is selected.
+An eligible retained arithmetic reason that widens the current row waits for the
+remaining candidates. The newest compatible widening reason remains available if
+the funded search finds no original or non-widening retained reason.
 An analysis caches validated source identities and
 normalized inequality sides; every consultation still checks historical guard truth,
 raw requested bounds and membership. Incompatible guards decline before historical

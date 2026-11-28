@@ -294,6 +294,9 @@ class PropagationState private constructor(
     internal var integerRowAnalysisWork = 0L
     internal var integerRowRetainedSeedUses = 0L
     internal var integerRowRetainedEndpointUses = 0L
+    internal var integerRowRetainedWideningDeferrals = 0L
+    internal var integerRowRetainedWideningReplacements = 0L
+    internal var integerRowRetainedWideningUses = 0L
     internal var integerRowAttachmentWork = 0L
     internal var integerRowPropagationWork = 0L
     internal var integerRowPostInitialFires = 0L

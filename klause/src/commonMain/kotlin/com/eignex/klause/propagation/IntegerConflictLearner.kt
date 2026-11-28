@@ -65,8 +65,13 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         while (true) {
             budget.spend()
             val event = reason(row, used) ?: return decline("no-qualified-endpoint")
-            budget.spend(bytes = 48)
             used.add(event.key)
+            if (event.factorId >= state.baseFactorCount) {
+                state.integerRowRetainedEndpointUses++
+                if (event.combination.variables.size > row.variables.size) state.integerRowRetainedWideningUses++
+            }
+            state.arithmeticLearningTrace?.record("integer.eliminate", event.key.first.toLong(),
+                event.factorId.toLong(), event.trail.toLong(), if (event.roundedReason) 1L else 0L)
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
             row = event.combination.reduced(state, budget = budget) ?: event.combination
             if (row.minimum(state, budget = budget) <= row.bound) return decline("combination-lost-conflict")
@@ -148,6 +153,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         }
         for (root in count / 2 - 1 downTo 0) sift(root, count)
         var remaining = count
+        var wideningReason: BoundEvent? = null
         while (remaining > 0) {
             val priority = priorities[0]
             val index = priority.toInt().inv()
@@ -155,9 +161,18 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             priorities[0] = priorities[remaining]
             sift(0, remaining)
             budget.spend()
-            qualifiedReason(row, index, (priority shr Int.SIZE_BITS).toInt())?.let { return it }
+            val candidate = qualifiedReason(row, index, (priority shr Int.SIZE_BITS).toInt()) ?: continue
+            if (candidate.factorId < state.baseFactorCount ||
+                candidate.combination.variables.size <= row.variables.size) {
+                if (wideningReason != null) state.integerRowRetainedWideningReplacements++
+                return candidate
+            }
+            if (wideningReason == null) {
+                state.integerRowRetainedWideningDeferrals++
+                wideningReason = candidate
+            }
         }
-        return null
+        return wideningReason
     }
 
     private fun endpointTrail(variable: Int, lower: Boolean, factorId: Int): Int? {
@@ -277,10 +292,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             }
         }
         if (combination.minimum(state, budget = budget) <= combination.bound) return null
-        if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
-        state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
-            marker[2].toLong(), if (roundedReason) 1L else 0L)
-        return BoundEvent(sourceRow, marker[2], key, combination)
+        budget.spend(bytes = 48)
+        return BoundEvent(sourceRow, marker[2], key, combination, factorId, roundedReason)
     }
 
     private class BoundEvent(
@@ -288,5 +301,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val trail: Int,
         val key: Pair<Int, Int>,
         val combination: IntegerConflictRow,
+        val factorId: Int,
+        val roundedReason: Boolean,
     )
 }

@@ -155,6 +155,34 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `an original endpoint reason should take precedence over an expanding retained reason`() {
+        val state = PropagationState(Problem(0, 6, Array(6) { IntDomain(0, 5) }, arrayOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+            Linear(intArrayOf(-1, 1), intArrayOf(0, 2), LinearOp.LE, 0),
+        )), Assumptions.None)
+        state.undoLogging = true
+        val retained = requireNotNull(IntegerConflictRow.source(intArrayOf(1, 3, 4, 5),
+            arrayOf(bigIntOf(-1), bigIntOf(1), bigIntOf(1), bigIntOf(1)), bigIntOf(0), useLo = true))
+        val retainedFactor = state.addLearnedIntegerRow(retained, lbd = 2)
+        assertTrue(state.setIntMinAsDecision(2, 3))
+        state.currentFactor = 1
+        assertTrue(state.factorAt(1).propagate(state, 1))
+        val target = state.undo.size
+        state.integerLearningTrailAtLevel = { target }
+        assertTrue(state.setIntMinAsDecision(3, 3))
+        state.currentFactor = retainedFactor
+        assertTrue(state.factorAt(retainedFactor).propagate(state, retainedFactor))
+        val fallback = ConflictAnalyzer.AnalysisResult.Learned(
+            intArrayOf(Lit.make(state.atomVarLe(2, 2), true), Lit.make(state.atomVarLe(3, 2), true)),
+            backjumpLevel = 1, lbd = 2, decisionLevels = intArrayOf(1, 2),
+        )
+
+        val learned = assertNotNull(IntegerConflictLearner(state).learn(0, 2, fallback))
+
+        assertContentEquals(intArrayOf(1, 2), learned.row.variables)
+    }
+
+    @Test
     fun `disabled arithmetic reuse should keep retained row deductions with clause analysis`() {
         for (retainedSeed in listOf(false, true)) {
             val (_, conflict) = conflictUsingRetainedRow(retainedSeed, reuse = false)
