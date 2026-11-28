@@ -625,6 +625,11 @@ scans. Its window scratch belongs to one fire, so interruption discards that scr
 and leaves the factor queued to rebuild it. Completed deductions and their historical
 reasons survive; an incomplete fixpoint supplies no LP rounding witness or refutation.
 
+Global cardinality stores its flow graph in paired forward and reverse edges.
+Their residual capacities sum to the initial edge capacity, and the reverse
+capacity records the assigned flow. Rebuilt graphs reuse their edge storage.
+Persistent graphs trail their residual capacities and blocked edges together.
+
 Global cardinality retains a previous variable-to-value flow assignment. When the
 network needs a new flow, a surviving assignment seeds one unit along its recorded
 residual edges if the value minimum or the remaining total capacity can receive it.

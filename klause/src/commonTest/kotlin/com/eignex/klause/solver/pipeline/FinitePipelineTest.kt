@@ -95,6 +95,22 @@ class FinitePipelineTest {
     }
 
     @Test
+    fun `incomplete routes should apply an explicitly requested objective symmetry`() {
+        val source = Problem(0, 3, Array(3) { IntDomain(0, 3) }, listOf(AllDifferent(intArrayOf(0, 1, 2))))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
+        val config = PresolveConfig.parse("default,+objective-symmetry")
+
+        for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.MIXED, FiniteEngine.ALNS)) {
+            val prepared = FinitePipeline.prepare(FinitePipelineRequest(
+                source, engine, objective, config, explicitPresolveConfig = true,
+            ))
+
+            assertTrue(prepared.problem.factors.any { it is SymmetryHandling }, engine.id)
+            assertEquals(4, BacktrackSolver(prepared.executableProblem()).enumerate().count())
+        }
+    }
+
+    @Test
     fun `solution sensitive optimization should retain every source assignment`() {
         val source = Problem(0, 3, Array(3) { IntDomain(0, 3) }, listOf(AllDifferent(intArrayOf(0, 1, 2))))
 

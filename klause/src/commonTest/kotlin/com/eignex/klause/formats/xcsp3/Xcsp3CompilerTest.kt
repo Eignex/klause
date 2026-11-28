@@ -154,6 +154,34 @@ class Xcsp3CompilerTest {
     }
 
     @Test
+    fun `zero one variables should act as their own truth values under logical operators`() {
+        val parsed = Xcsp3.parse(
+            """<instance><variables><var id="x">0..1</var><var id="y">0..1</var>
+                </variables><constraints><intension>or(not(x),y)</intension>
+                </constraints></instance>""",
+        )
+
+        val actual = BruteForceSolver(parsed.problem.bake())
+            .enumerate(BruteForceParams(randomSeed = 0L))
+            .map { s -> listOf(s.ints[0], s.ints[1]) }.toSet()
+
+        assertEquals(setOf(listOf(0L, 0L), listOf(0L, 1L), listOf(1L, 1L)), actual)
+    }
+
+    @Test
+    fun `logical operands outside zero and one should be rejected`() {
+        for (constraint in listOf("or(x,b)", "not(x)", "imp(b,x)", "and(b,2)", "eq(if(x,1,0),b)")) {
+            assertFailsWith<UnsupportedXcsp3Exception>(constraint) {
+                Xcsp3.parse(
+                    """<instance><variables><var id="x">-1..2</var><var id="b">0..1</var>
+                        </variables><constraints><intension>$constraint</intension>
+                        </constraints></instance>""",
+                )
+            }
+        }
+    }
+
+    @Test
     fun `a sum condition should construct its declared variables and normalized row`() {
         val parsed = Xcsp3.parse(
             """<instance><variables><var id="x">1..3</var><var id="y">2..4</var></variables>

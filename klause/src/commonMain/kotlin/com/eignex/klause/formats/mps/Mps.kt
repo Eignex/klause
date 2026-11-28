@@ -356,6 +356,15 @@ object Mps {
                 v.upper = MpsSourceNumber.parsed(BigFraction.ONE)
             }
         }
+        // The retained linear source admits integer triggers only, so a continuous one is malformed input.
+        rows.forEach { row ->
+            row.indicator?.let { indicator ->
+                val trigger = vars[indicator.column]
+                mpsErrorIf(!trigger.integer) {
+                    "INDICATORS column '${trigger.name}' of row '${row.name}' must be an integer column"
+                }
+            }
+        }
         val variables = vars.map { MpsVar(it.name, it.integer, it.lower?.double, it.upper?.double) }
         val constraints = rows.filter { it.type == RowType.LE || it.type == RowType.GE || it.type == RowType.EQ }
             .map { row ->

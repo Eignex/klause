@@ -356,7 +356,9 @@ y += dy / s(d)
 
 then reconstructs exact values from the accumulated corrections. Temporary models
 have separate authority, source state restores on every exit, and child owners
-close. Feasibility auxiliaries shift the box to contain zero and maximize
+close. Funded working scopes use a single numerical owner for the correction
+basis and charge preparation and solves to the refinement allowance. Feasibility
+auxiliaries shift the box to contain zero and maximize
 `0 <= tau <= 1` with column `-b * tau`: a witness at one proves feasibility, and an
 exact bound below one refutes it.
 

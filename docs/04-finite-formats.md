@@ -107,6 +107,10 @@ Some forms are rejected because the retained factor cannot express them, such as
 `zeroIgnored="false"` no-overlap, a `circuit` with a nonzero start index and
 `binPacking` conditions other than an upper capacity.
 
+A logical operand of an `intension` is a relation, another logical expression, the
+literal 0 or 1, or a variable whose declared domain lies within 0..1. The format
+assigns no truth value to other integers, so any other operand is rejected.
+
 Multiple `allDifferent` lists retain ordered tuple distinctness in one factor,
 without auxiliary coordinates or pairwise clauses. Repeated coordinates and
 declared domains stay intact. Tuple exceptions and tuple reification attributes
@@ -231,6 +235,7 @@ refutation, unboundedness and optimum markers.
 Integer min/max predicates retain `ArrayMinMax`; integer and Boolean array selection
 retain one-based `Element` relations with ordered repeated entries. Set selection
 shares one index across membership indicators and forbids members outside the result
+universe. An intersection forbids inputs from sharing any member outside the result
 universe. Integer set membership keeps signed-word values.
 
 Set difference requires every left-hand member outside the result universe to

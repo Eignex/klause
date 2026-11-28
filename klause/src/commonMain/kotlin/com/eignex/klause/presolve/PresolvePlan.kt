@@ -170,11 +170,18 @@ class PresolveConfig(
         }
     }
 
-    internal fun withoutObjectiveSymmetry(): PresolveConfig = PresolveConfig(
-        emphasis, overrides + (PresolvePass.BREAK_OBJECTIVE_SYMMETRIES to false),
-        probeBudgetPerVarOverride, probeTotalBudgetOverride, affinePivotOrder, abortFraction, maxRounds,
-        preserveStructure, structuralImpactLimit,
-    )
+    // Ordering interchangeable columns leaves a heuristic walk fewer feasible points, so incomplete routes run
+    // the pass only on an explicit request.
+    internal fun withoutAutomaticObjectiveSymmetry(): PresolveConfig =
+        if (overrides[PresolvePass.BREAK_OBJECTIVE_SYMMETRIES] == true) {
+            this
+        } else {
+            PresolveConfig(
+                emphasis, overrides + (PresolvePass.BREAK_OBJECTIVE_SYMMETRIES to false),
+                probeBudgetPerVarOverride, probeTotalBudgetOverride, affinePivotOrder, abortFraction, maxRounds,
+                preserveStructure, structuralImpactLimit,
+            )
+        }
 
     /** Disable solution-set-collapsing passes for a pure local-search route. */
     fun forLocalSearch(): PresolveConfig = PresolveConfig(
