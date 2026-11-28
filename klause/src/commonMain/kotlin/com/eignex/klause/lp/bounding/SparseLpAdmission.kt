@@ -47,6 +47,11 @@ internal class SparseLpAdmission(val metrics: Map<String, Long>, val sourceLayou
     val work: Long get() = metrics["PreparationWork"] ?: 0L
 }
 
+internal fun permitsDefaultSparseShape(problem: Problem): Boolean {
+    val rows = problem.factors.size.toLong()
+    return problem.numBoolVars == 0 && problem.numRealVars == 0 && rows * rows <= SPARSE_LP_MAX_FACTOR_WORK
+}
+
 // Source admission bounds assembly before allocating it. Only compact linear rows are eligible;
 // expanded hulls and guarded layouts need their own allocation reservations.
 @Suppress("CyclomaticComplexMethod")
@@ -84,9 +89,7 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
         return decline("Shape")
     }
     if (cancellation()) return decline("Cancelled")
-    if (lowOverlapOnly && (problem.numBoolVars != 0 || problem.numRealVars != 0 ||
-            rows * rows > SPARSE_LP_MAX_FACTOR_WORK)
-    ) return decline("SourceOverlap")
+    if (lowOverlapOnly && !permitsDefaultSparseShape(problem)) return decline("SourceOverlap")
     val cache = if (automatic && sourcePreparation == LpSourcePreparation.ADMITTED && objective != null)
         (problem as? BakedProblem)?.factorProjections?.lpPreparation else null
     if (objective != null) {

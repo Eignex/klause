@@ -9,6 +9,7 @@ import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.LpTechnique
+import com.eignex.klause.lp.bounding.permitsDefaultSparseShape
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
@@ -216,7 +217,7 @@ object PortfolioBuilder {
     ): PortfolioScenario {
         if (cores != 1 || engine != EngineMix.MIXED || kind != Kind.COP) return this
         if (btPool != null || lsPool != null || objective == null) return this
-        if (problem.numRealVars != 0 || problem.intBounds.hasOpenSides) return this
+        if (!permitsDefaultSparseShape(problem) || problem.intBounds.hasOpenSides) return this
         val ceiling = lpCeiling
         if (ceiling.emphasis != LpEmphasis.DEFAULT || LpTechnique.AUTOMATIC_SPARSE in ceiling.overrides) return this
         return copy(lpCeiling = ceiling.withDefaultSparseAdmission())

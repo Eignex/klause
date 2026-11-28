@@ -406,10 +406,11 @@ LP path. A scan can decline once its nonzero and fill counts exceed the funded
 pass forecast. The diagnostic observer records completed admission decisions and their evaluated
 guards, including preparation and query allowances at the producer and helper.
 The default screen requires ordering work within the factor cap and total pair
-incidence in rows and columns within eight times the nonzero count. It checks
-the source declarations before assembly and checks the emitted layout and its
-scalar width before numerical work. Implied rows and unused columns can be
-absent from the emitted layout. An explicit opt-in uses the component forecast
+incidence in rows and columns within eight times the nonzero count. The portfolio
+keeps the ordinary configuration when the declared ordering size exceeds the
+factor cap. Eligible owners check source overlap before assembly. The emitted
+layout and scalar width are checked before numerical work. Implied rows and
+unused columns can be absent from the layout. An explicit opt-in uses the component forecast
 for factor funding and can admit higher-overlap layouts.
 The compact forecast pays for the initial factor attempt and full source pass.
 A default layout with exactly representable integer scalars can reserve the
