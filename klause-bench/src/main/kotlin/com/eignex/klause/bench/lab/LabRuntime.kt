@@ -27,6 +27,7 @@ internal object LabRuntime {
         val runtime = buildList {
             add("-Xmx${p.getValue("heap-mib")}m")
             add("-XX:ActiveProcessorCount=${case.resources.cpus}")
+            add("-Dkoblas.engine=scalar")
             when (p.getValue("gc")) {
                 "serial" -> add("-XX:+UseSerialGC")
                 "parallel" -> add("-XX:+UseParallelGC")
