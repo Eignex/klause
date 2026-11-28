@@ -3,6 +3,7 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.symmetry.SymmetryHandling
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -41,6 +42,7 @@ internal const val SPARSE_LP_MAX_PREPARATION_WORK = 8_000_000L
 private const val MAX_AUTOMATIC_FILL_RISK = 8_000_000L
 private const val MAX_SPARSE_PAIR_RATIO = 8L
 private const val EXACT_BINARY64_INTEGER_BITS = 53
+private const val UNSUPPORTED_SOURCE_ROW = -1
 
 internal class SparseLpAdmission(val metrics: Map<String, Long>, val sourceLayout: LpRelaxation? = null) {
     val admitted: Boolean get() = metrics["Admitted"] == 1L
@@ -50,6 +52,38 @@ internal class SparseLpAdmission(val metrics: Map<String, Long>, val sourceLayou
 internal fun permitsDefaultSparseShape(problem: Problem): Boolean {
     val rows = problem.factors.size.toLong()
     return problem.numBoolVars == 0 && problem.numRealVars == 0 && rows * rows <= SPARSE_LP_MAX_FACTOR_WORK
+}
+
+internal class SparseSourceRowOverlap {
+    private var supported = true
+    private var entries = 0L
+    private var rowPairs = 0L
+
+    val permitsDefault: Boolean
+        get() = supported && rowPairs <= MAX_SPARSE_PAIR_RATIO * entries
+
+    fun include(factor: Factor) {
+        if (!supported) return
+        val size = compactSourceRowSize(factor)
+        if (size == UNSUPPORTED_SOURCE_ROW || entries + size > MAX_ENTRIES) {
+            supported = false
+            return
+        }
+        entries += size
+        rowPairs += sourceRowPairs(size)
+    }
+}
+
+private fun sourceRowPairs(size: Int): Long = size.toLong() * maxOf(0, size - 1)
+
+private fun compactSourceRowSize(factor: Factor): Int = when (factor) {
+    is Linear -> if (factor.integerConstants != null && factor.op != LinearOp.NE) factor.vars.size
+    else UNSUPPORTED_SOURCE_ROW
+    is ExactLinear -> if (!factor.strict && factor.constants is IntegerConstants &&
+        factor.activator == LinearRow.ALWAYS && factor.relation != LinearOp.NE
+    ) factor.size else UNSUPPORTED_SOURCE_ROW
+    is SymmetryHandling -> 0
+    else -> UNSUPPORTED_SOURCE_ROW
 }
 
 // Source admission bounds assembly before allocating it. Only compact linear rows are eligible;
@@ -116,16 +150,10 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
         if (cancellation()) return decline("Cancelled")
         inspected++
         if (factor is ExactLinear && factor.strict) return decline("StrictRow")
-        val size = when (factor) {
-            is Linear -> if (factor.integerConstants != null && factor.op != LinearOp.NE) factor.vars.size
-            else return decline("Source")
-            is ExactLinear -> if (factor.constants is IntegerConstants && factor.activator == LinearRow.ALWAYS &&
-                factor.relation != LinearOp.NE) factor.size else return decline("Source")
-            is SymmetryHandling -> 0
-            else -> return decline("Source")
-        }
+        val size = compactSourceRowSize(factor)
+        if (size == UNSUPPORTED_SOURCE_ROW) return decline("Source")
         entries += size
-        sourceFillRisk += size.toLong() * maxOf(0, size - 1)
+        sourceFillRisk += sourceRowPairs(size)
         if (automatic && sourceFillRisk > MAX_AUTOMATIC_FILL_RISK) return decline("FillRisk")
         if (entries > MAX_ENTRIES || 32L * (entries + columns + rows) > preparationAllowance) {
             return decline("PreparationWork")

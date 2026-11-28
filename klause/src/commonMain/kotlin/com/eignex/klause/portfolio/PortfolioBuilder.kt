@@ -102,11 +102,15 @@ object PortfolioBuilder {
         onSession: ((String, PropagationSession) -> Unit)? = null,
         onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
     ): List<FinitePortfolioFactory> {
-        val facts = ProblemFacts.of(problem, profile, scenario.lpCeiling, objective) { recipe, eligibility ->
+        val inspectSparseRows = scenario.permitsSparseRootDefault(problem, objective)
+        val facts = ProblemFacts.of(problem, profile, scenario.lpCeiling, objective, inspectSparseRows) { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
         }
-        val plan = PortfolioComposition.plan(scenario.withSparseRootDefault(problem, objective), facts)
+        val plannedScenario = if (facts.permitsSparseSourceRows) {
+            scenario.copy(lpCeiling = scenario.lpCeiling.withDefaultSparseAdmission())
+        } else scenario
+        val plan = PortfolioComposition.plan(plannedScenario, facts)
         val residuals = if (scenario.reportLsResiduals) plan.arms.map { it.withLsResiduals() } else plan.arms
         val timed = if (scenario.reportLsPhaseTimes) residuals.map { it.withLsPhaseTimes() } else residuals
         val configs = if (bufferedPublications) timed.map {
@@ -212,16 +216,14 @@ object PortfolioBuilder {
         }
     }
 
-    internal fun PortfolioScenario.withSparseRootDefault(
+    internal fun PortfolioScenario.permitsSparseRootDefault(
         problem: Problem,
         objective: LinearObjective?,
-    ): PortfolioScenario {
-        if (cores != 1 || engine != EngineMix.MIXED || kind != Kind.COP) return this
-        if (btPool != null || lsPool != null || objective == null) return this
-        if (!permitsDefaultSparseShape(problem) || problem.intBounds.hasOpenSides) return this
-        val ceiling = lpCeiling
-        if (ceiling.emphasis != LpEmphasis.DEFAULT || LpTechnique.AUTOMATIC_SPARSE in ceiling.overrides) return this
-        return copy(lpCeiling = ceiling.withDefaultSparseAdmission())
+    ): Boolean {
+        if (cores != 1 || engine != EngineMix.MIXED || kind != Kind.COP) return false
+        if (btPool != null || lsPool != null || objective == null) return false
+        if (lpCeiling.emphasis != LpEmphasis.DEFAULT || LpTechnique.AUTOMATIC_SPARSE in lpCeiling.overrides) return false
+        return permitsDefaultSparseShape(problem) && !problem.intBounds.hasOpenSides
     }
 
     /**

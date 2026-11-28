@@ -83,9 +83,30 @@ class PortfolioBuilderTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
         val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
 
-        val configured = with(PortfolioBuilder) { scenario.withSparseRootDefault(problem, objective) }
+        val eligible = with(PortfolioBuilder) { scenario.permitsSparseRootDefault(problem, objective) }
 
-        assertFalse(configured.lpCeiling.resolved(LpTechnique.AUTOMATIC_SPARSE))
+        assertFalse(eligible)
+    }
+
+    @Test
+    fun `source row overlap should keep the ordinary portfolio without sparse preparation`() {
+        val columns = 10
+        val row = Linear(IntArray(columns) { 1 }, IntArray(columns) { it }, LinearOp.GE, 1)
+        val problem = Problem(0, columns, Array(columns) { IntDomain(0, 1) }, listOf(row),
+            settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1_000L)).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(columns) { 1L })
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
+        val workers = PortfolioBuilder.build(problem, scenario, objective)
+
+        try {
+            val worker = workers.first { it.label == "bt/lp-default" }
+            val result = worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256)
+                .last()
+
+            assertTrue(result.stats.lp.sparseTrial.isEmpty())
+        } finally {
+            workers.forEach { it.close() }
+        }
     }
 
     @Test
