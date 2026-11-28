@@ -104,8 +104,9 @@ internal class DualSimplexPhase(
             if (control.workExhausted()) {
                 return stop(LpFloatTermination.WORK, haveBeta)
             }
+            val finalIteration = carryValues && !control.iterationsRemain(progress)
             // β = B⁻¹ (b − Σ_{j nonbasic at upper} A_j·u_j)
-            if (!useCached) {
+            if (!useCached || (finalIteration && valueUpdates > 0)) {
                 operations.basicValues(beta)
                 valueUpdates = 0
             }
@@ -292,13 +293,13 @@ internal class DualSimplexPhase(
             progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
                 ratioBuf[q], tolerance)
             val leaving = basicVar[r]
-            val enteringSeat = if (carryValues && choice.flipCount == 0 &&
+            val enteringSeat = if (carryValues && !finalIteration && choice.flipCount == 0 &&
                 valueUpdates < DUAL_VALUE_REFRESH_INTERVAL - 1
             ) seat(numerical, status[q], q) else Double.NaN
             val leavingSide = sideStatus(model, leaving, upper = !belowLower)
             val carried = enteringSeat.isFinite() &&
                 carryPivotValues(beta, spike, r, seat(numerical, leavingSide, leaving), enteringSeat)
-            if (carryValues) haveBeta = false
+            if (carryValues && !finalIteration) haveBeta = false
             status[leaving] = leavingSide
             basicVar[r] = q
             status[q] = VarStatus.BASIC
