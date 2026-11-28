@@ -16,7 +16,7 @@ fun main(arguments: Array<String>) {
     val work = QfNraWork(QfNraParams(cancellation, arguments[2].toLong()))
     val arithmetic = PolynomialArithmetic(work).also { work.execution = it.execution }
     val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-    val guides = checkNotNull(formula.conjunctiveAtoms(arithmetic, MAX_WITNESS_ATOMS))
+    val guides = checkNotNull(formula.conjunctiveAtoms(arithmetic, 128))
     val counts = guides.map { it.polynomial.terms.size }
     val seed = List(source.realCount) { BigFraction.ZERO }
     val point = measureWitnessSplit(WitnessSplitPhase.PROBE, work) {
