@@ -353,4 +353,28 @@ class GlobalCardinalityPropagatorTest {
         assertIs<PropagationResult.Implied>(session.pinInt(0, 1))
         assertIs<PropagationResult.Implied>(session.pinInt(2, low))
     }
+
+    @Test
+    fun `an open flow cut should keep a conservative edge for a wide scoped set without a membership premise`() {
+        val low = -2500L
+        val high = 2500L
+        val survivors = longArrayOf(low, high)
+        val cover = longArrayOf(low, high, high + 1)
+        val session = PropagationSession(
+            Problem(1, 3, arrayOf(IntDomain(low, high), intDomainFromSurvivors(survivors), intDomainFromSurvivors(cover)),
+                arrayOf(GlobalCardinality(xs = intArrayOf(0, 1, 2), cover = cover, countLow = IntArray(3),
+                    countHigh = IntArray(3) { 1 }, presents = IntArray(3) { Lit.make(0, true) }))),
+        )
+        val seed = PropagationResult.Implied(
+            boolKeys = intArrayOf(0), boolValues = booleanArrayOf(true), intKeys = intArrayOf(),
+            intValues = longArrayOf(), intSetKeys = intArrayOf(0), intSetOffsets = intArrayOf(0, 2),
+            intSetValues = survivors,
+        ).toAssumptions()
+
+        assertIs<PropagationResult.Implied>(session.seed(seed))
+
+        assertEquals(low, session.intDomain(2).min)
+        assertIs<PropagationResult.Implied>(session.pinInt(2, low))
+        assertIs<PropagationResult.Unsat>(session.pinInt(0, low))
+    }
 }

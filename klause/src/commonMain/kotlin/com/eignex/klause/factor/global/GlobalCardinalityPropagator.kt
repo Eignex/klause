@@ -12,10 +12,11 @@ import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.RevIntArray
+import com.eignex.klause.propagation.SurvivorRestrictionHistory
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.exclusionLiteral
+import com.eignex.klause.propagation.isLazyReason
 import com.eignex.klause.propagation.latestSurvivorRestriction
-import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -98,13 +99,8 @@ internal class GlobalCardinalityPropagator(
         }
 
         fun lacksOutside(x: Int) {
-            var membership = state.latestSurvivorRestriction(x)
-            if (membership == null) return lacksOutsideAfterBoundsAndHoles(x)
-            // A scoped set assumption has no literal establishing membership in its whole set.
-            while (membership != null && membership.level > 0 && membership.reason == null) {
-                membership = membership.previous
-            }
-            if (membership == null) return lacksOthers(x)
+            val latest = state.latestSurvivorRestriction(x) ?: return lacksOutsideAfterBoundsAndHoles(x)
+            val membership = latest.eagerMembershipProof() ?: return lacksOthers(x)
 
             fun citeOutside(value: Long) {
                 state.work++
@@ -113,8 +109,7 @@ internal class GlobalCardinalityPropagator(
             if (membership.level == 0) {
                 membership.after.values.forEach { citeOutside(it) }
             } else {
-                val premises = state.reasonOf(membership.reason) ?: return lacksOthers(x)
-                premises.forEach { add(it) }
+                requireNotNull(membership.reason).forEach { add(it) }
                 requireNotNull(membership.allowed).forEach { citeOutside(it) }
             }
         }
@@ -170,6 +165,25 @@ internal class GlobalCardinalityPropagator(
         return found
     }
 
+    private fun SurvivorRestrictionHistory.eagerMembershipProof(): SurvivorRestrictionHistory? {
+        var entry: SurvivorRestrictionHistory? = this
+        while (entry != null) {
+            if (entry.level == 0 || (entry.reason != null && !isLazyReason(entry.reason))) return entry
+            entry = entry.previous
+        }
+        return null
+    }
+
+    // A scoped set assumption has no literal for whole-set membership. Keep a conservative edge if a cut
+    // would need to enumerate its exclusions across a wide domain.
+    private fun needsOutsideEdgeForExplanation(state: PropagationState, x: Int, domain: IntDomain): Boolean {
+        if (domain.holeCount <= DEFAULT_DOMAIN_WALK_CAP) return false
+        val history = state.latestSurvivorRestriction(x) ?: return false
+        val root = state.rootDomains[x]
+        return root.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null && history.eagerMembershipProof() == null &&
+            mayHaveOutsideValue(root, cover.size.toLong())
+    }
+
     // Only an edge leaving a reached variable could reopen a path, so the reason is every var→value edge the
     // reached variables lack, plus the count bounds the capacities read.
     private fun cutReason(
@@ -177,6 +191,7 @@ internal class GlobalCardinalityPropagator(
         xs: IntArray,
         reach: BooleanArray,
         xToOther: IntArray,
+        outsideAbsentAtRoot: Boolean,
     ): Reason = Reason(state).apply {
         val n = xs.size
         for (i in 0 until n) {
@@ -185,7 +200,7 @@ internal class GlobalCardinalityPropagator(
             val d = state.intDomains[x]
             for (k in cover.indices) if (cover[k] !in d) lacks(x, cover[k])
             // A missing outside edge can depend on domain restrictions even when the graph omits its node.
-            if (!closed && xToOther[i] < 0 && state.currentLevel > 0) {
+            if (!closed && !outsideAbsentAtRoot && xToOther[i] < 0 && state.currentLevel > 0) {
                 val root = state.rootDomains[x]
                 if (d !== root && mayHaveOutsideValue(root, cover.size.toLong())) lacksOutside(x)
             }
@@ -498,9 +513,11 @@ internal class GlobalCardinalityPropagator(
             val anyOther = !closed && run {
                 var any = false
                 for (i in 0 until n) {
-                    val d = state.intDomains[effectiveXs[i]]
+                    val x = effectiveXs[i]
+                    val d = state.intDomains[x]
                     // A domain past the walk cap is over-approximated as holding a value outside the cover.
-                    val found = mayHaveOutsideValue(d, DEFAULT_DOMAIN_WALK_CAP)
+                    val found = mayHaveOutsideValue(d, DEFAULT_DOMAIN_WALK_CAP) ||
+                        needsOutsideEdgeForExplanation(state, x, d)
                     hasOtherVar[i] = found
                     if (found) any = true
                 }
@@ -521,7 +538,8 @@ internal class GlobalCardinalityPropagator(
             // Persist only the first build, which sees the root domains and so spans every later state.
             // `anyOther` is not monotone under backtracking, so a later build could miss edges a restored
             // domain needs.
-            val storePersistent = persistentEligible && !anyOther && !cache.builtOnce
+            val storePersistent = persistentEligible && !anyOther && !cache.builtOnce &&
+                (closed || state.currentLevel == 0)
             cache.builtOnce = true
             xToCovEdgeIdx = if (storePersistent) IntArray(n * m) { -1 } else cache.xToCov(n, m)
             xToOtherEdgeIdx = cache.xToOther(n)
@@ -590,7 +608,7 @@ internal class GlobalCardinalityPropagator(
             if (obtained < requiredSSFlow) {
                 val reach = flow.residualReachable(superSource)
                 state.propagatorFailures[this] =
-                    cutReason(state, effectiveXs, reach, xToOtherEdgeIdx).build()
+                    cutReason(state, effectiveXs, reach, xToOtherEdgeIdx, flow.frozen).build()
                 return false
             }
             if (persistentEligible && cache.structBuilt && !flow.frozen) flow.freeze(state)
@@ -618,7 +636,7 @@ internal class GlobalCardinalityPropagator(
         // around what it reaches is shared by every value of its component.
         val cutBySource = HashMap<Int, IntArray?>()
         fun cutFrom(node: Int): IntArray? = cutBySource.getOrPut(sccId[node]) {
-            cutReason(state, effectiveXs, flow.residualReachable(node), xToOtherEdgeIdx).build()
+            cutReason(state, effectiveXs, flow.residualReachable(node), xToOtherEdgeIdx, flow.frozen).build()
         }
         for (i in 0 until n) {
             for (k in 0 until m) {
@@ -641,6 +659,7 @@ internal class GlobalCardinalityPropagator(
                 if (d.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null) {
                     val toRemove = LongArrayList()
                     d.values.forEach { if (!coverIndexByValue.containsKey(it)) toRemove.add(it) }
+                    if (toRemove.size == 0) continue
                     val ant = cutFrom(otherNode)
                     for (k in 0 until toRemove.size) {
                         if (!state.excludeIntValue(effectiveXs[i], toRemove[k], ant)) {

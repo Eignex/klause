@@ -633,6 +633,8 @@ explanation. For an open cover, a residual cut cites the domain restrictions tha
 remove outside-cover choices from reached variables, even when the network omits
 the outside-value node. A cut uses bounds and recorded carves or a survivor
 membership premise with any remaining outside choices excluded individually.
+For a wide scoped set without a membership premise, the network can keep a
+conservative outside edge to bound the cost of explaining its absence.
 
 Shared CP assertions also poll the search context's containing allowance. A cancelled
 assertion retracts to its completed parent and retains the same alternative for a
