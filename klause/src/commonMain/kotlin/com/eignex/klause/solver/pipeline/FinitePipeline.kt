@@ -133,7 +133,7 @@ object FinitePipeline {
         val config = when (request.engine) {
             FiniteEngine.FIXED, FiniteEngine.BACKTRACK -> requestedConfig
             FiniteEngine.LOCAL_SEARCH, FiniteEngine.MIXED, FiniteEngine.ALNS ->
-                requestedConfig.withoutObjectiveSymmetry()
+                requestedConfig.withoutAutomaticObjectiveSymmetry()
         }
         // Source-safe presolve is the one phase before the plan, shared with the open lane. Running it
         // here and handing the result on is what keeps [PresolvePipeline.run] from repeating it.

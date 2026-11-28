@@ -272,7 +272,7 @@ adjacent single transposition to pass verification, so a lockstep matrix orbit
 receives only the existing generator lex and stabilizer propagation. Value symmetry
 still protects objective domains. Protection-only contexts, real coordinates,
 source symmetry annotations and solution-sensitive operations decline this pass;
-local-search, mixed and ALNS routes disable it. Unsupported objective semantics use
+local-search, mixed and ALNS routes run it only on an explicit `+objective-symmetry`. Unsupported objective semantics use
 the ordinary scan with objective-column protection. Disabling `objective-symmetry`
 also restores that scan. Counting, sampling and enumeration retain their solution
 set. Discovery and verification share the preparation allowance, with structural
