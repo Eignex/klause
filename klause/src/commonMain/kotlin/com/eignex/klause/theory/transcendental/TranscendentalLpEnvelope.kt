@@ -3,6 +3,7 @@ package com.eignex.klause.theory.transcendental
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalRelaxation
+import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.arithmetic.transcendental.expRelaxation
 import com.eignex.klause.arithmetic.transcendental.logRelaxation
 import com.eignex.klause.arithmetic.transcendental.trigRelaxation
@@ -59,6 +60,7 @@ internal class TranscendentalLpEnvelope(
             ), if (upper) intercept else intercept.negated())
             return true
         }
+
         fun addBoundedLine(slope: BigFraction, intercept: BigFraction, upper: Boolean, domain: RationalEnclosure) {
             val rounded = try {
                 val roundedSlope = round(slope, upper = false)
@@ -72,6 +74,7 @@ internal class TranscendentalLpEnvelope(
             }
             if (!rounded) addLine(slope, intercept, upper)
         }
+
         if (function == TranscendentalFunction.EXP) addLine(BigFraction.ONE, BigFraction.ONE, upper = false)
         if (log) addLine(BigFraction.ONE, BigFraction.MINUS_ONE, upper = true)
         if (rows.isNotEmpty()) return TranscendentalCut(rows, null)
