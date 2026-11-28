@@ -64,45 +64,56 @@ internal class SimplexBasicValues {
         colPtr: IntArray,
         accumulate: (DoubleArray, Double, Int) -> Unit,
         solve: (DoubleArray, DoubleArray) -> Unit,
+        observe: (String, Int) -> Unit,
     ): Boolean {
         val m = model.m
         val n = model.n
         val numVars = model.numVars
-        val previous = this.model ?: return false
+        val previous = this.model ?: return false.also { observe("empty", 0) }
         val previousNumerical = this.numerical ?: return false
         val values = this.values ?: return false
         val seats = this.status ?: return false
         val before = previous.exactState ?: return false
         val after = model.exactState ?: return false
-        if (before.popRevision != after.popRevision || (0 until n).any {
+        if (before.popRevision != after.popRevision) {
+            observe("pop", 0)
+            return false
+        }
+        if ((0 until n).any {
                 previous.exactShift(
                     it,
                 ) != model.exactShift(it)
             }
         ) {
+            observe("shift", 0)
             return false
         }
-        if ((0 until m).any { previous.exactRhs(it) != model.exactRhs(it) }) return false
+        if ((0 until m).any { previous.exactRhs(it) != model.exactRhs(it) }) {
+            observe("rhs", 0)
+            return false
+        }
         work.add(numVars)
         values.copyInto(out)
         val rhs = workspace.basicRhs
         rhs.fill(0.0)
-        var changed = false
+        var changes = 0
         for (j in 0 until numVars) {
             if (status[j] == VarStatus.BASIC) continue
             val delta = seat(numerical, status[j], j) - seat(previousNumerical, seats[j], j)
             if (delta == 0.0) continue
-            changed = true
+            changes++
             work.add(2 * (colPtr[j + 1] - colPtr[j]))
             accumulate(rhs, -delta, j)
         }
-        if (changed) {
+        if (changes != 0) {
             val change = workspace.boundChange
             solve(rhs, change)
             work.add(m)
             val engine = if (m <= MAX_SCALAR_COLUMN_ENTRIES) KoblasEngine.scalar else koblas
             engine.axpy(1.0, DenseVector.wrap(change, size = m), DenseVector.wrap(out, size = m))
         }
-        return out.all { it.isFinite() }
+        val valid = out.all { it.isFinite() }
+        observe(if (!valid) "nonfinite" else if (changes == 0) "same" else "delta", changes)
+        return valid
     }
 }

@@ -227,7 +227,7 @@ internal class RevisedSimplex(
     }
 
     private val primalOperations = object : PrimalBasisOperations {
-        override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
+        override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out, "primal-phase")
         override fun transposeGradient(gradient: DoubleArray, out: DoubleArray) {
             btranDense(gradient, out, dualVec)
         }
@@ -258,7 +258,7 @@ internal class RevisedSimplex(
     private val artificialBounds = SimplexArtificialBounds(status, observations)
     private val dualOperations = object : DualBasisOperations {
         override val updateCount: Int get() = solver().updateCount
-        override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
+        override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out, "dual")
         override fun objectiveDuals(): DoubleArray = duals()
         override fun dotColumn(values: DoubleArray, column: Int): Double = this@RevisedSimplex.dotColumn(values, column)
         override fun pivotalRow(row: Int): IndexedVector {
@@ -1577,11 +1577,20 @@ internal class RevisedSimplex(
         }
         val beta = dualBeta
         // Cached basic values were seated on the real bounds, which an artificial seat does not match.
+        val restoreStarted = TimeSource.Monotonic.markNow()
+        var restoreOutcome = "ineligible"
+        var changedSeats = 0
         val useCached = kept && model.exactState != null && !artificialBounds.active && basicValueCache.restore(
             model, numerical, status, beta, workspace, work, colPtr,
             accumulate = { rhs, delta, column -> sparseAxpy(rhs, delta, column) },
             solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
+            observe = { outcome, count ->
+                restoreOutcome = outcome
+                changedSeats = count
+            },
         )
+        println("; bench-restore ${hashCode()} $m $n $restoreOutcome $changedSeats " +
+            "${restoreStarted.elapsedNow().inWholeNanoseconds}")
         hasImportedParentValues = seeded && useCached
         return when (dualPhase.run(
             model, numerical, enforced, progress, finiteLower, finiteUpper, rowCols, rowVals, useCached,
@@ -1650,16 +1659,23 @@ internal class RevisedSimplex(
         }
 
     // b − Σ_{j nonbasic at upper} A_j·u_j.
-    private fun adjustedRhs(out: DoubleArray) {
+    private fun adjustedRhs(out: DoubleArray, caller: String) {
+        val started = TimeSource.Monotonic.markNow()
+        var columnsAccumulated = 0
+        var entriesAccumulated = 0
         work.add(m)
         for (i in 0 until m) out[i] = numerical.rhsD(i)
         for (j in 0 until numVars) {
             if (status[j] == VarStatus.BASIC) continue
             val u = currentSeat(status[j], j)
             if (u == 0.0) continue
+            columnsAccumulated++
+            entriesAccumulated += colPtr[j + 1] - colPtr[j]
             work.add(2 * (colPtr[j + 1] - colPtr[j]))
             sparseAxpy(out, -u, j)
         }
+        println("; bench-rhs ${hashCode()} $m $n $caller $columnsAccumulated $entriesAccumulated " +
+            "${started.elapsedNow().inWholeNanoseconds}")
     }
 
     private fun seat(source: LpScalingView, side: VarStatus, column: Int): Double = when (side) {
@@ -2453,9 +2469,12 @@ internal class RevisedSimplex(
         for (j in 0 until n) status[j] = if (model.hasFiniteLower(j)) sideStatus(j, false) else defaultStatus(j)
     }
 
-    private fun basicValues(out: DoubleArray): DoubleArray {
-        adjustedRhs(basicRhs)
-        return ftranDense(basicRhs, out, rhsVec)
+    private fun basicValues(out: DoubleArray, caller: String = "primal-entry"): DoubleArray {
+        adjustedRhs(basicRhs, caller)
+        val started = TimeSource.Monotonic.markNow()
+        val result = ftranDense(basicRhs, out, rhsVec)
+        println("; bench-rhs-ftran ${hashCode()} $m $n $caller ${started.elapsedNow().inWholeNanoseconds}")
+        return result
     }
 
     private fun primalFeasible(beta: DoubleArray): Boolean {
