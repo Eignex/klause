@@ -221,22 +221,30 @@ class LearnedReclamationTest {
     }
 
     @Test
-    fun `reclamation should keep the live reason usable after sibling undo`() {
+    fun `reclamation of a grown store should retain a branch reason through sibling undo`() {
         for (native in listOf(false, true)) {
             val session = PropagationSession(Problem(3, 0, emptyArray(),
                 arrayOf(Clause(intArrayOf(4, 5)))), nativeSat = native)
             assertEquals(native, session.usesNativeSat)
-            session.addLearnedClause(Clause(intArrayOf(4, 5)), 4)
+            val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
+            repeat(4000) { session.addLearnedClause(Clause(intArrayOf(4, 5)), 4) }
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
+            repeat(40) {
+                session.maintainCapWindow(1, 65_536L, 1_048_576L, { false }, nativePolicy = policy) { it == 4000 }
+            }
+            assertEquals(1, session.activeLearnedClauseCount)
             session.pinBool(0, false)
             val reason = assertNotNull(session.boolReasonClause(1)).toList()
 
-            val reclaimed = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L)
+            val compacted = session.compactLearnedClauses(20_000_000L, 1_048_576L, { false }) { _, _ -> false }
             assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
+            session.popToLevel(0)
+            session.pinBool(0, true)
+            assertNull(session.boolValue(1))
             session.popToLevel(0)
             session.pinBool(0, false)
 
-            assertEquals(ReclamationStatus.RECLAIMED, reclaimed.status)
+            assertTrue(compacted)
             assertEquals(1, session.learnedClauseCount)
             assertEquals(true, session.boolValue(1))
             assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
@@ -263,20 +271,25 @@ class LearnedReclamationTest {
     }
 
     @Test
-    fun `reclamation should remap an integer reason held only in undo history`() {
+    fun `reclamation of a grown store should remap an integer reason held only in undo history`() {
         val session = PropagationSession(Problem(1, 1, arrayOf(IntDomain(0, 10)),
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))))
-        session.addLearnedClause(Clause(intArrayOf(0, 1)), 4)
+        repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 1)), 4) }
         val row = requireNotNull(IntegerConflictRow.source(
             LinearPropagator(intArrayOf(), intArrayOf(0), longArrayOf(1), intArrayOf(0), LinearOp.LE, 8),
             useLo = true))
         session.addLearnedIntegerRow(row, 2)
+        repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
+        assertEquals(1, session.activeLearnedClauseCount)
+        val historicalOwner = session.explanationState.intMaxReason[0]
         session.pinIntAtMost(0, 4)
+        assertTrue(historicalOwner > 1)
+        assertTrue(historicalOwner != session.explanationState.intMaxReason[0])
 
-        val reclaimed = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L)
+        val compacted = session.compactLearnedClauses(20_000_000L, 1_048_576L, { false }) { _, _ -> false }
         session.popLast()
 
-        assertEquals(ReclamationStatus.RECLAIMED, reclaimed.status)
+        assertTrue(compacted)
         assertEquals(IntDomain(0, 8), session.intDomain(0))
         assertEquals(1, session.learnedClauseCount)
         assertEquals(1, session.explanationState.intMaxReason[0])
