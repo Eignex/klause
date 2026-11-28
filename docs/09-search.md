@@ -636,6 +636,10 @@ membership premise with any remaining outside choices excluded individually.
 For a wide scoped set without a membership premise, the network can keep a
 conservative outside edge to bound the cost of explaining its absence.
 
+Global cardinality counts occurrences and builds flow capacity once per distinct
+cover value. Fixed intervals on repeated entries intersect, and variable entries
+share their bounds because each denotes the same count.
+
 Without presence literals, global cardinality trails definite and possible counts.
 A count delta walks values only when both domain versions fit the walk limit.
 A recount tests cover membership directly for domains above that limit.

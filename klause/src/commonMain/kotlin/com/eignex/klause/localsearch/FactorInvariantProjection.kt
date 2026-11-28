@@ -66,12 +66,12 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
     is GlobalCardinality -> GlobalCardinalityInvariant(
         xs,
         cover,
+        coverGroups,
         countVars,
         countLow,
         countHigh,
         closed,
         presents,
-        coverIndexByValue,
         { state, idx -> OptionalPresence.isPresentInAssignment(presents, idx, state) },
     )
 
