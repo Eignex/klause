@@ -28,6 +28,7 @@ import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.RootLpQueryProbe
 import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
@@ -255,6 +256,7 @@ class ExactLiraSearchComponent internal constructor(
     private var partialLinearProducerNs = 0L
     private var partialLinearAssertionNs = 0L
     private var partialLinearNumericalNs = 0L
+    private var rootQueryObserved = false
     private var linearOperationStops = 0L
     private var sourceInstalled = false
     private var solveContext = LpSolveContext.Production
@@ -1636,7 +1638,12 @@ class ExactLiraSearchComponent internal constructor(
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
-            lp.solve(sparsePointRecovery = true, claim = LpClaim.FEASIBLE_COMPLETION)
+            val probe = if (completeTraversalObserved && context.decisionLevel == 0 && !rootQueryObserved) {
+                rootQueryObserved = true
+                RootLpQueryProbe(detailed = false)
+            } else null
+            lp.solve(sparsePointRecovery = true, claim = LpClaim.FEASIBLE_COMPLETION, rootProbe = probe)
+                .also { probe?.report(it) }
         }
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&

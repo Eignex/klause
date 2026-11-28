@@ -115,7 +115,9 @@ internal class LpScopedSolver(
 
     fun prepare(token: ExecutionControl = cancellation): Boolean = prepare(token, null)
 
-    fun prepare(token: ExecutionControl, workAllowance: Long?): Boolean {
+    fun prepare(token: ExecutionControl, workAllowance: Long?): Boolean = prepare(token, workAllowance, null)
+
+    private fun prepare(token: ExecutionControl, workAllowance: Long?, rootProbe: RootLpQueryProbe?): Boolean {
         requireAvailable()
         if (closed || token() || state.model.m > maxRetainedRows) return false
         if (solver != null) return true
@@ -125,7 +127,7 @@ internal class LpScopedSolver(
             workLimit <= 0L -> workAllowance
             else -> minOf(workLimit, workAllowance)
         }
-        solver = prepared(state, token, workBudget = available)?.first ?: return false
+        solver = prepared(state, token, workBudget = available, rootProbe = rootProbe)?.first ?: return false
         return true
     }
 
@@ -261,9 +263,14 @@ internal class LpScopedSolver(
         refinementLimits: LpRefinementLimits = context.refinementLimits,
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+        rootProbe: RootLpQueryProbe? = null,
     ): CertifiedLpResult? {
         requireAvailable()
         if (closed || token()) return null
+        if (rootProbe != null) {
+            rootProbe.rows = state.model.m
+            rootProbe.columns = state.model.n
+        }
         if (state.conflict != null) discardFloatProgress()
         certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)?.let {
             if (token()) return null
@@ -272,8 +279,8 @@ internal class LpScopedSolver(
             lastFloatTermination = null
             return it
         }
-        val attempt = solveFloat(warm, token) ?: return null
-        val certified = certifyLpResult(
+        val attempt = solveFloatQuery(warm, token, null, rootProbe) ?: return null
+        val certified = rootProbe.time(RootLpQueryPart.CERTIFICATE) { certifyLpResult(
             requireNotNull(state.ownerWorkingModel()),
             attempt.first,
             attempt.second,
@@ -298,7 +305,7 @@ internal class LpScopedSolver(
             ),
             reconstructionLimits = context.reconstructionLimits,
             basisLimits = context.basisLimits,
-        )
+        ) }
         if (token()) return null
         lastResult = certified
         return certified
@@ -399,6 +406,7 @@ internal class LpScopedSolver(
         warm: Basis?,
         token: ExecutionControl,
         allowance: LpFloatAllowance?,
+        rootProbe: RootLpQueryProbe? = null,
     ): Pair<LpSolver, FloatLpResult?>? {
         requireAvailable()
         discardFloatProgress()
@@ -406,26 +414,38 @@ internal class LpScopedSolver(
         lastMetrics = LpSolveMetrics()
         lastFloatTermination = null
         val previous = solver
-        if (!prepare(token)) return null
+        val preparationBefore = preparationWork
+        if (!prepare(token, null, rootProbe)) return null
+        if (rootProbe != null) rootProbe.preparationWork = preparationWork - preparationBefore
         val current = requireNotNull(solver)
         var failure: Throwable? = null
         var solveStarted = false
         val result = try {
             try {
-                if (!adoptPrepared(current, state, token)) return null
+                if (!rootProbe.time(RootLpQueryPart.ADOPT) { adoptPrepared(current, state, token) }) return null
                 solveStarted = true
                 val queryAllowance = allowance ?: if (current is ComponentLpSolver) {
                     LpFloatAllowance(workLimit, iterationLimit)
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
-                when {
-                    warm == null -> current.resolveBounds(queryAllowance)
-                    allowance != null && current is PersistentLpSolver ->
-                        current.withFloatAllowance(allowance) { current.solve(warm) }
-                    else -> current.solve(warm)
-                }.also {
-                    lastFloatTermination = current.lastTermination
+                val sampled = (current as? RevisedSimplex)?.takeIf { rootProbe?.detailed == true }
+                sampled?.rootQueryProbe = rootProbe
+                val float = try {
+                    rootProbe?.startFloat()
+                    rootProbe.time(RootLpQueryPart.NUMERICAL) {
+                        when {
+                            warm == null -> current.resolveBounds(queryAllowance)
+                            allowance != null && current is PersistentLpSolver ->
+                                current.withFloatAllowance(allowance) { current.solve(warm) }
+                            else -> current.solve(warm)
+                        }
+                    }
+                } finally {
+                    sampled?.rootQueryProbe = null
                 }
+                lastFloatTermination = current.lastTermination
+                rootProbe?.floatResult(current)
+                float
             } catch (primary: Throwable) {
                 failure = primary
                 throw primary
@@ -930,6 +950,7 @@ internal class LpScopedSolver(
         warm: Basis? = null,
         workBudget: Long = workLimit,
         allowComponents: Boolean = componentSplit,
+        rootProbe: RootLpQueryProbe? = null,
     ): Pair<RetainedLpSolver, Basis>? {
         preparationAttempts++
         var candidate: RetainedLpSolver? = null
@@ -944,16 +965,16 @@ internal class LpScopedSolver(
         var constructionBound = 0L
         try {
             if (token() || next.model.m > maxRetainedRows) return null
-            val working = next.ownerWorkingModel(projection)?.also {
+            val working = rootProbe.time(RootLpQueryPart.PROJECT) { next.ownerWorkingModel(projection)?.also {
                 // The numerical owner refreshes its scaled vectors while adopting this state.
                 projection.reserveVectors(next.model)
                 // The reserved scaling bound competes with decomposition and numerical preparation.
                 val bound = LpScalingView.constructionWorkBound(it)
                 projection.reserve(bound, 0L, matrix = true)
                 constructionBound = bound
-            } ?: return null
+            } } ?: return null
             if (workBudget > 0L && projection.work >= workBudget) return null
-            candidate = if (allowComponents && warm == null) {
+            candidate = if (allowComponents && warm == null) rootProbe.time(RootLpQueryPart.CONSTRUCT) {
                 componentLpSolverOrNull(
                     working, token, projection,
                     { part, childToken, rowOnlyRows ->
@@ -968,7 +989,7 @@ internal class LpScopedSolver(
             } else null
             val remainingWork = if (workBudget > 0L) workBudget - projection.work else 0L
             if (workBudget > 0L && remainingWork <= 0L) return null
-            if (candidate == null) candidate = newPersistentLpSolver(
+            if (candidate == null) candidate = rootProbe.time(RootLpQueryPart.CONSTRUCT) { newPersistentLpSolver(
                 working,
                 token,
                 refactorUpdateLimit,
@@ -977,16 +998,19 @@ internal class LpScopedSolver(
                 trackDegeneracy,
                 context.engineFactory,
                 pricing,
-            )
+            ) }
             createdOwners++
             peakOwners = maxOf(peakOwners, createdOwners - closedOwners)
-            if (!candidate.adopt(next, token)) return null
+            val current = requireNotNull(candidate)
+            if (!rootProbe.time(RootLpQueryPart.ADOPT) { current.adopt(next, token) }) return null
             val basis = try {
-                when (val current = candidate) {
-                    is PersistentLpSolver -> if (warm == null) current.prepareLogicals(token) else
-                        current.prepareBasis(warm, token)
-                    is ComponentLpSolver -> current.prepareLogicals(token, remainingWork)
-                    else -> null
+                rootProbe.time(RootLpQueryPart.LOGICAL_BASIS) {
+                    when (current) {
+                        is PersistentLpSolver -> if (warm == null) current.prepareLogicals(token) else
+                            current.prepareBasis(warm, token)
+                        is ComponentLpSolver -> current.prepareLogicals(token, remainingWork)
+                        else -> null
+                    }
                 }
             } finally {
                 preparationWork = saturatedAdd(preparationWork, candidate.lastMetrics.workOps)
