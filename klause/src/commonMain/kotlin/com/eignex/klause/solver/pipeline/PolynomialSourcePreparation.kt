@@ -12,6 +12,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
@@ -297,7 +298,9 @@ internal fun QuadraticObjectiveSpec.publishedIncumbent(
 internal fun PolynomialTheoryRequest.publicationGap(): OptimalityTolerance {
     val semantics = resolvedModel().source.semantics.effective
     return semantics.optimalityTolerance ?: semantics.feasibilityTolerance?.let {
-        OptimalityTolerance(it.absolute, it.relative)
+        // Relative feasibility slack can use a value outside the domain of an optimality gap.
+        val relative = it.relative.takeIf { value -> value < SemanticRational.ONE } ?: SemanticRational.ZERO
+        OptimalityTolerance(it.absolute, relative)
     } ?: OptimalityTolerance()
 }
 
