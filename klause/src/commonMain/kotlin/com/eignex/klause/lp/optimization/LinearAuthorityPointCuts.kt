@@ -97,9 +97,12 @@ internal class LinearAuthorityPointCuts(
         installed: Set<Int>,
         cancellation: ExecutionControl,
         adoptCurrent: Boolean = false,
+        growOnly: Boolean = false,
     ): Set<Int> {
         adoptedCurrent = false
         if (rows.isEmpty()) return installed
+        if (growOnly && (family !== rows || retired || installed.size >= maximumCuts ||
+                checked.size <= installed.size)) return installed
         if (installed.size >= maximumCuts) observe("PoolLimited")
         if (family !== rows) {
             family = rows
@@ -116,7 +119,7 @@ internal class LinearAuthorityPointCuts(
             if (installed.isEmpty()) return installed
         }
         val complete = rows.size <= maximumCuts && installed.size == rows.size && checked.size == rows.size
-        if (cooldown > 0 && !complete) {
+        if (!growOnly && cooldown > 0 && !complete) {
             cooldown--
             observe("CooldownQueries")
             return installed
@@ -232,8 +235,10 @@ internal class LinearAuthorityPointCuts(
                 }, 1L)
                 if (id in installed) {
                     if (projected != null) forced += Scored(id, projected, norm, score)
-                    observedInactive[id] = if (activity - checkNotNull(rhs) >= -CutPool.ACTIVE_TOLERANCE) 0
-                    else minOf(4, (inactiveScans[id] ?: 0) + 1)
+                    if (!growOnly) {
+                        observedInactive[id] = if (activity - checkNotNull(rhs) >= -CutPool.ACTIVE_TOLERANCE) 0
+                        else minOf(4, (inactiveScans[id] ?: 0) + 1)
+                    }
                 } else if (efficacy >= CutPool.MIN_EFFICACY) {
                     candidates += Scored(id, checkNotNull(projected), norm, score)
                 }
@@ -248,8 +253,11 @@ internal class LinearAuthorityPointCuts(
                     if (cosine.isFinite()) cosine else Double.POSITIVE_INFINITY
                 }
             }
+            if (growOnly && (meter.limited || cancellation())) return installed
             observe("Selected", selected.size.toLong())
             for (cut in selected) onCut(rows[cut.id].family, "POINT_SELECTED", 1L)
+            // Within a node, a new point can add a row but does not age any retained row.
+            if (growOnly) return installed + selected.map { it.id }
             val layoutPending = !retainedLayout && (installed.isNotEmpty() || selected.isNotEmpty())
             val installedPending = complete && !managedInstalled
             val layoutCovered = (layoutPending || installedPending) && rows.size <= maximumCuts &&

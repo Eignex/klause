@@ -560,22 +560,24 @@ Source publication still checks the original decimal source. Bound metadata iden
 the accepted-set envelope separately from nominal-source bounds; neither establishes
 independent proof validation. Exact source requests retain their original model.
 
-Point selection admits at most one additional checked cut per usable point and
-waits for its completed query before scanning again. Only a strictly stronger
-checked bound, a checked incumbent or terminal evidence enables the next scan
-immediately; an unchanged or unavailable bound, an unfinished round or a scan
-without an addition starts a seven-query discovery cooldown. Unselected candidates
-retire after four completed scans without an addition, and installed rows expire
+Point selection admits at most one additional checked cut per usable point. A
+completed selected query can continue at the same node when its point gives a
+strict superset of the checked installed mask in the same retained pool. These
+scans preserve row age. Across nodes, a strictly stronger checked bound, a checked
+incumbent or terminal evidence enables immediate discovery; an unchanged or
+unavailable bound, an unfinished round or a scan without an addition starts a
+seven-query discovery cooldown. Unselected candidates retire after four
+completed scans without an addition, and installed rows expire
 after four consecutive slack scoring scans; a tight scan resets the count.
 Retirement only weakens the relaxation. A query's cut mask names the cut rows it
 activates; managed current masks and fully checked selected families keep
 unselected and retired rows as inactive numerical rows with free logical columns
 and zero multipliers, so a compatible owner survives additions and retirement.
-Completed base bounds survive a paused or declined separation round. A stronger checked
-selected bound retains its cut-family attribution even when primal completion is unavailable
-or interrupted; the base point and split remain guidance for an unfinished node. A new template
-first runs the ordinary checked recipe; a completed point can add one selection
-round, and a successful round retains its checked mask. Scores combine normalized
+The strongest checked bound keeps its cut-family attribution through paused,
+declined or cancelled rounds. An unfinished node keeps its last usable split and
+the original paid point remains available to advisory consumers. A new template
+first runs the ordinary checked recipe, and successful rounds retain their
+checked masks. Scores combine normalized
 violation, inverse square-root support and objective parallelism and guide
 selection only. `source-point-cuts=true` opts the retained frontier into
 this point-based separation; the ordinary default activates all accepted source cuts.

@@ -326,12 +326,11 @@ class LinearAuthorityPointCutsTest : RuntimeInitializedTest() {
         assertEquals(work, selection.observations["numericalCutSelectionWork"])
     }
 
-    @Test
-    fun `adding another checked cut should retain the numerical owner`() {
+    private fun complementaryCuts(): SourceProofContext {
         val z = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
         val w = SourceCoordinate(SourceCoordinate.Kind.Integer, 3)
         val other = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
-        val context = SourceProofContext(mixedMaximum.scope.copy(
+        return SourceProofContext(mixedMaximum.scope.copy(
             objective = SourceObjective("sum", ObjectiveSense.MAXIMIZE)),
             mixedMaximum.coordinates + setOf(y, z, w, other), mixedMaximum.premises + mapOf(
                 "mixed" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ofLong(2),
@@ -344,40 +343,32 @@ class LinearAuthorityPointCutsTest : RuntimeInitializedTest() {
                 "other upper" to SourcePremise(SourceInequality(mapOf(other to BigFraction.ONE),
                     BigFraction.ofLong(2))),
             ), listOf(x, y, z, w).associateWith { BigFraction.ONE })
+    }
+
+    @Test
+    fun `a second checked cut should grow the mask at the same node`() {
+        val context = complementaryCuts()
+        val capture = LinearAuthorityCapture(3, 10_000L, 1_000_000L, ExecutionControl.Never)
         LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
-            val first = authority.advanceWithPointCuts(context, ExecutionControl.Never)
-            assertEquals(SourceValue.Rational(BigFraction.ofLong(9) * BigFraction.ofLong(2).reciprocal()),
-                (assertNotNull(first.bound).claim as SourceClaim.Bound).value)
-            val preparations = authority.preparations
+            authority.capture = capture
 
-            val second = authority.advanceWithPointCuts(context, ExecutionControl.Never)
+            val result = authority.advanceWithPointCuts(context, ExecutionControl.Never)
 
+            val rounds = capture.records.drop(1)
+            assertTrue(rounds.all { it.context.scope == context.scope })
+            val masks = rounds.map { round -> round.cuts.filter { it.installed && it.checked }.map { it.id }.toSet() }
+            assertEquals(listOf(1, 2), masks.map { it.size })
+            assertTrue(masks.last().containsAll(masks.first()))
             assertEquals(SourceValue.Rational(BigFraction.ofLong(4)),
-                (assertNotNull(second.bound).claim as SourceClaim.Bound).value)
-            assertEquals(preparations, authority.preparations)
+                (assertNotNull(result.bound).claim as SourceClaim.Bound).value)
             assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(context.withLinearAuthority())
-                .verify(assertNotNull(second.bound)))
+                .verify(assertNotNull(result.bound)))
         }
     }
 
     @Test
     fun `retained unselected definitions should not replace the ordinary current recipe`() {
-        val z = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
-        val w = SourceCoordinate(SourceCoordinate.Kind.Integer, 3)
-        val other = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
-        val context = SourceProofContext(mixedMaximum.scope.copy(
-            objective = SourceObjective("sum", ObjectiveSense.MAXIMIZE)),
-            mixedMaximum.coordinates + setOf(y, z, w, other), mixedMaximum.premises + mapOf(
-                "mixed" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ofLong(2),
-                    y to BigFraction.ofLong(2), mixedReal to BigFraction.MINUS_ONE), BigFraction.ofLong(3))),
-                "other mixed" to SourcePremise(SourceInequality(mapOf(z to BigFraction.ofLong(2),
-                    w to BigFraction.ofLong(2),
-                    other to BigFraction.MINUS_ONE), BigFraction.ofLong(3))),
-                "other lower" to SourcePremise(SourceInequality(mapOf(other to BigFraction.MINUS_ONE),
-                    BigFraction.ZERO)),
-                "other upper" to SourcePremise(SourceInequality(mapOf(other to BigFraction.ONE),
-                    BigFraction.ofLong(2))),
-            ), listOf(x, y, z, w).associateWith { BigFraction.ONE })
+        val context = complementaryCuts()
         LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
             authority.advanceWithPointCuts(context, ExecutionControl.Never)
 
@@ -1010,6 +1001,57 @@ class LinearAuthorityPointCutsTest : RuntimeInitializedTest() {
                 (assertNotNull(completed.bound).claim as SourceClaim.Bound).value)
             assertEquals(2, budget.operations)
             assertEquals(1L, authority.cutObservations()["numericalCutSelectionImprovedRounds"])
+        }
+    }
+
+    @Test
+    fun `a suspended continuation should keep the first paid advisory point`() {
+        val context = complementaryCuts()
+        val ordinary = LinearAuthority(SourceLpBudget()).use {
+            it.advance(context, ExecutionControl.Never, cuts = true).relaxedPoint
+        }
+        val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
+        var operations = 0L
+        val budget = SourceLpBudget(funding = funding, onWork = {
+            operations += it.operations
+            if (operations == 3L && it.operations > 0) funding.grant(0L)
+        })
+        LinearAuthority(budget, retainLp = true).use { authority ->
+            val paused = authority.advanceWithPointCuts(context, ExecutionControl.Never, retainBasePoint = true)
+
+            assertTrue(paused.paused)
+            assertTrue(ordinary.isNotEmpty())
+            assertEquals(ordinary, paused.advisoryPoint)
+            val preparations = authority.preparations
+            assertEquals(SourceValue.Rational(BigFraction.ofLong(9) * BigFraction.ofLong(2).reciprocal()),
+                (assertNotNull(paused.bound).claim as SourceClaim.Bound).value)
+
+            funding.grant(1_000_000L)
+            val completed = authority.advanceWithPointCuts(context, ExecutionControl.Never, retainBasePoint = true)
+
+            assertFalse(completed.paused)
+            assertEquals(SourceValue.Rational(BigFraction.ofLong(4)),
+                (assertNotNull(completed.bound).claim as SourceClaim.Bound).value)
+            assertEquals(3, budget.operations)
+            assertEquals(preparations, authority.preparations)
+        }
+    }
+
+    @Test
+    fun `a cancelled continuation should keep the strongest checked bound`() {
+        val context = complementaryCuts()
+        var operations = 0L
+        val budget = SourceLpBudget(onWork = { operations += it.operations })
+        LinearAuthority(budget, retainLp = true).use { authority ->
+            val result = authority.advanceWithPointCuts(context, ExecutionControl { operations >= 3L })
+
+            assertEquals(3, budget.operations)
+            assertFalse(result.paused)
+            assertEquals(SourceValue.Rational(BigFraction.ofLong(9) * BigFraction.ofLong(2).reciprocal()),
+                (assertNotNull(result.bound).claim as SourceClaim.Bound).value)
+            assertEquals(setOf(CutFamily.SOURCE_MIXED_ROUNDING), result.cutBoundFamilies)
+            assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(context.withLinearAuthority())
+                .verify(assertNotNull(result.bound)))
         }
     }
 }

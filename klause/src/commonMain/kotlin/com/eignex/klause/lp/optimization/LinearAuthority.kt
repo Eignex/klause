@@ -102,12 +102,12 @@ internal class LinearAuthority(
     private var directedFamily: LinearAuthorityTemplate? = null
     private var pointMask: Set<Int>? = null
     private var deferAggregatePreparation = false
+    private class PointObservation(val query: LinearAuthorityQuery, val values: List<BigFraction>)
     private class PointRound(
-        val query: LinearAuthorityQuery, val base: LinearAuthorityResult, val mask: Set<Int>,
-        val rows: List<LinearAuthorityCut>,
-    ) {
-        var reported = false
-    }
+        val query: LinearAuthorityQuery, var fallback: LinearAuthorityResult, val mask: Set<Int>,
+        val rows: List<LinearAuthorityCut>, val firstPoint: Map<SourceCoordinate, Double>,
+        val continuation: Boolean = false,
+    )
     private var pointRound: PointRound? = null
     private var cutPreparationWork = 0L
     private var cutVerificationWork = 0L
@@ -263,46 +263,84 @@ internal class LinearAuthority(
             }
             if (selected == pointMask) return base
             pointMask = selected
-            pending = PointRound(prepared, base, selected, checkNotNull(family.cuts).rows)
+            pending = PointRound(prepared, base, selected, checkNotNull(family.cuts).rows, base.relaxedPoint)
             pointRound = pending
             policy.observe("Rounds")
             budget.funding?.charge(0L, 1024L + 64L * (base.fractional.size + base.relaxedPoint.size))
         }
-        if (budget.funding?.exhausted == true || cancellation()) {
-            pointRound = null
-            return pending.base.copy(primalStages = if (pending.reported) emptyMap() else pending.base.primalStages)
-        }
-        val result = advance(source, cancellation, cuts = true, cutMask = pending.mask)
-        if (!result.paused || result.callerAllocationDeclined || budget.funding?.exhausted == true || cancellation()) {
-            pointRound = null
-        }
-        val previousStages = if (pending.reported) emptyMap() else pending.base.primalStages
-        pending.reported = true
-        val stages = (previousStages.keys + result.primalStages.keys).associateWith { key ->
-            val before = previousStages[key] ?: 0L
-            val after = result.primalStages[key] ?: 0L
-            if ("Max" in key) maxOf(before, after) else before + after
-        }
-        val strongest = strongerLinearBound(pending.base.bound, result.bound)
-        val boundFamilies = if (strongest != null && strongest === pending.base.bound) {
-            pending.base.cutBoundFamilies
-        } else result.cutBoundFamilies
-        fun fallback() = pending.base.copy(bound = strongest, cutBoundFamilies = boundFamilies, primalStages = stages)
-        if (result.callerAllocationDeclined ||
-            (result.paused && (budget.funding?.exhausted == true || cancellation()))) return fallback()
-        val completed = !result.paused && budget.funding?.paused != true && !cancellation()
-        if (completed) {
-            policy.observeRound(pending.rows, result.evidence != null || result.incumbent != null ||
-                (strongest != null && strongest !== pending.base.bound))
-        }
-        if (!result.paused && result.evidence == null && result.incumbent == null && result.split == null) {
-            policy.observe("UnavailableRounds")
-            return fallback()
-        }
-        return result.copy(bound = strongest, cutBoundFamilies = boundFamilies, primalStages = stages,
-            advisoryPoint = pending.base.relaxedPoint.takeIf {
-                retainBasePoint && completed && result.incumbent == null && result.evidence == null
+        return continuePointRounds(source, cancellation, policy, pending, retainBasePoint)
+    }
+
+    private fun continuePointRounds(
+        source: SourceProofContext, cancellation: ExecutionControl, policy: LinearAuthorityPointCuts,
+        initial: PointRound, retainBasePoint: Boolean,
+    ): LinearAuthorityResult {
+        var pending = initial
+        val stages = pending.fallback.primalStages.toMutableMap()
+        fun publish(result: LinearAuthorityResult): LinearAuthorityResult =
+            result.copy(primalStages = stages, advisoryPoint = pending.firstPoint.takeIf {
+                retainBasePoint && result.incumbent == null && result.evidence == null
             })
+        while (budget.funding?.exhausted != true && !cancellation()) {
+            var point: PointObservation? = null
+            pointListener = { prepared, values -> if (point == null) point = PointObservation(prepared, values) }
+            val queried = try {
+                advance(source, cancellation, cuts = true, cutMask = pending.mask)
+            } finally {
+                pointListener = null
+            }
+            for ((key, count) in queried.primalStages) {
+                val previous = stages[key] ?: 0L
+                stages[key] = if ("Max" in key) maxOf(previous, count) else previous + count
+            }
+            val previous = pending.fallback
+            val result = queried.retainingBound(previous.bound, previous.cutBoundFamilies)
+            val fallback = previous.copy(bound = result.bound, cutBoundFamilies = result.cutBoundFamilies,
+                primalStages = emptyMap())
+            val stopped = budget.funding?.exhausted == true || cancellation()
+            if (queried.callerAllocationDeclined || (result.paused && stopped)) {
+                pointRound = null
+                return publish(fallback)
+            }
+            if (result.paused) {
+                pending.fallback = fallback
+                return publish(result)
+            }
+            pointRound = null
+            val terminal = result.evidence != null || result.incumbent != null
+            val improved = result.bound != null && result.bound !== previous.bound
+            if (!stopped && budget.funding?.paused != true) {
+                policy.observeRound(pending.rows, terminal || improved)
+                if (pending.continuation) {
+                    policy.observe("CompletedContinuationRounds")
+                    if (improved) policy.observe("ImprovedContinuationRounds")
+                }
+            }
+            val completed = if (terminal || result.split != null) result else {
+                policy.observe("UnavailableRounds")
+                fallback
+            }
+            if (terminal || stopped || budget.funding?.paused == true) return publish(completed)
+            val observed = point?.takeIf {
+                template?.cuts?.rows === pending.rows && it.query.installedCuts == pending.mask
+            } ?: return publish(completed)
+            val prepared = observed.query
+            val selected = cutLifecycle.containing("POINT_SELECTION") {
+                policy.select(pending.rows, prepared.coordinates, prepared.costs, prepared.checkedCuts,
+                    observed.values, prepared.installedCuts, cancellation, growOnly = true)
+            }
+            if (selected.size <= pending.mask.size || !selected.containsAll(pending.mask) ||
+                budget.funding?.exhausted == true || cancellation()) return publish(completed)
+            pointMask = selected
+            pending = PointRound(prepared, completed.copy(primalStages = emptyMap()), selected, pending.rows,
+                pending.firstPoint, continuation = true)
+            pointRound = pending
+            policy.observe("Rounds")
+            policy.observe("ContinuationRounds")
+            budget.funding?.charge(0L, 1024L + 64L * (completed.fractional.size + completed.relaxedPoint.size))
+        }
+        pointRound = null
+        return publish(pending.fallback)
     }
 
     private fun preparePointFamily(
