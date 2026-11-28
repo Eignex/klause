@@ -185,3 +185,10 @@ pb07-opb/OPT-SMALLINT-NLC/submittedPB07/manquinho/mds/normalized-mds_100_25_3
 # #4657 primary applicability includes both independently generated families.
 klause-generated-4657-v1/assignment-1
 klause-generated-4657-v1/production-1
+
+# #4655 frozen first use covers both independent lineages and their related encodings.
+# Provenance and custody: https://github.com/Eignex/klause/issues/4695#issuecomment-7229443576
+klause-generated-4655-v1/signal-mesh-11
+klause-generated-4655-v1/signal-mesh-17
+klause-generated-4655-v1/kiln-windows-10
+klause-generated-4655-v1/kiln-windows-16
