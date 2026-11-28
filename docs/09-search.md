@@ -577,7 +577,8 @@ discarded witness tail. Unconditional root runs remain separate from that index.
 Scoped survivor restrictions retain reversible before/after domains with their
 premises, level and undo position. Existing and late equality atoms recover
 conditional exclusions without enumerating the gaps. A tightened bound also cites
-earlier exclusions of allowed values on that side.
+earlier exclusions of allowed values on that side. A conditional membership premise
+retains its full allowed set so another reason can cite earlier exclusions from it.
 
 Root snapshot capture compares enumerable survivors with the saturated hole count,
 independently of numeric span. Sparse sets are captured as ascending survivor
@@ -626,7 +627,8 @@ residual edges if the value minimum or the remaining total capacity can receive 
 Maximum flow completes or reroutes these seeds before residual filtering or conflict
 explanation. For an open cover, a residual cut cites the domain restrictions that
 remove outside-cover choices from reached variables, even when the network omits
-the outside-value node.
+the outside-value node. A cut uses bounds and recorded carves or a survivor
+membership premise with any remaining outside choices excluded individually.
 
 Shared CP assertions also poll the search context's containing allowance. A cancelled
 assertion retracts to its completed parent and retains the same alternative for a

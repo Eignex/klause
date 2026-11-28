@@ -14,6 +14,8 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.exclusionLiteral
+import com.eignex.klause.propagation.latestSurvivorRestriction
+import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -95,11 +97,48 @@ internal class GlobalCardinalityPropagator(
             collectHoleAndBoundAntecedents(state, intArrayOf(x))?.forEach { add(it) }
         }
 
+        fun lacksOutside(x: Int) {
+            var membership = state.latestSurvivorRestriction(x)
+            if (membership == null) return lacksOutsideAfterBoundsAndHoles(x)
+            // A scoped set assumption has no literal establishing membership in its whole set.
+            while (membership != null && membership.level > 0 && membership.reason == null) {
+                membership = membership.previous
+            }
+            if (membership == null) return lacksOthers(x)
+
+            fun citeOutside(value: Long) {
+                state.work++
+                if (!coverIndexByValue.containsKey(value)) lacks(x, value)
+            }
+            if (membership.level == 0) {
+                membership.after.values.forEach { citeOutside(it) }
+            } else {
+                val premises = state.reasonOf(membership.reason) ?: return lacksOthers(x)
+                premises.forEach { add(it) }
+                requireNotNull(membership.allowed).forEach { citeOutside(it) }
+            }
+        }
+
+        private fun lacksOutsideAfterBoundsAndHoles(x: Int) {
+            bounds(x)
+            val d = state.intDomains[x]
+            val holes = state.holeHistVal[x] ?: return
+            for (i in 0 until holes.size) {
+                state.work++
+                val value = holes[i]
+                if (value in d.min..d.max && !coverIndexByValue.containsKey(value)) lacks(x, value)
+            }
+        }
+
+        private fun bounds(x: Int) {
+            val d = state.intDomains[x]
+            add(state.boundLiteral(x, true, d.min, state.undo.size, state.currentLevel))
+            add(state.boundLiteral(x, false, d.max, state.undo.size, state.currentLevel))
+        }
+
         fun countBounds(k: Int) {
             val cv = countVars ?: return
-            val d = state.intDomains[cv[k]]
-            add(state.boundLiteral(cv[k], true, d.min, state.undo.size, state.currentLevel))
-            add(state.boundLiteral(cv[k], false, d.max, state.undo.size, state.currentLevel))
+            bounds(cv[k])
         }
 
         fun presence() {
@@ -148,7 +187,7 @@ internal class GlobalCardinalityPropagator(
             // A missing outside edge can depend on domain restrictions even when the graph omits its node.
             if (!closed && xToOther[i] < 0 && state.currentLevel > 0) {
                 val root = state.rootDomains[x]
-                if (d !== root && mayHaveOutsideValue(root, cover.size.toLong())) lacksOthers(x)
+                if (d !== root && mayHaveOutsideValue(root, cover.size.toLong())) lacksOutside(x)
             }
         }
         for (k in cover.indices) countBounds(k)

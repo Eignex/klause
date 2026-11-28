@@ -29,6 +29,7 @@ internal class SurvivorRestrictionHistory(
     val level: Int,
     val position: Int,
     val reason: IntArray?,
+    val allowed: LongArray?,
     val previous: SurvivorRestrictionHistory?,
 )
 
@@ -36,16 +37,22 @@ internal fun PropagationState.recordSurvivorRestriction(
     v: Int,
     before: IntDomain,
     after: IntDomain,
+    survivors: LongArray,
     reason: IntArray?,
 ) {
     val histories = survivorRestrictionHistory ?: HashMap<Int, RevRef<SurvivorRestrictionHistory?>>()
         .also { survivorRestrictionHistory = it }
     val cell = histories.getOrPut(v) { RevRef(this, null) }
-    cell.set(SurvivorRestrictionHistory(before, after, currentLevel, undo.size, reason, cell.value))
+    // A conditional premise establishes the full allowed set. The intersection also needs prior exclusions.
+    val allowed = if (currentLevel > 0 && reason != null) survivors else null
+    cell.set(SurvivorRestrictionHistory(before, after, currentLevel, undo.size, reason, allowed, cell.value))
 }
 
+internal fun PropagationState.latestSurvivorRestriction(v: Int): SurvivorRestrictionHistory? =
+    survivorRestrictionHistory?.get(v)?.value
+
 private fun PropagationState.survivorRestrictionFor(v: Int, value: Long): SurvivorRestrictionHistory? {
-    var history = survivorRestrictionHistory?.get(v)?.value
+    var history = latestSurvivorRestriction(v)
     while (history != null) {
         if (value in history.before && value !in history.after) return history
         history = history.previous

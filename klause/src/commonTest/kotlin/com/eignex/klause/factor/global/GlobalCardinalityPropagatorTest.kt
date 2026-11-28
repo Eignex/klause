@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationResult
@@ -301,5 +302,55 @@ class GlobalCardinalityPropagatorTest {
         }
 
         assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
+    fun `an open flow prune should reuse a wide survivor premise and cite an earlier hole`() {
+        val low = -2500L
+        val high = 2500L
+        val openPresence = Lit.make(0, true)
+        val closedPresence = Lit.make(1, true)
+        val cover = longArrayOf(low, high, high + 1)
+        val session = PropagationSession(
+            Problem(
+                numBoolVars = 2,
+                numIntVars = 3,
+                intDomains = arrayOf(
+                    IntDomain(low, high),
+                    intDomainFromSurvivors(longArrayOf(low, high)),
+                    intDomainFromSurvivors(cover),
+                ),
+                factors = arrayOf<Factor>(
+                    GlobalCardinality(
+                        xs = intArrayOf(0, 1, 2), cover = cover,
+                        countLow = IntArray(3), countHigh = IntArray(3) { 1 },
+                        presents = IntArray(3) { openPresence },
+                    ),
+                    GlobalCardinality(
+                        xs = intArrayOf(0), cover = longArrayOf(low, 0, high),
+                        countLow = IntArray(3), countHigh = IntArray(3) { 1 },
+                        closed = true, presents = intArrayOf(closedPresence),
+                    ),
+                ),
+            ),
+        )
+        val state = session.explanationState
+        val missingOutside = session.equalityLit(0, 0)
+        check(session.seed(Assumptions.None.withBool(0, true).withIntHole(0, 0)) is PropagationResult.Implied)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
+
+        assertEquals(high + 1, session.intDomain(2).min)
+        val reason = assertNotNull(state.reasonOf(state.intMinAntecedents[2]))
+        assertEquals(
+            setOf(Lit.negate(openPresence), Lit.negate(closedPresence), missingOutside,
+                Lit.make(state.atomVarGe(2, high), false)),
+            reason.toSet(),
+        )
+
+        session.popLast()
+        assertIs<PropagationResult.Implied>(session.pinBool(1, false))
+        assertIs<PropagationResult.Implied>(session.pinInt(0, 1))
+        assertIs<PropagationResult.Implied>(session.pinInt(2, low))
     }
 }
