@@ -731,18 +731,22 @@ internal class LpScopedSolver(
         append: Boolean,
         compaction: LpLayoutRemap? = null,
     ): Boolean {
-        if (!next.state.canProjectWorkingModel(token)) {
+        val preparationGrant = if (preparationWorkLimit == Long.MAX_VALUE) null
+        else (preparationWorkLimit - preparationWork).coerceAtLeast(0L)
+        if (preparationGrant != null && preparationGrant == 0L) return false
+        if (preparationGrant == null && !next.state.canProjectWorkingModel(token)) {
             if (token()) return false
             retireNumerical()
             if (token()) return false
             publish(next)
             return true
         }
-        var replacementWorkLimit = workLimit
+        var replacementWorkLimit = if (preparationGrant == null) workLimit
+        else minOf(preparationGrant, workLimit.takeIf { it > 0L } ?: Long.MAX_VALUE)
         val components = solver as? ComponentLpSolver
         if (append && compaction == null && components != null) {
             preparationAttempts++
-            val adopted = appendComponentRows(next.state, components, token)
+            val adopted = appendComponentRows(next.state, components, token, replacementWorkLimit)
             if (adopted) {
                 preparationSuccesses++
                 publish(next)
@@ -750,8 +754,8 @@ internal class LpScopedSolver(
             }
             solver = null
             closeOwner(components)
-            if (workLimit > 0L) {
-                if (components.lastMetrics.workOps >= workLimit) return false
+            if (replacementWorkLimit > 0L) {
+                if (components.lastMetrics.workOps >= replacementWorkLimit) return false
                 replacementWorkLimit -= components.lastMetrics.workOps
             }
         }
@@ -811,8 +815,9 @@ internal class LpScopedSolver(
         next: LpExactState,
         components: ComponentLpSolver,
         token: ExecutionControl,
+        workBudget: Long,
     ): Boolean = try {
-        components.appendLocalRows(next, token, workLimit) { part, childToken, childWork ->
+        components.appendLocalRows(next, token, workBudget) { part, childToken, childWork ->
             newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
                 childWork, trackDegeneracy, context.engineFactory,
                 componentPricing(part, next.model.n, components.rowOnlyRows))

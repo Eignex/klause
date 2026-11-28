@@ -29,6 +29,13 @@ internal class PolynomialLpRelaxation private constructor(
     fun solve(column: Int? = null, upper: Boolean = false): CertifiedLpResult? =
         arithmetic.execution.handoff { lp.solve(column, upper) }
 
+    fun interval(column: Int): EnvelopeInterval = lp.interval(column)
+
+    fun positive(column: Int): Boolean = lp.positive(column)
+
+    fun narrow(column: Int, interval: EnvelopeInterval): Boolean =
+        arithmetic.execution.handoff { lp.narrow(column, interval) }
+
     fun center(point: List<BigFraction>, onQuery: () -> Unit): List<BigFraction> {
         val nonlinear = HashSet<Int>()
         for (product in products) {
@@ -147,7 +154,7 @@ internal class PolynomialLpRelaxation private constructor(
 
     override fun close() = lp.close()
 
-    private fun append(rows: List<ExactRationalInequality>): Boolean {
+    fun append(rows: List<ExactRationalInequality>): Boolean {
         val count = lp.rows.toLong() + rows.size
         arithmetic.matrixCells(count, lp.variables.toLong() + count + 1)
         return arithmetic.execution.handoff { lp.append(rows) }
@@ -160,16 +167,18 @@ internal class PolynomialLpRelaxation private constructor(
             arithmetic: PolynomialArithmetic,
             control: ExecutionControl,
             windows: Map<Int, EnvelopeInterval> = emptyMap(),
+            requireProducts: Boolean = true,
+            remainingWork: (() -> Long)? = null,
         ): PolynomialLpRelaxation? {
             val builder = PolynomialEnvelopeBuilder(atoms, variables, arithmetic, windows)
             try {
-                if (!builder.prepare()) return null
+                if (!builder.prepare(requireProducts)) return null
                 arithmetic.matrixCells(builder.rows.size.toLong(), builder.bounds.size.toLong() + builder.rows.size + 1)
             } catch (_: PolynomialResourceLimit) {
                 return null
             }
             val lp = arithmetic.execution.handoff {
-                CertifiedEnvelopeLp.prepare(builder.bounds, builder.rows, control)
+                CertifiedEnvelopeLp.prepare(builder.bounds, builder.rows, control, remainingWork)
             } ?: return null
             return PolynomialLpRelaxation(lp, builder.squares, builder.products, builder.bounds, arithmetic, variables)
         }
@@ -192,15 +201,14 @@ private class PolynomialEnvelopeBuilder(
     val products = ArrayList<PolynomialEnvelopeProduct>()
     private val columns = HashMap<Monomial, Int>()
 
-    fun prepare(): Boolean {
-        val nonlinear = atoms.any { atom ->
+    fun prepare(requireProducts: Boolean): Boolean {
+        if (requireProducts && atoms.none { atom ->
             arithmetic.step()
             atom.polynomial.terms.any { term ->
                 arithmetic.step()
                 term.monomial.variableCount > 1 || term.monomial.variables.any { term.monomial.exponent(it) > 1 }
             }
-        }
-        if (!nonlinear) return false
+        }) return false
         arithmetic.matrixCells(1, variables.toLong())
         repeat(variables) { variable ->
             arithmetic.step()
@@ -239,7 +247,7 @@ private class PolynomialEnvelopeBuilder(
                 PolynomialRelation.NE -> Unit
             }
         }
-        return columns.size > variables
+        return !requireProducts || columns.size > variables
     }
 
     private fun collectBound(atom: PolynomialAtom) {

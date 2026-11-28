@@ -293,6 +293,11 @@ refutes the relaxed scope; objective certificates bound source coordinates, whil
 LP points require the caller's original nonlinear witness check. Shared search
 owns integer rounding, antecedents and retraction.
 
+The transcendental adapter uses the same scoped owner for private function
+arguments and results. It spends the invocation's cumulative allowance on row
+generation, projections, numerical solves and exact certification. Only checked
+refutations and source-validated witnesses can decide a scope.
+
 Consumers decide when to request certified bounds, fixings, conflicts or witnesses
 and how to apply and retract them. Their policy stays outside the engine. Floating
 values used as guidance in this chapter (rounding targets, value preferences, source
