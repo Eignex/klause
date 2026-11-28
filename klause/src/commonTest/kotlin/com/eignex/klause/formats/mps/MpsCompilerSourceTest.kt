@@ -113,7 +113,7 @@ class MpsCompilerSourceTest {
             "ROWS\n N COST\n E DEF\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X DEF -1\n" +
                 " M1 'MARKER' 'INTEND'\n Z COST 1 DEF 1.0000000000000001\n" +
                 "BOUNDS\n BV B X\n FR B Z\nENDATA",
-        ).toProblem(semanticOverrides = SemanticOverrides(magnitudes = mpsLiteralMagnitudes))
+        ).toProblem()
 
         assertEquals(1, compiled.columns.count { it.real })
     }
@@ -173,7 +173,7 @@ class MpsCompilerSourceTest {
             "ROWS\n N COST\n E DEF\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X DEF -1e30\n" +
                 " M1 'MARKER' 'INTEND'\n Z COST 1 DEF 1e30\nRHS\n RHS DEF 1e30\n" +
                 "BOUNDS\n BV B X\n FR B Z\nENDATA",
-        ).toProblem()
+        ).toProblem(semanticOverrides = SemanticOverrides(magnitudes = mpsLiteralMagnitudes))
 
         assertEquals(1, compiled.columns.count { it.real })
     }
