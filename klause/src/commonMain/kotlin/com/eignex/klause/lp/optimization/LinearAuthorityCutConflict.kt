@@ -68,7 +68,7 @@ internal fun LinearAuthorityQuery.selectedCutConflict(
 }
 
 internal class RootCutCoverProjection(
-    query: LinearAuthorityQuery,
+    private val query: LinearAuthorityQuery,
     cancellation: ExecutionControl,
     onCost: (Long, Long) -> Unit,
     private val observe: (String, Long) -> Unit,
@@ -91,7 +91,11 @@ internal class RootCutCoverProjection(
         if (stopped) return null
         observe("DenseFiniteProjectionAttempts", 1L)
         return try {
-            projectFunded(cut)
+            if (!collected) {
+                sides.collect()
+                collected = true
+            }
+            projectRow(cut.inequality, cut.derivation) ?: projectWithSourceRow(cut)
         } catch (stop: AggregateStop) {
             observe("DenseFiniteProjection" + stop.reason, 1L)
             if (stop.reason != "ScalarLimit") stopped = true
@@ -99,8 +103,61 @@ internal class RootCutCoverProjection(
         }
     }
 
-    private fun projectFunded(cut: LinearAuthorityCut): SourceEvidence? {
-        val row = cut.inequality
+    private fun projectWithSourceRow(cut: LinearAuthorityCut): SourceEvidence? {
+        observe("DenseFiniteCorrelatedAttempts", 1L)
+        val original = cut.inequality
+        val workFloor = meter.remainingWork - minOf(meter.remainingWork, 8_192L)
+        for ((id, entry) in query.cited.withIndex()) {
+            if (meter.remainingWork <= workFloor) {
+                observe("DenseFiniteCorrelatedScanLimit", 1L)
+                break
+            }
+            meter.reserve(1L)
+            val (source, premise) = entry
+            if (id in query.inactive || premise !is SourceDerivation.Premise || source.supportSize < 2) continue
+            meter.reserve(1L, 128L)
+            val weights = linkedSetOf<BigFraction>()
+            source.forEachCoefficient { coordinate, coefficient ->
+                meter.reserve(1L)
+                val selected = original.coefficient(coordinate)
+                if (coordinate.kind == SourceCoordinate.Kind.Real && selected != null &&
+                    (selected < BigFraction.ZERO) != (coefficient < BigFraction.ZERO)) {
+                    val weight = meter.multiply(selected.negated(), meter.number(coefficient.reciprocal()))
+                    if (weight !in weights) {
+                        meter.reserve(1L, 64L)
+                        weights += weight
+                    }
+                }
+                true
+            }
+            for (weight in weights) {
+                if (meter.remainingWork <= workFloor) break
+                meter.reserve(1L + original.supportSize + source.supportSize,
+                    256L + 96L * (original.supportSize + source.supportSize))
+                val activity = original.coefficients.toMutableMap()
+                source.forEachCoefficient { coordinate, coefficient ->
+                    val value = meter.add(activity[coordinate] ?: BigFraction.ZERO, meter.multiply(weight, coefficient))
+                    if (value.isZero) activity.remove(coordinate) else activity[coordinate] = value
+                    true
+                }
+                val rhs = meter.add(original.rhs, meter.multiply(weight, source.rhs))
+                val row = SourceInequality(activity, rhs, original.strict || source.strict)
+                val proof = SourceDerivation.Combination(listOf(
+                    SourceDerivation.Combination.Term(BigFraction.ONE, cut.derivation),
+                    SourceDerivation.Combination.Term(weight, premise),
+                ))
+                observe("DenseFiniteCorrelatedRows", 1L)
+                projectRow(row, proof, correlated = true)?.let {
+                    observe("DenseFiniteCorrelatedCovered", 1L)
+                    return it
+                }
+            }
+        }
+        return null
+    }
+
+    private fun projectRow(row: SourceInequality, proof: SourceDerivation,
+        correlated: Boolean = false): SourceEvidence? {
         meter.reserve(1L + row.supportSize, 256L + row.supportSize * 160L)
         val activity = row.coefficients
         val integers = activity.entries.filter { it.key.kind == SourceCoordinate.Kind.Integer }
@@ -113,19 +170,16 @@ internal class RootCutCoverProjection(
             rightSize.compareTo(leftSize)
         }.take(8)
         val coefficients = retaining.associate { it.key to meter.number(it.value) }
-        if (!collected) {
-            sides.collect()
-            collected = true
-        }
         var rhs = meter.number(row.rhs)
         var strict = row.strict
-        val terms = arrayListOf(SourceDerivation.Combination.Term(BigFraction.ONE, cut.derivation))
+        val terms = arrayListOf(SourceDerivation.Combination.Term(BigFraction.ONE, proof))
         for ((coordinate, coefficient) in activity) {
             if (coordinate in coefficients) continue
             meter.number(coefficient)
             val side = sides.opposite(coordinate, needsLower = coefficient > BigFraction.ZERO)
             if (side == null) {
-                observe("DenseFiniteProjectionMissing" + coordinate.kind + "Side", 1L)
+                observe(if (correlated) "DenseFiniteCorrelatedMissingSide"
+                    else "DenseFiniteProjectionMissing" + coordinate.kind + "Side", 1L)
                 return null
             }
             val weight = meter.multiply(coefficient.negated(), meter.number(side.coefficient.reciprocal()))
@@ -139,7 +193,7 @@ internal class RootCutCoverProjection(
         }
         meter.arithmetic(extreme, rhs)
         if (extreme < rhs || (!strict && extreme == rhs)) {
-            observe("DenseFiniteProjectionNoCover", 1L)
+            observe(if (correlated) "DenseFiniteCorrelatedNoCover" else "DenseFiniteProjectionNoCover", 1L)
             return null
         }
         val scale = integerScale(coefficients.values, meter, { _, _ -> })

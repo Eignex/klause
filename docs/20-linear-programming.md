@@ -648,6 +648,13 @@ withholds the cut. Slack and scope ordering choose premises only. Every candidat
 keeps its owners and nested derivation and needs source verification before
 admission.
 
+The finite root clause receiver can project installed mixed cuts into binary
+covers. After an independent bound projection declines, a bounded scan combines
+the cut with an active original row at a positive weight that cancels a shared
+real term. Remaining omitted terms need proven opposite sides. The resulting
+integer inequality keeps the cut and every premise in its nested derivation,
+and the receiver checks each cover refutation in the accepted source scope.
+
 ### Root preparation
 
 Finite satisfaction and optimization share root hull pruning and cut harvesting;

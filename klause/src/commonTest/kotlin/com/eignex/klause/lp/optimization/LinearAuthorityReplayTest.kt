@@ -61,6 +61,27 @@ class LinearAuthorityReplayTest : RuntimeInitializedTest() {
     )
 
     @Test
+    fun `root cut projection should preserve a coupled continuous lower side`() {
+        val row = SourceInequality(mapOf(x to BigFraction.ONE, r to BigFraction.ONE, s to BigFraction.ONE),
+            BigFraction.ofLong(3) * half)
+        val context = SourceProofContext(source.scope, setOf(x, r, s), mapOf(
+            "selected" to SourcePremise(row),
+            "joint lower" to SourcePremise(SourceInequality(
+                mapOf(r to BigFraction.MINUS_ONE, s to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
+            "r lower" to SourcePremise(SourceInequality(mapOf(r to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+            "s lower" to SourcePremise(SourceInequality(mapOf(s to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+        ))
+        val query = assertNotNull(LinearAuthorityQuery.prepare(context, null, ExecutionControl.Never))
+        val cut = LinearAuthorityCut(0, row, SourceDerivation.Premise("selected"), mixed = true)
+
+        val offer = RootCutCoverProjection(query, ExecutionControl.Never, { _, _ -> }, { _, _ -> }).project(cut)
+
+        val expected = SourceClaim.Consequence(SourceInequality(mapOf(x to BigFraction.ONE), BigFraction.ZERO))
+        assertEquals(expected, assertNotNull(offer).claim)
+        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(context).verify(offer))
+    }
+
+    @Test
     fun `a checked conditional candidate should refute receiving bounds without LP installation`() {
         val restricted = source.atScope(source.scope.copy(condition = SourceCondition(
             upper = mapOf(x to BigFraction.ZERO))))
