@@ -86,7 +86,9 @@ copy; an artificial box never authorizes a source proof, ray or bound.
 
 [simplex.basis](../klause/src/commonMain/kotlin/com/eignex/klause/simplex/basis)
 owns sparse and small dense elimination, DFS reach, Forrest-Tomlin updates, logical
-repair, indexed forward/transpose solves and rational factors. Each owner has fixed
+repair, indexed forward/transpose solves and rational factors. The sparse builder
+verifies trailing identity bases directly and emits their factors with the same
+work and interruption accounting as singleton elimination. Each owner has fixed
 dimension, both permutations and three-valued update results. Mutable coefficient
 inputs are captured defensively before use. Dense partial-pivot LU is selected only
 for dimensions 2–6 with at least 50% density in the selected basis and a pivot policy
