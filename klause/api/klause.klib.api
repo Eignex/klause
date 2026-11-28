@@ -401,6 +401,7 @@ final enum class com.eignex.klause.lp/HullFamily : kotlin/Enum<com.eignex.klause
 }
 
 final enum class com.eignex.klause.meta.coreguided/CoreRefinementMode : kotlin/Enum<com.eignex.klause.meta.coreguided/CoreRefinementMode> { // com.eignex.klause.meta.coreguided/CoreRefinementMode|null[0]
+    enum entry AUTO // com.eignex.klause.meta.coreguided/CoreRefinementMode.AUTO|null[0]
     enum entry DELETION // com.eignex.klause.meta.coreguided/CoreRefinementMode.DELETION|null[0]
     enum entry NONE // com.eignex.klause.meta.coreguided/CoreRefinementMode.NONE|null[0]
     enum entry REASONS // com.eignex.klause.meta.coreguided/CoreRefinementMode.REASONS|null[0]

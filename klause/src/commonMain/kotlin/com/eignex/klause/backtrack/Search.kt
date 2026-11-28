@@ -16,6 +16,7 @@ import com.eignex.klause.propagation.RetainedBooleanClause
 import com.eignex.klause.propagation.VarKind
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.projectSeedCore
+import com.eignex.klause.propagation.projectTreeCore
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
 import com.eignex.klause.solver.result.SolveStatsSink
@@ -53,19 +54,11 @@ import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.IntHashSet
 
 // Null when there is no assumption layer or no level was touched.
 internal fun BacktrackSolver.projectTouchedToAssumptions(input: Assumptions, levels: IntArray): Assumptions? {
     if (input.isEmpty || levels.isEmpty()) return null
     return projectSeedConflictToAssumptions(input, levels)
-}
-
-internal fun touchedToArray(touched: IntHashSet?): IntArray {
-    if (touched == null || touched.isEmpty()) return emptyIntArray()
-    val out = touched.toIntArray()
-    out.sort()
-    return out
 }
 
 // A seed-only contradiction has no factor core, reported as absent rather than empty.
@@ -78,9 +71,8 @@ internal fun coreOf(unsat: PropagationResult.Unsat): UnsatCore? = if (unsat.conf
 internal sealed interface SearchOutcome {
     data class Found(val sample: Sample) : SearchOutcome
 
-    // core is non-null only when root propagation forced the exhaustion. touchedAssumptionLevels holds a jointly
-    // refuted seed prefix at propagation or the full seed range after tree exhaustion, for assumption-core
-    // projection.
+    // core is non-null only when root propagation forced exhaustion. The assumption levels name jointly refuted
+    // premises, with the applied seed prefix or full tree seed range as the certified fallback.
     data class Exhausted(
         val core: UnsatCore? = null,
         val touchedAssumptionLevels: IntArray = emptyIntArray(),
@@ -117,7 +109,7 @@ internal class CpSatisfactionTraversal(
     projection: PropagationProblem = PropagationProblem(problem),
     private val deferredInitialization: Boolean = false,
     singleModel: Boolean = false,
-    projectAssumptionCore: Boolean = false,
+    private val coreProjection: ExecutionControl? = null,
     preparedSession: PropagationSession? = null,
     preparedSeed: PropagationResult? = null,
     private val rebindable: Boolean = false,
@@ -185,6 +177,7 @@ internal class CpSatisfactionTraversal(
     // The verdict the root reached before any search, handed out by the first next().
     private var currentAssumptions = params.assumptions
     private var rootOutcome: SearchOutcome? = null
+    private var seedConflict: PropagationResult.Unsat? = null
     val hasRootOutcome: Boolean get() = rootOutcome != null
     val preparationPending: Boolean get() = sharedSession != null && run == null && rootOutcome == null
     private var closed = false
@@ -249,15 +242,11 @@ internal class CpSatisfactionTraversal(
                 cp.session.sharedLearningPosition = session::retainedLearningPosition
             }
             val seed = preparedSeed ?: cp.session.seed(params.assumptions)
-            val seeded = if (projectAssumptionCore && seed is PropagationResult.Unsat) {
-                cp.session.projectSeedCore(params.assumptions, seed, propagationCancellation)
-            } else seed
             cp.rebase()
-            rootOutcome = if (seeded is PropagationResult.Unsat || cp.session.isUnsatAtRoot) {
+            rootOutcome = if (seed is PropagationResult.Unsat || cp.session.isUnsatAtRoot) {
                 val core = (problem.baked as? PropagationResult.Unsat)?.let(::coreOf)
-                val touched = (seeded as? PropagationResult.Unsat)?.conflictLevels?.let { levels ->
-                    touchedToArray(IntHashSet().also { touched -> levels.forEach(touched::add) })
-                } ?: emptyIntArray()
+                if (coreProjection != null) seedConflict = seed as? PropagationResult.Unsat
+                val touched = (seed as? PropagationResult.Unsat)?.conflictLevels ?: emptyIntArray()
                 SearchOutcome.Exhausted(core, touched)
             } else {
                 null
@@ -397,9 +386,22 @@ internal class CpSatisfactionTraversal(
         }
         rootOutcome?.let { outcome ->
             rootOutcome = null
-            if (outcome is SearchOutcome.Exhausted && !outcome.indeterminate) onCompletedQuery?.invoke(cp.session, true)
+            val seed = seedConflict
+            seedConflict = null
+            var result = outcome
+            if (outcome is SearchOutcome.Exhausted && !outcome.indeterminate) {
+                if (seed != null && coreProjection != null) {
+                    val projected = cp.session.projectSeedCore(currentAssumptions, seed, coreProjection)
+                    if (projected !== seed) {
+                        noteCoreProjection("coreSeedPremisesRemoved", seed.conflictLevels.size,
+                            projected.conflictLevels.size)
+                        result = outcome.copy(touchedAssumptionLevels = projected.conflictLevels)
+                    }
+                }
+                onCompletedQuery?.invoke(cp.session, true)
+            }
             finishQuery()
-            return outcome
+            return result
         }
         traversal.clauseExchangeEnded = false
         return when (val event = checkNotNull(run).next()) {
@@ -412,13 +414,16 @@ internal class CpSatisfactionTraversal(
             }
 
             SearchRunEvent.Exhausted -> {
+                val total = currentAssumptions.numBools + currentAssumptions.numInts +
+                    (if (traversal.retainedRoot) 1 else 0)
+                val projected = if (coreProjection == null || traversal.retainedRoot) null else {
+                    cp.session.projectTreeCore(currentAssumptions, cp.lastConflict, coreProjection)
+                }
+                if (projected != null) noteCoreProjection("coreTreePremisesRemoved", total, projected.size)
                 onCompletedQuery?.invoke(cp.session, true)
                 finishQuery()
-                // Learned decision levels describe traversal, not every premise of the exhausted tree.
-                SearchOutcome.Exhausted(touchedAssumptionLevels = IntArray(
-                    currentAssumptions.numBools + currentAssumptions.numInts +
-                        (if (traversal.retainedRoot) 1 else 0),
-                ) { it + 1 })
+                // Chronological exhaustion has no single conflict clause over the query root.
+                SearchOutcome.Exhausted(touchedAssumptionLevels = projected ?: IntArray(total) { it + 1 })
             }
 
             SearchRunEvent.Indeterminate.Component -> {
@@ -446,6 +451,10 @@ internal class CpSatisfactionTraversal(
         }
     }
 
+    private fun noteCoreProjection(metric: String, original: Int, projected: Int) {
+        if (projected < original) sink?.search?.noteInprocessing(metric, (original - projected).toLong())
+    }
+
     private fun finishQuery() {
         if (!rebindable) close()
     }
@@ -453,6 +462,7 @@ internal class CpSatisfactionTraversal(
     override fun close() {
         if (closed) return
         closed = true
+        seedConflict = null
         initialization = null
         run = null
         sharedSession = null
@@ -468,6 +478,7 @@ internal class CpSatisfactionTraversal(
     fun closeAfter(failure: Throwable) {
         if (closed) return
         closed = true
+        seedConflict = null
         initialization = null
         run = null
         sharedSession = null

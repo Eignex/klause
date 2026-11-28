@@ -70,8 +70,9 @@ class SeedCoreProjectionTest(private val nativeSat: Boolean, private val pinValu
         val session = PropagationSession(problem, nativeSat = nativeSat)
         val pins = Assumptions(bools = mapOf(0 to pinValue, 1 to pinValue, 2 to pinValue))
         val conflict = assertIs<PropagationResult.Unsat>(session.seed(pins))
+        var polls = 0
 
-        val projected = session.projectSeedCore(pins, conflict, ExecutionControl { true })
+        val projected = session.projectSeedCore(pins, conflict, ExecutionControl { ++polls >= 3 })
 
         assertContentEquals(conflict.conflictLevels, projected.conflictLevels)
     }

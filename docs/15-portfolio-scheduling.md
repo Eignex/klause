@@ -865,8 +865,8 @@ pseudo-Boolean rows or their reifications only, within fixed size limits on Bool
 columns, factors and literal entries, when pseudo-Boolean row constants fit signed
 words and the sum of the objective's absolute coefficients and constant fits the
 exact scalar range below `2^53`. It excludes integer and real columns. Eligibility
-scanning is cancellable and charges the containing invocation; unsupported or
-interrupted eligibility keeps the ordinary delayed, unrefined policy. The trial keeps
+scanning is cancellable and charges the containing invocation. Other cases keep
+ordinary delayed admission. The trial keeps
 ordinary complete-worker coverage, worker positions, seeds and its initial auxiliary
 allowance, and explicit core settings, arm counts, recipes, annotations, backtrack
 edits and work diagnostics keep their selected policy.
@@ -880,18 +880,19 @@ complete-worker coverage and auxiliary limits stay fixed, including the containi
 work allowance in diagnostic schedules, and the control does not expand core
 eligibility.
 
-`core-refinement=none|reasons|deletion` selects the refinement for curated and
-directly selected core workers. Reason refinement projects a seed proof through
-the [historical reasons](10-learning.md#explanation-lifetime) of the existing
-query, without another propagation session or solve; unsupported seed conflicts
-and tree exhaustion keep their certified cores. Deletion tries removing each
-member of a completed core with a fresh propagation refutation of the augmented
-hard model and the caller pins, over built-in projections of clauses and reified
-cardinalities within small fixed size limits. It never removes the final member,
-keeps the certified core on a stop, shares the worker's work and active-time
-allowances, performs no search and does not promise a minimal core: members
-whose refutation needs search stay. Caller conditions stay attached to every
-augmented query.
+`core-refinement=auto|none|reasons|deletion` selects refinement for curated and
+directly selected core workers. Ordinary workers project completed seed and tree
+conflicts through the existing query's
+[historical reasons](10-learning.md#explanation-lifetime). For a small core
+refuted without decisions, `auto` can also test deletion of up to two of its
+cheapest members under a bounded allowance. The eligible early nonuniform trial
+uses `reasons`. Explicit `deletion` tests each member of an eligible core, up to
+its work limit. Each trial propagates the augmented hard model with all caller
+conditions and the remaining soft pins. Trials use a private session over clauses,
+cardinalities and supported integral linear and pseudo-Boolean rows, and charge
+the containing worker for preparation and propagation. An interrupted refinement
+preserves the certified core. The worker installs the selected core and computes
+its payment from the minimum remaining exact weight before updating the bound.
 
 Selecting `core-guided` directly also accepts exact integer costs over columns whose
 source bounds are closed on both sides; curated pools admit it only for Boolean

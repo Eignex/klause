@@ -30,7 +30,7 @@ internal fun weightedCoreDefaultScenario(
         scenario.engine != EngineMix.MIXED || scenario.explicitArms || options.explicitArms ||
         scenario.arms != PortfolioScenario.DEFAULT_ARMS || scenario.btPool != null || scenario.lsPool != null ||
         scenario.btEdit != null || scenario.annotationArm != null || scenario.diagnosticWorkLimit != null ||
-        scenario.earlyCoreAdmission || scenario.coreRefinement != CoreRefinementMode.NONE
+        scenario.earlyCoreAdmission || scenario.coreRefinement != CoreRefinementMode.AUTO
     ) return scenario
     val reader = options.reader()
     if (reader[ExecutionOption.coreEarly] != null || reader[ExecutionOption.coreRefinement] != null) return scenario

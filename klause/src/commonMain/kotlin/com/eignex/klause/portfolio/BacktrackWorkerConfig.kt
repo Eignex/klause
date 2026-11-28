@@ -40,7 +40,7 @@ internal class BacktrackWorkerConfig(
     val recipe: BacktrackRecipe,
     internal val zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
     private val toleranceCheck: ((Sample) -> Boolean)? = null,
-    private val coreRefinement: CoreRefinementMode = CoreRefinementMode.NONE,
+    private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     private val onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
     private val onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
     private val numericalLp: Boolean = false,
