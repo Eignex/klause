@@ -237,6 +237,25 @@ class SparseLpAdmissionTest {
     }
 
     @Test
+    fun `overlapping source rows can decline before compact assembly`() {
+        val width = 12
+        val rowCount = 201
+        val columns = IntArray(width) { it }
+        val row = Linear(IntArray(width) { 1 }, columns, LinearOp.GE, 1)
+        val problem = Problem(0, width, Array(width) { IntDomain(0, 1) }, List(rowCount) { row })
+        var admission: SparseLpAdmission? = null
+
+        sequence<Unit> {
+            admission = prepareSparseLpAdmission(problem, LinearObjective(intCoefficients = LongArray(width)),
+                automatic = true)
+        }.forEach { }
+
+        val declined = requireNotNull(admission)
+        assertEquals(1L, declined.metrics["DeclineSourceFactorForecast"])
+        assertTrue(declined.work < 32L * (rowCount.toLong() * (width + 1) + width))
+    }
+
+    @Test
     fun `disabled source preparation should remain disabled during sparse admission`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
             listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)),

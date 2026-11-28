@@ -405,6 +405,10 @@ under the existing root and solve allowances. Resolved cut plans keep the ordina
 LP path. A scan can decline once its nonzero and fill counts exceed the funded
 pass forecast. The diagnostic observer records completed admission decisions and their evaluated
 guards, including preparation and query allowances at the producer and helper.
+When funding covers a topology scan, the integer-only path can also decline
+before compact assembly if declared row connectivity and pair incidence fail
+the factor forecast. Emitted layouts have their own forecast because implied
+rows and unused columns can be absent.
 The compact forecast covers the initial factor attempt and full source pass.
 When the component-based factor forecast exceeds the hard limit, a compact
 layout with exactly representable integer scalars can reserve that entire limit.
