@@ -994,28 +994,62 @@ class PropagationSession private constructor(
         captureAttachment: Boolean = false,
     ): PropagationResult =
         registerAndPropagate(base = state.undoTop, attachmentStage = if (captureAttachment) "row" else null) {
-            val before = state.work
-            try {
-                state.addLearnedIntegerRow(row, lbd)
-            } finally {
-                state.integerRowAttachmentWork += state.work - before
-            }
+            registerIntegerRow(row, lbd)
         }
+
+    private fun registerIntegerRow(row: IntegerConflictRow, lbd: Int): Int {
+        val before = state.work
+        try {
+            return state.addLearnedIntegerRow(row, lbd)
+        } finally {
+            state.integerRowAttachmentWork += state.work - before
+        }
+    }
 
     internal fun addLearnedIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): PropagationResult {
         val publicationBase = state.undoTop
         val capture = state.arithmeticLearningTrace?.beginIntegerAttachment(state, decisionLevel) == true
-        if (state.integerRowAdmission) {
-            val result = addLearnedIntegerRow(learned.row, learned.lbd, capture)
-            if (result is PropagationResult.Unsat || fixpointCancelled) return result
-        } else {
+        val fallback = learned.fallbackClause
+        val defer = try {
+            state.integerRowAdmission && decisionLevel > 0 && liveIntegerFallbackUnit(fallback.literals)
+        } catch (_: FinitePropagationInterrupted) {
+            state.runCancelled = true
+            return PropagationResult.Implied.EMPTY
+        }
+        if (!state.integerRowAdmission) {
             state.integerRowAdmissionsDeclined++
             state.arithmeticLearningTrace?.record("integer.decline.admission-disabled")
+        } else if (!defer) {
+            val result = addLearnedIntegerRow(learned.row, learned.lbd, capture)
+            if (result is PropagationResult.Unsat || fixpointCancelled) return result
         }
-        val fallback = learned.fallbackClause
-        return registerAndPropagate(base = publicationBase, attachmentStage = if (capture) "clause" else null) {
+        val result = registerAndPropagate(base = publicationBase, attachmentStage = if (capture) "clause" else null) {
             state.addLearnedClause(Clause(fallback.literals), fallback.lbd)
         }
+        if (defer && result is PropagationResult.Implied && !fixpointCancelled) {
+            // Publish the unit clause's fixpoint before letting the row take part in a later fixpoint.
+            val factor = registerIntegerRow(learned.row, learned.lbd)
+            noteLearnedAttachment(factor)
+            state.deferLearnedAttachment(factor)
+            if (capture) state.arithmeticLearningTrace?.record("attachment.row-deferred", factor.toLong())
+        }
+        return result
+    }
+
+    private fun liveIntegerFallbackUnit(literals: IntArray): Boolean {
+        var open = false
+        for (literal in literals) {
+            state.checkFiniteWork()
+            when (state.litTruth(literal)) {
+                true -> return false
+                false -> Unit
+                null -> {
+                    if (open) return false
+                    open = true
+                }
+            }
+        }
+        return open
     }
 
     internal fun learnedConstraintSatisfied(learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint): Boolean =
@@ -1052,10 +1086,7 @@ class PropagationSession private constructor(
             state.runCancelled = true
             return PropagationResult.Implied.EMPTY
         }
-        state.factorAttribution?.let {
-            if (state.nativeEngine == null) it.admit(state.factorAt(newFid))
-            else if (it.admissionFamilies != 0) it.note(it.admissionFamilies, FactorAttribution.Metric.Learned)
-        }
+        noteLearnedAttachment(newFid)
         val propagationBase = if (attachmentStage != null) state.undoTop else 0
         val conflict = state.runToFixpoint(allFactors = false, initialFactor = newFid, cancellation = cancellation)
         if (attachmentStage != null) {
@@ -1070,6 +1101,13 @@ class PropagationSession private constructor(
         if (state.runCancelled) return PropagationResult.Implied.EMPTY
         levelStates[levelTop - 1] = state.mark()
         return impliedSince(base)
+    }
+
+    private fun noteLearnedAttachment(factor: Int) {
+        state.factorAttribution?.let {
+            if (state.nativeEngine == null) it.admit(state.factorAt(factor))
+            else if (it.admissionFamilies != 0) it.note(it.admissionFamilies, FactorAttribution.Metric.Learned)
+        }
     }
 
     /**

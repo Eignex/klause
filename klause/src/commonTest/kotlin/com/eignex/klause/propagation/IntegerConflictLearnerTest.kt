@@ -48,6 +48,27 @@ import kotlin.test.assertTrue
 
 class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     @Test
+    fun `an asserting nonroot clause should publish before its retained row fires`() {
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            )), pbLearning = false).apply { enableIntegerRowLearning() }
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+        native.popToLevel(learned.backjumpLevel)
+
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned))
+
+        assertEquals(1L, native.intDomain(0).max)
+        assertEquals(0L, native.learnedLifecycle()["learningIntegerAsserted"] ?: 0L)
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 3))
+        assertEquals(0L, native.intDomain(0).max)
+        assertEquals(1L, native.learnedLifecycle()["learningIntegerConsumed"])
+    }
+
+    @Test
     fun `disabled row admission should keep the completed derivation and clause fallback`() {
         val sessions = listOf(false, true).map { admission ->
             PropagationSession(Problem(0, 3,
