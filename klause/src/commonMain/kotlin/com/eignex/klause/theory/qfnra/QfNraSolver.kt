@@ -281,12 +281,14 @@ internal class QfNraQuery(
                     (boolCount <= MAX_WITNESS_BOOLS && reducedFormula.refuteBooleans(arithmetic, MAX_WITNESS_ATOMS,
                         MAX_WITNESS_TERMS, MAX_WITNESS_BITS))
                 )
-            if (refuted) null else WitnessProbe(reducedFormula, boolCount, arithmetic, algebraic, work)
-                .also {
-                    it.failureCapture = failureCapture
-                    it.captureSnapshot = progress.searchSnapshot
-                }
-                .probeWitness(realCount, fixed, work::coupled)
+            if (refuted) null else measureWitnessSplit(WitnessSplitPhase.PROBE, work) {
+                WitnessProbe(reducedFormula, boolCount, arithmetic, algebraic, work)
+                    .also {
+                        it.failureCapture = failureCapture
+                        it.captureSnapshot = progress.searchSnapshot
+                    }
+                    .probeWitness(realCount, fixed, work::coupled)
+            }
         }
         probeCompleted = true
         if (refuted || witness != null) {
@@ -1263,7 +1265,10 @@ internal class WitnessProbe(
             retentionVariables = active.toSet()
         }
         val variables = active.sorted()
-        val rows = affineRows(affine, variables) ?: return null
+        val rows = if (affine.isEmpty()) affineRows(affine, variables) else {
+            measureWitnessSplit(WitnessSplitPhase.AFFINE, work) { affineRows(affine, variables) }
+        }
+        if (rows == null) return null
         val pivots = rows.map { row ->
             variables.indices.first { column ->
                 arithmetic.step()
@@ -1283,7 +1288,9 @@ internal class WitnessProbe(
                 it.dyadicAttempts += minOf(1L, Long.MAX_VALUE - it.dyadicAttempts)
                 it.dyadicPreExtraction = true
             }
-            dyadicBase(atoms, atomTermCounts, seed, active, fixed).also { base ->
+            measureWitnessSplit(WitnessSplitPhase.DYADIC, work) {
+                dyadicBase(atoms, atomTermCounts, seed, active, fixed)
+            }.also { base ->
                 work?.let {
                     it.dyadicPreExtraction = false
                     if (base != null) it.dyadicBases += minOf(1L, Long.MAX_VALUE - it.dyadicBases)
@@ -1680,7 +1687,7 @@ internal class WitnessProbe(
             if (sameCoupledPoint(base, previousBase) && sameCoupledPoint(direction, previousDirection)) return null
         }
         seen.add(base to direction)
-        return coupledLine(atoms, base, direction)
+        return measureWitnessSplit(WitnessSplitPhase.LINE, work) { coupledLine(atoms, base, direction) }
     }
 
     private fun sameCoupledPoint(left: List<BigFraction>, right: List<BigFraction>): Boolean {
@@ -1746,6 +1753,7 @@ internal class WitnessProbe(
 
     private fun admittedFraction(value: BigFraction): Boolean {
         arithmetic.step()
+        witnessSplitFraction()
         return value.num.magnitudeBitLength() <= MAX_WITNESS_BITS &&
             value.den.magnitudeBitLength() <= MAX_WITNESS_BITS
     }
