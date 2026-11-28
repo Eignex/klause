@@ -139,7 +139,10 @@ internal fun QuadraticOptimizationResult.WithIncumbent.publicationBound(): Quadr
 }
 
 internal enum class PolynomialPublicationAuthority {
-    NONE, BOUND, GAP, ATTAINED,
+    NONE,
+    BOUND,
+    GAP,
+    ATTAINED,
 }
 
 internal fun QuadraticOptimizationResult.WithIncumbent.withPublicationAuthority(
