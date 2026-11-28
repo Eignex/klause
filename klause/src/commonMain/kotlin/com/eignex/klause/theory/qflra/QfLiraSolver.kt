@@ -251,10 +251,16 @@ class ExactLiraSearchComponent internal constructor(
     private val partialLinearSharedInputs = HashMap<ExactOrderedTerms, List<PartialLinearSide?>>()
     private var partialLinearEvaluations = 0L
     private var partialLinearUnchanged = 0L
-    private var partialLinearCost = false
+    private var partialLinearCost = true
     private var partialLinearProducerNs = 0L
     private var partialLinearAssertionNs = 0L
     private var partialLinearNumericalNs = 0L
+    private var phase9InstallNs = 0L
+    private var phase9ScopeNs = 0L
+    private var phase9RetractNs = 0L
+    private var phase9PointNs = 0L
+    private var phase9HintNs = 0L
+    private var phase9WitnessNs = 0L
     private var linearOperationStops = 0L
     private var sourceInstalled = false
     private var solveContext = LpSolveContext.Production
@@ -327,6 +333,7 @@ class ExactLiraSearchComponent internal constructor(
     private val lp: LpPropagator by lpDelegate
     private val systemDelegate = lazy {
         LiveQfLraSystem(model, lp, exactForms, strictMargin = model.numIntVars == 0, preparationStop = lpStop)
+            .also { it.observeAssertionCost = true }
     }
     private val system by systemDelegate
 
@@ -697,6 +704,10 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun capturePointHints(point: List<BigFraction>, context: SearchContext) {
+        measurePartialLinearPhase({ phase9HintNs += it }) { capturePointHintsWithin(point, context) }
+    }
+
+    private fun capturePointHintsWithin(point: List<BigFraction>, context: SearchContext) {
         pointHintValues = null
         val rows = pointHintRows ?: return
         if (point.size != model.numRealVars + model.numIntVars || operationStop() || pointHintStop()) return
@@ -972,13 +983,22 @@ class ExactLiraSearchComponent internal constructor(
             endOperation(context)
         }
     }
-    override fun retract(decisionLevel: Int) = lp.retract(decisionLevel)
+    override fun retract(decisionLevel: Int) =
+        measurePartialLinearPhase({ phase9RetractNs += it }) { lp.retract(decisionLevel) }
     override fun onRestart(context: SearchContext) {
         floatCandidate = null
         pointHintValues = null
         lp.onRestart(context)
     }
     override fun close() {
+        if (systemDelegate.isInitialized()) {
+            val cost = partialLinearPropagationStats
+            println("; phase9-component ${hashCode()} $completeTraversalObserved ${model.numRealVars} " +
+                "${preparedRows.size} $phase9InstallNs $phase9ScopeNs $phase9RetractNs " +
+                "${cost.producerNs} ${cost.sourceAssertionNs} ${cost.sourceDefinitionNs} ${cost.sourceBoundNs} " +
+                "${cost.numericalQueryNs} $phase9PointNs $phase9HintNs $phase9WitnessNs " +
+                "${cost.visited} ${cost.sourceRowVisits} ${cost.sourceBoundSides}")
+        }
         floatCandidate = null
         partialLinearSharedInputs.clear()
         partialLinearInputModel = null
@@ -1344,7 +1364,9 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun installSource(): Boolean {
         if (sourceInstalled) return true
-        return system.install().also { sourceInstalled = it }
+        return measurePartialLinearPhase({ phase9InstallNs += it }) {
+            system.install().also { sourceInstalled = it }
+        }
     }
 
     private fun assertSource(context: SearchContext): Boolean {
@@ -1359,7 +1381,10 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun assertSourceWithin(context: SearchContext): Boolean {
-        if (!installSource() || !lp.atLevel(context.decisionLevel, lpStop)) return false
+        if (!installSource()) return false
+        if (!measurePartialLinearPhase({ phase9ScopeNs += it }) { lp.atLevel(context.decisionLevel, lpStop) }) {
+            return false
+        }
         val rootFixings = if (incrementalSourceRows && context.decisionLevel == 0) {
             sourceRootFixings() ?: return false
         } else
@@ -1585,7 +1610,9 @@ class ExactLiraSearchComponent internal constructor(
         ) {
             return ComponentResult.Consistent
         }
-        if (completeTraversalObserved && acceptsRetainedSourcePoint()) {
+        if (completeTraversalObserved &&
+            measurePartialLinearPhase({ phase9PointNs += it }) { acceptsRetainedSourcePoint() }
+        ) {
             if (!context.consumeCheck()) return ComponentResult.Indeterminate
             candidate = checkNotNull(retainedLpPoint).take(model.numRealVars)
             dirty = false
@@ -1965,7 +1992,7 @@ class ExactLiraSearchComponent internal constructor(
             node.nextDisequality(model, disjunctionAtoms, bools) != null
         )
             return
-        acceptWitness(point)?.let {
+        measurePartialLinearPhase({ phase9WitnessNs += it }) { acceptWitness(point) }?.let {
             assignment = it
             outcome = ComponentCheck.Feasible
             if (point === unconsumedLpPoint) {

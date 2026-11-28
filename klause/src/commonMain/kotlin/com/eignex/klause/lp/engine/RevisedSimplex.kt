@@ -94,6 +94,16 @@ internal class RevisedSimplex(
     LpDirectionalValueSolver {
     private var activeSolve: LpSolveCursor<FloatLpResult?>? = null
     private var solveStarted = false
+    private var phase9Reported = false
+    private var phase9SolveCalls = 0
+    private var phase9Pivots = 0
+    private var phase9SolveNs = 0L
+    private var phase9InitialSolveNs = 0L
+    private var phase9RebindCalls = 0
+    private var phase9ChangedRebinds = 0
+    private var phase9RebindNs = 0L
+    private var phase9PrepareCalls = 0
+    private var phase9PrepareNs = 0L
     override val currentWork: Long get() = work.ops
     internal val lastDevexWeightCorrections: Int get() = observations.lastDevexWeightCorrections
     internal val lastHarrisMinistepSelections: Int get() = observations.lastHarrisMinistepSelections
@@ -589,6 +599,12 @@ internal class RevisedSimplex(
         val failure = basisLifecycle.retire()
         basicValueCache.invalidate()
         solvedExactState = null
+        if (!phase9Reported && phase9SolveCalls + phase9RebindCalls + phase9PrepareCalls > 0) {
+            phase9Reported = true
+            println("; phase9-owner ${hashCode()} $m $n $phase9SolveCalls $phase9Pivots $phase9SolveNs " +
+                "$phase9InitialSolveNs $phase9RebindCalls $phase9ChangedRebinds $phase9RebindNs " +
+                "$phase9PrepareCalls $phase9PrepareNs")
+        }
         if (failure != null) {
             if (cleanup == null) cleanup = failure else if (cleanup !== failure) cleanup.addSuppressed(failure)
         }
@@ -1048,6 +1064,16 @@ internal class RevisedSimplex(
     }
 
     private fun prepareSourceBasis(warm: Basis?, token: ExecutionControl): Basis? {
+        val started = TimeSource.Monotonic.markNow()
+        phase9PrepareCalls++
+        return try {
+            prepareSourceBasisWithin(warm, token)
+        } finally {
+            phase9PrepareNs += started.elapsedNow().inWholeNanoseconds
+        }
+    }
+
+    private fun prepareSourceBasisWithin(warm: Basis?, token: ExecutionControl): Basis? {
         if (activeSolve != null) return null
         observations.termination = null
         continuationAvailable = false
@@ -1084,6 +1110,17 @@ internal class RevisedSimplex(
     }
 
     override fun adopt(state: LpExactState, token: ExecutionControl): Boolean {
+        val started = TimeSource.Monotonic.markNow()
+        phase9RebindCalls++
+        if (model.exactState !== state) phase9ChangedRebinds++
+        return try {
+            adoptWithin(state, token)
+        } finally {
+            phase9RebindNs += started.elapsedNow().inWholeNanoseconds
+        }
+    }
+
+    private fun adoptWithin(state: LpExactState, token: ExecutionControl): Boolean {
         if (activeSolve != null) return false
         observations.termination = null
         val current = model.exactState ?: return false
@@ -1283,12 +1320,18 @@ internal class RevisedSimplex(
         val previous = progressTrace?.takeIf { it.profile }
         val checkpoints = previous?.checkpointNanos ?: 0L
         val started = previous?.let { TimeSource.Monotonic.markNow() }
+        val cycle = TimeSource.Monotonic.markNow()
         try {
             return runChargedSolve(progress, block)
         } finally {
             observations.lastPreparationOps = saturatedAdd(observations.lastPreparationOps,
                 takePendingPreparationWork())
             solveControl.chargeWork()
+            val elapsed = cycle.elapsedNow().inWholeNanoseconds
+            if (phase9SolveCalls == 0) phase9InitialSolveNs = elapsed
+            phase9SolveCalls++
+            phase9SolveNs += elapsed
+            phase9Pivots += observations.pivots
             val trace = progressTrace
             if (started != null && trace != null) {
                 val excluded = trace.checkpointNanos - if (trace === previous) checkpoints else 0L

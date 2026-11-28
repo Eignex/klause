@@ -21,6 +21,7 @@ import com.eignex.klause.util.PollStride
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
+import kotlin.time.TimeSource
 
 internal class PreparedExactLiraComponentFactory(
     private val source: PreparedExactLiraSource,
@@ -45,8 +46,15 @@ internal class PreparedExactLiraComponentFactory(
 internal fun prepareExactLiraSource(
     fragment: Problem,
     stop: ExecutionControl,
-): PreparedExactLiraComponentFactory? = sharedExactLiraSource(fragment, stop)
-    ?.let(::PreparedExactLiraComponentFactory)?.takeUnless { stop() }
+): PreparedExactLiraComponentFactory? {
+    val started = TimeSource.Monotonic.markNow()
+    return try {
+        sharedExactLiraSource(fragment, stop)?.let(::PreparedExactLiraComponentFactory)?.takeUnless { stop() }
+    } finally {
+        println("; phase9-source-prepare ${fragment.numRealVars} ${fragment.numIntVars} ${fragment.factors.size} " +
+            "${started.elapsedNow().inWholeNanoseconds}")
+    }
+}
 
 internal class PreparedExactLiraSource(
     val model: Problem,
