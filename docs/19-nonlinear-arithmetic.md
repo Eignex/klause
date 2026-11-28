@@ -279,26 +279,25 @@ Rejected heuristic candidates never establish a global refutation.
 
 #### Tolerance-widened formulas
 
-A factor source routed here whose acceptance reads a positive slack is decided on its
-widened formula, and its exact formula decides nothing. `PolynomialTolerance`
-lowers the unpresolved source widened along the readings of
-[source acceptance](04-finite-formats.md#flatzinc-floats) by the slack acceptance grants
-at a zero bound. In each tolerance component an active non-strict row becomes a band of
-that slack around its right-hand side, while a false activator keeps the exact
-complement. A relation stated as `r = f(x)` keeps its exact encoding over a private `r'`
-and adds `abs(r - r') <= slack`; a product with finite choices also moves its selecting
-operand, and a membership its variable. Declarations widen by the same slack and leave
-the fixed-coordinate substitution. In both formulas and every component, an unconditional
-strict row is the closed row acceptance reads, `a·x <= b - 1e-6`, without a band.
-Reified strict rows, disequalities, distinctness, the other relations of exact components
-and a relation whose result is also an operand stay exact. Presolve
-does not run on the widened source, because its reductions are exact, and the root
-objective bound from the declared box is withheld. SMT-LIB and linear sources, quadratic
-objectives, a zero tolerance and a source whose acceptance reads every relation exactly
-decide the exact formula, presolve included. A tolerance with only a relative part grants
-no slack at a zero bound and states no widening; the exact formula then lies inside the
-tolerance model, so its witnesses and unboundedness stand, while its refutation is
-reported as unknown and its optimum as the best point found, without a bound.
+A factor source routed here whose acceptance reads a positive slack is decided on the
+unpresolved formula lowered by `PolynomialTolerance`. Active non-strict comparisons
+measure their scale as the maximum of the absolute bound and the sum of the original
+term magnitudes. This sum includes activity from mixed-sign terms even when their
+signed sum cancels. A relation `r = f(x)` measures the residual against
+`abs(r) + abs(f(x))`, including when the result is one of the operands.
+Constant selections use the corresponding single-term row. Declarations and
+finite memberships use their endpoint or member magnitudes. A product with finite
+choices uses the selected member in its product and its membership band. Any choice
+guards identify that member exactly.
+
+A false activator keeps the exact complement. Reified strict rows, disequalities,
+distinctness and other relations in exact components hold exactly. An unconditional
+strict row in any component uses the closed row `a·x <= b - 1e-6` at positive
+tolerance. A declaration fixed at zero remains fixed under relative-only tolerance.
+The widened formula supplies the constraints for LP envelopes, refinement and exact
+completion. The declared box supplies no root objective bound on the widened route.
+SMT-LIB and linear sources, quadratic objectives, zero tolerance and sources whose
+acceptance reads every relation exactly use the exact formula with presolve.
 
 The procedure decides the widened formula exactly within the invocation's budget. Bands
 replace row equalities and fixed declarations by full-dimensional regions that equational
@@ -306,15 +305,16 @@ reduction cannot eliminate, so projection and lifting grow, and widened points l
 boundaries. The exact formula, presolved, first searches for a witness in a quarter of
 the remaining deadline and work allowance, or a fixed allowance when neither bounds the
 invocation. An exact probe supplies a witness or an incumbent when its printed
-coordinates pass source acceptance. Exact refutations and optima have no
-full-band authority. A full-band refutation decides infeasibility, and a limit
-leaves the source unknown with the best accepted point, if any.
+coordinates pass source acceptance. Exact refutations and optima have probe scope.
+A full-band refutation decides infeasibility. Lowering and solving the full and
+shrunken formulas spend the remaining native allowance. A limit leaves the decision
+open and retains any accepted incumbent.
 
 Publication checks the entire point against the captured source using both its
 binary64 coordinates and the exact values of their decimal strings. It tries
 nearest rounding first, then nearby representable coordinates. An approved
-adjustment accompanies the exact coordinates through rendering. A band shrunk
-by 2^-8 of the slack can supply another point. Recovery also searches the full
+adjustment accompanies the exact coordinates through rendering. Multiplying both
+slack components by 1 - 2^-8 can supply another point. Recovery also searches the full
 band with exclusions over the rejecting relation's real operands, conditioned on
 its discrete operands. A cell excludes points that would produce the same failed
 operands under nearest rounding. The ordinary polynomial completion path

@@ -30,31 +30,38 @@ internal class PolynomialEncodingContext(
     private val integerMapping = LinkedHashMap<SourceIntId, TheoryRealId>()
     private val realMapping = LinkedHashMap<SourceRealId, TheoryRealId>()
     private val auxiliaries = ArrayList<TheoryRealId>()
+    private val coordinates = HashSet<Int>()
+    private val sourceIntegers = factor.intVars.toSet()
+    private val sourceReals = factor.variables.reals.toSet()
+    private val booleans = factor.boolVars.toSet()
 
     override fun fixedInteger(id: SourceIntId): BigInt? = fixedIntegers[id]
     override fun fixedBoolean(id: SourceBoolId): Boolean? = fixedBooleans[id]
     override fun linear(form: LinearForm): Unit = error("polynomial target requires a formula")
 
-    private fun coordinates(): Set<Int> =
-        (integerMapping.values + realMapping.values + auxiliaries).map { it.index }.toSet()
-
     override fun polynomial(formula: PolynomialRealFormula) {
-        validatePolynomialEncodingCoordinates(formula, null, coordinates(), factor.boolVars.toSet(), cancellation)
+        validatePolynomialEncodingCoordinates(formula, null, coordinates, booleans, cancellation)
         formulas += formula
     }
 
     override fun integer(id: SourceIntId): PolynomialExpression {
-        require(id.index in factor.intVars)
+        require(id.index in sourceIntegers)
         val coordinate = integerCoordinate(id.index)
         integerMapping[id] = TheoryRealId(coordinate)
+        coordinates += coordinate
         return PolynomialExpression.Variable(SourceRealId(coordinate))
     }
 
     override fun real(id: SourceRealId): PolynomialExpression {
-        require(id.index in factor.variables.reals)
+        require(id.index in sourceReals)
         val coordinate = realCoordinate(id.index)
         realMapping[id] = TheoryRealId(coordinate)
+        coordinates += coordinate
         return PolynomialExpression.Variable(SourceRealId(coordinate))
+    }
+
+    fun privateReal(): PolynomialExpression = lowering.opaqueReal().also {
+        recordAuxiliary(it.id.index)
     }
 
     override fun conditional(
@@ -62,15 +69,18 @@ internal class PolynomialEncodingContext(
         whenTrue: PolynomialExpression,
         whenFalse: PolynomialExpression,
     ): PolynomialExpression {
-        val coordinates = coordinates()
-        val booleans = factor.boolVars.toSet()
         validatePolynomialEncodingCoordinates(condition, null, coordinates, booleans, cancellation)
         validatePolynomialEncodingCoordinates(null, whenTrue, coordinates, booleans, cancellation)
         validatePolynomialEncodingCoordinates(null, whenFalse, coordinates, booleans, cancellation)
         val before = lowering.realCount
         return lowering.conditional(condition, whenTrue, whenFalse).also {
-            for (id in before until lowering.realCount) auxiliaries += TheoryRealId(id)
+            for (id in before until lowering.realCount) recordAuxiliary(id)
         }
+    }
+
+    private fun recordAuxiliary(id: Int) {
+        auxiliaries += TheoryRealId(id)
+        coordinates += id
     }
 
     fun attribution(): EncodingAttribution = EncodingAttribution(
