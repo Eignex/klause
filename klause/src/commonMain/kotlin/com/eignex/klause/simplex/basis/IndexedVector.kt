@@ -26,7 +26,8 @@ internal class IndexedVector(val size: Int) {
 
     operator fun get(i: Int): Double = values[i]
 
-    fun dotColumn(source: SparseMatrix, column: Int): Double = KoblasEngine.scalar.dotColumn(source, column, denseValues)
+    fun dotColumn(source: SparseMatrix, column: Int): Double =
+        KoblasEngine.scalar.dotColumn(source, column, denseValues)
 
     fun nrm2(): Double {
         var squares = 0.0
