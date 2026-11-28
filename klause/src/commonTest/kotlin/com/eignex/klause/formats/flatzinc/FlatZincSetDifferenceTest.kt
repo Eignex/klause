@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
-class FlatZincSetOpsTest {
+class FlatZincSetDifferenceTest {
     @Test
     fun `set difference should reject uncancelled members outside the result universe`() {
         val cases = listOf("set_diff" to "{1}", "fzn_set_diff" to "1..2")
