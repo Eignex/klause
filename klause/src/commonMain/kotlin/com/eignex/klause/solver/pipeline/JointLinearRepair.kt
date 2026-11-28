@@ -477,7 +477,7 @@ internal class JointLinearRepair(
                 observe("jointRepairRootQueries")
             }
             val result = if (boundOrdered && params.sourceCuts && params.sourcePointCuts)
-                authority.advanceWithPointCuts(source, stop, retainBasePoint = true)
+                authority.advanceWithPointCuts(source, stop, retainBasePoint = true, pause = { cancellation() })
             else authority.advance(source, stop, cuts = boundOrdered && params.sourceCuts)
             for ((stage, count) in result.primalStages) {
                 val key = "jointRepairRoot$stage"

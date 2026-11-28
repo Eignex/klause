@@ -107,7 +107,11 @@ internal class LinearAuthority(
         val query: LinearAuthorityQuery, var fallback: LinearAuthorityResult, val mask: Set<Int>,
         val rows: List<LinearAuthorityCut>, val firstPoint: Map<SourceCoordinate, Double>,
         val continuation: Boolean = false,
-    )
+    ) {
+        val entryBound = fallback.bound
+        var completedPoint: PointObservation? = null
+        var advisoryReady = false
+    }
     private var pointRound: PointRound? = null
     private var cutPreparationWork = 0L
     private var cutVerificationWork = 0L
@@ -160,7 +164,7 @@ internal class LinearAuthority(
     }
 
     fun advanceWithPointCuts(source: SourceProofContext, cancellation: ExecutionControl,
-        retainBasePoint: Boolean = false): LinearAuthorityResult {
+        retainBasePoint: Boolean = false, pause: () -> Boolean = { false }): LinearAuthorityResult {
         val policy = pointPolicy ?: LinearAuthorityPointCuts(budget, onCut = cutLifecycle::observe)
             .also { pointPolicy = it }
         if (pointFallback === template && template?.matches(source) == true) {
@@ -268,20 +272,47 @@ internal class LinearAuthority(
             policy.observe("Rounds")
             budget.funding?.charge(0L, 1024L + 64L * (base.fractional.size + base.relaxedPoint.size))
         }
-        return continuePointRounds(source, cancellation, policy, pending, retainBasePoint)
+        return continuePointRounds(source, cancellation, policy, pending, retainBasePoint, pause)
     }
 
     private fun continuePointRounds(
         source: SourceProofContext, cancellation: ExecutionControl, policy: LinearAuthorityPointCuts,
-        initial: PointRound, retainBasePoint: Boolean,
+        initial: PointRound, retainBasePoint: Boolean, pause: () -> Boolean,
     ): LinearAuthorityResult {
         var pending = initial
         val stages = pending.fallback.primalStages.toMutableMap()
-        fun publish(result: LinearAuthorityResult): LinearAuthorityResult =
+        fun publish(result: LinearAuthorityResult, advisoryReady: Boolean = false): LinearAuthorityResult =
             result.copy(primalStages = stages, advisoryPoint = pending.firstPoint.takeIf {
-                retainBasePoint && result.incumbent == null && result.evidence == null
+                retainBasePoint && advisoryReady
             })
+        fun finish(result: LinearAuthorityResult, advisoryReady: Boolean = false): LinearAuthorityResult {
+            pointRound = null
+            return publish(result, advisoryReady)
+        }
         while (budget.funding?.exhausted != true && !cancellation()) {
+            val completedPoint = pending.completedPoint
+            if (completedPoint != null) {
+                if (pause() || budget.funding?.paused == true) return publish(pending.fallback.copy(paused = true))
+                val prepared = completedPoint.query
+                val selected = cutLifecycle.containing("POINT_SELECTION") {
+                    policy.select(pending.rows, prepared.coordinates, prepared.costs, prepared.checkedCuts,
+                        completedPoint.values, prepared.installedCuts, cancellation, growOnly = true)
+                }
+                val stopped = budget.funding?.exhausted == true || cancellation()
+                if (selected.size <= pending.mask.size || !selected.containsAll(pending.mask) || stopped) {
+                    return finish(pending.fallback, advisoryReady = pending.advisoryReady && !stopped)
+                }
+                pointMask = selected
+                pending = PointRound(prepared, pending.fallback, selected, pending.rows, pending.firstPoint,
+                    continuation = true)
+                pointRound = pending
+                policy.observe("Rounds")
+                policy.observe("ContinuationRounds")
+                budget.funding?.charge(0L, 1024L +
+                    64L * (pending.fallback.fractional.size + pending.fallback.relaxedPoint.size))
+                continue
+            }
+            if (pending.continuation && pause()) return publish(pending.fallback.copy(paused = true))
             var point: PointObservation? = null
             pointListener = { prepared, values -> if (point == null) point = PointObservation(prepared, values) }
             val queried = try {
@@ -297,50 +328,42 @@ internal class LinearAuthority(
             val result = queried.retainingBound(previous.bound, previous.cutBoundFamilies)
             val fallback = previous.copy(bound = result.bound, cutBoundFamilies = result.cutBoundFamilies,
                 primalStages = emptyMap())
-            val stopped = budget.funding?.exhausted == true || cancellation()
+            val cancelled = cancellation()
+            val stopped = budget.funding?.exhausted == true || cancelled
             if (queried.callerAllocationDeclined || (result.paused && stopped)) {
-                pointRound = null
-                return publish(fallback)
+                return finish(fallback)
             }
             if (result.paused) {
                 pending.fallback = fallback
                 return publish(result)
             }
-            pointRound = null
             val terminal = result.evidence != null || result.incumbent != null
-            val improved = result.bound != null && result.bound !== previous.bound
-            if (!stopped && budget.funding?.paused != true) {
-                policy.observeRound(pending.rows, terminal || improved)
-                if (pending.continuation) {
-                    policy.observe("CompletedContinuationRounds")
-                    if (improved) policy.observe("ImprovedContinuationRounds")
-                }
+            val usable = terminal || result.split != null
+            val improved = result.bound != null && result.bound !== pending.entryBound
+            val canContinue = !cancelled && budget.funding?.paused != true
+            if (canContinue) policy.observeRound(pending.rows, terminal || improved)
+            if (!cancelled && pending.continuation && (canContinue || usable)) {
+                policy.observe("CompletedContinuationRounds")
+                if (improved) policy.observe("ImprovedContinuationRounds")
             }
-            val completed = if (terminal || result.split != null) result else {
+            val completed = if (usable) result else {
                 policy.observe("UnavailableRounds")
                 fallback
             }
-            if (terminal || stopped || budget.funding?.paused == true) return publish(completed)
+            if (terminal || stopped) return finish(completed)
             val observed = point?.takeIf {
-                template?.cuts?.rows === pending.rows && it.query.installedCuts == pending.mask
-            } ?: return publish(completed)
-            val prepared = observed.query
-            val selected = cutLifecycle.containing("POINT_SELECTION") {
-                policy.select(pending.rows, prepared.coordinates, prepared.costs, prepared.checkedCuts,
-                    observed.values, prepared.installedCuts, cancellation, growOnly = true)
+                template?.cuts?.rows === pending.rows && it.query.installedCuts == pending.mask &&
+                    policy.canGrow(pending.rows, it.query.checkedCuts, it.query.installedCuts)
+            } ?: return finish(completed, advisoryReady = usable && canContinue)
+            val bytes = 128L + 64L * observed.values.size
+            if (budget.funding?.reserveAllocation(bytes) == false) {
+                return finish(completed, advisoryReady = usable && canContinue)
             }
-            if (selected.size <= pending.mask.size || !selected.containsAll(pending.mask) ||
-                budget.funding?.exhausted == true || cancellation()) return publish(completed)
-            pointMask = selected
-            pending = PointRound(prepared, completed.copy(primalStages = emptyMap()), selected, pending.rows,
-                pending.firstPoint, continuation = true)
-            pointRound = pending
-            policy.observe("Rounds")
-            policy.observe("ContinuationRounds")
-            budget.funding?.charge(0L, 1024L + 64L * (completed.fractional.size + completed.relaxedPoint.size))
+            pending.fallback = completed.copy(primalStages = emptyMap())
+            pending.completedPoint = observed
+            pending.advisoryReady = usable
         }
-        pointRound = null
-        return publish(pending.fallback)
+        return finish(pending.fallback)
     }
 
     private fun preparePointFamily(

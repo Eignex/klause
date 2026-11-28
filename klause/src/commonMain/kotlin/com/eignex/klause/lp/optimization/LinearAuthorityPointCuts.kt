@@ -42,6 +42,9 @@ internal class LinearAuthorityPointCuts(
     fun retainsCandidateLayout(rows: List<LinearAuthorityCut>?): Boolean =
         rows != null && family === rows && retainedLayout
 
+    fun canGrow(rows: List<LinearAuthorityCut>, checked: Set<Int>, installed: Set<Int>): Boolean =
+        family === rows && !retired && installed.size < maximumCuts && checked.size > installed.size
+
     fun releaseCandidates() {
         family = null
         managedCurrent = false
@@ -101,8 +104,7 @@ internal class LinearAuthorityPointCuts(
     ): Set<Int> {
         adoptedCurrent = false
         if (rows.isEmpty()) return installed
-        if (growOnly && (family !== rows || retired || installed.size >= maximumCuts ||
-                checked.size <= installed.size)) return installed
+        if (growOnly && !canGrow(rows, checked, installed)) return installed
         if (installed.size >= maximumCuts) observe("PoolLimited")
         if (family !== rows) {
             family = rows

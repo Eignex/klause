@@ -563,7 +563,8 @@ independent proof validation. Exact source requests retain their original model.
 Point selection admits at most one additional checked cut per usable point. A
 completed selected query can continue at the same node when its point gives a
 strict superset of the checked installed mask in the same retained pool. These
-scans preserve row age. Across nodes, a strictly stronger checked bound, a checked
+scans preserve row age and yield to the containing slice before opening another
+round. Across nodes, a strictly stronger checked bound, a checked
 incumbent or terminal evidence enables immediate discovery; an unchanged or
 unavailable bound, an unfinished round or a scan without an addition starts a
 seven-query discovery cooldown. Unselected candidates retire after four

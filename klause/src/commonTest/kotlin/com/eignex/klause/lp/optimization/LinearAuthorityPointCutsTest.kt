@@ -5,6 +5,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -17,6 +18,7 @@ import com.eignex.klause.solver.evidence.SourcePremise
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.solver.evidence.SourceSemanticsChecker
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -1006,7 +1008,16 @@ class LinearAuthorityPointCutsTest : RuntimeInitializedTest() {
 
     @Test
     fun `a suspended continuation should keep the first paid advisory point`() {
-        val context = complementaryCuts()
+        val original = complementaryCuts()
+        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 4)
+        val real = SourceCoordinate(SourceCoordinate.Kind.Real, 2)
+        val context = SourceProofContext(original.scope, original.coordinates + setOf(integer, real),
+            original.premises + mapOf(
+                "residual left" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(3),
+                    real to BigFraction.ONE), BigFraction.ONE)),
+                "residual right" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(3),
+                    real to BigFraction.MINUS_ONE), BigFraction.ONE)),
+            ), original.objective + (integer to BigFraction.ONE))
         val ordinary = LinearAuthority(SourceLpBudget()).use {
             it.advance(context, ExecutionControl.Never, cuts = true).relaxedPoint
         }
@@ -1020,20 +1031,78 @@ class LinearAuthorityPointCutsTest : RuntimeInitializedTest() {
             val paused = authority.advanceWithPointCuts(context, ExecutionControl.Never, retainBasePoint = true)
 
             assertTrue(paused.paused)
-            assertTrue(ordinary.isNotEmpty())
-            assertEquals(ordinary, paused.advisoryPoint)
+            assertNull(paused.advisoryPoint)
             val preparations = authority.preparations
-            assertEquals(SourceValue.Rational(BigFraction.ofLong(9) * BigFraction.ofLong(2).reciprocal()),
+            assertEquals(SourceValue.Rational(BigFraction.ofLong(29) * BigFraction.ofLong(6).reciprocal()),
                 (assertNotNull(paused.bound).claim as SourceClaim.Bound).value)
 
             funding.grant(1_000_000L)
             val completed = authority.advanceWithPointCuts(context, ExecutionControl.Never, retainBasePoint = true)
 
             assertFalse(completed.paused)
-            assertEquals(SourceValue.Rational(BigFraction.ofLong(4)),
+            assertTrue(ordinary.isNotEmpty())
+            assertEquals(ordinary, completed.advisoryPoint)
+            assertEquals(SourceValue.Rational(BigFraction.ofLong(13) * BigFraction.ofLong(3).reciprocal()),
                 (assertNotNull(completed.bound).claim as SourceClaim.Bound).value)
             assertEquals(3, budget.operations)
             assertEquals(preparations, authority.preparations)
+        }
+    }
+
+    @Test
+    fun `a stronger bound checked before suspension should count when the round completes`() {
+        val rows = complementaryCuts()
+        val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
+        var suspended = false
+        val context = SourceProofContext(rows.scope, rows.coordinates, rows.premises, rows.objective,
+            semanticsChecker = object : SourceSemanticsChecker {
+                override fun witness(
+                    sample: Sample, scope: SourceScope, cancellation: ExecutionControl,
+                ): SourceEvidenceCheck {
+                    if (suspended) return SourceEvidenceCheck.Checked
+                    suspended = true
+                    funding.grant(0L)
+                    return SourceEvidenceCheck.Unavailable("paused witness checker")
+                }
+
+                override fun ray(
+                    claim: SourceClaim.Ray, scope: SourceScope, cancellation: ExecutionControl,
+                ): SourceEvidenceCheck = SourceEvidenceCheck.Unavailable("no source ray")
+            })
+        val budget = SourceLpBudget(funding = funding)
+        LinearAuthority(budget, retainLp = true).use { authority ->
+            val paused = authority.advanceWithPointCuts(context, ExecutionControl.Never)
+            assertTrue(paused.paused)
+            assertEquals(SourceValue.Rational(BigFraction.ofLong(4)),
+                (assertNotNull(paused.bound).claim as SourceClaim.Bound).value)
+            funding.grant(1_000_000L)
+
+            val completed = authority.advanceWithPointCuts(context, ExecutionControl.Never)
+
+            assertFalse(completed.paused)
+            assertEquals(1L, authority.cutObservations()["numericalCutSelectionImprovedContinuationRounds"])
+        }
+    }
+
+    @Test
+    fun `the slice should yield between selected rounds without repeating the completed query`() {
+        val budget = SourceLpBudget()
+        val context = complementaryCuts()
+        LinearAuthority(budget, retainLp = true).use { authority ->
+            val paused = authority.advanceWithPointCuts(context, ExecutionControl.Never,
+                pause = { budget.operations >= 2 })
+
+            assertTrue(paused.paused)
+            assertEquals(2, budget.operations)
+            assertEquals(SourceValue.Rational(BigFraction.ofLong(9) * BigFraction.ofLong(2).reciprocal()),
+                (assertNotNull(paused.bound).claim as SourceClaim.Bound).value)
+
+            val completed = authority.advanceWithPointCuts(context, ExecutionControl.Never)
+
+            assertFalse(completed.paused)
+            assertEquals(3, budget.operations)
+            assertEquals(SourceValue.Rational(BigFraction.ofLong(4)),
+                (assertNotNull(completed.bound).claim as SourceClaim.Bound).value)
         }
     }
 

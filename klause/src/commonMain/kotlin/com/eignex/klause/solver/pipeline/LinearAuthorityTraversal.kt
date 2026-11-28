@@ -477,7 +477,9 @@ internal class LinearAuthorityTraversal(
                 queriedNode = current
                 queriedSource = it
             }
-        val queried = if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
+        val queried = if (useGuidance && useCuts && pointCuts) {
+            authority.advanceWithPointCuts(branch, cancellation, pause = pause)
+        }
         else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
         else authority.check(branch, cancellation)
         if (queried.callerAllocationDeclined) {
