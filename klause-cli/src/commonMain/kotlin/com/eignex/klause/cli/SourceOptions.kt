@@ -7,6 +7,7 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.util.numbers.BIG_ONE
@@ -25,6 +26,9 @@ internal class SourceOptions {
     var relativeTolerance: SemanticRational? = null
     var absoluteOptimalityTolerance: SemanticRational? = null
     var relativeOptimalityTolerance: SemanticRational? = null
+    var infiniteBound: SemanticRational? = null
+    var smallCoefficient: SemanticRational? = null
+    var largeCoefficient: SemanticRational? = null
 }
 
 internal fun CommonOptions.sourceOverrides(declared: SourceSemantics): SemanticOverrides {
@@ -54,6 +58,15 @@ internal fun CommonOptions.sourceOverrides(declared: SourceSemantics): SemanticO
         resolved = resolved.copy(optimalityTolerance = OptimalityTolerance(
             fields.absoluteOptimalityTolerance ?: gap.absolute,
             fields.relativeOptimalityTolerance ?: gap.relative,
+        ))
+    }
+    if (fields.infiniteBound != null || fields.smallCoefficient != null || fields.largeCoefficient != null) {
+        val magnitudes = resolved.magnitudes ?: declared.magnitudes
+        require(magnitudes != null) { "source magnitude thresholds do not apply to ${declared.format}" }
+        resolved = resolved.copy(magnitudes = SourceMagnitudes(
+            fields.infiniteBound ?: magnitudes.infiniteBound,
+            fields.smallCoefficient ?: magnitudes.smallCoefficient,
+            fields.largeCoefficient ?: magnitudes.largeCoefficient,
         ))
     }
     if (exact) {
@@ -129,6 +142,15 @@ internal fun sourceFlagSpecs(options: CommonOptions): List<FlagSpec> = listOf(
     },
     sourceFlag("--source-relative-optimality-tolerance", "number", "relative source optimality gap") {
         options.sourceOptions.relativeOptimalityTolerance = semanticNumber(it)
+    },
+    sourceFlag("--source-infinite-bound", "number", "least bound magnitude read as infinite") {
+        options.sourceOptions.infiniteBound = semanticNumber(it)
+    },
+    sourceFlag("--source-small-coefficient", "number", "greatest coefficient magnitude read as zero") {
+        options.sourceOptions.smallCoefficient = semanticNumber(it)
+    },
+    sourceFlag("--source-large-coefficient", "number", "least coefficient magnitude that is rejected") {
+        options.sourceOptions.largeCoefficient = semanticNumber(it)
     },
     sourceFlag("--pin-absent-optional-values", "true|false", "canonicalize absent optional values") {
         val pin = when (it.lowercase()) {

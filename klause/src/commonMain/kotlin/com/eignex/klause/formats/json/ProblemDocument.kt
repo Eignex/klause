@@ -9,6 +9,7 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.UndeclaredIntegerBounds
@@ -105,6 +106,7 @@ internal class SourceSemanticsDocument(
     val feasibilityTolerance: ToleranceDocument? = null,
     val pinAbsentOptionalValues: Boolean? = null,
     val optimalityTolerance: ToleranceDocument? = null,
+    val magnitudes: MagnitudesDocument? = null,
 ) {
     fun toSemantics(): SourceSemantics = SourceSemantics(
         format = format,
@@ -115,6 +117,7 @@ internal class SourceSemanticsDocument(
         feasibilityTolerance = feasibilityTolerance?.let { SourceTolerance(it.absolute, it.relative) },
         pinAbsentOptionalValues = pinAbsentOptionalValues,
         optimalityTolerance = optimalityTolerance?.let { OptimalityTolerance(it.absolute, it.relative) },
+        magnitudes = magnitudes?.let { SourceMagnitudes(it.infiniteBound, it.smallCoefficient, it.largeCoefficient) },
     )
 
     companion object {
@@ -127,6 +130,9 @@ internal class SourceSemanticsDocument(
             feasibilityTolerance = semantics.feasibilityTolerance?.let { ToleranceDocument(it.absolute, it.relative) },
             pinAbsentOptionalValues = semantics.pinAbsentOptionalValues,
             optimalityTolerance = semantics.optimalityTolerance?.let { ToleranceDocument(it.absolute, it.relative) },
+            magnitudes = semantics.magnitudes?.let {
+                MagnitudesDocument(it.infiniteBound, it.smallCoefficient, it.largeCoefficient)
+            },
         )
     }
 }
@@ -140,6 +146,15 @@ internal class IntegerRangeDocument(val lower: Long? = null, val upper: Long? = 
 internal class RationalRangeDocument(
     @Serializable(with = SemanticRationalSerializer::class) val lower: SemanticRational? = null,
     @Serializable(with = SemanticRationalSerializer::class) val upper: SemanticRational? = null,
+)
+
+// An absent large coefficient admits every magnitude.
+@Serializable
+internal class MagnitudesDocument(
+    @Serializable(with = SemanticRationalSerializer::class) val infiniteBound: SemanticRational,
+    @Serializable(with = SemanticRationalSerializer::class)
+    val smallCoefficient: SemanticRational = SemanticRational.ZERO,
+    @Serializable(with = SemanticRationalSerializer::class) val largeCoefficient: SemanticRational? = null,
 )
 
 @Serializable

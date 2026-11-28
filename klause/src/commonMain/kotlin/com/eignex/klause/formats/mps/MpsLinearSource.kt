@@ -47,13 +47,27 @@ internal fun MpsModel.captureLinearSource(
     if (cancellation()) return null
     val numbers = sourceNumbers()
     val bounds = effectiveVariableBounds(policy, numbers, cancellation) ?: return null
+    val magnitudes = policy.effectiveMpsMagnitudes()
+    val infinite = magnitudes.infiniteBound.toBigFraction()
+    val small = magnitudes.smallCoefficient.toBigFraction()
+    val large = magnitudes.largeCoefficient?.toBigFraction()
+    // Null drops a coefficient the policy reads as zero; a zero threshold keeps every written term.
+    fun retained(coefficient: MpsSourceNumber, column: Int, owner: String): SemanticRational? {
+        val magnitude = coefficient.absolute().fraction
+        if (large != null && magnitude >= large) {
+            throw MpsLoweringException(
+                "coefficient of '${variables[column].name}' in $owner reaches the large coefficient threshold",
+            )
+        }
+        return if (small.signum() > 0 && magnitude <= small) null else coefficient.toSemanticRational()
+    }
     val declarations = ArrayList<LinearSourceVariable>(variables.size)
     for ((index, variable) in variables.withIndex()) {
         cancellation.charge(1L)
         if (cancellation()) return null
         val (lower, upper) = bounds[index]
         declarations += LinearSourceVariable(variable.name, variable.integer,
-            lower.finiteMps()?.toSemanticRational(), upper.finiteMps()?.toSemanticRational())
+            lower.finiteMps(infinite)?.toSemanticRational(), upper.finiteMps(infinite)?.toSemanticRational())
     }
     val rows = ArrayList<LinearSourceRow>(constraints.size)
     for ((index, row) in constraints.withIndex()) {
@@ -63,11 +77,13 @@ internal fun MpsModel.captureLinearSource(
         for (entry in row.indices.indices) {
             cancellation.charge(1L)
             if (cancellation()) return null
-            terms += LinearSourceTerm(row.indices[entry],
-                numbers.constraintCoefficients[index][entry].toSemanticRational())
+            val coefficient = retained(numbers.constraintCoefficients[index][entry], row.indices[entry],
+                "row '${row.name}'") ?: continue
+            terms += LinearSourceTerm(row.indices[entry], coefficient)
         }
         val (lower, upper) = numbers.constraintBounds[index]
-        rows += LinearSourceRow(terms, lower.finiteMps()?.toSemanticRational(), upper.finiteMps()?.toSemanticRational(),
+        rows += LinearSourceRow(terms, lower.finiteMps(infinite)?.toSemanticRational(),
+            upper.finiteMps(infinite)?.toSemanticRational(),
             row.indicator?.let { LinearSourceIndicator(it.column, it.whenOne) })
     }
     val original = objective
@@ -76,8 +92,9 @@ internal fun MpsModel.captureLinearSource(
         for (entry in original.indices.indices) {
             cancellation.charge(1L)
             if (cancellation()) return null
-            terms += LinearSourceTerm(original.indices[entry],
-                numbers.objectiveCoefficients[entry].toSemanticRational())
+            val coefficient = retained(numbers.objectiveCoefficients[entry], original.indices[entry],
+                "the objective") ?: continue
+            terms += LinearSourceTerm(original.indices[entry], coefficient)
         }
         LinearSourceObjective(terms, numbers.objectiveConstant.toSemanticRational(), sense)
     }

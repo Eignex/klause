@@ -46,6 +46,11 @@ private fun sourcePolicyText(semantics: EffectiveSourceSemantics): String = buil
         add("relative-optimality-tolerance=${it.relative.policyText()}")
     }
     source.pinAbsentOptionalValues?.let { add("pin-absent-optional-values=$it") }
+    source.magnitudes?.let {
+        add("infinite-bound=${it.infiniteBound.policyText()}")
+        add("small-coefficient=${it.smallCoefficient.policyText()}")
+        add("large-coefficient=${it.largeCoefficient?.policyText() ?: "none"}")
+    }
 }.joinToString(" ")
 
 private fun SemanticRational?.policyText(): String = when {
