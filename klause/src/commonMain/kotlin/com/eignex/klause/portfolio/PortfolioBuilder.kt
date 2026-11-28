@@ -2,6 +2,7 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.InvariantNetworkPreparation
 import com.eignex.klause.localsearch.LocalSearchModel
@@ -211,8 +212,8 @@ object PortfolioBuilder {
         }
     }
 
-    private fun PortfolioScenario.withSparseRootDefault(
-        problem: BakedProblem,
+    internal fun PortfolioScenario.withSparseRootDefault(
+        problem: Problem,
         objective: LinearObjective?,
     ): PortfolioScenario {
         if (cores != 1 || engine != EngineMix.MIXED || kind != Kind.COP) return this
