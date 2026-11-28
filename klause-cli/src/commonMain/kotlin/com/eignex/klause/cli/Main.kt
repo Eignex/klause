@@ -17,9 +17,12 @@ internal val MODES: List<CliMode> = listOf(MiniZincMode, Xcsp3Mode, SmtLibMode, 
 
 /** Solves one instance; the front-end is chosen by `--format`, else by file extension, else MiniZinc. */
 fun main(args: Array<String>) {
+    if (runNumericalOwnerProfile(args)) return
     val code = runCli(args)
     if (code != EXIT_OK) exitProcess(code)
 }
+
+internal expect fun runNumericalOwnerProfile(args: Array<String>): Boolean
 
 // A verdict the solver itself refuted gets its own code so no harness mistakes it for a bad input.
 private const val EXIT_OK = 0
