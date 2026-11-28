@@ -1,11 +1,16 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.ir.BoundOverride
+import com.eignex.klause.ir.BoundsOverride
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 
 class FlatZincGlobalConstraintsTest {
     @Test
@@ -43,6 +48,22 @@ class FlatZincGlobalConstraintsTest {
             assertEquals(0L, sample.ints[program.intVarsByName.getValue("a")])
             assertEquals(0L, sample.ints[program.intVarsByName.getValue("b")])
         }
+    }
+
+    @Test
+    fun `an empty cardinality base should refute a nonzero open count`() {
+        val program = parseFlatZinc(
+            "var int: count; constraint global_cardinality([], [7], [count]); " +
+                "constraint int_ne(count, 0); solve satisfy;",
+            exactFloats = true,
+            semanticOverrides = SemanticOverrides(
+                undeclaredIntegers = BoundsOverride(BoundOverride.Open, BoundOverride.Open),
+            ),
+        )
+
+        val result = BacktrackSolver.source(program.problem).solve()
+
+        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
