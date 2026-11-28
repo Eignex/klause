@@ -359,6 +359,7 @@ class OpenTheoryEngine internal constructor(
         nodePolicy: SearchNodePolicy,
         automaticRealLinearScheduling: Boolean = false,
     ): OpenTheoryStart {
+        val trace = RootInitializationTrace()
         val work = state.work
         val cancellation = params.timeout.withAccounting(params.cancellation).includingStop( params.cancellation)
         val stats = SolveStatsSink(backend = declaredRoute.backendName())
@@ -368,6 +369,7 @@ class OpenTheoryEngine internal constructor(
         if (cancellation()) return OpenTheoryStart.Decided(unknown(params.timeout(), stats = stats, state = state))
         // Preparation runs before the route exists, so its refutation is the model's verdict.
         val source = prepare(cancellation)
+        trace.mark("prepare")
         val prepared = source.prepared
         stats.presolve = prepared.stats
         if (cancellation()) return OpenTheoryStart.Decided(unknown(params.timeout(), stats = stats, state = state))
@@ -408,6 +410,7 @@ class OpenTheoryEngine internal constructor(
                 is OpenPresolveResult.Tightened -> closed.spec
             }
         }
+        trace.mark("closeBounds")
         val plan = selectedPlan.forObjectiveRound(model, appended = false, cancellation = cancellation)
         if (cancellation()) return OpenTheoryStart.Decided(unknown(params.timeout(), stats = stats, state = state))
         val cpDomains = plan.cpSourceDomains(model)
@@ -421,6 +424,7 @@ class OpenTheoryEngine internal constructor(
             theorySolveStop = cancellation,
             openHintFlips = params.openHintFlips,
         )
+        trace.mark("buildSearch")
         var handedOff = false
         var failure: Throwable? = null
         try {
@@ -435,7 +439,14 @@ class OpenTheoryEngine internal constructor(
                 }
             }
             planned.session.bindOpenTheoryWork(work)
-            when (planned.session.initialize()) {
+            trace.mark("bind")
+            val beforeRoot = trace.snapshot(state, planned.session)
+            trace.mark("captureBeforeRoot")
+            val rootResult = planned.session.initialize { trace.mark("initializeComponents") }
+            trace.mark("propagateRoot")
+            trace.recordRoot(beforeRoot, trace.snapshot(state, planned.session), rootResult is ComponentResult.Consistent)
+            trace.mark("captureAfterRoot")
+            when (rootResult) {
                 ComponentResult.Consistent -> Unit
 
                 is ComponentResult.Conflict -> return OpenTheoryStart.Decided(
@@ -488,13 +499,17 @@ class OpenTheoryEngine internal constructor(
                 ) SearchBranchSelection.Priority(listOf(SearchBranchKind.Boolean, SearchBranchKind.Arithmetic,
                     SearchBranchKind.Finite)) else SearchBranchSelection.Default,
             )
+            trace.mark("openRun")
             handedOff = true
-            return OpenTheoryStart.Running(OpenTheoryRun(planned, run, prepared, stats, state, params))
+            return OpenTheoryStart.Running(OpenTheoryRun(planned, run, prepared, stats, state, params, trace))
         } catch (primary: Throwable) {
             failure = primary
             throw primary
         } finally {
-            if (!handedOff) planned.closeAfter(failure)
+            if (!handedOff) {
+                trace.emit(planned.session.hashCode())
+                planned.closeAfter(failure)
+            }
         }
     }
 
@@ -506,6 +521,7 @@ class OpenTheoryEngine internal constructor(
         private val stats: SolveStatsSink,
         private val state: OpenTheorySolveState,
         private val params: TheoryParams,
+        private val rootTrace: RootInitializationTrace,
     ) : AutoCloseable {
         private val witnesses = SourceWitnessAssembler(prepared.mapping.target, prepared.source)
 
@@ -514,7 +530,18 @@ class OpenTheoryEngine internal constructor(
         val session: com.eignex.klause.solver.search.SearchSession get() = planned.session
 
         // Null when the node policy paused the search.
-        fun advance(): OpenTheoryResult? = when (val event = run.next()) {
+        fun advance(): OpenTheoryResult? {
+            val before = rootTrace.snapshot(state, session)
+            val started = TimeSource.Monotonic.markNow()
+            return try {
+                advanceWithin()
+            } finally {
+                val nanos = started.elapsedNow().inWholeNanoseconds
+                rootTrace.recordAdvance(nanos, before, rootTrace.snapshot(state, session))
+            }
+        }
+
+        private fun advanceWithin(): OpenTheoryResult? = when (val event = run.next()) {
             is SearchRunEvent.Satisfied -> {
                 val assignment = witnesses.assemble(event.model, prepared.mapping)
                 if (assignment != null) {
@@ -540,7 +567,10 @@ class OpenTheoryEngine internal constructor(
             )
         }
 
-        override fun close() = planned.close()
+        override fun close() {
+            rootTrace.emit(session.hashCode())
+            planned.close()
+        }
     }
 
     private fun prepare(cancellation: ExecutionControl): OpenSourcePreparation = preparation
@@ -594,6 +624,57 @@ class OpenTheoryEngine internal constructor(
         openHints = state.hints
         stop()
         return snapshot().let { it.copy(search = it.search.mergedWith(state.progress(null))) }
+    }
+}
+
+internal class RootInitializationTrace {
+    private var previous = TimeSource.Monotonic.markNow()
+    private val phases = ArrayList<String>()
+    private val visits = ArrayList<String>()
+    private var emitted = false
+
+    fun mark(name: String) {
+        val now = TimeSource.Monotonic.markNow()
+        phases += "$name=${(now - previous).inWholeNanoseconds}"
+        previous = now
+    }
+
+    fun snapshot(
+        state: OpenTheorySolveState,
+        session: com.eignex.klause.solver.search.SearchSession,
+    ): LongArray {
+        val work = state.work.snapshot()
+        val smt = state.smt.snapshot()
+        val stages = smt.completeSearchStages
+        return longArrayOf(
+            work.openWork, work.openTheoryChecks, work.openBoolDecisions, work.openIntDecisions,
+            work.openTheoryDecisions, session.rootFixedCount.toLong(), smt.conflicts,
+            stages?.get("INCREMENTAL_SOURCE_ROW") ?: 0L,
+            stages?.get("INCREMENTAL_SOURCE_INVALIDATION") ?: 0L,
+            stages?.get("PARTIAL_LINEAR_VISITED") ?: 0L,
+            stages?.get("PARTIAL_LINEAR_DECLINE_REUSE") ?: 0L,
+            stages?.get("PARTIAL_LINEAR_DEDUCTION") ?: 0L,
+            stages?.get("LP_SOURCE_POINT_RECHECK") ?: 0L,
+            stages?.get("LP_SOURCE_POINT_ROWS") ?: 0L,
+        )
+    }
+
+    private fun difference(before: LongArray, after: LongArray): String =
+        before.indices.joinToString(" ") { (after[it] - before[it]).toString() }
+
+    fun recordRoot(before: LongArray, after: LongArray, ready: Boolean) {
+        visits += "root $ready ${difference(before, after)}"
+    }
+
+    fun recordAdvance(nanos: Long, before: LongArray, after: LongArray) {
+        visits += "advance $nanos ${difference(before, after)}"
+    }
+
+    fun emit(id: Int) {
+        if (emitted) return
+        emitted = true
+        println("; phase10-opening $id ${phases.joinToString(" ")}")
+        for (visit in visits) println("; phase10-visit $id $visit")
     }
 }
 
