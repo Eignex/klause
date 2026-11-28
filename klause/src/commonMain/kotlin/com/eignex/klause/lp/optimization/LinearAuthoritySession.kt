@@ -240,15 +240,11 @@ internal class LinearAuthoritySession(
                         } else {
                             budget.observe(boundCertification = work)
                         }
-                        it.pointMetrics?.let { metrics ->
-                            budget.observe(refinement = metrics.work)
-                            funding?.charge(0L, metrics.allocation)
-                            onLifecycle("PointCertificate${metrics.decline?.name ?: "COMPLETE"}", 1L)
-                        }
-                        it.pointBasisMetrics?.let { metrics ->
-                            budget.observe(refinement = metrics.work)
-                            funding?.charge(0L, metrics.allocation)
-                            onLifecycle("PointCertificateBasis${metrics.decline?.name ?: "COMPLETE"}", 1L)
+                        it.pointRecovery?.let { recovery ->
+                            budget.observe(refinement = recovery.work)
+                            funding?.charge(0L, recovery.allocation)
+                            onLifecycle("PointCertificateRepair${recovery.decline?.name ?: "COMPLETE"}", 1L)
+                            onLifecycle("PointCertificateRepairSteps", recovery.repairs.toLong())
                         }
                         if (!it.paused) {
                             completed = it
