@@ -444,6 +444,7 @@ private fun certifyLpResultWithin(
     val continueFeasibility = !meteredProofs || claim == LpClaim.FEASIBLE_COMPLETION
     var capturedTarget: LpContinuationTarget? = null
     var settledTarget = false
+
     // Continuation reports target export as part of its cost. Other stages leave room for that pending debit.
     fun remainingGrant() = certificationGrant?.invoke()?.let { grant ->
         val pending = capturedTarget?.metrics.takeUnless { settledTarget }
