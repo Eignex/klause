@@ -131,7 +131,46 @@ internal object MpsRootShapeSuite : BenchSuite {
         }
         put("outcome", "LAYOUT_READY")
         put("layout", MpsLpAdmission.shape(relaxation))
+        put("authorityImport", measureAuthority(relaxation, stop, allocations))
         put("estimate", sparseEstimate(relaxation, stop))
+    }
+
+    private fun measureAuthority(
+        relaxation: Any,
+        stop: ExecutionControl,
+        allocations: ThreadMXBean?,
+    ): JsonObject = buildJsonObject {
+        val model = relaxation.javaClass.getMethod("getModel").invoke(relaxation)
+        require(model.javaClass.getMethod("getDoubleView").invoke(model) == null)
+        val importer = Class.forName("com.eignex.klause.lp.relaxation.LpPreparationTemplatesKt")
+            .methods.single { it.name == "authoritativeWithTemplates" }
+        var work = 0L
+        var reused = 0
+        val recordWork: (Long) -> Unit = { work = it }
+        val recordReuse: (Int) -> Unit = { reused = it }
+        val before = requireNotNull(allocations).currentThreadAllocatedBytes
+        check(before >= 0L)
+        val started = System.nanoTime()
+        val authority = requireNotNull(importer.invoke(null, relaxation, stop, recordWork, recordReuse))
+        val elapsed = System.nanoTime() - started
+        val after = allocations.currentThreadAllocatedBytes
+        check(after >= before)
+        put("threadAllocatedBytes", after - before)
+        put("elapsedNs", elapsed)
+        put("templateWork", work)
+        put("templateColumnsReused", reused)
+
+        val restored = requireNotNull(authority.javaClass.getMethod("toIntegerModel").invoke(authority))
+        val captureType = Class.forName("com.eignex.klause.lp.engine.LpCapturedModel")
+        val capture = captureType.getField("Companion").get(null)
+        val snapshot = capture.javaClass.getMethod("snapshotIntegerAuthority", model.javaClass).invoke(capture, model)
+        check(captureType.getMethod("matchesIntegerAuthority", model.javaClass).invoke(snapshot, restored) == true)
+        put("integerRoundTrip", true)
+        val writerType = Class.forName("com.eignex.klause.lp.engine.CaptureWriter")
+        val writer = writerType.getConstructor().newInstance()
+        Class.forName("com.eignex.klause.lp.engine.LpCaptureCodecKt")
+            .getMethod("exactModel", writerType, authority.javaClass).invoke(null, writer, authority)
+        put("exactAuthoritySha256", sha256(writerType.getMethod("toByteArray").invoke(writer) as ByteArray))
     }
 
     private fun sparseEstimate(relaxation: Any, stop: ExecutionControl): JsonObject {
