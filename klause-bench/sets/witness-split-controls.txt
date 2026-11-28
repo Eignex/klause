@@ -1,0 +1,4 @@
+smtlib-witness-split-controls/product
+smtlib-witness-split-controls/bounded-product
+smtlib-witness-split-controls/circle-line
+smtlib-witness-split-controls/affine-line
