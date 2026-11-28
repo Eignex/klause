@@ -1411,6 +1411,7 @@ class PropagationSession private constructor(
         if (it.integerRowLearning) counts + mapOf(
             "learningIntegerSessions" to 1L,
             "learningIntegerDerived" to it.integerRowsDerived,
+            "learningIntegerModelBlockSkips" to it.integerRowModelBlockSkips,
             "learningIntegerAdmissionDeclined" to it.integerRowAdmissionsDeclined,
             "learningIntegerAdmitted" to counts.getOrElse("learningIntegerAdmitted") { 0L },
             "learningIntegerConsumed" to counts.getOrElse("learningIntegerConsumed") { 0L },

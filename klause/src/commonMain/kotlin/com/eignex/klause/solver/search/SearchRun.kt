@@ -497,7 +497,8 @@ class SearchRun internal constructor(
             if (!decision.tightens(session)) continue
             if (!session.executionControls.canCommitDecision()) return Advance.Budget
             branchObserver?.onAttempt(decision, session)
-            when (val result = session.push(decision)) {
+            val assertion = if (consumedModel) session.pushAfterModelBlock(decision) else session.push(decision)
+            when (val result = assertion) {
                 ComponentResult.Consistent -> {
                     if (!session.lastPushCreatedLevel()) continue
                     if (!session.executionControls.recordDecision(decision)) return Advance.Budget
