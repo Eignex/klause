@@ -73,7 +73,7 @@ internal class RootCutCoverProjection(
     onCost: (Long, Long) -> Unit,
     private val observe: (String, Long) -> Unit,
 ) {
-    private val meter = AggregateMeter(LinearAuthorityAggregateLimits(), cancellation) { stage, amount ->
+    private val meter = AggregateMeter(LinearAuthorityAggregateLimits(allocation = 3L * 1024L * 1024L), cancellation) { stage, amount ->
         if (stage == "AggregateWork") {
             onCost(amount, 0L)
             observe("DenseFiniteProjectionWork", amount)
