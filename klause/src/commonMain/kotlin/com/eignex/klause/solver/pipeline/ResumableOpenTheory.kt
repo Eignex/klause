@@ -70,12 +70,33 @@ internal class ResumableOpenTheory(
      */
     fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceWork: Long): OpenTheoryResult? {
         verdict?.let { return it }
+        val before = work
+        val started = TimeSource.Monotonic.markNow()
+        var openingNanos = 0L
+        return try {
+            runObservedSlice(global, sliceMillis, sliceWork) { openingNanos = it }
+        } finally {
+            val elapsed = started.elapsedNow().inWholeNanoseconds
+            println("; phase9-slice ${hashCode()} $sliceMillis $sliceWork ${work - before} " +
+                "$elapsed $openingNanos ${verdict != null}")
+        }
+    }
+
+    private inline fun runObservedSlice(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceWork: Long,
+        recordOpening: (Long) -> Unit,
+    ): OpenTheoryResult? {
         globalToken = global.bindStopControl()
         sliceEndWork = if (sliceWork >= 0L) state.work.spent + sliceWork else Long.MAX_VALUE
         sliceEnd =
             if (sliceMillis == Long.MAX_VALUE) null else TimeSource.Monotonic.markNow() + sliceMillis.milliseconds
         expandedThisSlice = false
-        val current = run ?: when (val begun = begin()) {
+        val current = run ?: when (val begun = kotlin.run {
+            val opening = TimeSource.Monotonic.markNow()
+            begin().also { recordOpening(opening.elapsedNow().inWholeNanoseconds) }
+        }) {
             is OpenTheoryStart.Decided -> return decide(begun.result)
             is OpenTheoryStart.Running -> begun.run.also {
                 preparationStats = it.preparationStats
