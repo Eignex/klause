@@ -41,10 +41,13 @@ Pure-real feasibility retains a private margin column `e` in `[0, 1]` and minimi
 `-e`. Each strict side `t < b` also asserts the closed side `t + e <= b`; the
 original strict bound stays available to explained interval deductions. A finite
 strict system has an interior point exactly when a common positive margin exists.
-A certified point with positive margin supplies a source candidate. A certified
-lower bound of zero on `-e` refutes strict feasibility and explains the conflict
-with the bound's current source premises. The margin and its affine definitions
-share the primary LP's scopes and basis and are omitted from source coordinates.
+A certified point with positive margin supplies a source candidate. With a
+complete assignment of source guards and disjunctions, a certified point at
+zero margin can supply a witness if its projection satisfies every original
+source row in exact arithmetic. A certified lower bound of zero on `-e` refutes
+strict feasibility and explains the conflict with the bound's current source
+premises. The margin and its affine definitions share the primary LP's scopes
+and basis and are omitted from source coordinates.
 
 Bound intersection retains exact sides even when they have no finite binary64
 projection. Crossed sides yield a conflict with both premises before numerical

@@ -1638,10 +1638,16 @@ class ExactLiraSearchComponent internal constructor(
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
             lp.solve(sparsePointRecovery = true, claim = LpClaim.FEASIBLE_COMPLETION)
         }
+        var completedAtSource = false
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
             !system.hasPositiveMargin(result.exactPrimal) && !operationStop()
         ) {
-            result = lp.solve(sparsePointRecovery = true, claim = LpClaim.BOUND) ?: result
+            // The auxiliary margin can be zero at a point that satisfies every original strict row.
+            completedAtSource = complete && solveContext.certificationPolicy === ProductionLpCertificationPolicy &&
+                captureCompleteWitness(result.exactPrimal?.take(model.numRealVars))
+            if (!completedAtSource) {
+                result = lp.solve(sparsePointRecovery = true, claim = LpClaim.BOUND) ?: result
+            }
         }
         if (complete) {
             val key = if (result == null)
@@ -1665,6 +1671,12 @@ class ExactLiraSearchComponent internal constructor(
         if (result == null) return ComponentResult.Indeterminate
         if (operationStop()) return ComponentResult.Indeterminate
         dirty = false
+        if (completedAtSource) {
+            observeCompleteStage("STRICT_SOURCE_POINT_ACCEPTED")
+            smtStats?.observeCompleteSearchLinearPoint()
+            LpClaim.FEASIBLE_COMPLETION.consumed(primaryLpObserver)
+            return ComponentResult.Consistent
+        }
         candidate = result.exactPrimal?.takeIf(system::hasPositiveMargin)
             ?.take(model.numRealVars + model.numIntVars)
         if (candidate != null) retainedLpPoint = result.exactPrimal?.take(system.pointColumns)
@@ -1959,20 +1971,19 @@ class ExactLiraSearchComponent internal constructor(
         return null
     }
 
-    private fun captureCompleteWitness(point: List<BigFraction>?) {
+    private fun captureCompleteWitness(point: List<BigFraction>?): Boolean {
         if (point == null || operationStop() || bools.any { it == UNASSIGNED } ||
             !node.selectsEveryDisjunction(model, disjunctionAtoms) ||
             node.nextDisequality(model, disjunctionAtoms, bools) != null
         )
-            return
-        acceptWitness(point)?.let {
-            assignment = it
-            outcome = ComponentCheck.Feasible
-            if (point === unconsumedLpPoint) {
-                unconsumedLpPoint = null
-                LpClaim.FEASIBLE_COMPLETION.consumed(primaryLpObserver)
-            }
+            return false
+        assignment = acceptWitness(point) ?: return false
+        outcome = ComponentCheck.Feasible
+        if (point === unconsumedLpPoint) {
+            unconsumedLpPoint = null
+            LpClaim.FEASIBLE_COMPLETION.consumed(primaryLpObserver)
         }
+        return true
     }
 
     private fun acceptWitness(point: List<BigFraction>): ExactLiraAssignment? {
