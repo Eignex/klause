@@ -17,6 +17,7 @@ import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntegerBound
 import com.eignex.klause.solver.search.SearchLearnedConflict
+import com.eignex.klause.solver.search.SearchLearnedConflictObservation
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
 import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.SearchModelBlocker
@@ -604,14 +605,29 @@ class CpSearchComponent(
     }
 
     private inner class CpLearnedConflict(private val learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint) :
-        SearchLearnedConflict {
+        SearchLearnedConflict, SearchLearnedConflictObservation {
         private val factorFamilies = session.explanationState.factorAttribution?.analysisFamilies ?: 0
         override val decisionLevel: Int get() = sharedLevelForNative(learned.backjumpLevel)
         override val lbd: Int get() = learned.lbd
         override val guardLiterals: IntArray get() = learned.guardLiterals
         override val decisionLevels: IntArray get() = learned.decisionLevels
 
+        override fun withheldAfterModelBlock() {
+            if (learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow) {
+                session.explanationState.arithmeticLearningTrace?.record("integer.route.withheld-model-block")
+            }
+        }
+
+        override fun targetOutsideTraversal() {
+            if (learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow) {
+                session.explanationState.arithmeticLearningTrace?.record("integer.route.target-outside-traversal")
+            }
+        }
+
         override fun apply(session: SearchSession): SearchLearnedConflictResult {
+            if (learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow) {
+                this@CpSearchComponent.session.explanationState.arithmeticLearningTrace?.record("integer.route.apply")
+            }
             this@CpSearchComponent.session.explanationState.arithmeticLearningTrace?.record(
                 "analysis.mapped-target", learned.backjumpLevel.toLong(), decisionLevel.toLong(),
                 this@CpSearchComponent.session.decisionLevel.toLong())

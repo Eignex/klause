@@ -605,7 +605,11 @@ class SearchRun internal constructor(
 
     private fun resolveConflict(): Boolean {
         val (resolver, resolution) = session.conflictResolution() ?: return false
-        if (consumedModel && !resolver.resolvesAfterModelBlock) return false
+        if (consumedModel && !resolver.resolvesAfterModelBlock) {
+            ((resolution as? SearchConflictResolution.Backjump)?.conflict as? SearchLearnedConflictObservation)
+                ?.withheldAfterModelBlock()
+            return false
+        }
         when (resolution) {
             SearchConflictResolution.Chronological -> return false
 
@@ -643,6 +647,7 @@ class SearchRun internal constructor(
         learnedApplied = false
         repeat(MAX_NODE_BACKJUMPS) {
             if (conflict.decisionLevel !in queryRoot..session.decisionLevel) {
+                (conflict as? SearchLearnedConflictObservation)?.targetOutsideTraversal()
                 return SearchLearnedConflictResult.Chronological
             }
             learnedApplied = true

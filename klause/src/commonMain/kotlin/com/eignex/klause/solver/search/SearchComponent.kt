@@ -201,6 +201,11 @@ interface SearchLearnedConflict {
     fun apply(session: SearchSession): SearchLearnedConflictResult
 }
 
+internal interface SearchLearnedConflictObservation {
+    fun withheldAfterModelBlock()
+    fun targetOutsideTraversal()
+}
+
 // Only shared propagation remains: native registration and consequence publication have completed.
 internal interface SearchPendingLearnedPropagation {
     val propagationPending: Boolean
