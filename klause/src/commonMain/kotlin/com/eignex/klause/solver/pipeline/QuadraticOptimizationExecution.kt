@@ -64,12 +64,24 @@ fun OpenTheoryPipeline.minimize(
     sense: ObjectiveSense,
     cores: Int,
     onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
+): QuadraticOptimizationExecution = optimizeQuadratic(request, objective, params, engine, sense, cores, onAccepted)
+
+internal fun optimizeQuadratic(
+    request: PolynomialTheoryRequest,
+    objective: QuadraticObjectiveSpec,
+    params: PolynomialTheoryParams,
+    engine: FiniteEngine,
+    sense: ObjectiveSense,
+    cores: Int,
+    onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
+    publicationAttempt: PolynomialPublicationAttempt? = null,
 ): QuadraticOptimizationExecution {
     require(cores > 0)
     val native = QuadraticNativeScope(params, concurrent = cores > 1 && engine != FiniteEngine.FIXED)
     var acceptedSource: QuadraticIncumbentPublication? = null
     val publication = QuadraticPublicationObserver { accepted ->
-        request.reconstructSource(accepted.incumbent, objective, params, native.polynomial)?.let { point ->
+        request.reconstructSource(accepted.incumbent, objective, params, native.polynomial, publicationAttempt,
+            recordRejection = false)?.let { point ->
             val source = if (point === accepted.incumbent) accepted else accepted.copy(incumbent = point)
             acceptedSource = source
             onAccepted?.invoke(source)
@@ -98,7 +110,7 @@ fun OpenTheoryPipeline.minimize(
             }
         }
         QuadraticOptimizationExecution(
-            request.publishSource(result, objective, params, native.polynomial),
+            request.publishSource(result, objective, params, native.polynomial, publicationAttempt),
             native.polynomialStats, native.numericalWork, native.work,
             if (result is QuadraticOptimizationResult.Unknown || result is QuadraticOptimizationResult.BestFound) {
                 native.declinedResource

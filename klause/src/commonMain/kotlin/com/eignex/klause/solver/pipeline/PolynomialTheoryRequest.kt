@@ -302,11 +302,12 @@ fun OpenTheoryPipeline.execute(
 ): PolynomialTheoryExecution = executePolynomial(request, params, engine, cores)
     .withSourceSemantics(request.preparedPlan.sourceSemantics)
 
-private fun executePolynomial(
+internal fun executePolynomial(
     request: PolynomialTheoryRequest,
     params: PolynomialTheoryParams,
     engine: FiniteEngine,
     cores: Int,
+    publication: PolynomialPublicationAttempt? = null,
 ): PolynomialTheoryExecution {
     require(cores > 0)
     val stop = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -329,7 +330,7 @@ private fun executePolynomial(
     }
     val shared = request.resolvedModel()
     val scope = PolynomialInvocationScope(
-        shared.service, params, concurrent = cores > 1 && engine != FiniteEngine.FIXED,
+        publication?.service ?: shared.service, params, concurrent = cores > 1 && engine != FiniteEngine.FIXED,
     )
     val solved = PolynomialStrategyAdapters(request.preparedPlan, shared, scope, params.strategy, stop, cores)
         .solve(engine)
@@ -344,7 +345,7 @@ private fun executePolynomial(
     }
     return when (result) {
         is SolveResult.Sat -> {
-            val sample = request.reconstructSource(result.assignment, params, scope.cancellation)
+            val sample = request.reconstructSource(result.assignment, params, scope.cancellation, publication)
             stats = scope.stats
             if (sample == null) return incomplete(
                 params.sourceVerificationReason(scope.cancellation), stats, result.stats,
@@ -354,10 +355,10 @@ private fun executePolynomial(
                 List(source.sourceRealCount) { requireNotNull(sample.algebraicReals)[it] },
             )
             val exact = OpenTheoryAssignment.ExactNra(assignment)
-            val published = if (shared.source.numIntVars == 0) {
-                exact
-            } else {
-                OpenTheoryAssignment.Rebuilt(
+            val published = when {
+                sample.hasPublishedReals -> OpenTheoryAssignment.Sampled(sample)
+                shared.source.numIntVars == 0 -> exact
+                else -> OpenTheoryAssignment.Rebuilt(
                     exact,
                     assignment.bools,
                     Array(shared.source.numIntVars) { bigIntOf(sample.intValue(it)) },
@@ -370,6 +371,7 @@ private fun executePolynomial(
                     result.stats,
                 )
             } else {
+                publication?.accepted = sample
                 PolynomialTheoryExecution(OpenTheoryResult.Sat(published, result.stats), stats)
             }
         }

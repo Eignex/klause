@@ -4,14 +4,19 @@ import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.prepareSourceExecution
 import com.eignex.klause.formats.flatzinc.sourceAttachment
+import com.eignex.klause.formats.flatzinc.writeFlatZincSolution
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.capturedRealAcceptance
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -63,20 +68,6 @@ class PolynomialToleranceTest {
             is SourceExecutionResult.Refuted -> "Unsat"
             else -> result::class.simpleName
         }
-
-    // The point a frontend prints: every real at the float it renders, with no rational authority.
-    private fun printed(point: OpenTheoryAssignment, source: String): Sample {
-        val problem = parseFlatZinc(source).sourceProgram.problem
-        return Sample(BooleanArray(problem.numBoolVars) { point.boolValue(it) }, LongArray(0),
-            DoubleArray(problem.numRealVars) { id ->
-                val value = assertNotNull(point.algebraicRealValue(id))
-                value.lowerBound.toDouble() / 2 + value.upperBound.toDouble() / 2
-            })
-    }
-
-    private fun accepted(sample: Sample, source: String): Boolean =
-        assertNotNull(capturedRealAcceptance(parseFlatZinc(source).sourceProgram.problem, ExecutionControl.Never))(
-            sample)
 
     @Test
     fun `an exactly feasible product should publish an exact point at zero tolerance`() {
@@ -148,7 +139,15 @@ class PolynomialToleranceTest {
         val point = assertIs<OpenTheoryResult.Sat>(
             assertIs<SourceExecutionResult.Polynomial>(execute(source)).result.result).assignment
 
-        assertTrue(accepted(printed(point, source), source))
+        val program = parseFlatZinc(source).sourceProgram
+        val lines = writeFlatZincSolution(program, point).lines()
+        val reals = DoubleArray(program.problem.numRealVars)
+        for ((name, coordinate) in program.floatVarsByName) {
+            reals[coordinate.varId] = lines.single { it.startsWith("$name = ") }
+                .substringAfter(" = ").removeSuffix(";").toDouble()
+        }
+        val accepts = assertNotNull(capturedRealAcceptance(program.problem, ExecutionControl.Never))
+        assertTrue(accepts(Sample(BooleanArray(0), LongArray(0), reals)))
     }
 
     @Test
@@ -170,6 +169,173 @@ class PolynomialToleranceTest {
     }
 
     private val leastRoot = power("10.0").replace("solve satisfy;", "solve minimize x;")
+
+    private val publicationTolerance = SemanticOverrides(feasibilityTolerance = SourceTolerance(
+        absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(2L))))
+
+    private val publicationSource = """
+        var 0.0..1.0: x;
+        var bool: third;
+        var bool: printable;
+        var float: y;
+        constraint float_lin_le_reif([3.0], [x], 0.5, third);
+        constraint float_lin_le_reif([-3.0], [x], -1.5, third);
+        constraint float_le_reif(x, -0.125, printable);
+        constraint float_le_reif(0.875, x, printable);
+        constraint bool_not(printable, third);
+        constraint float_times(x, y, y);
+        solve satisfy;
+    """.trimIndent()
+
+    @Test
+    fun `an empty shrunken band should still allow a printable full band witness`() {
+        val program = parseFlatZinc(publicationSource, semanticOverrides = publicationTolerance).sourceProgram
+        val source = program.problem
+        val scale = BigFraction.of(bigIntOf(255L), bigIntOf(256L))
+        val shrunken = source.preparePolynomialExecutionPlan(widening = PolynomialTolerance.of(source, scale))
+
+        val restricted = OpenTheoryPipeline.execute(shrunken.polynomialRequest(), engine = FiniteEngine.BACKTRACK)
+        val result = assertIs<SourceExecutionResult.Polynomial>(execute(publicationSource, publicationTolerance))
+
+        assertIs<OpenTheoryResult.Unsat>(restricted.result)
+        val point = assertIs<OpenTheoryResult.Sat>(result.result.result).assignment
+        assertTrue("x = 0.375;" in writeFlatZincSolution(program, point).lines())
+    }
+
+    @Test
+    fun `a printable incumbent should keep the full band objective bound`() {
+        val result = assertIs<SourceExecutionResult.Quadratic>(
+            execute(publicationSource.replace("solve satisfy;", "solve minimize x;"), publicationTolerance))
+
+        val point = assertIs<QuadraticOptimizationResult.BestFound>(result.result.result)
+        assertEquals(BigFraction.of(bigIntOf(1L), bigIntOf(3L)), point.bound?.value?.rational)
+        assertEquals(BigFraction.of(bigIntOf(3L), bigIntOf(8L)), point.incumbent.value.rational)
+    }
+
+    private val unrepresentableSource = """
+        var 0.0..1.0: x;
+        var float: y;
+        constraint float_lin_le([3.0], [x], 0.5);
+        constraint float_lin_le([-3.0], [x], -1.5);
+        constraint float_times(x, y, y);
+        solve satisfy;
+    """.trimIndent()
+
+    @Test
+    fun `a full band with only unrepresentable points should leave publication undecided`() {
+        val result = assertIs<SourceExecutionResult.Polynomial>(execute(unrepresentableSource, publicationTolerance))
+
+        assertEquals(TerminationReason.RepresentationDeclined, assertIs<OpenTheoryResult.Unknown>(
+            result.result.result).reason)
+    }
+
+    private val decimalBand = """
+        var 0.0..1.0: x;
+        var float: y;
+        constraint float_le(x, 0.3750000000000001);
+        constraint float_le(0.6250000000000001, x);
+        constraint float_times(x, y, y);
+        solve satisfy;
+    """.trimIndent()
+    private val decimalBandSlack = SemanticRational.of(bigIntOf(1L), bigIntOf(8L))
+
+    @Test
+    fun `a binary witness whose decimal text violates the full band should stay undecided`() {
+        val tolerance = SemanticOverrides(feasibilityTolerance = SourceTolerance(absolute = decimalBandSlack))
+
+        val result = assertIs<SourceExecutionResult.Polynomial>(execute(decimalBand, tolerance))
+
+        assertIs<OpenTheoryResult.Unknown>(result.result.result)
+    }
+
+    @Test
+    fun `an accepted decimal objective can beat the uniform band bound`() {
+        val source = decimalBand.replace("solve satisfy;", "solve minimize x;")
+        val tolerance = SemanticOverrides(feasibilityTolerance = SourceTolerance(
+            absolute = decimalBandSlack, relative = SemanticRational.of(bigIntOf(1L), bigIntOf(1L)),
+        ))
+
+        val result = assertIs<SourceExecutionResult.Quadratic>(execute(source, tolerance))
+
+        assertNull(assertIs<QuadraticOptimizationResult.BestFound>(result.result.result).bound)
+    }
+
+    private val adjacentSource = unrepresentableSource.replace("[3.0], [x], 0.5", "[300.0], [x], 99.5")
+    private val adjacentTolerance = SemanticOverrides(feasibilityTolerance = SourceTolerance(
+        absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(2L)),
+        relative = SemanticRational.of(bigIntOf(1L), bigIntOf(10L)),
+    ))
+
+    @Test
+    fun `an adjacent printable optimum should preserve its exact coordinate`() {
+        val source = adjacentSource.replace("solve satisfy;", "solve minimize x;")
+        val program = parseFlatZinc(source, semanticOverrides = adjacentTolerance).sourceProgram
+
+        val result = assertIs<SourceExecutionResult.Quadratic>(execute(source, adjacentTolerance))
+
+        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result.result)
+        val point = optimum.incumbent
+        val output = writeFlatZincSolution(program, OpenTheoryAssignment.Sampled(point.sample)).lines()
+        assertTrue("x = 0.33333333333333337;" in output)
+        assertTrue("% klause-exact: x = 1/3;" in output)
+        assertTrue("% klause-exact: _objective = 1/3;" in output)
+        assertEquals(BigFraction.ofDouble(0.33333333333333337), point.value.rational)
+        assertTrue(optimum.gapClosed)
+        assertEquals(QuadraticClaim.Bound, optimum.certificate.claim)
+    }
+
+    @Test
+    fun `an accepted adjacent objective can exceed the uniform band bound`() {
+        val source = adjacentSource.replace("solve satisfy;", "solve maximize x;")
+
+        val result = assertIs<SourceExecutionResult.Quadratic>(execute(source, adjacentTolerance))
+
+        assertNull(assertIs<QuadraticOptimizationResult.BestFound>(result.result.result).bound)
+    }
+
+    private fun recoverUnrepresentable(params: PolynomialTheoryParams): PolynomialTheoryExecution {
+        val program = parseFlatZinc(unrepresentableSource, semanticOverrides = publicationTolerance)
+        val source = program.sourceProgram.problem
+        val tolerance = assertNotNull(PolynomialTolerance.of(source))
+        val full = source.preparePolynomialExecutionPlan(widening = tolerance).polynomialRequest()
+        val publication = PolynomialPublicationAttempt(tolerance, integerColumns = full.resolvedModel().integerColumns)
+        executePolynomial(full, PolynomialTheoryParams(), FiniteEngine.BACKTRACK, 1, publication)
+        return full.recoverPublication(assertNotNull(publication.exclusion), params, FiniteEngine.BACKTRACK, 1).attempt
+    }
+
+    @Test
+    fun `publication recovery should leave the source undecided on native work exhaustion`() {
+        val result = recoverUnrepresentable(PolynomialTheoryParams(maximumWork = 1))
+
+        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(result.result).reason)
+    }
+
+    @Test
+    fun `publication recovery should honor cancellation after charging preparation`() {
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work > 0L }, WorkMeter { work += it })
+
+        val result = recoverUnrepresentable(PolynomialTheoryParams(cancellation = control))
+
+        assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(result.result).reason)
+    }
+
+    @Test
+    fun `the exact square optimum should not close the widened objective`() {
+        val source = """
+            var -1.0..1.0: x;
+            var float: y;
+            var bool: positive;
+            constraint float_times(x, x, y);
+            constraint float_lt_reif(0.0, y, positive);
+            constraint bool_clause([], [positive]);
+            solve minimize x;
+        """.trimIndent()
+
+        val widened = optimum(source).value.rational
+
+        assertTrue(assertNotNull(widened).toDouble() in -0.000317..-0.000315)
+    }
 
     private fun optimum(source: String, overrides: SemanticOverrides = SemanticOverrides()): QuadraticIncumbent =
         assertIs<QuadraticOptimizationResult.WithIncumbent>(
