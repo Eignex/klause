@@ -62,9 +62,12 @@ internal class LinearAuthorityPrefixRefutation(
         funding.charge(0L, 256L + 128L * activity.size)
         val prefix = activity.entries.asSequence().filter { (coordinate, _) ->
             coordinate.kind == SourceCoordinate.Kind.Integer && source.hasDeclaredBinarySides(coordinate)
-        }.sortedWith(compareByDescending<Map.Entry<SourceCoordinate, BigFraction>> {
-            if (it.value < BigFraction.ZERO) it.value.negated() else it.value
-        }.thenBy { it.key.id }).take(4).toList()
+        }.sortedWith { left, right ->
+            val leftMagnitude = if (left.value < BigFraction.ZERO) left.value.negated() else left.value
+            val rightMagnitude = if (right.value < BigFraction.ZERO) right.value.negated() else right.value
+            val order = rightMagnitude.compareTo(leftMagnitude)
+            if (order == 0) left.key.id.compareTo(right.key.id) else order
+        }.take(4).toList()
         if (prefix.isEmpty()) {
             observe("NoBinaryPrefix", 1L)
             return null
