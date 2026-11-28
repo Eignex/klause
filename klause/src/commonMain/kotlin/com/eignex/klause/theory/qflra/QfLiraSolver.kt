@@ -221,6 +221,8 @@ class ExactLiraSearchComponent internal constructor(
     private var partialNumericalCheckDeferred = false
     private var sourceCheckedPoint: List<BigFraction>? = null
     private var sourceCheckedBooleans: IntArray? = null
+    private var sourceCheckedRowAssertions: Map<RowAddress, RegisteredTheoryDecision>? = null
+    private var sourceCheckedDisequalityDirections: Map<RowAddress, LinearOp>? = null
     private var candidate: List<BigFraction>? = null
         set(value) {
             field = value
@@ -985,6 +987,8 @@ class ExactLiraSearchComponent internal constructor(
         retainedLpPoint = null
         sourceCheckedPoint = null
         sourceCheckedBooleans = null
+        sourceCheckedRowAssertions = null
+        sourceCheckedDisequalityDirections = null
         if (systemDelegate.isInitialized()) system.releasePoint()
         releasePartialPointHints()
         closeSourceLpOwners(listOfNotNull(if (lpDelegate.isInitialized()) lp else null, reduction))
@@ -1729,9 +1733,13 @@ class ExactLiraSearchComponent internal constructor(
                 if (lpStop.poll()) return false
                 changed += rows
             }
-            operationAccounting?.charge(recurringSourceRows.size.toLong() + 1L)
-            if (lpStop.poll()) return false
-            changed += recurringSourceRows
+            if (sourceCheckedRowAssertions !== node.rowAssertions ||
+                sourceCheckedDisequalityDirections !== node.disequalityDirections
+            ) {
+                operationAccounting?.charge(recurringSourceRows.size.toLong() + 1L)
+                if (lpStop.poll()) return false
+                changed += recurringSourceRows
+            }
             changed
         } else preparedRows.indices
         var visited = 0L
@@ -1753,6 +1761,8 @@ class ExactLiraSearchComponent internal constructor(
         if (operationStop()) return false
         sourceCheckedPoint = point
         if (prior == null) sourceCheckedBooleans = bools.copyOf() else bools.copyInto(prior)
+        sourceCheckedRowAssertions = node.rowAssertions
+        sourceCheckedDisequalityDirections = node.disequalityDirections
         observeCompleteStage("LP_SOURCE_POINT_ROWS", visited)
         return true
     }

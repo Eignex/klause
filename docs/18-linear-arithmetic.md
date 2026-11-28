@@ -142,8 +142,9 @@ query; successful reuse leaves them pending and supplies no conflict authority.
 An unresolved disequality requires ordinary source assertion and direction selection
 before the point can be reused, so search cannot repeat an already assigned split.
 For an unchanged point, the prepared Boolean-input index selects rows whose inputs
-changed since the last completed check. Disjunctions and disequalities remain
-eligible on every check; interruption retains the previous completed snapshot.
+changed since the last completed check. A different disjunct assertion map or
+disequality direction map also selects the recurring comparisons. Interruption
+retains the previous completed snapshot.
 
 A partial-state probe can imply a uniquely represented comparison guard
 from exact intervals over its terms. Coefficient signs select the bounding sides;
