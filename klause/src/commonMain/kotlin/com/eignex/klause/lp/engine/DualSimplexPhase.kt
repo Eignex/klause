@@ -80,6 +80,8 @@ internal class DualSimplexPhase(
         var valueUpdates = 0
         val carryValues = model.exactState != null && !artificialBounds.active &&
             (0 until model.numVars).all { numerical.costD(it) == 0.0 }
+        println("; dual-carry-run ${model.m} ${model.exactState != null} ${artificialBounds.active} " +
+            "${(0 until model.numVars).all { numerical.costD(it) == 0.0 }} $carryValues")
         val beta = workspace.dualBeta
         val pivotRowEntry = pivotRowEntries // ρ·A_j per nonbasic, reused by the bound-flip ratio test
         val ratioBuf = enteringRatios // |d_j / a_j| per eligible nonbasic
@@ -296,6 +298,8 @@ internal class DualSimplexPhase(
             val enteringSeat = if (carryValues && choice.flipCount == 0 &&
                 valueUpdates < DUAL_VALUE_REFRESH_INTERVAL - 1
             ) seat(numerical, q) else Double.NaN
+            println("; dual-carry-pivot ${model.m} ${operations.updateCount} $carryValues " +
+                "${choice.flipCount} $valueUpdates ${enteringSeat.isFinite()}")
             status[leaving] = sideStatus(model, leaving, upper = !belowLower)
             basicVar[r] = q
             status[q] = VarStatus.BASIC
@@ -308,6 +312,7 @@ internal class DualSimplexPhase(
                     if (enteringSeat.isFinite() && carryPivotValues(beta, spike, r, seat(numerical, leaving), enteringSeat)) {
                         useCached = true
                         valueUpdates++
+                        println("; dual-carry-applied ${model.m} ${operations.updateCount}")
                     }
                 }
                 PivotFold.REBUILT -> pricingState.resetReference()
