@@ -658,10 +658,12 @@ internal class LpScopedSolver(
         val childIterations = allowance?.iterations?.let {
             if (iterationLimit > 0) minOf(it, iterationLimit) else it
         } ?: iterationLimit
+        // Funded corrections carry a whole-model warm basis and meter a single numerical owner.
+        val childSplit = componentSplit && allowance == null
         val scopeToken = cancellation or token
         val child = LpScopedSolver(
             working.state, scopeToken, context, refactorUpdateLimit, childIterations, childWork,
-            trackDegeneracy, maxRetainedRows, pricing, componentSplit,
+            trackDegeneracy, maxRetainedRows, pricing, childSplit,
         )
         val scope = LpWorkingScope(working, child, scopeToken)
         workingActive = true

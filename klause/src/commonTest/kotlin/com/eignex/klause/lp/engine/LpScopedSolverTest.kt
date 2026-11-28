@@ -501,6 +501,30 @@ class LpScopedSolverTest {
     }
 
     @Test
+    fun `a funded warm refinement should honor its remaining pivot allowance`() {
+        val builder = LpBuilder()
+        repeat(3) {
+            val column = builder.addVar(0L, 5L, cost = 1L)
+            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
+        }
+        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val state = LpExactState(source)
+        val logicals = Basis(IntArray(source.m) { source.n + it },
+            Array(source.numVars) { if (it < source.n) VarStatus.AT_LOWER else VarStatus.BASIC })
+        val grant = LpFloatAllowance(100_000L, 10)
+
+        LpScopedSolver(state, componentSplit = true).use { owner ->
+            owner.withWorkingModel(LpWorkingModel.overrides(state), allowance = grant) { scope ->
+                scope.restrictPreparation(LpCertificationGrant(grant.work, grant.work))
+                assertTrue(scope.prepareFloat(grant.work))
+                scope.solveRefinementFloat(logicals, grant.copy(iterations = 1))
+
+                assertEquals(1, scope.metrics.solves.pivots)
+            }
+        }
+    }
+
+    @Test
     fun `working scopes and bound pops should restore the source objective`() {
         val x = 0
         val zero = ExactLpNumber.of(0L)
