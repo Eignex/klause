@@ -406,6 +406,18 @@ each visit still checks the variable's own current observations and fractional p
 Index growth, visits and reclamation charge the LP allowance. Reset invalidates an
 active visit, and equal scores retain Boolean-before-integer, ascending-ID precedence.
 
+When passive gains are disabled, `lp-measured-branching` can compare the ordinary
+variable with the next eligible variable by ordinary LP score. Both variables must
+have an adjacent split at the current optimum. The retained LP owner queries each
+child in isolation, and all four queries must return usable gains before a
+preference is formed. The comparison favors the weaker child, with one sixth of
+the difference to the stronger child added. A source-variable pair is tried once
+per search owner. Scans and all queries draw on the remaining search and LP work
+and a bounded lifetime allowance. In `withheld` mode the same comparison runs
+and the ordinary variable is retained. In `applied` mode a strictly better
+measured score can replace it. Commitment statistics require the selected variable
+and matching adjacent split to be accepted by search. The default is `off`.
+
 The same recent directional estimates can order the selected variable's two
 existing adjacent alternatives. It visits the lower predicted gain first to seek
 an incumbent, unless a predicted child gain reaches the current objective gap;

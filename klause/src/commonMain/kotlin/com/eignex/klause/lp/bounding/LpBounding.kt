@@ -17,8 +17,12 @@ import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpDeductionCertificate
+import com.eignex.klause.lp.engine.LpDirectionalGain
+import com.eignex.klause.lp.engine.LpDirectionalProbeSolver
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseMetrics
+import com.eignex.klause.lp.engine.LpProbeDecline
+import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.MixedCertificateMeter
@@ -308,6 +312,23 @@ private fun LpEngine.solveSelectedCuts(
 private fun LpHintSink.recordPoint(relaxation: LpRelaxation, result: FloatLpResult) {
     record(relaxation, result.primal, result.duals)
     if (result.optimal) recordObjective(relaxation, result.objective)
+}
+
+internal fun LpEngine.measureBranchGains(
+    model: LpModel,
+    columns: IntArray,
+    splits: LongArray,
+    allowance: Long,
+    token: ExecutionControl,
+    observe: (LpProbeMetrics) -> Unit,
+): List<LpDirectionalGain>? {
+    if (nodeUsesTrail) return propagator.directionalGains(model, columns, splits, allowance, token, observe)
+    val owner = nodeSimplex as? LpDirectionalProbeSolver
+    if (owner == null) {
+        observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.OWNER))
+        return null
+    }
+    return owner.directionalGains(model, columns, splits, allowance, token, observe)
 }
 
 // Float duals feed the tighter of the safe bound and the certificate's integer-multiplier bound, both

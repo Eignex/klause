@@ -9,6 +9,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
+import com.eignex.klause.backtrack.LpMeasuredBranching
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.Chb
 import com.eignex.klause.backtrack.selector.DomainMaxRegret
@@ -148,7 +149,8 @@ val BACKTRACK_OVERRIDE_KEYS = listOf(
     "inprocessing-warmup-work", "inprocessing-probe-interval",
     "lp-objective-cone", "lp-auto-off-reprobe",
     "lp-knapsack-lagrangian", "lp-component-split", "lp-bound-max-pivots", "lp-adaptive-work",
-    "lp-branching", "lp-directional-gains", "lp-directional-advice", "lp-variable-shaving", "lp-prune-hulls", "lp-root-cuts",
+    "lp-branching", "lp-directional-gains", "lp-directional-advice", "lp-measured-branching",
+    "lp-variable-shaving", "lp-prune-hulls", "lp-root-cuts",
     "pb-learning", "pb-objective-cutoff", "integer-row-learning", "integer-row-admission", "integer-row-reuse",
     "arithmetic-learning-work", "arithmetic-learning-allocation-bytes",
     "propagation-attribution", "historical-table-reasons",
@@ -218,6 +220,13 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
     val lpBranching = p[ExecutionOption.lpBranching]
     val lpDirectionalGains = p[ExecutionOption.lpDirectionalGains]
     val lpDirectionalAdvice = p[ExecutionOption.lpDirectionalAdvice]
+    val lpMeasuredBranching = when (p[ExecutionOption.lpMeasuredBranching]) {
+        null -> null
+        "off" -> LpMeasuredBranching.OFF
+        "withheld" -> LpMeasuredBranching.WITHHELD
+        "applied" -> LpMeasuredBranching.APPLIED
+        else -> pipelineConfigError("lp-measured-branching must be off, withheld or applied")
+    }
     val lpVariableShaving = p[ExecutionOption.lpVariableShaving]
     val lpPruneHulls = p[ExecutionOption.lpPruneHulls]
     val lpRootCuts = p[ExecutionOption.lpRootCuts]
@@ -256,7 +265,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         arithmeticLearningWork, arithmeticLearningAllocationBytes,
         propagationAttribution, historicalTableReasons, costAwarePropagation,
         reasonPreflight,
-        objectiveGuidedValues, lpDirectionalGains, lpDirectionalAdvice,
+        objectiveGuidedValues, lpDirectionalGains, lpDirectionalAdvice, lpMeasuredBranching,
     )
     if (scalars.all { it == null } && varKind == null && valKind == null) return null
     return { base ->
@@ -311,6 +320,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         lpBranching?.let { out = out.copy(lpPlan = out.lpPlan.copy(branching = it)) }
         lpDirectionalGains?.let { out = out.copy(lpDirectionalGains = it) }
         lpDirectionalAdvice?.let { out = out.copy(lpDirectionalAdvice = it) }
+        lpMeasuredBranching?.let { out = out.copy(lpMeasuredBranching = it) }
         lpVariableShaving?.let { out = out.copy(lpPlan = out.lpPlan.copy(variableShaving = it)) }
         lpPruneHulls?.let { out = out.copy(lpPlan = out.lpPlan.copy(pruneHulls = it)) }
         lpRootCuts?.let { out = out.copy(lpPlan = out.lpPlan.copy(rootCutHarvest = it)) }

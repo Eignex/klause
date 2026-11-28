@@ -1187,6 +1187,11 @@ internal class LpEngine(
 
     internal fun nodePivotBudget(): Int = lpPivotBudget.pivots()
 
+    internal fun measuredBranchWorkOffer(): Long = when {
+        closed || lpEffortGovernor.isDemoted -> 0L
+        else -> lpEffortGovernor.remainingWork() ?: Long.MAX_VALUE
+    }
+
     private val lpWorkBudget = LpWorkBudget(
         minOps = MIN_NODE_WORK_OPS,
         maxOps = MAX_NODE_WORK_OPS,

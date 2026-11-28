@@ -65,7 +65,7 @@ internal data class LpProbeMetrics(
     val work: Long get() = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
 }
 
-internal interface LpDirectionalProbeSolver {
+internal fun interface LpDirectionalProbeSolver {
     fun directionalGains(
         pointModel: LpModel,
         columns: IntArray,

@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.lp.LpHints
+import com.eignex.klause.backtrack.lp.LpMeasuredVariableChoice
 import com.eignex.klause.backtrack.lp.lbTreeSearch
 import com.eignex.klause.backtrack.lp.lpBranchPick
 import com.eignex.klause.backtrack.lp.lpFeasibilityPump
@@ -20,10 +21,12 @@ import com.eignex.klause.lp.bounding.LpRootValueCommit
 import com.eignex.klause.lp.bounding.RootPrimalTargets
 import com.eignex.klause.lp.bounding.harvestRootRelaxation
 import com.eignex.klause.lp.bounding.linearLowerBound
+import com.eignex.klause.lp.bounding.measureBranchGains
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.bounding.shaveObjectiveLb
 import com.eignex.klause.lp.bounding.shaveVariableBounds
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpDirectionalProbeSolver
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveCursor
@@ -577,6 +580,11 @@ internal class ResumableMinimize(
         } else
             null
 
+    private val measuredVariableChoice = lpHints?.let {
+        if (params.lpDirectionalGains || params.lpMeasuredBranching == LpMeasuredBranching.OFF) null
+        else LpMeasuredVariableChoice(it, params.lpMeasuredBranching, sink.lp) { work -> lpEngine.noteNodeOverhead(work) }
+    }
+
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
     private val restart = RestartSchedule.from(params)
@@ -698,7 +706,7 @@ internal class ResumableMinimize(
             ),
         )
         lpEngine.preparation().forEach { yield(Unit) }
-        lpEngine.lpHints = lpHints
+        lpEngine.lpHints = measuredVariableChoice ?: lpHints
         yield(Unit)
         brancher = BacktrackBrancher(
             session, params, sink, restart, LpGuidedBranching(), nativeConflict = { cp.lastConflict },
@@ -893,12 +901,14 @@ internal class ResumableMinimize(
         closed = true
         installation = null
         lpHints?.resetHistory()
+        measuredVariableChoice?.clearPoint()
         resources.close()
     }
 
     // A lazy sequence can be abandoned while suspended, so it must not carry native factors across a yield.
     internal fun releaseForSequenceYield() {
         check(!closed) { "search is closed" }
+        measuredVariableChoice?.clearPoint()
         var failure: Throwable? = null
         try {
             lpEngine.releasePersistentSolvers()
@@ -918,6 +928,7 @@ internal class ResumableMinimize(
         closed = true
         installation = null
         lpHints?.resetHistory()
+        measuredVariableChoice?.clearPoint()
         resources.closeAfter(failure)
     }
 
@@ -937,6 +948,7 @@ internal class ResumableMinimize(
         val seeded = session.reseedFrom(assumptions)
         lpEngine.cpAdapter.resetRoot()
         lpHints?.resetHistory()
+        measuredVariableChoice?.clearPoint()
         cp.rebase()
         searchSession.resetRootFacts()
         rootIsExhausted = seeded is PropagationResult.Unsat || session.isUnsatAtRoot
@@ -1666,20 +1678,25 @@ internal class ResumableMinimize(
         private var sourcePreference: Pair<RootPrimalTargets, Long>? = null
         private var sourceDecision: SearchDecision? = null
         private var sourceValueObserved = false
+        private val measuredProbe = measuredVariableChoice?.let { LpDirectionalProbeSolver(lpEngine::measureBranchGains) }
+        private val measuredToken = measuredProbe?.let { runToken(includeSlice = true) }
 
         override fun onBranch(variable: VarRef) {
             sourcePreference = null
             sourceDecision = null
             lpHints?.branch(variable)
+            measuredVariableChoice?.branch(variable)
         }
 
         override fun onCommit(decision: SearchDecision, depth: Int) {
             if (decision === sourceDecision) observeRootValueCommit(decision, depth)
             lpHints?.commit(decision, depth, params.cancellation)
+            measuredVariableChoice?.commit(decision, params.cancellation)
         }
 
         override fun onRestart() {
             lpHints?.resetHistory()
+            measuredVariableChoice?.clearPoint()
             restartRootTargetsPending = incumbents.current() == null &&
                 lpEngine.rootPrimalTargets?.components?.offered == true
             lpEngine.restartRootPrimalTargets()
@@ -1692,7 +1709,10 @@ internal class ResumableMinimize(
                     return it
                 }
             }
-            return lpEngine.lpBranchPick(session, lpHints)
+            val ordinary = lpEngine.lpBranchPick(session, lpHints) ?: return null
+            val measured = measuredVariableChoice ?: return ordinary
+            val offer = minOf(lpEngine.measuredBranchWorkOffer(), slice.remainingLpWork() ?: Long.MAX_VALUE)
+            return measured.choose(session, ordinary, offer, checkNotNull(measuredToken), checkNotNull(measuredProbe))
         }
 
         override fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> {
@@ -1767,6 +1787,7 @@ internal class ResumableMinimize(
             val gapCutoff = lpBound < effectiveBound
             lpEngine.fixingCutoff = if (gapCutoff) effectiveBound else Double.NaN
             lpHints?.beginNode(context.decisionLevel, lpBound)
+            measuredVariableChoice?.clearPoint()
             if (restartRootTargetsPending && context.decisionLevel == 0 && incumbents.current() == null) {
                 restartRootTargetsPending = false
                 lpEngine.refreshRootPrimalTargets(session, params.cancellation)

@@ -418,6 +418,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** The `lp-directional-advice` execution setting. */
         val lpDirectionalAdvice: ExecutionOption<Boolean> = ExecutionOption("lp-directional-advice", ValueKind.BOOLEAN)
 
+        /** The `lp-measured-branching` execution setting. */
+        val lpMeasuredBranching: ExecutionOption<String> = ExecutionOption("lp-measured-branching", ValueKind.STRING)
+
         /** The `lp-variable-shaving` execution setting. */
         val lpVariableShaving: ExecutionOption<Boolean> = ExecutionOption("lp-variable-shaving", ValueKind.BOOLEAN)
 
@@ -662,7 +665,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 inprocessingSubsumeWork, inprocessingVivifyWork, inprocessingInterval, inprocessingGrowth,
                 inprocessingCooldown, inprocessingWarmupWork, lpObjectiveCone, lpAutoOffReprobe,
                 lpKnapsackLagrangian, lpComponentSplit, lpBoundMaxPivots, lpAdaptiveWork,
-                lpBranching, lpDirectionalGains, lpDirectionalAdvice,
+                lpBranching, lpDirectionalGains, lpDirectionalAdvice, lpMeasuredBranching,
                 lpVariableShaving, lpPruneHulls, lpRootCuts, pbLearning, integerRowLearning, integerRowAdmission,
                 integerRowReuse, arithmeticLearningWork, arithmeticLearningAllocationBytes,
                 propagationAttribution, historicalTableReasons, costAwarePropagation,

@@ -105,9 +105,9 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     }
 
     private fun phaseSnapshot(): Map<String, LpPhaseStats> {
-        if (!templatePreparationSeen && !templateAssemblySeen && directionalCalls == 0L) return phases.toMap()
+        if (!templatePreparationSeen && !templateAssemblySeen && directionalOutcomes.isEmpty()) return phases.toMap()
         return phases.toMutableMap().apply {
-            if (directionalCalls != 0L) {
+            if (directionalOutcomes.isNotEmpty()) {
                 val key = "DIRECTIONAL_BRANCH_NODE"
                 put(key, getValue(key).mergedWith(LpPhaseStats(
                     calls = directionalCalls, outcomes = directionalOutcomes.toMap(),
@@ -155,9 +155,13 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     fun directionalBranchCount(outcome: String): Long = directionalOutcomes[outcome] ?: 0L
 
     fun observeDirectionalBranch(outcome: String) {
-        if (directionalCalls == 0L) phases.getOrPut("DIRECTIONAL_BRANCH_NODE") { LpPhaseStats() }
         directionalCalls++
-        directionalOutcomes[outcome] = (directionalOutcomes[outcome] ?: 0L) + 1L
+        addDirectionalBranch(outcome, 1L)
+    }
+
+    fun addDirectionalBranch(outcome: String, amount: Long) {
+        if (directionalOutcomes.isEmpty()) phases.getOrPut("DIRECTIONAL_BRANCH_NODE") { LpPhaseStats() }
+        directionalOutcomes[outcome] = (directionalOutcomes[outcome] ?: 0L) + amount
     }
 
     fun observePrimalPhase(stage: String, outcome: String, nanos: Long, work: Long = 0L) {
