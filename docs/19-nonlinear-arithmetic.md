@@ -636,7 +636,7 @@ sectors with invariant source feasibility. Those cells justify the
 ## Transcendental real arithmetic
 
 The transcendental service gives sound incomplete satisfaction for exp/log/sin/cos
-constraints. Polynomial relaxations can refute a scope; symbolic repairs and original
+constraints. Certified relaxations can refute a scope; symbolic repairs and original
 function checks can establish witnesses. It supplies no optimization procedure.
 
 ### Scope and boundaries
@@ -653,16 +653,27 @@ return UNKNOWN/Unsupported. [SMT-LIB semantics](05-arithmetic-formats.md#smt-lib
 
 ### Solving and composition
 
-#### Polynomial relaxation
+#### Relaxation and refinement
 
-The service weakens the original formula into an exact polynomial formula. Each
-function application and each use of pi becomes a fresh real auxiliary, constrained
-by its domain, range and domain-bound affine relaxations from
+Function applications receive private real argument and result columns. The model
+retains source comparisons, guarded log definedness and global function ranges.
+A comparison between applications of the same monotone function, such as
+`exp(a) < exp(b)`, reduces to a comparison of the arguments. The Boolean regions
+of this model supply the active premises for each LP owner. Polynomial arguments
+use the shared square and product envelopes. Fixed arguments supply certified
+function ranges before the feasibility query.
+
+Rejected LP points can trigger affine cuts from
 [certified enclosures](22-exact-arithmetic.md#certified-transcendental-enclosures).
-Rational enclosures propagate through sums, products and powers to bound the
-arguments. A comparison between two applications of the same monotone function,
-such as `exp(a) < exp(b)`, reduces to a comparison of the arguments. A completed
-exact refutation of the relaxation refutes its source scope.
+Each cut uses the argument bounds proved in its LP scope. Exp and log also
+have supporting lines on their full defined domains. A rejected point can
+request certified coordinate bounds for an argument with missing endpoints.
+A new spatial child gets
+its own LP model. Complementary spatial splits cover the parent interval, and
+integer splits cover all integral values between certified finite bounds. The
+service consults an exact polynomial relaxation with fixed initial enclosures
+alongside LP refinement. A scope is refuted only when a checked contradiction
+covers it or every region of an exhaustive split has been refuted.
 
 #### Proposals and repair
 
@@ -740,12 +751,11 @@ Those extension restrictions do not exclude the prepared native finite peer.
 ### Implementation
 
 `TranscendentalTheoryService` owns conditioned weakening, proposal checks and
-publication eligibility. `TranscendentalRelaxationModel` builds the polynomial
-relaxation, `repairTranscendentalCandidate` the symbolic repairs and
-`TranscendentalSourceCheck` the original-source check.
-`TranscendentalSearchComponent` consumes shared frames. The mechanisms depend on
-arithmetic kernels, shared lowering and the polynomial theory's checks, never directly
-on factors, search, propagation or `lp.engine`.
+publication eligibility. `TranscendentalRelaxationModel` lowers the guarded model,
+and `TranscendentalLpSearch` owns the scoped LP refinement. The service uses
+`repairTranscendentalCandidate` for symbolic repairs and `TranscendentalSourceCheck`
+for original-source checks. `TranscendentalSearchComponent` consumes shared frames.
+Function semantics and enclosure generation stay outside the LP engine.
 
 ---
 

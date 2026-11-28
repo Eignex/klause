@@ -19,6 +19,21 @@ import kotlin.test.assertTrue
 
 class LpScopedSolverTest {
     @Test
+    fun `zero preparation funding should preserve the source scope during an append`() {
+        val source = LpExactState(scopedLowerBoundModel())
+        val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 2048, BIG_ONE))
+        val row = LpScopedRow(source.rows.lastId + 1L, listOf(0 to huge), huge, ExactLpColumn(ExactLpBounds()))
+
+        LpScopedSolver(source).use { owner ->
+            assertTrue(owner.prepare())
+            owner.restrictPreparation(LpCertificationGrant(0, Long.MAX_VALUE))
+
+            assertFalse(owner.append(row, scoped = false))
+            assertSame(source, owner.state)
+        }
+    }
+
+    @Test
     fun `a retired component owner should rebuild on retry against the same exact state`() {
         val builder = LpBuilder()
         repeat(2) {
