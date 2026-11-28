@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.global.internals.GccCover
 import com.eignex.klause.factor.global.internals.GccState
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
 import com.eignex.klause.factor.global.internals.proposeRandomRotations
@@ -13,24 +14,31 @@ import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.forEachCandidate
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedDistance
 
 internal class GlobalCardinalityInvariant(
     private val xs: IntArray,
-    private val cover: LongArray,
+    private val coverEntries: LongArray,
+    private val coverGroups: GccCover,
     private val countVars: IntArray?,
     private val countLow: IntArray?,
     private val countHigh: IntArray?,
     private val closed: Boolean,
     private val presents: IntArray,
-    private val coverIndexByValue: MutableLongIntMap,
     private val presentGccInvFn: (LocalSearchState, Int) -> Boolean,
 ) : Invariant {
 
+    private val cover = coverGroups.values
+    private val coverIndexByValue = coverGroups.indexByValue
+
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val counts = IntArray(cover.size)
+        countOccurrences(state, counts)
+        state.refPayload[factorId] = GccState(counts)
+    }
+
+    private fun countOccurrences(state: LocalSearchState, counts: IntArray) {
         for (i in xs.indices) {
             if (!presentGccInvFn(state, i)) continue
             val value = state.assignment.intValue(xs[i])
@@ -38,7 +46,6 @@ internal class GlobalCardinalityInvariant(
             if (idx < 0) continue
             counts[idx]++
         }
-        state.refPayload[factorId] = GccState(counts)
     }
 
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
@@ -93,8 +100,10 @@ internal class GlobalCardinalityInvariant(
             if (coverIdx < 0) continue
             sim[coverIdx] += if (wasP) -1 else +1
         }
-        val after = countsDegree(state, sim, ovVar = -1, ovVal = 0L) +
-            closedDegree(state, ovVar = -1, ovVal = 0L, flipVar = boolVar)
+        val after = saturatedAdd(
+            countsDegree(state, sim, ovVar = -1, ovVal = 0L),
+            closedDegree(state, ovVar = -1, ovVal = 0L, flipVar = boolVar),
+        )
         return compressViolation(after, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
@@ -120,31 +129,36 @@ internal class GlobalCardinalityInvariant(
         val s = state.refPayload[factorId] as GccState
         val cvs = countVars
         if (cvs != null) {
-            for (k in cover.indices) {
-                val cv = cvs[k]
+            for (entry in cvs.indices) {
+                val cv = cvs[entry]
+                val occurrenceCount = s.counts[coverGroups.groupOf(entry)].toLong()
                 val cur = state.assignment.intValue(cv)
-                if (cur != s.counts[k].toLong() && s.counts[k].toLong() in state.rootDomains[cv]) {
-                    sink.addChannelingIntSet(state, cv, s.counts[k].toLong())
+                if (cur != occurrenceCount && occurrenceCount in state.rootDomains[cv]) {
+                    sink.addChannelingIntSet(state, cv, occurrenceCount)
                 }
             }
         }
         val cLow = countLow
         val cHigh = countHigh
-        for (k in cover.indices) {
+        val upperCounts = LongArray(cover.size) { Long.MAX_VALUE }
+        for (entry in coverEntries.indices) {
+            val k = coverGroups.groupOf(entry)
+            upperCounts[k] = minOf(upperCounts[k], upperCount(state, entry))
+        }
+        for (entry in coverEntries.indices) {
+            val k = coverGroups.groupOf(entry)
             val coverVal = cover[k]
             val cnt = s.counts[k]
-            val target: Int
             val needIncrease: Boolean
             if (cvs != null) {
-                target = state.assignment.intValue(cvs[k]).toInt()
-                if (cnt == target) continue
+                val target = state.assignment.intValue(cvs[entry])
+                if (cnt.toLong() == target) continue
                 needIncrease = cnt < target
             } else {
                 checkNotNull(cLow)
                 checkNotNull(cHigh)
-                if (cnt in cLow[k]..cHigh[k]) continue
-                needIncrease = cnt < cLow[k]
-                target = if (needIncrease) cLow[k] else cHigh[k]
+                if (cnt in cLow[entry]..cHigh[entry]) continue
+                needIncrease = cnt < cLow[entry]
             }
             if (needIncrease) {
                 for (i in xs.indices) {
@@ -155,7 +169,7 @@ internal class GlobalCardinalityInvariant(
                     }
                 }
             } else {
-                proposeOverCountRepairs(state, s.counts, k, sink)
+                proposeOverCountRepairs(state, s.counts, upperCounts, k, sink)
             }
         }
         if (closed) {
@@ -176,10 +190,16 @@ internal class GlobalCardinalityInvariant(
 
     // When the upper bounds are tight, moving a holder of the over-count value onto a value that is
     // already at its bound only shifts the excess, so the holder is offered the values with slack.
-    private fun proposeOverCountRepairs(state: LocalSearchState, counts: IntArray, over: Int, sink: MoveSink) {
+    private fun proposeOverCountRepairs(
+        state: LocalSearchState,
+        counts: IntArray,
+        upperCounts: LongArray,
+        over: Int,
+        sink: MoveSink,
+    ) {
         val coverVal = cover[over]
         val slack = LongArrayList()
-        for (j in cover.indices) if (j != over && counts[j] < upperCount(state, j)) slack.add(cover[j])
+        for (j in cover.indices) if (j != over && counts[j] < upperCounts[j]) slack.add(cover[j])
         val targets = LongArray(MAX_SLACK_TARGETS)
         for (i in xs.indices) {
             if (!presentGccInvFn(state, i)) continue
@@ -262,8 +282,8 @@ internal class GlobalCardinalityInvariant(
         }
         val assigned = BooleanArray(xs.size)
         if (countVars == null) {
-            val lo = requireNotNull(countLow)
-            val hi = requireNotNull(countHigh)
+            val lo = requireNotNull(coverGroups.lowerBounds)
+            val hi = requireNotNull(coverGroups.upperBounds)
             for (k in cover.indices) {
                 while (counts[k] < lo[k]) {
                     val pos = takeFreeFor(state, free, assigned, cover[k]) ?: return false
@@ -290,8 +310,9 @@ internal class GlobalCardinalityInvariant(
                 val idx = coverIndexByValue.getOrDefault(pick, -1)
                 if (idx >= 0) counts[idx]++
             }
-            for (k in cover.indices) {
-                val cv = cvArr[k]
+            for (entry in cvArr.indices) {
+                val k = coverGroups.groupOf(entry)
+                val cv = cvArr[entry]
                 if (state.assumptions.isFrozenInt(cv)) {
                     if (state.assignment.intValue(cv) != counts[k].toLong()) return false
                 } else {
@@ -300,7 +321,10 @@ internal class GlobalCardinalityInvariant(
                 }
             }
         }
-        return true
+        // A later write to an aliased coordinate can change an occurrence already counted.
+        counts.fill(0)
+        countOccurrences(state, counts)
+        return rawDegree(state, counts, ovVar = -1, ovVal = 0L) == 0L
     }
 
     private fun takeFreeFor(state: LocalSearchState, free: IntArrayList, assigned: BooleanArray, value: Long): Int? {
@@ -316,10 +340,17 @@ internal class GlobalCardinalityInvariant(
     }
 
     private fun pickUnderHigh(state: LocalSearchState, varId: Int, counts: IntArray, hi: IntArray): Long? {
+        val domain = state.rootDomains[varId]
         for (k in cover.indices) {
-            if (counts[k] < hi[k] && cover[k] in state.rootDomains[varId]) return cover[k]
+            if (counts[k] < hi[k] && cover[k] in domain) return cover[k]
         }
-        return if (closed) null else firstInDomain(state, varId)
+        if (closed) return null
+        var candidate = domain.min
+        while (coverIndexByValue.containsKey(candidate)) {
+            if (candidate == domain.max) return null
+            candidate = domain.higher(candidate)
+        }
+        return candidate
     }
 
     private fun firstCoverInDomain(state: LocalSearchState, varId: Int): Long? {
@@ -333,14 +364,14 @@ internal class GlobalCardinalityInvariant(
     private fun countsDegree(state: LocalSearchState, simCounts: IntArray, ovVar: Int, ovVal: Long): Long {
         val cvArr = countVars
         var deg = 0L
-        for (k in cover.indices) {
+        for (entry in coverEntries.indices) {
+            val cnt = simCounts[coverGroups.groupOf(entry)]
             if (cvArr != null) {
-                val expected = if (cvArr[k] == ovVar) ovVal else state.assignment.intValue(cvArr[k])
-                deg = saturatedAdd(deg, saturatedDistance(expected, simCounts[k].toLong()))
+                val expected = if (cvArr[entry] == ovVar) ovVal else state.assignment.intValue(cvArr[entry])
+                deg = saturatedAdd(deg, saturatedDistance(expected, cnt.toLong()))
             } else {
-                val cnt = simCounts[k]
-                val lo = requireNotNull(countLow)[k]
-                val hi = requireNotNull(countHigh)[k]
+                val lo = requireNotNull(countLow)[entry]
+                val hi = requireNotNull(countHigh)[entry]
                 if (cnt < lo) {
                     deg += lo.toLong() - cnt
                 } else if (cnt > hi) {
@@ -365,7 +396,7 @@ internal class GlobalCardinalityInvariant(
     }
 
     private fun rawDegree(state: LocalSearchState, simCounts: IntArray, ovVar: Int, ovVal: Long): Long =
-        countsDegree(state, simCounts, ovVar, ovVal) + closedDegree(state, ovVar, ovVal)
+        saturatedAdd(countsDegree(state, simCounts, ovVar, ovVal), closedDegree(state, ovVar, ovVal))
 
     companion object {
         const val STRUCTURED_SWAP_CAP: Int = 4

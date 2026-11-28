@@ -287,6 +287,9 @@ Reified cardinality and pseudo-Boolean invariants share signed aggregate flip
 accounting with their Boolean break/make helpers. Their truth predicates, initial
 aggregates and repair proposals remain factor-specific.
 
+Global cardinality maintains one tally per distinct cover value and evaluates each
+original count entry against its value's tally.
+
 Invariants substitute a new value into every position that reads the moved
 coordinate. Product residuals are computed exactly, with a private 128-bit
 temporary on overflow, so an overflowing product cannot satisfy a signed-word
