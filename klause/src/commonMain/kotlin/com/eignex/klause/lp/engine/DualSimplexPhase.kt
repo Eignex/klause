@@ -77,6 +77,9 @@ internal class DualSimplexPhase(
         publishStoppedBound = false
         termination = null
         var useCached = cachedValues
+        var valueUpdates = 0
+        val carryValues = model.exactState != null && !artificialBounds.active &&
+            (0 until model.numVars).all { numerical.costD(it) == 0.0 }
         val beta = workspace.dualBeta
         val pivotRowEntry = pivotRowEntries // ρ·A_j per nonbasic, reused by the bound-flip ratio test
         val ratioBuf = enteringRatios // |d_j / a_j| per eligible nonbasic
@@ -105,6 +108,7 @@ internal class DualSimplexPhase(
             // β = B⁻¹ (b − Σ_{j nonbasic at upper} A_j·u_j)
             if (!useCached) {
                 operations.basicValues(beta)
+                valueUpdates = 0
             }
             useCached = false
             when (operations.refactorAtSafePoint()) {
@@ -132,6 +136,10 @@ internal class DualSimplexPhase(
             var pivotRow: IndexedVector
             while (true) {
                 r = mostInfeasibleRow(model, numerical, beta, enforced, finiteLower, finiteUpper)
+                if (r == -1 && valueUpdates > 0) {
+                    progress.dualIterations--
+                    continue@iterations
+                }
                 if (r != -1) {
                     worst = leavingViolation
                     belowLower = leavingBelowLower
@@ -217,7 +225,12 @@ internal class DualSimplexPhase(
                 val reason = if (cancellation()) LpFloatTermination.CANCELLED else LpFloatTermination.WORK
                 return stop(reason, model.exactState == null)
             }
-            val q = (entering as EnteringChoice.Selected).column
+            val choice = entering as EnteringChoice.Selected
+            val q = choice.column
+            if (valueUpdates > 0 && (q == null || choice.flipCount > 0)) {
+                progress.dualIterations--
+                continue
+            }
             if (q == null) {
                 // An update chain can turn a tiny violation into a false infeasibility candidate even
                 // though β is recomputed every iteration. Rebuild the factors—not merely the RHS solve—
@@ -263,8 +276,14 @@ internal class DualSimplexPhase(
                 return DualPhaseResult.INFEASIBLE
             }
 
+            flipPassedBreakpoints(elig, choice.flipCount)
+            if (choice.ministep) observations.lastHarrisMinistepSelections++
             val spike = operations.spike(q) // spike η = B⁻¹ A_q in the pre-pivot factorization
             if (abs(spike[r]) < tolerance) {
+                if (valueUpdates > 0) {
+                    progress.dualIterations--
+                    continue
+                }
                 // Numerically singular pivot. Counted before giving up: a solve lost here leaves no
                 // result to read, so this is the only place the loss is visible.
                 observations.smallPivotBails++
@@ -274,6 +293,9 @@ internal class DualSimplexPhase(
             progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
                 ratioBuf[q], tolerance)
             val leaving = basicVar[r]
+            val enteringSeat = if (carryValues && choice.flipCount == 0 &&
+                valueUpdates < DUAL_VALUE_REFRESH_INTERVAL - 1
+            ) seat(numerical, q) else Double.NaN
             status[leaving] = sideStatus(model, leaving, upper = !belowLower)
             basicVar[r] = q
             status[q] = VarStatus.BASIC
@@ -282,7 +304,12 @@ internal class DualSimplexPhase(
             // in costs one FTRAN rather than a recomputation. A rebuild opens a fresh Devex reference
             // frame; a failed one gives up soundly.
             when (operations.foldPivot(r, q, leaving)) {
-                PivotFold.UPDATED -> Unit
+                PivotFold.UPDATED -> {
+                    if (enteringSeat.isFinite() && carryPivotValues(beta, spike, r, seat(numerical, leaving), enteringSeat)) {
+                        useCached = true
+                        valueUpdates++
+                    }
+                }
                 PivotFold.REBUILT -> pricingState.resetReference()
                 PivotFold.BASIS_CHANGED -> return DualPhaseResult.RESTART
                 PivotFold.FAILED -> return DualPhaseResult.FAILED
@@ -290,6 +317,38 @@ internal class DualSimplexPhase(
         }
         // The completed iterate still bounds, so hand it back rather than discarding the work.
         return stop(LpFloatTermination.PIVOTS, haveBeta)
+    }
+
+    private fun seat(numerical: LpScalingView, column: Int): Double = when (status[column]) {
+        VarStatus.AT_UPPER -> numerical.upperD(column)
+        VarStatus.AT_LOWER, VarStatus.FIXED -> numerical.lowerD(column)
+        VarStatus.BASIC, VarStatus.FREE -> 0.0
+    }
+
+    private fun carryPivotValues(
+        beta: DoubleArray,
+        spike: IndexedVector,
+        row: Int,
+        leavingSeat: Double,
+        enteringSeat: Double,
+    ): Boolean {
+        val step = (beta[row] - leavingSeat) / spike[row]
+        val entered = enteringSeat + step
+        if (!entered.isFinite()) return false
+        val next = workspace.boundChange
+        work.add(2L * beta.size + 1L)
+        var finite = true
+        spike.forEachStored { i, coefficient ->
+            if (i != row) {
+                val value = beta[i] - step * coefficient
+                next[i] = value
+                finite = finite && value.isFinite()
+            }
+        }
+        if (!finite) return false
+        spike.forEachStored { i, _ -> if (i != row) beta[i] = next[i] }
+        beta[row] = entered
+        return true
     }
 
     // The violation and side of the row [mostInfeasibleRow] chose; unset when it found none.
@@ -402,7 +461,7 @@ internal class DualSimplexPhase(
      * unbounded column is reached; that column enters. Harris admits finishing columns below the running
      * scaled bound `max(minimumDelta / |α|, ratio + harrisTolerance / |α|)` and takes the largest pivot.
      * A boxed column whose remaining range cannot finish the step stays flip-only and cannot enter.
-     * Mutates [status] for the flips; sound regardless, since the basis is certified downstream.
+     * The chosen step records the flips so the caller can refresh provisional basic values before committing them.
      */
     @Suppress("LongParameterList")
     private fun chooseEntering(
@@ -445,9 +504,9 @@ internal class DualSimplexPhase(
                     } else {
                         best
                     }
-                    flipPassedBreakpoints(elig, flipCount)
-                    if (ratioBuf[selected] > ratioBuf[j] + harrisTolerance) observations.lastHarrisMinistepSelections++
-                    return@profiled EnteringChoice.Selected(selected)
+                    return@profiled EnteringChoice.Selected(
+                        selected, flipCount, ministep = ratioBuf[selected] > ratioBuf[j] + harrisTolerance,
+                    )
                 }
                 return@profiled EnteringChoice.Selected(null)
             }
@@ -606,6 +665,7 @@ internal class DualSimplexPhase(
         const val MIX_MULTIPLIER_1: Long = -4658895280553007687L
         const val MIX_MULTIPLIER_2: Long = -7723592293110705685L
         const val CANCEL_POLL: Int = 32
+        const val DUAL_VALUE_REFRESH_INTERVAL: Int = 8
 
         // Widening rounds before the basis goes to the primal: past 1e15 a seat swamps double precision.
         const val MAX_ARTIFICIAL_WIDENINGS: Int = 2
@@ -623,7 +683,7 @@ internal enum class DualPhaseResult {
 }
 
 private sealed interface EnteringChoice {
-    data class Selected(val column: Int?) : EnteringChoice
+    data class Selected(val column: Int?, val flipCount: Int = 0, val ministep: Boolean = false) : EnteringChoice
 
     data object ResourceStopped : EnteringChoice
 }

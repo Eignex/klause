@@ -62,6 +62,11 @@ spike updates basic values between fresh RHS solves, with a refresh after eight
 updates or a factor rebuild. Feasibility and terminal pricing are rechecked on
 fresh values; a positive residual infeasibility never supplies a primal point.
 
+Unboxed zero-objective dual solves on exact models can carry basic values between
+pivots using the entering spike. They refresh after eight pivots or a factor
+rebuild, and before committing bound flips or accepting a terminal pricing decision
+from carried values. A nonfinite update leaves the fresh RHS solve available.
+
 Columns with at most eight stored entries price and accumulate directly from the
 installed CSC arrays; larger columns use Koblas's validated kernels. Dual leaving
 selection uses verified Devex, reselecting when a maintained weight falls below
