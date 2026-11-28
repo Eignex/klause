@@ -38,7 +38,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     fun lastBumpIntVars(): IntArrayList = lastResolvent.bumpIntVars
 
-    fun <T> withoutUnappliedIntegerRows(action: () -> T): T {
+    inline fun <T> withoutUnappliedIntegerRows(action: () -> T): T {
         // With no source Booleans the fallback cannot trigger shared Boolean conflict analysis.
         if (!state.integerRowLearning || state.problem.numBoolVars != 0 || state.historicalTableReasons) return action()
         val previous = withholdIntegerRows
