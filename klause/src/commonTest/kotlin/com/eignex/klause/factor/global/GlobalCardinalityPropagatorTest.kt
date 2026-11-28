@@ -246,6 +246,59 @@ class GlobalCardinalityPropagatorTest {
     }
 
     @Test
+    fun `an open cover should accept narrowing a wide domain by its upper bound`() {
+        val session = PropagationSession(
+            Problem(
+                numBoolVars = 0,
+                numIntVars = 1,
+                intDomains = arrayOf(IntDomain(1, 1_000_000_000_000L)),
+                factors = arrayOf<Factor>(
+                    GlobalCardinality(
+                        xs = intArrayOf(0), cover = longArrayOf(1),
+                        countLow = intArrayOf(0), countHigh = intArrayOf(1),
+                    ),
+                ),
+            ),
+        )
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 2))
+        assertEquals(IntDomain(1, 2), session.intDomain(0))
+    }
+
+    @Test
+    fun `counts after narrowing a wide domain should follow the sibling bounds after undo`() {
+        val wide = IntDomain(1, 1_000_000_000_000L)
+        val optional = IntDomain(0, 1)
+        val session = PropagationSession(
+            Problem(
+                numBoolVars = 0,
+                numIntVars = 3,
+                intDomains = arrayOf(wide, optional, optional),
+                factors = arrayOf<Factor>(
+                    GlobalCardinality(xs = intArrayOf(0), cover = longArrayOf(1, 3), countVars = intArrayOf(1, 2)),
+                ),
+            ),
+        )
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 2))
+        assertEquals(optional, session.intDomain(1))
+        assertEquals(IntDomain(0, 0), session.intDomain(2))
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 1))
+        assertEquals(IntDomain(1, 1), session.intDomain(1))
+
+        session.popToLevel(0)
+        assertEquals(wide, session.intDomain(0))
+        assertEquals(optional, session.intDomain(1))
+        assertEquals(optional, session.intDomain(2))
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtLeast(0, 3))
+        assertEquals(IntDomain(0, 0), session.intDomain(1))
+        assertEquals(optional, session.intDomain(2))
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 3))
+        assertEquals(IntDomain(1, 1), session.intDomain(2))
+    }
+
+    @Test
     fun `an open flow conflict should explain the restrictions that a sibling can undo`() {
         val problem = Problem(
             numBoolVars = 0,

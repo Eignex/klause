@@ -257,22 +257,20 @@ internal class GlobalCardinalityPropagator(
         return false
     }
 
-    // A first fire or a widened domain forces a full recount; otherwise only shrunk domains are patched.
+    // A delta walks both versions of a changed domain. Recount through cover membership if a walk is too large.
     private fun maintainCounts(state: PropagationState, inc: GccIncrementalState) {
         val n = inc.n
-        // The incremental delta enumerates domains value by value, so a domain past the walk cap forces
-        // the span-safe full rebuild.
         val anyWide = (0 until n).any { state.intDomains[inc.xs[it]].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null }
         var rebuild = inc.valid.value == 0 || anyWide
         if (!rebuild) {
             for (i in 0 until n) {
                 val prev = inc.domRef[i].value
-                if (prev == null) {
+                val cur = state.intDomains[inc.xs[i]]
+                if (cur === prev) continue
+                if (prev == null || prev.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null) {
                     rebuild = true
                     break
                 }
-                val cur = state.intDomains[inc.xs[i]]
-                if (cur === prev) continue
                 var widened = false
                 cur.values.forEach { v -> if (v !in prev) widened = true }
                 if (widened) {
