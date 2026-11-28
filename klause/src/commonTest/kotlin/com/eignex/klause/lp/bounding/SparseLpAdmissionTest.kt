@@ -237,6 +237,25 @@ class SparseLpAdmissionTest {
     }
 
     @Test
+    fun `overlapping source rows can decline before compact assembly`() {
+        val width = 12
+        val rowCount = 201
+        val columns = IntArray(width) { it }
+        val row = Linear(IntArray(width) { 1 }, columns, LinearOp.GE, 1)
+        val problem = Problem(0, width, Array(width) { IntDomain(0, 1) }, List(rowCount) { row })
+        var admission: SparseLpAdmission? = null
+
+        sequence<Unit> {
+            admission = prepareSparseLpAdmission(problem, LinearObjective(intCoefficients = LongArray(width)),
+                automatic = true)
+        }.forEach { }
+
+        val declined = requireNotNull(admission)
+        assertEquals(1L, declined.metrics["DeclineSourceFactorForecast"])
+        assertTrue(declined.work < 32L * (rowCount.toLong() * (width + 1) + width))
+    }
+
+    @Test
     fun `disabled source preparation should remain disabled during sparse admission`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
             listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)),
@@ -759,6 +778,35 @@ class SparseLpAdmissionTest {
 
         assertTrue(funded.admitted)
         assertEquals(1L, unfunded.metrics["DeclineQueryWork"])
+    }
+
+    @Test
+    fun `a low-overlap connected layout admits one fully funded factor attempt`() {
+        val model = LpBuilder().apply {
+            repeat(201) { addVar(0L, 10L) }
+            repeat(200) { row ->
+                addRow(intArrayOf(row, row + 1), longArrayOf(1L, 1L), Relation.LE, 3L)
+            }
+        }.build(Sense.MINIMIZE)
+        val fullGrant = SPARSE_LP_MAX_FACTOR_WORK + (400L + 200L + 201L) * 200L + 400L
+
+        val funded = estimateSparseLpAdmission(model, automatic = true, queryWorkAllowance = fullGrant)
+        val unfunded = estimateSparseLpAdmission(model, automatic = true, queryWorkAllowance = fullGrant - 1L)
+
+        assertTrue(funded.admitted)
+        assertEquals(1L, unfunded.metrics["DeclineQueryWork"])
+    }
+
+    @Test
+    fun `a high-overlap column declines the full factor grant forecast`() {
+        val model = LpBuilder().apply {
+            val column = addVar(0L, 10L)
+            repeat(200) { addRow(intArrayOf(column), longArrayOf(1L), Relation.LE, 3L) }
+        }.build(Sense.MINIMIZE)
+
+        val estimate = estimateSparseLpAdmission(model, automatic = true)
+
+        assertEquals(1L, estimate.metrics["DeclineFactorForecast"])
     }
 
     @Test

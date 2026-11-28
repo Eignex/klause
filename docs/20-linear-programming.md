@@ -395,7 +395,9 @@ before writing and stops at two million entries or eight million work units;
 declines publish no factors or rank claim. Sparse admission never changes the dense
 exact-continuation caps.
 
-Opt-in automatic admission (`+automatic-sparse`) applies only to pure-integer
+The curated single-core mixed optimization portfolio permits automatic sparse
+admission under the DEFAULT LP ceiling. An explicit `+automatic-sparse` or
+`-automatic-sparse` overrides that choice. Admission applies to pure-integer
 optimization over closed declarations whose dense tableau exceeds the ordinary cell
 cap, without component ownership, the best-bound tree or the objective cone. It
 evaluates source and work guards inside the LP owner
@@ -403,8 +405,17 @@ under the existing root and solve allowances. Resolved cut plans keep the ordina
 LP path. A scan can decline once its nonzero and fill counts exceed the funded
 pass forecast. The diagnostic observer records completed admission decisions and their evaluated
 guards, including preparation and query allowances at the producer and helper.
+When funding covers a topology scan, the integer-only path can also decline
+before compact assembly if declared row connectivity and pair incidence fail
+the factor forecast. Emitted layouts have their own forecast because implied
+rows and unused columns can be absent.
 The compact forecast covers the initial factor attempt and full source pass.
-Later attempts draw on the live continuation allowance.
+When the component-based factor forecast exceeds the hard limit, a compact
+layout with exactly representable integer scalars can reserve that entire limit.
+Ordering work must fit within it, and the total pair incidences in rows and
+columns must be at most eight times the nonzero count. This test bounds the
+support used to make the forecast. The factor's live limits still govern its fill
+and work. Later attempts draw on the live continuation allowance.
 Automatic workers on the same baked source can reuse one admitted compact layout
 and its forecasts from the preparation cache. The identical source and objective
 and grants covering its preparation and source pass allow a paid lookup. Each
