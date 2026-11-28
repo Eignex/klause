@@ -896,6 +896,9 @@ class PropagationSession private constructor(
         } finally {
             state.cancelFloor = floor
         }
+        if (r is PropagationResult.Unsat && r.learnedClause is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow) {
+            state.arithmeticLearningTrace?.record("integer.route.probe")
+        }
         if (!state.runCancelled) return r
         state.runCancelled = false
         probeCancelled = true
@@ -1063,7 +1066,13 @@ class PropagationSession private constructor(
                 state, propagationBase, newFid, conflict != null, attachmentStage,
             )
         }
-        if (conflict != null) return revertAndUnsat(conflict)
+        if (conflict != null) {
+            val result = revertAndUnsat(conflict)
+            if (result.learnedClause is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow) {
+                state.arithmeticLearningTrace?.record("integer.route.registration")
+            }
+            return result
+        }
         // The asserted facts are implied by the decisions up to this level, so they join its baseline. Otherwise
         // the next failed pin's revert rewinds them while the constraint stays registered, and search can
         // re-derive the same conflict forever.
@@ -1734,6 +1743,9 @@ class PropagationSession private constructor(
         val bools: IntArray
         val ints: IntArray
         if (learned is ConflictAnalyzer.AnalysisResult.LearnedConstraint) {
+            if (learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow) {
+                state.arithmeticLearningTrace?.record("integer.route.revert")
+            }
             bools = state.conflictAnalyzer.lastBumpBoolVars().toIntArray()
             ints = state.conflictAnalyzer.lastBumpIntVars().toIntArray()
         } else {

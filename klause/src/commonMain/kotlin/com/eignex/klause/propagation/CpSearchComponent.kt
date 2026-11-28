@@ -88,7 +88,10 @@ class CpSearchComponent(
     override val prefersNativeConflictAnalysis: Boolean
         get() = session.problem.numIntVars == 0 || when (val learned = lastConflict?.learnedClause) {
             is ConflictAnalyzer.AnalysisResult.LearnedPb -> usableMixedPb(learned)
-            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> usableIntegerRow(learned)
+            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> {
+                session.explanationState.arithmeticLearningTrace?.record("integer.route.preference")
+                usableIntegerRow(learned)
+            }
             else -> false
         }
 
@@ -558,6 +561,9 @@ class CpSearchComponent(
 
     override fun resolveConflict(context: com.eignex.klause.solver.search.SearchContext): SearchConflictResolution {
         val unsat = lastResult as? PropagationResult.Unsat ?: return SearchConflictResolution.Chronological
+        if (unsat.learnedClause is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow) {
+            session.explanationState.arithmeticLearningTrace?.record("integer.route.resolver")
+        }
         val learned = mappedLearnedConstraint(unsat.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint)
         if (learned == null) {
             conflictStats?.observeNotApplicable()
