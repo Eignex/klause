@@ -132,6 +132,14 @@ internal object MpsRootShapeSuite : BenchSuite {
         put("outcome", "LAYOUT_READY")
         put("layout", MpsLpAdmission.shape(relaxation))
         put("estimate", sparseEstimate(relaxation, stop))
+        prepared.objective?.let { objective ->
+            val observed = Class.forName("com.eignex.klause.lp.bounding.SparseLpAdmissionKt")
+                .methods.single { it.name == "observeSparsePreparation" }
+                .invoke(null, prepared.problem, objective, stop) as Map<*, *>
+            put("sparsePreparation", buildJsonObject {
+                for ((key, value) in observed) put(key as String, value as Long)
+            })
+        }
     }
 
     private fun sparseEstimate(relaxation: Any, stop: ExecutionControl): JsonObject {

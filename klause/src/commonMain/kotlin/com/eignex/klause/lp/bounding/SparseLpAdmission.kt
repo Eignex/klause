@@ -348,3 +348,15 @@ private fun integralVectorBits(model: LpModel): Int {
 
 private fun signedMagnitudeBits(value: Long): Int =
     if (value == Long.MIN_VALUE) Long.SIZE_BITS else Long.SIZE_BITS - abs(value).countLeadingZeroBits()
+
+internal fun observeSparsePreparation(
+    problem: Problem,
+    objective: LinearObjective,
+    cancellation: ExecutionControl,
+): Map<String, Long> {
+    var result: SparseLpAdmission? = null
+    sequence<Unit> {
+        result = prepareSparseLpAdmission(problem, objective, cancellation, automatic = true)
+    }.forEach {}
+    return checkNotNull(result).metrics
+}
