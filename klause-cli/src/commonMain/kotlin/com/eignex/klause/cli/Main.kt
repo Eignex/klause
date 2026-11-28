@@ -23,9 +23,12 @@ internal val MODES: List<CliMode> = listOf(MiniZincMode, Xcsp3Mode, SmtLibMode, 
 
 /** Parse args once, select the front-end mode, load the instance and run the shared driver. */
 fun main(args: Array<String>) {
+    if (runNumericalOwnerProfile(args)) return
     val code = runCli(args)
     if (code != EXIT_OK) exitProcess(code)
 }
+
+internal expect fun runNumericalOwnerProfile(args: Array<String>): Boolean
 
 /** Process exit codes: success returns without touching the exit path; a boundary error uses [EXIT_ERROR], and a
  *  verdict the solver itself refuted uses [EXIT_UNSOUND] so no harness mistakes it for a bad input. */
