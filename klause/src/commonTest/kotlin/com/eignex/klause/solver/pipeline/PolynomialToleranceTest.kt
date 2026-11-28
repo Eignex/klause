@@ -13,7 +13,8 @@ import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.solver.validation.capturedRealAcceptance
+import com.eignex.klause.solver.validation.RealToleranceScope
+import com.eignex.klause.solver.validation.acceptsPublished
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -22,7 +23,6 @@ import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -139,15 +139,21 @@ class PolynomialToleranceTest {
         val point = assertIs<OpenTheoryResult.Sat>(
             assertIs<SourceExecutionResult.Polynomial>(execute(source)).result.result).assignment
 
-        val program = parseFlatZinc(source).sourceProgram
+        assertPublishedPoint(source, SemanticOverrides(), point)
+    }
+
+    private fun assertPublishedPoint(source: String, overrides: SemanticOverrides, point: OpenTheoryAssignment) {
+        val program = parseFlatZinc(source, semanticOverrides = overrides).sourceProgram
         val lines = writeFlatZincSolution(program, point).lines()
         val reals = DoubleArray(program.problem.numRealVars)
         for ((name, coordinate) in program.floatVarsByName) {
             reals[coordinate.varId] = lines.single { it.startsWith("$name = ") }
                 .substringAfter(" = ").removeSuffix(";").toDouble()
         }
-        val accepts = assertNotNull(capturedRealAcceptance(program.problem, ExecutionControl.Never))
-        assertTrue(accepts(Sample(BooleanArray(0), LongArray(0), reals)))
+        val problem = program.problem
+        val policy = assertNotNull(problem.semantics.effective.feasibilityTolerance)
+        assertTrue(RealToleranceScope.of(problem).acceptsPublished(problem, Sample(BooleanArray(0), LongArray(0), reals),
+            policy, ExecutionControl.Never))
     }
 
     @Test
@@ -160,12 +166,152 @@ class PolynomialToleranceTest {
         assertIs<OpenTheoryResult.Unknown>(result.result.result)
     }
 
-    @Test
-    fun `an exact refutation under a tolerance without an absolute part should leave the source undecided`() {
-        val relative = SemanticOverrides(feasibilityTolerance = SourceTolerance(
-            relative = SemanticRational.of(bigIntOf(1L), bigIntOf(1_000_000L))))
+    private val relative = SemanticOverrides(feasibilityTolerance = SourceTolerance(
+        relative = SemanticRational.of(bigIntOf(1L), bigIntOf(8L))))
 
-        assertNotEquals("Unsat", verdict(withinTolerance.getValue("product"), relative))
+    private fun cancellingRow(x: String, solve: String = "satisfy") = """
+        var $x: x;
+        var -0.75..-0.75: y;
+        var float: z;
+        constraint float_lin_le([1.0, 1.0], [x, y], 0.0);
+        constraint float_times(x, x, z);
+        solve $solve;
+    """.trimIndent()
+
+    private fun inconsistentRows(solve: String = "satisfy") = """
+        var 1.0..2.0: x;
+        var -1.0..-1.0: y;
+        var float: z;
+        constraint float_lin_eq([1.0, 1.0], [x, y], 0.0);
+        constraint float_lin_eq([1.0, 1.0], [x, y], 0.125);
+        constraint float_times(x, x, z);
+        solve $solve;
+    """.trimIndent()
+
+    @Test
+    fun `a zero bound row should admit slack from mixed sign activity after exact presolve refutes`() {
+        val source = inconsistentRows()
+        val exactResult = assertIs<SourceExecutionResult.Refuted>(execute(source, exact))
+        assertTrue(assertNotNull(exactResult.preparationStats).infeasible)
+
+        val result = assertIs<SourceExecutionResult.Polynomial>(execute(source, relative))
+
+        val point = assertIs<OpenTheoryResult.Sat>(result.result.result).assignment
+        assertPublishedPoint(source, relative, point)
+    }
+
+    @Test
+    fun `a zero bound row beyond the relative tolerance should be refuted`() {
+        assertEquals("Unsat", verdict(cancellingRow("2.0..3.0"), relative))
+    }
+
+    @Test
+    fun `a wider zero bound row should count each signed term magnitude`() {
+        val source = """
+            var 2.0..2.5: x;
+            var -1.0..-1.0: y;
+            var 0.5..0.5: w;
+            var float: z;
+            constraint float_lin_le([1.0, 1.0, -1.0], [x, y, w], 0.0);
+            constraint float_times(x, x, z);
+            solve satisfy;
+        """.trimIndent()
+
+        val result = assertIs<SourceExecutionResult.Polynomial>(execute(source, relative))
+
+        assertPublishedPoint(source, relative, assertIs<OpenTheoryResult.Sat>(result.result.result).assignment)
+    }
+
+    @Test
+    fun `a relative model should prove the refutation found by discrete presolve`() {
+        val source = """
+            var 0..10: i;
+            var 0..10: j;
+            var 1.0..2.0: x;
+            var float: z;
+            constraint int_lin_le([1, 1], [i, j], 1);
+            constraint int_lin_le([-1, -1], [i, j], -2);
+            constraint float_times(x, x, z);
+            solve satisfy;
+        """.trimIndent()
+
+        val result = assertIs<SourceExecutionResult.Polynomial>(execute(source, relative))
+
+        assertTrue(assertNotNull(result.preparationStats).infeasible)
+        assertIs<OpenTheoryResult.Unsat>(result.result.result)
+    }
+
+    @Test
+    fun `opposite sign product and result should be refuted below unit relative tolerance`() {
+        val source = """
+            var 1.0..2.0: x;
+            var -2.0..-1.0: z;
+            constraint float_times(x, x, z);
+            solve satisfy;
+        """.trimIndent()
+
+        assertEquals("Unsat", verdict(source, relative))
+    }
+
+    @Test
+    fun `an aliased product result should use both roles in the relative residual`() {
+        val source = """
+            var 0.8..0.85: x;
+            var 1.0..1.25: z;
+            constraint float_times(x, z, z);
+            solve satisfy;
+        """.trimIndent()
+
+        val result = assertIs<SourceExecutionResult.Polynomial>(execute(source, relative))
+
+        assertPublishedPoint(source, relative, assertIs<OpenTheoryResult.Sat>(result.result.result).assignment)
+    }
+
+    @Test
+    fun `the exact presolve refutation should not prevent a relative optimum`() {
+        val result = assertIs<SourceExecutionResult.Quadratic>(
+            execute(inconsistentRows("minimize x"), relative))
+
+        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result.result)
+        assertEquals(BigFraction.of(bigIntOf(7L), bigIntOf(8L)), optimum.incumbent.value.rational)
+    }
+
+    @Test
+    fun `a relative optimum should improve on the exact optimum`() {
+        val source = cancellingRow("0.0..2.0", "maximize x")
+        val thirds = SemanticOverrides(feasibilityTolerance = SourceTolerance(
+            relative = SemanticRational.of(bigIntOf(1L), bigIntOf(3L))))
+
+        val result = assertIs<SourceExecutionResult.Quadratic>(execute(source, thirds))
+
+        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result.result)
+        assertEquals(BigFraction.ofLong(2), optimum.incumbent.value.rational)
+    }
+
+    @Test
+    fun `relative lowering should respect an exhausted caller allowance`() {
+        val result = assertIs<SourceExecutionResult.Polynomial>(
+            execute(cancellingRow("2.0..3.0"), relative, PolynomialTheoryParams(maximumWork = 1)))
+
+        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(result.result.result).reason)
+        assertEquals(1L, result.result.stats.workSpent)
+    }
+
+    @Test
+    fun `a relative band with an unprintable singleton should leave the source undecided`() {
+        val source = """
+            var 0.0..1.0: x;
+            var float: y;
+            constraint float_lin_le([3.0], [x], 0.875);
+            constraint float_lin_le([-21.0], [x], -8.0);
+            constraint float_times(x, y, y);
+            solve satisfy;
+        """.trimIndent()
+
+        val result = assertIs<SourceExecutionResult.Polynomial>(execute(source, relative))
+
+        assertEquals(TerminationReason.RepresentationDeclined, assertIs<OpenTheoryResult.Unknown>(
+            result.result.result).reason)
     }
 
     private val leastRoot = power("10.0").replace("solve satisfy;", "solve minimize x;")
@@ -249,7 +395,7 @@ class PolynomialToleranceTest {
     }
 
     @Test
-    fun `an accepted decimal objective can beat the uniform band bound`() {
+    fun `unit relative tolerance should admit a zero objective with mixed slack`() {
         val source = decimalBand.replace("solve satisfy;", "solve minimize x;")
         val tolerance = SemanticOverrides(feasibilityTolerance = SourceTolerance(
             absolute = decimalBandSlack, relative = SemanticRational.of(bigIntOf(1L), bigIntOf(1L)),
@@ -257,7 +403,8 @@ class PolynomialToleranceTest {
 
         val result = assertIs<SourceExecutionResult.Quadratic>(execute(source, tolerance))
 
-        assertNull(assertIs<QuadraticOptimizationResult.BestFound>(result.result.result).bound)
+        assertEquals(BigFraction.ZERO, assertIs<QuadraticOptimizationResult.Optimal>(
+            result.result.result).incumbent.value.rational)
     }
 
     private val adjacentSource = unrepresentableSource.replace("[3.0], [x], 0.5", "[300.0], [x], 99.5")
@@ -285,12 +432,13 @@ class PolynomialToleranceTest {
     }
 
     @Test
-    fun `an accepted adjacent objective can exceed the uniform band bound`() {
+    fun `a relative row should bound the maximized mixed tolerance objective`() {
         val source = adjacentSource.replace("solve satisfy;", "solve maximize x;")
 
         val result = assertIs<SourceExecutionResult.Quadratic>(execute(source, adjacentTolerance))
 
-        assertNull(assertIs<QuadraticOptimizationResult.BestFound>(result.result.result).bound)
+        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result.result)
+        assertEquals(BigFraction.of(bigIntOf(199L), bigIntOf(540L)), optimum.bound.value.rational)
     }
 
     private fun recoverUnrepresentable(params: PolynomialTheoryParams): PolynomialTheoryExecution {

@@ -87,17 +87,28 @@ internal class SharedPolynomialModel private constructor(
                 onDecline(EncoderDecline.RESOURCE)
                 return true
             }
+            fun visit(): Boolean {
+                if (widening == null) return true
+                stop.charge(1)
+                return !stopped()
+            }
             if (stopped()) return null
-            if ((0 until source.numIntVars).any { !source.intBounds.hasLower(it) || !source.intBounds.hasUpper(it) }) {
+            if ((0 until source.numIntVars).any {
+                if (!visit()) return null
+                !source.intBounds.hasLower(it) || !source.intBounds.hasUpper(it)
+            }) {
                 return null
             }
             val participating = BooleanArray(source.numFactors)
             val relevantIntegers = BooleanArray(source.numIntVars)
             val relevantBooleans = BooleanArray(source.numBoolVars)
             for ((index, factor) in source.factors.withIndex()) {
-                if (stopped()) return null
+                if (stopped() || !visit()) return null
                 val continuous = factor.variables.reals.isNotEmpty() ||
-                    factor.linearForm?.rows?.any { it.constants is RealConstants } == true
+                    factor.linearForm?.rows?.any {
+                        if (!visit()) return null
+                        it.constants is RealConstants
+                    } == true
                 val required = continuous ||
                     projections.capabilities(index).propagation == PropagationCapability.UNSUPPORTED
                 if (required) participating[index] = true
@@ -107,22 +118,30 @@ internal class SharedPolynomialModel private constructor(
                 if (stopped()) return null
                 changed = false
                 for ((index, factor) in source.factors.withIndex()) {
-                    if (stopped()) return null
-                    if (!participating[index] && projections.encoder(index, EncodingTarget.POLYNOMIAL).enforcesSource &&
-                        (factor.intVars.any { relevantIntegers[it] } ||
-                            factor.boolVars.any { relevantBooleans[it] })
-                    ) {
-                        participating[index] = true
-                        changed = true
+                    if (stopped() || !visit()) return null
+                    if (!participating[index] && projections.encoder(index, EncodingTarget.POLYNOMIAL).enforcesSource) {
+                        val sharesColumn = factor.intVars.any {
+                            if (!visit()) return null
+                            relevantIntegers[it]
+                        } || factor.boolVars.any {
+                            if (!visit()) return null
+                            relevantBooleans[it]
+                        }
+                        if (sharesColumn) {
+                            participating[index] = true
+                            changed = true
+                        }
                     }
                     if (participating[index]) {
                         for (id in factor.intVars) {
+                            if (!visit()) return null
                             if (!relevantIntegers[id]) {
                                 relevantIntegers[id] = true
                                 changed = true
                             }
                         }
                         for (id in factor.boolVars) {
+                            if (!visit()) return null
                             if (!relevantBooleans[id]) {
                                 relevantBooleans[id] = true
                                 changed = true
@@ -131,8 +150,12 @@ internal class SharedPolynomialModel private constructor(
                     }
                 }
             }
+            val selectedFactors = participating.indices.filter {
+                if (!visit()) return null
+                participating[it]
+            }
             val request = projections.requestEncoders(EncodingTarget.POLYNOMIAL,
-                participating.indices.filter { participating[it] }, cancellation = stop,
+                selectedFactors, cancellation = stop,
                 onFailure = onFailure, onDecline = onDecline)
                 ?: return null
             val lowering = PolynomialRealLowering(source.numRealVars)
@@ -171,8 +194,15 @@ internal class SharedPolynomialModel private constructor(
                         widened == null -> selected.install(factor, encoding)
                         widened.readsRows(factor) -> null.also { encoding.polynomial(widened.rows(factor, encoding)) }
                         else -> {
-                            widened.substitutions(factor)?.forEach { substituted[it] = lowering.opaqueReal().id.index }
-                            selected.install(factor, encoding)
+                            val isolated = widened.substitutions(factor)
+                            if (isolated == null) {
+                                val formula = widened.coordinates(factor, encoding)
+                                if (formula == null) EncoderDecline.UNSUPPORTED
+                                else null.also { encoding.polynomial(formula) }
+                            } else {
+                                for (id in isolated) substituted[id] = lowering.opaqueReal().id.index
+                                selected.install(factor, encoding)
+                            }
                         }
                     }
                 } catch (_: PolynomialSourceInterrupted) {
@@ -187,24 +217,30 @@ internal class SharedPolynomialModel private constructor(
                 for ((id, exact) in substituted) formulas += checkNotNull(widened).band(real(id), real(exact))
                 attributions += encoding.attribution()
             }
+            val fixedReals = LinkedHashMap<Int, BigFraction>()
             for (id in 0 until source.numRealVars) {
+                if (stopped()) return null
+                if (tolerance != null) stop.charge(1)
                 val lower = source.realLower[id]
                 val upper = source.realUpper[id]
                 if (lower.isNaN() || upper.isNaN()) return null
                 if (lower == Double.POSITIVE_INFINITY || upper == Double.NEGATIVE_INFINITY) {
                     formulas += PolynomialRealFormula.Constant(false)
                 }
-                val slack = tolerance?.declaration(id) ?: BigFraction.ZERO
-                if (lower.isFinite()) formulas += bound(real(id), PolynomialRelation.GE, lower, slack.negated())
-                if (upper.isFinite()) formulas += bound(real(id), PolynomialRelation.LE, upper, slack)
+                val lowerValue = BigFraction.ofDouble(lower)
+                val upperValue = BigFraction.ofDouble(upper)
+                if (lowerValue != null) {
+                    val slack = tolerance?.declaration(id, lowerValue) ?: BigFraction.ZERO
+                    formulas += bound(real(id), PolynomialRelation.GE, lowerValue - slack)
+                    if (slack.isZero && lower == upper) fixedReals[id] = lowerValue
+                }
+                if (upperValue != null) {
+                    val slack = tolerance?.declaration(id, upperValue) ?: BigFraction.ZERO
+                    formulas += bound(real(id), PolynomialRelation.LE, upperValue + slack)
+                }
             }
             if (stopped()) return null
             val formula = lowering.formula(formulas)
-            val fixedReals = (0 until source.numRealVars).mapNotNull { id ->
-                source.realLower[id].takeIf {
-                    it.isFinite() && it == source.realUpper[id] && tolerance?.declaration(id) == null
-                }?.let { id to requireNotNull(BigFraction.ofDouble(it)) }
-            }.toMap()
             if (stopped()) return null
             return SharedPolynomialModel(
                 source,
@@ -219,8 +255,7 @@ internal class SharedPolynomialModel private constructor(
 
         private fun constant(value: BigFraction): PolynomialExpression = PolynomialRealLowering.constant(value)
 
-        private fun bound(variable: PolynomialExpression, relation: PolynomialRelation, value: Double,
-            shift: BigFraction) = PolynomialRealFormula.Atom(variable, relation,
-            constant(requireNotNull(BigFraction.ofDouble(value)) + shift))
+        private fun bound(variable: PolynomialExpression, relation: PolynomialRelation, value: BigFraction) =
+            PolynomialRealFormula.Atom(variable, relation, constant(value))
     }
 }
