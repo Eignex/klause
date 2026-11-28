@@ -27,6 +27,55 @@ class FlatZincGlobalConstraintsTest {
     }
 
     @Test
+    fun `an empty cardinality base should fix every variable count to zero`() {
+        for (constraint in listOf(
+            "global_cardinality([],[7,8],[a,b])",
+            "fzn_global_cardinality_closed([],[7,8],[a,b])",
+            "distribute([a,b],[7,8],[])",
+        )) {
+            val program = parseFlatZinc(
+                "var -1..1: a; var 0..2: b; constraint $constraint; solve satisfy;",
+                exactFloats = true,
+            )
+
+            val sample = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().single()
+
+            assertEquals(0L, sample.ints[program.intVarsByName.getValue("a")])
+            assertEquals(0L, sample.ints[program.intVarsByName.getValue("b")])
+        }
+    }
+
+    @Test
+    fun `an empty cardinality base should accept fixed intervals containing zero`() {
+        for (constraint in listOf(
+            "global_cardinality([],[7],[0])",
+            "global_cardinality_low_up([],[7],[-1],[2])",
+            "fzn_global_cardinality_low_up_closed([],[],[],[])",
+        )) {
+            val program = parseFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true)
+
+            val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().toList()
+
+            assertEquals(1, samples.size)
+        }
+    }
+
+    @Test
+    fun `an empty cardinality base should reject fixed intervals excluding zero`() {
+        for (constraint in listOf(
+            "global_cardinality_closed([],[7],[1])",
+            "global_cardinality_low_up([],[7],[1],[2])",
+            "fzn_global_cardinality_low_up_closed([],[7],[-2],[-1])",
+        )) {
+            val program = parseFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true)
+
+            val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().toList()
+
+            assertEquals(0, samples.size)
+        }
+    }
+
+    @Test
     fun `ordinary disjunctive should allow a zero duration task inside another task`() {
         val program = parseFlatZinc("constraint disjunctive([0,1],[2,0]); solve satisfy;", exactFloats = true)
 

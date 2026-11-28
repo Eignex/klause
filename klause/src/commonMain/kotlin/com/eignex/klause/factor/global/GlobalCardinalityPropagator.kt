@@ -36,7 +36,7 @@ internal class GlobalCardinalityPropagator(
     private val definitelyAbsentGccFn: (Int, PropagationState) -> Boolean,
 ) : Propagator {
 
-    override val expensiveBake: Boolean get() = true
+    override val expensiveBake: Boolean get() = xs.isNotEmpty()
 
     // Without presence literals a fire re-blocks only the var→cover edges of the changed variables. The
     // optional path keeps occurrence-list wakeup because presence bools are not int events.
@@ -345,6 +345,7 @@ internal class GlobalCardinalityPropagator(
                 }
             }
         }
+        if (xs.isEmpty()) return true
         val lo = IntArray(m)
         val hi = IntArray(m)
         for (k in 0 until m) {

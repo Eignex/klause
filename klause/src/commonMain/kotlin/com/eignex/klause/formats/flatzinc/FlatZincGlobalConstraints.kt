@@ -387,7 +387,7 @@ internal fun FlatZincCompiler.emitGcc(c: FznConstraint, variant: GccVariant) {
     if (variant.lowUp) {
         val lo = evalIntConstArray(c.args[2])
         val up = evalIntConstArray(c.args[3])
-        factors.add(
+        postGcc(
             GlobalCardinality(
                 xs = xs,
                 cover = cover,
@@ -399,7 +399,7 @@ internal fun FlatZincCompiler.emitGcc(c: FznConstraint, variant: GccVariant) {
     } else {
         val countsAsConst = tryEvalIntConstArray(c.args[2])
         if (countsAsConst != null) {
-            factors.add(
+            postGcc(
                 GlobalCardinality(
                     xs = xs,
                     cover = cover,
@@ -411,7 +411,7 @@ internal fun FlatZincCompiler.emitGcc(c: FznConstraint, variant: GccVariant) {
             return
         }
         val countVars = evalIntVarArray(c.args[2])
-        factors.add(
+        postGcc(
             GlobalCardinality(
                 xs = xs,
                 cover = cover,
@@ -427,7 +427,22 @@ internal fun FlatZincCompiler.emitDistribute(c: FznConstraint) {
     val card = evalIntVarArray(c.args[0])
     val value = evalIntConstArrayLong(c.args[1])
     val base = evalIntVarArray(c.args[2])
-    factors.add(GlobalCardinality(xs = base, cover = value, countVars = card))
+    postGcc(GlobalCardinality(xs = base, cover = value, countVars = card))
+}
+
+private fun FlatZincCompiler.postGcc(factor: GlobalCardinality) {
+    if (factor.xs.isNotEmpty()) {
+        factors.add(factor)
+        return
+    }
+    val counts = factor.countVars
+    if (counts != null) {
+        for (count in counts) factors.add(Linear(intArrayOf(1), intArrayOf(count), LinearOp.EQ, 0))
+    } else {
+        val low = requireNotNull(factor.countLow)
+        val high = requireNotNull(factor.countHigh)
+        if (low.indices.any { low[it] > 0 || high[it] < 0 }) postFalseFactor()
+    }
 }
 
 // Through GCC, for a constant y.
