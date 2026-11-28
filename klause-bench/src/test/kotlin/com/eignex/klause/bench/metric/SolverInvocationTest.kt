@@ -42,6 +42,26 @@ class SolverInvocationTest {
         companion: Boolean,
         expectedVerbose: Boolean,
     ) {
+        val parameters = if (companion) listOf("companion-integers=true", "source-incumbent-completion=true")
+        else emptyList()
+        val settings = SolverInvocation.Settings(params = parameters,
+            verbose = requested.takeUnless { it == "auto" }?.toBooleanStrict())
+
+        val command = solverCommand(settings)
+
+        assertEquals(expectedVerbose, "-v" in command)
+        assertEquals(parameters, command.windowed(2).filter { it.first() == "--param" }.map { it.last() })
+    }
+
+    @ParameterizedTest
+    @CsvSource("source-absolute-tolerance,0", "source-relative-tolerance,1/1000000", "source-tolerance-envelope,true")
+    fun `tolerance options should be passed as source flags`(name: String, value: String) {
+        val command = solverCommand(SolverInvocation.Settings(params = listOf("$name=$value")))
+
+        assertEquals(listOf("--$name", value), command.takeLast(2))
+    }
+
+    private fun solverCommand(settings: SolverInvocation.Settings): List<String> {
         val root = Files.createTempDirectory("solver-command").toFile()
         try {
             val executable = root.resolve("klause-cli").apply {
@@ -52,15 +72,7 @@ class SolverInvocationTest {
             val ref = ProblemRef("source", Format.DIMACS, ProblemSource.Prepared(source), Category.CSP,
                 Expected.Unknown)
             val entry = ResolvedProblem(ref, lazy { error("command construction must not parse the source") })
-            val parameters = if (companion) listOf("companion-integers=true", "source-incumbent-completion=true")
-            else emptyList()
-            val settings = SolverInvocation.Settings(params = parameters,
-                verbose = requested.takeUnless { it == "auto" }?.toBooleanStrict())
-
-            val command = SolverInvocation.klauseCommand(entry, settings, Budget(1000), false, source, executable)
-
-            assertEquals(expectedVerbose, "-v" in command)
-            assertEquals(parameters, command.windowed(2).filter { it.first() == "--param" }.map { it.last() })
+            return SolverInvocation.klauseCommand(entry, settings, Budget(1000), false, source, executable)
         } finally {
             root.deleteRecursively()
         }
