@@ -16,6 +16,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.lowering.PolynomialRealLowering
+import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialRow
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -33,6 +34,8 @@ import com.eignex.klause.solver.validation.readsSlack
 import com.eignex.klause.solver.validation.slackCoordinates
 import com.eignex.klause.solver.validation.toleranceReading
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -41,39 +44,43 @@ import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
-// The tolerance a widened polynomial encoding of [source] states. Each declaration and relation that
-// [RealToleranceScope] reads within the slack is widened by [slack], at most the slack the source declares for a zero
-// bound: an active non-strict row by that slack around its right-hand side, `r = f(x)` by stating `r' = f(x)` over a
-// private `r'` with `abs(r - r') <= slack`, and a finite membership by moving its coordinate the same way. Every other
-// relation and declaration stays exact, including a relation whose read coordinate also states an operand, which
-// acceptance reads within the slack. The scope's slack is never below this one, so the widened region lies inside
-// the source acceptance relation by relation, and a refutation of the widened formula refutes every point that holds
-// each relation within [slack].
+// The formula and publication share the source's tolerance scope. A smaller scale gives a subset for witness search.
 internal class PolynomialTolerance private constructor(
     private val source: Problem,
     private val policy: SourceTolerance,
     private val scope: RealToleranceScope,
-    private val slack: BigFraction,
+    private val scale: BigFraction,
 ) {
+    private val absolute = capturedSourceSlack(policy, BigFraction.ZERO) * scale
+    private val relative = BigFraction.of(policy.relative.numerator, policy.relative.denominator) * scale
+
     fun widens(factor: Factor): Boolean {
         val reals = factor.variables.reals
         return reals.isNotEmpty() && factor !is Distinct && !scope.isExact(reals[0])
     }
 
-    // The slack of real declaration [id], or null when it holds exactly.
-    fun declaration(id: Int): BigFraction? = if (scope.isExact(id)) null else slack
+    fun declaration(id: Int, bound: BigFraction): BigFraction =
+        if (scope.isExact(id)) BigFraction.ZERO else capturedSourceSlack(policy, bound) * scale
 
-    // The coordinates of widened [factor] that its exact encoding states over private reals, or null when its rows
-    // are widened in place or it holds exactly.
-    fun substitutions(factor: Factor): IntArray? = factor.slackCoordinates()
+    // A fixed-width residual can keep its existing isolated definition when no coordinate changes operand roles.
+    fun substitutions(factor: Factor): IntArray? = if (relative.isZero) factor.slackCoordinates() else null
+
+    fun coordinates(factor: Factor, encoding: PolynomialEncodingContext): PolynomialRealFormula? =
+        PolynomialToleranceCoordinates(formula(encoding), encoding).relation(factor)
 
     // Whether widened [factor] is read as rows, so that [rows] states it.
     fun readsRows(factor: Factor): Boolean = factor.toleranceReading() == ToleranceReading.ROWS
 
-    // [factor]'s rows with every active non-strict row widened by the slack.
+    // A reified predicate keeps its exact false side. An inactive indicator imposes no row.
     fun rows(factor: Factor, encoding: PolynomialEncodingContext): PolynomialRealFormula {
-        fun row(row: LinearRow) = polynomialRow(row, { encoding.integer(SourceIntId(it)) },
-            { encoding.real(SourceRealId(it)) }, encoding::conditional, slack.takeIf { row.readsSlack })
+        val formula = formula(encoding)
+        fun row(row: LinearRow): PolynomialRealFormula {
+            ScanMeter(encoding.cancellation).use { scan ->
+                if (!scan.visit(row.size.toLong() + 1) || !scan.check()) throw PolynomialSourceInterrupted()
+            }
+            return polynomialRow(row, { encoding.integer(SourceIntId(it)) },
+                { encoding.real(SourceRealId(it)) }, encoding::conditional, (formula::row).takeIf { row.readsSlack })
+        }
         if (factor is LinearIndicator) {
             val inactive = PolynomialRealFormula.Atom(encoding.integer(SourceIntId(factor.indicator)),
                 PolynomialRelation.NE, PolynomialRealLowering.constant(
@@ -89,74 +96,27 @@ internal class PolynomialTolerance private constructor(
     fun band(value: PolynomialExpression, exact: PolynomialExpression): PolynomialRealFormula {
         val residual = PolynomialRealLowering.sum(listOf(value, PolynomialRealLowering.negate(exact)))
         return PolynomialRealFormula.And(listOf(
-            PolynomialRealFormula.Atom(residual, PolynomialRelation.LE, PolynomialRealLowering.constant(slack)),
+            PolynomialRealFormula.Atom(residual, PolynomialRelation.LE, PolynomialRealLowering.constant(absolute)),
             PolynomialRealFormula.Atom(residual, PolynomialRelation.GE,
-                PolynomialRealLowering.constant(slack.negated())),
+                PolynomialRealLowering.constant(absolute.negated())),
         ))
     }
 
     fun acceptsPublished(sample: Sample, control: ExecutionControl, onRejected: ((VarList) -> Unit)?): Boolean =
-        scope.acceptsPublished(source, sample, policy, control, onRejected)
+        scope.acceptsPublished(source, sample, policy, control.withAdmittedCharges(), onRejected)
 
-    fun scaled(scale: BigFraction): PolynomialTolerance = PolynomialTolerance(source, policy, scope, slack * scale)
+    fun scaled(scale: BigFraction): PolynomialTolerance = PolynomialTolerance(source, policy, scope, this.scale * scale)
+
+    private fun formula(encoding: PolynomialEncodingContext) = PolynomialToleranceFormula(absolute, relative, encoding)
 
     companion object {
-        fun of(source: Problem, scale: BigFraction = BigFraction.ONE): PolynomialTolerance? =
-            reading(source).second?.scaled(scale)
-
-        fun reading(source: Problem): Pair<PolynomialToleranceReading, PolynomialTolerance?> {
+        fun of(source: Problem, scale: BigFraction = BigFraction.ONE): PolynomialTolerance? {
             val policy = source.semantics.effective.feasibilityTolerance
-            if (policy == null || policy.isExact || source.numRealVars == 0) {
-                return PolynomialToleranceReading.EXACT to null
-            }
+            if (policy == null || policy.isExact || source.numRealVars == 0) return null
             val scope = RealToleranceScope.of(source)
-            if (!scope.readsSlack) return PolynomialToleranceReading.EXACT to null
-            val slack = capturedSourceSlack(policy, BigFraction.ZERO)
-            return if (slack.isZero) PolynomialToleranceReading.INSIDE to null
-            else PolynomialToleranceReading.WIDENED to PolynomialTolerance(source, policy, scope, slack)
+            return if (scope.readsSlack) PolynomialTolerance(source, policy, scope, scale) else null
         }
     }
-}
-
-// How the polynomial route reads a source's feasibility tolerance.
-internal enum class PolynomialToleranceReading {
-    // Acceptance reads every relation exactly, so the exact formula is the tolerance model.
-    EXACT,
-
-    // A [PolynomialTolerance] states the tolerance model, which is decided in place of the exact formula.
-    WIDENED,
-
-    // Acceptance reads a slack only relative to nonzero magnitudes, which no uniform widening states. The exact
-    // formula lies inside the tolerance model: its witnesses and rays stand, and its refutations and optima do not.
-    INSIDE,
-    ;
-
-    companion object {
-        fun of(source: Problem): PolynomialToleranceReading = PolynomialTolerance.reading(source).first
-    }
-}
-
-// This exact decision read under a tolerance [PolynomialToleranceReading.INSIDE] it.
-internal fun PolynomialTheoryExecution.insideTolerance(): PolynomialTheoryExecution {
-    val refuted = result as? OpenTheoryResult.Unsat ?: return this
-    return copy(result = OpenTheoryResult.Unknown(TerminationReason.RepresentationDeclined, refuted.stats,
-        refuted.semantics))
-}
-
-internal fun QuadraticOptimizationExecution.insideTolerance(): QuadraticOptimizationExecution {
-    val reason = TerminationReason.RepresentationDeclined
-    val read = when (val exact = result) {
-        is QuadraticOptimizationResult.Optimal ->
-            QuadraticOptimizationResult.BestFound(exact.incumbent, null, reason, exact.sense, exact.stats)
-        is QuadraticOptimizationResult.UnattainedLimit ->
-            QuadraticOptimizationResult.BestFound(exact.incumbent, null, reason, exact.sense, exact.stats)
-        is QuadraticOptimizationResult.Infeasible ->
-            QuadraticOptimizationResult.Unknown(null, reason, exact.sense, exact.stats)
-        is QuadraticOptimizationResult.BestFound -> exact.copy(bound = null)
-        is QuadraticOptimizationResult.Unknown -> exact.copy(bound = null)
-        is QuadraticOptimizationResult.Unbounded -> return this
-    }
-    return copy(result = read).also { it.retainPublication(acceptedIncumbent) }
 }
 
 private val publicationScale = BigFraction.ONE - BigFraction.of(BIG_ONE, bigIntOf(256L))
@@ -165,13 +125,41 @@ private val publicationScale = BigFraction.ONE - BigFraction.of(BIG_ONE, bigIntO
 // source enters the theory without presolve, whose reductions are exact.
 private fun PolynomialTheoryRequest.widened(
     tolerance: PolynomialTolerance,
-    cancellation: ExecutionControl,
+    native: QuadraticNativeScope,
 ): PolynomialTheoryRequest? {
+    if (native.stopped || native.polynomial.admission?.exhausted == true) return null
     val source = resolvedModel().source
     val projections = preparedPlan.factorProjections ?: return null
     val plan = source.preparePolynomialExecutionPlan(original = preparedPlan.originalSource,
-        projections = projections, cancellation = cancellation, widening = tolerance)
+        projections = projections, cancellation = native.polynomial.withAdmittedCharges(), widening = tolerance)
     return if (plan.execution is PreparedExecution.Polynomial) plan.polynomialRequest() else null
+}
+
+// Selected encoders and the source verifier debit whole rows before doing their work.
+private fun ExecutionControl.withAdmittedCharges(): ExecutionControl {
+    val source = admission?.takeIf { it.metered } ?: return this
+    val parent = this
+    return object : ExecutionControl(parent) {
+        private var stopped = false
+
+        override val accounting = WorkMeter { units ->
+            var remaining = units
+            while (remaining > 0L && !isCancelled()) {
+                val grant = source.reserve(minOf(remaining, Int.MAX_VALUE.toLong()).toInt())
+                if (grant == null) {
+                    stopped = true
+                } else {
+                    grant.settle(grant.capacity)
+                    remaining -= grant.capacity
+                }
+            }
+        }
+
+        override fun isCancelled(): Boolean {
+            stopped = stopped || parent() || source.exhausted
+            return stopped
+        }
+    }
 }
 
 internal fun PolynomialTheoryParams.remaining(spent: Long): PolynomialTheoryParams =
@@ -180,7 +168,7 @@ internal fun PolynomialTheoryParams.remaining(spent: Long): PolynomialTheoryPara
 internal fun PolynomialTheoryParams.declineReason(): TerminationReason = when {
     timeout() -> TerminationReason.Timeout
     cancellation() -> TerminationReason.Cancelled
-    maximumWork == 0L -> TerminationReason.BudgetExhausted
+    maximumWork == 0L || cancellation.admission?.exhausted == true -> TerminationReason.BudgetExhausted
     else -> TerminationReason.RepresentationDeclined
 }
 
@@ -228,14 +216,20 @@ internal fun PolynomialTheoryRequest.executeWidened(
         searchStats = execution.result.stats
         return execution.copy(stats = stats).withSourceSemantics(preparedPlan.sourceSemantics)
     }
+    fun lower(widening: PolynomialTolerance): PolynomialTheoryRequest? {
+        val native = QuadraticNativeScope(params.remaining(stats.workSpent), concurrent = false)
+        val lowered = widened(widening, native)
+        stats = stats.plus(native.polynomialStats)
+        return lowered
+    }
     val stop = params.timeout.includingStop(params.cancellation)
-    val full = (if (stop()) null else widened(tolerance, stop)) ?: return concluded(params.declineReason())
+    val full = lower(tolerance) ?: return concluded(params.remaining(stats.workSpent).declineReason())
     val publication = PolynomialPublicationAttempt(tolerance, integerColumns = full.resolvedModel().integerColumns)
     val first = retain(executePolynomial(full, params.remaining(stats.workSpent), engine, cores, publication))
     if (!first.refusedPublication()) return first
 
     val exclusion = publication.exclusion
-    val shrunken = if (stop()) null else widened(tolerance.scaled(publicationScale), stop)
+    val shrunken = lower(tolerance.scaled(publicationScale))
     if (shrunken != null) {
         val available = params.remaining(stats.workSpent)
         val followUp = if (exclusion == null) available else available.exactProbe()
@@ -264,7 +258,7 @@ internal fun PolynomialTheoryRequest.optimizeWidened(
     val search = WidenedOptimization(this, spec, params, sense, onAccepted)
     val stop = search.stop
     probe(search::observe)?.let(search::record)
-    val full = (if (stop()) null else widened(tolerance, stop)) ?: return search.concluded()
+    val full = search.prepare(tolerance) ?: return search.concluded()
     val publication = PolynomialPublicationAttempt(tolerance, integerColumns = full.resolvedModel().integerColumns)
     val first = optimizeQuadratic(full.affineOperation(objective, sense), spec, search.remaining, engine, sense,
         cores, search::observe, publication)
@@ -285,7 +279,7 @@ internal fun PolynomialTheoryRequest.optimizeWidened(
     }
 
     val exclusion = publication.exclusion
-    val shrunken = if (stop()) null else widened(tolerance.scaled(publicationScale), stop)
+    val shrunken = search.prepare(tolerance.scaled(publicationScale))
     if (shrunken != null) {
         val followUp = if (exclusion == null) search.remaining else search.remaining.exactProbe()
         val second = OpenTheoryPipeline.optimize(shrunken, objective, followUp, engine, sense, cores, search::observe)
@@ -337,6 +331,13 @@ private class WidenedOptimization(
     val incumbent: QuadraticIncumbent? get() = published?.incumbent
     val remaining: PolynomialTheoryParams get() = params.remaining(work)
     val stop = params.timeout.includingStop(params.cancellation)
+
+    fun prepare(tolerance: PolynomialTolerance): PolynomialTheoryRequest? {
+        val native = QuadraticNativeScope(remaining, concurrent = false)
+        val widened = request.widened(tolerance, native)
+        charge(native)
+        return widened
+    }
 
     fun observe(accepted: QuadraticIncumbentPublication) {
         if (stop()) return

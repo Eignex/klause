@@ -36,6 +36,16 @@ klause-generated-4651-v1/thermal-duty
 klause-generated-3828-v1/folio-lines
 klause-generated-3828-v1/district-spectrum
 
+# #4649 owns these four transcendental families and their related encodings.
+smtlib-transcendental-confirmation-v1/algebraic-inverse-loop
+smtlib-transcendental-confirmation-v1/complementary-phases
+smtlib-transcendental-confirmation-v1/guarded-mixture-conflict
+smtlib-transcendental-confirmation-v1/integer-exponential-gap
+smtlib-transcendental-confirmation-v1/integer-log-sum
+smtlib-transcendental-confirmation-v1/inverse-loop-gap
+smtlib-transcendental-confirmation-v1/selected-temperature
+smtlib-transcendental-confirmation-v1/shifted-oscillator
+
 # #4654 owns these objective core confirmation families and their related encodings.
 klause-generated-4654-v1/library-coverage-18
 klause-generated-4654-v1/library-coverage-30

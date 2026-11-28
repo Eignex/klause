@@ -1,0 +1,237 @@
+package com.eignex.klause.theory.transcendental
+
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
+import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.lp.engine.CertifiedLpResult
+import com.eignex.klause.lp.relaxation.EnvelopeInterval
+import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.theory.qfnra.PolynomialAtom
+import com.eignex.klause.theory.qfnra.PolynomialBooleanRegion
+import com.eignex.klause.theory.qfnra.PolynomialFormula
+import com.eignex.klause.theory.qfnra.PolynomialLpRelaxation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.magnitudeBitLength
+
+internal class TranscendentalLpSearch(
+    private val source: TranscendentalProblem,
+    private val condition: TranscendentalCondition,
+    private val polynomial: PolynomialArithmetic,
+    private val arithmetic: TranscendentalArithmetic,
+    private val control: ExecutionControl,
+    private val remainingWork: () -> Long,
+    strict: List<PolynomialRealFormula>,
+) : AutoCloseable {
+    private val model = TranscendentalRelaxationModel(source.numericCount, arithmetic, incremental = true)
+    private val formula = polynomial.execution.operation {
+        val relaxed = polynomial.execution.handoff { model.formula(source.formula) }
+        val conditioned = condition.rational.apply(PolynomialRealFormula.And(listOf(relaxed) + strict),
+            source.boolCount, source.numericCount, polynomial::step)
+        PolynomialFormula.normalize(conditioned, polynomial)
+    }
+    private var active = polynomial.execution.operation {
+        formula.conjunctiveAtoms(polynomial, Int.MAX_VALUE)?.let { Region(it, BooleanArray(source.boolCount)) }
+    }
+    private val regions = if (active == null) {
+        polynomial.execution.iterator(formula.booleanRegions(polynomial))
+    } else null
+    private val pending = ArrayDeque<Map<Int, EnvelopeInterval>>().also {
+        if (active != null) it.addLast(emptyMap())
+    }
+    private var scope: Scope? = null
+    private var incomplete = false
+
+    fun advance(accept: (List<BigFraction>, BooleanArray) -> TranscendentalWitness?): TranscendentalCheckResult? = try {
+        advanceScope(accept)
+    } catch (_: PolynomialResourceLimit) {
+        TranscendentalCheckResult.Unknown
+    }
+
+    private fun advanceScope(
+        accept: (List<BigFraction>, BooleanArray) -> TranscendentalWitness?,
+    ): TranscendentalCheckResult? {
+        arithmetic.step()
+        val region = active ?: run {
+            if (regions?.hasNext() != true) return finished()
+            val next = regions.next() ?: return null
+            pending.addLast(emptyMap())
+            capture(next).also { active = it }
+        }
+        val current = scope ?: run {
+            if (pending.isEmpty()) {
+                active = null
+                return null
+            }
+            val window = pending.removeLast()
+            val lp = polynomial.execution.operation {
+                PolynomialLpRelaxation.prepare(region.atoms, model.numericCount, polynomial, control,
+                    window, requireProducts = false, remainingWork = remainingWork)
+            }
+            if (lp == null) {
+                incomplete = true
+                return null
+            }
+            Scope(lp, window).also { scope = it }
+                .also { seedFixedRanges(it.lp) }
+        }
+        val solved = current.lp.solve()
+        arithmetic.step()
+        if (solved.exactConflict()) {
+            retire()
+            return if (regions == null && pending.isEmpty()) finished() else null
+        }
+        val point = solved?.exactPrimal
+        if (point != null) {
+            if (refineFixedArguments(current, point)) return null
+            accept(point, region.bools)?.let { return TranscendentalCheckResult.Witness(it) }
+            if (refine(current, point)) {
+                return if (scope == null && regions == null && pending.isEmpty()) finished() else null
+            }
+        }
+        incomplete = true
+        retire()
+        return null
+    }
+
+    private fun finished() = if (incomplete) TranscendentalCheckResult.Unknown else TranscendentalCheckResult.Refuted
+
+    private fun capture(region: PolynomialBooleanRegion): Region {
+        val atoms = region.atoms.map { (id, positive) ->
+            arithmetic.step()
+            val atom = formula.atoms[id]
+            if (positive) atom else atom.complemented()
+        }
+        val bools = BooleanArray(source.boolCount) { region.bools[it] ?: condition.rational.bools[it] ?: false }
+        return Region(atoms, bools)
+    }
+
+    private fun refine(current: Scope, point: List<BigFraction>): Boolean {
+        val rows = ArrayList<ExactRationalInequality>()
+        var spatial: Pair<Int, BigFraction>? = null
+        val missingBounds = LinkedHashSet<Int>()
+        for (application in model.functions) {
+            arithmetic.step()
+            val interval = current.lp.interval(application.argument)
+            if (interval.lower != null && interval.lower == interval.upper) continue
+            val cut = cut(current, application, interval, point) ?: continue
+            rows.addAll(cut.rows)
+            if (spatial == null) spatial = cut.split
+            if (cut.needsBounds && application.argument !in current.queriedBounds) missingBounds += application.argument
+        }
+        if (rows.isNotEmpty() && current.lp.append(rows)) return true
+        if (polynomial.execution.operation { current.lp.refine(point) }) return true
+        if (missingBounds.any { tighten(current, it) }) return true
+        val split = integerSplit(current.lp, point)
+            ?: spatial?.let { (column, middle) -> Split(column, middle, middle) }
+            ?: current.lp.split(point)?.let { (column, middle) -> Split(column, middle, middle) }
+            ?: return false
+        if (!split.lowerUpper.fitsLp() || !split.upperLower.fitsLp()) return false
+        val old = current.window[split.column] ?: EnvelopeInterval()
+        polynomial.matrixCells(1, pending.sumOf { it.size.toLong() } + 2L * (current.window.size + 1))
+        if (old.upper == null || split.upperLower <= old.upper) {
+            pending.addLast(current.window + (split.column to old.copy(lower = split.upperLower)))
+        }
+        if (old.lower == null || split.lowerUpper >= old.lower) {
+            pending.addLast(current.window + (split.column to old.copy(upper = split.lowerUpper)))
+        }
+        retire()
+        return true
+    }
+
+    private fun refineFixedArguments(current: Scope, point: List<BigFraction>): Boolean {
+        val rows = ArrayList<ExactRationalInequality>()
+        for (application in model.functions) {
+            arithmetic.step()
+            val interval = current.lp.interval(application.argument)
+            if (interval.lower != null && interval.lower == interval.upper) {
+                cut(current, application, interval, point)?.let { rows.addAll(it.rows) }
+            }
+        }
+        return rows.isNotEmpty() && current.lp.append(rows)
+    }
+
+    private fun seedFixedRanges(lp: PolynomialLpRelaxation) {
+        for (application in model.functions) {
+            arithmetic.step()
+            val interval = lp.interval(application.argument)
+            if (interval.lower == null || interval.lower != interval.upper) continue
+            val range = try {
+                arithmetic.execution.operation {
+                    TranscendentalLpEnvelope(application, arithmetic, interval, positive = true).fixedRange()
+                }
+            } catch (_: TranscendentalResourceLimit) {
+                null
+            }
+            if (range != null && !lp.narrow(application.result, range)) return
+        }
+    }
+
+    private fun cut(
+        current: Scope,
+        application: TranscendentalApplication,
+        interval: EnvelopeInterval,
+        point: List<BigFraction>,
+    ): TranscendentalCut? = try {
+        arithmetic.execution.operation {
+            TranscendentalLpEnvelope(application, arithmetic, interval,
+                current.lp.positive(application.argument)).refine(point)
+        }
+    } catch (_: TranscendentalResourceLimit) {
+        null
+    }
+
+    private fun tighten(current: Scope, column: Int): Boolean {
+        current.queriedBounds.add(column)
+        val interval = current.lp.interval(column)
+        val lower = if (interval.lower == null) current.lp.solve(column) else null
+        val upper = if (interval.upper == null && !lower.exactConflict()) current.lp.solve(column, upper = true)
+        else null
+        arithmetic.step()
+        if (lower.exactConflict() || upper.exactConflict()) {
+            retire()
+            return true
+        }
+        val proved = EnvelopeInterval(lower?.lowerBound, upper?.lowerBound?.negated())
+        if (proved.lower == null && proved.upper == null) return false
+        return current.lp.narrow(column, proved)
+    }
+
+    private fun integerSplit(lp: PolynomialLpRelaxation, point: List<BigFraction>): Split? {
+        for (id in source.integerCoordinates) {
+            arithmetic.step()
+            val value = point[id]
+            if (value.den == BIG_ONE) continue
+            val interval = lp.interval(id)
+            if (interval.lower == null || interval.upper == null) continue
+            val ceiling = BigFraction.of(value.ceilInteger(), BIG_ONE)
+            return Split(id, arithmetic.add(ceiling, BigFraction.MINUS_ONE), ceiling)
+        }
+        return null
+    }
+
+    private fun retire() {
+        scope?.lp?.close()
+        scope = null
+    }
+
+    override fun close() {
+        retire()
+        pending.clear()
+    }
+
+    private fun BigFraction.fitsLp(): Boolean = num.magnitudeBitLength() <= 4096 && den.magnitudeBitLength() <= 4096
+
+    private fun CertifiedLpResult?.exactConflict(): Boolean = this != null &&
+        (boundConflict != null || rationalConflict != null || farkasRay != null)
+
+    private class Region(val atoms: List<PolynomialAtom>, val bools: BooleanArray)
+    private class Scope(val lp: PolynomialLpRelaxation, val window: Map<Int, EnvelopeInterval>) {
+        val queriedBounds = HashSet<Int>()
+    }
+    private class Split(val column: Int, val lowerUpper: BigFraction, val upperLower: BigFraction)
+}
