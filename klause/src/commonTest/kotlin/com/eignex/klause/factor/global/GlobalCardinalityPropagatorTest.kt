@@ -8,7 +8,10 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
+import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.atomAntecedentsDerived
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
@@ -16,10 +19,100 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class GlobalCardinalityPropagatorTest {
+
+    @Test
+    fun `wide cover exclusions should cite presence before and after atom creation`() {
+        val session = PropagationSession(optionalClosedCover(longArrayOf(10, 9000)))
+        val state = session.explanationState
+        val early = listOf(session.equalityLit(0, 0L), session.equalityLit(0, 11L))
+        val notPresent = Lit.make(0, false)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        val late = listOf(session.equalityLit(0, 12L), session.equalityLit(0, 10000L))
+
+        for (equality in early + late) {
+            assertEquals(false, session.litTruth(equality))
+            val id = Lit.variable(equality) - 1
+            assertEquals(listOf(notPresent), state.atomAntecedentsDerived(id)?.toList())
+        }
+    }
+
+    @Test
+    fun `wide cover bounds should cite presence and the missing cover values on their side`() {
+        val session = PropagationSession(optionalClosedCover(longArrayOf(10, 20, 9000, 9010)))
+        val state = session.explanationState
+        val missingLow = session.equalityLit(0, 10L)
+        val missingHigh = session.equalityLit(0, 9010L)
+        val lower = state.atomVarGe(0, 20L) - 1
+
+        assertIs<PropagationResult.Implied>(
+            session.seed(Assumptions.None.withIntHole(0, 10L).withIntHole(0, 9010L)),
+        )
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        val upper = state.atomVarLe(0, 9000L) - 1
+
+        val notPresent = Lit.make(0, false)
+        assertEquals(setOf(notPresent, missingLow), state.atomAntecedentsDerived(lower)?.toSet())
+        assertEquals(setOf(notPresent, missingHigh), state.atomAntecedentsDerived(upper)?.toSet())
+    }
+
+    @Test
+    fun `undo should restore wide cover exclusions for an absent sibling`() {
+        val session = PropagationSession(optionalClosedCover(longArrayOf(9000, 10)))
+        val early = session.equalityLit(0, 11L)
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        assertEquals(10L, session.intDomain(0).min)
+        assertEquals(9000L, session.intDomain(0).max)
+        assertEquals(false, session.litTruth(early))
+        val late = session.equalityLit(0, 12L)
+
+        session.popLast()
+        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+
+        assertNull(session.litTruth(early))
+        assertNull(session.litTruth(late))
+        assertIs<PropagationResult.Implied>(session.pinInt(0, 12L))
+        assertEquals(true, session.litTruth(late))
+    }
+
+    @Test
+    fun `an empty closed cover intersection should cite presence and only missing cover values`() {
+        for (max in listOf(40L, 10000L)) {
+            val problem = optionalClosedCover(longArrayOf(10, 20), max)
+            val state = PropagationState(problem, Assumptions.None)
+            state.undoLogging = true
+            state.currentLevel = 1
+            check(state.excludeIntValue(0, 10L) && state.excludeIntValue(0, 20L))
+            state.currentLevel = 2
+            check(state.pinBool(0, true))
+            state.currentFactor = 0
+            val propagator = state.factorAt(0)
+
+            assertFalse(propagator.propagate(state, 0))
+
+            assertEquals(
+                setOf(Lit.make(0, false), Lit.make(state.atomVarEq(0, 10L), true),
+                    Lit.make(state.atomVarEq(0, 20L), true)),
+                propagator.conflictReason(state, 0)?.toSet(),
+            )
+        }
+    }
+
+    private fun optionalClosedCover(cover: LongArray, max: Long = 10000L): Problem = Problem(
+        numBoolVars = 1,
+        numIntVars = 1,
+        intDomains = arrayOf(IntDomain(0, max)),
+        factors = arrayOf<Factor>(
+            GlobalCardinality(xs = intArrayOf(0), cover = cover, countLow = IntArray(cover.size),
+                countHigh = IntArray(cover.size) { 1 }, closed = true, presents = intArrayOf(Lit.make(0, true))),
+        ),
+    )
 
     @Test
     fun `global cardinality reasons should cover saturated and overfull counts`() {

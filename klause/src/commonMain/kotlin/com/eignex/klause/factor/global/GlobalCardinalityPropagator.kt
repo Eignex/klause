@@ -45,6 +45,15 @@ internal class GlobalCardinalityPropagator(
 
     override val consumesIntEventDelta: Boolean = presents.isEmpty()
 
+    private val closedCover by lazy {
+        val sorted = cover.sortedArray()
+        var size = 0
+        for (value in sorted) {
+            if (size == 0 || sorted[size - 1] != value) sorted[size++] = value
+        }
+        if (size == sorted.size) sorted else sorted.copyOf(size)
+    }
+
     private val xsIndexOf: MutableIntIntMap = MutableIntIntMap(xs.size)
 
     // A repeated var id maps to several indices, which the delta-driven block scan would miss.
@@ -156,6 +165,32 @@ internal class GlobalCardinalityPropagator(
         return out
     }
 
+    private fun restrictClosedDomain(state: PropagationState, x: Int, presencePremise: Int): Boolean {
+        val d = state.intDomains[x]
+        val ant = when {
+            state.currentLevel == 0 -> null
+            presencePremise == Lit.NONE -> emptyIntArray()
+            else -> intArrayOf(presencePremise)
+        }
+        if (d.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null) {
+            if (state.restrictIntToSurvivors(x, closedCover, ant)) return true
+        } else {
+            val toRemove = LongArrayList()
+            var hasSurvivor = false
+            d.values.forEach { value ->
+                if (coverIndexByValue.containsKey(value)) hasSurvivor = true else toRemove.add(value)
+            }
+            if (hasSurvivor) {
+                return (0 until toRemove.size).all { state.excludeIntValue(x, toRemove[it], ant) }
+            }
+        }
+        state.propagatorFailures[this] = Reason(state).apply {
+            add(presencePremise)
+            for (value in cover) lacks(x, value)
+        }.build()
+        return false
+    }
+
     // A first fire or a widened domain forces a full recount; otherwise only shrunk domains are patched.
     private fun maintainCounts(state: PropagationState, inc: GccIncrementalState) {
         val n = inc.n
@@ -263,27 +298,8 @@ internal class GlobalCardinalityPropagator(
         val counted = effectiveXs + maybeXs
         if (closed) {
             for ((j, x) in effectiveXs.withIndex()) {
-                val d = state.intDomains[x]
-                if (d.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null) {
-                    val toRemove = LongArrayList()
-                    d.values.forEach { if (!coverIndexByValue.containsKey(it)) toRemove.add(it) }
-                    // A closed cardinality admits no value outside the cover to a variable that takes part.
-                    val ant = Reason(state).apply {
-                        if (presents.isNotEmpty()) add(Lit.negate(presents[origIdx[j]]))
-                    }.build()
-                    for (k in 0 until toRemove.size) {
-                        if (!state.excludeIntValue(x, toRemove[k], ant)) {
-                            state.propagatorFailures[this] = Reason(state).apply { lacksOthers(x) }.build()
-                            return false
-                        }
-                    }
-                } else if (!state.restrictIntToSurvivors(x, cover)) {
-                    // A domain too large to walk: restrict to the (small) cover set directly rather than
-                    // walking the span to collect non-cover values. Removing every non-cover value is an
-                    // unconditional consequence of a closed GCC (no premises), so the antecedent-free
-                    // restrict is sound.
-                    return false
-                }
+                val presencePremise = if (presents.isEmpty()) Lit.NONE else Lit.negate(presents[origIdx[j]])
+                if (!restrictClosedDomain(state, x, presencePremise)) return false
             }
         }
         val cvArr = countVars
