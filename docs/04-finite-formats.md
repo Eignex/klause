@@ -233,6 +233,9 @@ retain one-based `Element` relations with ordered repeated entries. Set selectio
 shares one index across membership indicators and forbids members outside the result
 universe. Integer set membership keeps signed-word values.
 
+Set difference requires every left-hand member outside the result universe to
+belong to the right input.
+
 `int_div` and `int_mod` share truncating
 [DivMod](02-model.md#integer-division-relations) relations for identical operands,
 linking separately declared outputs by exact equalities. A divisor domain containing
@@ -307,7 +310,9 @@ defines the composition rule.
 The library normalizes circuit and symmetric-permutation indexes before flattening;
 FlatZinc successors are one-based independently of their value bounds. Empty counted
 arrays require zero occurrences, and occurrence bounds are intersected with array
-length before narrowing. Strict disjunctive scheduling adds separation for zero-duration
+length before narrowing. Global cardinality and `distribute` over an empty base
+lower variable counts to equalities with zero and require each fixed interval to
+contain zero. Strict disjunctive scheduling adds separation for zero-duration
 tasks: they may touch an endpoint but cannot lie inside another task. Ordinary
 disjunctive scheduling permits that placement.
 
@@ -512,6 +517,8 @@ fails, the writer tries adjacent binary64 values within a bounded publication al
 `% klause-float-rounding: x = tolerance` identifies an adjusted coordinate. Failure to
 find a checked point withholds the solution block with an explicit publication error.
 Exact-coordinate comments retain the original witness, independently of this decimal point.
+The [polynomial route](19-nonlinear-arithmetic.md#tolerance-widened-formulas) supplies
+its checked adjustments to the writer and the `.ozn` applier.
 For optimization, `% objective=` reads the named source objective from this same
 published decimal assignment. At zero tolerance it instead uses the exact coordinate
 when available. `% klause-exact: _objective` always describes the exact-coordinate

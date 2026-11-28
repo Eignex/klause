@@ -75,13 +75,13 @@ private fun tieToEven(first: Double, second: Double): Double = when {
     else -> second
 }
 
-private class RoundingCell(val lower: BigFraction?, val upper: BigFraction?)
+internal class RoundingCell(val lower: BigFraction?, val upper: BigFraction?)
 
 private val HALF = BigFraction.ofLong(2).reciprocal()
 
 // The reals that round to [value] lie between these bounds, a bound itself going to whichever side is even. An
 // infinity's cell is unbounded on its far side, and its near bound is where finite values overflow.
-private fun roundingCell(value: Double): RoundingCell {
+internal fun roundingCell(value: Double): RoundingCell {
     fun exact(value: Double) = requireNotNull(BigFraction.ofDouble(value))
     if (value.isInfinite()) {
         val largest = exact(Double.MAX_VALUE)

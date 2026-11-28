@@ -12,7 +12,7 @@ import com.eignex.util.collections.MutableLongIntMap
 internal fun PropagationState.holeReasonFor(v: Int, k: Long): IntArray? {
     if (rootHoleHist[v]?.contains(k) == true) return null
     val slot = holeHistIndex[v]?.getOrDefault(k, -1) ?: -1
-    return if (slot >= 0) requireNotNull(holeHistAnt[v])[slot] else null
+    return if (slot >= 0) requireNotNull(holeHistAnt[v])[slot] else survivorRestrictionFor(v, k)?.reason
 }
 
 // The record is truncated on every undo, so a hit means `k` is excluded on the current path with a recorded
@@ -28,18 +28,31 @@ internal class SurvivorRestrictionHistory(
     val after: IntDomain,
     val level: Int,
     val position: Int,
+    val reason: IntArray?,
+    val allowed: LongArray?,
     val previous: SurvivorRestrictionHistory?,
 )
 
-internal fun PropagationState.recordSurvivorRestriction(v: Int, before: IntDomain, after: IntDomain) {
+internal fun PropagationState.recordSurvivorRestriction(
+    v: Int,
+    before: IntDomain,
+    after: IntDomain,
+    survivors: LongArray,
+    reason: IntArray?,
+) {
     val histories = survivorRestrictionHistory ?: HashMap<Int, RevRef<SurvivorRestrictionHistory?>>()
         .also { survivorRestrictionHistory = it }
     val cell = histories.getOrPut(v) { RevRef(this, null) }
-    cell.set(SurvivorRestrictionHistory(before, after, currentLevel, undo.size, cell.value))
+    // A conditional premise establishes the full allowed set. The intersection also needs prior exclusions.
+    val allowed = if (currentLevel > 0 && reason != null) survivors else null
+    cell.set(SurvivorRestrictionHistory(before, after, currentLevel, undo.size, reason, allowed, cell.value))
 }
 
+internal fun PropagationState.latestSurvivorRestriction(v: Int): SurvivorRestrictionHistory? =
+    survivorRestrictionHistory?.get(v)?.value
+
 private fun PropagationState.survivorRestrictionFor(v: Int, value: Long): SurvivorRestrictionHistory? {
-    var history = survivorRestrictionHistory?.get(v)?.value
+    var history = latestSurvivorRestriction(v)
     while (history != null) {
         if (value in history.before && value !in history.after) return history
         history = history.previous

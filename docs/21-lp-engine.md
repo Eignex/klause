@@ -62,8 +62,15 @@ spike updates basic values between fresh RHS solves, with a refresh after eight
 updates or a factor rebuild. Feasibility and terminal pricing are rechecked on
 fresh values; a positive residual infeasibility never supplies a primal point.
 
+Unboxed dual solves on exact models can carry basic values between pivots using
+the entering spike. They refresh after eight pivots or a factor rebuild, and before
+committing bound flips or accepting a terminal pricing decision from carried values.
+A nonfinite update falls back to a fresh RHS solve. Budget stops keep the numerical
+iterate available as a bound proposal for downstream checking.
+
 Columns with at most eight stored entries price and accumulate directly from the
-installed CSC arrays; larger columns use Koblas's validated kernels. Dual leaving
+installed CSC arrays. Wider sparse columns use Koblas's validated scalar kernels
+for pricing, scatter, accumulation and basis residuals. Dual leaving
 selection uses verified Devex, reselecting when a maintained weight falls below
 `0.25 * norm(rho)^2`. Entering selection uses a scaled Harris window, a ministep
 floor and a breakpoint walk. Zero-objective solves choose between `MIN_BOUND_SUPPORT`
@@ -362,12 +369,23 @@ close. Feasibility auxiliaries shift the box to contain zero and maximize
 `0 <= tau <= 1` with column `-b * tau`: a witness at one proves feasibility, and an
 exact bound below one refutes it.
 
-The caller selects the maximum correction rounds. Exhausting rounds can retain a
-checked point or bound but cannot establish attainment. Feasibility continuation
-runs when a point is missing; an existing feasible point with a missing optimum
-certificate does not trigger it, and feasibility continuation is not an optimizer.
-Real-cell optimization selects 64 rounds and a 256 MiB modeled allocation envelope;
-an undecided cell remains unavailable for an optimality claim.
+Exhausting the correction rounds can retain a checked point or bound. Ordinary
+feasibility continuation looks for a missing point. A feasible real cell instead
+uses up to 64 initial correction rounds, then seeks a point and a matching exact
+dual bound in one feasibility query. For `M x = b`, it enforces
+`M^T y + p - q = c` and `c^T x = b^T y + l^T p - u^T q`. The nonnegative
+multipliers `p` and `q` exist only for finite lower and upper sides. A strict
+cell keeps its open sides in this query. A checked refutation followed by a
+closure optimum establishes an unattained infimum. If the closure excludes a
+matching bound, a separate exact query checks a recession direction with
+`M r = 0`, the required side signs and `c^T r <= -1`.
+
+The selected cell's floating attempt and exact queries spend the same containing
+allowance. Each exact query retains its tableau across pivot batches, and
+auxiliary admission checks indexed shape and modeled allocation before building.
+Work and allocation spent on a declined query remain charged to the leaf. By
+default the leaf admits 256 MiB of modeled exact allocation. A resource stop
+preserves the feasible point without creating a leaf bound or refutation.
 
 Floating solves the closure of strict rows, so a boundary point proves neither
 strict feasibility nor refutation. The strict-margin auxiliary adds

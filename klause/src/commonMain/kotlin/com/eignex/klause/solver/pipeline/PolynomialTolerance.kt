@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.global.Distinct
 import com.eignex.klause.ir.Factor
@@ -11,20 +10,24 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.VarList
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.polynomialRow
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
+import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.solver.validation.ToleranceReading
+import com.eignex.klause.solver.validation.acceptsPublished
 import com.eignex.klause.solver.validation.capturedSourceSlack
 import com.eignex.klause.solver.validation.readsSlack
 import com.eignex.klause.solver.validation.slackCoordinates
@@ -34,6 +37,7 @@ import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -91,20 +95,25 @@ internal class PolynomialTolerance private constructor(
         ))
     }
 
-    // The source acceptance of [sample], the one the finite lane applies.
-    fun accepts(sample: Sample, cancellation: ExecutionControl): Verification<Sample, Unit> =
-        scope.verify(source, sample, policy, cancellation, integerRows = false)
+    fun acceptsPublished(sample: Sample, control: ExecutionControl, onRejected: ((VarList) -> Unit)?): Boolean =
+        scope.acceptsPublished(source, sample, policy, control, onRejected)
+
+    fun scaled(scale: BigFraction): PolynomialTolerance = PolynomialTolerance(source, policy, scope, slack * scale)
 
     companion object {
-        // The widening [source] declares, scaled by [scale], or null when it declares no slack for a zero bound or
-        // no relation reads the slack.
-        fun of(source: Problem, scale: BigFraction = BigFraction.ONE): PolynomialTolerance? {
+        fun of(source: Problem, scale: BigFraction = BigFraction.ONE): PolynomialTolerance? =
+            reading(source).second?.scaled(scale)
+
+        fun reading(source: Problem): Pair<PolynomialToleranceReading, PolynomialTolerance?> {
             val policy = source.semantics.effective.feasibilityTolerance
-            if (policy == null || policy.isExact || source.numRealVars == 0) return null
-            val slack = capturedSourceSlack(policy, BigFraction.ZERO) * scale
-            if (slack.isZero) return null
+            if (policy == null || policy.isExact || source.numRealVars == 0) {
+                return PolynomialToleranceReading.EXACT to null
+            }
             val scope = RealToleranceScope.of(source)
-            return if (scope.readsSlack) PolynomialTolerance(source, policy, scope, slack) else null
+            if (!scope.readsSlack) return PolynomialToleranceReading.EXACT to null
+            val slack = capturedSourceSlack(policy, BigFraction.ZERO)
+            return if (slack.isZero) PolynomialToleranceReading.INSIDE to null
+            else PolynomialToleranceReading.WIDENED to PolynomialTolerance(source, policy, scope, slack)
         }
     }
 }
@@ -123,12 +132,7 @@ internal enum class PolynomialToleranceReading {
     ;
 
     companion object {
-        fun of(source: Problem): PolynomialToleranceReading {
-            val policy = source.semantics.effective.feasibilityTolerance
-            if (policy == null || policy.isExact || source.numRealVars == 0) return EXACT
-            if (!RealToleranceScope.of(source).readsSlack) return EXACT
-            return if (capturedSourceSlack(policy, BigFraction.ZERO).isZero) INSIDE else WIDENED
-        }
+        fun of(source: Problem): PolynomialToleranceReading = PolynomialTolerance.reading(source).first
     }
 }
 
@@ -155,31 +159,28 @@ internal fun QuadraticOptimizationExecution.insideTolerance(): QuadraticOptimiza
     return copy(result = read).also { it.retainPublication(acceptedIncumbent) }
 }
 
-// The widenings a tolerant source is decided on: the declared slack decides, and a band shrunk by 2^-8 of it supplies a
-// point whose floats acceptance admits when the full band holds points but every one found rounds outside it.
-private val wideningScales: List<BigFraction> =
-    listOf(BigFraction.ONE, BigFraction.ONE - BigFraction.of(BIG_ONE, bigIntOf(256L)))
+private val publicationScale = BigFraction.ONE - BigFraction.of(BIG_ONE, bigIntOf(256L))
 
-// This request's source lowered with its slack scaled by [scale], or null when its widened encoding declines. A widened
+// This request's source lowered with [tolerance], or null when its widened encoding declines. A widened
 // source enters the theory without presolve, whose reductions are exact.
 private fun PolynomialTheoryRequest.widened(
-    scale: BigFraction,
+    tolerance: PolynomialTolerance,
     cancellation: ExecutionControl,
 ): PolynomialTheoryRequest? {
     val source = resolvedModel().source
-    val tolerance = PolynomialTolerance.of(source, scale) ?: return null
     val projections = preparedPlan.factorProjections ?: return null
     val plan = source.preparePolynomialExecutionPlan(original = preparedPlan.originalSource,
         projections = projections, cancellation = cancellation, widening = tolerance)
     return if (plan.execution is PreparedExecution.Polynomial) plan.polynomialRequest() else null
 }
 
-private fun PolynomialTheoryParams.remaining(spent: Long): PolynomialTheoryParams =
+internal fun PolynomialTheoryParams.remaining(spent: Long): PolynomialTheoryParams =
     copy(maximumWork = maximumWork?.let { (it - spent).coerceAtLeast(0) })
 
-private fun PolynomialTheoryParams.declineReason(): TerminationReason = when {
+internal fun PolynomialTheoryParams.declineReason(): TerminationReason = when {
     timeout() -> TerminationReason.Timeout
     cancellation() -> TerminationReason.Cancelled
+    maximumWork == 0L -> TerminationReason.BudgetExhausted
     else -> TerminationReason.RepresentationDeclined
 }
 
@@ -209,12 +210,8 @@ private const val EXACT_PROBE_SHARE = 4
 // About two seconds of polynomial work, several times what the exact witnesses of small float systems take.
 private const val EXACT_PROBE_WORK = 1L shl 22
 
-// The decision of this request's tolerant source on its widened formula, after an exact witness search [probe] in its
-// own share of [params], whose witness decides and whose other results are discarded. A widened refutation refutes the
-// tolerance model and a limit leaves it undecided. When the full band holds points but none found prints floats
-// acceptance admits, the shrunken band supplies one; if it holds none, the source is satisfiable within the tolerance
-// but no publishable point is known, which is undecided and never a refutation.
 internal fun PolynomialTheoryRequest.executeWidened(
+    tolerance: PolynomialTolerance,
     params: PolynomialTheoryParams,
     engine: FiniteEngine,
     cores: Int,
@@ -222,35 +219,39 @@ internal fun PolynomialTheoryRequest.executeWidened(
 ): PolynomialTheoryExecution {
     if (probe?.result is OpenTheoryResult.Sat) return probe
     var stats = probe?.stats ?: PolynomialTheoryStats()
-    var last: PolynomialTheoryExecution? = null
-    fun undecided(reason: TerminationReason) = PolynomialTheoryExecution(
-        OpenTheoryResult.Unknown(reason, last?.result?.stats ?: SolveStats.EMPTY), stats,
+    var searchStats = SolveStats.EMPTY
+    fun concluded(reason: TerminationReason) = PolynomialTheoryExecution(
+        OpenTheoryResult.Unknown(reason, searchStats), stats,
     ).withSourceSemantics(preparedPlan.sourceSemantics)
-    for ((attempt, scale) in wideningScales.withIndex()) {
-        val stop = params.timeout.includingStop(params.cancellation)
-        val widened = (if (stop()) null else widened(scale, stop)) ?: return undecided(params.declineReason())
-        val execution = OpenTheoryPipeline.execute(widened, params.remaining(stats.workSpent), engine, cores)
+    fun retain(execution: PolynomialTheoryExecution): PolynomialTheoryExecution {
         stats = stats.plus(execution.stats)
-        last = execution
-        when (execution.result) {
-            is OpenTheoryResult.Sat -> return execution.copy(stats = stats)
-            is OpenTheoryResult.Unsat -> return if (attempt == 0) {
-                execution.copy(stats = stats)
-            } else {
-                undecided(TerminationReason.RepresentationDeclined)
-            }
-            is OpenTheoryResult.Unknown -> if (!execution.refusedPublication()) return execution.copy(stats = stats)
+        searchStats = execution.result.stats
+        return execution.copy(stats = stats).withSourceSemantics(preparedPlan.sourceSemantics)
+    }
+    val stop = params.timeout.includingStop(params.cancellation)
+    val full = (if (stop()) null else widened(tolerance, stop)) ?: return concluded(params.declineReason())
+    val publication = PolynomialPublicationAttempt(tolerance, integerColumns = full.resolvedModel().integerColumns)
+    val first = retain(executePolynomial(full, params.remaining(stats.workSpent), engine, cores, publication))
+    if (!first.refusedPublication()) return first
+
+    val exclusion = publication.exclusion
+    val shrunken = if (stop()) null else widened(tolerance.scaled(publicationScale), stop)
+    if (shrunken != null) {
+        val available = params.remaining(stats.workSpent)
+        val followUp = if (exclusion == null) available else available.exactProbe()
+        val result = retain(OpenTheoryPipeline.execute(shrunken, followUp, engine, cores))
+        if (result.result is OpenTheoryResult.Sat) return result
+        if (exclusion == null && result.result is OpenTheoryResult.Unknown && !result.refusedPublication()) {
+            return result
         }
     }
-    return undecided(TerminationReason.RepresentationDeclined)
+    val available = params.remaining(stats.workSpent)
+    return if (exclusion == null || stop()) concluded(available.declineReason())
+    else retain(full.recoverPublication(exclusion, available, engine, cores).attempt)
 }
 
-// The optimization counterpart of [executeWidened] for an affine objective, after an exact witness search [probe]
-// that publishes through the observer it is given. The full band's optimum is the optimum within the tolerance. Every
-// other point is at best the best point found: an exact one, the shrunken band's optimum when the full band's floats
-// fall outside acceptance, and the best published point of a run that stops without a verdict. Publications are
-// renumbered across the runs and forwarded only when they improve, so callers see one improving sequence.
 internal fun PolynomialTheoryRequest.optimizeWidened(
+    tolerance: PolynomialTolerance,
     objective: LinearObjective,
     params: PolynomialTheoryParams,
     engine: FiniteEngine,
@@ -259,64 +260,170 @@ internal fun PolynomialTheoryRequest.optimizeWidened(
     onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
     probe: ((QuadraticIncumbentPublication) -> Unit) -> QuadraticOptimizationExecution?,
 ): QuadraticOptimizationExecution {
-    var work = 0L
-    var version = 0L
-    var published: QuadraticIncumbentPublication? = null
+    val spec = objective.toQuadraticObjectiveSpec()
+    val search = WidenedOptimization(this, spec, params, sense, onAccepted)
+    val stop = search.stop
+    probe(search::observe)?.let(search::record)
+    val full = (if (stop()) null else widened(tolerance, stop)) ?: return search.concluded()
+    val publication = PolynomialPublicationAttempt(tolerance, integerColumns = full.resolvedModel().integerColumns)
+    val first = optimizeQuadratic(full.affineOperation(objective, sense), spec, search.remaining, engine, sense,
+        cores, search::observe, publication)
+    search.record(first)
+    when (val result = first.result) {
+        is QuadraticOptimizationResult.Unknown -> {
+            search.bound = result.bound
+            if (!first.refusedPublication()) return search.concluded(result.reason)
+        }
+        is QuadraticOptimizationResult.BestFound -> {
+            search.bound = result.bound
+            return search.concluded(result.reason)
+        }
+        is QuadraticOptimizationResult.Infeasible -> {
+            return if (search.incumbent == null) search.settled(first) else search.concluded()
+        }
+        else -> return search.settled(first)
+    }
+
+    val exclusion = publication.exclusion
+    val shrunken = if (stop()) null else widened(tolerance.scaled(publicationScale), stop)
+    if (shrunken != null) {
+        val followUp = if (exclusion == null) search.remaining else search.remaining.exactProbe()
+        val second = OpenTheoryPipeline.optimize(shrunken, objective, followUp, engine, sense, cores, search::observe)
+        search.record(second)
+        when (val result = second.result) {
+            // An unbounded ray of a subset also supplies a ray of its superset.
+            is QuadraticOptimizationResult.Unbounded -> return search.settled(second)
+            is QuadraticOptimizationResult.Unknown -> if (exclusion == null && !second.refusedPublication()) {
+                return search.concluded(result.reason)
+            }
+            is QuadraticOptimizationResult.BestFound -> if (exclusion == null) return search.concluded(result.reason)
+            else -> Unit
+        }
+    }
+    if (stop()) return search.concluded()
+    if (search.incumbent == null && exclusion != null) {
+        val recovery = full.recoverPublication(exclusion, search.remaining, engine, cores)
+        search.recordRecovery(recovery.attempt)
+        val sample = recovery.accepted
+            ?: return search.concluded((recovery.attempt.result as OpenTheoryResult.Unknown).reason)
+        if (!search.acceptRecovered(sample)) return search.concluded()
+    }
+    val restored = search.incumbent?.let { incumbent ->
+        when (val result = publication.unpublishedOptimum) {
+            is QuadraticOptimizationResult.Unbounded -> result.copy(incumbent = incumbent, evidence = null)
+            is QuadraticOptimizationResult.UnattainedLimit -> result.copy(incumbent = incumbent, evidence = null)
+            is QuadraticOptimizationResult.Optimal -> if (result.bound.value.rational == incumbent.value.rational) {
+                result.copy(incumbent = incumbent, evidence = null)
+            } else null
+            else -> null
+        }
+    }
+    return if (restored == null || stop()) search.concluded() else search.settled(first.copy(result = restored))
+}
+
+private class WidenedOptimization(
+    private val request: PolynomialTheoryRequest,
+    private val objective: QuadraticObjectiveSpec,
+    private val params: PolynomialTheoryParams,
+    private val sense: ObjectiveSense,
+    private val onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
+) {
+    private var work = 0L
+    private var numericalWork = 0L
+    private var polynomialStats = PolynomialTheoryStats()
+    private var last: QuadraticOptimizationExecution? = null
+    private var published: QuadraticIncumbentPublication? = null
     var bound: QuadraticObjectiveBound? = null
-    var last: QuadraticOptimizationExecution? = null
-    val order = AlgebraicArithmetic()
-    fun forward(accepted: QuadraticIncumbentPublication) {
-        val renumbered = accepted.copy(version = ++version)
-        published = renumbered
-        onAccepted?.invoke(renumbered)
+    val incumbent: QuadraticIncumbent? get() = published?.incumbent
+    val remaining: PolynomialTheoryParams get() = params.remaining(work)
+    val stop = params.timeout.includingStop(params.cancellation)
+
+    fun observe(accepted: QuadraticIncumbentPublication) {
+        if (stop()) return
+        val value = requireNotNull(accepted.incumbent.value.rational)
+        val current = incumbent?.value?.rational
+        val improves = current == null || if (sense == ObjectiveSense.MINIMIZE) value < current else value > current
+        if (!improves) return
+        val update = accepted.copy(version = (published?.version ?: 0) + 1)
+        published = update
+        onAccepted?.invoke(update)
     }
-    val observe: (QuadraticIncumbentPublication) -> Unit = { accepted ->
-        val current = published?.incumbent?.value
-        val step = current?.let { order.compare(accepted.incumbent.value, it) }
-        if (step == null || (if (sense == ObjectiveSense.MINIMIZE) step < 0 else step > 0)) forward(accepted)
+
+    fun record(execution: QuadraticOptimizationExecution) {
+        last = execution
+        work = saturatedAdd(work, execution.nativeWork)
+        numericalWork = saturatedAdd(numericalWork, execution.numericalWork)
+        polynomialStats = polynomialStats.plus(execution.polynomialStats)
     }
-    fun concluded(reason: TerminationReason): QuadraticOptimizationExecution {
+
+    fun recordRecovery(execution: PolynomialTheoryExecution) {
+        work = saturatedAdd(work, execution.stats.workSpent)
+        polynomialStats = polynomialStats.plus(execution.stats)
+        last = last?.let {
+            it.copy(result = it.result.withPortfolioStats(execution.result.stats), resource = execution.resource)
+        }
+    }
+
+    fun acceptRecovered(sample: Sample): Boolean {
+        val native = QuadraticNativeScope(remaining, concurrent = false)
+        val point = objective.publishedIncumbent(sample, native.polynomial)
+        charge(native)
+        if (point == null || stop()) return false
+        observe(QuadraticIncumbentPublication(0, point))
+        return incumbent != null
+    }
+
+    fun concluded(reason: TerminationReason = remaining.declineReason()): QuadraticOptimizationExecution {
         val stats = last?.result?.stats ?: SolveStats.EMPTY
-        val point = published
+        val point = incumbent
         val result = if (point == null) {
             QuadraticOptimizationResult.Unknown(bound, reason, sense, stats)
         } else {
-            QuadraticOptimizationResult.BestFound(point.incumbent, bound, reason, sense, stats)
+            val retained = bound?.takeUnless { authority(it, point) == PolynomialPublicationAuthority.NONE }
+            val stopped = remaining.declineReason()
+            QuadraticOptimizationResult.BestFound(point, retained,
+                if (stopped == TerminationReason.RepresentationDeclined) reason else stopped, sense, stats)
         }
-        val base = last ?: QuadraticOptimizationExecution(result, PolynomialTheoryStats(), 0L, work)
-        return base.copy(result = result, nativeWork = work).also { it.retainPublication(point) }
-            .withSourceSemantics(preparedPlan.sourceSemantics)
+        return summarize(result, last?.resource)
     }
+
     fun settled(execution: QuadraticOptimizationExecution): QuadraticOptimizationExecution {
-        execution.acceptedIncumbent?.takeIf { it.incumbent !== published?.incumbent }?.let(::forward)
-        return execution.copy(nativeWork = work).also { it.retainPublication(published) }
-    }
-    probe(observe)?.let { work += it.nativeWork }
-    for ((attempt, scale) in wideningScales.withIndex()) {
-        val stop = params.timeout.includingStop(params.cancellation)
-        val widened = (if (stop()) null else widened(scale, stop)) ?: return concluded(params.declineReason())
-        val execution = OpenTheoryPipeline.optimize(widened, objective, params.remaining(work), engine, sense, cores,
-            observe)
-        work += execution.nativeWork
-        last = execution
         val result = execution.result
-        if (attempt == 0) bound = (result as? QuadraticOptimizationResult.Unknown)?.bound
-            ?: (result as? QuadraticOptimizationResult.BestFound)?.bound
-        when (result) {
-            is QuadraticOptimizationResult.Unknown -> if (!execution.refusedPublication()) {
-                return concluded(result.reason)
-            }
-            // A ray of the shrunken band is one of the full band.
-            is QuadraticOptimizationResult.Unbounded -> return settled(execution)
-            is QuadraticOptimizationResult.BestFound -> return concluded(result.reason)
-            // An exact point refutes the refutation, which then names no verdict.
-            is QuadraticOptimizationResult.Infeasible -> return if (attempt == 0 && published == null) {
-                settled(execution)
-            } else concluded(TerminationReason.RepresentationDeclined)
-            else -> return if (attempt == 0) settled(execution) else concluded(TerminationReason.RepresentationDeclined)
+        val withPoint = result as? QuadraticOptimizationResult.WithIncumbent
+        withPoint?.incumbent?.let {
+            observe(QuadraticIncumbentPublication(0, it))
         }
+        val point = incumbent
+        val terminalBound = withPoint?.publicationBound()
+        if (terminalBound != null && point != null) {
+            val checked = authority(terminalBound, point, result is QuadraticOptimizationResult.Optimal)
+            return summarize(withPoint.withPublicationAuthority(point, checked, remaining.declineReason()),
+                execution.resource)
+        }
+        return summarize(result, execution.resource)
     }
-    return concluded(TerminationReason.RepresentationDeclined)
+
+    private fun authority(
+        known: QuadraticObjectiveBound,
+        point: QuadraticIncumbent,
+        checkGap: Boolean = false,
+    ): PolynomialPublicationAuthority {
+        val available = remaining
+        val native = QuadraticNativeScope(available, concurrent = false)
+        val gap = if (checkGap) request.publicationGap() else null
+        return objective.publicationAuthority(known, point, sense, available, native.polynomial, gap)
+            .also { charge(native) }
+    }
+
+    private fun charge(native: QuadraticNativeScope) {
+        work = saturatedAdd(work, native.work)
+        polynomialStats = polynomialStats.plus(native.polynomialStats)
+    }
+
+    private fun summarize(result: QuadraticOptimizationResult, resource: PolynomialTheoryResource?) =
+        QuadraticOptimizationExecution(result, polynomialStats, numericalWork, work, resource,
+            request.preparedPlan.sourceSemantics)
+            .also { it.retainPublication(published) }
 }
 
 private fun SolveStats.since(started: TimeMark): SolveStats =
@@ -337,8 +444,8 @@ internal fun QuadraticOptimizationExecution.since(started: TimeMark): QuadraticO
         it.retainPublication(acceptedIncumbent)
     }
 
-private fun PolynomialTheoryStats.plus(other: PolynomialTheoryStats): PolynomialTheoryStats = copy(
-    projectedPolynomials = projectedPolynomials + other.projectedPolynomials,
-    liftedCells = liftedCells + other.liftedCells,
-    workSpent = workSpent + other.workSpent,
+internal fun PolynomialTheoryStats.plus(other: PolynomialTheoryStats): PolynomialTheoryStats = copy(
+    projectedPolynomials = saturatedAdd(projectedPolynomials, other.projectedPolynomials),
+    liftedCells = saturatedAdd(liftedCells, other.liftedCells),
+    workSpent = saturatedAdd(workSpent, other.workSpent),
 )

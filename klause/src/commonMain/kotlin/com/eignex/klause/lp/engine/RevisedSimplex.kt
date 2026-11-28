@@ -18,8 +18,9 @@ import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.koblas.DenseVector
+import com.eignex.koblas.KoblasEngine
 import com.eignex.koblas.SparseMatrix
-import com.eignex.koblas.koblas
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.time.TimeSource
 
@@ -539,7 +540,7 @@ internal class RevisedSimplex(
             for (at in from until until) value += colVal[at] * y[rowIdx[at]]
             return value
         }
-        return koblas.dotColumn(columns, j, DenseVector.wrap(y))
+        return KoblasEngine.scalar.dotColumn(columns, j, DenseVector.wrap(y))
     }
 
     private fun dotColumn(y: DoubleArray, j: Int): Double {
@@ -823,7 +824,7 @@ internal class RevisedSimplex(
         if (until - from <= MAX_SCALAR_COLUMN_ENTRIES) {
             for (at in from until until) dense[rowIdx[at]] = colVal[at]
         } else {
-            koblas.scatter(columns.columnView(column), DenseVector.wrap(dense))
+            KoblasEngine.scalar.scatter(columns.columnView(column), DenseVector.wrap(dense))
         }
     }
 
@@ -833,7 +834,7 @@ internal class RevisedSimplex(
         if (until - from <= MAX_SCALAR_COLUMN_ENTRIES) {
             for (at in from until until) destination[rowIdx[at]] += alpha * colVal[at]
         } else {
-            koblas.axpy(alpha, columns.columnView(column), DenseVector.wrap(destination))
+            KoblasEngine.scalar.axpy(alpha, columns.columnView(column), DenseVector.wrap(destination))
         }
     }
 
@@ -1273,21 +1274,28 @@ internal class RevisedSimplex(
         }
     }
 
-    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-        check(activeSolve == null) { "LP solve is suspended" }
-        val previous = solveControl.floatAllowance
-        solveControl.floatAllowance = allowance
-        return try {
+    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
+        withFloatAllowance(allowance) {
             val progress = SolveProgress()
             immediateLpSolve {
                 runNumericalSolve(progress) { reset ->
                     solveCore(null, reuse = true, reset = reset, progress = progress)
                 }
             }
+        }
+
+    override fun <T> withFloatAllowance(allowance: LpFloatAllowance?, solve: () -> T): T {
+        check(activeSolve == null) { "LP solve is suspended" }
+        val previous = solveControl.floatAllowance
+        solveControl.floatAllowance = allowance
+        return try {
+            solve()
         } finally {
             solveControl.floatAllowance = previous
         }
     }
+
+    override fun takePendingPreparationWork(): Long = pendingNumericalWork.ops.also { pendingNumericalWork.reset() }
 
     private fun clearNumericalPublication() {
         solvedExactState = null
@@ -1344,6 +1352,8 @@ internal class RevisedSimplex(
         try {
             return runChargedSolve(progress, block)
         } finally {
+            observations.lastPreparationOps = saturatedAdd(observations.lastPreparationOps,
+                takePendingPreparationWork())
             solveControl.chargeWork()
             val trace = progressTrace
             if (started != null && trace != null) {
@@ -1515,8 +1525,7 @@ internal class RevisedSimplex(
         infeasibleRay = null
         observations.reset(warmAttempted)
         solveControl.resetWork()
-        observations.lastPreparationOps = pendingNumericalWork.ops
-        pendingNumericalWork.reset()
+        observations.lastPreparationOps = takePendingPreparationWork()
         observations.warmStarted = false
     }
 

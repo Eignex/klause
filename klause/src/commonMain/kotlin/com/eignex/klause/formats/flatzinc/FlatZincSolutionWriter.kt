@@ -36,6 +36,7 @@ internal class FlatZincValues private constructor(
     private val approximateRealValue: (Int) -> Double,
     val exactRealValue: (Int) -> String?,
     private val displayed: DisplayedReals,
+    private val approvedRealValue: (Int) -> Double?,
 ) {
     private constructor(sample: Sample, displayed: DisplayedReals) : this(
         { sample.boolValue(it) },
@@ -48,6 +49,7 @@ internal class FlatZincValues private constructor(
             }
         },
         displayed,
+        sample::publishedRealValue,
     )
 
     constructor(sample: Sample, narrowing: ExecutionControl = publicationNarrowing()) : this(
@@ -58,19 +60,31 @@ internal class FlatZincValues private constructor(
     constructor(assignment: OpenTheoryAssignment, narrowing: ExecutionControl = publicationNarrowing()) : this(
         assignment::boolValue,
         assignment::intValue,
-        { id ->
-            val parts = assignment.realValue(id).split('/')
-            BigFraction.of(parseBigInt(parts[0]), if (parts.size == 1) BIG_ONE else parseBigInt(parts[1])).toDouble()
+        approximateRealValue = { id ->
+            if (assignment is OpenTheoryAssignment.Sampled) assignment.sample.approximateRealValue(id)
+            else {
+                val parts = assignment.realValue(id).split('/')
+                val denominator = if (parts.size == 1) BIG_ONE else parseBigInt(parts[1])
+                BigFraction.of(parseBigInt(parts[0]), denominator).toDouble()
+            }
         },
-        assignment::realValue,
-        DisplayedReals(narrowing) { id -> assignment.algebraicRealValue(id) },
+        exactRealValue = { id ->
+            (assignment as? OpenTheoryAssignment.Sampled)?.sample?.exactReals?.get(id)?.toString()
+                ?: assignment.realValue(id)
+        },
+        displayed = DisplayedReals(narrowing) { id ->
+            if (assignment is OpenTheoryAssignment.Sampled && assignment.sample.exactReals != null) null
+            else assignment.algebraicRealValue(id)
+        },
+        approvedRealValue = { id -> (assignment as? OpenTheoryAssignment.Sampled)?.sample?.publishedRealValue(id) },
     )
 
     private val printed = HashSet<Int>()
     private var published: DoubleArray? = null
 
     fun checked(program: FlatZincProgram): FlatZincValues = apply {
-        published = program.publishedReals(boolValue, intValue, ::nearest, publicationNarrowing())
+        published = program.publishedReals(boolValue, intValue,
+            { id -> approvedRealValue(id) ?: nearest(id) }, publicationNarrowing())
     }
 
     // An algebraic coordinate narrows to its nearest binary64 value; one past binary64 prints as the largest

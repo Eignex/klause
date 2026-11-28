@@ -45,6 +45,7 @@ internal object NativeLpSuite : BenchSuite {
         require(case.parameters["harness-jfr"] != "true") {
             "Harness JFR requires the ordinary JVM CLI adapter"
         }
+        require("jvm-tier" !in case.parameters) { "jvm-tier requires the ordinary JVM CLI adapter" }
         require(case.parameters["measurement"] in setOf("none", "resources")) {
             "Native LP qualification supports ordinary timing and process resources"
         }

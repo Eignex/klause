@@ -15,7 +15,7 @@ internal sealed interface LpCertifierCost {
     // [LpCertificationObserver.observeContinuation].
     data object Reported : LpCertifierCost
 
-    data class Metered(val work: Long) : LpCertifierCost
+    data class Metered(val work: Long, val allocation: Long = 0L) : LpCertifierCost
 }
 
 // Each pass visits every structural entry, column and row once. A pass with Long-wide products costs one unit per
@@ -333,6 +333,10 @@ internal interface PersistentLpSolver : RetainedLpSolver {
     fun retainedBasis(): Basis? = null
 
     val basisLifecycleWork: BasisOperationWork? get() = null
+
+    fun <T> withFloatAllowance(allowance: LpFloatAllowance?, solve: () -> T): T = solve()
+
+    fun takePendingPreparationWork(): Long = 0L
 
     // Null [allowance] uses construction limits; zero work is unbounded and zero iterations uses the size-derived
     // limit. Neither zero means exhausted.

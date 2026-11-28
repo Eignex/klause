@@ -420,6 +420,15 @@ installed-build identity and available witnesses. Inspect the JSON record even
 when the bench process exits successfully. Independent source validation runs in
 the lab; the bench records `validationPolicy=reported-result-v1`.
 
+Solver stdout is written to disk as the bench reads it. The record takes its
+MiniZinc objective and witness from the last complete solution frame. An unfinished
+frame stays in the output artifact for diagnosis.
+For a floating-point MiniZinc solution, `finalWitness` retains the native FlatZinc
+decimals and coordinate comments. `objective` carries the native numerical value
+and `exactObjective` carries the rational exact-coordinate report when available.
+The `finalModelOutputArtifact` statistic names the rendered `<problem>.model.dzn`
+with model names and aliases. The rendering may round numbers.
+
 Failed MiniZinc identity queries retain `compilerDiscovery` evidence separately
 from an accepted `compilerIdentity`. `solve.log` retains query lifecycle receipts,
 including the option, executable hash, startup/wait/cleanup times, exit and cancellation.
@@ -446,10 +455,9 @@ Complete artifact capture certifies emitted bytes, not successful solving or log
 termination. Check the recorded process exit and producer termination events too.
 
 `complete-assignment=true` also works in lab request parameters and stays off by
-default. The final witness preserves its framed comments after model reconstruction;
-normal model output stays unchanged. Retain `report/model.fzn`, `model.ozn`, the
-native output and compiler identity with the witness. A missing or unavailable
-block cannot certify hidden coordinates; capture itself is not an independent check.
+default. The final witness preserves its framed comments. Retain
+`report/model.fzn`, `model.ozn`, the native output and compiler identity with the
+witness. Hidden coordinates require a complete block and an independent check.
 
 ## Run through eignex-lab
 
@@ -516,6 +524,12 @@ Inside `bench.request.parameters`, a CLI setting is `param.NAME`. A lab `configs
 override targets an adapter parameter with its own `param.` prefix, so overriding
 that setting uses `param.param.NAME`. Retain the actual CLI command as the consumed
 configuration; a problem-level case identity can be shared by several arms.
+
+Ordinary JVM CLI cases accept `jvm-tier=1|4`. Use `param.jvm-tier` in a lab
+configuration to compare tiers on the same installed distribution. The adapter
+appends the override to the solver JVM's launcher options and retains it in the
+case record. The preflight keeps the installation's launcher default. An omitted
+tier uses the installed launcher options.
 
 Profile mains live in [bench/profile/](src/main/kotlin/com/eignex/klause/bench/profile/)
 and run as lab profile jobs; consult the selected main for its arguments and

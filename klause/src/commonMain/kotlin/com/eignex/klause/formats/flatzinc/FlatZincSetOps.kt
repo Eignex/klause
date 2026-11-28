@@ -249,4 +249,16 @@ internal fun FlatZincCompiler.emitSetDiff(c: FznConstraint) {
             factors.add(Clause(intArrayOf(Lit.make(sBit, false), Lit.make(tBit, true), Lit.make(uBit, true))))
         }
     }
+    for (i in s.elements.indices) {
+        val e = s.elements[i]
+        if (u.layout.indexOf(e) >= 0) continue
+        val notS = Lit.make(s.indicatorBoolIds[i], false)
+        val tIdx = t.layout.indexOf(e)
+        val lits = if (tIdx >= 0) {
+            intArrayOf(notS, Lit.make(t.indicatorBoolIds[tIdx], true))
+        } else {
+            intArrayOf(notS)
+        }
+        factors.add(Clause(lits))
+    }
 }

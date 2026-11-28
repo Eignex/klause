@@ -98,10 +98,18 @@ undecided while publishing a checked incumbent. Such a leaf is retried without
 blocking its discrete assignment or sharing a nogood from its unfinished proof.
 Real-choice optimization also retains unfinished rounds within a worker slice:
 the round owns its cutoff and component search, including the shared trail, branch
-stack and work already charged. Safe search boundaries suspend that owner rather
-than decline its proof; candidate cells, incumbents and unattained infima survive
-the pause. Run-end cancellation retires the unfinished round without a verdict,
-and worker close or reseeding releases its component owners.
+stack and work already charged. Rounds of one optimization share the immutable
+linear preparation for its encoded source and fixed discrete coordinates. A new
+round prepares only its appended cutoff row and opens a fresh component and trail.
+A different source, tolerance or discrete candidate requires a new preparation.
+Safe search boundaries suspend the round while retaining its proof state,
+candidate cells, incumbents and unattained infima.
+[Exact cell certification](21-lp-engine.md#refinement-and-strict-inequalities)
+retains its in-progress query and spends the remaining leaf allowance. An explicit
+resource stop retains the checked point, leaves the leaf unresolved and lets the
+traversal visit other alternatives. Run-end cancellation retires the unfinished
+round without a verdict, and worker close or reseeding releases its component
+owners.
 Resolved retry models follow the containing traversal's model-blocking policy at
 the shared root. The selected prefix then replays against that blocker, so overlapping
 retained prefixes cannot repeat an enumerated model.
@@ -570,9 +578,11 @@ cannot certify the requested assumption set.
 Search-time holes keep their reason, level and undo position in trail order, with
 a per-variable value index for lookup. Retraction removes index entries with the
 discarded witness tail. Unconditional root runs remain separate from that index.
-Scoped survivor restrictions retain reversible before/after domains with their level
-and undo position, so late equality atoms recover conditional exclusions without
-enumerating the gaps.
+Scoped survivor restrictions retain reversible before/after domains with their
+premises, level and undo position. Existing and late equality atoms recover
+conditional exclusions without enumerating the gaps. A tightened bound also cites
+earlier exclusions of allowed values on that side. A conditional membership premise
+retains its full allowed set so another reason can cite earlier exclusions from it.
 
 Root snapshot capture compares enumerable survivors with the saturated hole count,
 independently of numeric span. Sparse sets are captured as ascending survivor
@@ -619,7 +629,16 @@ Global cardinality retains a previous variable-to-value flow assignment. When th
 network needs a new flow, a surviving assignment seeds one unit along its recorded
 residual edges if the value minimum or the remaining total capacity can receive it.
 Maximum flow completes or reroutes these seeds before residual filtering or conflict
-explanation.
+explanation. For an open cover, a residual cut cites the domain restrictions that
+remove outside-cover choices from reached variables, even when the network omits
+the outside-value node. A cut uses bounds and recorded carves or a survivor
+membership premise with any remaining outside choices excluded individually.
+For a wide scoped set without a membership premise, the network can keep a
+conservative outside edge to bound the cost of explaining its absence.
+
+Without presence literals, global cardinality trails definite and possible counts.
+A count delta walks values only when both domain versions fit the walk limit.
+A recount tests cover membership directly for domains above that limit.
 
 Shared CP assertions also poll the search context's containing allowance. A cancelled
 assertion retracts to its completed parent and retains the same alternative for a

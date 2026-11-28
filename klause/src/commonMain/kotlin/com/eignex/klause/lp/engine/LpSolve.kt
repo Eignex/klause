@@ -13,6 +13,19 @@ import com.eignex.util.numbers.unaryMinus
 import kotlin.time.Duration
 import kotlin.time.TimeSource
 
+internal data class LpCertificationGrant(val work: Long, val allocation: Long) {
+    fun restrict(limits: ReconstructionLimits): ReconstructionLimits = limits.copy(
+        maxWork = minOf(limits.maxWork, work),
+        maxAllocation = minOf(limits.maxAllocation, allocation),
+    )
+
+    fun restrict(limits: ExactBasisLimits): ExactBasisLimits = limits.copy(
+        factor = limits.factor.copy(work = minOf(limits.factor.work, work),
+            allocationBytes = minOf(limits.factor.allocationBytes, allocation)),
+        verification = restrict(limits.verification),
+    )
+}
+
 // Bounds and witnesses remain independently available even when neither proves attainment. ATTAINED_OPTIMUM is exact:
 // an exact witness meeting an exact bound. TOLERANCE_OPTIMUM is a float optimum the caller accepted under its own
 // tolerance semantics, whose primal and objective are not exact.
@@ -374,7 +387,9 @@ internal fun certifyLpResult(
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
     reconstructionLimits: ReconstructionLimits = ReconstructionLimits(),
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
+    certificationGrant: (() -> LpCertificationGrant)? = null,
 ): CertifiedLpResult {
+    require(certificationGrant == null || (claim == LpClaim.ATTAINED_OPTIMUM && observer != null))
     val observation = observer as? LpClaimObservation ?: observer?.let { LpClaimObservation(claim, it) }
     val pairing = observer?.let { LpRejectionPairing() }
     var completed = false
@@ -383,7 +398,7 @@ internal fun certifyLpResult(
         val certified = certifyLpResultWithin(
             model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
             continuationLimits, fullContinuation, refinement, sparsePointRecovery, claim, pairing,
-            reconstructionLimits, basisLimits,
+            reconstructionLimits, basisLimits, certificationGrant,
         )
         completed = true
         if (observer !is LpClaimObservation) observation?.finish(certified, certified.certificationReused)
@@ -422,7 +437,12 @@ private fun certifyLpResultWithin(
     pairing: LpRejectionPairing? = null,
     reconstructionLimits: ReconstructionLimits = ReconstructionLimits(),
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
+    certificationGrant: (() -> LpCertificationGrant)?,
 ): CertifiedLpResult {
+    val meteredProofs = certificationGrant != null
+    val continueFeasibility = !meteredProofs
+    fun reconstructionGrant() = certificationGrant?.invoke()?.restrict(reconstructionLimits) ?: reconstructionLimits
+    fun basisGrant() = certificationGrant?.invoke()?.restrict(basisLimits) ?: basisLimits
     fun stopped(): Boolean = cancellation().also {
         if (it) {
             pairing?.stopObserved = true
@@ -471,7 +491,7 @@ private fun certifyLpResultWithin(
             if (!stopped()) counterResults?.remember(model, certified, policy)
             return if (stopped()) CertifiedLpResult(null, null, null, null, null, false, { null }) else certified
         }
-        if (solver.solvedExactState !== state &&
+        if (continueFeasibility && solver.solvedExactState !== state &&
             (
                 refinement?.source?.state !== state ||
                     (solver.recessionDirection == null && continuationTarget().basis != null)
@@ -520,10 +540,12 @@ private fun certifyLpResultWithin(
     }
     val remembered = counterResults?.read(model, policy)
     val component = solver as? ComponentLpSolverCapability
-    var bound = result?.takeUnless { claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION }
+    val direct = result?.takeUnless {
+        meteredProofs || claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION
+    }
+    var bound = direct
         ?.let { certifyLpBound(model, it.duals, observer, policy) }
-        ?: result?.takeUnless { claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION }
-            ?.let { component?.exactBound(observer, policy) }
+        ?: direct?.let { component?.exactBound(observer, policy) }
         ?: remembered?.bound
     var witness = remembered?.witness ?: earlyWitness
     var ray: LongArray? = null
@@ -550,7 +572,7 @@ private fun certifyLpResultWithin(
         (certificationStarted?.elapsedNow() ?: Duration.ZERO) - (pointRecovery?.elapsed ?: Duration.ZERO)
     fun refine() {
         if (refinement == null || state == null || stopped()) return
-        if (result == null) {
+        if (result == null && continueFeasibility) {
             val decline = continuationTarget().metrics.decline
             if (decline != null && decline != ContinuationDecline.NO_BASIS) return
         }
@@ -560,7 +582,8 @@ private fun certifyLpResultWithin(
             (exactBasis?.metrics?.allocation ?: 0L) + (capturedTarget?.metrics?.allocation ?: 0L)
         val recovered = refineLp(
             model, refinement, result?.primal, result?.duals,
-            result?.basis ?: continuationTarget().basis, numericalWitness, cancellation,
+            result?.basis ?: if (continueFeasibility) continuationTarget().basis else null,
+            numericalWitness, cancellation,
             directWork = (directWork - chargedWork).coerceAtLeast(0L),
             directAllocation = (directAllocation - chargedAllocation).coerceAtLeast(0L),
             needPoint = numericalWitness == null, direction = solver.recessionDirection,
@@ -573,6 +596,7 @@ private fun certifyLpResultWithin(
             additionalSourceWork = pointRecovery?.work ?: 0L,
             diagnostic = pairing?.newRefinement(result != null && policy === ProductionLpCertificationPolicy),
             claim = claim,
+            grant = certificationGrant?.invoke(),
         )
         refined = recovered
         refinementMetrics = refinementMetrics?.plus(recovered.metrics) ?: recovered.metrics
@@ -582,14 +606,14 @@ private fun certifyLpResultWithin(
         chargedElapsed = directElapsed()
         recovered.sourceSingularBasis?.let { rejected ->
             (observer as? LpClaimObservation)?.refuse("SINGULAR")
-            continuationTarget()
+            if (continueFeasibility) continuationTarget()
             solver.rejectSingularBasis(model, rejected)
         }
         observer?.observe(
             LpCertifier.RATIONAL,
             recovered.witness != null || recovered.bound != null ||
                 recovered.conflict != null || recovered.unboundedness != null,
-            LpCertifierCost.Metered(recovered.metrics.work),
+            LpCertifierCost.Metered(recovered.metrics.work, recovered.metrics.allocation),
         )
         numericalWitness = numericalWitness ?: recovered.witness
         numericalBound = recovered.bound ?: numericalBound
@@ -632,12 +656,12 @@ private fun certifyLpResultWithin(
             result.basis,
             cancellation = cancellation,
             claim = claim,
-            limits = reconstructionLimits,
+            limits = reconstructionGrant(),
         )
         observer?.observe(
             LpCertifier.RATIONAL,
             reconstruction.witness != null || reconstruction.bound != null,
-            LpCertifierCost.Metered(reconstruction.metrics.work),
+            LpCertifierCost.Metered(reconstruction.metrics.work, reconstruction.metrics.allocation),
         )
         numericalWitness = reconstruction.witness ?: numericalWitness
         numericalBound = reconstruction.bound ?: numericalBound
@@ -646,11 +670,11 @@ private fun certifyLpResultWithin(
         val stronger = policy.acceptNullable(LpCertifier.RATIONAL, reconstruction.bound)
         if (stronger != null && (bound == null || stronger.value > requireNotNull(bound).value)) bound = stronger
     }
-    if (result != null && witness == null && !stopped()) {
+    if (!meteredProofs && result != null && witness == null && !stopped()) {
         witness = component?.exactWitness(observer, policy, cancellation)
         numericalWitness = witness ?: numericalWitness
     }
-    if (result != null && numericalWitness == null && refinement != null &&
+    if (!meteredProofs && result != null && numericalWitness == null && refinement != null &&
         model.m > RationalBasisLimits().dimension && policy === ProductionLpCertificationPolicy && !stopped()
     ) {
         pointAttempted = true
@@ -699,11 +723,11 @@ private fun certifyLpResultWithin(
             cancellation = cancellation,
             observer = observer,
             primalOnly = claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION,
-            limits = basisLimits,
+            limits = basisGrant(),
         )
         exactBasis = checked
         if (checked.singularRank != null) {
-            continuationTarget()
+            if (continueFeasibility) continuationTarget()
             solver.rejectSingularBasis(model, result.basis)
         }
         numericalWitness = checked.witness ?: numericalWitness
@@ -714,13 +738,13 @@ private fun certifyLpResultWithin(
         val stronger = policy.acceptNullable(LpCertifier.RATIONAL, basisBound)
         if (stronger != null && (bound == null || stronger.value > requireNotNull(bound).value)) bound = stronger
     }
-    if (result != null && witness == null && !pointAttempted && !withheldWitness && !stopped()) {
+    if (!meteredProofs && result != null && witness == null && !pointAttempted && !withheldWitness && !stopped()) {
         val point = exactPointWitness(model, result.primal, observer)
         numericalWitness = point ?: numericalWitness
         witness = policy.acceptNullable(LpCertifier.EXACT_POINT, point)
     }
     // An independently checked point refutes infeasibility; rejecting a ray candidate does not.
-    if (result == null && numericalWitness == null) {
+    if (!meteredProofs && result == null && numericalWitness == null) {
         if (state != null) {
             val scans = LpScanCount(model)
             conflict = solver.infeasibleRay?.let { exactStateConflict(model, it, scans) }
@@ -745,11 +769,11 @@ private fun certifyLpResultWithin(
     ) {
         solver.infeasibleRay?.let { candidate ->
             reconstruction = reconstructCertificate(model, ray = candidate, cancellation = cancellation,
-                limits = reconstructionLimits)
+                limits = reconstructionGrant())
             observer?.observe(
                 LpCertifier.RATIONAL,
                 reconstruction.conflict != null,
-                LpCertifierCost.Metered(reconstruction.metrics.work),
+                LpCertifierCost.Metered(reconstruction.metrics.work, reconstruction.metrics.allocation),
             )
             numericalConflict = reconstruction.conflict
             conflict = policy.acceptNullable(LpCertifier.RATIONAL, reconstruction.conflict)
@@ -766,11 +790,11 @@ private fun certifyLpResultWithin(
                 cache = solver.exactBasisCache ?: ExactBasisCache(),
                 cancellation = cancellation,
                 observer = observer,
-                limits = basisLimits,
+                limits = basisGrant(),
             )
             exactBasis = checked
             if (checked.singularRank != null) {
-                continuationTarget()
+                if (continueFeasibility) continuationTarget()
                 solver.rejectSingularBasis(model, basis)
             }
             numericalConflict = checked.conflict
@@ -787,7 +811,7 @@ private fun certifyLpResultWithin(
     ) {
         refine()
     }
-    if (continued == null && witness == null && !withheldWitness && !withheldConflict &&
+    if (continueFeasibility && continued == null && witness == null && !withheldWitness && !withheldConflict &&
         ray == null && conflict == null && (state != null || result == null || model.hasContinuous)
     ) {
         continued = continueExactLp(
@@ -838,14 +862,14 @@ private fun certifyLpResultWithin(
             policy.acceptNullable(LpCertifier.RATIONAL, refined.unboundedness)?.let {
                 if (refined.unboundednessUsesBasis) policy.acceptNullable(LpCertifier.EXACT_BASIS, it) else it
             }
-        } else {
+        } else if (!meteredProofs) {
             solver.recessionDirection?.let { direction ->
                 policy.acceptNullable(
                     LpCertifier.EXACT_POINT,
                     checkedLpUnboundedness(model, requireNotNull(witness), direction),
                 )
             }
-        }
+        } else null
     } else {
         null
     }

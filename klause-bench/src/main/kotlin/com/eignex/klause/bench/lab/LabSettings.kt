@@ -36,6 +36,9 @@ internal data class LabSettings(val parameters: Map<String, String>) {
         require(selections.isNotEmpty())
         require(!harnessJfr || !inputOnly) { "Harness JFR requires ordinary JVM CLI execution" }
         require(sourceStaging != SourceStaging.CLI || !inputOnly) { "CLI delivery requires ordinary JVM execution" }
+        parameters["jvm-tier"]?.let {
+            require(!inputOnly && it in setOf("1", "4")) { "jvm-tier must be 1 or 4 on an executing JVM CLI case" }
+        }
         require(comparisonSeries.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}")))
         if (propagationControls) {
             require(
@@ -126,13 +129,13 @@ internal data class LabSettings(val parameters: Map<String, String>) {
             return setOf("platform:$platform", "arch:$architecture")
         }
 
-        private val PASSED_THROUGH = setOf("lp", "presolve", "exact", "verbose")
+        private val PASSED_THROUGH = setOf("lp", "presolve", "exact", "verbose", "jvm-tier")
         val SELECTORS = setOf("suite", "set", "name", "category", "tag", "kind", "per-family", "seed", "max", "balance")
         private val OPTIONS = setOf(
             "input-only", "selections", "engines", "solver-seeds", "repeats", "cpus", "memory-mib", "timeout-ms", "lp",
             "presolve", "exact", "debug", "verbose", "measurement", "heap-mib", "gc", "compile-timeout-sec",
             "complete-assignment", "propagation-controls", "compiler-seed", "comparison-series",
-            "source-staging", "harness-jfr",
+            "source-staging", "harness-jfr", "jvm-tier",
         )
         private val ENGINES = setOf(
             "default", "fixed", "backtrack", "bt", "cp", "localsearch", "ls", "local-search",

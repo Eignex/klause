@@ -1,8 +1,8 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
@@ -392,33 +392,38 @@ internal fun PropagationState.propagateAtomsForExclusionBatch(
 // O(eq-atoms in range), never O(span).
 internal fun PropagationState.propagateAtomsForSetRestriction(
     v: Int,
-    oldMin: Long,
-    oldMax: Long,
-    survivors: LongArray,
-    ant: IntArray?,
+    before: IntDomain,
+    antMin: IntArray?,
+    antMax: IntArray?,
+    antMembership: IntArray?,
 ) {
     val idx = atoms.byIntVar[v] ?: return
     if (finiteMutationInterruptible && !finiteMaintenanceActive) {
         completeDomainMutation(0, {}) {
-            propagateAtomsForSetRestriction(v, oldMin, oldMax, survivors, ant)
+            propagateAtomsForSetRestriction(v, before, antMin, antMax, antMembership)
         }
         return
     }
     val d = intDomains[v]
     val newMin = d.min
     val newMax = d.max
-    if (newMin > oldMin) {
-        wakeMinCrossing(idx, oldMin, newMin, ant) { id -> wakeAtom(id, false) }
+    if (newMin > before.min) {
+        wakeMinCrossing(idx, before.min, newMin, antMin) { id ->
+            if (atoms.threshold[id] in before) wakeAtom(id, false)
+        }
     }
-    if (newMax < oldMax) {
-        wakeMaxCrossing(idx, newMax, oldMax, ant) { id -> wakeAtom(id, false) }
+    if (newMax < before.max) {
+        wakeMaxCrossing(idx, newMax, before.max, antMax) { id ->
+            if (atoms.threshold[id] in before) wakeAtom(id, false)
+        }
     }
-    atoms.pendingMoveAnt = ant
+    atoms.pendingMoveAnt = antMembership
     idx.eq.visitRange(newMin, newMax) { id ->
         checkFiniteAtomWork()
-        if (survivors.binarySearchLong(atoms.threshold[id]) < 0) wakeAtom(id, false)
+        val value = atoms.threshold[id]
+        if (value !in d && value in before) wakeAtom(id, false)
     }
-    if (newMin == newMax && (newMin > oldMin || newMax < oldMax)) {
+    if (newMin == newMax && (newMin > before.min || newMax < before.max)) {
         idx.eq.visitRange(newMin, newMin) { id -> wakeAtom(id, true) }
     }
 }

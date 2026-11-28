@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
@@ -13,6 +14,7 @@ import com.eignex.klause.lp.ExactRowForm
 import com.eignex.klause.lp.ExactRowTermPool
 import com.eignex.klause.lp.exactForm
 import com.eignex.klause.solver.search.SearchModel
+import com.eignex.klause.theory.rebindEncoding
 import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
@@ -21,22 +23,30 @@ import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
 
 internal class PreparedExactLiraComponentFactory(
-    private val openComponent: (((ExactLiraAssignment, SearchModel) -> Unit)?, IntArray) -> ExactLiraSearchComponent,
+    private val source: PreparedExactLiraSource,
 ) {
+    fun withTrailingFactor(factor: Factor, stop: ExecutionControl): PreparedExactLiraComponentFactory? {
+        if (stop()) return null
+        val model = source.model
+        val extended = model.rebindEncoding(model, model.factors + factor, null)
+        return sharedExactLiraSource(extended, stop, prefix = source)?.let(::PreparedExactLiraComponentFactory)
+    }
+
     fun open(
         modelContribution: ((ExactLiraAssignment, SearchModel) -> Unit)? = null,
-    ): ExactLiraSearchComponent = openComponent(modelContribution, intArrayOf())
+    ): ExactLiraSearchComponent = ExactLiraSearchComponent(source, modelContribution)
 
     fun open(
         finiteIntegerVariables: IntArray,
         modelContribution: ((ExactLiraAssignment, SearchModel) -> Unit)? = null,
-    ): ExactLiraSearchComponent = openComponent(modelContribution, finiteIntegerVariables.copyOf())
+    ): ExactLiraSearchComponent = ExactLiraSearchComponent(source, modelContribution, finiteIntegerVariables.copyOf())
 }
 
 internal fun prepareExactLiraSource(
     fragment: Problem,
     stop: ExecutionControl,
-): PreparedExactLiraComponentFactory? = ExactLiraSearchComponent.prepareSource(fragment, stop)
+): PreparedExactLiraComponentFactory? = sharedExactLiraSource(fragment, stop)
+    ?.let(::PreparedExactLiraComponentFactory)?.takeUnless { stop() }
 
 internal class PreparedExactLiraSource(
     val model: Problem,
@@ -70,10 +80,14 @@ internal fun legacyExactLiraSource(model: Problem): PreparedExactLiraSource {
     )
 }
 
-internal fun sharedExactLiraSource(model: Problem, stop: ExecutionControl): PreparedExactLiraSource? {
+private fun sharedExactLiraSource(
+    model: Problem,
+    stop: ExecutionControl,
+    prefix: PreparedExactLiraSource? = null,
+): PreparedExactLiraSource? {
     val execution = ArithmeticExecution(stop) { throw LinearPreparationInterrupted() }
     return try {
-        execution.operation { sharedExactLiraSourceWithin(model, stop, execution) }
+        execution.operation { sharedExactLiraSourceWithin(model, stop, execution, prefix) }
     } catch (_: LinearPreparationInterrupted) {
         null
     }
@@ -84,7 +98,9 @@ private class LinearPreparationInterrupted : RuntimeException()
 private fun sharedExactLiraSourceWithin(
     model: Problem,
     stop: ExecutionControl,
-    execution: ArithmeticExecution): PreparedExactLiraSource? {
+    execution: ArithmeticExecution,
+    prefix: PreparedExactLiraSource?,
+): PreparedExactLiraSource? {
     fun charge(units: Long) {
         var remaining = units
         while (remaining > 0L) {
@@ -101,8 +117,10 @@ private fun sharedExactLiraSourceWithin(
     val arithmeticRows = ArrayList<LinearRow>()
     val arithmeticVariables = LinkedHashSet<Int>()
     val rows = PollStride(calls = 64)
-    for ((factorIndex, factor) in model.factors.withIndex()) {
+    val firstFactor = prefix?.model?.factors?.size ?: 0
+    for (factorIndex in firstFactor until model.factors.size) {
         charge(1)
+        val factor = model.factors[factorIndex]
         val form = factor.linearForm
         if (form !is LinearForm.Conjunction && form !is LinearForm.Disjunction) return null
         val forms = ArrayList<ExactRowForm>()
@@ -156,9 +174,24 @@ private fun sharedExactLiraSourceWithin(
     }
     val copies = exactForms.size.toLong() + preparedRows.size + arithmeticRows.size + arithmeticVariables.size + 1L
     charge(copies)
+    if (prefix != null) {
+        // Existing row addresses are valid because the extension only appends factors.
+        charge(prefix.exactForms.size.toLong() + prefix.preparedRows.size + prefix.arithmeticRows.size)
+    }
+    val variables = when {
+        prefix == null -> arithmeticVariables.toSet()
+        arithmeticVariables.isEmpty() -> prefix.arithmeticVariables
+        else -> {
+            charge(prefix.arithmeticVariables.size.toLong())
+            prefix.arithmeticVariables + arithmeticVariables
+        }
+    }
     val source = PreparedExactLiraSource(
-        model, exactForms.toList(), preparedRows.toList(), arithmeticRows.toList(), arithmeticVariables.toSet(),
-        validated = true,
+        model,
+        prefix?.let { it.exactForms + exactForms } ?: exactForms.toList(),
+        prefix?.let { it.preparedRows + preparedRows } ?: preparedRows.toList(),
+        prefix?.let { it.arithmeticRows + arithmeticRows } ?: arithmeticRows.toList(),
+        variables, validated = true,
     )
     return source.takeUnless { stop() }
 }

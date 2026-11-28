@@ -20,10 +20,13 @@ klause-generated-4646-v1/drift-72
 klause-generated-4646-v1/drift-256
 
 # #4657 owns these generated instances and all related encodings.
-klause-generated-4657-v1/assignment-1
 klause-generated-4657-v1/assignment-2
-klause-generated-4657-v1/production-1
 klause-generated-4657-v1/production-2
+
+# #4657 constructive primaries and their related encodings are held under #4695.
+# Protocol: https://github.com/Eignex/klause/issues/4695#issuecomment-7243467018
+klause-generated-4657-v2/ridge-multicover
+klause-generated-4657-v2/metered-blending
 
 # #4651 owns these generated source families and their related encodings.
 klause-generated-4651-v1/asset-lots
@@ -32,10 +35,3 @@ klause-generated-4651-v1/thermal-duty
 # #3828 owns these generated source families and their related encodings.
 klause-generated-3828-v1/folio-lines
 klause-generated-3828-v1/district-spectrum
-
-# #4655 owns both generated lineages and all related encodings.
-# Provenance and custody: https://github.com/Eignex/klause/issues/4695#issuecomment-7229443576
-klause-generated-4655-v1/signal-mesh-11
-klause-generated-4655-v1/signal-mesh-17
-klause-generated-4655-v1/kiln-windows-10
-klause-generated-4655-v1/kiln-windows-16

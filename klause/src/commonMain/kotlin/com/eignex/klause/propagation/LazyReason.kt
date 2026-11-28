@@ -147,8 +147,7 @@ internal fun PropagationState.boundAt(v: Int, lower: Boolean, atTrail: Int): Lon
 internal fun PropagationState.inDomainAt(v: Int, k: Long, atTrail: Int, d: IntDomain = domainAt(v, atTrail)): Boolean =
     k in d || (k in d.min..d.max && carvedAt(v, k) > atTrail)
 
-// A literal false at [atTrail] saying `k` was out of the domain then. [Lit.NONE] for a root hole or survivor
-// restriction, both unconditional. Only for a `k` that was out then.
+// A literal false at [atTrail] saying `k` was out of the domain then. Root holes need no premise.
 internal fun PropagationState.exclusionLiteral(
     v: Int,
     k: Long,

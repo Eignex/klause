@@ -7,6 +7,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class SolveEvidenceTest {
@@ -302,6 +303,39 @@ class SolveEvidenceTest {
     }
 
     @Test
+    fun `a floating MiniZinc witness should retain native decimals beside the model output`() {
+        val assignments = listOf("X_INTRODUCED_3_ = 1.0000000999999998;", "_objective = 1.0000000999999998;")
+        val comments = "% klause-float-semantics: flatzinc-binary64\n" +
+            "% klause-exact: _objective = 10000001/10000000;"
+        val report = "% objective=1.0000000999999998"
+        val raw = SolverOutput.Text("X_INTRODUCED_3_ = 1.0;\n----------\n$report\n" +
+            assignments.joinToString("\n") + "\n$comments\n----------\nX_INTRODUCED_3_ = 3.0;\n")
+        val display = "y = 1.0000001;\n_objective = 1.0000001;"
+
+        val evidence = assertNotNull(SolveEvidence.miniZincWitness(raw) { lines, _ ->
+            assertEquals(assignments, lines.toList())
+            display
+        })
+
+        assertEquals(assignments.joinToString("\n") + "\n$comments\n$report", evidence.text)
+        assertEquals("flatzinc", evidence.level)
+        assertEquals(display, evidence.modelOutput)
+    }
+
+    @Test
+    fun `MiniZinc mapping can keep a compact witness from a larger assignment frame`() {
+        val assignments = listOf("x = [", "  1, 2, 3, 4, 5, 6", "];")
+        val raw = SolverOutput.Text(assignments.joinToString("\n") + "\n----------\n")
+
+        val witness = SolveEvidence.finalWitness(Format.MINIZINC, raw, maxChars = 10) { lines, _ ->
+            assertEquals(assignments, lines.toList())
+            "y = 1;"
+        }
+
+        assertEquals("y = 1;", witness)
+    }
+
+    @Test
     fun `an exact coordinate only MiniZinc solution should not reach the model output mapping`() {
         val raw = "% klause-exact: x = 1/3;\n----------\n"
 
@@ -341,5 +375,13 @@ class SolveEvidenceTest {
         val witness = SolveEvidence.finalWitness(Format.XCSP3, raw)
 
         assertEquals("v $model", witness)
+    }
+
+    @Test
+    fun `an oversized final XCSP3 instantiation cannot expose an older witness`() {
+        val raw = "v <instantiation></instantiation>\n" +
+            "v <instantiation>\nv <list> x y </list>\nv <values> 1 2 </values>\nv </instantiation>\n"
+
+        assertNull(SolveEvidence.finalWitness(Format.XCSP3, raw, maxChars = 40))
     }
 }

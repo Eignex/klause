@@ -1,8 +1,8 @@
 package com.eignex.klause.simplex.basis
 
 import com.eignex.koblas.DenseVector
+import com.eignex.koblas.KoblasEngine
 import com.eignex.koblas.SparseMatrix
-import com.eignex.koblas.koblas
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -594,7 +594,7 @@ internal class KotlinBasisSolver private constructor(
             for (at in start until start + count) qualityProduct[sourceRows[at]] += alpha * sourceValues[at]
             return
         }
-        koblas.axpy(alpha, source.columnView(column), DenseVector.wrap(qualityProduct))
+        KoblasEngine.scalar.axpy(alpha, source.columnView(column), DenseVector.wrap(qualityProduct))
     }
 
     override val factorCopy: BasisFactorCopy?

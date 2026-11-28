@@ -38,6 +38,7 @@ internal object LabRuntime {
         val measurement = p.getValue("measurement")
         val recordsJfr = measurement in setOf("jfr", "compilation", "compilation+log")
         val options = runtime + buildList {
+            p["jvm-tier"]?.let { add("-XX:TieredStopAtLevel=$it") }
             if (recordsJfr) {
                 add("-XX:FlightRecorderOptions=stackdepth=128")
                 val compilation = if (measurement == "jfr") "" else ",jdk.Compilation#threshold=0ms"

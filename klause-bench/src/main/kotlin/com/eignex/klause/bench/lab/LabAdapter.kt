@@ -246,6 +246,7 @@ internal object KlauseLabSuite : BenchSuite {
         put("sourceStaging", p["source-staging"] ?: "cache")
         put("harnessJfr", p["harness-jfr"] ?: "false")
         put("verbose", p["verbose"] ?: "auto")
+        p["jvm-tier"]?.let { put("jvm-tier", it) }
         case.attributes["labInputDigest"]?.let { put("inputDigest", it) }
     }
 

@@ -6,13 +6,17 @@ import com.eignex.klause.factor.global.internals.GccAssignmentReplay
 import com.eignex.klause.factor.global.internals.GccIncrementalState
 import com.eignex.klause.factor.global.internals.GccPropCache
 import com.eignex.klause.factor.table.internals.allEventWatches
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.RevIntArray
+import com.eignex.klause.propagation.SurvivorRestrictionHistory
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.exclusionLiteral
+import com.eignex.klause.propagation.isLazyReason
+import com.eignex.klause.propagation.latestSurvivorRestriction
 import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -36,7 +40,7 @@ internal class GlobalCardinalityPropagator(
     private val definitelyAbsentGccFn: (Int, PropagationState) -> Boolean,
 ) : Propagator {
 
-    override val expensiveBake: Boolean get() = true
+    override val expensiveBake: Boolean get() = xs.isNotEmpty()
 
     // Without presence literals a fire re-blocks only the var→cover edges of the changed variables. The
     // optional path keeps occurrence-list wakeup because presence bools are not int events.
@@ -44,6 +48,15 @@ internal class GlobalCardinalityPropagator(
         if (presents.isEmpty()) allEventWatches(intVars) else null
 
     override val consumesIntEventDelta: Boolean = presents.isEmpty()
+
+    private val closedCover by lazy {
+        val sorted = cover.sortedArray()
+        var size = 0
+        for (value in sorted) {
+            if (size == 0 || sorted[size - 1] != value) sorted[size++] = value
+        }
+        if (size == sorted.size) sorted else sorted.copyOf(size)
+    }
 
     private val xsIndexOf: MutableIntIntMap = MutableIntIntMap(xs.size)
 
@@ -85,11 +98,42 @@ internal class GlobalCardinalityPropagator(
             collectHoleAndBoundAntecedents(state, intArrayOf(x))?.forEach { add(it) }
         }
 
+        fun lacksOutside(x: Int) {
+            val latest = state.latestSurvivorRestriction(x) ?: return lacksOutsideAfterBoundsAndHoles(x)
+            val membership = latest.eagerMembershipProof() ?: return lacksOthers(x)
+
+            fun citeOutside(value: Long) {
+                state.work++
+                if (!coverIndexByValue.containsKey(value)) lacks(x, value)
+            }
+            if (membership.level == 0) {
+                membership.after.values.forEach { citeOutside(it) }
+            } else {
+                requireNotNull(membership.reason).forEach { add(it) }
+                requireNotNull(membership.allowed).forEach { citeOutside(it) }
+            }
+        }
+
+        private fun lacksOutsideAfterBoundsAndHoles(x: Int) {
+            bounds(x)
+            val d = state.intDomains[x]
+            val holes = state.holeHistVal[x] ?: return
+            for (i in 0 until holes.size) {
+                state.work++
+                val value = holes[i]
+                if (value in d.min..d.max && !coverIndexByValue.containsKey(value)) lacks(x, value)
+            }
+        }
+
+        private fun bounds(x: Int) {
+            val d = state.intDomains[x]
+            add(state.boundLiteral(x, true, d.min, state.undo.size, state.currentLevel))
+            add(state.boundLiteral(x, false, d.max, state.undo.size, state.currentLevel))
+        }
+
         fun countBounds(k: Int) {
             val cv = countVars ?: return
-            val d = state.intDomains[cv[k]]
-            add(state.boundLiteral(cv[k], true, d.min, state.undo.size, state.currentLevel))
-            add(state.boundLiteral(cv[k], false, d.max, state.undo.size, state.currentLevel))
+            bounds(cv[k])
         }
 
         fun presence() {
@@ -114,21 +158,52 @@ internal class GlobalCardinalityPropagator(
         presence()
     }
 
+    private fun mayHaveOutsideValue(domain: IntDomain, walkCap: Long): Boolean {
+        val values = domain.spanOrNull(walkCap) ?: return true
+        var found = false
+        values.forEach { if (!found && !coverIndexByValue.containsKey(it)) found = true }
+        return found
+    }
+
+    private fun SurvivorRestrictionHistory.eagerMembershipProof(): SurvivorRestrictionHistory? {
+        var entry: SurvivorRestrictionHistory? = this
+        while (entry != null) {
+            if (entry.level == 0 || (entry.reason != null && !isLazyReason(entry.reason))) return entry
+            entry = entry.previous
+        }
+        return null
+    }
+
+    // A scoped set assumption has no literal for whole-set membership. Keep a conservative edge if a cut
+    // would need to enumerate its exclusions across a wide domain.
+    private fun needsOutsideEdgeForExplanation(state: PropagationState, x: Int, domain: IntDomain): Boolean {
+        if (domain.holeCount <= DEFAULT_DOMAIN_WALK_CAP) return false
+        val history = state.latestSurvivorRestriction(x) ?: return false
+        val root = state.rootDomains[x]
+        return root.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null && history.eagerMembershipProof() == null &&
+            mayHaveOutsideValue(root, cover.size.toLong())
+    }
+
     // Only an edge leaving a reached variable could reopen a path, so the reason is every var→value edge the
     // reached variables lack, plus the count bounds the capacities read.
     private fun cutReason(
         state: PropagationState,
         xs: IntArray,
         reach: BooleanArray,
-        otherNode: Int,
         xToOther: IntArray,
+        outsideAbsentAtRoot: Boolean,
     ): Reason = Reason(state).apply {
         val n = xs.size
         for (i in 0 until n) {
             if (!reach[2 + i]) continue
-            val d = state.intDomains[xs[i]]
-            for (k in cover.indices) if (cover[k] !in d) lacks(xs[i], cover[k])
-            if (otherNode >= 0 && xToOther[i] < 0) lacksOthers(xs[i])
+            val x = xs[i]
+            val d = state.intDomains[x]
+            for (k in cover.indices) if (cover[k] !in d) lacks(x, cover[k])
+            // A missing outside edge can depend on domain restrictions even when the graph omits its node.
+            if (!closed && !outsideAbsentAtRoot && xToOther[i] < 0 && state.currentLevel > 0) {
+                val root = state.rootDomains[x]
+                if (d !== root && mayHaveOutsideValue(root, cover.size.toLong())) lacksOutside(x)
+            }
         }
         for (k in cover.indices) countBounds(k)
         presence()
@@ -156,22 +231,46 @@ internal class GlobalCardinalityPropagator(
         return out
     }
 
-    // A first fire or a widened domain forces a full recount; otherwise only shrunk domains are patched.
+    private fun restrictClosedDomain(state: PropagationState, x: Int, presencePremise: Int): Boolean {
+        val d = state.intDomains[x]
+        val ant = when {
+            state.currentLevel == 0 -> null
+            presencePremise == Lit.NONE -> emptyIntArray()
+            else -> intArrayOf(presencePremise)
+        }
+        if (d.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null) {
+            if (state.restrictIntToSurvivors(x, closedCover, ant)) return true
+        } else {
+            val toRemove = LongArrayList()
+            var hasSurvivor = false
+            d.values.forEach { value ->
+                if (coverIndexByValue.containsKey(value)) hasSurvivor = true else toRemove.add(value)
+            }
+            if (hasSurvivor) {
+                return (0 until toRemove.size).all { state.excludeIntValue(x, toRemove[it], ant) }
+            }
+        }
+        state.propagatorFailures[this] = Reason(state).apply {
+            add(presencePremise)
+            for (value in cover) lacks(x, value)
+        }.build()
+        return false
+    }
+
+    // A delta walks both versions of a changed domain. Recount through cover membership if a walk is too large.
     private fun maintainCounts(state: PropagationState, inc: GccIncrementalState) {
         val n = inc.n
-        // The incremental delta enumerates domains value by value, so a domain past the walk cap forces
-        // the span-safe full rebuild.
         val anyWide = (0 until n).any { state.intDomains[inc.xs[it]].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null }
         var rebuild = inc.valid.value == 0 || anyWide
         if (!rebuild) {
             for (i in 0 until n) {
                 val prev = inc.domRef[i].value
-                if (prev == null) {
+                val cur = state.intDomains[inc.xs[i]]
+                if (cur === prev) continue
+                if (prev == null || prev.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null) {
                     rebuild = true
                     break
                 }
-                val cur = state.intDomains[inc.xs[i]]
-                if (cur === prev) continue
                 var widened = false
                 cur.values.forEach { v -> if (v !in prev) widened = true }
                 if (widened) {
@@ -263,27 +362,8 @@ internal class GlobalCardinalityPropagator(
         val counted = effectiveXs + maybeXs
         if (closed) {
             for ((j, x) in effectiveXs.withIndex()) {
-                val d = state.intDomains[x]
-                if (d.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null) {
-                    val toRemove = LongArrayList()
-                    d.values.forEach { if (!coverIndexByValue.containsKey(it)) toRemove.add(it) }
-                    // A closed cardinality admits no value outside the cover to a variable that takes part.
-                    val ant = Reason(state).apply {
-                        if (presents.isNotEmpty()) add(Lit.negate(presents[origIdx[j]]))
-                    }.build()
-                    for (k in 0 until toRemove.size) {
-                        if (!state.excludeIntValue(x, toRemove[k], ant)) {
-                            state.propagatorFailures[this] = Reason(state).apply { lacksOthers(x) }.build()
-                            return false
-                        }
-                    }
-                } else if (!state.restrictIntToSurvivors(x, cover)) {
-                    // A domain too large to walk: restrict to the (small) cover set directly rather than
-                    // walking the span to collect non-cover values. Removing every non-cover value is an
-                    // unconditional consequence of a closed GCC (no premises), so the antecedent-free
-                    // restrict is sound.
-                    return false
-                }
+                val presencePremise = if (presents.isEmpty()) Lit.NONE else Lit.negate(presents[origIdx[j]])
+                if (!restrictClosedDomain(state, x, presencePremise)) return false
             }
         }
         val cvArr = countVars
@@ -345,6 +425,7 @@ internal class GlobalCardinalityPropagator(
                 }
             }
         }
+        if (xs.isEmpty()) return true
         val lo = IntArray(m)
         val hi = IntArray(m)
         for (k in 0 until m) {
@@ -430,15 +511,11 @@ internal class GlobalCardinalityPropagator(
             val anyOther = !closed && run {
                 var any = false
                 for (i in 0 until n) {
-                    val d = state.intDomains[effectiveXs[i]]
+                    val x = effectiveXs[i]
+                    val d = state.intDomains[x]
                     // A domain past the walk cap is over-approximated as holding a value outside the cover.
-                    val found = if (d.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null) {
-                        true
-                    } else {
-                        var f = false
-                        d.values.forEach { if (!f && !coverIndexByValue.containsKey(it)) f = true }
-                        f
-                    }
+                    val found = mayHaveOutsideValue(d, DEFAULT_DOMAIN_WALK_CAP) ||
+                        needsOutsideEdgeForExplanation(state, x, d)
                     hasOtherVar[i] = found
                     if (found) any = true
                 }
@@ -459,7 +536,8 @@ internal class GlobalCardinalityPropagator(
             // Persist only the first build, which sees the root domains and so spans every later state.
             // `anyOther` is not monotone under backtracking, so a later build could miss edges a restored
             // domain needs.
-            val storePersistent = persistentEligible && !anyOther && !cache.builtOnce
+            val storePersistent = persistentEligible && !anyOther && !cache.builtOnce &&
+                (closed || state.currentLevel == 0)
             cache.builtOnce = true
             xToCovEdgeIdx = if (storePersistent) IntArray(n * m) { -1 } else cache.xToCov(n, m)
             xToOtherEdgeIdx = cache.xToOther(n)
@@ -528,7 +606,7 @@ internal class GlobalCardinalityPropagator(
             if (obtained < requiredSSFlow) {
                 val reach = flow.residualReachable(superSource)
                 state.propagatorFailures[this] =
-                    cutReason(state, effectiveXs, reach, otherNode, xToOtherEdgeIdx).build()
+                    cutReason(state, effectiveXs, reach, xToOtherEdgeIdx, flow.frozen).build()
                 return false
             }
             if (persistentEligible && cache.structBuilt && !flow.frozen) flow.freeze(state)
@@ -556,7 +634,7 @@ internal class GlobalCardinalityPropagator(
         // around what it reaches is shared by every value of its component.
         val cutBySource = HashMap<Int, IntArray?>()
         fun cutFrom(node: Int): IntArray? = cutBySource.getOrPut(sccId[node]) {
-            cutReason(state, effectiveXs, flow.residualReachable(node), otherNode, xToOtherEdgeIdx).build()
+            cutReason(state, effectiveXs, flow.residualReachable(node), xToOtherEdgeIdx, flow.frozen).build()
         }
         for (i in 0 until n) {
             for (k in 0 until m) {
@@ -579,6 +657,7 @@ internal class GlobalCardinalityPropagator(
                 if (d.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null) {
                     val toRemove = LongArrayList()
                     d.values.forEach { if (!coverIndexByValue.containsKey(it)) toRemove.add(it) }
+                    if (toRemove.size == 0) continue
                     val ant = cutFrom(otherNode)
                     for (k in 0 until toRemove.size) {
                         if (!state.excludeIntValue(effectiveXs[i], toRemove[k], ant)) {

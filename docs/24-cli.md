@@ -17,6 +17,27 @@ seconds ends before optimized code repays its compilation, which shares the solv
 `JAVA_OPTS` or `KLAUSE_CLI_OPTS` follow the launcher defaults, so `-XX:TieredStopAtLevel=4` there restores
 the optimizing tier for long runs.
 
+### JVM startup cache
+
+On HotSpot JDK 25, train an ahead-of-time cache with `--help` to reuse startup classes across
+short JVM invocations. These POSIX shell commands use the installed launcher on `PATH`.
+
+```sh
+aot_options="-XX:-AOTClassLinking"
+KLAUSE_CLI_OPTS="$aot_options -XX:AOTCacheOutput=klause.aot" klause-cli --help > /dev/null
+KLAUSE_CLI_OPTS="$aot_options -XX:AOTCache=klause.aot -Xlog:aot*=off:stdout -Xlog:aot*=warning:stderr" \
+  klause-cli input.cnf
+```
+
+HotSpot builds the cache when the help command exits. Keep the cache outside the installation and
+use the same installed distribution, JDK build, platform and JVM runtime settings for training
+and reuse. Rebuild the cache when any of those change.
+
+The reuse command sends AOT diagnostics to stderr. HotSpot can fall back to a normal run if the
+cache is missing or incompatible. For troubleshooting, add `-XX:AOTMode=on` to fail if the JVM
+cannot load the cache.
+See the [Java launcher reference](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html#ahead-of-time-cache).
+
 ## Formats and dispatch
 
 | Format name | Extensions | Output |

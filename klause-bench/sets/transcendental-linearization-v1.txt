@@ -1,0 +1,10 @@
+# Frozen development controls. Source hashes: smoke-corpus/transcendental-linearization-v1/SHA256SUMS
+smtlib-transcendental-linearization-v1/algebraic-function-input
+smtlib-transcendental-linearization-v1/bounded-integer-gap
+smtlib-transcendental-linearization-v1/cosine-coupled-argument
+smtlib-transcendental-linearization-v1/exp-inverse-witness
+smtlib-transcendental-linearization-v1/exp-support
+smtlib-transcendental-linearization-v1/inactive-log
+smtlib-transcendental-linearization-v1/log-guard-support
+smtlib-transcendental-linearization-v1/sine-cosine-witness
+smtlib-transcendental-linearization-v1/sine-window-conflict

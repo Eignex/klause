@@ -49,6 +49,7 @@ internal class LearnedClauseDb(
     internal var releasedConsumed = 0
 
     val importUses = OriginCounts()
+    var retainedQueryUses = 0L
 
     val size: Int get() = initializedStore?.size ?: 0
 

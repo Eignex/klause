@@ -6,6 +6,7 @@ import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 
 internal fun PropagationState.seedAssumptions(a: Assumptions): Boolean {
@@ -513,12 +514,23 @@ internal fun PropagationState.seedConflictFactor(fid: Int) {
 internal fun PropagationState.setIntImpl(v: Int, value: Long, antecedents: IntArray?): Boolean =
     tightenIntMinImpl(v, value, antecedents) && tightenIntMaxImpl(v, value, antecedents)
 
-// Wakes atoms off the value-sorted index, so the write and wakeups are O(survivors + eq-atoms) rather than O(span).
-// A search-time seed keeps its before/after domains in reversible history.
-internal fun PropagationState.restrictIntToSurvivors(v: Int, survivors: LongArray): Boolean {
+// Intersect with sorted, distinct, immutable survivors in one reversible mutation. Antecedents establish
+// membership in the full set. Bounds that skip survivors also cite their earlier exclusions.
+internal fun PropagationState.restrictIntToSurvivors(
+    v: Int,
+    survivors: LongArray,
+    antecedents: IntArray? = null,
+): Boolean {
     val d = intDomains[v]
     var kept = 0
-    for (s in survivors) if (s in d) kept++
+    var firstKept = 0
+    var lastKept = 0
+    for (i in survivors.indices) {
+        if (survivors[i] !in d) continue
+        if (kept == 0) firstKept = i
+        lastKept = i
+        kept++
+    }
     if (kept == 0) { // the restriction empties the domain
         recordConflictLevels(intLevel[v], currentLevel)
         seedConflictFactor(intMinReason[v])
@@ -538,9 +550,19 @@ internal fun PropagationState.restrictIntToSurvivors(v: Int, survivors: LongArra
     }
     val oldMin = d.min
     val oldMax = d.max
-    if (undoLogging) logIntChange(v) // one record restores the full prior domain + bound atoms
     val newDomain = intDomainFromSurvivors(filtered, problem.settings.storage)
-    if (undoLogging) recordSurvivorRestriction(v, d, newDomain)
+    val antMin = if (newDomain.min > oldMin) {
+        survivorBoundAntecedents(v, d, survivors, 0 until firstKept, antecedents)
+    } else {
+        null
+    }
+    val antMax = if (newDomain.max < oldMax) {
+        survivorBoundAntecedents(v, d, survivors, (lastKept + 1) until survivors.size, antecedents)
+    } else {
+        null
+    }
+    if (undoLogging) logIntChange(v) // one record restores the full prior domain + bound atoms
+    recordSurvivorRestriction(v, d, newDomain, survivors, antecedents)
     intDomains[v] = newDomain
     noteLearnedUse(currentFactor)
     intLevel[v] = maxOf(intLevel[v], currentLevel)
@@ -548,18 +570,35 @@ internal fun PropagationState.restrictIntToSurvivors(v: Int, survivors: LongArra
     if (newDomain.min != oldMin) {
         intMinLevel[v] = currentLevel
         intMinReason[v] = currentFactor
-        intMinAntecedents[v] = null
+        intMinAntecedents[v] = antMin
         kindMask = kindMask or IntEvent.LB_RAISED_BIT
     }
     if (newDomain.max != oldMax) {
         intMaxLevel[v] = currentLevel
         intMaxReason[v] = currentFactor
-        intMaxAntecedents[v] = null
+        intMaxAntecedents[v] = antMax
         kindMask = kindMask or IntEvent.UB_LOWERED_BIT
     }
     markIntDirty(v, kindMask)
-    propagateAtomsForSetRestriction(v, oldMin, oldMax, filtered, null)
+    propagateAtomsForSetRestriction(v, d, antMin, antMax, antecedents)
     return true
+}
+
+private fun PropagationState.survivorBoundAntecedents(
+    v: Int,
+    before: IntDomain,
+    survivors: LongArray,
+    missing: IntRange,
+    base: IntArray?,
+): IntArray? {
+    if (base == null || missing.isEmpty()) return base
+    val seen = IntHashSet()
+    val exclusions = IntArrayList()
+    for (i in missing) {
+        val lit = exclusionLiteral(v, survivors[i], undo.size, before)
+        if (lit != Lit.NONE && seen.add(lit)) exclusions.add(lit)
+    }
+    return extendReason(base, exclusions.toIntArray())
 }
 
 internal fun PropagationState.recordConflictLevels(a: Int, b: Int) {

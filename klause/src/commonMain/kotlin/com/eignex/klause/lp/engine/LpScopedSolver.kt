@@ -22,6 +22,7 @@ internal class LpScopedSolver(
     private val componentSplit: Boolean = false,
     private val componentAdmission: LpComponentAdmission? = null,
     private val monolithicPreparationWork: Long? = null,
+    private var preparationAllocationLimit: Long = Long.MAX_VALUE,
 ) : AutoCloseable {
     private val queryOwner = context.onQuery?.let { Any() }
     private var querySequence = 0L
@@ -62,6 +63,8 @@ internal class LpScopedSolver(
     private var preparationAttempts = 0L
     private var preparationSuccesses = 0L
     private var preparationWork = 0L
+    private var preparationWorkLimit = Long.MAX_VALUE
+    private var preparationAllocation = 0L
     private var preparationRefactorizations = 0L
     private var createdOwners = 0L
     private var closedOwners = 0L
@@ -95,6 +98,7 @@ internal class LpScopedSolver(
         state.rows.size, state.rows.activeCount,
         appendBasisWork, appendUnknownWork, reservedConstructionWork, constructionWork,
         componentScalarStages, componentRowStages, componentJoinStages, componentScalarCopies,
+        preparationAllocation,
     )
 
     val primalGuidanceState: String
@@ -393,6 +397,20 @@ internal class LpScopedSolver(
         allowance: LpFloatAllowance? = null,
     ): Pair<LpSolver, FloatLpResult?>? {
         require(warm == null || allowance == null) { "an explicit allowance requires retained factors" }
+        return solveFloatQuery(warm, token, allowance)
+    }
+
+    fun solveRefinementFloat(
+        warm: Basis?,
+        token: ExecutionControl,
+        allowance: LpFloatAllowance,
+    ): Pair<LpSolver, FloatLpResult?>? = solveFloatQuery(warm, token, allowance)
+
+    private fun solveFloatQuery(
+        warm: Basis?,
+        token: ExecutionControl,
+        allowance: LpFloatAllowance?,
+    ): Pair<LpSolver, FloatLpResult?>? {
         requireAvailable()
         discardFloatProgress()
         lastResult = null
@@ -411,9 +429,12 @@ internal class LpScopedSolver(
                     LpFloatAllowance(workLimit, iterationLimit)
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
-                (if (warm == null) current.resolveBounds(
-                    queryAllowance,
-                ) else current.solve(warm)).also {
+                when {
+                    warm == null -> current.resolveBounds(queryAllowance)
+                    allowance != null && current is PersistentLpSolver ->
+                        current.withFloatAllowance(allowance) { current.solve(warm) }
+                    else -> current.solve(warm)
+                }.also {
                     lastFloatTermination = current.lastTermination
                 }
             } catch (primary: Throwable) {
@@ -472,7 +493,10 @@ internal class LpScopedSolver(
         }
         if (pending == null) {
             if (!adoptPrepared(current, state, floatInvocationToken)) {
-                retireNumerical()
+                if (solver === current) {
+                    solver = null
+                    closeOwner(current)
+                }
                 return null
             }
             observeFloatQuery(current, current === previous, allowance, token,
@@ -577,6 +601,30 @@ internal class LpScopedSolver(
 
     private fun adoptNumerical(next: LpExactState, token: ExecutionControl): Boolean {
         val current = solver ?: return !token.pollStop()
+        if (next !== state && preparationRestricted) {
+            val projection = LpProjectionMeter(
+                workLimit = (preparationWorkLimit - preparationWork).coerceAtLeast(0L),
+                allocationLimit = (preparationAllocationLimit - preparationAllocation).coerceAtLeast(0L),
+                cancellation = token,
+            )
+            var constructionBound = 0L
+            try {
+                val model = next.ownerWorkingModel(projection) ?: return false
+                projection.reserveVectors(next.model)
+                val bound = LpScalingView.constructionWorkBound(model)
+                projection.reserve(bound, 0L, matrix = true)
+                constructionBound = bound
+                return adoptPrepared(current, next, token)
+            } catch (_: LpProjectionStop) {
+                return false
+            } finally {
+                preparationWork = saturatedAdd(preparationWork, projection.work)
+                preparationAllocation = saturatedAdd(preparationAllocation, projection.allocation)
+                reservedConstructionWork = saturatedAdd(reservedConstructionWork, constructionBound)
+                constructionWork = saturatedAdd(constructionWork,
+                    (current as? PersistentLpSolver)?.takePendingPreparationWork() ?: 0L)
+            }
+        }
         if (next.canProjectWorkingModel(token)) return adoptPrepared(current, next, token)
         if (token.pollStop()) return false
         retireNumerical()
@@ -600,6 +648,15 @@ internal class LpScopedSolver(
     internal fun requireAvailable() {
         check(!workingActive) { "source owner is suspended by a working scope" }
     }
+
+    internal fun restrictPreparation(grant: LpCertificationGrant) {
+        preparationWorkLimit = minOf(preparationWorkLimit, saturatedAdd(preparationWork, grant.work))
+        preparationAllocationLimit = minOf(preparationAllocationLimit,
+            saturatedAdd(preparationAllocation, grant.allocation))
+    }
+
+    private val preparationRestricted: Boolean
+        get() = preparationAllocationLimit != Long.MAX_VALUE || preparationWorkLimit != Long.MAX_VALUE
 
     fun <T> withWorkingModel(
         working: LpWorkingModel,
@@ -703,7 +760,8 @@ internal class LpScopedSolver(
         var replacementWorkLimit = preparationCeiling(workLimit)
         var ordinaryWorkLimit = preparationCeiling(monolithicPreparationWork ?: workLimit)
         val components = solver as? ComponentLpSolver
-        if (append && compaction == null && components != null) {
+        // The incremental component append has no caller-funded allocation meter.
+        if (append && compaction == null && components != null && !preparationRestricted) {
             preparationAttempts++
             val adopted = appendComponentRows(next.state, components, token)
             if (adopted) {
@@ -907,8 +965,13 @@ internal class LpScopedSolver(
         var candidate: RetainedLpSolver? = null
         var accepted = false
         var failure: Throwable? = null
+        val remainingPreparation = if (preparationWorkLimit == Long.MAX_VALUE) Long.MAX_VALUE
+        else (preparationWorkLimit - preparationWork).coerceAtLeast(0L)
+        val componentBudget = minOf(workBudget, remainingPreparation)
+        val fallbackBudget = minOf(ordinaryBudget, remainingPreparation)
         val projection = LpProjectionMeter(
-            workLimit = workBudget,
+            workLimit = componentBudget,
+            allocationLimit = (preparationAllocationLimit - preparationAllocation).coerceAtLeast(0L),
             cancellation = token,
         )
         var constructionBound = 0L
@@ -916,12 +979,12 @@ internal class LpScopedSolver(
         var constructionReported = false
         try {
             if (token() || next.model.m > maxRetainedRows) return null
-            var inspectComponents = allowComponents && workBudget > 0L && warm == null &&
+            var inspectComponents = allowComponents && componentBudget > 0L && warm == null &&
                 next.model.n > 0 && next.model.m >= 2 &&
                 declinedComponentMatrix?.sameMatrix(next.model) != true
             if (inspectComponents && componentAdmission != null) {
                 val inspectionWork = next.model.n.toLong() + 1L
-                if (inspectionWork > workBudget) {
+                if (inspectionWork > componentBudget) {
                     inspectComponents = false
                 } else {
                     projection.reserve(inspectionWork, 0L, matrix = false)
@@ -935,7 +998,7 @@ internal class LpScopedSolver(
                 }
             }
             // Both routes need the same numerical projection and scaling bound.
-            val projectionBudget = if (inspectComponents) maxOf(workBudget, ordinaryBudget) else ordinaryBudget
+            val projectionBudget = if (inspectComponents) maxOf(componentBudget, fallbackBudget) else fallbackBudget
             projection.setWorkLimit(projectionBudget)
             val working = next.ownerWorkingModel(projection)?.also {
                 // The numerical owner refreshes its scaled vectors while adopting this state.
@@ -946,14 +1009,15 @@ internal class LpScopedSolver(
                 constructionBound = bound
             } ?: return null
             if (projection.work >= projectionBudget) return null
-            if (inspectComponents && projection.work < workBudget) {
-                projection.restrictWork(workBudget)
+            if (inspectComponents && projection.work < componentBudget) {
+                projection.restrictWork(componentBudget)
                 candidate = try {
                     componentLpSolverOrNull(
                         working, token, projection,
                         { part, childToken, rowOnlyRows ->
-                            val remaining = if (workBudget == Long.MAX_VALUE) 0L else workBudget - projection.work
-                            if (workBudget != Long.MAX_VALUE && remaining <= 0L) throw LpProjectionStop()
+                            val remaining = if (componentBudget == Long.MAX_VALUE) 0L
+                            else componentBudget - projection.work
+                            if (componentBudget != Long.MAX_VALUE && remaining <= 0L) throw LpProjectionStop()
                             constructionStarted = true
                             newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
                                 remaining, trackDegeneracy, context.engineFactory,
@@ -980,7 +1044,7 @@ internal class LpScopedSolver(
                     null
                 }
             }
-            val selectedBudget = if (candidate == null) ordinaryBudget else workBudget
+            val selectedBudget = if (candidate == null) fallbackBudget else componentBudget
             val remainingWork = if (selectedBudget == Long.MAX_VALUE) 0L else selectedBudget - projection.work
             if (selectedBudget != Long.MAX_VALUE && remainingWork <= 0L) return null
             if (candidate == null) {
@@ -1036,6 +1100,7 @@ internal class LpScopedSolver(
             throw primary
         } finally {
             preparationWork = saturatedAdd(preparationWork, projection.work)
+            preparationAllocation = saturatedAdd(preparationAllocation, projection.allocation)
             if (!constructionStarted || constructionReported) {
                 reservedConstructionWork = saturatedAdd(reservedConstructionWork, constructionBound)
             }
