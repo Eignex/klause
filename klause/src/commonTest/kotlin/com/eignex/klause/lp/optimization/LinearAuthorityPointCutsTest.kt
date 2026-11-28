@@ -1107,6 +1107,22 @@ class LinearAuthorityPointCutsTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a declined continuation should keep the first paid advisory point`() {
+        val context = complementaryCuts()
+        val ordinary = LinearAuthority(SourceLpBudget()).use {
+            it.advance(context, ExecutionControl.Never, cuts = true).relaxedPoint
+        }
+        val budget = SourceLpBudget(maxOperations = 2)
+        LinearAuthority(budget, retainLp = true).use { authority ->
+            val result = authority.advanceWithPointCuts(context, ExecutionControl.Never, retainBasePoint = true)
+
+            assertTrue(budget.operationDenied)
+            assertTrue(result.relaxedPoint.isNotEmpty() && result.relaxedPoint != ordinary)
+            assertEquals(ordinary, result.advisoryPoint)
+        }
+    }
+
+    @Test
     fun `a cancelled continuation should keep the strongest checked bound`() {
         val context = complementaryCuts()
         var operations = 0L

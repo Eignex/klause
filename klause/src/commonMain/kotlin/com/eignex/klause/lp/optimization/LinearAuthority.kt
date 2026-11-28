@@ -107,10 +107,10 @@ internal class LinearAuthority(
         val query: LinearAuthorityQuery, var fallback: LinearAuthorityResult, val mask: Set<Int>,
         val rows: List<LinearAuthorityCut>, val firstPoint: Map<SourceCoordinate, Double>,
         val continuation: Boolean = false,
+        var advisoryReady: Boolean = false,
     ) {
         val entryBound = fallback.bound
         var completedPoint: PointObservation? = null
-        var advisoryReady = false
     }
     private var pointRound: PointRound? = null
     private var cutPreparationWork = 0L
@@ -304,7 +304,7 @@ internal class LinearAuthority(
                 }
                 pointMask = selected
                 pending = PointRound(prepared, pending.fallback, selected, pending.rows, pending.firstPoint,
-                    continuation = true)
+                    continuation = true, advisoryReady = pending.advisoryReady)
                 pointRound = pending
                 policy.observe("Rounds")
                 policy.observe("ContinuationRounds")
@@ -331,7 +331,7 @@ internal class LinearAuthority(
             val cancelled = cancellation()
             val stopped = budget.funding?.exhausted == true || cancelled
             if (queried.callerAllocationDeclined || (result.paused && stopped)) {
-                return finish(fallback)
+                return finish(fallback, advisoryReady = pending.advisoryReady && !result.paused && !cancelled)
             }
             if (result.paused) {
                 pending.fallback = fallback
@@ -351,17 +351,18 @@ internal class LinearAuthority(
                 fallback
             }
             if (terminal || stopped) return finish(completed)
+            val advisoryReady = (usable || pending.advisoryReady) && canContinue
             val observed = point?.takeIf {
                 template?.cuts?.rows === pending.rows && it.query.installedCuts == pending.mask &&
                     policy.canGrow(pending.rows, it.query.checkedCuts, it.query.installedCuts)
-            } ?: return finish(completed, advisoryReady = usable && canContinue)
+            } ?: return finish(completed, advisoryReady)
             val bytes = 128L + 64L * observed.values.size
             if (budget.funding?.reserveAllocation(bytes) == false) {
-                return finish(completed, advisoryReady = usable && canContinue)
+                return finish(completed, advisoryReady)
             }
             pending.fallback = completed.copy(primalStages = emptyMap())
             pending.completedPoint = observed
-            pending.advisoryReady = usable
+            pending.advisoryReady = usable || pending.advisoryReady
         }
         return finish(pending.fallback)
     }
