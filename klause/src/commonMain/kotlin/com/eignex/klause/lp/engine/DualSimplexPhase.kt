@@ -78,7 +78,7 @@ internal class DualSimplexPhase(
         termination = null
         var useCached = cachedValues
         var valueUpdates = 0
-        val carryValues = model.exactState != null && !artificialBounds.active
+        val carryValues = model.exactState != null && !artificialBounds.active && control.effectiveWorkLimit == 0L
         val beta = workspace.dualBeta
         val pivotRowEntry = pivotRowEntries // ρ·A_j per nonbasic, reused by the bound-flip ratio test
         val ratioBuf = enteringRatios // |d_j / a_j| per eligible nonbasic

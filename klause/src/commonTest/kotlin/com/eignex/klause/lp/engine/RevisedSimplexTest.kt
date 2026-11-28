@@ -445,6 +445,15 @@ class RevisedSimplexTest {
     }
 
     @Test
+    fun `a work limited exact dual solve should return a bound only result`() {
+        val model = assertNotNull(LpExactState(assertNotNull(coverModel().authoritativeModel())).ownerWorkingModel())
+
+        val capped = RevisedSimplex(model, workLimit = 60, iterationLimit = 10).use { it.solve(null) }
+
+        assertFalse(assertNotNull(capped).optimal)
+    }
+
+    @Test
     fun `triangular crash should reach the certified cold optimum with fewer pivots`() {
         val builder = LpBuilder()
         repeat(8) {
