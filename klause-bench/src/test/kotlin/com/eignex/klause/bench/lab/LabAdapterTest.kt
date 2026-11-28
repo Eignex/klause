@@ -127,7 +127,7 @@ class LabAdapterTest {
     }
 
     @ParameterizedTest
-    @CsvSource("harness-jfr,true", "source-staging,cli")
+    @CsvSource("harness-jfr,true", "source-staging,cli", "jvm-tier,4")
     fun `input only plans reject execution controls`(key: String, value: String) {
         assertFailsWith<IllegalArgumentException> {
             LabSettings(mapOf("input-only" to "true", key to value))
@@ -139,7 +139,7 @@ class LabAdapterTest {
         "typo,true", "cpus,0", "memory-mib,2047", "repeats,0", "timeout-ms,0", "engines,no-such-engine",
         "debug,yes", "exact,yes", "measurement,arbitrary", "heap-mib,8192", "gc,arbitrary", "compile-timeout-sec,0",
         "max,no", "lp,invalid", "presolve,invalid", "param.,value", "complete-assignment,yes", "compiler-seed,3",
-        "source-staging,arbitrary", "harness-jfr,yes", "verbose,yes",
+        "source-staging,arbitrary", "harness-jfr,yes", "verbose,yes", "jvm-tier,invalid",
     )
     fun `invalid controls fail validation`(key: String, value: String) {
         assertFailsWith<IllegalArgumentException> { LabSettings(mapOf(key to value)) }
