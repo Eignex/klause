@@ -29,7 +29,7 @@ internal object Suites {
             handwrittenCore, slackAllDifferent, dimacsCore, wcnfCore, opbCore, schemaCore,
             smtlibCore, xcsp3Core, mpsCore, mznSmoke, satCrafted, lpComponentSplit, productAliases,
         ) + QfNraSuites.all + QfNraCanonicalSuite.suite + QfNraPartialConflictSuite.suite +
-            QfNraCoupledSuite.suite + QfNraPreparedSupportSuite.suite +
+            QfNraCoupledSuite.suite + QfNraPreparedSupportSuite.suite + WitnessSplitSuite.suite +
             NonlinearIntegerSuite.suite + NonlinearIntegerCellSuite.suite + NonlinearIntegerResidueSuite.suite +
             NonlinearIntegerImageSuite.suite +
             NonlinearIntegerBooleanResidueSuite.suite +

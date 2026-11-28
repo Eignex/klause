@@ -1,0 +1,5 @@
+(set-logic QF_NRA)
+(declare-const x Real)
+(declare-const y Real)
+(assert (and (> (* x y) 1) (> x 0) (> y 0) (< x (/ 3 2)) (< y (/ 3 2))))
+(check-sat)
