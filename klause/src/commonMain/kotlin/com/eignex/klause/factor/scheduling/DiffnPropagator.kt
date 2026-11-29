@@ -18,6 +18,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedSub
 
 // A compulsory-part sweep over both axes using minimum dimensions
 // (after N. Beldiceanu and M. Carlsson, "Sweep as a Generic Pruning Technique Applied to the
@@ -175,6 +176,17 @@ internal class DiffnPropagator(
             if (!lower || exhausted) le(pos[i], hi(pos[i]))
             ownDomain(opos[i])
             citeSize(primary, i, least(primary, i))
+            projectedCrossSection(i, obstacles)
+        }
+
+        fun projectedWidth(i: Int, conflict: Boolean, obstacles: IntHashSet) {
+            ownDomain(pos[i])
+            ownDomain(opos[i])
+            if (conflict) citeSize(primary, i, least(primary, i))
+            projectedCrossSection(i, obstacles)
+        }
+
+        private fun projectedCrossSection(i: Int, obstacles: IntHashSet) {
             citeSize(orthogonal, i, least(orthogonal, i))
             for (obstacle in obstacles.toIntArray()) {
                 state.checkFiniteWork()
@@ -259,7 +271,8 @@ internal class DiffnPropagator(
             if (strips.size == 0) return true
             for (i in 0 until n) {
                 state.checkFiniteWork()
-                if (heights[i] > 0L && (!trim(i, strips, lower = true) || !trim(i, strips, lower = false))) {
+                if (heights[i] <= 0L) continue
+                if (!trim(i, strips, lower = true) || !trim(i, strips, lower = false) || !limitWidth(i, strips)) {
                     return false
                 }
             }
@@ -408,13 +421,7 @@ internal class DiffnPropagator(
                 if (if (lower) from > next else stripLast < next) break
                 if (next !in from..stripLast) continue
                 val deadline = overloadDeadline(i, strips, k) ?: continue
-                if (state.currentLevel > 0) {
-                    val selected = support ?: IntHashSet().also { support = it }
-                    for (j in 0 until n) {
-                        state.checkFiniteWork()
-                        if (j != i && high[j] <= deadline && active(j, stripFirst)) selected.add(j)
-                    }
-                }
+                support = collectSupport(i, stripFirst, deadline, support)
                 if (if (lower) stripLast >= domain.max else from <= domain.min) {
                     exhausted = true
                     break
@@ -432,6 +439,53 @@ internal class DiffnPropagator(
                 return false
             }
             return if (lower) state.tightenIntMin(origin, next, reason) else state.tightenIntMax(origin, next, reason)
+        }
+
+        private fun collectSupport(i: Int, cell: Long, deadline: Long, support: IntHashSet?): IntHashSet? {
+            if (state.currentLevel == 0) return null
+            val selected = support ?: IntHashSet()
+            for (j in 0 until n) {
+                state.checkFiniteWork()
+                if (j != i && high[j] <= deadline && active(j, cell)) selected.add(j)
+            }
+            return selected
+        }
+
+        // A positive rectangle fits only in gaps between overloaded strips. A strip at or
+        // beyond the latest origin closes the scan, so no later gap can host the rectangle.
+        private fun limitWidth(i: Int, strips: LoadStrips): Boolean {
+            val size = primary.sizeVars?.get(i) ?: return true
+            val sizeDomain = state.intDomains[size]
+            val origin = state.intDomains[primary.origins[i]]
+            var start = origin.min
+            var room = 0L
+            var support: IntHashSet? = null
+            for (k in 0 until strips.size) {
+                state.checkFiniteWork()
+                if (strips.last[k] < start) continue
+                val gap = saturatedSub(strips.first[k], start)
+                if (gap >= sizeDomain.max) return true
+                val deadline = overloadDeadline(i, strips, k) ?: continue
+                room = maxOf(room, gap)
+                support = collectSupport(i, strips.first[k], deadline, support)
+                if (strips.last[k] >= origin.max) return applyWidthLimit(i, size, room, support)
+                start = strips.last[k] + 1L
+            }
+            return true
+        }
+
+        private fun applyWidthLimit(i: Int, size: Int, bound: Long, support: IntHashSet?): Boolean {
+            val conflict = bound < state.intDomains[size].min
+            val reason = support?.let {
+                Region(state, state.undo.size, state.currentLevel, xAxis).apply {
+                    projectedWidth(i, conflict, it)
+                }.literals()
+            }
+            if (conflict) {
+                state.propagatorFailures[this@DiffnPropagator] = reason ?: IntArray(0)
+                return false
+            }
+            return state.tightenIntMax(size, bound, reason)
         }
     }
 

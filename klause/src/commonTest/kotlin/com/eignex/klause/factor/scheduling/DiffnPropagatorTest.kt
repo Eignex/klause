@@ -287,6 +287,42 @@ class DiffnPropagatorTest {
     }
 
     @Test
+    fun `a variable width should fit within the widest available gap between overloaded strips`() {
+        val problem = Problem(0, 12, arrayOf(
+            IntDomain(3, 3), IntDomain(3, 3), IntDomain(9, 9), IntDomain(9, 9), IntDomain(0, 8),
+            IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
+            IntDomain(2, 2), IntDomain(1, 12),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1, 2, 3, 4), ys = intArrayOf(5, 6, 7, 8, 9),
+            widths = longArrayOf(), widthVars = intArrayOf(10, 10, 10, 10, 11),
+            heights = longArrayOf(2, 2, 2, 2, 2),
+        )))
+
+        val result = assertIs<PropagationResult.Implied>(problem.propagate())
+
+        assertEquals(4L, result.intMaxOrNullCompat(11))
+    }
+
+    @Test
+    fun `an overloaded strip should explain a size limit using live origins and positive dimensions`() {
+        val problem = Problem(0, 11, arrayOf(
+            IntDomain(4, 4), IntDomain(4, 4), IntDomain(0, 8),
+            IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
+            IntDomain(2, 2), IntDomain(1, 5), IntDomain(0, 1), IntDomain(2, 2), IntDomain(2, 2),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5),
+            widths = longArrayOf(), heights = longArrayOf(),
+            widthVars = intArrayOf(6, 6, 7), heightVars = intArrayOf(8, 9, 10), nonStrict = true,
+        )))
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "diffn-loaded-width") {
+            it.tightenIntMax(2, 3) && it.tightenIntMin(8, 1)
+        }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
     fun `a blocked origin reason should entail the deduction using both variable obstacles`() {
         val problem = Problem(0, 8, arrayOf(
             IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3),
