@@ -5,6 +5,7 @@ import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.SmtLibSession
 import com.eignex.klause.formats.smtlib.SmtSessionModel
 import com.eignex.klause.formats.smtlib.reconstructSessionModel
+import com.eignex.klause.formats.smtlib.replayExactBasisSource
 import com.eignex.klause.formats.smtlib.smtLibSemantics
 import com.eignex.klause.formats.smtlib.smtRealTerm
 import com.eignex.klause.formats.smtlib.smtRealValue
@@ -42,6 +43,14 @@ internal object SmtLibMode : CliMode {
         override fun flags(): List<FlagSpec> = emptyList()
 
         override fun runCommands(path: String, common: CommonOptions): Boolean {
+            val replay = replayExactBasisSource({ openTextFile(path) }, common.invocationCancellation())
+            if (replay != null) {
+                println("sat")
+                println("(")
+                for ((name, value) in replay) println("  (define-fun $name () Real $value)")
+                println(")")
+                return true
+            }
             val source = openTextFile(path)
             val stop = common.invocationCancellation().withBoundedPolling()
             lateinit var session: SmtLibSession
