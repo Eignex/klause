@@ -16,11 +16,38 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LpEmissionTest {
+    @Test
+    fun `a scoped layout loses fixed status when its emissions are retracted`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf<Factor>(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
+        ))
+        val cache = LpEmissionCache(CpToLpRelaxation(problem, null))
+        cache.refresh(RootDomains(problem), 1)
+        assertTrue(cache.domainIndependent)
+
+        cache.retract(0)
+
+        assertFalse(cache.domainIndependent)
+    }
+
+    @Test
+    fun `reified emissions read the live domain layout`() {
+        val problem = Problem(1, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
+            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 8),
+        ))
+        val cache = LpEmissionCache(CpToLpRelaxation(problem, null))
+
+        cache.refresh(RootDomains(problem), 0)
+
+        assertFalse(cache.domainIndependent)
+    }
+
     @Test
     fun `interrupted emission should charge materialized construction`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf<Factor>(

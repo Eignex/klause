@@ -511,10 +511,11 @@ uses component results for bounds, fixing and separation without replacing branc
 advice. Earlier monolithic advice can survive a withheld point, as it can a skipped
 query; monolithic results keep their ordinary hint publication.
 
-An automatically admitted owner whose node queries produce no pruning during
-its observation window backs off optional queries. A pruning probe restores the
-normal cadence. A tighter incumbent cutoff or replacement owner opens a fresh
-window. Node work accounting and query allowances also apply to the probes.
+Backoff applies to optional queries for an automatically admitted owner in the
+same CP session with domain-independent emissions and no retained or pooled cuts.
+An empty pruning window backs off those queries, and a pruning probe restores
+their normal cadence. A tighter incumbent cutoff or replacement owner opens
+a fresh window. Node work accounting and query allowances also apply to the probes.
 
 Finite node bounding retains one numerical owner per admitted row-coupled block.
 Each child keeps its basis

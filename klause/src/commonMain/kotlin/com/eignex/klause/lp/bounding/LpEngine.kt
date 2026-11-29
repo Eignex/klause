@@ -1186,10 +1186,10 @@ internal class LpEngine(
     private val componentNodeCadence = LpComponentNodeCadence()
     private val automaticComponentReuse: Boolean
         get() = params.lpPlan.componentReuse && componentReuseFunded && !sparseTrialActive
-    private val automaticNodeComponentOwner: Any?
-        get() = if (automaticComponentReuse && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual) {
-            propagator.componentOwnerIdentity
-        } else null
+    private fun automaticNodeComponentOwner(session: PropagationSession): Any? =
+        if (automaticComponentReuse && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual &&
+            cutPool.size == 0 && cpAdapter.hasFixedNodeLayout(session)
+        ) propagator.componentOwnerIdentity else null
     private var componentFundingDeclineObserved = false
 
     private val lpPivotBudget = LpPivotBudget(
@@ -1913,7 +1913,7 @@ internal class LpEngine(
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
                         ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
                         (usesNodeCredit && !nodeQueryFunding.available) ||
-                        !componentNodeCadence.shouldRun(automaticNodeComponentOwner, effectiveBound) ||
+                        !componentNodeCadence.shouldRun(automaticNodeComponentOwner(session), effectiveBound) ||
                         !lpLadder.shouldRun()
                     )
             ) {
@@ -1949,7 +1949,7 @@ internal class LpEngine(
             }
             lpEffortGovernor.observeSolve(pendingSolveOps, outcome.prune,
                 nodeWorkStoppedAfterProgress && outcome.basis == null)
-            componentNodeCadence.record(automaticNodeComponentOwner, effectiveBound, outcome.prune)
+            componentNodeCadence.record(automaticNodeComponentOwner(session), effectiveBound, outcome.prune)
             pendingSolveOps = 0L
             if (lpEffortGovernor.isDemoted) sink.lp.observeDemoted()
             lpPivotBudget.observe(pruned = outcome.prune, couldPrune = effectiveBound.isFinite())
