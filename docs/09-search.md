@@ -718,6 +718,12 @@ tightening, and the corresponding defining rows remain premises of conflict core
 Extents share the guarded edge queries. Only heads with open guards consume the
 guard-head allowance.
 
+When a linear row adds two extent maxima and their absolute difference with
+the same coefficient, the sum is twice the larger maximum. The stable
+propagation projection also tightens from each of the two implied linear
+bounds. Their proof premises include the absolute-value factor and its
+unconditional difference definition.
+
 ### Selected propagation projections
 
 `PropagationProjectionProvider` selects a source-bound factory and its filtering and

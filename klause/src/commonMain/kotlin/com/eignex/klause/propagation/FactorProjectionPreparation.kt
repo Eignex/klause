@@ -15,6 +15,7 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
     private val diagrams = HashMap<DiagramRelation, MddTransitionIndex>()
     private var diffnEndIndex: DiffnEndIndex? = null
     private var diffnExtentLinks: List<DifferenceExtentLink> = emptyList()
+    private val enclosure = DiffnEnclosureBounds()
 
     fun prepareDiffnEndIndex(): Sequence<Unit> = sequence {
         val problem = stableSource ?: return@sequence
@@ -51,6 +52,7 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
             }
             yieldAll(index.prepareExtentAliases(problem, extents))
             diffnExtentLinks = extents.toList()
+            yieldAll(enclosure.prepare(problem, diffnExtentLinks))
         }
         diffnEndIndex = index
     }
@@ -74,6 +76,8 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
         if (diffnEndIndex == null) prepareDiffnEndIndex().forEach { }
         return diffnExtentLinks
     }
+
+    fun applyEnclosureBounds(propagators: Array<Propagator>): Sequence<Unit> = enclosure.apply(propagators)
 
     fun diffnEnds(factor: Diffn): DiffnEnds? {
         if (stableSource == null || !factor.varSize) return null
