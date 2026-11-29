@@ -850,7 +850,7 @@ internal class NativeSatState(private val state: PropagationState) {
         ) return LearnedRetirementResult(LearnedRetirementStatus.ProtectedFloor)
         val owner = defaultCapIndex
         if (owner?.hasIndexedRows == true) owner.prepareUntrackedRetirement(retiredCount + 1, budget)
-        budget.visit(40L + (if (defaultCapIndex == null) 0L else 1L))
+        budget.visit(40L + (owner?.retiredHandleInvalidationWork(index) ?: 0L))
         budget.visit(0L)
         flagRetiredPostings(index)
         learnedPayloads.release(index)
@@ -861,7 +861,7 @@ internal class NativeSatState(private val state: PropagationState) {
         capRanking.invalidateRetiredHandles()
         val capIndex = defaultCapIndex
         if (capIndex?.hasIndexedRows == false) defaultCapIndex = null
-        else capIndex?.invalidateRetiredHandles()
+        else capIndex?.invalidateRetiredHandle(index)
         return LearnedRetirementResult(LearnedRetirementStatus.Retired, payloadReleased = true)
     }
 

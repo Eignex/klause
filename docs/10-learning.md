@@ -282,7 +282,9 @@ literal arrays, and empty pages release their arrays without changing live handl
 Reduction uses a bounded window over non-permanent learned clauses that keeps the
 lowest LBD and stable-handle keys after permanent and tier-protected ownership. Its
 heap steps, cursors and pending retirement survive later restarts and appended
-clauses; compaction resets them before handles change. A later use protects a pending
+clauses; compaction resets them before handles change. An authorized retirement
+invalidates any pending classification or admission of its row before the metadata
+can be released. A later use protects a pending
 eviction, and units, pending rechecks and current root reasons survive. A retired row
 stops propagation and export and releases its literal array. Retirement marks the
 posting lists of its two watched literals; propagation entering a marked list first

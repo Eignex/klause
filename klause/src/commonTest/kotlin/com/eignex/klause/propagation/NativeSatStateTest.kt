@@ -619,6 +619,47 @@ class NativeSatStateTest {
     }
 
     @Test
+    fun `a retired row should skip its suspended cap classification`() {
+        retireWhileClassifying(markPending = false)
+    }
+
+    @Test
+    fun `a retired row should skip publication of its completed classification`() {
+        retireWhileClassifying(markPending = true)
+    }
+
+    private fun retireWhileClassifying(markPending: Boolean) {
+        val session = session(4, or(2, true, 3, true))
+        val clause = Clause(or(0, true, 1, true))
+        val configuration = NativeCapConfiguration(false, 2, 6)
+        session.addLearnedClause(clause, 9)
+        session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, canDrop = { false },
+            nativePolicy = configuration) { true }
+        repeat(64) { session.addLearnedClause(clause, 9, permanent = it < 63) }
+        var classified = false
+        session.maintainCapWindow(63, if (markPending) 4_096L else 32L, 256L, { markPending && classified },
+            nativePolicy = configuration) { index ->
+            if (index == 64) classified = true
+            false
+        }
+        assertEquals(markPending, classified)
+        val request = session.queueLearnedRetirement(64, session.learnedRetirementGeneration, 256L, 256L, 1_024L) { false }
+        session.authorizeLearnedRetirement(assertNotNull(request.handle), true, 256L, 256L) { false }
+        session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
+        assertFalse(session.compactLearnedClauses(20L, 64L, { false }) { _, _ -> true })
+
+        session.maintainCapWindow(63, 4_096L, 256L, { false }, canDrop = { it != 0 },
+            nativePolicy = configuration) { index ->
+            assertTrue(session.isLearnedClause(index))
+            index == 0
+        }
+
+        assertFalse(session.isLearnedClause(64))
+        assertTrue(session.isLearnedClause(0))
+        assertFalse(session.nativeCapWindowPending)
+    }
+
+    @Test
     fun `unfunded native windows should preserve learned clauses`() {
         for ((work, scratch) in listOf(0L to 64L, 39L to 64L, 40L to 0L)) {
             val session = session(4, or(2, true, 3, true))
