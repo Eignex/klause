@@ -1110,6 +1110,7 @@ internal enum class LpComponentEditDecline {
     ROW_ONLY,
     CROSS_BLOCK,
     ADMISSION,
+    REPAIR_FUNDING,
     STOPPED,
     PROJECTION_LIMIT,
     REBIND_UNAVAILABLE,
@@ -1122,6 +1123,8 @@ internal fun interface LpComponentAdmission {
     fun accepts(shape: LpComponentShape): Boolean
     fun inspect(columns: Int, rows: Int, entries: Int): Boolean = true
     fun declinedEdit(reason: LpComponentEditDecline) {}
+    fun allowStructuralRepair(): Boolean = true
+    fun observeStructuralRepair(work: Long) {}
     val basisEntryLimit: Long get() = Long.MAX_VALUE
     val basisWorkLimit: Long get() = Long.MAX_VALUE
     val ownerMergeWork: Long get() = 0L

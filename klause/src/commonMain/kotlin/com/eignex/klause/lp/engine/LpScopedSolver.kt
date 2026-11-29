@@ -767,8 +767,11 @@ internal class LpScopedSolver(
         var replacementWorkLimit = preparationCeiling(workLimit, preparationGrant)
         var ordinaryWorkLimit = preparationCeiling(monolithicPreparationWork ?: workLimit, preparationGrant)
         val components = solver as? ComponentLpSolver
+        val componentAppend = append && compaction == null && components != null && !preparationRestricted
+        val repairFunded = !componentAppend || componentAdmission?.allowStructuralRepair() != false
+        if (!repairFunded) componentAdmission?.declinedEdit(LpComponentEditDecline.REPAIR_FUNDING)
         // The incremental component append has no caller-funded allocation meter.
-        if (append && compaction == null && components != null && !preparationRestricted) {
+        if (componentAppend && repairFunded && components != null) {
             preparationAttempts++
             val adopted = appendComponentRows(next.state, components, token, replacementWorkLimit)
             if (adopted) {
@@ -864,7 +867,9 @@ internal class LpScopedSolver(
         closeOwner(components, primary)
         throw primary
     } finally {
-        preparationWork = saturatedAdd(preparationWork, components.lastMetrics.workOps)
+        val repairWork = components.lastMetrics.workOps
+        preparationWork = saturatedAdd(preparationWork, repairWork)
+        componentAdmission?.observeStructuralRepair(repairWork)
         reservedConstructionWork = saturatedAdd(reservedConstructionWork, components.lastReservedConstructionWork)
         constructionWork = saturatedAdd(constructionWork, components.lastMetrics.preparationOps)
         preparationRefactorizations += components.lastRefactorizations

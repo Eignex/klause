@@ -166,6 +166,11 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(delta)
     }
 
+    fun observeComponentRepairWork(work: Long) {
+        val key = "COMPONENT_STRUCTURAL_REPAIR_NODE"
+        phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(LpPhaseStats(calls = 1L, work = work))
+    }
+
     fun observeComponentAdmission(outcome: String, blocks: Int, modeledBytes: Long, basisEntries: Long = 0L) {
         val key = "COMPONENT_ADMISSION_${probeRoute.name}"
         val delta = LpPhaseStats(calls = 1L, outcomes = mapOf(

@@ -9,6 +9,16 @@ private const val MIN_COMPONENT_CELLS = 4096L
 private const val MAX_COMPONENT_BYTES = 16L * 1024 * 1024
 private const val MAX_COMPONENTS = 1024
 private const val MAX_COMPONENT_PREPARATION_WORK = 16_000_000L
+internal const val COMPONENT_REPAIR_STARTING_WORK = 8_000_000L
+
+internal class LpComponentRepairFunding {
+    private var spent = 0L
+    val available: Boolean get() = spent < COMPONENT_REPAIR_STARTING_WORK
+
+    fun observe(work: Long) {
+        spent += minOf(work, Long.MAX_VALUE - spent)
+    }
+}
 
 internal fun componentReuseMergeWork(): Long = simplexWorkspaceWork(0, 0)
 
@@ -34,7 +44,18 @@ internal val LpEngine.numericalComponentAdmission: LpComponentAdmission
         override val basisWorkLimit = 8_000_000L
         override val ownerMergeWork = componentReuseMergeWork()
 
+        override fun allowStructuralRepair(): Boolean = componentRepairFunding.available
+
+        override fun observeStructuralRepair(work: Long) {
+            componentRepairFunding.observe(work)
+            sink.lp.observeComponentRepairWork(work)
+        }
+
         override fun inspect(columns: Int, rows: Int, entries: Int): Boolean {
+            if (!allowStructuralRepair()) {
+                declinedEdit(LpComponentEditDecline.REPAIR_FUNDING)
+                return false
+            }
             val outcome = componentReuseInspection(columns, rows, entries) ?: return true
             sink.lp.observeComponentAdmission(outcome, 0, 0L)
             return false

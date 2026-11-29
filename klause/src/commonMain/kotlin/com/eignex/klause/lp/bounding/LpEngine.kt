@@ -1188,6 +1188,7 @@ internal class LpEngine(
     private val nodeQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
         LpEffortLadder.DEFAULT_WARMUP)
     private val componentNodeCadence = LpComponentNodeCadence()
+    internal val componentRepairFunding = LpComponentRepairFunding()
     private val automaticComponentReuse: Boolean
         get() = params.lpPlan.componentReuse && componentReuseFunded && !sparseTrialActive
     private fun automaticNodeComponentOwner(session: PropagationSession): Any? =
