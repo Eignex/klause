@@ -29,12 +29,15 @@ internal fun recognizeAnchoredTour(
     if (stop()) return null
     for (inverse in inverses) {
         for (links in inverse.orientations()) {
+            stop.charge(1)
+            if (stop()) return null
             val size = links.forward.size
             if (size < 3 || links.sourceOffset != links.targetOffset ||
                 relations.fixed(links.forward.last()) != links.targetOffset.toLong() ||
                 relations.fixed(links.reverse.first()) != links.sourceOffset.toLong() + size - 1
             ) continue
             val ranks = inverses.asSequence().filter { it !== inverse }.flatMap { it.orientations().asSequence() }
+                .takeWhile { !stop() }
                 .firstOrNull { relations.anchors(links, it) } ?: continue
             val times = relations.incomingTimes(links, objectiveColumn) ?: continue
             val timing = relations.timing(links, times) ?: continue
@@ -69,14 +72,17 @@ private class TourRelations(private val problem: Problem, private val stop: Exec
     private val comparisons = ArrayList<ComparisonClause>()
 
     init {
-        for (factor in problem.factors) {
+        indexFactors@ for (factor in problem.factors) {
             stop.charge(1)
             if (stop()) break
             when (factor) {
                 is Element -> elements.getOrPut(factor.idx, ::ArrayList).add(factor)
                 is Linear -> {
                     sourceRows += factor
-                    for (variable in factor.vars) linear.getOrPut(variable, ::ArrayList).add(factor)
+                    for (variable in factor.vars) {
+                        if (!visit()) break@indexFactors
+                        linear.getOrPut(variable, ::ArrayList).add(factor)
+                    }
                 }
                 is DivMod -> divisions.getOrPut(factor.dividend, ::ArrayList).add(factor)
                 is ReifiedLinear -> guards.getOrPut(factor.auxBoolVar, ::ArrayList).add(factor)
@@ -93,6 +99,7 @@ private class TourRelations(private val problem: Problem, private val stop: Exec
     }
 
     fun anchors(links: InverseView, ranks: InverseView): Boolean {
+        if (!visit()) return false
         if (links.forward.size != ranks.forward.size || links.sourceOffset != ranks.sourceOffset) return false
         val first = ranks.targetOffset.toLong()
         val last = first + ranks.forward.lastIndex
@@ -101,25 +108,34 @@ private class TourRelations(private val problem: Problem, private val stop: Exec
             stop.charge(1)
             if (stop()) return false
             val position = ranks.forward[vertex]
-            val linked = elements[links.reverse[vertex]].orEmpty().any { element ->
-                element.selects(ranks.forward, links.sourceOffset) &&
-                    (fixed(position)?.let { fixed(element.result) == it - 1 } == true ||
-                        linear[position].orEmpty().any {
-                            it.matches(LinearOp.EQ, 1, position to 1L, element.result to -1L) ||
-                                it.matches(LinearOp.EQ, -1, position to -1L, element.result to 1L)
-                        })
-            }
-            if (!linked) return false
+            if (!linkedPosition(links, ranks, vertex, position)) return false
         }
         return true
     }
 
+    private fun linkedPosition(links: InverseView, ranks: InverseView, vertex: Int, position: Int): Boolean {
+        for (element in elements[links.reverse[vertex]].orEmpty()) {
+            if (!visit()) return false
+            if (!element.selects(ranks.forward, links.sourceOffset)) continue
+            if (fixed(position)?.let { fixed(element.result) == it - 1 } == true) return true
+            for (row in linear[position].orEmpty()) {
+                if (!visit()) return false
+                if (row.matches(LinearOp.EQ, 1, position to 1L, element.result to -1L) ||
+                    row.matches(LinearOp.EQ, -1, position to -1L, element.result to 1L)
+                ) return true
+            }
+        }
+        return false
+    }
+
     fun incomingTimes(links: InverseView, objectiveColumn: Int): IntArray? =
         elements[links.reverse[1]].orEmpty().firstNotNullOfOrNull { element ->
+            if (!visit()) return null
             if (!element.arrIsVars || element.indexOffset != links.sourceOffset ||
                 element.arr.size != links.forward.size || element.arr.last() != objectiveColumn.toLong() ||
                 fixed(element.arr.first().toInt()) != 0L ||
-                !element.arr.all { problem.intBounds.hasLower(it.toInt()) && problem.intBounds.lower(it.toInt()) >= 0 }
+                !element.arr.all { visit() && problem.intBounds.hasLower(it.toInt()) &&
+                    problem.intBounds.lower(it.toInt()) >= 0 }
             ) null else IntArray(element.arr.size) { element.arr[it].toInt() }
         }
 
@@ -136,9 +152,19 @@ private class TourRelations(private val problem: Problem, private val stop: Exec
                     !it.durations.contentEquals(first.durations)
             }
         ) return null
+        val bounds = problem.intBounds
+        for (vertex in 0 until times.lastIndex) {
+            val column = times[vertex]
+            // The flattened table index alone would allow a quotient to spill into the next vertex's row.
+            if (!bounds.hasUpper(column) || bounds.upper(column) / first.bucketWidth >= first.bucketCount) return null
+        }
         val durations = first.durations.copyOf(times.size)
         val vertexOf = times.withIndex().associate { (vertex, column) -> column to vertex }
-        val precedence = sourceRows.mapNotNull { row -> precedence(row, vertexOf, durations) }
+        val precedence = ArrayList<TourPrecedence>()
+        for (row in sourceRows) {
+            if (!visit()) return null
+            precedence(row, vertexOf, durations)?.let(precedence::add)
+        }
         val forbidden = forbiddenStarts(vertexOf)
         if (stop()) return null
         return TourTiming(
@@ -151,24 +177,33 @@ private class TourRelations(private val problem: Problem, private val stop: Exec
 
     private fun travelRow(links: InverseView, times: IntArray, vertex: Int): TravelRow? {
         val previous = links.reverse[vertex]
-        val time = elements[previous].orEmpty().singleOrNull { it.selects(times, links.sourceOffset) } ?: return null
+        val time = elements[previous].orEmpty().singleOrNull {
+            if (!visit()) return null
+            it.selects(times, links.sourceOffset)
+        } ?: return null
         val divisor = divisions[time.result].orEmpty().singleOrNull() ?: return null
         val width = divisor.constantDivisor?.let { runCatching { it.toLongExact() }.getOrNull() }
             ?: divisor.divisor?.let(::fixed) ?: return null
         if (width <= 0) return null
         val durationRows = elements[previous].orEmpty().filter {
+            if (!visit()) return null
             !it.arrIsVars && it.indexOffset == links.sourceOffset && it.arr.size in times.lastIndex..times.size
         }
         for (index in linear[divisor.quotient].orEmpty()) {
+            if (!visit()) return null
+            if (index.vars.size != 3) continue
             val stride = index.coefficient(previous)?.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt() ?: continue
             val column = index.vars.singleOrNull { it != previous && it != divisor.quotient } ?: continue
             for (travel in elements[column].orEmpty()) {
+                if (!visit()) return null
                 val rhs = links.sourceOffset.toLong() * stride - travel.indexOffset
                 if (travel.arrIsVars || travel.arr.size.toLong() != times.size.toLong() * stride ||
                     !index.matches(LinearOp.EQ, rhs, previous to stride.toLong(), divisor.quotient to 1L, column to -1L)
                 ) continue
                 for (duration in durationRows) {
+                    if (!visit()) return null
                     if (linear[times[vertex]].orEmpty().none {
+                            if (!visit()) return null
                             it.matches(
                                 LinearOp.LE, 0, times[vertex] to -1L, duration.result to 1L,
                                 time.result to 1L, travel.result to 1L,
@@ -184,8 +219,7 @@ private class TourRelations(private val problem: Problem, private val stop: Exec
     }
 
     private fun precedence(row: Linear, vertexOf: Map<Int, Int>, duration: LongArray): TourPrecedence? {
-        stop.charge(1)
-        if (stop() || row.op != LinearOp.LE || row.vars.size != 2) return null
+        if (row.op != LinearOp.LE || row.vars.size != 2) return null
         val before = row.vars.singleOrNull { row.coefficient(it) == 1L }?.let(vertexOf::get) ?: return null
         val after = row.vars.singleOrNull { row.coefficient(it) == -1L }?.let(vertexOf::get) ?: return null
         if (row.integerConstants?.bound != -duration[before]) return null
@@ -242,8 +276,14 @@ private class TourRelations(private val problem: Problem, private val stop: Exec
     }
 
     private fun Element.selects(variables: IntArray, offset: Int): Boolean =
-        arrIsVars && indexOffset == offset && arr.size == variables.size &&
-            variables.indices.all { arr[it] == variables[it].toLong() }
+        arrIsVars && indexOffset == offset && arr.size == variables.size && variables.indices.all {
+            visit() && arr[it] == variables[it].toLong()
+        }
+
+    private fun visit(): Boolean {
+        stop.charge(1)
+        return !stop()
+    }
 
     private fun Linear.coefficient(column: Int): Long? =
         vars.indexOf(column).takeIf { it >= 0 }?.let { integerConstants?.coeff(it) }

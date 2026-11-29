@@ -172,13 +172,14 @@ the source tour coordinates across presolve. Mixed optimization uses a bounded
 tour search to seed the incumbent. It constructs orders from travel costs and
 repairs them by relocating one visit and completing the event times together.
 
-For a fixed tour, completion considers the earliest permitted departure in
-each relevant time bucket. Waiting makes an earlier arrival dominate a later
-one, even when travel gets faster in a later bucket. The timing pass observes
-fixed event times, precedence and forbidden starts. Every offered tour is
-completed in the working model and checked after reconstruction against the
-original factors and exact objective. The portfolio uses accepted points as
-incumbents and retains responsibility for bounds and optimality.
+For a fixed tour, the timing pass considers the earliest permitted departure
+in each relevant time bucket. Waiting makes an earlier arrival dominate a
+later one, even when travel gets faster in a later bucket. Completion observes
+fixed event times, service-duration precedences and forbidden starts. The native
+working search checks a completed timing against any additional factors before
+the reconstructed point is checked against the original factors and exact
+objective. The portfolio uses accepted points as incumbents and retains
+responsibility for bounds and optimality.
 
 ## Completion, restarts and ownership
 

@@ -75,6 +75,7 @@ internal class TourTiming(
         var first = 0
         while (first < size) {
             stop.charge(1)
+            if (stop()) return null
             var end = ends[first]
             var index = first + 1
             while (index <= end) {

@@ -1,6 +1,7 @@
 package com.eignex.klause.localsearch.tour
 
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
@@ -23,22 +24,63 @@ internal class AnchoredTour(
         assumptions: Assumptions,
         stop: ExecutionControl,
     ): Assumptions? {
-        val routes = completion(domains, assumptions) ?: return null
+        val routes = completion(domains, assumptions, stop) ?: return null
         val scheduled = routes.schedule(order, stop) ?: return null
         return routes.pins(scheduled, stop)
     }
 
-    fun completion(domains: Array<IntDomain>, assumptions: Assumptions): Completion? {
+    fun completion(domains: Array<IntDomain>, assumptions: Assumptions, stop: ExecutionControl): Completion? {
+        val narrowed = narrowDomains(domains, assumptions, stop) ?: return null
         val timeDomains = Array(size) { vertex ->
+            stop.charge(1)
+            if (stop()) return null
             val column = times[vertex]
-            val domain = domains[column]
+            val domain = narrowed[column]
             val pin = assumptions.intValueOrNull(column)
             if (pin == null) domain else {
                 if (pin !in domain) return null
                 IntDomain(pin, pin)
             }
         }
-        return Completion(domains, timeDomains, assumptions)
+        return Completion(narrowed, timeDomains, assumptions)
+    }
+
+    private fun narrowDomains(
+        domains: Array<IntDomain>, assumptions: Assumptions, stop: ExecutionControl,
+    ): Array<IntDomain>? {
+        val restrictions = assumptions.deductions
+        if (restrictions.isEmpty) return domains
+        val result = domains.copyOf()
+        restrictions.forEachIntMin { id, lower ->
+            stop.charge(1)
+            if (stop() || lower > result[id].max) return null
+            result[id] = result[id].withMinAtLeast(lower)
+        }
+        restrictions.forEachIntMax { id, upper ->
+            stop.charge(1)
+            if (stop() || upper < result[id].min) return null
+            result[id] = result[id].withMaxAtMost(upper)
+        }
+        restrictions.forEachIntHole { id, excluded ->
+            stop.charge(1)
+            if (stop()) return null
+            val domain = result[id]
+            if (excluded !in domain) return@forEachIntHole
+            if (domain.isFixed) return null
+            result[id] = domain.excludeValue(excluded)
+        }
+        restrictions.forEachIntSet { id, values ->
+            val domain = result[id]
+            var size = 0
+            for (value in values) {
+                stop.charge(1)
+                if (stop()) return null
+                if (value in domain) values[size++] = value
+            }
+            if (size == 0) return null
+            result[id] = intDomainFromSurvivors(values.copyOf(size))
+        }
+        return result
     }
 
     inner class Completion internal constructor(

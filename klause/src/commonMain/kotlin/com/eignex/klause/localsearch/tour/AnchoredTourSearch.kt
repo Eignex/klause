@@ -8,17 +8,15 @@ import kotlin.random.Random
 
 internal class AnchoredTourSearch(
     private val tour: AnchoredTour,
-    domains: Array<IntDomain>,
-    assumptions: Assumptions,
+    private val domains: Array<IntDomain>,
+    private val assumptions: Assumptions,
 ) {
-    private val completion = tour.completion(domains, assumptions)
-
     fun improve(
         seed: Long,
         stop: ExecutionControl,
         offer: (Assumptions) -> Boolean,
     ) {
-        val routes = completion ?: return
+        val routes = tour.completion(domains, assumptions, stop) ?: return
         val random = Random(seed)
         var best: Long? = null
         fun offerTour(candidate: ScheduledTour) {

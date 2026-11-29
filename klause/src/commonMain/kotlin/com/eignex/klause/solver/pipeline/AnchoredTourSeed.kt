@@ -2,6 +2,9 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.CpSatisfactionTraversal
+import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.tour.AnchoredTour
 import com.eignex.klause.localsearch.tour.AnchoredTourSearch
@@ -9,6 +12,7 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Publication
@@ -16,6 +20,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LocalSearchStats
 import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -37,18 +42,12 @@ internal fun FiniteExecutionRequest.seedAnchoredTour(callbacks: FiniteExecutionC
     val mapping = sourceMapping ?: return null
     val workingObjective = objective ?: return null
     if (mapping.source !== view.source || mapping.target !== problem || !mapping.guarantees.objective ||
-        !mapping.guarantees.reconstructability || localSearchObjective != null || toleranceCheck != null
+        !mapping.guarantees.reconstructability || localSearchObjective != null || toleranceCheck != null ||
+        sourceInvocation?.source?.witnessValidators?.isNotEmpty() == true
     ) return null
     val start = TimeSource.Monotonic.markNow()
-    val allowance = nodeBudget?.movesLeft()?.div(4)?.coerceAtMost(TOUR_SEED_WORK) ?: TOUR_SEED_WORK
-    var work = 0L
-    val meter = WorkMeter { units ->
-        work += minOf(units, Long.MAX_VALUE - work)
-        cancellation.charge(units)
-        nodeBudget?.spendMoves(units)
-    }
-    val stop = (cancellation.shorten(0.1) or ExecutionControl { work >= allowance || nodeBudget?.exhausted() == true })
-        .withAccounting(ExecutionControl(accounting = meter))
+    val budget = TourSeedWork(cancellation, nodeBudget)
+    val stop = budget.stop
     val retained = mapping.retainedCoordinates(stop) ?: return null
     val domains = Array(view.source.numIntVars) { id ->
         val target = retained.int(id)
@@ -58,6 +57,7 @@ internal fun FiniteExecutionRequest.seedAnchoredTour(callbacks: FiniteExecutionC
     val search = AnchoredTourSearch(view.tour, domains, Assumptions.None)
     val verifier = FinitePointCheck(view.source)
     val solver = BacktrackSolver(problem, lpSolveContext)
+    val projection = PropagationProblem(problem)
     val incumbents = PortfolioIncumbents.exact(workingObjective)
     val seed = randomSeed ?: 0L
     var stats = SolveStats.EMPTY
@@ -70,8 +70,7 @@ internal fun FiniteExecutionRequest.seedAnchoredTour(callbacks: FiniteExecutionC
         }
         stop.charge(pins.numInts.toLong() + problem.numFactors + problem.numIntVars + problem.numBoolVars)
         if (stop()) return@improve false
-        val result = solver.solve(BacktrackParams(randomSeed = seed, maxDecisions = COMPLETION_DECISIONS,
-            assumptions = workingPins, cancellation = stop, lpConfig = LpConfig.OFF))
+        val result = completeWorkingTour(solver, projection, workingPins, seed, budget)
         stats = stats.mergedWith(result.stats)
         stop.charge(result.stats.search.nodes.sum.toLong())
         if (result !is SolveResult.Sat || stop()) return@improve false
@@ -79,7 +78,10 @@ internal fun FiniteExecutionRequest.seedAnchoredTour(callbacks: FiniteExecutionC
         val source = mapping.reconstructFrom(problem, point)
         val value = workingObjective.evaluateExact(point)
         if (mapping.objectiveAdjustment.sourceValue(value) != view.objective.evaluateExact(source)) return@improve false
-        if (verifier.check(Candidate(source, value), stop, pins, stop::charge) !is Verification.Accepted || stop()) {
+        val checked = budget.native { watch ->
+            verifier.check(Candidate(source, value), stop, pins, onPropagationWork = watch)
+        }
+        if (checked !is Verification.Accepted || cancellation()) {
             return@improve false
         }
         if (incumbents.exchange.offer(point, value) !is Publication.Installed) return@improve false
@@ -92,6 +94,49 @@ internal fun FiniteExecutionRequest.seedAnchoredTour(callbacks: FiniteExecutionC
     return AnchoredTourSeed(incumbents,
         stats.mergedWith(SolveStats(ls = LocalSearchStats(phaseNanos = mapOf("anchoredTour" to elapsed.inWholeNanoseconds)))),
         elapsed, publications)
+}
+
+private fun completeWorkingTour(
+    solver: BacktrackSolver,
+    projection: PropagationProblem,
+    pins: Assumptions,
+    seed: Long,
+    budget: TourSeedWork,
+): SolveResult = budget.native { watch ->
+    val params = BacktrackParams(randomSeed = seed, maxDecisions = COMPLETION_DECISIONS,
+        assumptions = pins, cancellation = budget.stop, propagationCancelFloor = 0, lpConfig = LpConfig.OFF)
+    val stats = SolveStatsSink(backend = "backtrack").also { it.start() }
+    CpSatisfactionTraversal(solver.problem, params, stats, solver.lpSolveContext, projection = projection,
+        singleModel = true, onPropagationWork = watch).use { traversal ->
+        solver.verdictOf(checkNotNull(traversal.next()), pins, stats)
+    }
+}
+
+private class TourSeedWork(containing: ExecutionControl, nodeBudget: NodeBudget?) {
+    private val allowance = nodeBudget?.movesLeft()?.div(4)?.coerceAtMost(TOUR_SEED_WORK) ?: TOUR_SEED_WORK
+    private var completed = 0L
+    private var propagation: (() -> Long)? = null
+    private var propagationRemainder = 0L
+    private val meter = WorkMeter { units ->
+        completed += minOf(units, Long.MAX_VALUE - completed)
+        containing.charge(units)
+        nodeBudget?.spendMoves(units)
+    }
+    val stop = (containing.shorten(0.1) or ExecutionControl {
+        propagationUnits(propagation?.invoke() ?: 0L) >= allowance - completed || nodeBudget?.exhausted() == true
+    }).withAccounting(ExecutionControl(accounting = meter))
+
+    fun <T> native(run: (watch: (() -> Long) -> Unit) -> T): T = try {
+        run { propagation = it }
+    } finally {
+        val visits = propagation?.invoke() ?: 0L
+        propagation = null
+        stop.charge(propagationUnits(visits))
+        propagationRemainder = (propagationRemainder + visits % PROPAGATION_WORK_PER_NODE) % PROPAGATION_WORK_PER_NODE
+    }
+
+    private fun propagationUnits(visits: Long): Long = visits / PROPAGATION_WORK_PER_NODE +
+        (propagationRemainder + visits % PROPAGATION_WORK_PER_NODE) / PROPAGATION_WORK_PER_NODE
 }
 
 private const val TOUR_SEED_WORK = 500_000L

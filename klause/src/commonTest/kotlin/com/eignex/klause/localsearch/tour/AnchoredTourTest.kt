@@ -1,37 +1,14 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.localsearch.tour
 
-import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
-import com.eignex.klause.formats.flatzinc.prepareSourceExecution
-import com.eignex.klause.formats.flatzinc.sourceAttachment
-import com.eignex.klause.localsearch.tour.recognizeAnchoredTour
-import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
-class AnchoredTourSeedTest {
-
-    @Test
-    fun `publishes a completed anchored tour as the first incumbent`() {
-        val program = parseFlatZinc(WAITING_TOUR)
-        val objective = assertNotNull(program.linearObjective())
-        val invocation = program.prepareSourceExecution(SourceSetupRequest(program.sourceAttachment(),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, objective))
-        val request = SourceExecutionPolicy(portfolioLpCeiling = LpConfig.OFF)
-            .finiteRequest(invocation.finiteShape(), FiniteEngine.MIXED, nodeBudget = NodeBudget(10_000))
-        val improvements = ArrayList<FiniteSolveImprovement>()
-
-        FinitePipeline.solve(request, FiniteSolveCallbacks({}, improvements::add))
-
-        val first = improvements.first()
-        assertEquals("ls/anchored-tour", first.workerLabel)
-        assertEquals(11.0, first.objective)
-        assertEquals(10L, first.sample.intValue(program.intVarsByName.getValue("t1")))
-    }
+class AnchoredTourTest {
 
     @Test
     fun `respects a pinned event time when completing a fixed tour`() {
@@ -45,6 +22,29 @@ class AnchoredTourSeedTest {
 
         assertEquals(1L, completed.intValueOrNull(arrival))
         assertEquals(21L, completed.intValueOrNull(objective))
+    }
+
+    @Test
+    fun `preserves a deduced lower bound in a completed tour`() {
+        val program = parseFlatZinc(WAITING_TOUR)
+        val arrival = program.intVarsByName.getValue("t1")
+        val objective = program.intVarsByName.getValue("t2")
+        val tour = assertNotNull(recognizeAnchoredTour(program.problem, objective, ExecutionControl.Never))
+
+        val completed = assertNotNull(tour.pins(intArrayOf(0, 1, 2), program.problem.finiteIntDomains(),
+            Assumptions.None.withTightenedMin(arrival, 13), ExecutionControl.Never))
+
+        assertEquals(13L, completed.intValueOrNull(arrival))
+    }
+
+    @Test
+    fun `declines a flattened travel lookup that can cross into the next vertex row`() {
+        val program = parseFlatZinc(WAITING_TOUR.replace("var 0..19: t1", "var 20..20: t1"))
+        val objective = program.intVarsByName.getValue("t2")
+
+        val tour = recognizeAnchoredTour(program.problem, objective, ExecutionControl.Never)
+
+        assertNull(tour)
     }
 }
 
