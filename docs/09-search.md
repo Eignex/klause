@@ -868,8 +868,10 @@ overlap.
 An unconditional unit-coefficient equality can express an axis end as an
 affine view of a variable. The stable propagation projection follows that link,
 including a constant offset on the dimension. The sweep uses a stronger linked
-end bound when available. End variables participate in wakeups, deduction levels
-and historical explanations, and conflict cores retain the defining equations.
+end bound when available. For the moving rectangle, a linked end can rule out
+finishing before an obstacle. End variables participate in wakeups, deduction
+levels and historical explanations, and conflict cores retain the defining
+equations.
 
 Minimizing a single integer variable over scheduling globals raises its root lower
 bound by a strip-energy floor. Chains of two-variable unit-coefficient rows and

@@ -276,6 +276,46 @@ class DiffnPropagatorTest {
     }
 
     @Test
+    fun `a moving box whose end must cross an obstacle should start beyond it`() {
+        val problem = Problem(0, 6, arrayOf(
+            IntDomain(0, 13), IntDomain(9, 9), IntDomain(1, 5),
+            IntDomain(1, 1), IntDomain(10, 18), IntDomain(0, 0),
+        ), arrayOf(
+            Diffn(intArrayOf(0, 1), intArrayOf(5, 5), longArrayOf(), longArrayOf(1, 1),
+                widthVars = intArrayOf(2, 3)),
+            Linear(intArrayOf(1, 1, -1), intArrayOf(0, 2, 4), LinearOp.EQ, 0),
+        ))
+
+        val result = assertIs<PropagationResult.Implied>(problem.propagate())
+
+        assertEquals(10L, result.intMinOrNullCompat(0))
+    }
+
+    @Test
+    fun `an origin move should retain the moving box end bound that ruled out separation`() {
+        val problem = Problem(0, 6, arrayOf(
+            IntDomain(0, 13), IntDomain(9, 9), IntDomain(1, 5),
+            IntDomain(1, 1), IntDomain(1, 18), IntDomain(0, 0),
+        ), arrayOf(
+            Diffn(intArrayOf(0, 1), intArrayOf(5, 5), longArrayOf(), longArrayOf(1, 1),
+                widthVars = intArrayOf(2, 3)),
+            Linear(intArrayOf(1, 1, -1), intArrayOf(0, 2, 4), LinearOp.EQ, 0),
+        ))
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        state.currentLevel = 1
+        check(state.tightenIntMin(4, 10))
+        state.currentFactor = 0
+        check(state.factorAt(0).propagate(state, 0) && state.intDomains[0].min == 10L)
+        check(state.tightenIntMin(4, 11))
+
+        val reason = state.reasonOf(state.intMinAntecedents[0])!!
+
+        val bound = reason.map { Lit.variable(it) }.single { state.atoms.intVar[it] == 4 }
+        assertEquals(10L, state.atoms.threshold[bound])
+    }
+
+    @Test
     fun `two variable obstacles without compulsory parts should block an origin together`() {
         val problem = Problem(0, 8, arrayOf(
             IntDomain(0, 4), IntDomain(0, 2), IntDomain(0, 2),

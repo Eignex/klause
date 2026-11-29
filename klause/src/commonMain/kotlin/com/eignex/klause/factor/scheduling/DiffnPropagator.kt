@@ -138,6 +138,10 @@ internal class DiffnPropagator(
             val height = least(orthogonal, i)
             val oLo = lo(opos[i])
             val oHi = hi(opos[i])
+            val movingPrimary = if (expanded) primary.affineEnd(state, i) else null
+            val movingOrthogonal = if (expanded) orthogonal.affineEnd(state, i) else null
+            val movingPEnd = movingPrimary?.let { saturatedAdd(lo(it.variable), it.cellOffset) } ?: Long.MIN_VALUE
+            val movingOEnd = movingOrthogonal?.let { saturatedAdd(lo(it.variable), it.cellOffset) } ?: Long.MIN_VALUE
             ge(opos[i], oLo)
             le(opos[i], oHi)
             citeSize(primary, i, width)
@@ -161,14 +165,24 @@ internal class DiffnPropagator(
                 val qEnd = if (qLink == null) qBySize
                 else maxOf(qBySize, saturatedAdd(lo(qLink.variable), qLink.cellOffset))
                 if (!expanded && (pHi > pEnd || qHi > qEnd)) continue
-                if (pEnd < from || firstBlockedOrigin(pHi, width) > minOf(to, pEnd)) continue
-                if (qEnd < oLo || firstBlockedOrigin(qHi, height) > minOf(oHi, qEnd)) continue
+                val pEntryBySize = firstBlockedOrigin(pHi, width)
+                val qEntryBySize = firstBlockedOrigin(qHi, height)
+                val pEntry = if (movingPrimary != null && movingPEnd >= pHi) Long.MIN_VALUE else pEntryBySize
+                val qEntry = if (movingOrthogonal != null && movingOEnd >= qHi) Long.MIN_VALUE else qEntryBySize
+                if (pEnd < from || pEntry > minOf(to, pEnd)) continue
+                if (qEnd < oLo || qEntry > minOf(oHi, qEnd)) continue
                 le(pos[j], pHi)
                 if (pLink != null && pEnd > pBySize) ge(pLink.variable, lo(pLink.variable)) else ge(pos[j], pLo)
                 le(opos[j], qHi)
                 if (qLink != null && qEnd > qBySize) ge(qLink.variable, lo(qLink.variable)) else ge(opos[j], qLo)
                 citeSize(primary, j, w)
                 citeSize(orthogonal, j, h)
+                if (movingPrimary != null && pEntry < pEntryBySize) {
+                    ge(movingPrimary.variable, lo(movingPrimary.variable))
+                }
+                if (movingOrthogonal != null && qEntry < qEntryBySize) {
+                    ge(movingOrthogonal.variable, lo(movingOrthogonal.variable))
+                }
             }
         }
 
@@ -330,6 +344,10 @@ internal class DiffnPropagator(
             starts.clear()
             val p = state.intDomains[pos[i]]
             val o = state.intDomains[opos[i]]
+            val movingPrimary = if (expanded) primary.affineEnd(state, i) else null
+            val movingOrthogonal = if (expanded) orthogonal.affineEnd(state, i) else null
+            val movingPEnd = movingPrimary?.let { linkedEndCell(it) } ?: Long.MIN_VALUE
+            val movingOEnd = movingOrthogonal?.let { linkedEndCell(it) } ?: Long.MIN_VALUE
             starts.add(p.min)
             for (j in 0 until n) {
                 state.finiteWork.check()
@@ -340,12 +358,14 @@ internal class DiffnPropagator(
                 val pc = state.intDomains[pos[j]]
                 val pEnd = endCell(primary, j, pc.min, w)
                 if (pEnd < p.min || (!expanded && pc.max > pEnd)) continue
-                val pEntry = firstBlockedOrigin(pc.max, width)
+                val pEntry = if (movingPrimary != null && movingPEnd >= pc.max) Long.MIN_VALUE
+                else firstBlockedOrigin(pc.max, width)
                 if (pEntry > minOf(p.max, pEnd)) continue
                 val oc = state.intDomains[opos[j]]
                 val oEnd = endCell(orthogonal, j, oc.min, h)
                 if (oEnd < o.min || (!expanded && oc.max > oEnd)) continue
-                val oEntry = firstBlockedOrigin(oc.max, height)
+                val oEntry = if (movingOrthogonal != null && movingOEnd >= oc.max) Long.MIN_VALUE
+                else firstBlockedOrigin(oc.max, height)
                 if (oEntry > minOf(o.max, oEnd)) continue
 
                 entries.add(pEntry)
@@ -360,8 +380,11 @@ internal class DiffnPropagator(
         private fun endCell(axis: Axis, i: Int, origin: Long, size: Long): Long {
             val bySize = lastCell(origin, size)
             val link = axis.affineEnd(state, i) ?: return bySize
-            return maxOf(bySize, saturatedAdd(state.intDomains[link.variable].min, link.cellOffset))
+            return maxOf(bySize, linkedEndCell(link))
         }
+
+        private fun linkedEndCell(link: DiffnEnd): Long =
+            saturatedAdd(state.intDomains[link.variable].min, link.cellOffset)
 
         private fun feasibleColumn(column: Long, oMin: Long, oMax: Long, order: IntArray): Boolean {
             var cursor = oMin
