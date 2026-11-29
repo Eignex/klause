@@ -153,7 +153,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** Source LP operation ceiling for controlled comparisons. */
         val sourceLpOperations: ExecutionOption<Int> = ExecutionOption("source-lp-operations", ValueKind.INT)
 
-        /** Checked numerical source-row separation control. */
+        /** Checked source cuts in numerical and open integer feasibility traversal. */
         val sourceCuts: ExecutionOption<Boolean> = ExecutionOption("source-cuts", ValueKind.BOOLEAN)
 
         /** Point-based selection of checked numerical source rows. */
