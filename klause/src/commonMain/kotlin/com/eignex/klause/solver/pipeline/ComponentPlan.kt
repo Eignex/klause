@@ -307,11 +307,7 @@ class ComponentPlan internal constructor(
         val fragment = factorProjections.linearTheoryModel(EncodingTarget.LINEAR,
             selected.selectedTheoryFactorIndices(), cancellation = cancellation,
             completeFiniteConditions = true) ?: return null
-        val route = when {
-            fragment.supportsExactLra() -> ProblemPipeline.EXACT_LRA
-            fragment.supportsExactLira() -> ProblemPipeline.EXACT_LIRA
-            else -> return null
-        }
+        val route = fragment.exactLinearRoute() ?: return null
         return ComponentPlan(spec, intOwners, selected.factorOwners, route, factorProjections = factorProjections,
             encodingFactors = selected.encodingFactors, installedFragment = fragment)
     }

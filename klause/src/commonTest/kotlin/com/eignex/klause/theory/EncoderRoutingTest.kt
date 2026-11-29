@@ -17,6 +17,7 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
@@ -33,6 +34,8 @@ import com.eignex.klause.model.FloatSpec
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SchemaEntry
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveEmphasis
+import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationProjection
@@ -69,8 +72,10 @@ import com.eignex.klause.solver.pipeline.polynomialRequest
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.klause.solver.pipeline.search
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBoolValue
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.theory.qfnra.QfNraResult
@@ -688,6 +693,36 @@ class EncoderRoutingTest {
 
         val model = assertIs<SearchResult.Satisfied>(result).model
         assertEquals(true, model.valueOf(SearchBoolValue(0)))
+    }
+
+    @Test
+    fun `one check should suffice for an encoded Boolean witness`() {
+        val source = assertIs<Problem>(SmtLib.parse("(declare-const b Bool) (assert b)").source.originalSource)
+        val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { null })
+        val plan = assertNotNull(source.prepareExecutionPlan(providers).componentPlan)
+
+        val check = plan.search(source, emptyMap(), maxChecks = 1).use {
+            assertIs<ComponentResult.Consistent>(it.session.initialize())
+            assertIs<ComponentResult.Consistent>(it.session.push(SearchDecision.Bool(Lit.make(0, true))))
+            it.session.check()
+        }
+
+        assertIs<ComponentCheck.Feasible>(check)
+    }
+
+    @Test
+    fun `presolve should reconstruct a Boolean eliminated from linear completion`() {
+        val source = assertIs<Problem>(SmtLib.parse("(declare-const b Bool) (assert b)").source.originalSource)
+        val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { null })
+        val prepared = source.prepareExecutionPlan(providers)
+        val ownership = assertNotNull(prepared.componentPlan)
+        val presolve = PresolveConfig(PresolveEmphasis.OFF, mapOf(PresolvePass.ELIMINATE_BOOL_VARS to true))
+        val request = OpenTheoryRequest(source, componentPlan = ownership, preparedPlan = prepared)
+            .withPresolve(presolve)
+
+        val result = assertIs<OpenTheoryExecution.Satisfy>(OpenTheoryPipeline.execute(request)).result
+
+        assertEquals(true, assertIs<OpenTheoryResult.Sat>(result).assignment.boolValue(0))
     }
 
     @Test
