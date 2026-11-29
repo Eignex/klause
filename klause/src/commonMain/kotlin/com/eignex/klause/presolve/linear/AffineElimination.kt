@@ -227,7 +227,7 @@ internal object AffineSingletons {
             val foldCost = ws.degreeOf(cand.x).toLong() * cand.termVars.size
             cancellation.charge(AFFINE_WORK_WEIGHT * (1L + foldCost))
             fillIn += foldCost
-            order.onFolded(foldOutVariable(problem, ranges, ws, cand))
+            order.onFolded(if (cand.isAlias) ws.alias(problem.numBoolVars, ranges, cand) else ws.fold(ranges, cand))
             replacement?.invoke()
             if (partnerDomain != null) checkNotNull(domains)[cand.termVars[0]] = partnerDomain
             eliminated[cand.x] = true
@@ -661,10 +661,6 @@ internal object AffineSingletons {
         // and is rejected by the candidate gate.
         fun nextEqId(from: Int): Int
     }
-
-    // Returns the lowest stable id whose candidacy the fold can newly establish, where the scan may resume.
-    private fun foldOutVariable(problem: Problem, ranges: ColumnRanges, ws: AffineWorkingSet, c: AffineCandidate): Int =
-        if (c.isAlias) ws.alias(problem, ranges, c) else ws.fold(ranges, c)
 
     private fun domainBoundsOverflow(ranges: ColumnRanges, c: AffineCandidate): Boolean = try {
         if (ranges.hasUpper(c.x)) subExact(ranges.max(c.x), c.constTerm)

@@ -370,6 +370,24 @@ class AffineEliminationTest {
     }
 
     @Test
+    fun `chained aliases should coalesce reified terms on the surviving column`() {
+        val source = Problem(2, 3, Array(3) { IntDomain(0, 4) }, listOf(
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 0),
+            ReifiedLinear(1, intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 6),
+        ))
+        val expected = ReifiedLinear(1, intArrayOf(3), intArrayOf(2), LinearOp.LE, 6)
+
+        val delta = Presolve.eliminateAffineSingletons(
+            source.bake(),
+            objectiveIntVars = setOf(2),
+            pivotOrder = AffinePivotOrder.STABLE_ID,
+        )
+
+        assertEquals(expected.structuralKey(), delta.addedFactors.single().structuralKey())
+    }
+
+    @Test
     fun `an alias should stay when remapping its linear row would overflow`() {
         val problem = Problem(
             numBoolVars = 0,

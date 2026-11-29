@@ -2,20 +2,31 @@ package com.eignex.klause.ir
 
 import com.eignex.util.arrays.emptyIntArray
 
-/** Owned renumbering of source variables: `newId = map(oldId)`, one captured table per namespace. */
-class VarRemap private constructor(bools: IntArray, ints: IntArray, reals: IntArray, borrowed: Boolean) {
+/** Owned renumbering of source variables: `newId = map(oldId)`. */
+class VarRemap private constructor(
+    private val bools: IntArray?,
+    private val ints: IntArray?,
+    private val reals: IntArray,
+    /** Number of Boolean variables this remap covers. */
+    val boolCount: Int,
+    /** Number of integer columns this remap covers. */
+    val intCount: Int,
+    private val aliasSource: Int = -1,
+    private val aliasTarget: Int = -1,
+) {
     /** Capture the caller's source renumbering tables. */
     constructor(bools: IntArray, ints: IntArray, reals: IntArray = emptyIntArray()) :
-        this(bools, ints, reals, borrowed = false)
-
-    private val bools = if (borrowed) bools else bools.copyOf()
-    private val ints = if (borrowed) ints else ints.copyOf()
-    private val reals = if (borrowed) reals else reals.copyOf()
+        this(bools.copyOf(), ints.copyOf(), reals.copyOf(), bools.size, ints.size)
 
     internal companion object {
         // Refinement reads a mutable owner's tables only within one synchronous workspace operation.
         internal fun borrowed(bools: IntArray, ints: IntArray): VarRemap =
-            VarRemap(bools, ints, emptyIntArray(), borrowed = true)
+            VarRemap(bools, ints, emptyIntArray(), bools.size, ints.size)
+
+        internal fun intAlias(boolCount: Int, intCount: Int, source: Int, target: Int): VarRemap {
+            require(source in 0 until intCount && target in 0 until intCount)
+            return VarRemap(null, null, emptyIntArray(), boolCount, intCount, source, target)
+        }
     }
 
     /** Renumber a source Boolean, or null when the variable is absent from the target. */
@@ -27,34 +38,32 @@ class VarRemap private constructor(bools: IntArray, ints: IntArray, reals: IntAr
     /** Renumber a source real, retaining its identity when no real table is supplied. */
     fun real(id: SourceRealId): SourceRealId? = real(id.index).takeIf { it >= 0 }?.let(::SourceRealId)
 
-    /** Number of Boolean variables this remap covers. */
-    val boolCount: Int get() = bools.size
-
-    /** Number of integer columns this remap covers. */
-    val intCount: Int get() = ints.size
-
     /** The new id of Boolean variable [id]. */
-    fun bool(id: Int): Int = bools[id]
+    fun bool(id: Int): Int = bools?.get(id) ?: identity(id, boolCount)
 
     /** The new id of integer column [id]. */
-    fun int(id: Int): Int = ints[id]
+    fun int(id: Int): Int = ints?.get(id) ?: if (id == aliasSource) aliasTarget else identity(id, intCount)
 
     /** The new id of real column [id], or [id] when no real map is supplied. */
     fun real(id: Int): Int = if (reals.isEmpty()) id else reals[id]
 
     /** [ids] with every Boolean variable renumbered. */
-    fun bools(ids: IntArray): IntArray = IntArray(ids.size) { bools[ids[it]] }
+    fun bools(ids: IntArray): IntArray = IntArray(ids.size) { bool(ids[it]) }
 
     /** [ids] with every integer column renumbered. */
-    fun ints(ids: IntArray): IntArray = IntArray(ids.size) { ints[ids[it]] }
+    fun ints(ids: IntArray): IntArray = IntArray(ids.size) { int(ids[it]) }
 
     /** [ids] with every real column renumbered. */
     fun reals(ids: IntArray): IntArray = if (reals.isEmpty()) ids.copyOf() else IntArray(ids.size) { reals[ids[it]] }
 
     /** [lits] with variables renumbered and signs preserved. */
-    fun lits(lits: IntArray): IntArray =
-        IntArray(lits.size) { Lit.make(bools[Lit.variable(lits[it])], Lit.isPositive(lits[it])) }
+    fun lits(lits: IntArray): IntArray = IntArray(lits.size) { lit(lits[it]) }
 
     /** The same literal over the renumbered variable. */
-    fun lit(literal: Int): Int = Lit.make(bools[Lit.variable(literal)], Lit.isPositive(literal))
+    fun lit(literal: Int): Int = Lit.make(bool(Lit.variable(literal)), Lit.isPositive(literal))
+
+    private fun identity(id: Int, count: Int): Int {
+        if (id !in 0 until count) throw IndexOutOfBoundsException("Source index $id out of bounds for size $count")
+        return id
+    }
 }
