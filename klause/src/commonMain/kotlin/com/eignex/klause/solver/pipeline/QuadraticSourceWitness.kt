@@ -23,30 +23,41 @@ internal fun checkQuadraticSourceWitness(
     point: Sample,
     cancellation: ExecutionControl,
     limits: PolynomialLimits,
-): SourceEvidenceCheck = try {
-    val arithmetic = PolynomialArithmetic(cancellation, limits)
-    arithmetic.step()
-    if (point.numBoolVars != plan.sourceBoolCount || point.numIntVars != plan.sourceIntCount ||
-        point.numRealVars != plan.sourceRealCount
-    ) SourceEvidenceCheck.Rejected("quadratic witness has different source coordinates")
-    else when (val source = plan.originalSource) {
-        is PolynomialRealProblem -> checkProjectedPolynomialWitness(source, point, cancellation, limits)
-        is NonlinearIntegerProblem -> checkQuadraticIntegerWitness(source, point, cancellation, arithmetic, limits)
-        is Problem -> {
-            val projection = (plan.execution as? PreparedExecution.NonlinearInteger)?.projection
-            if (projection != null) {
-                checkQuadraticIntegerWitness(projection.formula, point, cancellation, arithmetic, limits)
-            } else checkQuadraticIrWitness(plan, point, cancellation, arithmetic, limits)
-        }
-        else -> SourceEvidenceCheck.Unavailable("quadratic source has no installed witness checker")
-    }
-} catch (_: PolynomialInterrupted) {
-    SourceEvidenceCheck.Unavailable("quadratic source witness checking interrupted")
-} catch (_: PolynomialResourceLimit) {
-    SourceEvidenceCheck.Unavailable("quadratic source witness checking exceeded representation limits")
-}
+): SourceEvidenceCheck = prepareQuadraticSourceWitness(plan, point, cancellation, limits).finishSourceCheck()
 
-private fun checkQuadraticIntegerWitness(
+internal fun prepareQuadraticSourceWitness(
+    plan: PreparedSourcePlan,
+    point: Sample,
+    cancellation: ExecutionControl,
+    limits: PolynomialLimits,
+): Iterator<SourceEvidenceCheck?> = sequence {
+    val verdict = try {
+        val arithmetic = PolynomialArithmetic(cancellation, limits)
+        arithmetic.step()
+        if (point.numBoolVars != plan.sourceBoolCount || point.numIntVars != plan.sourceIntCount ||
+            point.numRealVars != plan.sourceRealCount
+        ) SourceEvidenceCheck.Rejected("quadratic witness has different source coordinates")
+        else when (val source = plan.originalSource) {
+            is PolynomialRealProblem -> resumeSourceCheck(prepareProjectedPolynomialWitness(source, point,
+                cancellation, limits))
+            is NonlinearIntegerProblem -> checkQuadraticIntegerWitness(source, point, cancellation, arithmetic, limits)
+            is Problem -> {
+                val projection = (plan.execution as? PreparedExecution.NonlinearInteger)?.projection
+                if (projection != null) {
+                    checkQuadraticIntegerWitness(projection.formula, point, cancellation, arithmetic, limits)
+                } else checkQuadraticIrWitness(plan, point, cancellation, arithmetic, limits)
+            }
+            else -> SourceEvidenceCheck.Unavailable("quadratic source has no installed witness checker")
+        }
+    } catch (_: PolynomialInterrupted) {
+        SourceEvidenceCheck.Unavailable("quadratic source witness checking interrupted")
+    } catch (_: PolynomialResourceLimit) {
+        SourceEvidenceCheck.Unavailable("quadratic source witness checking exceeded representation limits")
+    }
+    yield(verdict)
+}.iterator()
+
+private suspend fun SequenceScope<SourceEvidenceCheck?>.checkQuadraticIntegerWitness(
     source: NonlinearIntegerProblem,
     point: Sample,
     cancellation: ExecutionControl,
@@ -65,7 +76,7 @@ private fun checkQuadraticIntegerWitness(
         point.bools, values, cancellation, arithmetic, limits)
 }
 
-private fun checkQuadraticIrWitness(
+private suspend fun SequenceScope<SourceEvidenceCheck?>.checkQuadraticIrWitness(
     plan: PreparedSourcePlan,
     point: Sample,
     cancellation: ExecutionControl,

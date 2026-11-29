@@ -1,7 +1,6 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.EnvelopeInterval
 import com.eignex.util.numbers.BigFraction
@@ -11,7 +10,7 @@ internal sealed interface PolynomialLpStep {
     data object Pending : PolynomialLpStep
     data object Unavailable : PolynomialLpStep
     data object Refuted : PolynomialLpStep
-    class Witness(val assignment: QfNraAssignment) : PolynomialLpStep
+    class Proposal(val point: List<BigFraction>) : PolynomialLpStep
 }
 
 // Closed bisection children cover their parent's source-proved box. Their envelopes stay node-local.
@@ -24,16 +23,30 @@ internal class PolynomialLpPruning(
     private val pending = ArrayDeque<Map<Int, EnvelopeInterval>>().apply { addLast(emptyMap()) }
     private var windows: Map<Int, EnvelopeInterval> = emptyMap()
     private var current: PolynomialLpRelaxation? = null
+    private var proposed: List<BigFraction>? = null
     private var closed = false
     private var tightened = false
 
-    fun advance(witnessCheck: (List<BigFraction>) -> QfNraAssignment?): PolynomialLpStep = try {
-        advanceAdmitted(witnessCheck)
-    } catch (_: PolynomialResourceLimit) {
-        unavailable()
+    fun advance(allowance: Long): PolynomialLpStep = work.envelope(allowance, ::advanceAdmitted) ?: unavailable()
+
+    fun centeredWitness(
+        accepted: QfNraAssignment,
+        allowance: Long,
+        witnessCheck: (List<BigFraction>) -> QfNraAssignment?,
+    ): QfNraAssignment {
+        val point = checkNotNull(proposed)
+        val relaxation = checkNotNull(current)
+        return try {
+            work.envelope(allowance) {
+                val centered = relaxation.center(point) { work.envelopeQueries++ }
+                witnessCheck(centered) ?: accepted
+            } ?: accepted
+        } finally {
+            close()
+        }
     }
 
-    private fun advanceAdmitted(witnessCheck: (List<BigFraction>) -> QfNraAssignment?): PolynomialLpStep {
+    private fun advanceAdmitted(): PolynomialLpStep {
         check(!closed)
         val relaxation = current ?: run {
             if (pending.isEmpty()) return PolynomialLpStep.Refuted
@@ -41,21 +54,8 @@ internal class PolynomialLpPruning(
             PolynomialLpRelaxation.prepare(atoms, variables, arithmetic, work, windows)
                 ?.also { current = it } ?: return unavailable()
         }
-        val solved = relaxation.solve()
-        work.envelopeQueries++
-        arithmetic.step()
-        if (solved?.verdict == LpVerdict.INFEASIBLE) {
-            work.envelopeRefutations++
-            retire()
-            return if (pending.isEmpty()) PolynomialLpStep.Refuted else PolynomialLpStep.Pending
-        }
-        val point = solved?.exactPrimal ?: return unavailable()
-        witnessCheck(point)?.let { original ->
-            val centered = relaxation.center(point) { work.envelopeQueries++ }
-            val witness = witnessCheck(centered) ?: original
-            close()
-            return PolynomialLpStep.Witness(witness)
-        }
+        val point = proposed ?: return propose(relaxation)
+        proposed = null
         if (relaxation.refine(point)) {
             work.envelopeRefinements++
             return PolynomialLpStep.Pending
@@ -81,6 +81,20 @@ internal class PolynomialLpPruning(
         return PolynomialLpStep.Pending
     }
 
+    private fun propose(relaxation: PolynomialLpRelaxation): PolynomialLpStep {
+        arithmetic.step()
+        val solved = relaxation.solve()
+        work.envelopeQueries++
+        if (solved?.verdict == LpVerdict.INFEASIBLE) {
+            work.envelopeRefutations++
+            retire()
+            return if (pending.isEmpty()) PolynomialLpStep.Refuted else PolynomialLpStep.Pending
+        }
+        val point = solved?.exactPrimal ?: return unavailable()
+        proposed = point
+        return PolynomialLpStep.Proposal(point)
+    }
+
     private fun unavailable(): PolynomialLpStep {
         close()
         return PolynomialLpStep.Unavailable
@@ -89,6 +103,7 @@ internal class PolynomialLpPruning(
     private fun retire() {
         current?.close()
         current = null
+        proposed = null
         tightened = false
     }
 

@@ -463,6 +463,19 @@ can be reused for a later Boolean-only condition after a charged scan confirms
 every pin; no refutation is reused across conditions. Published algebraic scalars
 outlive the invocation.
 
+A reduced candidate stays with its search snapshot through reconstruction and
+the exact recheck. The caller's remaining work and stop token govern that check.
+Publication waits for completion. An LP point that already passes the source check
+survives a local centering refusal. For quadratic results, final publication can
+reuse the original-source check for the same reduced incumbent. Acceptance of the
+point and authority for an objective bound are checked separately.
+
+Original-source publication retains reconstructed coordinates, completed rounding
+splits and the current neighboring-point traversal between advances. Checks of
+binary64 and decimal coordinates use the same work allowance as reconstruction.
+The optional neighboring-point search has a local stop so recovery can seek a
+different exact point. Its attempts still debit the containing allowance.
+
 ### Implementation
 
 [SharedPolynomialModel](../klause/src/commonMain/kotlin/com/eignex/klause/solver/pipeline/SharedPolynomialModel.kt)
