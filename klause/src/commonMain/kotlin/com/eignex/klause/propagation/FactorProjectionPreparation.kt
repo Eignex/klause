@@ -1,13 +1,38 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.table.internals.MddTransitionIndex
 import com.eignex.klause.factor.table.internals.TableGroupCache
+import com.eignex.klause.ir.Problem
 
-internal class FactorProjectionPreparation {
+internal class FactorProjectionPreparation(private val stableSource: Problem?) {
     private val tables = HashMap<TableRelation, TableGroupCache>()
     private val diagrams = HashMap<DiagramRelation, MddTransitionIndex>()
+    private var diffnEndIndex: DiffnEndIndex? = null
+
+    fun prepareDiffnEndIndex(): Sequence<Unit> = sequence {
+        val problem = stableSource ?: return@sequence
+        if (diffnEndIndex != null) return@sequence
+        val index = DiffnEndIndex()
+        for ((id, factor) in problem.factors.withIndex()) {
+            if (factor is Diffn) index.addRectangles(factor)
+            if ((id + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
+        }
+        for ((id, factor) in problem.factors.withIndex()) {
+            if (factor is Linear) index.addRow(id, factor)
+            if ((id + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
+        }
+        diffnEndIndex = index
+    }
+
+    fun diffnEnds(factor: Diffn): DiffnEnds? {
+        if (stableSource == null || !factor.varSize) return null
+        if (diffnEndIndex == null) prepareDiffnEndIndex().forEach { }
+        return checkNotNull(diffnEndIndex).links(factor)
+    }
 
     fun tableCache(table: Table): TableGroupCache = tables.getOrPut(
         TableRelation(table.arity, table.tuples, table.hi),
