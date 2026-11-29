@@ -248,6 +248,26 @@ class OpenTheorySolverTest {
     }
 
     @Test
+    fun `a disjoint finite peer should retain root signed guard propagation`() {
+        val open = Bits(4).also { bits -> repeat(3) { bits.set(it) } }
+        val model = Problem(
+            numBoolVars = 1,
+            intBounds = IntBounds.fromModelBounds(LongArray(4), LongArray(4), open, open),
+            factors = arrayOf(
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
+                ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.GE, 1),
+            ),
+        )
+        val plan = model.componentPlan()
+
+        plan.search(model, plan.cpSourceDomains(model)).use { planned ->
+            assertIs<ComponentResult.Consistent>(planned.session.initialize())
+            assertEquals(false, planned.session.boolValue(0))
+        }
+    }
+
+    @Test
     fun `transient integer bounds should not prevent a sibling witness`() {
         val open = Bits.full(1)
         val model = Problem(

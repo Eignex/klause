@@ -5,7 +5,6 @@ import com.eignex.klause.arithmetic.difference.DifferenceFragment
 import com.eignex.klause.arithmetic.difference.Potentials
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.differenceFragmentOf
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
@@ -28,9 +27,6 @@ internal class IntegerDifferencePropagation private constructor(
     val hasRelativeBranches: Boolean get() = relative != null
 
     fun covers(bound: SourceBoundAtom): Boolean = relative?.covers(bound) == true
-
-    fun decision(literal: Int): SearchDecision.Theory? =
-        relative?.decision(literal)?.let { SearchDecision.Theory(it) }
 
     fun nextBranch(context: SearchContext, stop: ExecutionControl): List<SearchDecision>? =
         relative?.nextBranch(context, stop)
@@ -114,14 +110,17 @@ internal class IntegerDifferencePropagation private constructor(
     }
 
     companion object {
-        fun prepare(model: Problem, stop: ExecutionControl): IntegerDifferencePropagation? {
-            if (model.numIntVars == 0 || model.numRealVars != 0) return null
-            val fragment = differenceFragmentOf(model.factors, model.numIntVars, model.intBounds,
-                complete = true, stop = stop) ?: return null
+        fun prepare(
+            fragment: DifferenceFragment,
+            numBools: Int,
+            entirelyOpen: Boolean,
+            stop: ExecutionControl,
+        ): IntegerDifferencePropagation? {
             if (!fragment.carriesAPotential()) return null
-            val guards = IntegerDifferenceGuards.create(fragment, model.numBoolVars, stop)
-            val relative = if (model.numBoolVars > 0)
-                RelativeIntegerBranches.create(fragment, model.numBoolVars, stop) else null
+            val guards = IntegerDifferenceGuards.create(fragment, numBools, stop)
+            if (!entirelyOpen && guards == null) return null
+            val relative = if (entirelyOpen && numBools > 0)
+                RelativeIntegerBranches.create(fragment, numBools, stop) else null
             stop.charge(fragment.edges.size.toLong() * 5L + fragment.numNodes)
             return if (stop()) null else IntegerDifferencePropagation(fragment, guards, relative)
         }

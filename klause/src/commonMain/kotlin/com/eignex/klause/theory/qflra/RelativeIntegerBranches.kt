@@ -3,7 +3,6 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceFragment
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.solver.search.RegisteredTheoryDecision
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchIntValue
@@ -11,7 +10,6 @@ import com.eignex.klause.solver.search.SearchTheoryAtom
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExactOrNull
 
@@ -25,13 +23,11 @@ internal class RelativeIntegerBranches private constructor(
     private var graph = source
     private var closed = false
     private val sourceBounds = HashSet<SourceBoundAtom>()
-    private val decisions = MutableIntObjectMap<RegisteredTheoryDecision>()
     var numBools: Int = sourceBools
         private set
 
     val fragment: DifferenceFragment get() = graph
     fun covers(bound: SourceBoundAtom): Boolean = bound in sourceBounds
-    fun decision(literal: Int): RegisteredTheoryDecision? = decisions[literal]
 
     fun nextBranch(context: SearchContext, stop: ExecutionControl): List<SearchDecision>? {
         if (closed) return null
@@ -45,46 +41,63 @@ internal class RelativeIntegerBranches private constructor(
             for (split in splits[index]) {
                 stop.charge(1)
                 if (stopped(context, stop)) return null
-                when (context.boolValue(Lit.variable(split.atom.positive.literal))) {
+                when (upperSelected(split.atom, context)) {
                     true -> upper = minOf(upper, split.threshold)
                     false -> lower = maxOf(lower, split.threshold + 1)
                     null -> Unit
                 }
             }
-            if (lower >= upper) continue
-            val threshold = lower + (upper - lower) / 2
-            val prior = splits[index].firstOrNull { it.threshold == threshold }
-            if (prior != null) return alternatives(prior.atom, threshold, interval.preferred)
-            if (graph.edges.size > MAX_EDGES - 2) return null
-            stop.charge(graph.edges.size * 4L + graph.numNodes * GRAPH_NODE_UNITS + 2L)
-            if (stopped(context, stop)) return null
-            val atom = SourceBoundAtom.integerSplit(context, listOf(
-                SourceBoundTerm(SearchIntValue(interval.to), BigFraction.ONE),
-                SourceBoundTerm(SearchIntValue(interval.from), BigFraction.ONE.negated()),
-            ), BigFraction.ofLong(threshold)) ?: return null
-            val edges = ArrayList<DifferenceEdge>(graph.edges.size + 2)
-            edges.addAll(graph.edges)
-            edges += DifferenceEdge(interval.from, interval.to, threshold, atom.positive.literal)
-            edges += DifferenceEdge(interval.to, interval.from, -threshold - 1, atom.negative.literal)
-            val extended = DifferenceFragment(edges)
-            if (!extended.carriesAPotential() || stopped(context, stop)) return null
-            graph = extended
-            sourceBounds += atom.positive.payload as SourceBoundAtom
-            sourceBounds += atom.negative.payload as SourceBoundAtom
-            decisions.put(atom.positive.literal, atom.positive)
-            decisions.put(atom.negative.literal, atom.negative)
-            numBools = maxOf(numBools, Lit.variable(atom.positive.literal) + 1)
-            splits[index] += Split(threshold, atom)
-            return alternatives(atom, threshold, interval.preferred)
+            while (lower < upper) {
+                val threshold = lower + (upper - lower) / 2
+                val prior = splits[index].firstOrNull { it.threshold == threshold }
+                val atom = prior?.atom ?: registerSplit(index, interval, threshold, context, stop) ?: return null
+                when (upperSelected(atom, context)) {
+                    true -> upper = threshold
+                    false -> lower = threshold + 1
+                    null -> return alternatives(atom, threshold, interval.preferred)
+                }
+            }
         }
         return null
+    }
+
+    private fun upperSelected(atom: SearchTheoryAtom, context: SearchContext): Boolean? {
+        val literal = atom.positive.literal
+        return context.boolValue(Lit.variable(literal))?.let { it == Lit.isPositive(literal) }
+    }
+
+    private fun registerSplit(
+        index: Int,
+        interval: Interval,
+        threshold: Long,
+        context: SearchContext,
+        stop: ExecutionControl,
+    ): SearchTheoryAtom? {
+        if (graph.edges.size > MAX_EDGES - 2) return null
+        stop.charge(graph.edges.size * 4L + graph.numNodes * GRAPH_NODE_UNITS + 2L)
+        if (stopped(context, stop)) return null
+        val atom = SourceBoundAtom.integerSplit(context, listOf(
+            SourceBoundTerm(SearchIntValue(interval.to), BigFraction.ONE),
+            SourceBoundTerm(SearchIntValue(interval.from), BigFraction.ONE.negated()),
+        ), BigFraction.ofLong(threshold)) ?: return null
+        val edges = ArrayList<DifferenceEdge>(graph.edges.size + 2)
+        edges.addAll(graph.edges)
+        edges += DifferenceEdge(interval.from, interval.to, threshold, atom.positive.literal)
+        edges += DifferenceEdge(interval.to, interval.from, -threshold - 1, atom.negative.literal)
+        val extended = DifferenceFragment(edges)
+        if (!extended.carriesAPotential() || stopped(context, stop)) return null
+        graph = extended
+        sourceBounds += atom.positive.payload as SourceBoundAtom
+        sourceBounds += atom.negative.payload as SourceBoundAtom
+        numBools = maxOf(numBools, Lit.variable(atom.positive.literal) + 1)
+        splits[index] += Split(threshold, atom)
+        return atom
     }
 
     fun close() {
         closed = true
         splits.forEach { it.clear() }
         sourceBounds.clear()
-        decisions.clear()
         graph = source
         numBools = sourceBools
     }

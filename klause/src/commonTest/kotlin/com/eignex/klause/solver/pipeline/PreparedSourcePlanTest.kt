@@ -545,8 +545,7 @@ class PreparedSourcePlanTest {
                     when {
                         factor === clause && target == EncodingTarget.LINEAR -> Encoder(EncoderSupport.UNSUPPORTED)
                         factor !== clause || target != EncodingTarget.DIFFERENCE -> selected
-                        else ->
-                        Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
+                        else -> Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
                             clauseInstallations++
                             val guard = encoding.guard()
                             encoding.define(guard, LinearEncodingFormula.Relation(assertNotNull(view.linearForm)))

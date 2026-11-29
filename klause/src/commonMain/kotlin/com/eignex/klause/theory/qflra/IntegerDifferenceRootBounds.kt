@@ -3,8 +3,6 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceFragment
 import com.eignex.klause.arithmetic.difference.ShortestPaths
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.differenceFragmentOf
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
@@ -13,20 +11,17 @@ import com.eignex.klause.util.ExecutionControl
 private const val ROOT_PATH_WORK_LIMIT = 65_536L
 
 internal fun publishIntegerDifferenceRootBounds(
-    model: Problem,
+    source: DifferenceFragment,
+    numIntVars: Int,
     finite: IntArray,
     context: SearchContext,
     stop: ExecutionControl,
 ): ComponentResult {
-    if (finite.isEmpty() || model.numRealVars != 0 || context.decisionLevel != 0) {
+    if (finite.isEmpty() || context.decisionLevel != 0) {
         return ComponentResult.Consistent
     }
-    val source = differenceFragmentOf(model.factors, model.numIntVars, model.intBounds,
-        complete = true, stop = stop) ?: return if (stop()) ComponentResult.Indeterminate else ComponentResult.Consistent
-    val sweep = source.edges.size.toLong() + 2L * source.numNodes
-    if (source.numNodes > ROOT_PATH_WORK_LIMIT / sweep / 2) return ComponentResult.Consistent
     val edges = ArrayList<DifferenceEdge>()
-    val connected = BooleanArray(model.numIntVars)
+    val connected = BooleanArray(numIntVars)
     for (edge in source.edges) {
         if (edge.guard != DifferenceEdge.ALWAYS) continue
         edges += edge
@@ -43,13 +38,10 @@ internal fun publishIntegerDifferenceRootBounds(
             edges += DifferenceEdge(variable, DifferenceFragment.ZERO, -it)
         }
     }
-    stop.charge(sweep * 2L * source.numNodes)
-    if (stop()) return ComponentResult.Indeterminate
     val fragment = DifferenceFragment(edges)
     if (!fragment.carriesAPotential()) return ComponentResult.Consistent
-    val graph = fragment.graph()
-    val upper = graph.shortestPaths(fragment.zeroNode, cancelled = stop::isCancelled)
-    val negatedLower = graph.shortestPaths(fragment.zeroNode, reversed = true, cancelled = stop::isCancelled)
+    val (upper, negatedLower) = fragment.rootPaths(stop)
+        ?: return if (stop()) ComponentResult.Indeterminate else ComponentResult.Consistent
     if (stop()) return ComponentResult.Indeterminate
     if (upper == ShortestPaths.Infeasible || negatedLower == ShortestPaths.Infeasible) {
         return ComponentResult.Conflict()
@@ -72,4 +64,31 @@ internal fun publishIntegerDifferenceRootBounds(
         }
     }
     return ComponentResult.Consistent
+}
+
+private fun DifferenceFragment.rootPaths(stop: ExecutionControl): Pair<ShortestPaths, ShortestPaths>? {
+    val construction = edges.size * 4L
+    val workPerNode = 4L + edges.size * 2L
+    if (numNodes > (ROOT_PATH_WORK_LIMIT - construction) / workPerNode) return null
+    val maximum = (construction + numNodes * workPerNode).toInt()
+    val work = stop.admission?.takeIf { it.metered }
+    val reservation = work?.reserve(maximum)
+    if (work != null && (reservation == null || reservation.capacity < maximum)) {
+        reservation?.settle(0)
+        return null
+    }
+    var used = 0
+    val charge: (Long) -> Unit = if (reservation == null) stop::charge else { used += it.toInt() }
+    return try {
+        if (stop()) return null
+        val graph = graph()
+        charge(construction)
+        val upper = graph.shortestPaths(zeroNode, cancelled = stop::isCancelled, onWork = charge)
+        if (stop()) return null
+        val negatedLower = graph.shortestPaths(zeroNode, reversed = true, cancelled = stop::isCancelled,
+            onWork = charge)
+        upper to negatedLower
+    } finally {
+        reservation?.settle(used)
+    }
 }
