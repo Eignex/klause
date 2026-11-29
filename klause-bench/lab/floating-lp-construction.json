@@ -1,0 +1,9 @@
+{
+  "main": "com.eignex.klause.bench.lab.FloatingLpConstructionAdapterKt",
+  "classpath": ["klause-bench/build/install/klause-bench/lib/*"],
+  "buildTasks": [":klause:stageLpProfileJvm", ":klause-bench:installDist"],
+  "jvmArgs": ["-Xmx512m", "-XX:ActiveProcessorCount=1"],
+  "runtime": {"java": 25, "tools": [], "environment": {}},
+  "workspaceInputs": ["klause-bench/build/install", "klause/build/lp-profile/jvm"],
+  "sourceHistory": "snapshot"
+}
