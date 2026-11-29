@@ -261,19 +261,28 @@ internal class LpScopedSolver(
         refinementLimits: LpRefinementLimits = context.refinementLimits,
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+        certificationProbe: ExactCertificationProbe? = null,
     ): CertifiedLpResult? {
         requireAvailable()
         if (closed || token()) return null
         if (state.conflict != null) discardFloatProgress()
-        certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)?.let {
+        val boundConflict = if (state.conflict == null) {
+            certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)
+        } else certificationProbe.measureBoundary("BOUND_CONFLICT") {
+            certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)
+        }
+        boundConflict?.let {
             if (token()) return null
             lastResult = it
             lastMetrics = LpSolveMetrics()
             lastFloatTermination = null
             return it
         }
-        val attempt = solveFloat(warm, token) ?: return null
-        val certified = certifyLpResult(
+        val priorPreparation = preparationWork
+        val attempt = certificationProbe.measureBoundary("FLOAT_QUERY") { solveFloat(warm, token) }
+        certificationProbe?.floated(lastMetrics, lastFloatTermination, preparationWork - priorPreparation)
+        if (attempt == null) return null
+        val certified = certificationProbe.measureBoundary("CERTIFICATION") { certifyLpResult(
             requireNotNull(state.ownerWorkingModel()),
             attempt.first,
             attempt.second,
@@ -298,7 +307,8 @@ internal class LpScopedSolver(
             ),
             reconstructionLimits = context.reconstructionLimits,
             basisLimits = context.basisLimits,
-        )
+            certificationProbe = certificationProbe,
+        ) }
         if (token()) return null
         lastResult = certified
         return certified
