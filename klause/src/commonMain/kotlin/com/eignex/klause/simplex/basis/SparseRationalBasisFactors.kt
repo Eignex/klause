@@ -27,7 +27,7 @@ internal fun factorRationalColumns(
     val cells = n.toLong() * n
     meter.step(n.toLong())
     val entries = columns.sumOf { it.size.toLong() }
-    if (n < 4 || 2L * entries >= cells) {
+    if (n < 4 || denseRationalBasis(n, entries)) {
         denseFromColumns(columns, order, meter)
     } else {
         try {
@@ -40,6 +40,9 @@ internal fun factorRationalColumns(
         }
     }
 }
+
+internal fun denseRationalBasis(dimension: Int, entries: Long): Boolean =
+    2L * entries >= dimension.toLong() * dimension
 
 private fun denseFromColumns(
     columns: List<List<Pair<Int, BigFraction>>>,
@@ -123,19 +126,26 @@ private class IntegerBasisArithmetic(private val meter: RationalMeter) {
         return meter.visit(BigFraction.of(a, b))
     }
 
-    fun scaledRatio(a: BigInt, b: BigInt, scale: BigInt, unscale: BigInt): BigFraction {
+    fun scaledRatio(a: BigInt, b: BigInt, scale: BigFraction, unscale: BigFraction): BigFraction {
         if (scale == unscale) return ratio(a, b)
         val value = ratio(a, b)
-        val scaling = ratio(scale, unscale)
-        val crossNumerator = gcd(value.num, scaling.den)
-        val crossDenominator = gcd(scaling.num, value.den)
-        return ratio(
-            times(exactDivide(value.num, crossNumerator), exactDivide(scaling.num, crossDenominator)),
-            times(exactDivide(value.den, crossDenominator), exactDivide(scaling.den, crossNumerator)),
-        )
+        meter.allocate(128L)
+        val numerator = arrayOf(value.num, scale.num, unscale.den)
+        val denominator = arrayOf(value.den, scale.den, unscale.num)
+        // Cancel across all three reduced fractions before multiplying any of their terms.
+        for (i in numerator.indices) {
+            for (j in denominator.indices) {
+                if (i == j) continue
+                val common = gcd(numerator[i], denominator[j])
+                numerator[i] = exactDivide(numerator[i], common)
+                denominator[j] = exactDivide(denominator[j], common)
+            }
+        }
+        return ratio(times(times(numerator[0], numerator[1]), numerator[2]),
+            times(times(denominator[0], denominator[1]), denominator[2]))
     }
 
-    private fun gcd(a: BigInt, b: BigInt): BigInt {
+    fun gcd(a: BigInt, b: BigInt): BigInt {
         if (a == BIG_ONE || b == BIG_ONE) return BIG_ONE
         meter.arithmetic(maxOf(a.magnitudeBitLength(), b.magnitudeBitLength()).toLong())
         return a.gcd(b)
@@ -155,7 +165,7 @@ private class FractionFreeElimination(
     private val n = source.size
     private val integer = IntegerBasisArithmetic(meter)
     private val heapDepth = Int.SIZE_BITS - n.countLeadingZeroBits()
-    private val rowScale: Array<BigInt>
+    private val rowScale: Array<BigFraction>
     private val rows: Array<MutableIntObjectMap<SchurEntry>?>
     private val columns: Array<IntHashSet?>
     private val rowHighWater: IntArray
@@ -168,7 +178,7 @@ private class FractionFreeElimination(
     init {
         meter.step(n.toLong())
         meter.allocate(512L + n * 512L)
-        rowScale = Array(n) { BIG_ONE }
+        rowScale = Array(n) { BigFraction.ONE }
         rows = Array(n) { MutableIntObjectMap(initialCapacity = 1) }
         columns = Array(n) { IntHashSet(initialCapacity = 1) }
         rowHighWater = IntArray(n)
@@ -185,19 +195,33 @@ private class FractionFreeElimination(
     }
 
     private fun clearDenominators(source: List<List<Pair<Int, BigFraction>>>) {
+        meter.array(n)
+        meter.array(n)
+        val denominators = Array(n) { BIG_ONE }
+        val contents = Array(n) { BIG_ZERO }
         for (column in source) {
             meter.step()
             for ((row, value) in column) {
                 meter.visit(value)
                 inputBits = maxOf(inputBits, value.num.magnitudeBitLength(), value.den.magnitudeBitLength())
-                rowScale[row] = integer.lcm(rowScale[row], value.den)
+                denominators[row] = integer.lcm(denominators[row], value.den)
+                contents[row] = integer.gcd(contents[row], value.num)
             }
+        }
+        for (row in rowScale.indices) {
+            meter.step()
+            // A prime in the LCM cannot divide the cleared row's content: a coefficient with maximal
+            // exponent in its denominator has a coprime numerator and no remaining factor of that prime.
+            val content = contents[row]
+            if (content != BIG_ZERO) rowScale[row] = integer.ratio(denominators[row], content)
         }
         for (column in source.indices) {
             meter.step()
             for ((row, value) in source[column]) {
-                val multiplier = integer.exactDivide(rowScale[row], value.den)
-                update(row, column, integer.times(value.num, multiplier), 0)
+                val scale = rowScale[row]
+                val multiplier = integer.exactDivide(scale.num, value.den)
+                val primitive = integer.exactDivide(value.num, scale.den)
+                update(row, column, integer.times(primitive, multiplier), 0)
             }
         }
     }
@@ -287,7 +311,7 @@ private class FractionFreeElimination(
             lower[k] = triangle(lowerEntries) { i, entry ->
                 integer.scaledRatio(entry, value, rowScale[row], rowScale[i])
             }
-            inverseDiagonal[k] = integer.scaledRatio(pivots[k], value, rowScale[row], BIG_ONE)
+            inverseDiagonal[k] = integer.scaledRatio(pivots[k], value, rowScale[row], BigFraction.ONE)
         }
         return SparseRationalBasisFactors(
             rowOrder, columnOrder, lower, upper, inverseDiagonal, fill, inputBits,

@@ -324,15 +324,18 @@ allowances. The default small basis envelope leaves restricted dual repair
 available; callers can fund larger factors without changing the proof checks.
 Nested refinement proofs spend the remaining refinement allowance.
 
-Unit basic columns give the basis a block triangular form. The engine assembles
-only the retained structural nonzeros. FTRAN recovers logical basics from the
-discarded row equations, and BTRAN seats the logical entries before forming the
-structural right-hand side. Exact witnesses, bounds and Farkas candidates are
-checked against the original active rows and bound sides.
+Unit basic columns give the basis a block triangular form. For sparse cores the
+engine assembles only the retained structural nonzeros. FTRAN recovers logical
+basics from the discarded row equations, and BTRAN seats the logical entries
+before forming the structural right-hand side. Complete dense basis checks can
+retain the logical pivots and their effect on rational elimination. Exact
+witnesses, bounds and Farkas candidates are checked against the original active
+rows and bound sides.
 
-The basis layer clears denominators by row and applies sparse fraction-free
-elimination. An entry records the elimination step that last changed it. The
-pivot history supplies its exact scale when it is next used, so an update touches
+The basis layer clears denominators and divides out the common integer factor
+of each row before applying sparse fraction-free elimination. An entry records
+the elimination step that last changed it. The pivot history supplies its exact
+scale when it is next used, so an update touches
 only the row and column supports of its pivot. A singleton pivot leaves the
 active Schur complement unchanged. The basis folds row scaling into the
 published triangular and diagonal factors, which support both solves in source
