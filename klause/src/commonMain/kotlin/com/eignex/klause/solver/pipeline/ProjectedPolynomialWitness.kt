@@ -125,16 +125,12 @@ internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomia
         PolynomialCondition(bools, fixed, fixed),
     )
     own(query)
-    val checked = try {
-        var pending = query.next()
-        while (pending == null) {
-            yield(null)
-            pending = query.next()
-        }
-        pending
-    } finally {
-        own(null)
+    var checked = query.next()
+    while (checked == null) {
+        yield(null)
+        checked = query.next()
     }
+    own(null)
     arithmetic.step()
     return when (checked) {
         is QfNraResult.Unsatisfiable ->

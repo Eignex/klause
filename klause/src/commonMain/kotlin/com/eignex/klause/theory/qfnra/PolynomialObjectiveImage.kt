@@ -120,7 +120,9 @@ internal fun preparePolynomialObjectiveImage(
             ))
             arithmetic.step()
             val normalized = PolynomialFormula.normalize(image, arithmetic, fixed)
-            val projecting = PolynomialProjection.prepare(normalized.atoms.map { it.polynomial }, realCount + 1, arithmetic)
+            val projecting = PolynomialProjection.prepare(
+                normalized.atoms.map { it.polynomial }, realCount + 1, arithmetic,
+            )
             var projection = projecting.next()
             while (projection == null) {
                 yield(null)
@@ -147,16 +149,12 @@ internal fun preparePolynomialObjectiveImage(
                     cancellation = work, maximumWork = null,
                 ), fixing)
                 own(fibre)
-                val checked = try {
-                    var pending = fibre.next()
-                    while (pending == null) {
-                        yield(null)
-                        pending = fibre.next()
-                    }
-                    pending
-                } finally {
-                    own(null)
+                var checked = fibre.next()
+                while (checked == null) {
+                    yield(null)
+                    checked = fibre.next()
                 }
+                own(null)
                 work.projected = saturatedAdd(work.projected, checked.stats.projectedPolynomials)
                 when (checked) {
                     is QfNraResult.Unknown -> {

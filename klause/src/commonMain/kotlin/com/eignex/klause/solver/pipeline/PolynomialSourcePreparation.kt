@@ -267,16 +267,12 @@ internal fun PolynomialTheoryRequest.prepareSourceReconstruction(
             yield(null)
             val checking = prepareQuadraticSourceWitness(originalPlan, point, verification, limits)
             own(checking)
-            val checked = try {
-                var result = checking.next()
-                while (result == null) {
-                    yield(null)
-                    result = checking.next()
-                }
-                result
-            } finally {
-                own(null)
+            var checked = checking.next()
+            while (checked == null) {
+                yield(null)
+                checked = checking.next()
             }
+            own(null)
             if (checked != SourceEvidenceCheck.Checked) {
                 yield(PolynomialSourceWitness(null))
                 return@sequence
@@ -313,7 +309,9 @@ internal fun PolynomialTheoryRequest.prepareSourceReconstruction(
             }
             val values = candidate.values
             if (values == null) {
-                if (recordRejection && !verification()) rejected?.let { publication?.reject(published, it, verification) }
+                if (recordRejection && !verification()) {
+                    rejected?.let { publication?.reject(published, it, verification) }
+                }
                 yield(PolynomialSourceWitness(null))
                 return@sequence
             }

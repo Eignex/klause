@@ -369,8 +369,13 @@ class QuadraticIntegerOptimizationTest {
 
     @Test
     fun `sliced integer traversal should preserve exact completion and cumulative native work`() {
+        val coordinate = PolynomialExpression.Variable(SourceRealId(0))
         val source = NonlinearIntegerProblem(
-            PolynomialRealFormula.Constant(true),
+            PolynomialRealFormula.Atom(
+                PolynomialExpression.Power(coordinate, 2),
+                PolynomialRelation.LE,
+                PolynomialExpression.Constant.of(BigFraction.ofLong(4).num),
+            ),
             1,
             0,
             mapOf("i" to 0),
@@ -402,7 +407,7 @@ class QuadraticIntegerOptimizationTest {
         )
         var slices = 0
 
-        while (!handle.isDone && slices++ < 4096) handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1) { }
+        while (!handle.isDone && slices++ < 1024) handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 64) { }
         val result = assertIs<QuadraticOptimizationResult.Optimal>(handle.completion)
         handle.close()
         adapter.close()
@@ -410,6 +415,7 @@ class QuadraticIntegerOptimizationTest {
         assertTrue(slices > 1)
         assertEquals(BigFraction.ZERO, result.incumbent.value.rational)
         assertEquals(BigFraction.ZERO, result.bound.value.rational)
+        assertTrue(native.polynomialStats.projectedPolynomials > 0)
         assertEquals(whole.nativeWork, native.work)
         assertEquals(whole.result.stats.search.nodes.sum, result.stats.search.nodes.sum)
     }

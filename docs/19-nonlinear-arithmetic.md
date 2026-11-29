@@ -389,6 +389,9 @@ request, finite projection and polynomial formula. Complete CP traversal visits
 every finite assignment and completes its continuous objective exactly; branch
 optima and unattained limits combine in objective order. An unknown branch
 withholds global claims, while one checked unbounded branch proves unboundedness.
+Complete workers retain an unfinished objective image at the same finite
+assignment or open-integer node between scheduling slices. The native work
+ledger charges each stage and the slice accounts for completed arithmetic work.
 LS and ALNS repair neighborhoods by finite enumeration with exact continuous
 completion. Finite and open-integer quadratic workers compose
 `QuadraticWorkerRuntime` for retained handles, transient publication callbacks,

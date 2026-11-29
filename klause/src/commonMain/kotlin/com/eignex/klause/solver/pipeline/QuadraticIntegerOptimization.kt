@@ -39,7 +39,6 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
-import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchDecisionBudget
 import com.eignex.klause.solver.search.SearchRunEvent
@@ -53,6 +52,7 @@ import com.eignex.klause.theory.qfnia.integerSeeds
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -295,9 +295,8 @@ internal class QuadraticIntegerOptimization(
             return
         }
         val cursor: QuadraticIntegerTraversalCursor = traversal ?: kotlin.run {
-            val component = QuadraticIntegerComponent(source, root, relaxation.arithmetic::step) { node, context ->
-                sink.search.observeNode(context.decisionLevel)
-                classify(node, context, stop, global = true)
+            val component = QuadraticIntegerComponent(source, root, relaxation.arithmetic::step) { node, level ->
+                prepareNode(node, level, stop, global = true)
             }
             QuadraticIntegerTraversalCursor(source.boolCount, component, SearchSolveParams(maxDecisions = minOf(
                 params.maximumCandidates, controls.strategy.backtrack.maxDecisions,
@@ -408,9 +407,8 @@ internal class QuadraticIntegerOptimization(
 
     private fun traverse(condition: PolynomialCondition, stop: ExecutionControl, global: Boolean): Boolean {
         if (stop() || params.maximumCandidates == 0L) return false
-        val component = QuadraticIntegerComponent(source, condition, relaxation.arithmetic::step) { node, context ->
-            sink.search.observeNode(context.decisionLevel)
-            classify(node, context, stop, global)
+        val component = QuadraticIntegerComponent(source, condition, relaxation.arithmetic::step) { node, level ->
+            prepareNode(node, level, stop, global)
         }
         val session = SearchSession(
             listOf(component), cancellation = stop, branchers = listOf(component),
@@ -466,18 +464,35 @@ internal class QuadraticIntegerOptimization(
             }
             return false
         } finally {
-            session.popTo(0)
+            try {
+                session.popTo(0)
+            } finally {
+                component.close()
+            }
         }
     }
 
-    private fun classify(
+    private fun prepareNode(
         condition: PolynomialCondition,
-        context: SearchContext,
+        level: Int,
         stop: ExecutionControl,
         global: Boolean,
+    ): RetainedArithmeticCursor<QuadraticIntegerNode> = RetainedArithmeticCursor { own ->
+        sequence {
+            sink.search.observeNode(level)
+            yield(classify(condition, level, stop, global, own))
+        }.iterator()
+    }
+
+    private suspend fun SequenceScope<QuadraticIntegerNode?>.classify(
+        condition: PolynomialCondition,
+        level: Int,
+        stop: ExecutionControl,
+        global: Boolean,
+        own: (AutoCloseable?) -> Unit,
     ): QuadraticIntegerNode {
         if (relevantBooleans.any { it !in condition.bools }) return QuadraticIntegerNode.BranchBooleans
-        val result = relaxation.check(condition, stop, mandatory = false)
+        val result = resumeRelaxation(condition, stop, own)
         if (result is QuadraticRelaxationResult.Infeasible) {
             if (global) proofs += QuadraticEngineDerivation.Condition(result.condition)
             return QuadraticIntegerNode.Empty(QuadraticEngineDerivation.Condition(result.condition))
@@ -490,7 +505,7 @@ internal class QuadraticIntegerOptimization(
             is QuadraticRelaxationResult.Unbounded -> result.assignment
             else -> null
         }
-        if (global && context.decisionLevel == 0 && result is QuadraticRelaxationResult.Minimum && !stop()) {
+        if (global && level == 0 && result is QuadraticRelaxationResult.Minimum && !stop()) {
             rootBound = QuadraticObjectiveBound(
                 sourceValue(result.value), !result.attained, certificate(result.proof, QuadraticClaim.Bound),
             )
@@ -526,7 +541,7 @@ internal class QuadraticIntegerOptimization(
                 ?: bigIntOf(0)
             BigFraction.of(value, BIG_ONE)
         }
-        val candidate = relaxation.check(intersect(condition, proposed, proposed), stop, mandatory = false)
+        val candidate = resumeRelaxation(intersect(condition, proposed, proposed), stop, own)
         when (candidate) {
             is QuadraticRelaxationResult.Minimum -> {
                 accept(capture(candidate.assignment), heuristic = !global)
@@ -568,6 +583,22 @@ internal class QuadraticIntegerOptimization(
         val value = proposed.getValue(id).num
         val threshold = if (condition.lower[id]?.let { it >= proposed.getValue(id) } == true) value else value - BIG_ONE
         return QuadraticIntegerNode.Split(id, threshold)
+    }
+
+    private suspend fun SequenceScope<QuadraticIntegerNode?>.resumeRelaxation(
+        condition: PolynomialCondition,
+        stop: ExecutionControl,
+        own: (AutoCloseable?) -> Unit,
+    ): QuadraticRelaxationResult {
+        val completion = relaxation.prepare(condition, stop)
+        own(completion)
+        var result = completion.next()
+        while (result == null) {
+            yield(null)
+            result = completion.next()
+        }
+        own(null)
+        return result
     }
 
     private fun capture(assignment: QfNraAssignment): QuadraticIncumbent {

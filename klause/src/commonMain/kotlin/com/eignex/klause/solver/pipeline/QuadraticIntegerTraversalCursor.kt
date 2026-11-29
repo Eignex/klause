@@ -57,6 +57,7 @@ internal class QuadraticIntegerTraversalCursor(
         if (sliceWork == 0L || sliceMillis == 0L) return null
         if (!slice.begin(sliceMillis, sliceWork)) return null
         val paused = { slice.expired() || stopWhen() }
+        component.pauseBeforeCompletion = paused
         if (!initialized) {
             when (session.initialize()) {
                 is ComponentResult.Conflict -> terminal = if (global()) SearchRunEvent.Indeterminate.Cancelled
@@ -93,6 +94,10 @@ internal class QuadraticIntegerTraversalCursor(
         if (closed) return
         closed = true
         run = null
-        session.popTo(0)
+        try {
+            session.popTo(0)
+        } finally {
+            component.close()
+        }
     }
 }

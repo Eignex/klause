@@ -21,6 +21,7 @@ import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraAssignment
+import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -56,18 +57,20 @@ internal class QuadraticIntegerComponent(
     private val source: NonlinearIntegerProblem,
     private val root: PolynomialCondition,
     private val step: () -> Unit,
-    private val complete: (PolynomialCondition, SearchContext) -> QuadraticIntegerNode,
-) : SearchComponent, SearchBrancher, SearchBranchProposal, SearchNodePolicy {
+    private val complete: (PolynomialCondition, Int) -> RetainedArithmeticCursor<QuadraticIntegerNode>,
+) : SearchComponent, SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
 
     private val owner = Any()
     private val assertions = ArrayList<Pair<Int, QuadraticIntegerBound>>()
     private var current: QuadraticIntegerNode? = null
+    private var pending: RetainedArithmeticCursor<QuadraticIntegerNode>? = null
+    var pauseBeforeCompletion: () -> Boolean = { false }
     val modelKey = SearchModelKey(QuadraticIntegerNode.Closed::class)
     val outcome: QuadraticIntegerNode? get() = current
 
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-        current = null
+        close()
         if (decision is SearchDecision.Theory) {
             val registered = decision.decision as? RegisteredTheoryDecision
             val payload = registered?.payload ?: decision.decision
@@ -98,12 +101,12 @@ internal class QuadraticIntegerComponent(
         while (assertions.lastOrNull()?.first?.let { it > decisionLevel } == true) {
             assertions.removeAt(assertions.lastIndex)
         }
-        current = null
+        close()
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
         if (context.cancelled()) return ComponentResult.Indeterminate
-        val node = current ?: run {
+        if (current == null && pending == null) {
             val lower = root.lower.toMutableMap()
             val upper = root.upper.toMutableMap()
             for ((_, bound) in assertions) {
@@ -127,14 +130,15 @@ internal class QuadraticIntegerComponent(
                 step()
                 upper[id]?.let { value > it } == true
             }
-            (if (contradictory || boolConflict) QuadraticIntegerNode.Empty(QuadraticEngineDerivation.Both(
-                QuadraticEngineDerivation.Condition(root), QuadraticEngineDerivation.Condition(condition),
-            ))
-            else complete(condition, context)).also {
-                current = it
+            if (contradictory || boolConflict) {
+                current = QuadraticIntegerNode.Empty(QuadraticEngineDerivation.Both(
+                    QuadraticEngineDerivation.Condition(root), QuadraticEngineDerivation.Condition(condition),
+                ))
+            } else {
+                pending = complete(condition, context.decisionLevel)
             }
         }
-        return when (node) {
+        return when (current) {
             is QuadraticIntegerNode.Empty -> ComponentResult.Conflict()
             QuadraticIntegerNode.Unknown -> ComponentResult.Indeterminate
             else -> ComponentResult.Consistent
@@ -150,11 +154,24 @@ internal class QuadraticIntegerComponent(
             ?: listOf(SearchDecision.Theory(positive), SearchDecision.Theory(negative))
     }
 
-    override fun beforeBranch(context: SearchContext): SearchNodeDisposition = when (current) {
-        is QuadraticIntegerNode.Pruned -> SearchNodeDisposition.Prune
-        is QuadraticIntegerNode.Unbounded -> SearchNodeDisposition.Pause
-        QuadraticIntegerNode.Unknown, null -> SearchNodeDisposition.Indeterminate
-        else -> SearchNodeDisposition.Expand
+    override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
+        val checking = pending
+        if (checking != null) {
+            while (true) {
+                if (context.cancelled()) return SearchNodeDisposition.Indeterminate
+                if (pauseBeforeCompletion()) return SearchNodeDisposition.Pause
+                val result = checking.next() ?: continue
+                pending = null
+                current = result
+                break
+            }
+        }
+        return when (current) {
+            is QuadraticIntegerNode.Empty, is QuadraticIntegerNode.Pruned -> SearchNodeDisposition.Prune
+            is QuadraticIntegerNode.Unbounded -> SearchNodeDisposition.Pause
+            QuadraticIntegerNode.Unknown, null -> SearchNodeDisposition.Indeterminate
+            else -> SearchNodeDisposition.Expand
+        }
     }
 
     override fun check(context: SearchContext): ComponentCheck = when (current) {
@@ -165,5 +182,12 @@ internal class QuadraticIntegerComponent(
 
     override fun contributeModel(model: SearchModel, context: SearchContext) {
         (current as? QuadraticIntegerNode.Closed)?.let { model.contribute(modelKey, it) }
+    }
+
+    override fun close() {
+        current = null
+        val abandoned = pending
+        pending = null
+        abandoned?.close()
     }
 }

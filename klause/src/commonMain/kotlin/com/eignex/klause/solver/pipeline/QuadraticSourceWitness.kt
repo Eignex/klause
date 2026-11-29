@@ -43,11 +43,9 @@ internal fun prepareQuadraticSourceWitness(
                 is PolynomialRealProblem -> {
                     val cursor = prepareProjectedPolynomialWitness(source, point, cancellation, limits)
                     own(cursor)
-                    try {
-                        resumeSourceCheck(cursor)
-                    } finally {
-                        own(null)
-                    }
+                    val checked = resumeSourceCheck(cursor)
+                    own(null)
+                    checked
                 }
                 is NonlinearIntegerProblem ->
                     checkQuadraticIntegerWitness(source, point, cancellation, arithmetic, limits, own)
