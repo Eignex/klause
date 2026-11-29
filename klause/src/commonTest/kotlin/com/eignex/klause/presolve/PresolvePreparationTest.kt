@@ -112,4 +112,20 @@ class PresolvePreparationTest {
         assertEquals(7L, work)
         assertEquals(0L, budget.spent())
     }
+
+    @Test
+    fun `a locally exhausted slice should leave root bake attribution complete`() {
+        val budget = PresolveBudget(10L)
+        val problem = Problem(0, 0, emptyArray(), emptyList())
+
+        budget.observePreparation(
+            PresolvePreparationStage.ROOT_BAKE, PresolveLane.FINITE, problem, budget.orSpent(ExecutionControl.Never),
+        ) { outer, _ ->
+            val slice = budget.sliceWithoutStopObservation(4L) or outer
+            slice.charge(4L)
+            assertTrue(slice())
+        }
+
+        assertEquals(PresolveInvocationOutcome.COMPLETE, budget.preparationStages.single().outcome)
+    }
 }

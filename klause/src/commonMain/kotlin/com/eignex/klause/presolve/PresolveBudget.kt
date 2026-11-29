@@ -159,11 +159,11 @@ class PresolveBudget(
      * unspent remainder in the pool, so the next slice is taken from a larger base rather than a fixed
      * quantum.
      */
-    fun slice(share: Long): ExecutionControl {
-        if (share <= 0L) return observeStops(Metered(remaining()))
-        val floor = (remaining() - share).coerceAtLeast(0L)
-        return observeStops(Metered( floor ))
-    }
+    fun slice(share: Long): ExecutionControl = observeStops(sliceWithoutStopObservation(share))
+
+    // An optional child can report its own stop while its containing preparation continues.
+    internal fun sliceWithoutStopObservation(share: Long): ExecutionControl =
+        Metered((remaining() - share.coerceAtLeast(0L)).coerceAtLeast(0L))
 
     /**
      * A cancellation that fires when [outer] does or the whole budget is spent. Work charged through it

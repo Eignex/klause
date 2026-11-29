@@ -14,6 +14,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.admitsPresolveComponentProof
 import com.eignex.klause.lp.bounding.presolveComponentProof
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -251,6 +252,28 @@ class LpHarvestTest {
 
         assertFalse(refuted)
         assertEquals(1L, stats.snapshot().phases["PRESOLVE_COMPONENT_PROOF_ROOT"]?.outcomes?.get("INCONCLUSIVE"))
+    }
+
+    @Test
+    fun `a component query should decline unaffordable parent assembly`() {
+        val problem = coverSystem(independentRows = 24).bake()
+        val stats = LpStatsSink(LpRoute.ROOT)
+        val budget = PresolveBudget(1_500L)
+        val pricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT
+
+        presolveComponentProof(problem, budget.orSpent(ExecutionControl.Never), pricing, null, false, stats)
+
+        assertTrue(budget.remaining() > 0L)
+        assertEquals(1L, stats.snapshot().phases["PRESOLVE_COMPONENT_PROOF_ROOT"]?.outcomes?.get("SOURCE_DECLINED"))
+    }
+
+    @Test
+    fun `component proof admission should decline relative source slack`() {
+        val problem = coverSystem(independentRows = 24).withSourceSemantics(SourceSemantics(
+            SourceFormat.MPS, feasibilityTolerance = SourceTolerance(relative = SemanticRational.ONE),
+        ).resolve()).bake()
+
+        assertFalse(problem.admitsPresolveComponentProof())
     }
 
     @Test

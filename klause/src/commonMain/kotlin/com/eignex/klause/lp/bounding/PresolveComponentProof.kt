@@ -38,6 +38,8 @@ internal fun BakedProblem.admitsPresolveComponentProof(): Boolean {
     if (numRealVars != 0 || numBoolVars != 0 || intBounds.hasOpenSides ||
         factorProjections?.builtInRelaxation == false
     ) return false
+    val tolerance = semantics.effective.feasibilityTolerance
+    if (semantics.relaxesRows(0) && tolerance?.relative?.numerator?.signum() == 1) return false
     val columns = numIntVars.toLong()
     val rows = numFactors.toLong()
     return rows <= 4L * columns && rows * (columns + rows + 1L) >= MIN_PARENT_CELLS
@@ -113,10 +115,12 @@ private fun BakedProblem.hasCompactSourceBlock(token: ExecutionControl): Boolean
     val connected = IntDisjointSet(numIntVars)
     val present = BooleanArray(numIntVars)
     val leaders = IntArray(numFactors) { -1 }
+    var entries = 0L
     for ((index, factor) in factors.withIndex()) {
         if (token()) return false
         val variables = factor.proofRowVariables(token) ?: return false
         if (variables.isEmpty()) continue
+        entries += variables.size
         val first = variables[0]
         leaders[index] = first
         for (variable in variables) {
@@ -135,7 +139,9 @@ private fun BakedProblem.hasCompactSourceBlock(token: ExecutionControl): Boolean
         blocks++
         if (isCompactProofBlock(rows[root], columns[root])) compact = true
     }
-    return blocks in 2..MAX_COMPONENTS && compact && !token()
+    // Each admitted factor emits at most one row over its integer terms. Assembly charges by batch.
+    val assemblyWork = LpNodeOverhead.BUILD * (numIntVars.toLong() + numFactors + entries)
+    return blocks in 2..MAX_COMPONENTS && compact && token.canAffordProofWork(assemblyWork)
 }
 
 private fun Factor.proofRowVariables(token: ExecutionControl): IntArray? = when (this) {
@@ -228,8 +234,10 @@ private fun LpModel.provesContradiction(
 
 private fun ExecutionControl.proofWorkRemaining(): Long = admission?.quotaRemaining ?: 0L
 
+private fun ExecutionControl.canAffordProofWork(work: Long): Boolean = work < proofWorkRemaining() && !this()
+
 private fun ExecutionControl.reserveProofWork(work: Long): Boolean {
-    if (work >= proofWorkRemaining() || this()) return false
+    if (!canAffordProofWork(work)) return false
     charge(work)
     return true
 }
