@@ -16,8 +16,13 @@ import com.eignex.klause.lp.engine.CutExpression
 import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
+import com.eignex.klause.lp.engine.ExactLpBounds
+import com.eignex.klause.lp.engine.ExactLpColumn
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedSolver
+import com.eignex.klause.lp.engine.LpStructuralColumn
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.RelaxationCapability
@@ -34,6 +39,29 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LpRetainedSourcesTest {
+    @Test
+    fun `cancelled bound planning stops before visiting the full edit`() {
+        val columns = List(128) { LpStructuralColumn(ExactLpColumn(ExactLpBounds())) }
+        val bound = ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(1L)))
+        var reads = 0
+        val requested = object : AbstractList<ExactLpBounds>() {
+            override val size = columns.size
+            override fun get(index: Int): ExactLpBounds {
+                reads++
+                return bound
+            }
+        }
+        val edit = LpSourceEdit(
+            LpExactState(LpRetainedSources.emptyModel()), emptySet(), columns, emptyList(), emptySet(), null,
+            requested, 0L, identify = { null }, valid = { true }, publish = {},
+        )
+
+        val plan = edit.planBounds(ExecutionControl { reads > 0 })
+
+        assertNull(plan)
+        assertTrue(reads in 1 until columns.size)
+    }
+
     @Test
     fun `bound only rollback should retain global source preparation work`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(

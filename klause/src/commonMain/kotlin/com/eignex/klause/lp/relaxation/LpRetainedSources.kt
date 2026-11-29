@@ -21,10 +21,11 @@ import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.engine.LpStructuralColumn
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
+import com.eignex.klause.lp.engine.compareStrength
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactShift
-import com.eignex.klause.lp.engine.compareStrength
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PollStride
 import com.eignex.util.numbers.BigFraction
 
 internal class LpSourceEdit(
@@ -56,7 +57,9 @@ internal class LpSourceEdit(
         if (bounds.size != before.model.n + columns.size) return null
         var weakened: Int? = null
         val tightened = ArrayList<Tightening>()
+        val stride = PollStride()
         for (column in bounds.indices) {
+            if (stride.due() && cancellation()) return null
             val existing = column < before.model.n
             val previous = if (existing) {
                 before.model.column(column).bounds
@@ -69,8 +72,7 @@ internal class LpSourceEdit(
                 val upper = sideIndex == 1
                 val side = if (upper) requested.upper else requested.lower
                 val active = if (upper) previous.upper else previous.lower
-                if (side === active) continue
-                val change = if (side == null) -1 else if (active == null) 1 else side.compareStrength(active, upper)
+                val change = compareSides(side, active, upper)
                 if (change < 0) {
                     val assertion = if (existing) before.activeSide(column, upper) else null
                     if (assertion == null || assertion.witness < 0L) return BoundsPlan(-1)
@@ -82,6 +84,13 @@ internal class LpSourceEdit(
         }
         if (cancellation()) return null
         return BoundsPlan(weakened, if (weakened == null) tightened else emptyList()).also { boundsPlan = it }
+    }
+
+    private fun compareSides(requested: ExactLpSide?, active: ExactLpSide?, upper: Boolean): Int = when {
+        requested === active -> 0
+        requested == null -> -1
+        active == null -> 1
+        else -> requested.compareStrength(active, upper)
     }
 
     fun boundAssertions(nextWitness: Long, cancellation: ExecutionControl =
