@@ -51,10 +51,10 @@ class NodeBudget private constructor(internal val allowance: NodeAllowance) {
         entries[offset + 5] = outcome
     }
 
-    internal fun forcePreparationPause(instructions: Long): Boolean {
-        if (window == null || forcedPreparationPause || instructions <= allowance.observedInstructions) return false
+    internal fun forcePreparationPause(instructions: Long, unpublished: Long): Boolean {
+        if (window == null || forcedPreparationPause || unpublished <= 0L) return false
         forcedPreparationPause = true
-        observe(GrantObservation.ForcedGreedyRestartPreparationPause, instructions)
+        observe(GrantObservation.ForcedGreedyRestartPreparationPause, instructions, unpublished)
         return true
     }
 

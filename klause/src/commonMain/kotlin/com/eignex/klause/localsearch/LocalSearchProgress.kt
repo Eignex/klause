@@ -11,6 +11,8 @@ internal class LocalSearchProgress(
     private val residuals = if (params.reportResiduals) LocalSearchResidualRecorder() else null
     private var charged = 0L
 
+    fun unpublished(moves: Long): Long = moves - charged
+
     fun observeResidual() {
         residuals?.observe(state)
     }

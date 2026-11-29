@@ -992,7 +992,8 @@ internal class LocalSearchEngine(
                             continue
                         }
                         liveCompletion = null
-                        restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
+                        restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress,
+                            totalFlips, progress.unpublished(totalFlips))
                         checkInitialCompletion = bestSample == null && completesStarts
                         restartCount++
                         flipsSinceRestart = 0
@@ -1035,7 +1036,8 @@ internal class LocalSearchEngine(
                         restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
                         traceEnd(RepairEndpoint.FeasibleStall, state)
                         liveCompletion = null
-                        restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
+                        restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress,
+                            totalFlips, progress.unpublished(totalFlips))
                         checkInitialCompletion = bestSample == null && completesStarts
                         stallCount++
                         restartCount++
@@ -1115,7 +1117,8 @@ internal class LocalSearchEngine(
                             traceEnd(RepairEndpoint.FeasibleStall, state)
                         }
                         liveCompletion = null
-                        restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
+                        restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress,
+                            totalFlips, progress.unpublished(totalFlips))
                         checkInitialCompletion = bestSample == null && completesStarts
                         stallCount++
                         restartCount++
@@ -1127,7 +1130,8 @@ internal class LocalSearchEngine(
             }
             if (restarts.shouldRestart(flipsSinceRestart)) {
                 liveCompletion = null
-                restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
+                restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress,
+                    totalFlips, progress.unpublished(totalFlips))
                 checkInitialCompletion = bestSample == null && completesStarts
                 restartCount++
                 flipsSinceRestart = 0
@@ -1146,7 +1150,8 @@ internal class LocalSearchEngine(
                     continue
                 }
                 liveCompletion = null
-                restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
+                restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress,
+                    totalFlips, progress.unpublished(totalFlips))
                 checkInitialCompletion = bestSample == null && completesStarts
                 restartCount++
                 flipsSinceRestart = 0
@@ -1313,6 +1318,8 @@ internal class LocalSearchEngine(
         params: LocalSearchParams,
         checkpoint: LocalSearchCheckpoint?,
         onPause: () -> Unit,
+        completed: Long,
+        unpublished: Long,
     ) = state.phaseTimer.inPhase("seeding") {
         traceEnd(RepairEndpoint.Restarted, state)
         traceStart(state, anchor, params.randomSeed, "restart")
@@ -1331,7 +1338,7 @@ internal class LocalSearchEngine(
             observation?.afterPreparation(state)
             traceStage("prepared", state)
             val repaired = !greedyRepairOnRestart || !isLargeEnoughForGreedy() ||
-                greedyRepairPass(state, params, checkpoint, onPause)
+                greedyRepairPass(state, params, checkpoint, onPause, completed, unpublished)
             if (repaired && observation != null) policy?.recordBoardRestart(observation.finish(state))
             if (repaired) traceStage("repaired", state)
         } finally {
@@ -1363,19 +1370,19 @@ internal class LocalSearchEngine(
         params: LocalSearchParams,
         checkpoint: LocalSearchCheckpoint?,
         onPause: () -> Unit = {},
+        completed: Long = 0L,
+        unpublished: Long = 0L,
     ): Boolean {
         if (checkpoint == null) {
             return greedyInit.pass(state).advance { params.cancellation() }
         }
         val budget = params.nodeBudget
-        val counted = checkpoint as? LocalSearchRunControl
         val pass = preparedValue(greedyInit.preparation(state), params, checkpoint, forcePause = {
-            budget?.forcePreparationPause(counted?.instructions ?: 0L) == true
+            budget?.forcePreparationPause(completed, unpublished) == true
         }) {
-            val instructions = counted?.instructions ?: 0L
-            if (instructions > 0L) budget?.observe(GrantObservation.GreedyRestartPreparationPause, instructions)
+            if (completed > 0L) budget?.observe(GrantObservation.GreedyRestartPreparationPause, completed)
             if (SETTLE_RESTART_PREPARATION_PAUSE) onPause()
-            if (instructions > 0L) budget?.observe(GrantObservation.GreedyRestartPreparationSettlement, instructions)
+            if (completed > 0L) budget?.observe(GrantObservation.GreedyRestartPreparationSettlement, completed)
         }
         while (!pass.advance { params.cancellation() }) {
             onPause()
