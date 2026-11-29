@@ -33,12 +33,12 @@ internal fun EffectiveSourceSemantics.effectiveMpsMagnitudes(): SourceMagnitudes
 internal fun SemanticRational.toBigFraction(): BigFraction = BigFraction.of(numerator, denominator)
 
 /**
- * Decimal authority, wholly unranged declaration defaults, an absolute feasibility slack, an optimality gap, the
+ * Default binary64 authority, wholly unranged declarations, an absolute feasibility slack, an optimality gap, the
  * infinity marker at 1e20 and the constraint coefficient thresholds 1e-16 and 1e100.
  */
 val mpsSemantics: SourceSemantics = SourceSemantics(
     format = SourceFormat.MPS,
-    numericAuthority = NumericAuthority.DECIMAL_LITERALS,
+    numericAuthority = NumericAuthority.BINARY64_LITERALS,
     undeclaredIntegers = UndeclaredIntegerBounds(0, 1),
     undeclaredReals = UndeclaredRealBounds(lower = SemanticRational.ZERO),
     feasibilityTolerance = numericalSourceTolerance,
@@ -48,16 +48,22 @@ val mpsSemantics: SourceSemantics = SourceSemantics(
 
 internal fun MpsModel.effectiveVariableBounds(
     policy: EffectiveSourceSemantics,
-    numbers: MpsSourceNumbers,
+    numbers: MpsSourceNumbers?,
     cancellation: ExecutionControl,
 ): List<Pair<MpsSourceNumber?, MpsSourceNumber?>>? {
     val bounds = ArrayList<Pair<MpsSourceNumber?, MpsSourceNumber?>>(variables.size)
     val infinite = policy.effectiveMpsMagnitudes().infiniteBound.toBigFraction()
+    val origins = sourceBinaryRanges()
     for ((index, variable) in variables.withIndex()) {
         cancellation.charge(1L)
         if (cancellation()) return null
-        val original = numbers.variableBounds[index]
-        if (numbers.explicitVariableRanges[index]) {
+        val origin = origins?.get(index) ?: MpsRangeOrigin.LITERAL
+        val original = numbers?.variableBounds?.get(index) ?: if (origin == MpsRangeOrigin.LITERAL) {
+            variable.lower.toVariableLowerSource() to variable.upper.toVariableUpperSource()
+        } else {
+            variable.lower.toRowBoundSource() to variable.upper.toRowBoundSource()
+        }
+        if (numbers?.explicitVariableRanges?.get(index) ?: (origin != MpsRangeOrigin.IMPLICIT)) {
             bounds += original
             continue
         }

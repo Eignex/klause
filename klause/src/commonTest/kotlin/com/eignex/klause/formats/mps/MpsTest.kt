@@ -147,7 +147,8 @@ class MpsTest {
         val text = "ROWS\n N COST\n E C1\nCOLUMNS\n X COST 0.1 C1 9.007199254740993D15\n" +
             "RHS\n RHS C1 1.208925819614629174706176E24\nENDATA"
 
-        val source = Mps.parse(text).sourceNumbers()
+        val model = Mps.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
+        val source = assertNotNull(model.sourceNumbers())
 
         assertEquals("1/10", source.objectiveCoefficients.single().fraction.toString())
         assertEquals("9007199254740993", source.constraintCoefficients.single().single().fraction.toString())
@@ -160,22 +161,43 @@ class MpsTest {
 
         for (token in tokens) {
             assertFailsWith<MpsFormatException>(token) {
-                Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST $token\nENDATA")
+                Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST $token\nENDATA",
+                    SemanticOverrides(feasibilityTolerance = SourceTolerance()))
             }
         }
     }
 
     @Test
     fun `unchanged copies should retain exact sums with overflowing projections`() {
-        val parsed = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1e308\n X COST 1e308\nENDATA")
+        val parsed = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1e308\n X COST 1e308\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()))
         val copied = parsed.copy(name = "copy")
 
-        val policies = listOf(SemanticOverrides(), SemanticOverrides(feasibilityTolerance = SourceTolerance()))
-        for (policy in policies) {
-            val source = assertNotNull(copied.toLinearSourceProblem(policy))
-            val witness = assertNotNull(source.checkMpsWitness(listOf(BigFraction.ONE)))
-            assertEquals("2" + "0".repeat(308), witness.objective.toString())
-        }
+        val source = assertNotNull(copied.toLinearSourceProblem())
+        val witness = assertNotNull(source.checkMpsWitness(listOf(BigFraction.ONE)))
+
+        assertEquals("2" + "0".repeat(308), witness.objective.toString())
+    }
+
+    @Test
+    fun `binary64 duplicate sums should retain finite values after an overflowing intermediate sum`() {
+        val model = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1e308\n X COST 1e308\n X COST -1e308\nENDATA")
+
+        assertEquals(1e308, model.objective.coeffs.single())
+    }
+
+    @Test
+    fun `duplicate negative zero should preserve the projection sign`() {
+        val model = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST -0.0\n X COST -0.0\nENDATA")
+
+        assertEquals((-0.0).toRawBits(), model.objective.coeffs.single().toRawBits())
+    }
+
+    @Test
+    fun `an indeterminate binary64 range should fail tolerant parsing`() {
+        val text = "ROWS\n E R\nCOLUMNS\n X R 1\nRHS\n RHS R 1e400\nRANGES\n RNG R -1e400\nENDATA"
+
+        assertFailsWith<MpsFormatException> { Mps.parse(text) }
     }
 
     @Test

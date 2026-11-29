@@ -29,7 +29,7 @@ model like any other source and qualifies results under its captured certificati
 | Library IR and schema DSL | Declared integers, binary64 rational real coefficients and explicit exact objective coefficients |
 | FlatZinc and compiled MiniZinc | Float components use binary64 rational literals, accepted within the declared tolerance or exactly at zero tolerance |
 | SMT-LIB | Exact numerals, lexical scopes and original declarations; no invented integer domains |
-| MPS | Original decimals, indicator conditions and objective units; tolerance publication and exact certification are distinct |
+| MPS | Decimal authority at zero tolerance and binary64 authority at positive tolerance, with source indicator conditions and objective units |
 | XCSP3 | Finite integer arithmetic only |
 | DIMACS/WCNF and OPB/WBO | Boolean declarations and exact integer weights |
 

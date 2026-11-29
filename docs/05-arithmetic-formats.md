@@ -1,8 +1,8 @@
 # 5. MPS and SMT-LIB
 
 MPS describes linear and mixed-integer programs with decimal coefficients; SMT-LIB
-describes formulas over exact, potentially unbounded arithmetic. Both preserve the
-original numbers and declarations independently of the execution representation.
+describes formulas over exact, potentially unbounded arithmetic. Both capture a
+source interpretation independently of the execution representation.
 
 ## Reading MPS files
 
@@ -18,17 +18,22 @@ Columns between `'MARKER'` `INTORG` and `INTEND` lines are integers. `BOUNDS` ac
 `IF <row> <column> <0|1>`: the row holds when the integer column takes that value and
 is free at every other value of a wider column. The trigger must equal zero or one as
 an exact rational, and a continuous column is malformed.
-The parser keeps decimal significands and scales beside the editable binary64
-projections. Duplicate entries and range arithmetic use exact rationals. A decimal
-scale beyond 10^5 in magnitude is rejected. A coefficient must also have a finite
-binary64 value. A bound or row side may exceed binary64, since its exact value decides whether it is an
-[infinity marker](#declared-policy). Malformed input raises `MpsFormatException`.
+`Mps.parse` resolves feasibility tolerance from its optional `SemanticOverrides`.
+At zero tolerance it keeps written decimals beside the editable binary64 values.
+Duplicate entries and ranges use exact decimal arithmetic, and a nonzero decimal
+with a scale beyond 10^5 in magnitude is rejected. With positive tolerance it
+keeps only the binary64 values. Duplicate entries sum the rounded inputs before
+rounding the sum once. An infinite coefficient sum or indeterminate range raises
+`MpsFormatException` in this mode. A literal coefficient must project to a finite
+binary64 value. A bound or row side may exceed binary64 and project to an infinity
+marker.
 
 ## Declared policy
 
-`MpsModel.semantics` captures source defaults before lowering. Parsed models declare
-`DECIMAL_LITERALS`; programmatic models read supplied doubles as exact binary64
-literals. Float interpretation and optional-value overrides do not apply to MPS.
+`MpsModel.semantics` captures source defaults and declares `DECIMAL_LITERALS` for a
+zero-tolerance parse or `BINARY64_LITERALS` for a positive-tolerance parse.
+Programmatic models read supplied doubles as exact binary64 literals. Float
+interpretation and optional-value overrides do not apply to MPS.
 
 Wholly unranged integer columns default to `[0,1]` and wholly unranged real columns
 to `[0,+infinity)`; overrides replace either endpoint independently. A column with
@@ -68,8 +73,10 @@ An edited `MpsModel.copy` transfers row and column provenance from the first mat
 reference in the original lists. A retained coefficient keeps its exact value while its
 binary64 bits match the captured projection. Replacement entries use their supplied doubles.
 
-`MpsModel.toLinearSourceProblem` resolves overrides for each capture and builds
-original rational declarations, row sides, source terms, integer indicators and the
+`MpsModel.toLinearSourceProblem` uses the parse overrides by default. A caller can
+supply a new set of overrides for the same storage mode. Changing between zero
+and positive tolerance requires reparsing. Capture builds rational declarations,
+row sides, source terms, integer indicators and the
 affine objective before engine normalization. `LinearSourceProblem.checkMpsWitness` checks points against it with the
 shared validator, and `toleranceQualification` qualifies its tolerance. `toProblem`
 delegates to the shared linear lowerer once and builds no engine matrices itself.
@@ -79,7 +86,8 @@ records whether that representation corresponds exactly. The shared lowerer prov
 integral affine definitions from unconditional equalities over bounded integers and
 gives such continuous columns finite integer backings; fractional and guarded
 definitions stay continuous. Column names, witness values and objective units are
-preserved across the mapping, and integer rows keep exact authority beyond `2^53`.
+preserved across the mapping. Zero-tolerance parsing retains written integer
+coefficients and bounds beyond the consecutive-integer range of binary64.
 
 Under zero feasibility tolerance, `toProblem` keeps parsed decimals in native
 `ExactLinear` rows, clearing denominators without rounding. Real bounds become exact
@@ -100,7 +108,10 @@ row stays an explicit contradiction.
 
 ## Tolerance publication
 
-Witness checks use the original decimals with exact rational arithmetic. Rows
+Witness checks use exact rational arithmetic on the captured source numbers. Zero
+tolerance uses the written decimals. Positive tolerance checks the retained
+binary64 numbers as exact dyadic rationals, including when a binary64 product or
+sum would overflow. Rows
 permit `max(absolute, relative * max(abs(bound), sum(abs(a(i) * x(i)))))` and
 column bounds `max(absolute, relative * abs(bound))`; integrality stays exact.
 The opt-in absolute-tolerance envelope states those widened sides as exact rational
@@ -159,8 +170,8 @@ use numerical tolerance policy, and output identifies that scope.
 
 Zero tolerance, including `--exact`, requires exact original-source certification.
 Native proof metadata retains its nominal-source or working-model scope when no
-qualified claim is available. Original decimal objectives and caller declaration
-scope remain visible in both modes.
+qualified claim is available. Objectives reflect the captured numeric authority and
+stay in source units. Output identifies caller declaration scope in both modes.
 
 `UNBOUNDED` requires a checked source recession proof under either policy. Under
 zero tolerance the lowered model must equal the source exactly and the base point
