@@ -250,3 +250,10 @@ smtlib-qfufdtnia/20230314-Jaroslav-Bendik-Certora/72658_63104dadde9c6026353f_70_
 # Custody: https://github.com/Eignex/klause/issues/4695#issuecomment-7258371351
 klause-generated-4657-v2/ridge-multicover
 klause-generated-4657-v2/metered-blending
+
+# #3839 ordered first use covers both annotated sources and all related encodings.
+# Custody: https://github.com/Eignex/klause/issues/4695#issuecomment-7258793907
+# Protocol: https://github.com/Eignex/klause/issues/4695#issuecomment-7257980299
+# Custody claim SHA-256: f806999b443b993e686f2803a82a3e28ecaac17948258c9cc33e7e68923d129f
+klause-generated-3839-annotation-v1/prism-load
+klause-generated-3839-annotation-v1/relay-shop

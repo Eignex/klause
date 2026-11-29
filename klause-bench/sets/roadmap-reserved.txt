@@ -30,9 +30,3 @@ klause-generated-4651-v1/thermal-duty
 # #3828 owns these generated source families and their related encodings.
 klause-generated-3828-v1/folio-lines
 klause-generated-3828-v1/district-spectrum
-
-# #3839 annotation confirmation holds both lineages and all related encodings under #4695.
-# Protocol: https://github.com/Eignex/klause/issues/4695#issuecomment-7257980299
-# Custody claim SHA-256: f806999b443b993e686f2803a82a3e28ecaac17948258c9cc33e7e68923d129f
-klause-generated-3839-annotation-v1/prism-load
-klause-generated-3839-annotation-v1/relay-shop
