@@ -480,7 +480,9 @@ class OpenTheoryEngine internal constructor(
                 observer = branching as? SearchRunObserver ?: SearchRunObserver.None,
                 nodePolicy = nodePolicy,
                 candidateHints = observedCandidateHints(hints, planned.candidateHints, state.smt.hintUsage),
-                branchSelection = if (plan.theoryPipeline == ProblemPipeline.DIFFERENCE_THEORY) {
+                branchSelection = if ((planned.theory as? ExactLiraSearchComponent)
+                        ?.prefersRelativeIntegerBranches == true
+                ) {
                     SearchBranchSelection.Priority(listOf(SearchBranchKind.Arithmetic, SearchBranchKind.Boolean,
                         SearchBranchKind.Finite))
                 } else if (plan.theoryPipeline == ProblemPipeline.EXACT_LIRA &&
@@ -598,7 +600,6 @@ class OpenTheoryEngine internal constructor(
 }
 
 internal fun ProblemPipeline.backendName(): String = when (this) {
-    ProblemPipeline.DIFFERENCE_THEORY -> "difference-theory"
     ProblemPipeline.EXACT_LRA -> "exact-lra"
     ProblemPipeline.EXACT_LIRA -> "exact-lira"
     ProblemPipeline.FINITE_CP, ProblemPipeline.UNSUPPORTED_OPEN -> error("not an open theory route")

@@ -13856,7 +13856,6 @@ public final class com/eignex/klause/solver/pipeline/PreparedSourcePlanKt {
 }
 
 public final class com/eignex/klause/solver/pipeline/ProblemPipeline : java/lang/Enum {
-	public static final field DIFFERENCE_THEORY Lcom/eignex/klause/solver/pipeline/ProblemPipeline;
 	public static final field EXACT_LIRA Lcom/eignex/klause/solver/pipeline/ProblemPipeline;
 	public static final field EXACT_LRA Lcom/eignex/klause/solver/pipeline/ProblemPipeline;
 	public static final field FINITE_CP Lcom/eignex/klause/solver/pipeline/ProblemPipeline;
@@ -18209,30 +18208,6 @@ public final class com/eignex/klause/theory/TheorySearchComponent : com/eignex/k
 	public fun propagate (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun reasonFor (I)Lcom/eignex/klause/solver/search/SearchExplanation;
 	public fun retract (I)V
-}
-
-public final class com/eignex/klause/theory/difference/DifferenceSearchComponent : com/eignex/klause/solver/search/SearchComponent {
-	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;[I)V
-	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;[IILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/klause/ir/Problem;[I)V
-	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;[IILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
-	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
-	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
-	public final fun getAssignmentKey ()Lcom/eignex/klause/solver/search/SearchModelKey;
-	public fun getRetainsOwnExplanations ()Z
-	public fun initialize (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
-	public fun onRestart (Lcom/eignex/klause/solver/search/SearchContext;)V
-	public fun propagate (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
-	public fun reasonFor (I)Lcom/eignex/klause/solver/search/SearchExplanation;
-	public fun retract (I)V
-}
-
-public final class com/eignex/klause/theory/difference/DifferenceTheorySolver : com/eignex/klause/theory/Theory {
-	public fun <init> (Lcom/eignex/klause/ir/Problem;)V
-	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;)V
-	public fun check ([ZLcom/eignex/klause/theory/TheoryContext;)Lcom/eignex/klause/theory/TheoryCheck;
-	public fun getModel ()Lcom/eignex/klause/ir/Problem;
 }
 
 public final class com/eignex/klause/theory/qflra/ExactLinearFragmentKt {

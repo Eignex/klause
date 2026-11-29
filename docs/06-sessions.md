@@ -418,7 +418,7 @@ Optional guidance reuses completed checks. Its index construction spends the che
 token under a 65,536-entry boundary; a private stop discards only the hint. Native
 setup prepays source capture, and new controls cannot revive stopped preparation.
 
-Theory-specific currencies and caps belong to [difference logic](17-theories.md#state-and-resources-1),
+Theory-specific currencies and caps belong to [integer difference reasoning](18-linear-arithmetic.md#integer-difference-rows),
 [linear arithmetic](18-linear-arithmetic.md#state-and-resources),
 [nonlinear integer](19-nonlinear-arithmetic.md#state-and-resources),
 [polynomial real](19-nonlinear-arithmetic.md#state-and-resources-1) and
