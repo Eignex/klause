@@ -68,6 +68,7 @@ class RevisedSimplexTheoryPricingTest {
 
         assertEquals(0, defaultUpdates.first())
         assertEquals(1, theoryUpdates.first())
+        assertEquals(0L, candidate.lastMetrics.objectiveTransposeSolves)
         assertSourceFeasible(baselineResult)
         assertSourceFeasible(candidateResult)
     }

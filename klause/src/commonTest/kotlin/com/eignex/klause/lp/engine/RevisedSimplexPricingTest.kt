@@ -10,11 +10,83 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 
 class RevisedSimplexPricingTest {
+
+    @Test
+    fun `sparse dual pivots should reuse prices and certify with fresh multipliers`() {
+        val model = repeatedPricingModel()
+
+        RevisedSimplex(model).use { solver ->
+            solver.enableProgressTrace()
+            val result = assertNotNull(solver.solve())
+
+            val certified = certifyLpResult(model, solver, result)
+            assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
+            assertEquals(BigFraction.ofLong(15L), certified.lowerBound)
+            assertEquals(model.m, result.pivots)
+            assertTrue(solver.trialProgress.getValue("DegenerateSteps") > 0L)
+            assertTrue(solver.lastMetrics.objectiveTransposeSolves < model.m + 1L)
+            assertTrue(solver.lastMetrics.dualEnteringColumnEntries < model.m * (model.m + 1L))
+        }
+    }
+
+    @Test
+    fun `terminal dual pricing should resume after its work allowance is promoted`() {
+        val model = repeatedPricingModel()
+        val completedWork = RevisedSimplex(model).use { solver ->
+            assertNotNull(solver.solve())
+            solver.lastMetrics.workOps
+        }
+
+        RevisedSimplex(model).use { solver ->
+            solver.openSolve(LpFloatAllowance(completedWork - 1L, 100), retainFundingStop = true).use { cursor ->
+                assertEquals(LpSolveStep.Paused, cursor.advance())
+                assertEquals(LpFloatTermination.WORK, solver.lastTermination)
+                assertTrue(solver.promoteSolve(LpFloatAllowance(completedWork + 1L, 100)))
+                val step = assertIs<LpSolveStep.Completed<FloatLpResult?>>(cursor.advance())
+
+                assertEquals(15.0, assertNotNull(step.value).objective)
+            }
+        }
+    }
+
+    private fun repeatedPricingModel(): LpModel {
+        val source = LpBuilder().apply {
+            val shared = addVar(0L, 10L, cost = 100L)
+            repeat(6) { position ->
+                val dedicated = addVar(0L, 10L, cost = position.toLong())
+                addRow(intArrayOf(shared, dedicated), longArrayOf(1L, 1L), Relation.GE, 1L)
+            }
+        }.build(Sense.MINIMIZE)
+        return assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
+    }
+
+    @Test
+    fun `large dual steps on a poorly scaled basis should reprice before the next pivot`() {
+        val source = LpBuilder().apply {
+            val smallPivot = addRealVar(0.0, 4_194_304.0, cost = 4.0)
+            val unitPivot = addRealVar(0.0, 10.0, cost = 1.0)
+            addRealRow(intArrayOf(smallPivot), doubleArrayOf(1.0 / 1_048_576.0), Relation.GE, 2.0)
+            addRealRow(intArrayOf(unitPivot), doubleArrayOf(1.0), Relation.GE, 1.0)
+        }.build(Sense.MINIMIZE)
+        val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            val certified = certifyLpResult(model, solver, result)
+            assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
+            assertEquals(BigFraction.ofLong(8_388_609L), certified.lowerBound)
+            assertEquals(2, result.pivots)
+            assertTrue(solver.lastMetrics.objectiveTransposeSolves >= 3L)
+        }
+    }
+
     @Test
     fun `short column pricing should retain stored arithmetic for finite and nonfinite duals`() {
         for (rows in listOf(3, 4, 8)) {
