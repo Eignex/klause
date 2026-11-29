@@ -15,9 +15,9 @@ import kotlin.test.assertIs
 
 class SelfInverseProjectionComparisonTest {
     @Test
-    fun `both self-inverse spellings should use dedicated propagation`() {
+    fun `both self-inverse spellings should use inverse propagation`() {
         for (factor in factors(0)) {
-            assertIs<SymmetricAllDifferentPropagator>(factor.propagatorProjection())
+            assertIs<InversePropagator>(factor.propagatorProjection())
         }
     }
 

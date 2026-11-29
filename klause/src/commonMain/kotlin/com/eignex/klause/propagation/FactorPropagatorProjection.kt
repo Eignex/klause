@@ -24,7 +24,7 @@ import com.eignex.klause.util.PermutationGroup
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.LongHashSet
 
-private const val USE_DEDICATED_SELF_INVERSE_PROPAGATION = true
+private const val USE_DEDICATED_SELF_INVERSE_PROPAGATION = false
 
 internal fun Factor.propagatorProjection(
     preparation: FactorProjectionPreparation? = null,
