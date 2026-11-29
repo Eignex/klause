@@ -2,6 +2,7 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.lp.compactRelaxationSupported
@@ -56,8 +57,10 @@ internal fun presolveComponentProof(
     var attempts = 0
     var pivots = 0
     var refuted = false
+    var sourceAdmitted = false
     try {
-        if (!problem.hasCompactProofRows(token)) return false
+        sourceAdmitted = problem.hasCompactSourceBlock(token)
+        if (!sourceAdmitted) return false
         val parent = prepareProofParent(problem, token)
         val blocks = parent.compactProofBlocks(token)
         if (blocks.isEmpty() || !token.reserveProofWork(parent.m.toLong())) return false
@@ -97,6 +100,7 @@ internal fun presolveComponentProof(
         val outcome = when {
             refuted -> "REFUTED"
             token() -> "INTERRUPTED"
+            !sourceAdmitted -> "SOURCE_DECLINED"
             attempts != 0 -> "INCONCLUSIVE"
             else -> "DECLINED"
         }
@@ -104,20 +108,45 @@ internal fun presolveComponentProof(
     }
 }
 
-private fun BakedProblem.hasCompactProofRows(token: ExecutionControl): Boolean {
-    if (!token.reserveProofWork(numFactors.toLong())) return false
-    for (factor in factors) {
+private fun BakedProblem.hasCompactSourceBlock(token: ExecutionControl): Boolean {
+    if (!token.reserveProofWork(8L * numIntVars + 3L * numFactors)) return false
+    val connected = IntDisjointSet(numIntVars)
+    val present = BooleanArray(numIntVars)
+    val leaders = IntArray(numFactors) { -1 }
+    for ((index, factor) in factors.withIndex()) {
         if (token()) return false
-        when (factor) {
-            is Linear -> if (factor.integerConstants == null || factor.op == LinearOp.NE) return false
-            is ExactLinear -> if (factor.strict || factor.activator != LinearRow.ALWAYS ||
-                factor.relation == LinearOp.NE || !token.reserveProofWork(factor.size.toLong()) ||
-                !factor.compactRelaxationSupported()
-            ) return false
-            else -> return false
+        val variables = factor.proofRowVariables(token) ?: return false
+        if (variables.isEmpty()) continue
+        val first = variables[0]
+        leaders[index] = first
+        for (variable in variables) {
+            present[variable] = true
+            connected.union(first, variable)
         }
     }
-    return true
+    val rows = IntArray(numIntVars)
+    val columns = IntArray(numIntVars)
+    for (leader in leaders) if (leader >= 0) rows[connected.find(leader)]++
+    for (column in present.indices) if (present[column]) columns[connected.find(column)]++
+    var blocks = 0
+    var compact = false
+    for (root in rows.indices) {
+        if (rows[root] == 0) continue
+        blocks++
+        if (isCompactProofBlock(rows[root], columns[root])) compact = true
+    }
+    return blocks in 2..MAX_COMPONENTS && compact && !token()
+}
+
+private fun Factor.proofRowVariables(token: ExecutionControl): IntArray? = when (this) {
+    is Linear -> vars.takeIf {
+        integerConstants != null && op != LinearOp.NE && token.reserveProofWork(4L * it.size)
+    }
+    is ExactLinear -> intVars.takeIf {
+        !strict && activator == LinearRow.ALWAYS && relation != LinearOp.NE &&
+            token.reserveProofWork(4L * size) && compactRelaxationSupported()
+    }
+    else -> null
 }
 
 private fun prepareProofParent(problem: BakedProblem, token: ExecutionControl): LpModel {
@@ -168,9 +197,12 @@ private fun LpModel.compactProofBlocks(token: ExecutionControl): List<ProofBlock
         if (first >= 0) blocks.getValue(connected.find(first)).rows.add(row)
     }
     if (blocks.size < 2 || blocks.values.any { 4L * it.rows.size > 3L * m }) return emptyList()
-    return blocks.values.filter { it.rows.size >= 2 && it.columns.size >= 2 && it.dimension <= MAX_PROOF_DIMENSION }
+    return blocks.values.filter { isCompactProofBlock(it.rows.size, it.columns.size) }
         .sortedBy { it.dimension }
 }
+
+private fun isCompactProofBlock(rows: Int, columns: Int): Boolean =
+    rows >= 2 && columns >= 2 && rows.toLong() + columns <= MAX_PROOF_DIMENSION
 
 private fun LpModel.provesContradiction(
     child: LpModel,
