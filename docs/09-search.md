@@ -226,7 +226,8 @@ opening conditions, the Boolean substitution and the bound sides named by the
 proof. It checks the reduced scope before retaining the derivation. Later
 applications test the queued region against those conditions and wrap the
 retained derivation as a checked import for the coverage tree. A match with one
-missing integral side can exclude that side of an exhaustive split. A learned
+missing integral side can exclude that side when the regular branch selection
+opens the same split. A learned
 objective bound can exclude a region only for an incumbent it dominates;
 infeasibility can exclude a region independently of the incumbent.
 

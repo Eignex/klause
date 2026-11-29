@@ -100,11 +100,13 @@ internal class LinearProofLearning(
         if (entries.isEmpty() || !pay(1L + source.scope.condition.coordinateRestrictionCount) ||
             !condition.implies(source.scope.condition)) return null
         val bools = condition.bools
+        val integerRows = condition.integerRows
+        var unit: Pair<Entry, Restriction>? = null
         for (entry in entries.asReversed()) {
             val required = entry.proof.scope.condition
             if (!pay(1L + required.coordinateRestrictionCount + required.integerRowStorageEntries)) return null
             if (!required.bools.all { (id, pinned) -> bools[id] == pinned } ||
-                !condition.integerRows.containsAll(required.integerRows)) continue
+                !integerRows.containsAll(required.integerRows)) continue
             var missing: Restriction? = null
             var applicable = true
             for (side in entry.restrictions) {
@@ -121,15 +123,20 @@ internal class LinearProofLearning(
                 val value = checkNotNull(entry.value)
                 if (if (minimizes) value < standing else value > standing) continue
             }
-            if (!pay(1L, 192L + 64L * condition.coordinateRestrictionCount)) return null
-            val proved = missing?.let { condition.bound(it.coordinate, it.endpoint, it.upper) } ?: condition
-            val derivation = if (entry.kind == LearnedKind.SourceCutoff) SourceBoundImport(entry.proof)
-            else SourceDerivation.Import(entry.proof)
-            val evidence = SourceEvidence(source.scope.copy(condition = proved), entry.proof.claim, derivation)
-            lifecycle.note(entry.kind, LearnedStage.Asserted)
-            return Match(entry, evidence, missing)
+            if (missing == null) return match(condition, entry, null)
+            if (unit == null) unit = entry to missing
         }
-        return null
+        return unit?.let { (entry, missing) -> match(condition, entry, missing) }
+    }
+
+    private fun match(condition: SourceCondition, entry: Entry, missing: Restriction?): Match? {
+        if (!pay(1L, 192L + 64L * condition.coordinateRestrictionCount)) return null
+        val proved = missing?.let { condition.bound(it.coordinate, it.endpoint, it.upper) } ?: condition
+        val derivation = if (entry.kind == LearnedKind.SourceCutoff) SourceBoundImport(entry.proof)
+        else SourceDerivation.Import(entry.proof)
+        val evidence = SourceEvidence(source.scope.copy(condition = proved), entry.proof.claim, derivation)
+        lifecycle.note(entry.kind, LearnedStage.Asserted)
+        return Match(entry, evidence, missing)
     }
 
     fun consumed(match: Match) {
