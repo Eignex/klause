@@ -304,6 +304,8 @@ two integer alternatives. With insufficient history, a bounded probe can compare
 both sides of a candidate in private floating simplex state at the current query.
 Its cumulative grant earns credit from ordinary numerical work, and includes
 admission, preparation and the completed or interrupted child solves.
+When both histories are cold, the challenger goes first because ordinary
+source-order traversal can observe the other candidate.
 Completed pairs supply ranking samples even if a later candidate exhausts the batch.
 A probe that exhausts its grant without a completed pair retires optional
 probing for the invocation. Two distinct parent

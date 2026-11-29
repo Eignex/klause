@@ -136,7 +136,7 @@ internal class LinearReliabilityBranching(
             val challenger = cold
             if (challenger == null && (!missingBaseline || best == null)) return@let null
             val wanted = if (!missingBaseline) listOf(checkNotNull(challenger))
-            else if (challenger == null) listOf(baseline) else listOf(baseline, challenger)
+            else if (challenger == null) listOf(baseline) else listOf(challenger, baseline)
             measure(wanted, it)?.let { wanted.zip(it) }
         }
         measured?.forEach { (candidate, values) ->

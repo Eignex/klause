@@ -52,16 +52,17 @@ class LinearReliabilityBranchingTest {
     }
 
     @Test
-    fun `a completed pair should survive another candidate exhausting its probe work`() {
+    fun `a challenger pair should survive the source order probe exhausting its work`() {
         val policy = policy()
-        val partial: LinearDirectionalProbe = { _, _, _, report ->
-            report(LpProbeMetrics(32L, 32L, 2, gainSample = LpProbeGainSample(0, low)))
+        val partial: LinearDirectionalProbe = { wanted, _, _, report ->
+            val gain = if (wanted.first() == candidates[1]) high else low
+            report(LpProbeMetrics(32L, 32L, 2, gainSample = LpProbeGainSample(0, gain)))
             report(LpProbeMetrics(32L, 8_192L, 0, LpProbeDecline.ALLOWANCE))
             null
         }
-        val challengerOnly: LinearDirectionalProbe = { wanted, _, _, report ->
+        val baselineOnly: LinearDirectionalProbe = { wanted, _, _, report ->
             report(LpProbeMetrics(32L, 32L, 2))
-            listOf(high).takeIf { wanted == listOf(candidates[1]) }
+            listOf(low).takeIf { wanted == listOf(candidates[0]) }
         }
         policy.beginObservation()
         assertNull(policy.recommend(candidates, partial))
@@ -69,7 +70,7 @@ class LinearReliabilityBranchingTest {
         assertNull(policy.recommend(candidates, probe))
         policy.beginObservation()
 
-        assertEquals(candidates[1], policy.recommend(candidates, challengerOnly))
+        assertEquals(candidates[1], policy.recommend(candidates, baselineOnly))
     }
 
     @Test
