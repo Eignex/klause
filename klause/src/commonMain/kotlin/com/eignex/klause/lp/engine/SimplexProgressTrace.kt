@@ -21,6 +21,7 @@ internal enum class SimplexProfilePhase(val fineClock: Boolean = false) {
     ZERO_OBJECTIVE_CHECK(true),
     ZERO_DUAL_CLEAR(true),
     OBJECTIVE_RHS_FILL(true),
+    EMPTY_BASIC_RHS_PREP(true),
     TRANSPOSE_RHS_VALIDATE(true),
     TRANSPOSE_RHS_SCATTER(true),
     TRANSPOSE_QUALITY(true),

@@ -21,6 +21,9 @@ dense ratio scans gather that same carrier in row order.
 and widening state. `SimplexBasicValues` retains the coupled basic values, model,
 scaling view and nonbasic statuses, invalidating them together. Its restoration
 adjusts changed nonbasic seats through the retained factors.
+The engine classifies the scaled objective while its cost vector is shared.
+A single nonbasic objective column gives an empty basic transpose RHS and still
+passes through the backend and the usual quality checks.
 Short update vectors use portable Koblas AXPY; larger vectors use the selected backend.
 `SimplexSolveControl` owns allowance checks and work charging; every phase and
 recovery restart shares one cumulative `SolveProgress`. `RevisedSimplex` coordinates
