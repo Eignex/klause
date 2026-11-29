@@ -23,17 +23,22 @@ internal fun attributedInverseFilter(
     exceptSet: LongHashSet,
     cache: ReginCache,
     side: Int,
+    mirror: ReginDeletionMirror? = null,
 ): IntArray? {
-    val attribution = state.factorAttribution ?: return reginFilter(state, vars, exceptSet, cache, tag = side)
+    val attribution = state.factorAttribution ?: return reginFilter(state, vars, exceptSet, cache, tag = side, mirror = mirror)
     val bounds = vars.size > 1 && vars.any { state.intDomains[it].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null }
     val cached = vars.size > 1 && !bounds && cache.fixpointHolds(state, vars)
     val edges = if (vars.size < 2 || bounds || cached) 0L else vars.sumOf { state.intDomains[it].valueCount }
     val charged = state.work
     val start = TimeSource.Monotonic.markNow()
-    val result = reginFilter(state, vars, exceptSet, cache, tag = side)
+    val result = reginFilter(state, vars, exceptSet, cache, tag = side, mirror = mirror)
     attribution.noteInverseFiltering(side, bounds, cached, edges, state.work - charged,
         start.elapsedNow().inWholeNanoseconds)
     return result
+}
+
+internal fun interface ReginDeletionMirror {
+    fun remove(row: Int, value: Long, reason: IntArray?): Boolean
 }
 
 /**
@@ -60,6 +65,7 @@ internal fun reginFilter(
     cache: ReginCache? = null,
     premises: IntArray = emptyIntArray(),
     tag: Int = 0,
+    mirror: ReginDeletionMirror? = null,
 ): IntArray? {
     val n = filteredVars.size
     if (n < 2) return null
@@ -75,7 +81,7 @@ internal fun reginFilter(
     // restores a different IntDomain, never falsely match, so they need no snapshot.
     if (cache != null && cache.fixpointHolds(state, filteredVars)) return null
 
-    if (cache != null && exceptSet.isEmpty()) return reginIncremental(state, filteredVars, cache, premises)
+    if (cache != null && exceptSet.isEmpty()) return reginIncremental(state, filteredVars, cache, premises, mirror)
 
     return reginFallbackFilter(state, filteredVars, exceptSet, cache, premises, n)
 }

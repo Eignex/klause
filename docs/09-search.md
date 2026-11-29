@@ -731,10 +731,10 @@ state-owned.
 
 Inverse channels between disjoint arrays of distinct variables represent one
 bipartite graph. A perfect matching supports both directions of each edge, so
-matching filters one side when every domain can be enumerated. Value events
-complete the channel fixpoint. Mirrored deletions cite the corresponding
-exclusion during search and use compact hole history at the untrailed root.
-Aliased arrays and domains requiring bounds filtering keep both filters.
+matching filters one side when every domain can be enumerated and mirrors
+deletions with the same Hall explanation. Untrailed root mirrors use compact
+hole history. Value events complete the channel fixpoint. Aliased arrays and
+domains requiring bounds filtering keep both filters.
 
 Unguarded affine integer Distinct projects unit operands onto a shared value graph
 without adding finite coordinates. Exact offsets identify values; a compact
