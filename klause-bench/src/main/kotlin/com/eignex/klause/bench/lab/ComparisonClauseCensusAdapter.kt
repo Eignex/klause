@@ -10,8 +10,8 @@ import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.metric.SolveEvidence
-import com.eignex.klause.bench.runner.MiniZincCompileFailure
 import com.eignex.klause.bench.runner.MiniZincCompatibility
+import com.eignex.klause.bench.runner.MiniZincCompileFailure
 import com.eignex.klause.bench.runner.MiniZincRunner
 import com.eignex.klause.bench.source.CommittedCorpusIndexes
 import com.eignex.klause.bench.source.CorpusFetcher
