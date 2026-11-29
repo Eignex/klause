@@ -20,6 +20,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.packLayeredMdd
+import com.eignex.klause.lowering.singleValueCountSum
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -432,7 +433,8 @@ internal fun FlatZincCompiler.emitDistribute(c: FznConstraint) {
 
 private fun FlatZincCompiler.postGcc(factor: GlobalCardinality) {
     if (factor.xs.isNotEmpty()) {
-        factors.add(factor)
+        if (!factor.closed && factor.presents.isEmpty() && factor.cover.size == 1) postCountSum(factor)
+        else factors.add(factor)
         return
     }
     val counts = factor.countVars
@@ -442,6 +444,25 @@ private fun FlatZincCompiler.postGcc(factor: GlobalCardinality) {
         val low = requireNotNull(factor.countLow)
         val high = requireNotNull(factor.countHigh)
         if (low.indices.any { low[it] > 0 || high[it] < 0 }) postFalseFactor()
+    }
+}
+
+private fun FlatZincCompiler.postCountSum(factor: GlobalCardinality) {
+    val value = factor.cover.single()
+    val count = factor.countVars?.single()
+    if (count != null) {
+        factors.add(singleValueCountSum(factor.xs, value, count, indicator = ::countEqualityView))
+        return
+    }
+    val low = maxOf(0, requireNotNull(factor.countLow).single())
+    val high = minOf(factor.xs.size, requireNotNull(factor.countHigh).single())
+    when {
+        low > high -> postFalseFactor()
+        low == high -> factors.add(singleValueCountSum(factor.xs, value, null, low.toLong(), ::countEqualityView))
+        else -> {
+            val result = allocInt("__count_sum_${intDomains.size}", low.toLong(), high.toLong())
+            factors.add(singleValueCountSum(factor.xs, value, result, indicator = ::countEqualityView))
+        }
     }
 }
 
@@ -459,9 +480,9 @@ internal fun FlatZincCompiler.emitCountEq(c: FznConstraint) {
     if (countVar < 0 && countConst !in 0L..xs.size.toLong()) {
         postFalseFactor()
     } else if (countVar >= 0) {
-        factors.add(GlobalCardinality(xs = xs, cover = longArrayOf(value), countVars = intArrayOf(countVar)))
+        postGcc(GlobalCardinality(xs = xs, cover = longArrayOf(value), countVars = intArrayOf(countVar)))
     } else {
-        factors.add(
+        postGcc(
             GlobalCardinality(
                 xs = xs,
                 cover = longArrayOf(value),
@@ -489,7 +510,7 @@ internal fun FlatZincCompiler.emitAmong(c: FznConstraint) {
         return
     }
     val counts = IntArray(cover.size) { allocInt("__among_cnt_${cover[it]}_${factors.size}", 0L, xs.size.toLong()) }
-    factors.add(GlobalCardinality(xs = xs, cover = cover, countVars = counts))
+    postGcc(GlobalCardinality(xs = xs, cover = cover, countVars = counts))
     val coeffs = IntArray(cover.size + 1) { if (it < cover.size) 1 else -1 }
     factors.add(Linear(coeffs = coeffs, vars = counts + n, op = LinearOp.EQ, bound = 0))
 }

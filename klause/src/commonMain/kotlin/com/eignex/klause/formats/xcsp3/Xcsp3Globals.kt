@@ -20,6 +20,7 @@ import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.reifyLinear
+import com.eignex.klause.lowering.singleValueCountSum
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableLongIntMap
@@ -33,14 +34,15 @@ internal fun Compiler.Builder.count(e: XmlElement) {
     val (op, operand) = splitCondition(condition)
     val fixed = operand.toLongOrNull()
     if (op == "eq" && fixed != null && fixed in 0L..vars.size.toLong()) {
-        val bound = intArrayOf(fixed.toInt())
-        factors.add(GlobalCardinality(xs = vars, cover = values.widenToLong(), countLow = bound, countHigh = bound))
+        factors.add(singleValueCountSum(vars, values[0].toLong(), null, fixed, ::countEqualityView))
         return
     }
     val target = equalityTarget(condition)?.takeIf { it !in vars }
     val cnt = target ?: newAuxVar(0L, vars.size.toLong())
-    factors.add(GlobalCardinality(xs = vars, cover = values.widenToLong(), countVars = intArrayOf(cnt)))
+    val sum = singleValueCountSum(vars, values[0].toLong(), cnt, indicator = ::countEqualityView)
+    factors.add(sum)
     definedVars.add(cnt)
+    defineLinear(cnt, requireNotNull(sum.integerConstants).coeffs, sum.vars, 0L)
     if (target == null) postCondition(intArrayOf(1), intArrayOf(cnt), condition)
 }
 
@@ -490,14 +492,14 @@ internal fun Compiler.Builder.cardinality(e: XmlElement) {
             require(occTokens.size == values.size) { "cardinality: <values>/<occurs> length mismatch" }
             val lo = IntArray(occTokens.size) { occTokens[it].substringBefore("..").toInt() }
             val hi = IntArray(occTokens.size) { occTokens[it].substringAfter("..").toInt() }
-            factors.add(
+            postCardinality(
                 GlobalCardinality(xs = vars, cover = values, countLow = lo, countHigh = hi, closed = closed),
             )
         }
 
         exact != null -> {
             require(exact.size == values.size) { "cardinality: <values>/<occurs> length mismatch" }
-            factors.add(
+            postCardinality(
                 GlobalCardinality(
                     xs = vars,
                     cover = values,
@@ -512,9 +514,37 @@ internal fun Compiler.Builder.cardinality(e: XmlElement) {
         else -> {
             val occVars = refList(occursText)
             require(occVars.size == values.size) { "cardinality: <values>/<occurs> length mismatch" }
-            factors.add(GlobalCardinality(xs = vars, cover = values, countVars = occVars, closed = closed))
+            postCardinality(GlobalCardinality(xs = vars, cover = values, countVars = occVars, closed = closed))
         }
     }
+}
+
+private fun Compiler.Builder.postCardinality(factor: GlobalCardinality) {
+    if (factor.closed || factor.cover.size != 1 || factor.xs.isEmpty()) {
+        factors.add(factor)
+        return
+    }
+    val value = factor.cover.single()
+    val count = factor.countVars?.single()
+    if (count != null) {
+        factors.add(singleValueCountSum(factor.xs, value, count, indicator = ::countEqualityView))
+        return
+    }
+    val low = maxOf(0, requireNotNull(factor.countLow).single())
+    val high = minOf(factor.xs.size, requireNotNull(factor.countHigh).single())
+    when {
+        low > high -> factors.add(Linear(intArrayOf(), intArrayOf(), LinearOp.EQ, 1))
+        low == high -> factors.add(singleValueCountSum(factor.xs, value, null, low.toLong(), ::countEqualityView))
+        else -> {
+            val result = newAuxVar(low.toLong(), high.toLong())
+            factors.add(singleValueCountSum(factor.xs, value, result, indicator = ::countEqualityView))
+        }
+    }
+}
+
+private fun Compiler.Builder.countEqualityView(variable: Int, value: Long): Int {
+    val domain = domains[variable]
+    return if (value == 1L && domain.min >= 0L && domain.max <= 1L) variable else eqValue01(variable, value)
 }
 
 // Shared by every occurrence of the pair.

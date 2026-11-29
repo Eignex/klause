@@ -14,6 +14,25 @@ import kotlin.test.assertIs
 
 class FlatZincGlobalConstraintsTest {
     @Test
+    fun `a shared count equality keeps repeated positions and sparse domains`() {
+        val program = parseFlatZinc(
+            """
+            var {0,2,4}: x;
+            var {0,2,4}: y;
+            var {0,2}: c;
+            constraint count_eq([x,x,y],2,2);
+            constraint count_eq([x,y],2,c);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().toList()
+
+        // The first count needs x = 2 and y != 2. The second count then needs c = 1.
+        assertEquals(0, samples.size)
+    }
+
+    @Test
     fun `an empty counted array should admit a zero count`() {
         val program = parseFlatZinc("constraint count_eq([],1,0); solve satisfy;", exactFloats = true)
 

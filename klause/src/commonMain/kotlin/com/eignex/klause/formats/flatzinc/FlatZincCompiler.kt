@@ -6,6 +6,7 @@ import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
@@ -19,6 +20,7 @@ import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.collections.toSortedIntArray
 import com.eignex.util.io.CharReader
 import com.eignex.util.io.CharSource
@@ -52,6 +54,8 @@ internal class FlatZincCompiler(
     private val openIntegerUpper = IntHashSet()
     private val elementBooleanViewFactors = MutableIntIntMap()
     private val requiredElementBooleanViewFactors = IntHashSet()
+    private val countEqualityFactors = HashMap<Int, MutableLongIntMap>()
+    private val requiredCountEqualityFactors = IntHashSet()
     private var compilingImpliedConstraint = false
 
     init {
@@ -146,6 +150,7 @@ internal class FlatZincCompiler(
                 impliedFactorIds.forEach { i -> mask[i] = true }
                 // A view first emitted by an implied lookup can define an ordinary lookup.
                 requiredElementBooleanViewFactors.forEach { i -> mask[i] = false }
+                requiredCountEqualityFactors.forEach { i -> mask[i] = false }
             }
         }
         // Root probing from the presolve config runs later, in the presolve lane.
@@ -185,7 +190,7 @@ internal class FlatZincCompiler(
         )
     }
 
-    internal fun booleanElementView(literal: Int): Int {
+    internal fun booleanIntegerView(literal: Int): Int {
         val existing = elementBooleanViewFactors.getOrDefault(literal, -1)
         if (existing >= 0) {
             if (!compilingImpliedConstraint) requiredElementBooleanViewFactors.add(existing)
@@ -196,6 +201,22 @@ internal class FlatZincCompiler(
         elementBooleanViewFactors.put(literal, factors.size)
         channelBoolTo01(factors, Lit.variable(literal), column, whenTrue = Lit.isPositive(literal))
         return column
+    }
+
+    internal fun countEqualityView(variable: Int, value: Long): Int {
+        val domain = intDomains[variable]
+        if (value == 1L && domain.min >= 0L && domain.max <= 1L) return variable
+        val equalities = countEqualityFactors.getOrPut(variable) { MutableLongIntMap() }
+        var definition = equalities.getOrDefault(value, -1)
+        if (definition < 0) {
+            definition = factors.size
+            equalities.put(value, definition)
+            factors.add(ReifiedLinear(newBool(), longArrayOf(1), intArrayOf(variable), LinearOp.EQ, value))
+        } else if (!compilingImpliedConstraint) {
+            requiredCountEqualityFactors.add(definition)
+        }
+        val literal = Lit.make((factors[definition] as ReifiedLinear).auxBoolVar, true)
+        return booleanIntegerView(literal)
     }
 
     internal fun processDecl(d: FznVarDecl) {
