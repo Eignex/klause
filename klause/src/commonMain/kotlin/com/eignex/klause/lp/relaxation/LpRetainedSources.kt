@@ -246,10 +246,15 @@ internal class LpRetainedSources(
                 generation++
             }
         }
-        val staged = columns.toMutableList()
-        val keys = handles.toMutableMap()
+        val baseColumns = columns
+        val baseHandles = handles
+        val appended = ArrayList<Column>()
+        val addedHandles = HashMap<ColumnKey, Int>()
+        fun columnAt(index: Int): Column =
+            if (index < baseColumns.size) baseColumns[index] else appended[index - baseColumns.size]
+
         val definitions = realDefinitions.toMutableMap()
-        val next = bindings.copyOf()
+        val next = ArrayList<Binding>(update.changed.size)
         val added = ArrayList<LpStructuralColumn>()
         val rows = ArrayList<LpScopedRow>()
         val permanent = HashSet<Long>()
@@ -282,11 +287,12 @@ internal class LpRetainedSources(
             val mapped = IntArray(source.n)
             for (local in mapped.indices) {
                 val key = columnKey(fragment, local, epoch)
-                val old = keys[key]
+                val old = baseHandles[key] ?: addedHandles[key]
                 if (old != null) {
                     // Integer and mixed emitters can encode the same coordinate in Long and IEEE forms.
-                    check(staged[old].source.origin.value == source.column(local).origin.value)
-                    check(staged[old].cost.value == source.objective.cost(local).value)
+                    val retained = columnAt(old)
+                    check(retained.source.origin.value == source.column(local).origin.value)
+                    check(retained.cost.value == source.objective.cost(local).value)
                     mapped[local] = old
                 } else {
                     val definition = fragment.colPresence[local]
@@ -306,9 +312,10 @@ internal class LpRetainedSources(
                         ))
                     }
                     val cost = source.objective.cost(local)
-                    mapped[local] = staged.size
-                    keys[key] = staged.size
-                    staged.add(Column(
+                    val addedColumn = baseColumns.size + appended.size
+                    mapped[local] = addedColumn
+                    addedHandles[key] = addedColumn
+                    appended.add(Column(
                         column, cost, fragment.colVarId[local], fragment.colIsBool[local],
                         fragment.colRealId[local], fragment.colRealSign[local], fragment.colReq[local]?.copyOf(),
                         fragment.colPresentUpper[local], definition,
@@ -322,7 +329,7 @@ internal class LpRetainedSources(
             val rhs = List(source.m) { source.rhs(it) }.toMutableList()
             for (local in mapped.indices) {
                 val global = mapped[local]
-                val delta = source.column(local).origin.value - staged[global].source.origin.value
+                val delta = source.column(local).origin.value - columnAt(global).source.origin.value
                 for (entry in source.entries(local)) {
                     rowTerms[entry.row].add(global to entry.number)
                     if (!delta.isZero) {
@@ -358,13 +365,15 @@ internal class LpRetainedSources(
                 }
             }
             if (state.depth > 0 && saved.add(index)) changes.add(Change(state.depth, index, previous))
-            next[index] = Binding(emission, mapped, rowIds)
+            next.add(Binding(emission, mapped, rowIds))
         }
         checkCancellation(cancellation)
         relaxer.observeBoundTemplates(boundTemplates)
+        val staged = if (appended.isEmpty()) baseColumns else baseColumns + appended
+        val stagedHandles = if (addedHandles.isEmpty()) baseHandles else baseHandles + addedHandles
         val uses = columnUses.copyOf(staged.size)
-        var owned = ownedStorageUnits + staged.drop(columns.size).sumOf { it.storageUnits }
-        var unused = unusedColumns + (columns.size until staged.size).count { staged[it].reclaimable() }
+        var owned = ownedStorageUnits + appended.sumOf { it.storageUnits }
+        var unused = unusedColumns + appended.count { it.reclaimable() }
         fun reference(binding: Binding?, delta: Int) {
             binding?.columns?.forEach { column ->
                 val previous = uses[column]
@@ -377,10 +386,10 @@ internal class LpRetainedSources(
                 uses[column] = next
             }
         }
-        for (index in update.changed) {
-            owned += requireNotNull(next[index]).storageUnits - (bindings[index]?.storageUnits ?: 0L)
+        for ((position, index) in update.changed.withIndex()) {
+            owned += next[position].storageUnits - (bindings[index]?.storageUnits ?: 0L)
             reference(bindings[index], -1)
-            reference(next[index], 1)
+            reference(next[position], 1)
         }
         changes.forEach { reference(it.previous, 1) }
         owned += changes.sumOf { (it.previous?.storageUnits ?: 0L) + 3L }
@@ -397,13 +406,13 @@ internal class LpRetainedSources(
             check(generation == expectedGeneration) { "stale source edit" }
             update.commit()
             if (added.isNotEmpty()) sourceLayout = null
-            columns = staged.toList()
-            handles = keys.toMap()
+            columns = staged
+            handles = stagedHandles
             columnUses = uses
             unusedColumns = unused
             ownedStorageUnits = owned
             realDefinitions = definitions.toMap()
-            next.copyInto(bindings)
+            for ((position, index) in update.changed.withIndex()) bindings[index] = next[position]
             trail.addAll(changes)
             columnEpoch = epoch
             generation++
