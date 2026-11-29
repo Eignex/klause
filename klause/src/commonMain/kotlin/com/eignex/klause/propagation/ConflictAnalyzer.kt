@@ -330,8 +330,16 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     private fun keepsModelBlockClause(seedReason: IntArray, fallback: AnalysisResult.Learned): Boolean {
         val booleans = state.problem.numBoolVars
         // The component publishes all-Boolean explanations and PB analysis requires a Boolean seed.
-        return booleans == 0 || fallback.literals.any { Lit.variable(it) >= booleans } &&
-            (pbResolvent == null || seedReason.any { Lit.variable(it) >= booleans })
+        return booleans == 0 || containsIntegerAtom(fallback.literals, booleans) &&
+            (pbResolvent == null || containsIntegerAtom(seedReason, booleans))
+    }
+
+    private fun containsIntegerAtom(literals: IntArray, booleans: Int): Boolean {
+        for (literal in literals) {
+            state.checkFiniteWork()
+            if (Lit.variable(literal) >= booleans) return true
+        }
+        return false
     }
 
     private fun historicalTableResolution(seedReason: IntArray, currentLevel: Int): AnalysisResult {
