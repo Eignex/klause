@@ -751,9 +751,11 @@ internal class NativeSatState(private val state: PropagationState) {
             capVisits++
         }
         override fun prepare(index: Int): Boolean {
+            // A payload-directory miss charges this attempt before the policy debit.
+            val length = literalCountOf(index)
             if (!budget.tryVisit(CAP_ROW_POLICY_WORK + 8L)) return false
             budget.visit(0L)
-            protected = capProtected(index)
+            protected = capProtected(index, length)
             prepared = index
             return true
         }
@@ -761,9 +763,10 @@ internal class NativeSatState(private val state: PropagationState) {
             if (indexed && metadata[index, NativeLearnedMetadata.STAGES] and CAP_KEEP != 0) return false
             if (!mayDrop(index)) return false
             val pinned = if (!indexed && index == prepared) protected else {
+                val length = literalCountOf(index)
                 budget.visit(8L)
                 budget.visit(0L)
-                capProtected(index)
+                capProtected(index, length)
             }
             if (pinned) return false
             val watched = if (indexed && budget.supports(48L, 0L)) retiringWatchLiterals(index, budget) else {
@@ -802,8 +805,8 @@ internal class NativeSatState(private val state: PropagationState) {
         }
     }
 
-    private fun capProtected(index: Int): Boolean =
-        literalCountOf(index) <= 1 || metadata[index, NativeLearnedMetadata.STAGES] and 2 != 0 ||
+    private fun capProtected(index: Int, length: Int): Boolean =
+        length <= 1 || metadata[index, NativeLearnedMetadata.STAGES] and 2 != 0 ||
             metadata[index, NativeLearnedMetadata.BOOL_REASONS] > 0
 
     private fun retiringWatchLiterals(index: Int, budget: ReclamationPreparation): Long {
