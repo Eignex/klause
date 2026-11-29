@@ -11,6 +11,7 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
+import org.junit.BeforeClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -19,6 +20,31 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class TranscendentalOptimizationTest {
+    companion object {
+        @BeforeClass
+        @JvmStatic
+        fun initializeRuntime() {
+            val params = TranscendentalTheoryParams(maximumWork = 2500)
+            OpenTheoryPipeline.optimize(objectiveSource().pipelineRequest(), params)
+            SourceSetup.execute(SourceExecutionRequest(finiteInvocation(), params))
+        }
+
+        private fun objectiveSource(declarations: String = "") = assertIs<TranscendentalProblem>(SmtLib.parse(
+            "$declarations (declare-const x Real) (assert (>= (exp x) 2)) (minimize x) (check-sat)",
+        ).source.originalSource)
+
+        private fun finiteInvocation(): PreparedSourceInvocation {
+            val factors = Problem(
+                0, 2, arrayOf(IntDomain(0, 0), IntDomain(0, 1)), arrayOf(AllDifferent(intArrayOf(0, 1), 0, 2)),
+                numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
+                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+            )
+            val source = objectiveSource("(declare-const i Int) (declare-const j Int)").withFactors(factors)
+            return SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, factors.settings),
+                ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK))
+        }
+    }
+
     @Test
     fun `standalone optimization preserves checked improvements after cancellation`() {
         val source = objectiveSource()
@@ -38,15 +64,9 @@ class TranscendentalOptimizationTest {
 
     @Test
     fun `finite composition accepts only points satisfying the native factors and the cutoff`() {
-        val source = objectiveSource("(declare-const i Int) (declare-const j Int)").withFactors(Problem(
-            0, 2, arrayOf(IntDomain(0, 0), IntDomain(0, 1)), arrayOf(AllDifferent(intArrayOf(0, 1), 0, 2)),
-            numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        ))
         val accepted = ArrayList<BigFraction>()
         val params = TranscendentalTheoryParams(cancellation = ExecutionControl { accepted.size == 2 })
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, source.factorModel!!.settings),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK))
+        val invocation = finiteInvocation()
 
         val execution = assertIs<SourceExecutionResult.TranscendentalOptimization>(SourceSetup.execute(
             SourceExecutionRequest(invocation, params), SourceExecutionCallbacks(onLinearIncumbent = {
@@ -138,10 +158,6 @@ class TranscendentalOptimizationTest {
         assertEquals(accepted.single(), result.value)
         assertEquals(TerminationReason.RepresentationDeclined, result.reason)
     }
-
-    private fun objectiveSource(declarations: String = "") = assertIs<TranscendentalProblem>(SmtLib.parse(
-        "$declarations (declare-const x Real) (assert (>= (exp x) 2)) (minimize x) (check-sat)",
-    ).source.originalSource)
 
     private fun expWitnessValue(publication: SourceIncumbentPublication): BigFraction {
         val value = assertIs<SourceValue.Rational>(publication.value).value
