@@ -151,6 +151,9 @@ internal class LpBoundTrail(initial: LpExactState) {
             assertions = assertions,
             // The same rows object when none go, so the popped state can derive from this one.
             rows = rows,
+            rowActivityChanges = if (rows !== beforeRows && rows.hasGuards) {
+                changedRows.filter { rows.row(it).active != beforeRows.row(it).active }
+            } else null,
             rowRevision = state.rowRevision + if (changedRows.isEmpty()) 0L else 1L,
             scopes = state.scopes.take(targetDepth),
             boundRevision = state.boundRevision + 1L,
@@ -377,6 +380,7 @@ internal class LpBoundTrail(initial: LpExactState) {
                 boundRevision = state.boundRevision + 1L,
                 rowRevision = state.rowRevision + 1L,
                 changedColumns = updates.keys.map { state.model.n + it }.sorted(),
+                rowActivityChanges = updates.keys.toList(),
             ),
             token,
         )
@@ -468,6 +472,7 @@ internal class LpBoundTrail(initial: LpExactState) {
         matrixRevision: Long = state.matrixRevision,
         rows: LpScopedRows = state.rows,
         rowRevision: Long = state.rowRevision,
+        rowActivityChanges: List<Int>? = null,
     ): LpExactState = LpExactState(
         baseModel,
         assertions,
@@ -480,6 +485,7 @@ internal class LpBoundTrail(initial: LpExactState) {
         rows,
         rowRevision,
         previous = state,
+        rowActivityChanges = rowActivityChanges,
     ).also { if (matrixRevision == state.matrixRevision) it.inheritProjection(state) }
 
     private fun commit(next: LpExactState, token: ExecutionControl): Boolean {

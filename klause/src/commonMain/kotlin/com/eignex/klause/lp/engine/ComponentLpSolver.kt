@@ -183,11 +183,7 @@ internal class ComponentLpSolver(
         val previous = model.exactState ?: return false
         if (isClosed || !previous.sameMatrix(state) || token() || solvers.any { it !is RetainedLpSolver }) return false
         val nextModel = state.ownerWorkingModel(LpProjectionMeter(cancellation = token)) ?: return false
-        val changes = if (state.rows === previous.rows) {
-            state.projectedScalarChanges(model, nextModel)
-        } else {
-            state.guardedComponentChanges(previous, token)
-        }
+        val changes = state.projectedScalarChanges(model, nextModel) ?: state.guardedComponentChanges(previous, token)
         val nextParts = ArrayList<LpNeighborhood>(parts.size)
         for (part in parts) {
             if (token()) return false

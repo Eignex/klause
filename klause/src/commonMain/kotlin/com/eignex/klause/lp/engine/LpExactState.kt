@@ -94,6 +94,7 @@ internal class LpExactState internal constructor(
     // The predecessor on the trail. When it shares the base model and rows, only columns whose assertions differ
     // are rebuilt; rebuilding and rechecking every column per push costs more than the node on a large model.
     previous: LpExactState? = null,
+    rowActivityChanges: List<Int>? = null,
 ) {
     private val activeAssertions: List<LpBoundAssertion> = if (
         previous != null && assertions === previous.activeAssertions
@@ -178,7 +179,12 @@ internal class LpExactState internal constructor(
         require(scopeMarks.all { it in 0..activeAssertions.size })
         require(scopeMarks.zipWithNext().all { (a, b) -> a <= b })
         require(changed.all { it in 0 until baseModel.numVars } && changed.distinct().size == changed.size)
-        val source = previous?.takeIf { it.baseModel.sharesRegion(baseModel) && it.rows === rows }
+        val activity = rowActivityChanges?.takeIf {
+            previous != null && previous.rows.sameIdentities(rows) && it.all { row -> !baseModel.row(row).strict }
+        }
+        val source = previous?.takeIf {
+            it.baseModel.sharesRegion(baseModel) && (it.rows === rows || activity != null)
+        }
         boundPredecessor = source?.scalarIdentity
         val firstConflict: Int
         if (source == null) {
@@ -196,7 +202,8 @@ internal class LpExactState internal constructor(
         } else {
             if (source.baseModel.objective !== baseModel.objective) validateRowCosts()
             val shared = sharedPrefix(source.activeAssertions)
-            var storage = source.trailStorageUnits - source.scopeMarks.size + scopeMarks.size
+            var storage = source.trailStorageUnits - source.scopeMarks.size + scopeMarks.size -
+                source.rows.guardTrailUnits + rows.guardTrailUnits
             for (index in shared until source.activeAssertions.size) {
                 storage -= source.activeAssertions[index].storageUnits()
             }
@@ -204,10 +211,12 @@ internal class LpExactState internal constructor(
             trailStorageUnits = storage
             validateAssertions(shared)
             val touched = HashSet<Int>()
+            activity?.forEach { touched.add(baseModel.n + it) }
             for (index in shared until source.activeAssertions.size) touched.add(source.activeAssertions[index].column)
             for (index in shared until activeAssertions.size) touched.add(activeAssertions[index].column)
             changedBounds = touched
-            val appended = if (source.baseModel === baseModel && shared == source.activeAssertions.size &&
+            val appended = if (activity.isNullOrEmpty() && source.baseModel === baseModel &&
+                shared == source.activeAssertions.size &&
                 activeAssertions.size == shared + 1
             ) activeAssertions.last() else null
             if (appended != null) {
