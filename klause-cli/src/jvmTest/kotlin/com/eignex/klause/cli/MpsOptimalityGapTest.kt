@@ -9,8 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-// A weighted triangle cover, maximized with negated costs: the fixed engine's first incumbent costs 2.1 and the
-// optimum 2.
+// In the weighted triangle cover, the first incumbent costs the sum of 1 and binary64 1.1. The optimum is 2.
 @RunWith(Parameterized::class)
 class MpsOptimalityGapTest(private val maximize: Boolean) {
     companion object {
@@ -32,7 +31,7 @@ class MpsOptimalityGapTest(private val maximize: Boolean) {
         val text = triangleCover("--source-relative-optimality-tolerance", "1/2")
 
         assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o ${sign}2.1" in text.lines(), text)
+        assertTrue("o ${sign}2.100000000000000088817841970012523233890533447265625" in text.lines(), text)
         assertTrue("c optimizationStatus=gap-optimum" in text.lines(), text)
         assertTrue("c objectiveBoundDirection=${if (maximize) "upper" else "lower"}" in text.lines(), text)
         assertTrue("c objectiveBound=${sign}2" in text.lines(), text)

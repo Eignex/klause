@@ -22,8 +22,9 @@ an exact rational, and a continuous column is malformed.
 At zero tolerance it keeps written decimals beside the editable binary64 values.
 Duplicate entries and ranges use exact decimal arithmetic, and a nonzero decimal
 with a scale beyond 10^5 in magnitude is rejected. With positive tolerance it
-keeps only the binary64 values. Duplicate entries sum the rounded inputs before
-rounding the sum once. An infinite coefficient sum or indeterminate range raises
+keeps only the binary64 values, so a nonzero literal can round to zero. Duplicate
+entries sum the rounded inputs before rounding the sum once. An infinite
+coefficient sum or indeterminate range raises
 `MpsFormatException` in this mode. A literal coefficient must project to a finite
 binary64 value. A bound or row side may exceed binary64 and project to an infinity
 marker.
