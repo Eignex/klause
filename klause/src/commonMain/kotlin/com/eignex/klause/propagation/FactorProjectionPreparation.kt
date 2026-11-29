@@ -21,29 +21,31 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
         if (diffnEndIndex != null) return@sequence
         val index = DiffnEndIndex()
         var useDifferencePaths = false
-        var hasVariableRectangles = false
+        val variableRectangles = ArrayList<Diffn>()
         for ((id, factor) in problem.factors.withIndex()) {
             when (factor) {
                 is Diffn -> {
                     index.addRectangles(factor)
-                    hasVariableRectangles = hasVariableRectangles || factor.varSize
+                    if (factor.varSize) variableRectangles.add(factor)
                 }
                 is DifferenceSystem -> useDifferencePaths = useDifferencePaths || !factor.privateVertices
             }
             if ((id + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
         }
+        if (variableRectangles.isEmpty()) {
+            diffnEndIndex = index
+            return@sequence
+        }
         for ((id, factor) in problem.factors.withIndex()) {
             if (factor is Linear) index.addRow(id, factor)
             if ((id + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
         }
-        if (useDifferencePaths && hasVariableRectangles) {
+        if (useDifferencePaths) {
             val extents = LinkedHashSet<DifferenceExtentLink>()
-            for ((id, factor) in problem.factors.withIndex()) {
-                if (factor is Diffn && factor.varSize) {
-                    index.links(factor)?.let { ends ->
-                        appendExtents(extents, factor.xs, factor.widthVars, ends.x)
-                        appendExtents(extents, factor.ys, factor.heightVars, ends.y)
-                    }
+            for ((id, factor) in variableRectangles.withIndex()) {
+                index.links(factor)?.let { ends ->
+                    appendExtents(extents, factor.xs, factor.widthVars, ends.x)
+                    appendExtents(extents, factor.ys, factor.heightVars, ends.y)
                 }
                 if ((id + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
             }

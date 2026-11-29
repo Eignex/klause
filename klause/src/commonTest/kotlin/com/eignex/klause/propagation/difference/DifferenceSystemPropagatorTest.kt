@@ -1,6 +1,8 @@
 package com.eignex.klause.propagation.difference
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.formats.flatzinc.FlatZincProgram
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -15,8 +17,10 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.extractConflictFactors
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.seedConflictFactor
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solver.differenceFragmentOf
 import kotlin.test.Test
@@ -28,12 +32,12 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DifferenceSystemPropagatorTest {
-    private fun relativeExtent() = parseFlatZinc(
+    private fun relativeExtent(widthMax: Long = 30) = parseFlatZinc(
         """
             var 0..14: start;
             var 0..30: middle;
             var 0..30: finish;
-            var 2..30: width;
+            var 2..$widthMax: width;
             var bool: first;
             var bool: second;
             constraint int_lin_eq([1,1,-1], [start,width,finish], 0);
@@ -43,6 +47,16 @@ class DifferenceSystemPropagatorTest {
             solve satisfy;
         """.trimIndent(),
     )
+
+    private fun assertExtentGuards(state: PropagationState, input: FlatZincProgram) {
+        state.undoLogging = true
+        for (name in listOf("first", "second")) {
+            val guard = input.boolVarsByName.getValue(name)
+            state.levelToDecisionVar.add(guard)
+            state.currentLevel = state.levelToDecisionVar.size
+            assertTrue(state.pinBool(guard, true))
+        }
+    }
 
     @Test
     fun `a guarded relative extent should narrow a movable Diffn origin`() {
@@ -81,13 +95,7 @@ class DifferenceSystemPropagatorTest {
         val graph = projection.propagators[factor]
         val width = input.intVarsByName.getValue("width")
         assertTrue(graph.propagate(state, factor))
-        state.undoLogging = true
-        for (guardName in listOf("first", "second")) {
-            val guard = input.boolVarsByName.getValue(guardName)
-            state.levelToDecisionVar.add(guard)
-            state.currentLevel = state.levelToDecisionVar.size
-            assertTrue(state.pinBool(guard, true))
-        }
+        assertExtentGuards(state, input)
         state.currentFactor = factor
         state.workLimit = state.work + 3
 
@@ -97,6 +105,28 @@ class DifferenceSystemPropagatorTest {
         state.workLimit = Long.MAX_VALUE
         assertTrue(graph.propagate(state, factor))
         assertEquals(11L, state.intDomains[width].min)
+    }
+
+    @Test
+    fun `a relative extent conflict should retain both guard levels`() {
+        val input = relativeExtent(widthMax = 10)
+        val problem = input.problem.bake().withDifferenceSystem()
+        val projection = PropagationProblem(problem)
+        val state = PropagationState(projection, Assumptions.None)
+        val factor = systemId(problem)
+        val graph = projection.propagators[factor]
+        assertTrue(graph.propagate(state, factor))
+        assertExtentGuards(state, input)
+        state.currentFactor = factor
+
+        assertFalse(graph.propagate(state, factor))
+
+        assertEquals(setOf(1, 2), assertNotNull(state.conflictLevels).toSet())
+        val guards = listOf("first", "second").map { Lit.make(input.boolVarsByName.getValue(it), false) }.toSet()
+        assertEquals(guards, assertNotNull(graph.conflictReason(state, factor)).toSet())
+        state.seedConflictFactor(factor)
+        val definition = problem.factors.indexOfFirst { it is Linear && it.op == LinearOp.EQ }
+        assertTrue(definition in state.extractConflictFactors())
     }
 
     private fun row(aux: Int, hi: Int, lo: Int, bound: Long) =
