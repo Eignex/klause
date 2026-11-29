@@ -1,10 +1,56 @@
 package com.eignex.klause.formats.smtlib
 
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class SmtSessionValidationTest {
+    @Test
+    fun `datatype declaration commands leave the session in start mode`() {
+        for ((command, arguments) in listOf(
+            "declare-datatype" to "D ((a))",
+            "declare-datatypes" to "((D 0)) (((a)))",
+        )) {
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({ error("unexpected solve") }, replies::add)
+
+            session.execute(SExprReader("(set-option :print-success true) ($command $arguments) (set-logic ALL)"))
+
+            assertEquals(3, replies.size)
+            assertContains(replies[1], "unsupported command '$command'")
+            assertEquals("success", replies[2])
+        }
+    }
+
+    @Test
+    fun `match commands preserve the checked model`() {
+        for (command in listOf(
+            "(assert (match true ((x x))))",
+            "(define-fun-rec f ((p Bool)) Bool (match p ((x (f x)))))",
+            "(check-sat-assuming ((match true ((x x)))))",
+            "(get-value ((match true ((x x)))))",
+        )) {
+            val replies = ArrayList<String>()
+            val model = object : SmtSessionModel {
+                override fun render(): String = "()"
+                override fun evaluate(term: SExpr): String = error("unexpected evaluation")
+            }
+            var checks = 0
+            val session = SmtLibSession({
+                checks++
+                SmtSessionResult("sat", model)
+            }, replies::add)
+
+            session.execute(SExprReader("(set-option :produce-models true) (check-sat) $command (get-model)"))
+
+            assertEquals(3, replies.size, command)
+            assertContains(replies[1], "unsupported term 'match'", command)
+            assertEquals("()", replies[2], command)
+            assertEquals(1, checks, command)
+        }
+    }
+
     @Test
     fun `named assumption terms introduce definitions without retaining the assumption`() {
         val snapshots = ArrayList<String>()
@@ -37,22 +83,6 @@ class SmtSessionValidationTest {
         """.trimIndent()))
 
         assertEquals(listOf("sat"), replies)
-    }
-
-    @Test
-    fun `named terms cannot capture match variables with global names`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
-
-        session.execute(SExprReader("""
-            (declare-const y Int)
-            (declare-datatype D ((box (field Int))))
-            (define-fun f ((x D)) Int (match x (((box y) (! y :named captured)))))
-            (assert (= captured 0))
-        """.trimIndent()))
-
-        assertEquals(2, replies.size)
-        assertTrue(replies.all { it.startsWith("(error ") })
     }
 
     @Test

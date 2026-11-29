@@ -15,7 +15,7 @@ internal fun normalizeSmtSourceCommands(
     }
     for (command in commands) {
         val commandHead = ((command as? SExpr.SList)?.items?.firstOrNull() as? SExpr.Atom)?.text
-        if (commandHead in setOf("set-info", "set-option")) {
+        if (commandHead in setOf("set-info", "set-option", "declare-datatype", "declare-datatypes")) {
             accept(command)
             continue
         }
@@ -89,34 +89,30 @@ internal fun normalizeSmtSourceCommands(
                         values += body
                     } else values += combined
                 } else {
+                    val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+                    // Leave unsupported match syntax intact for typed validation.
+                    if (head == "match") {
+                        values += node
+                        continue
+                    }
                     frame.combine = true
                     work += frame
-                    val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
                     val bindingExpression = when (head) {
                         "let" -> node.items.getOrNull(1)
                         "define-fun", "define-fun-rec" -> node.items.getOrNull(2)
                         else -> null
                     }
-                    val singleName = if (frame.pattern == null) annotationSingleBindingName(bindingExpression) else null
-                    val localNames = frame.pattern?.let {
-                        smtPatternVariables(it, scope.datatypes.operatorNames)
-                    } ?: if (singleName != null || bindingExpression == null) emptySet() else {
+                    val singleName = annotationSingleBindingName(bindingExpression)
+                    val localNames = if (singleName != null || bindingExpression == null) emptySet() else {
                         annotationBindingNames(bindingExpression)
                     }
+                    val bodyIndex = if (head == "let") 2 else 4
                     for (index in node.items.indices.reversed()) {
-                        val bodyIndex = when {
-                            frame.pattern != null -> 1
-                            head == "let" -> 2
-                            else -> 4
-                        }
                         val child = node.items[index]
-                        val pattern = if (frame.matchCases) (child as? SExpr.SList)?.items?.firstOrNull() else null
                         val bindings = if (index == bodyIndex) localNames else emptySet()
                         val singleBinding = if (index == bodyIndex) singleName else null
                         work += if (child is SExpr.Atom && bindings.isEmpty() && singleBinding == null) child else {
-                            AnnotationFrame(child, false, bindings,
-                                matchCases = head == "match" && index == 2, pattern = pattern,
-                                singleBinding = singleBinding)
+                            AnnotationFrame(child, false, bindings, singleBinding)
                         }
                     }
                 }
@@ -135,7 +131,6 @@ internal fun normalizeSmtSourceCommands(
 
 private class AnnotationFrame(
     val node: SExpr, var combine: Boolean, val bindings: Set<String> = emptySet(),
-    val matchCases: Boolean = false, val pattern: SExpr? = null,
     val singleBinding: String? = null,
 )
 
@@ -194,7 +189,6 @@ private fun freeAnnotationSymbols(
     cancellation: ExecutionControl,
 ): Set<String> {
     val symbols = HashSet<String>()
-    val constructors = scope.datatypes.operatorNames
     val bound = AnnotationBindings(cancellation)
     val work = ArrayDeque<Any>()
     work += AnnotationFrame(root, false)
@@ -228,15 +222,8 @@ private fun freeAnnotationSymbols(
                     for (binding in bindings.asReversed()) {
                         binding.items.getOrNull(1)?.let { work += annotationVisit(it) }
                     }
-                } else if (head == "match" && node.items.size == 3) {
-                    for (case in (node.items[2] as? SExpr.SList)?.items.orEmpty().asReversed()) {
-                        val pair = case as? SExpr.SList ?: continue
-                        if (pair.items.size == 2) {
-                            work += AnnotationFrame(pair.items[1], false,
-                                smtPatternVariables(pair.items[0], constructors))
-                        }
-                    }
-                    work += annotationVisit(node.items[1])
+                } else if (head == "match") {
+                    smtUnsupported("unsupported term 'match'")
                 } else if (head == "!") {
                     node.items.getOrNull(1)?.let { work += annotationVisit(it) }
                 } else if (head == "as" || head == "_") {
@@ -249,10 +236,3 @@ private fun freeAnnotationSymbols(
 }
 
 private fun annotationVisit(node: SExpr): Any = if (node is SExpr.Atom) node else AnnotationFrame(node, false)
-
-internal fun smtPatternVariables(pattern: SExpr, constructors: Set<String>): Set<String> = when (pattern) {
-    is SExpr.Atom -> setOf(smtSessionSymbol(pattern.text)).filterNot { it in constructors }.toSet()
-    is SExpr.SList -> pattern.items.drop(1).mapNotNull {
-        (it as? SExpr.Atom)?.text?.let(::smtSessionSymbol)
-    }.toSet()
-}

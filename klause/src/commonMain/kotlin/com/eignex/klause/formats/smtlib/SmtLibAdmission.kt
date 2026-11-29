@@ -32,12 +32,11 @@ internal fun parseSmtLibSource(
             commands
         }
         val polymorphic = reduceSmtPolymorphism(captureSmtSource(commands, cancellation), cancellation)
-        val datatypes = exposeSmtGroundDatatypes(polymorphic, cancellation)
-        val exposed = if (needsSmtGroundExposure(datatypes, cancellation)) {
-            exposeSmtGroundFunctions(datatypes, cancellation)
-        } else datatypes
+        val exposed = if (needsSmtGroundExposure(polymorphic, cancellation)) {
+            exposeSmtGroundFunctions(polymorphic, cancellation)
+        } else polymorphic
         val arrays = reduceSmtGroundArrays(exposed, cancellation)
-        val ground = reduceSmtGroundFunctions(finishSmtGroundDatatypes(arrays, cancellation), cancellation)
+        val ground = reduceSmtGroundFunctions(arrays, cancellation)
         val reduction = lowerSmtBitVectors(ground, cancellation)
         lowerSmtReduction(reduction, unboundedIntLo, unboundedIntHi, settings, cancellation, semantics)
     } catch (_: PolynomialSourceInterrupted) {

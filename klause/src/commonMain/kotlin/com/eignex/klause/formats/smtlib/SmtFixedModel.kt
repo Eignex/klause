@@ -29,8 +29,6 @@ internal class SmtFixedModel(
         val parameters: List<String>, val declaration: SmtSourceDeclaration, val body: SExpr,
     )
     private val definitions = LinkedHashMap<String, Definition>()
-    private val constructors = HashSet<String>()
-    private val selectors = HashMap<String, List<Pair<String, Int>>>()
     private val authorities = HashMap<SmtValue.Real, ExactRealValue>()
     private val queryValues = ArrayList<SmtValue>()
     private var queryWork = 0L
@@ -81,8 +79,6 @@ internal class SmtFixedModel(
                                 }, sourceScope.sourceSort(signature.items[2])), bodies[index])
                     }
                 }
-                "declare-datatype" -> datatype(command.items[2])
-                "declare-datatypes" -> (command.items[2] as SExpr.SList).items.forEach(::datatype)
             }
         }
     }
@@ -149,7 +145,6 @@ internal class SmtFixedModel(
         while (work.isNotEmpty()) {
             when (val value = work.removeLast()) {
                 is SmtValue.Uninterpreted -> put(symbol(value.identity), value.sort)
-                is SmtValue.Application -> work.addAll(value.arguments)
                 is SmtValue.Array -> {
                     work += value.default
                     value.entries.forEach { (index, element) ->
@@ -238,7 +233,6 @@ internal class SmtFixedModel(
                         when {
                             local != null -> stack += local
                             name in definitions -> apply(expression, emptyList(), result)
-                            name in constructors -> stack += constructorValue(name, emptyList(), result)
                             name in declaredNames -> stack += function(name, emptyList(), result)
                             name == "pi" -> stack += real(arithmetic.pi())
                             else -> stack += function(name, emptyList(), result)
@@ -258,10 +252,6 @@ internal class SmtFixedModel(
                         }
                         "ite" -> {
                             work += FixedFrame.Choose(expression.items[2], expression.items[3], frame.locals)
-                            work += FixedFrame.Evaluate(expression.items[1], frame.locals)
-                        }
-                        "match" -> {
-                            work += FixedFrame.Match(expression.items[2] as SExpr.SList, frame.locals)
                             work += FixedFrame.Evaluate(expression.items[1], frame.locals)
                         }
                         "!" -> work += FixedFrame.Evaluate(expression.items[1], frame.locals)
@@ -286,31 +276,6 @@ internal class SmtFixedModel(
                     if (boolean(stack.removeLast())) frame.yes else frame.no, frame.locals)
                 is FixedFrame.Apply -> apply(frame.head, take(frame.count), frame.result)
                 is FixedFrame.Coerce -> stack.addLast(coerce(stack.removeLast(), frame.sort))
-                is FixedFrame.Match -> {
-                    val value = stack.removeLast() as SmtValue.Application
-                    var selected = false
-                    for (case in frame.cases.items) {
-                        val pair = case as SExpr.SList
-                        val pattern = pair.items[0]
-                        val constructor = if (pattern is SExpr.Atom) symbol(pattern.text)
-                        else (pattern as SExpr.SList).head()
-                        val locals = when {
-                            constructor == constructorSymbol(value.constructor) -> {
-                                val names = (pattern as? SExpr.SList)?.items?.drop(1).orEmpty().map {
-                                    symbol((it as SExpr.Atom).text)
-                                }
-                                frame.locals + names.zip(value.arguments)
-                            }
-                            pattern is SExpr.Atom && constructor !in constructors ->
-                                if (constructor == "_") frame.locals else frame.locals + (constructor to value)
-                            else -> continue
-                        }
-                        work += FixedFrame.Evaluate(pair.items[1], locals)
-                        selected = true
-                        break
-                    }
-                    if (!selected) unavailable("datatype match has no applicable case")
-                }
             }
         }
         return stack.single()
@@ -327,8 +292,6 @@ internal class SmtFixedModel(
                 val qualification = expected ?: sourceScope.sourceSort(head.items[2])
                 if (selected is SExpr.SList) return indexed(selected, args)
                 val name = symbol((selected as SExpr.Atom).text)
-                if (name in constructors) return constructorValue(name, args, qualification)
-                if (name in selectors) return selectorValue(name, args.single(), qualification)
                 return if (name in declaredNames) function(name, args, qualification)
                 else operation(selected, args, expected).let {
                     if (qualification == SmtSort.Real && it is SmtValue.Integer) real(exact(it)) else it
@@ -394,8 +357,6 @@ internal class SmtFixedModel(
             "store" -> (args[0] as SmtValue.Array).let { array ->
                 array.copy(entries = array.entries + (args[1] to args[2]))
             }
-            in constructors -> constructorValue(name, args, null)
-            in selectors -> selectorValue(name, args.single(), null)
             else -> null
         }
         if (result != null) return result
@@ -413,39 +374,6 @@ internal class SmtFixedModel(
             if (remainder.signum() < 0) remainder += b.abs()
             SmtValue.Integer((if (name == "mod") remainder else (a - remainder) / b).toString())
         }
-    }
-
-    private fun constructorValue(name: String, args: List<SmtValue>, qualification: SmtSort?): SmtValue {
-        val registry = sourceScope.datatypes
-        val selected = registry.resolve(name, args.map(::valueSort), qualification)
-            ?: unavailable("constructor rank is not determined")
-        val fields = args.indices.map {
-            checkpoint()
-            coerce(args[it], selected.arguments[it])
-        }
-        return SmtValue.Application(registry.constructorName(selected.instance, selected.constructor), fields)
-    }
-
-    private fun constructorSymbol(text: String): String = when (val identifier = SExprReader(text).readAll().single()) {
-        is SExpr.Atom -> symbol(identifier.text)
-        is SExpr.SList -> symbol((identifier.items[1] as SExpr.Atom).text)
-    }
-
-    private fun selectorValue(name: String, argument: SmtValue, qualification: SmtSort?): SmtValue {
-        val registry = sourceScope.datatypes
-        val argumentSort = valueSort(argument)
-        val operator = registry.resolve(name, listOf(argumentSort), qualification)
-            ?.takeIf { it.selector != null } ?: unavailable("selector rank is not determined")
-        val constructor = operator.instance.constructors[operator.constructor]
-        if (argument is SmtValue.Application && constructorSymbol(argument.constructor) == symbol(constructor.name)) {
-            return argument.arguments[requireNotNull(operator.selector)]
-        }
-        val key = smtSelectorInterpretationKey(name, argumentSort, operator.result)
-        val retainedTable = retainedFunction(key)
-        val interpretation = retainedTable ?: smtUnobservedSelectorInterpretation(
-            registry, name, argumentSort, operator.result, values)
-            ?: unavailable("the retained model has no total '$name' interpretation at this rank")
-        return table(interpretation, listOf(argument))
     }
 
     private fun function(name: String, args: List<SmtValue>, result: SmtSort?): SmtValue {
@@ -493,14 +421,6 @@ internal class SmtFixedModel(
         is SmtValue.BitVector -> SmtSort.BitVector(value.bits.length)
         is SmtValue.Array -> value.sort
         is SmtValue.Uninterpreted -> value.sort
-        is SmtValue.Application -> {
-            val identifier = SExprReader(value.constructor).readAll().single()
-            if (identifier is SExpr.SList && identifier.syntaxHead() == "as")
-                sourceScope.sourceSort(identifier.items[2])
-            else sourceScope.datatypes.resolve(symbol((identifier as SExpr.Atom).text),
-                value.arguments.map(::valueSort))
-                ?.result ?: unavailable("constructor result sort is not determined")
-        }
         is SmtValue.Function -> unavailable("functions cannot be first-order arguments")
     }
 
@@ -508,11 +428,6 @@ internal class SmtFixedModel(
         checkpoint()
         return when (sort) {
             is SmtSort.Array -> familyPoint(sort.element, second)?.let { SmtValue.Array(sort, it, emptyList()) }
-            is SmtSort.Uninterpreted -> {
-                val registry = originalSource?.typed?.datatypes
-                if (registry?.instance(sort) != null) registry.modelPoint(sort, second, values)
-                else smtPolymorphicPoint(sort, second, values)
-            }
             else -> smtPolymorphicPoint(sort, second, values)
         }
     }
@@ -583,17 +498,11 @@ internal class SmtFixedModel(
         literalValue((selected as SExpr.Atom).text)?.let { return it }
         val name = symbol(selected.text)
         if (name.startsWith('@')) return SmtValue.Uninterpreted(sort, selected.text)
-        if (name in constructors) return constructorValue(name, emptyList(), sort)
         return function(name, emptyList(), sort)
     }
 
     private fun indexed(identifier: SExpr.SList, args: List<SmtValue>): SmtValue {
         val name = symbol((identifier.items[1] as SExpr.Atom).text)
-        if (name == "is") {
-            val constructor = symbol((identifier.items[2] as SExpr.Atom).text)
-            val value = args.single() as SmtValue.Application
-            return SmtValue.Boolean(constructorSymbol(value.constructor) == constructor)
-        }
         if (name.startsWith("bv") && args.isEmpty()) {
             val width = (identifier.items[2] as SExpr.Atom).text.toInt()
             var value = parseBigInt(name.drop(2))
@@ -721,27 +630,13 @@ internal class SmtFixedModel(
         }
         return real(arithmetic.power(exact(args[0]), exponent.toString().toInt()))
     }
-    private fun datatype(expression: SExpr) {
-        val body = expression as SExpr.SList
-        val declarations = if (body.head() == "par") (body.items[2] as SExpr.SList).items else body.items
-        for (item in declarations) {
-            val constructor = item as SExpr.SList
-            val name = symbol((constructor.items[0] as SExpr.Atom).text)
-            constructors += name
-            constructor.items.drop(1).forEachIndexed { index, field ->
-                val selector = symbol(((field as SExpr.SList).items[0] as SExpr.Atom).text)
-                selectors[selector] = selectors[selector].orEmpty() + (name to index)
-            }
-        }
-    }
     private fun accepts(sort: SmtSort, value: SmtValue): Boolean = when (sort) {
         SmtSort.Bool -> value is SmtValue.Boolean
         SmtSort.Int -> value is SmtValue.Integer
         SmtSort.Real -> numeric(value)
         is SmtSort.BitVector -> value is SmtValue.BitVector && value.bits.length == sort.width
         is SmtSort.Array -> value is SmtValue.Array && value.sort == sort
-        is SmtSort.Uninterpreted -> (value is SmtValue.Uninterpreted && value.sort == sort) ||
-            (value is SmtValue.Application && valueSort(value) == sort)
+        is SmtSort.Uninterpreted -> value is SmtValue.Uninterpreted && value.sort == sort
     }
     private fun hex(text: String): SmtValue.BitVector = SmtValue.BitVector(buildString {
         for (digit in text) append(digit.digitToInt(16).toString(2).padStart(4, '0'))
@@ -768,6 +663,5 @@ private sealed interface FixedFrame {
     data class Apply(val head: SExpr, val count: Int, val result: SmtSort?) : FixedFrame
     data class Choose(val yes: SExpr, val no: SExpr, val locals: Map<String, SmtValue>) : FixedFrame
     data class Let(val names: List<String>, val body: SExpr, val locals: Map<String, SmtValue>) : FixedFrame
-    data class Match(val cases: SExpr.SList, val locals: Map<String, SmtValue>) : FixedFrame
     data class Coerce(val sort: SmtSort) : FixedFrame
 }

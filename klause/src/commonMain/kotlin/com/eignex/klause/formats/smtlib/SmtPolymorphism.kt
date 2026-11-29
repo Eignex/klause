@@ -24,7 +24,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
     private val declarations = ArrayList<SExpr>()
     private val bindings = ArrayList<SmtSourceBinding>()
     private val names = HashSet<String>()
-    private val hasPartialLog = source.terms.any { it.datatype == null && it.operator == "log" }
+    private val hasPartialLog = source.terms.any { it.operator == "log" }
     private var nextName = 0
 
     fun reduce(): SmtReduction {
@@ -34,7 +34,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
             val list = command as? SExpr.SList ?: smtUnsupported("expected SMT command")
             val head = list.polynomialHead()
             collectNames(command)
-            if (head in setOf("declare-sort", "define-sort", "declare-datatype", "declare-datatypes",
+            if (head in setOf("declare-sort", "define-sort",
                     "set-logic", "set-info", "set-option")) {
                 output += command
             }
@@ -155,12 +155,8 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
     }
 
     private fun constructiveSchema(): Boolean {
-        // A Boolean interpretation embeds in every available non-datatype sort. Ground terms stay in that image.
+        // A Boolean interpretation embeds in every available sort. Ground terms stay in that image.
         if (hasPartialLog) return false
-        if (source.commands.any {
-                (it as? SExpr.SList)?.polynomialHead() in
-                    setOf("declare-datatype", "declare-datatypes")
-            }) return false
         val seen = HashSet<Int>()
         val work = ArrayDeque<Int>()
         for ((head, root) in source.obligations) {
@@ -247,15 +243,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                     val symbol = symbol(node)
                     if (symbol == null) {
                         val head = node.operator.removePrefix("literal:")
-                        val expression = if (node.datatype != null) {
-                            val datatype = node.datatype
-                            val identifier = if (datatype.kind == SmtTypedDatatypeKind.TESTER)
-                                command("_", SExpr.Atom("is"), SExpr.Atom(datatype.name))
-                            else SExpr.Atom(datatype.name)
-                            val qualified = command("as", identifier, sortExpression(result))
-                            if (arguments.isEmpty()) qualified
-                            else SExpr.SList(listOf(qualified) + arguments.map { it.expression })
-                        } else if (node.operator.startsWith("literal:")) SExpr.Atom(head)
+                        val expression = if (node.operator.startsWith("literal:")) SExpr.Atom(head)
                         else if (head.startsWith('(')) {
                             val identifier = SExprReader(head).readAll().single()
                             if (arguments.isEmpty()) identifier else SExpr.SList(listOf(identifier) +
@@ -320,18 +308,6 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
             when (command.polynomialHead()) {
                 "declare-sort" -> if (command.polynomialAtom(2) == "0") {
                     work.addLast(SmtSort.Uninterpreted((command.items[1] as SExpr.Atom).text))
-                }
-                "declare-datatype" -> {
-                    val body = command.items[2] as SExpr.SList
-                    if ((body.items.firstOrNull() as? SExpr.Atom)?.text != "par") {
-                        work.addLast(SmtSort.Uninterpreted((command.items[1] as SExpr.Atom).text))
-                    }
-                }
-                "declare-datatypes" -> for (declaration in (command.items[1] as SExpr.SList).items) {
-                    val pair = declaration as SExpr.SList
-                    if ((pair.items[1] as SExpr.Atom).text == "0") {
-                        work.addLast(SmtSort.Uninterpreted((pair.items[0] as SExpr.Atom).text))
-                    }
                 }
             }
         }
@@ -404,8 +380,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
 
     private fun universalTautology(root: Int): Boolean = smtUniversalTautology(source, root, cancellation)
 
-    private fun symbol(term: SmtTypedTerm): SmtTypedSymbol? = if (term.datatype == null &&
-        term.operator.startsWith("symbol:")) {
+    private fun symbol(term: SmtTypedTerm): SmtTypedSymbol? = if (term.operator.startsWith("symbol:")) {
         term.operator.substringAfter(':').substringBefore(':').toIntOrNull()?.let { symbols[it] }
     } else null
 

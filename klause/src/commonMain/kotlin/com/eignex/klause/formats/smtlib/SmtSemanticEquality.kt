@@ -26,36 +26,21 @@ internal fun smtValuesEqual(values: SmtModelValues, left: SmtValue, right: SmtVa
 private class SmtValueComparison(private val values: SmtModelValues) {
     private val arithmetic by lazy { smtExactArithmetic(values.cancellation) }
 
-    fun equal(left: SmtValue, right: SmtValue): Boolean? {
-        val work = ArrayDeque<Pair<SmtValue, SmtValue>>()
-        work.addLast(left to right)
-        var unavailable = false
-        while (work.isNotEmpty()) {
-            values.checkpoint()
-            val (a, b) = work.removeLast()
-            val same: Boolean? = when {
-                a is SmtValue.Boolean && b is SmtValue.Boolean -> a.value == b.value
-                a is SmtValue.Integer && b is SmtValue.Integer -> parseBigInt(a.value) == parseBigInt(b.value)
-                a is SmtValue.BitVector && b is SmtValue.BitVector -> a.bits == b.bits
-                a is SmtValue.Uninterpreted && b is SmtValue.Uninterpreted ->
-                    a.sort == b.sort && a.identity == b.identity
-                numeric(a) && numeric(b) -> {
-                    val first = real(a)
-                    val second = real(b)
-                    if (first == null || second == null) null else arithmetic.compare(first, second)?.let { it == 0 }
-                }
-                a is SmtValue.Application && b is SmtValue.Application -> {
-                    if (a.constructor != b.constructor || a.arguments.size != b.arguments.size) false else {
-                        for (index in a.arguments.indices) work.addLast(a.arguments[index] to b.arguments[index])
-                        true
-                    }
-                }
-                else -> a.semanticEquals(b, values) ?: b.semanticEquals(a, values)
+    fun equal(a: SmtValue, b: SmtValue): Boolean? {
+        values.checkpoint()
+        return when {
+            a is SmtValue.Boolean && b is SmtValue.Boolean -> a.value == b.value
+            a is SmtValue.Integer && b is SmtValue.Integer -> parseBigInt(a.value) == parseBigInt(b.value)
+            a is SmtValue.BitVector && b is SmtValue.BitVector -> a.bits == b.bits
+            a is SmtValue.Uninterpreted && b is SmtValue.Uninterpreted ->
+                a.sort == b.sort && a.identity == b.identity
+            numeric(a) && numeric(b) -> {
+                val first = real(a)
+                val second = real(b)
+                if (first == null || second == null) null else arithmetic.compare(first, second)?.let { it == 0 }
             }
-            if (same == false) return false
-            if (same == null) unavailable = true
+            else -> a.semanticEquals(b, values) ?: b.semanticEquals(a, values)
         }
-        return if (unavailable) null else true
     }
 
     private fun numeric(value: SmtValue): Boolean = value is SmtValue.Integer || value is SmtValue.Real

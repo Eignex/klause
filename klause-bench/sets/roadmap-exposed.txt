@@ -234,3 +234,14 @@ smtlib-qfidl/schedulingIDL/j6_per0_0_mkspan1045
 smtlib-core/idl-relative-cycle
 smtlib-core/idl-relative-min
 smtlib-core/idl-relative-wheel
+
+# Datatype inputs exercised by the frozen ground SMT sweep.
+# Stored source identities and outcomes: https://lab.eignex.com/jobs/14355
+smtlib-qfdt/20172804-Barrett/barrett-jsat/tests/v1/v1l30029.cvc
+smtlib-qfdt/20230720-blocksworld/blocksworld_from_0_1_3_to_1_1_2_negated_goal_bmc_0
+smtlib-qfufbvdt/20230314-Jaroslav-Bendik-Certora/72658_63104dadde9c6026353f_70_QF_UFDTBV
+smtlib-qfufdt/20170428-Barrett/cdt-cade2015/data/distro/stream_processor/x2015_09_10_16_45_54_875_1000989.smt_in
+smtlib-qfufdt/20210312-Bouvier/vlsat3_e80
+smtlib-qfufdtlia/20230314-Jaroslav-Bendik-Certora/65782_cd31513fdcd15701933b_6_QF_UFDTLIA
+smtlib-qfufdtlira/20200306-Kanig/spark2014bench/KC20-032__succ_pred__p.adb_41_38_overflow_check___00
+smtlib-qfufdtnia/20230314-Jaroslav-Bendik-Certora/72658_63104dadde9c6026353f_70_QF_UFDTNIA

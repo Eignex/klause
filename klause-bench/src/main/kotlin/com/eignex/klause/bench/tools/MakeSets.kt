@@ -38,7 +38,7 @@ internal object MakeSets {
     // hakank's many small models would otherwise fill the MiniZinc share of every set with their theme.
     private val SUITE_SHARE = mapOf("hakank" to 0.15)
 
-    private val UNIONS = mapOf("linear" to listOf("open-int", "linear-real"), "sweep" to SETS + "smt-ground-sweep-v1")
+    private val UNIONS = mapOf("linear" to listOf("open-int", "linear-real"), "sweep" to SETS + "smt-ground-sweep-v2")
 
     private val TIERS = listOf(Tier("easy", 0, 1_000), Tier("medium", 1_000, 10_000), Tier("hard", 10_000, 60_001))
     private const val EASY_SHARE = 0.4
