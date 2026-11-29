@@ -2231,14 +2231,18 @@ internal class RevisedSimplex(
             columns.size != splits.size || columns.any { it !in 0 until n } ||
             (columns.size == 2 && columns[0] == columns[1])
         ) return decline(LpProbeDecline.SPLIT)
+        val preferUp = BooleanArray(columns.size)
         for (index in columns.indices) {
             val split = splits[index]
-            if (split == Long.MAX_VALUE || !(split.toDouble() < point[columns[index]] &&
-                    point[columns[index]] < (split + 1L).toDouble())
-            ) return decline(LpProbeDecline.SPLIT)
+            if (split == Long.MAX_VALUE) return decline(LpProbeDecline.SPLIT)
+            val value = point[columns[index]]
+            val down = value - split.toDouble()
+            val up = (split + 1L).toDouble() - value
+            if (!(down > 0.0 && up > 0.0)) return decline(LpProbeDecline.SPLIT)
+            preferUp[index] = up < down
         }
         val factorCopy = probeFactorCopy()
-        val scan = 2L * numVars + m + 1L + if (factorCopy != null) m.toLong() else 0L
+        val scan = 2L * numVars + m + 1L + columns.size + if (factorCopy != null) m.toLong() else 0L
         if (scan >= allowance) return decline(LpProbeDecline.ALLOWANCE)
         observe(LpProbeMetrics(scan, 0L, 0))
         val parentObjective = probeObjective(token) ?: return decline(
@@ -2255,7 +2259,7 @@ internal class RevisedSimplex(
             factorEntries = copy?.entries ?: 0L,
             factorEntryLimit = pricing.basisEntryLimit,
             parentValuePreparation = valueWork,
-            sharedBasisSource = copy?.sharesSource == true) { child, work, entries, view ->
+            sharedBasisSource = copy?.sharesSource == true, preferUp = preferUp) { child, work, entries, view ->
             val order = if (orderWork > 0L) basisLifecycle.current?.orderHint() else null
             val factors = copy?.let {
                 SimplexFactorCopy(probeMatrix.columns, it, basis.basicVars,

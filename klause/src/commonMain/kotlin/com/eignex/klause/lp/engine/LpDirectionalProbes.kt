@@ -101,6 +101,7 @@ internal class LpDirectionalProbes(
     private val factorEntryLimit: Long = Long.MAX_VALUE,
     private val sharedBasisSource: Boolean = false,
     private val parentValuePreparation: Long = 0L,
+    private val preferUp: BooleanArray? = null,
     private val factory: (LpModel, Long, Long, LpScalingView?) -> RevisedSimplex,
 ) {
     init {
@@ -167,12 +168,17 @@ internal class LpDirectionalProbes(
             budget.use {
                 val results = ArrayList<T>(columns.size)
                 for (index in columns.indices) {
-                    val down = childValue(columns[index], splits[index], true, budget, token, mapping.value)
+                    val downFirst = preferUp?.get(index) != true
+                    val floor = splits[index]
+                    val ceil = floor + 1L
+                    val first = childValue(columns[index], if (downFirst) floor else ceil,
+                        downFirst, budget, token, mapping.value)
                         ?: return null
                     budget.publish(observe)
-                    val up = childValue(columns[index], splits[index] + 1L, false, budget, token, mapping.value)
+                    val second = childValue(columns[index], if (downFirst) ceil else floor,
+                        !downFirst, budget, token, mapping.value)
                         ?: return null
-                    val pair = mapping.pair(down, up)
+                    val pair = if (downFirst) mapping.pair(first, second) else mapping.pair(second, first)
                     budget.publish(observe, mapping.gainSample?.invoke(index, pair))
                     results.add(pair)
                 }

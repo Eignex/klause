@@ -399,6 +399,46 @@ class LpDirectionalProbesTest {
     }
 
     @Test
+    fun `numerical probes should finish the nearer side before a farther infeasible side`() {
+        val builder = LpBuilder()
+        val column = builder.addVar(0, 2, cost = 1L)
+        builder.addRow(intArrayOf(column), longArrayOf(4L), Relation.GE, 3L)
+        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            .ownerWorkingModel())
+
+        RevisedSimplex(model).use { solver ->
+            assertTrue(assertNotNull(solver.solve()).optimal)
+            var completed = 0
+
+            val gains = solver.directionalGains(model, intArrayOf(column), longArrayOf(0L),
+                100_000L, ExecutionControl.Never) { completed += it.completed }
+
+            assertNull(gains)
+            assertEquals(1, completed)
+        }
+    }
+
+    @Test
+    fun `probing the up side first should preserve both directional gain labels`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(0, 2)
+        val deviation = builder.addVar(0, 8, cost = 1L)
+        builder.addRow(intArrayOf(x, deviation), longArrayOf(4L, 1L), Relation.GE, 3L)
+        builder.addRow(intArrayOf(x, deviation), longArrayOf(-4L, 1L), Relation.GE, -3L)
+        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            .ownerWorkingModel())
+        RevisedSimplex(model).use { solver ->
+            assertTrue(assertNotNull(solver.solve()).optimal)
+
+            val gains = assertNotNull(solver.directionalGains(model, intArrayOf(x), longArrayOf(0L),
+                100_000L, ExecutionControl.Never) {}).single()
+
+            assertEquals(3.0, gains.down, 1e-7)
+            assertEquals(1.0, gains.up, 1e-7)
+        }
+    }
+
+    @Test
     fun `child probes preserve objective units across sense scale and common constants`() {
         for (sense in listOf(Sense.MINIMIZE, Sense.MAXIMIZE)) {
             for (scale in listOf(1L, 4L)) {

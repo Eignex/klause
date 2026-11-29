@@ -306,6 +306,8 @@ Its cumulative grant earns credit from ordinary numerical work, and includes
 admission, preparation and the completed or interrupted child solves.
 When both histories are cold, the challenger goes first because ordinary
 source-order traversal can observe the other candidate.
+The private solve starts with the closer sibling at the fractional point
+and preserves down and up gain labels when it reuses that owner for the other side.
 Completed pairs supply ranking samples even if a later candidate exhausts the batch.
 The second pair opens only if the remaining grant covers the first pair's
 measured solve work.
