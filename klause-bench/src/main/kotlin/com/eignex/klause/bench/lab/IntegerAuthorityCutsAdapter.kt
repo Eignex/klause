@@ -68,9 +68,11 @@ internal object IntegerAuthorityCutsSuite : BenchSuite {
         val source = report.resolve("source.opb")
         Files.writeString(source, fixture.text)
         val common = listOf(source.toString(), fixture.hash, params.getValue("aggregate"))
-        val root = profile(report, "root", common)
-        val search = profile(report, "search", common + listOf(seed, params.getValue("node-limit"),
-            params.getValue("incumbent"), fixture.incumbent.joinToString(",")))
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(75)
+        val root = profile(report, "root", common, deadline)
+        val searchParams = common + listOf(seed, params.getValue("node-limit"),
+            params.getValue("incumbent"), fixture.incumbent.joinToString(","))
+        val search = profile(report, "search", searchParams, deadline)
         val details = JsonObject(root + search + mapOf("shape" to JsonPrimitive(shape)))
         val checked = details.getValue("optimumChecked").jsonPrimitive.boolean
         val metrics = if (checked) {
@@ -81,7 +83,7 @@ internal object IntegerAuthorityCutsSuite : BenchSuite {
         return BenchResult(case.id, metrics = metrics, artifacts = context.artifacts(), details = details)
     }
 
-    private fun profile(report: Path, phase: String, parameters: List<String>): JsonObject {
+    private fun profile(report: Path, phase: String, parameters: List<String>, deadline: Long): JsonObject {
         val profile = CorpusFetcher.workspaceRoot().resolve("klause/build/lp-profile/jvm")
         val classpath = listOf(profile.resolve("classes"), profile.resolve("lib/*")).joinToString(File.pathSeparator)
         val java = File(System.getProperty("java.home"), "bin/java").absolutePath
@@ -92,7 +94,8 @@ internal object IntegerAuthorityCutsSuite : BenchSuite {
         val process = ProcessBuilder(args).redirectErrorStream(true)
             .redirectOutput(report.resolve("$phase.log").toFile()).start()
         try {
-            check(process.waitFor(40, TimeUnit.SECONDS)) { "Integer cut $phase profile timed out" }
+            val remaining = deadline - System.nanoTime()
+            check(remaining > 0L && process.waitFor(remaining, TimeUnit.NANOSECONDS)) { "Integer cut $phase profile timed out" }
             check(process.exitValue() == 0) { "Integer cut $phase profile failed. See $phase.log." }
         } finally {
             if (process.isAlive) process.destroyForcibly()
