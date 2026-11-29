@@ -128,18 +128,24 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
         captureSuppressed = true
     }
 
-    fun retiredHandleInvalidationWork(index: Int): Long = if (needsPendingReinspection(index)) 3L else 1L
+    fun retiredHandleInvalidationWork(index: Int): Long = if (isPendingClassification(index)) 5L else 1L
 
     fun invalidateRetiredHandle(index: Int) {
         revision++
-        if (needsPendingReinspection(index)) {
-            stage = Stage.Inspect
+        if (isPendingClassification(index)) {
+            discardPendingClassification()
             changed()
         }
     }
 
-    private fun needsPendingReinspection(index: Int): Boolean = pending == index &&
+    private fun isPendingClassification(index: Int): Boolean = pending == index &&
         (stage == Stage.Classify || stage == Stage.Mark || stage == Stage.Admit)
+
+    private fun discardPendingClassification() {
+        insertPending = false
+        pending = -1
+        stage = afterMark
+    }
 
     fun prepareUntrackedRetirement(retirement: Int, budget: ReclamationPreparation) {
         if (retirement <= retirementBaseline) return
@@ -260,9 +266,7 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
                     budget.visit(0L)
                     policy.visited()
                     if (!alive) {
-                        insertPending = false
-                        pending = -1
-                        stage = afterMark
+                        discardPendingClassification()
                     } else if (cleanOnly) {
                         rescanNext = true
                         stage = if (insertPending) Stage.Admit else afterMark
