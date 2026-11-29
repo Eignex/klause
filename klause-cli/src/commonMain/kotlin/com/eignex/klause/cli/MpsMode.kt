@@ -5,6 +5,7 @@ import com.eignex.klause.formats.mps.MpsModel
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.formats.mps.toLinearSourceProblem
+import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
@@ -53,6 +54,7 @@ internal object MpsMode : CliMode {
                     if (stop()) TerminationReason.Timeout else TerminationReason.Cancelled,
                     start.elapsedNow().inWholeMilliseconds,
                 )
+                warnDroppedCoefficients(parsed, source, common.diagnostic)
                 println("c numericalSemantics=${mpsNumericalSemantics(source.semantics)}")
                 println("c optimalityTolerance=${mpsOptimalityTolerance(source.semantics)}")
                 val state = MpsOutputState(
@@ -81,6 +83,21 @@ internal object MpsMode : CliMode {
             )
         }
     }
+}
+
+// A dropped entry changes the rows every engine and check reads, so the caller learns how many went and how
+// to keep them.
+private fun warnDroppedCoefficients(parsed: MpsModel, source: LinearSourceProblem, diagnostic: (String) -> Unit) {
+    val threshold = source.semantics.effective.magnitudes?.smallCoefficient ?: return
+    val rows = source.rows
+    var dropped = 0L
+    for ((index, row) in parsed.constraints.withIndex()) dropped += row.indices.size - rows[index].terms.size
+    if (dropped == 0L) return
+    diagnostic(
+        "klause-cli: warning: dropped $dropped MPS constraint coefficients of magnitude at most " +
+            "${threshold.numerator}/${threshold.denominator}; --source-small-coefficient 0 keeps them and " +
+            "--source-small-coefficient <N> sets a higher or lower threshold",
+    )
 }
 
 private class MpsOutputState(val effectiveDeclarations: Boolean = false) {

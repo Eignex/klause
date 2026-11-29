@@ -57,7 +57,9 @@ internal fun MpsModel.captureLinearSource(
         val magnitude = coefficient.absolute().fraction
         if (large != null && magnitude >= large) {
             throw MpsLoweringException(
-                "coefficient of '${variables[column].name}' in row '$row' reaches the large coefficient threshold",
+                "coefficient of '${variables[column].name}' in row '$row' reaches the large coefficient threshold " +
+                    "$large; raise or lift it with `largeCoefficient` " +
+                    "(--source-large-coefficient <N>|none)",
             )
         }
         return if (small.signum() > 0 && magnitude <= small) null else coefficient.toSemanticRational()

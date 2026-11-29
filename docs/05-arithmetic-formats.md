@@ -42,7 +42,8 @@ programmatic model are kept literally. The same policy carries two constraint
 coefficient thresholds: an entry of magnitude at most `smallCoefficient` (10^-9)
 leaves its row, and one of magnitude at least `largeCoefficient` (10^15) raises
 `MpsLoweringException`. Duplicate entries are summed first, and objective
-coefficients are read as written. The coefficient thresholds are numerical policy:
+coefficients are read as written. The CLI reports how many entries were dropped and
+names the flag that keeps them. The coefficient thresholds are numerical policy:
 a zero feasibility tolerance, including `--exact`, switches them off unless the
 caller sets its own. All three apply when the linear source is captured, so every
 execution of one source reads the same rows.
