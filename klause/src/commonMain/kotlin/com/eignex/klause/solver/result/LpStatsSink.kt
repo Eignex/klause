@@ -260,6 +260,13 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
                         "UNSCALED" to metrics.sourceResidualCalls - metrics.sourceResidualScaledCalls)),
             )
         }
+        if (metrics.dualLeavingRowsInspected > 0L) {
+            val key = "DUAL_LEAVING_${effectiveRoute.name}"
+            phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(
+                LpPhaseStats(outcomes = mapOf("ROWS_INSPECTED" to metrics.dualLeavingRowsInspected,
+                    "INDEXED_SELECTIONS" to metrics.dualLeavingIndexedSelections)),
+            )
+        }
         val owner = if (standaloneComponent) standaloneComponents else routeMetrics[effectiveRoute.ordinal]
         owner.observe(metrics, finished)
     }

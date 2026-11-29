@@ -368,6 +368,7 @@ internal class DualSimplexPhase(
     ): Int = profiled(SimplexProfilePhase.PRICING) {
         var r = -1
         var bestScore = 0.0
+        observations.dualLeavingRowsInspected += model.m
         for (i in 0 until model.m) {
             val v = basicVar[i]
             // An unenforced row's basic slack is free: its value is never a violation.

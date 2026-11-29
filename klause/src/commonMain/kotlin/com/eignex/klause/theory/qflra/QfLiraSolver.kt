@@ -1706,7 +1706,7 @@ class ExactLiraSearchComponent internal constructor(
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
-            lp.solve(sparsePointRecovery = true, claim = LpClaim.FEASIBLE_COMPLETION)
+            solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
         }
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
@@ -1717,7 +1717,7 @@ class ExactLiraSearchComponent internal constructor(
                 projectedWitness = checkedCompleteWitness(result.exactPrimal?.take(model.numRealVars))
             }
             if (projectedWitness == null) {
-                result = lp.solve(sparsePointRecovery = true, claim = LpClaim.BOUND) ?: result
+                result = solvePrimaryLp(LpClaim.BOUND) ?: result
             }
         }
         if (complete) {
@@ -1781,6 +1781,11 @@ class ExactLiraSearchComponent internal constructor(
         // Source integer branching requires an independently checked continuous witness.
         return ComponentResult.Consistent
     }
+
+    private fun solvePrimaryLp(claim: LpClaim) =
+        lp.solve(sparsePointRecovery = true, claim = claim).also {
+            primaryLpObserver?.observeSolve(lp.lastMetrics, component = false)
+        }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
         val difference = integerDifference ?: return null
