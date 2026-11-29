@@ -22,6 +22,7 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
@@ -99,12 +100,22 @@ private class CompletionCutSearch(
     }
 
     private fun endpoint(variable: Int, upper: Boolean): Long? {
+        val stated = declaredEndpoint(variable, upper)
         if (!declaredOnly) {
             val domain = ctx.session.intDomain(variable)
-            return if (upper) domain.max else domain.min
+            return if (upper) minOf(domain.max, stated ?: Long.MAX_VALUE)
+            else maxOf(domain.min, stated ?: Long.MIN_VALUE)
         }
-        return if (upper) ctx.rootDomain(variable).max.takeIf { ctx.statesUpperBound(variable) }
-        else ctx.rootDomain(variable).min.takeIf { ctx.statesLowerBound(variable) }
+        return stated
+    }
+
+    private fun declaredEndpoint(variable: Int, upper: Boolean): Long? {
+        val bounds = ctx.problem.intBounds
+        return when {
+            upper && bounds.hasUpper(variable) -> bounds.upper(variable)
+            !upper && bounds.hasLower(variable) -> bounds.lower(variable)
+            else -> null
+        }
     }
 
     private fun sourceColumn(variable: Int): Int? {
@@ -222,9 +233,8 @@ private class CompletionCutSearch(
         if (variable < 0) return
         val expr = CutExpression(mapOf(CutSource(CutSourceKind.INTEGER, variable) to BigFraction.ONE))
         val premise = CutPremise.Bound(expr, upper, BigFraction.ofLong(bound))
-        val root = ctx.rootDomain(variable)
-        val global = if (upper) ctx.statesUpperBound(variable) && root.max <= bound
-        else ctx.statesLowerBound(variable) && root.min >= bound
+        val declared = declaredEndpoint(variable, upper)
+        val global = declared != null && if (upper) declared <= bound else declared >= bound
         facts.add(CutProofFact(premise, global))
     }
 

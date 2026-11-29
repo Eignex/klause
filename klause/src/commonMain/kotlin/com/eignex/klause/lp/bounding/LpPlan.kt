@@ -283,6 +283,8 @@ data class LpPlan(
     val componentOwnership: Boolean = false,
     /** Source-template retention and admission, independent of the enabled numerical techniques. */
     val sourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
+    /** Permit completion-time separation for unary and cumulative resources within [cuts] rounds. */
+    val schedulingCompletionCuts: Boolean = true,
 ) {
     /** Whether Gomory integrality cuts run: [gomory] permits them and [cuts] admits separators. */
     val gomoryEnabled: Boolean get() = cuts && gomory

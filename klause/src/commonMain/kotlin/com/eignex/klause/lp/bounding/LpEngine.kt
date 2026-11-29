@@ -60,7 +60,6 @@ import com.eignex.klause.lp.engine.newPersistentLpSolver
 import com.eignex.klause.lp.lpHullFamily
 import com.eignex.klause.lp.lpHullGroupKey
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
-import com.eignex.klause.lp.relaxation.CutSourceMap
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpAuxiliarySources
@@ -1108,22 +1107,17 @@ internal class LpEngine(
         )
     }
 
-    fun recordSearchCuts(
-        cuts: List<Cut>,
-        primal: DoubleArray,
-        relaxation: LpRelaxation,
-        session: PropagationSession,
-    ): CutSourceMap? {
+    fun recordSearchCuts(cuts: List<Cut>, primal: DoubleArray, relaxation: LpRelaxation, session: PropagationSession) {
         val sources = relaxation.sourceMap?.withCpBounds(relaxation.model, session)
         val active = relaxation.withModel(relaxation.model, sources)
         sources?.let(cutPool::remap)
         var added = 0
         for (c in cuts) if (cutPool.add(c, active)) added++
-        if (added > 0 && cutPool.size > cutPool.maxCuts) {
+        if (added == 0) return
+        if (cutPool.size > cutPool.maxCuts) {
             cutPool.observe(primal)
             cutPool.retainMostActive()
         }
-        return sources
     }
     private var lagBound: LagrangianBound? = null
     private var knapsackLagBound: KnapsackLagrangianBound? = null
@@ -1357,6 +1351,7 @@ internal class LpEngine(
         rootQueryPolicy == LpRootQueryPolicy.CHECKPOINTED_WORK
     internal var measuredRootLowerBound: Double? = null
         private set
+    internal var rootBoundBeforeSchedulingCuts: Double = Double.NaN
 
     internal fun recordRootLowerBound(lower: Double) {
         if (measuresRootQueries && lower.isFinite()) {
@@ -2032,7 +2027,6 @@ internal class LpEngine(
     }
 
     internal fun preparation(): Iterator<Unit> = sequence {
-        var schedulingCutEligible = true
         params.lpConfig?.let { config ->
             val queryWork = sparseAdmissionQueryWork(config)
             val admissionCancellation = params.cancellation
@@ -2045,7 +2039,6 @@ internal class LpEngine(
                     sourcePreparation = sourcePreparation, allowAutomaticSparse = true,
                     captureSparseAdmission = rootPointObservationEnabled) { admission ->
                     elementIndexes = admission.elementIndexes
-                    schedulingCutEligible = admission.schedulingCutEligible
                     admission.sparseTrial?.let { trial ->
                         sparseTrialActive = trial.admitted
                         sparseRootWork = trial.admitted
@@ -2069,7 +2062,7 @@ internal class LpEngine(
         }
         structuralCutSupport = structuralCutSupport || params.lpPlan.circuit
         val schedulingResources = IntArrayList()
-        val schedulingCuts = schedulingCutEligible && params.lpPlan.cuts && !params.lpPlan.objectiveCone &&
+        val schedulingCuts = params.lpPlan.schedulingCompletionCuts && params.lpPlan.cuts && !params.lpPlan.objectiveCone &&
             !params.lpPlan.realResidual
         if (params.lpPlan.cuts && (!structuralCutSupport || schedulingCuts)) {
             for ((index, factor) in problem.factors.withIndex()) {
