@@ -1,6 +1,6 @@
 package com.eignex.klause.lp.engine
 
-internal enum class SimplexProfilePhase {
+internal enum class SimplexProfilePhase(val fineClock: Boolean = false) {
     SOLVE,
     PRICING,
     FTRAN,
@@ -10,6 +10,20 @@ internal enum class SimplexProfilePhase {
     FEASIBILITY_REPAIR,
     FEASIBILITY_SCAN,
     OUTPUT,
+    START_REPAIR_SEATS(true),
+    START_DUAL_FEASIBILITY(true),
+    START_BOUND_FLAGS(true),
+    START_RESTORE(true),
+    ITERATION_GUARD(true),
+    BASIC_VALUES(true),
+    SAFE_POINT(true),
+    OBJECTIVE_DUALS(true),
+    PIVOTAL_ROW(true),
+    ENTERING_SPIKE(true),
+    DEVEX(true),
+    PIVOT_SEATS(true),
+    FOLD_PIVOT(true),
+    BASIS_ACCOUNTING(true),
 }
 
 internal enum class SimplexPhase { DUAL, BOXED_DUAL, PRIMAL_FEASIBILITY, PRIMAL_OBJECTIVE }

@@ -256,7 +256,7 @@ class ExactLiraSearchComponent internal constructor(
     private var partialLinearProducerNs = 0L
     private var partialLinearAssertionNs = 0L
     private var partialLinearNumericalNs = 0L
-    private var rootQueryObserved = false
+    private var observedLpQueries = 0
     private var linearOperationStops = 0L
     private var sourceInstalled = false
     private var solveContext = LpSolveContext.Production
@@ -1638,9 +1638,8 @@ class ExactLiraSearchComponent internal constructor(
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
-            val probe = if (completeTraversalObserved && context.decisionLevel == 0 && !rootQueryObserved) {
-                rootQueryObserved = true
-                RootLpQueryProbe(detailed = true)
+            val probe = if (completeTraversalObserved) {
+                RootLpQueryProbe(++observedLpQueries, context.decisionLevel, fine = false)
             } else null
             lp.solve(sparsePointRecovery = true, claim = LpClaim.FEASIBLE_COMPLETION, rootProbe = probe)
                 .also { probe?.report(it) }

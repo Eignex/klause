@@ -73,6 +73,7 @@ internal class DualSimplexPhase(
         rowVals: Array<DoubleArray>,
         cachedValues: Boolean,
     ): DualPhaseResult {
+        monitor.rootQueryProbe?.startDual()
         infeasibleRow = -1
         publishStoppedBound = false
         termination = null
@@ -90,27 +91,30 @@ internal class DualSimplexPhase(
         // Whether an iterate's basic values are in [beta], so a solve that stops short can still hand
         // back its bound. The buffer is reused, and holds the last iterate the loop completed.
         var haveBeta = false
+        monitor.rootQueryProbe?.readyDual()
         iterations@ while (control.iterationsRemain(progress)) {
-            monitor.checkpoint(progress)
-            val iteration = progress.dualIterations++
-            // Cooperative deadline, phased off the first iteration so a spent budget never starts.
-            if (iteration % CANCEL_POLL == 0 && cancellation()) {
-                return stop(
-                    LpFloatTermination.CANCELLED,
-                    haveBeta && model.exactState == null,
-                )
-            }
-            // Checked before the iteration that would exceed it.
-            if (control.workExhausted()) {
-                return stop(LpFloatTermination.WORK, haveBeta)
+            profiled(SimplexProfilePhase.ITERATION_GUARD) {
+                monitor.checkpoint(progress)
+                val iteration = progress.dualIterations++
+                // Cooperative deadline, phased off the first iteration so a spent budget never starts.
+                if (iteration % CANCEL_POLL == 0 && cancellation()) {
+                    return stop(
+                        LpFloatTermination.CANCELLED,
+                        haveBeta && model.exactState == null,
+                    )
+                }
+                // Checked before the iteration that would exceed it.
+                if (control.workExhausted()) {
+                    return stop(LpFloatTermination.WORK, haveBeta)
+                }
             }
             // β = B⁻¹ (b − Σ_{j nonbasic at upper} A_j·u_j)
             if (!useCached) {
-                operations.basicValues(beta)
+                profiled(SimplexProfilePhase.BASIC_VALUES) { operations.basicValues(beta) }
                 valueUpdates = 0
             }
             useCached = false
-            when (operations.refactorAtSafePoint()) {
+            when (profiled(SimplexProfilePhase.SAFE_POINT) { operations.refactorAtSafePoint() }) {
                 null -> Unit
 
                 SimplexBasisRefactor.UNCHANGED -> {
@@ -169,12 +173,17 @@ internal class DualSimplexPhase(
                 }
                 // Pivot row ρ = e_r^T B⁻¹ = B⁻ᵀ e_r, kept indexed: it is the hypersparse vector of a
                 // simplex iteration, and its true norm verifies the chosen Devex weight at no extra solve.
-                pivotRow = operations.pivotalRow(r)
-                val norm = pivotRow.nrm2()
-                val trueWeight = norm * norm
-                if (!(gamma[r] < DEVEX_WEIGHT_THRESHOLD * trueWeight)) break
-                pricingState.correctWeight(r, trueWeight)
-                observations.lastDevexWeightCorrections++
+                pivotRow = profiled(SimplexProfilePhase.PIVOTAL_ROW) { operations.pivotalRow(r) }
+                val corrected = profiled(SimplexProfilePhase.DEVEX) {
+                    val norm = pivotRow.nrm2()
+                    val trueWeight = norm * norm
+                    if (!(gamma[r] < DEVEX_WEIGHT_THRESHOLD * trueWeight)) false else {
+                        pricingState.correctWeight(r, trueWeight)
+                        observations.lastDevexWeightCorrections++
+                        true
+                    }
+                }
+                if (!corrected) break
                 if (cancellation()) {
                     return stop(
                         LpFloatTermination.CANCELLED,
@@ -186,8 +195,8 @@ internal class DualSimplexPhase(
                 }
             }
 
-            val y = operations.objectiveDuals()
-            when (operations.refactorAtSafePoint()) {
+            val y = profiled(SimplexProfilePhase.OBJECTIVE_DUALS) { operations.objectiveDuals() }
+            when (profiled(SimplexProfilePhase.SAFE_POINT) { operations.refactorAtSafePoint() }) {
                 null -> Unit
 
                 SimplexBasisRefactor.UNCHANGED -> {
@@ -277,7 +286,7 @@ internal class DualSimplexPhase(
 
             flipPassedBreakpoints(elig, choice.flipCount)
             if (choice.ministep) observations.lastHarrisMinistepSelections++
-            val spike = operations.spike(q) // spike η = B⁻¹ A_q in the pre-pivot factorization
+            val spike = profiled(SimplexProfilePhase.ENTERING_SPIKE) { operations.spike(q) }
             if (abs(spike[r]) < tolerance) {
                 if (valueUpdates > 0) {
                     progress.dualIterations--
@@ -288,25 +297,28 @@ internal class DualSimplexPhase(
                 observations.smallPivotBails++
                 return DualPhaseResult.NUMERICAL_FAILURE
             }
-            pricingState.update(spike, r)
+            profiled(SimplexProfilePhase.DEVEX) { pricingState.update(spike, r) }
             progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
                 ratioBuf[q], tolerance)
             val leaving = basicVar[r]
-            val enteringSeat = if (carryValues && choice.flipCount == 0 &&
-                valueUpdates < DUAL_VALUE_REFRESH_INTERVAL - 1
-            ) seat(numerical, status[q], q) else Double.NaN
-            val leavingSide = sideStatus(model, leaving, upper = !belowLower)
-            val carried = enteringSeat.isFinite() &&
-                carryPivotValues(beta, spike, r, seat(numerical, leavingSide, leaving), enteringSeat)
-            status[leaving] = leavingSide
-            basicVar[r] = q
-            status[q] = VarStatus.BASIC
-            observations.pivots++
+            val carried = profiled(SimplexProfilePhase.PIVOT_SEATS) {
+                val enteringSeat = if (carryValues && choice.flipCount == 0 &&
+                    valueUpdates < DUAL_VALUE_REFRESH_INTERVAL - 1
+                ) seat(numerical, status[q], q) else Double.NaN
+                val leavingSide = sideStatus(model, leaving, upper = !belowLower)
+                val carried = enteringSeat.isFinite() &&
+                    carryPivotValues(beta, spike, r, seat(numerical, leavingSide, leaving), enteringSeat)
+                status[leaving] = leavingSide
+                basicVar[r] = q
+                status[q] = VarStatus.BASIC
+                observations.pivots++
+                carried
+            }
             monitor.rootQueryProbe?.pivot()
             // Hand the solver back the spike and the pivotal row it just produced, so folding the pivot
             // in costs one FTRAN rather than a recomputation. A rebuild opens a fresh Devex reference
             // frame; a failed one gives up soundly.
-            when (operations.foldPivot(r, q, leaving)) {
+            when (profiled(SimplexProfilePhase.FOLD_PIVOT) { operations.foldPivot(r, q, leaving) }) {
                 PivotFold.UPDATED -> {
                     if (carried) {
                         useCached = true

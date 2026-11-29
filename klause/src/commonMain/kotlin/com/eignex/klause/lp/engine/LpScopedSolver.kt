@@ -428,7 +428,7 @@ internal class LpScopedSolver(
                     LpFloatAllowance(workLimit, iterationLimit)
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
-                val sampled = (current as? RevisedSimplex)?.takeIf { rootProbe?.detailed == true }
+                val sampled = (current as? RevisedSimplex)?.takeIf { rootProbe != null }
                 sampled?.rootQueryProbe = rootProbe
                 val float = try {
                     rootProbe?.startFloat()

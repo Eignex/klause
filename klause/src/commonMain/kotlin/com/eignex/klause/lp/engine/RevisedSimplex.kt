@@ -768,32 +768,36 @@ internal class RevisedSimplex(
     // nnz(B) plus m per folded update: the model's shape and pivot path, never the solver's fill. An empty
     // right-hand side traverses nothing.
     private fun chargeSolve(rhs: IndexedVector, operation: SimplexBasisOperation) {
-        if (rhs.count == 0) return
-        val charge = nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m
-        work.add(charge)
-        progressTrace?.basisSolve(operation, charge)
+        profiled(SimplexProfilePhase.BASIS_ACCOUNTING) {
+            if (rhs.count == 0) return
+            val charge = nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m
+            work.add(charge)
+            progressTrace?.basisSolve(operation, charge)
+        }
     }
 
     private fun operationDelta(
         before: BasisOperationWork?,
         after: BasisOperationWork?,
         phase: (BasisOperationWork) -> BasisPhaseWork,
-    ): Long? {
+    ): Long? = profiled(SimplexProfilePhase.BASIS_ACCOUNTING) {
         if (before == null || after == null || !before.complete || !after.complete || before.saturated ||
             after.saturated
         ) {
-            return null
+            return@profiled null
         }
         val start = phase(before).units
         val end = phase(after).units
-        return if (end >= start) end - start else null
+        if (end >= start) end - start else null
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun operationWork(solver: BasisSolver): BasisOperationWork? = try {
-        solver.basisOperationWork
-    } catch (_: Throwable) {
-        null
+    private fun operationWork(solver: BasisSolver): BasisOperationWork? = profiled(SimplexProfilePhase.BASIS_ACCOUNTING) {
+        try {
+            solver.basisOperationWork
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun sampleSolveQuality(
@@ -1528,7 +1532,9 @@ internal class RevisedSimplex(
                 }
             }
         }
-        if (model.exactState != null) repairNonbasicStatuses()
+        if (model.exactState != null) {
+            profiled(SimplexProfilePhase.START_REPAIR_SEATS) { repairNonbasicStatuses() }
+        }
         val before = basicValueCache.model?.exactState
         val after = model.exactState
         val objectiveOnly = kept && before != null && after != null && before.sameMatrix(after) &&
@@ -1544,7 +1550,8 @@ internal class RevisedSimplex(
         val sameObjective = before?.model?.objective == after?.model?.objective
         val sameSeats = basicValueCache.status?.contentEquals(status) == true
         if ((observations.warmStarted || after != null) &&
-            (!kept || !sameObjective || !sameSeats) && !dualFeasible()
+            (!kept || !sameObjective || !sameSeats) &&
+            !profiled(SimplexProfilePhase.START_DUAL_FEASIBILITY) { dualFeasible() }
         ) {
             val pivotsBeforeOpening = observations.pivots
             when (trySingletonStart(kept, progress)) {
@@ -1570,26 +1577,29 @@ internal class RevisedSimplex(
         // Bounds stay fixed for this solve; the leaving scan otherwise reads every basic column from the
         // exact model on every iteration. Artificial sides count as finite until they are dropped.
         val finiteLower = if (m > 0 && model.exactState != null) {
-            BooleanArray(numVars) { finiteLowerAt(it) }
+            profiled(SimplexProfilePhase.START_BOUND_FLAGS) { BooleanArray(numVars) { finiteLowerAt(it) } }
         } else {
             null
         }
         val finiteUpper = if (m > 0 && model.exactState != null) {
-            BooleanArray(numVars) { finiteUpperAt(it) }
+            profiled(SimplexProfilePhase.START_BOUND_FLAGS) { BooleanArray(numVars) { finiteUpperAt(it) } }
         } else {
             null
         }
         val beta = dualBeta
         // Cached basic values were seated on the real bounds, which an artificial seat does not match.
-        val useCached = kept && model.exactState != null && !artificialBounds.active && basicValueCache.restore(
-            model, numerical, status, beta, workspace, work, colPtr,
-            accumulate = { rhs, delta, column -> sparseAxpy(rhs, delta, column) },
-            solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
-        )
+        val useCached = kept && model.exactState != null && !artificialBounds.active &&
+            profiled(SimplexProfilePhase.START_RESTORE) {
+                basicValueCache.restore(
+                    model, numerical, status, beta, workspace, work, colPtr,
+                    accumulate = { rhs, delta, column -> sparseAxpy(rhs, delta, column) },
+                    solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
+                )
+            }
         hasImportedParentValues = seeded && useCached
         return when (dualPhase.run(
             model, numerical, enforced, progress, finiteLower, finiteUpper, rowCols, rowVals, useCached,
-        )) {
+        ).also { rootQueryProbe?.endDual(it) }) {
             DualPhaseResult.OPTIMAL -> {
                 rootQueryProbe?.feasible("DUAL", observations.pivots)
                 optimal(beta)
