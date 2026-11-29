@@ -274,6 +274,9 @@ internal class LpPrimalGuidance(val coordinates: DoubleArray, val known: Boolean
 // Component results certify without one monolithic exact problem. Factories return this capability explicitly so a
 // decorator around a component engine cannot hide the certification routes.
 internal interface ComponentLpSolverCapability : LpSolver {
+    // A checked numerical refutation in the parent state's row order.
+    fun numericalFarkasRay(state: LpExactState, slack: LpBoundSlack): LongArray? = null
+
     fun partialBoundDuals(cancellation: ExecutionControl = ExecutionControl.Never): DoubleArray? = null
 
     fun partialPrimalGuidance(cancellation: ExecutionControl = ExecutionControl.Never): LpPrimalGuidance? = null

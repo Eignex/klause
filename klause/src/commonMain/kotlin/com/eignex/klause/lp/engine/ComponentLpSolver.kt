@@ -82,8 +82,18 @@ internal class ComponentLpSolver(
         for (solver in solvers) solver.deferUnscaledSourceDiagnostics()
     }
 
-    override var infeasibleRay: DoubleArray? = null
-        private set
+    private class FailedBlock(val part: LpNeighborhood, val ray: DoubleArray, val matchingState: Boolean)
+
+    private var failedBlock: FailedBlock? = null
+    private var liftedInfeasibleRay: DoubleArray? = null
+    override val infeasibleRay: DoubleArray?
+        get() {
+            val failed = failedBlock ?: return null
+            return liftedInfeasibleRay ?: DoubleArray(model.m).also { lifted ->
+                for (row in failed.ray.indices) lifted[failed.part.rows[row]] = failed.ray[row]
+                liftedInfeasibleRay = lifted
+            }
+        }
 
     @Suppress("TooGenericExceptionCaught")
     override fun close() {
@@ -234,7 +244,8 @@ internal class ComponentLpSolver(
         solvedExactState = null
         continuationTarget = null
         recessionDirection = null
-        infeasibleRay = null
+        failedBlock = null
+        liftedInfeasibleRay = null
         lastTermination = null
     }
 
@@ -539,11 +550,7 @@ internal class ComponentLpSolver(
         op: suspend (LpSolver) -> FloatLpResult?,
     ): FloatLpResult? {
         check(!isClosed)
-        lastTermination = null
-        infeasibleRay = null
-        blockResults = null
-        continuationTarget = null
-        recessionDirection = null
+        clearEvidence()
         metrics = LpSolveMetrics()
         lastDegenerateColumns = 0
         lastColumns = 0
@@ -609,10 +616,9 @@ internal class ComponentLpSolver(
                 lastTermination = solvers[k].lastTermination
                 // A dual-unbounded block is a candidate infeasibility of the whole model: its float
                 // ray extends with zeros on the other blocks' rows.
-                solvers[k].infeasibleRay?.let { ray ->
-                    val full = DoubleArray(model.m)
-                    for (i in ray.indices) full[part.rows[i]] = ray[i]
-                    infeasibleRay = full
+                val child = solvers[k]
+                child.infeasibleRay?.let { ray ->
+                    failedBlock = FailedBlock(part, ray, child.solvedExactState === part.model.exactState)
                 }
                 solvers[k].recessionDirection?.let { direction ->
                     val full = DoubleArray(model.n)
@@ -680,6 +686,16 @@ internal class ComponentLpSolver(
             refactorizations = lastRefactorizations,
             exactState = model.exactState,
         )
+    }
+
+    override fun numericalFarkasRay(state: LpExactState, slack: LpBoundSlack): LongArray? {
+        if (state !== model.exactState || !currentAuthority()) return null
+        val failed = failedBlock?.takeIf { it.matchingState } ?: return null
+        val local = floatFarkasRay(failed.part.model, failed.ray, slack) ?: return null
+        if (local.isEmpty()) return local
+        return LongArray(model.m).also { ray ->
+            for (row in local.indices) ray[failed.part.rows[row]] = local[row]
+        }
     }
 
     override fun partialBoundDuals(cancellation: ExecutionControl): DoubleArray? {

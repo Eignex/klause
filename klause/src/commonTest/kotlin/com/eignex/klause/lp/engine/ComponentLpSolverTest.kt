@@ -641,6 +641,28 @@ class ComponentLpSolverTest {
     }
 
     @Test
+    fun `a checked component refutation keeps the original row coordinates`() {
+        val builder = LpBuilder()
+        val feasible = builder.addVar(0L, 5L)
+        val infeasible = builder.addVar(0L, 5L)
+        builder.addRow(intArrayOf(feasible), longArrayOf(1L), Relation.GE, 1L)
+        builder.addRow(intArrayOf(infeasible), longArrayOf(1L), Relation.GE, 6L)
+        builder.addRow(intArrayOf(feasible), longArrayOf(1L), Relation.LE, 4L)
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val model = assertNotNull(state.ownerWorkingModel())
+        assertNotNull(componentLpSolverOrNull(model, ExecutionControl.Never) { part, token ->
+            newLpSolver(part, token, componentSplit = false)
+        }).use { component ->
+            assertNull(component.solve())
+
+            val slack = LpBoundSlack.NONE
+            val expected = assertNotNull(floatFarkasRay(model, assertNotNull(component.infeasibleRay), slack))
+            assertTrue(expected[1] != 0L)
+            assertEquals(expected.toList(), component.numericalFarkasRay(state, slack)?.toList())
+        }
+    }
+
+    @Test
     fun `component preparation reserves its grant before constructing children`() {
         val builder = LpBuilder()
         repeat(2) {

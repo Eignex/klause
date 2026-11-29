@@ -443,8 +443,12 @@ internal fun LpEngine.sparseSafePrune(
             return LpNodeOutcome(false, null)
         }
         // A dual-unbounded termination is only a candidate infeasibility until its ray is confirmed.
-        val ray = simplex.infeasibleRay?.let { infeasibilityRay(model, it, sink) }
+        val localRay = if (numericalDeductions && simplex is ComponentLpSolverCapability) {
+            model.exactState?.let { simplex.numericalFarkasRay(it, solveContext.refutationSlack) }
+        } else null
+        val ray = localRay ?: simplex.infeasibleRay?.let { infeasibilityRay(model, it, sink) }
         if (ray != null) {
+            if (localRay != null) sink.observeDeduction("FARKAS_COMPONENT")
             observeCutRayUse(relaxation, ray)
             recordPruneBound(Double.POSITIVE_INFINITY)
             sink.lp.observeInfeasiblePrune()
