@@ -37,7 +37,7 @@ internal class NonlinearIntegerResidues(
     limits: PolynomialLimits,
 ) {
     private val capacity = minOf(MAX_CELLS, limits.maxDenseCoefficients ?: MAX_CELLS,
-        (limits.maxMatrixCells ?: MAX_CELLS.toLong()).coerceAtMost(MAX_CELLS.toLong()).toInt())
+        (limits.optionalMatrixCells ?: MAX_CELLS.toLong()).coerceAtMost(MAX_CELLS.toLong()).toInt())
     private val nodes = ArrayList<ResidueNode>()
     private val indices = HashMap<ResidueExpressionKey, Int>()
     private val variables = LinkedHashMap<Int, Int>()

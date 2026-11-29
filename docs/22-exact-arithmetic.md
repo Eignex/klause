@@ -99,7 +99,8 @@ keys. Lexicographic comparison inspects the largest variable first, so callers r
 IDs to choose an elimination order. Derivatives, substitution and exact division
 never convert to floating values.
 Multiplication reads each operand's ordered term snapshot once for its term-pair
-traversal. A constant monomial retains the other immutable key; nonconstant products
+traversal and accumulates equal monomials as their products are formed. A constant
+monomial retains the other immutable key; nonconstant products
 keep the checked exponent addition.
 
 Ordered multivariate remainder division retains irreducible terms while reducing
@@ -117,6 +118,11 @@ coefficients use the truncated Sylvester matrices, with a direct formula when bo
 inputs are affine in the eliminated coordinate. Prepared cursors let a caller
 suspend a long elimination at its own checkpoints and charge the same work as the
 eager path.
+
+Small Sylvester matrices use dense rows. A large matrix reads its initial entries
+from the shifted input coefficients and stores changes as elimination writes them.
+Row exchanges permute those same entries. The caller pays for traversal and
+updates as they run.
 
 ### Rational roots and scalar identity
 
@@ -210,9 +216,11 @@ and only the specialized polynomial's distinct real roots.
 
 Every operation checks the caller's `ExecutionControl` at bounded checkpoints and charges deterministic work;
 `PolynomialInterrupted` publishes no partial result. `PolynomialLimits` defaults to
-65,536 dense coefficients and 262,144 elimination matrix cells, and dimensions are
-checked before allocation. No cap truncates a polynomial or supplies a refutation;
-callers translate declines into an unknown resource outcome.
+65,536 dense coefficients. The exact Sylvester path checks dimensions and honors
+any caller-specified matrix ceiling. Optional relaxation and refutation work keeps
+its separate automatic matrix admission. An explicit unlimited setting leaves
+both paths uncapped. A resource decline leaves any required result
+unknown.
 
 ## Certified transcendental enclosures
 
