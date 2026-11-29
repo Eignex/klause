@@ -9,12 +9,14 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,6 +25,57 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class DiffnPropagatorTest {
+
+    @Test
+    fun `opposing orders across variable factors should conflict without counting the origin range`() {
+        val span = 10_000_000L
+        val problem = Problem(0, 8, arrayOf(
+            IntDomain(0, span), IntDomain(0, span), IntDomain(0, 2), IntDomain(3, 4),
+            IntDomain(0, 2), IntDomain(3, 4), IntDomain(1, 2), IntDomain(span + 1, span + 2),
+        ), arrayOf(
+            Diffn(
+                xs = intArrayOf(0, 1), ys = intArrayOf(2, 3), widths = longArrayOf(),
+                heights = longArrayOf(5, 1), widthVars = intArrayOf(6, 7),
+            ),
+            Diffn(
+                xs = intArrayOf(1, 0), ys = intArrayOf(4, 5), widths = longArrayOf(),
+                heights = longArrayOf(5, 1), widthVars = intArrayOf(6, 7),
+            ),
+        ))
+        var polls = 0
+        val session = PropagationSession(problem, ExecutionControl { ++polls >= 128 }, propagationCancelFloor = 0)
+
+        val result = session.seed(Assumptions.None)
+
+        assertIs<PropagationResult.Unsat>(result)
+    }
+
+    @Test
+    fun `a shared order conflict should report the levels that activated its different factors`() {
+        val problem = Problem(0, 9, arrayOf(
+            IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 0), IntDomain(2, 2),
+            IntDomain(1, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(6, 6),
+        ), arrayOf(
+            Diffn(
+                xs = intArrayOf(0, 1), ys = intArrayOf(3, 4), widths = longArrayOf(),
+                heights = longArrayOf(3, 1), widthVars = intArrayOf(5, 8), nonStrict = true,
+            ),
+            Diffn(
+                xs = intArrayOf(1, 2), ys = intArrayOf(3, 4), widths = longArrayOf(),
+                heights = longArrayOf(3, 1), widthVars = intArrayOf(6, 8), nonStrict = true,
+            ),
+            Diffn(
+                xs = intArrayOf(2, 0), ys = intArrayOf(3, 4), widths = longArrayOf(),
+                heights = longArrayOf(3, 1), widthVars = intArrayOf(7, 8), nonStrict = true,
+            ),
+        ))
+        val session = PropagationSession(problem)
+        check(session.pinIntAtLeast(6, 1) is PropagationResult.Implied)
+
+        val result = assertIs<PropagationResult.Unsat>(session.pinIntAtLeast(7, 1))
+
+        assertEquals(setOf(1, 2), result.conflictLevels.toSet())
+    }
 
     @Test
     fun `strict constant zero width boxes should reject an interior position`() {

@@ -1,13 +1,17 @@
 package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
+import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.boundAt
 import com.eignex.klause.propagation.boundLiteral
+import com.eignex.klause.propagation.collectLevelsForVars
+import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.seedConflictFactor
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -193,12 +197,18 @@ internal class DiffnPropagator(
         }
         // A shared movable origin can turn expansion into a bound crawl before the pair check sees the conflict.
         val expanded = varSize && coupledOrigins.all { state.intDomains[it].isFixed }
-        return Sweep(state, xAxis = true, expanded).run() && Sweep(state, xAxis = false, expanded).run()
+        return Sweep(state, factorId, xAxis = true, expanded).run() &&
+            Sweep(state, factorId, xAxis = false, expanded).run()
     }
 
     // Each obstacle forbids a rectangle in the target's origin space. The orthogonal intervals
     // active at a column are constant between entries and exits of these forbidden rectangles.
-    private inner class Sweep(val state: PropagationState, val xAxis: Boolean, private val expanded: Boolean) {
+    private inner class Sweep(
+        val state: PropagationState,
+        private val factorId: Int,
+        val xAxis: Boolean,
+        private val expanded: Boolean,
+    ) {
         private val primary = if (xAxis) x else y
         private val orthogonal = if (xAxis) y else x
         private val pos = primary.origins
@@ -264,6 +274,13 @@ internal class DiffnPropagator(
             val newMin = starts[first]
             val newMax = if (last + 1 < starts.size) starts[last + 1] - 1L else pMax
 
+            if (expanded && (newMin > pMin || newMax < pMax)) {
+                sharedOrderConflict(state, factorId, xAxis, i, newMin > pMin, newMax < pMax)?.let {
+                    state.propagatorFailures[this@DiffnPropagator] = it
+                    return false
+                }
+            }
+
             // Compute both ends before publishing a move: the origin may also be another box's dimension.
             if (newMin > pMin && !state.tightenIntMin(pos[i], newMin, movedReason(i, true, newMin))) {
                 return failMove(i, true, newMin)
@@ -319,6 +336,153 @@ internal class DiffnPropagator(
                 cursor = orthogonalEnds[idx] + 1L
             }
             return true
+        }
+    }
+
+    // A strict order cycle is impossible independently of the distance between live origin bounds.
+    // Follow it before publishing the sweep's bound, so different factors cannot circulate unit moves.
+    @Suppress("LongParameterList")
+    private fun sharedOrderConflict(
+        state: PropagationState,
+        factor: Int,
+        xAxis: Boolean,
+        box: Int,
+        movedLower: Boolean,
+        movedUpper: Boolean,
+    ): IntArray? {
+        val axis = if (xAxis) x else y
+        val changed = axis.origins[box]
+        if (!hasExternalOrigin(state, factor, changed)) return null
+        for (other in 0 until n) {
+            state.finiteWork.check()
+            if (other == box) continue
+            val earlier = if (movedLower) other else box
+            val later = if (movedLower) box else other
+            if (forcesOrder(state, xAxis, earlier, later)) {
+                findOrderCycle(state, axis, earlier, later)?.let { return it }
+            }
+            if (movedLower && movedUpper && forcesOrder(state, xAxis, box, other)) {
+                findOrderCycle(state, axis, box, other)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun hasExternalOrigin(state: PropagationState, factor: Int, origin: Int): Boolean =
+        state.projection.intOccurrences[origin].any {
+            state.finiteWork.check()
+            if (it == factor) false
+            else (state.factorAt(it) as? DiffnPropagator)?.hasOrigin(origin) == true
+        }
+
+    private fun hasOrigin(origin: Int): Boolean = origin in x.origins || origin in y.origins
+
+    private fun forcesOrder(state: PropagationState, xAxis: Boolean, earlier: Int, later: Int): Boolean {
+        val primary = if (xAxis) x else y
+        val orthogonal = if (xAxis) y else x
+        val before = primary.minimum(state, earlier)
+        val after = primary.minimum(state, later)
+        val beforeOrthogonal = orthogonal.minimum(state, earlier)
+        val afterOrthogonal = orthogonal.minimum(state, later)
+        if (minOf(before, after, beforeOrthogonal, afterOrthogonal) <= 0L) return false
+        val a = state.intDomains[primary.origins[earlier]]
+        val b = state.intDomains[primary.origins[later]]
+        return beforeDiffnEnd(a.max, b.min, after) &&
+            forcedOverlap(state, orthogonal, earlier, later, beforeOrthogonal, afterOrthogonal)
+    }
+
+    private fun findOrderCycle(state: PropagationState, axis: Axis, earlier: Int, later: Int): IntArray? {
+        val path = OrderPath(state, axis.origins[earlier], axis.origins[later]).find() ?: return null
+        val out = IntHashSet()
+        for (lit in path.literals) out.add(lit)
+        for (lit in snapshot(state).apply { pair(earlier, later) }.literals()) out.add(lit)
+        val reason = out.toIntArray()
+        for (fid in path.factors) state.seedConflictFactor(fid)
+        state.conflictLevels = state.collectLevelsForVars(reason.litVars(), IntArray(0))
+        return reason
+    }
+
+    private fun snapshot(state: PropagationState) =
+        Region(state, state.undo.size, maxOf(state.currentLevel, state.numDecisions), xAxis = true)
+
+    private class OrderWitness(val literals: IntArray, val factors: IntArray)
+
+    // This search sees one immutable domain snapshot. Only references on the witnessing path need reasons.
+    private class OrderPath(private val state: PropagationState, private val goal: Int, start: Int) {
+        private val reached = IntHashSet()
+        private val origins = IntArrayList()
+        private val parentIndices = IntArrayList()
+        private val factors = IntArrayList()
+        private val earlier = IntArrayList()
+        private val later = IntArrayList()
+
+        init {
+            add(start, -1, -1, -1, -1)
+        }
+
+        private fun add(origin: Int, parent: Int, factor: Int, before: Int, after: Int) {
+            if (!reached.add(origin)) return
+            origins.add(origin)
+            parentIndices.add(parent)
+            factors.add(factor)
+            earlier.add(before)
+            later.add(after)
+        }
+
+        fun find(): OrderWitness? {
+            var next = 0
+            while (next < origins.size) {
+                state.finiteWork.check()
+                val origin = origins[next]
+                if (origin == goal) return reason(next)
+                for (fid in state.projection.intOccurrences[origin]) {
+                    state.finiteWork.check()
+                    val diffn = state.factorAt(fid) as? DiffnPropagator ?: continue
+                    diffn.followOrders(state, origin, xAxis = true) { to, before, after ->
+                        add(to, next, fid, before, after)
+                    }
+                    diffn.followOrders(state, origin, xAxis = false) { to, before, after ->
+                        add(to, next, fid, before, after)
+                    }
+                }
+                next++
+            }
+            return null
+        }
+
+        private fun reason(end: Int): OrderWitness {
+            val literals = IntHashSet()
+            val supportFactors = IntHashSet()
+            var node = end
+            while (parentIndices[node] >= 0) {
+                state.finiteWork.check()
+                val factor = factors[node]
+                supportFactors.add(factor)
+                val diffn = state.factorAt(factor) as DiffnPropagator
+                val support = diffn.snapshot(state).apply { pair(earlier[node], later[node]) }.literals()
+                for (lit in support) literals.add(lit)
+                node = parentIndices[node]
+            }
+            return OrderWitness(literals.toIntArray(), supportFactors.toIntArray())
+        }
+    }
+
+    private inline fun followOrders(
+        state: PropagationState,
+        origin: Int,
+        xAxis: Boolean,
+        follow: (to: Int, earlier: Int, later: Int) -> Unit,
+    ) {
+        val axis = if (xAxis) x else y
+        for (before in 0 until n) {
+            state.finiteWork.check()
+            if (axis.origins[before] != origin) continue
+            for (after in 0 until n) {
+                state.finiteWork.check()
+                if (before != after && forcesOrder(state, xAxis, before, after)) {
+                    follow(axis.origins[after], before, after)
+                }
+            }
         }
     }
 
