@@ -632,7 +632,11 @@ class GlobalCardinalityPropagatorTest {
                 numIntVars = 4,
                 intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 3), IntDomain(0, 3)),
                 factors = arrayOf<Factor>(
-                    GlobalCardinality(xs = intArrayOf(0, 1, 1), cover = longArrayOf(1, 2), countVars = intArrayOf(2, 3)),
+                    GlobalCardinality(
+                        xs = intArrayOf(0, 1, 1),
+                        cover = longArrayOf(1, 2),
+                        countVars = intArrayOf(2, 3),
+                    ),
                 ),
             ),
         )
