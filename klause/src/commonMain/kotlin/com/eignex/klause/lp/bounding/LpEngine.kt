@@ -1949,7 +1949,7 @@ internal class LpEngine(
                 if (usesNodeCredit) {
                     nodeQueryFunding.observeWork(totalSolveWork())
                     if (automaticComponentReuse && !params.lpPlan.componentOwnership) {
-                        nodeQueryFunding.recordWork(componentQueryAllocation / 4L)
+                        nodeQueryFunding.recordWork(componentQueryAllocation)
                     }
                 }
             }
