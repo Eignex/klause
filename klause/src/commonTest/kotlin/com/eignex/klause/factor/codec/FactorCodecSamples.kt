@@ -48,6 +48,7 @@ import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.RealElement
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -163,6 +164,13 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     "inverse" to Inverse(intArrayOf(0, 1), intArrayOf(2, 3), 1, 0),
     "symmetricAllDifferent" to SymmetricAllDifferent(intArrayOf(0, 1, 2, 3), 1),
     "circuit" to Circuit(intArrayOf(0, 1, 2), subcircuit = true),
+    "rootedTree" to RootedTree(
+        from = intArrayOf(0, 1),
+        to = intArrayOf(1, 2),
+        root = 3,
+        nodes = intArrayOf(lit(0), lit(1, false), lit(2)),
+        edges = intArrayOf(lit(3), lit(4)),
+    ),
     "cumulative" to Cumulative(
         intArrayOf(0, 1), longArrayOf(2, 3), longArrayOf(1, 1), 2,
         durationVars = intArrayOf(2, 3), resourceVars = intArrayOf(4, 5), capacityVar = 5,
