@@ -52,6 +52,20 @@ import kotlin.test.assertTrue
 
 class CpLpAdapterTest {
     @Test
+    fun `a persistent base with stable rows admits fixed layout queries`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
+        ))
+        LpEngine(problem, LinearObjective(),
+            LpParams(lpPlan = LpPlan(bounding = true)), SolveStatsSink(backend = "fixed-layout")).use { engine ->
+            val session = PropagationSession(problem)
+            assertNotNull(engine.nodeRelaxation(assertNotNull(engine.lpRelaxer), session))
+
+            assertTrue(engine.cpAdapter.hasFixedNodeLayout(session))
+        }
+    }
+
+    @Test
     fun `a retired row prevents fixed node layout admission`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),

@@ -40,6 +40,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
     private var sourceRoot = false
     private var sourceRelaxer: CpToLpRelaxation? = null
     private var sources: LpRetainedSources? = null
+    private var usesFixedBase = false
     private fun newCuts() = LpRetainedCuts { family, outcome ->
         engine.sink.lp.cutLifecycle.event(family, "ROW_LIFECYCLE", outcome)
     }
@@ -50,8 +51,9 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         private set
 
     fun hasFixedNodeLayout(session: PropagationSession): Boolean =
-        native === session && persistentState && cuts.storageUnits == 0L && sources?.hasFixedLayout == true &&
-            engine.propagator.state?.rows?.hasStableActivityAt(scopeDepth(session)) == true
+        native === session && persistentState && cuts.storageUnits == 0L &&
+            (sources?.hasFixedLayout ?: usesFixedBase) &&
+            engine.propagator.state?.rows?.hasStableActivityAt(if (usesFixedBase) 0 else scopeDepth(session)) == true
 
     private fun scopeDepth(session: PropagationSession): Int =
         if (session === sharedNative) shared?.decisionLevel ?: session.decisionLevel else session.decisionLevel
@@ -102,6 +104,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
     fun localModel() {
         persistentState = false
         sourceRoot = false
+        usesFixedBase = false
         currentModel = null
         sourceRelaxer = null
         sources = null
@@ -122,6 +125,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         native = null
         persistentState = false
         sourceRoot = false
+        usesFixedBase = false
         sourceRelaxer = null
         sources = null
         cuts = newCuts()
@@ -320,6 +324,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         val rebound = base.withModel(proof, sources)
         currentModel = proof
         persistentState = true
+        usesFixedBase = true
         return rebound
     }
 
