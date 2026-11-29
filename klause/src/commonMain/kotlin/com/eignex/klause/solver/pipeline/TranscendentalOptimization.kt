@@ -227,8 +227,10 @@ internal fun TranscendentalExpression.supportsTranscendentalObjective(): Boolean
 
 private fun TranscendentalProblem.objectiveExpression(spec: QuadraticObjectiveSpec): TranscendentalExpression {
     fun variable(value: QuadraticVariable): TranscendentalExpression = when (value) {
-        is QuadraticVariable.Bool -> TranscendentalExpression.Conditional(TranscendentalFormula.BooleanVariable(value.id),
-            constant(QuadraticCoefficient.ONE), constant(QuadraticCoefficient.ZERO))
+        is QuadraticVariable.Bool -> TranscendentalExpression.Conditional(
+            TranscendentalFormula.BooleanVariable(value.id), constant(QuadraticCoefficient.ONE),
+            constant(QuadraticCoefficient.ZERO),
+        )
         is QuadraticVariable.Int -> TranscendentalExpression.Variable(SourceRealId(integerCoordinates[value.id.index]))
         is QuadraticVariable.Real -> TranscendentalExpression.Variable(SourceRealId(realCoordinates[value.id.index]))
     }
