@@ -1292,7 +1292,10 @@ internal class LpEngine(
     internal fun rootPrimalWorkBudget(additionalWork: Long = 0L): Long =
         rootPrimalRemainingWork(additionalWork)?.coerceAtLeast(1L) ?: 0L
 
-    internal fun rootPrimalRemainingWork(additionalWork: Long = 0L): Long? {
+    internal fun rootPumpRemainingWork(additionalWork: Long = 0L): Long? =
+        rootPrimalRemainingWork(saturatedAdd(additionalWork, sink.lp.standaloneWork))
+
+    private fun rootPrimalRemainingWork(additionalWork: Long): Long? {
         val root = params.lpPlan.rootMaxWork.takeIf {
             it > 0L && params.lpPlan.rootBudgetFraction > 0.0
         }?.let { (it - minOf(it, totalSolveOps) - minOf(it, additionalWork)).coerceAtLeast(0L) }

@@ -615,8 +615,9 @@ internal class LpScopedSolver(
                 projection.reserveVectors(next.model)
                 val bound = LpScalingView.constructionWorkBound(model)
                 projection.reserve(bound, 0L, matrix = true)
-                constructionBound = bound
-                return adoptPrepared(current, next, token)
+                // A component has no composite pending refresh receipt. Keep its reserved construction charge.
+                if (current is PersistentLpSolver) constructionBound = bound
+                return adoptPrepared(current, next, token, projection)
             } catch (_: LpProjectionStop) {
                 return false
             } finally {
@@ -633,9 +634,14 @@ internal class LpScopedSolver(
         return !token.pollStop()
     }
 
-    private fun adoptPrepared(current: RetainedLpSolver, next: LpExactState, token: ExecutionControl): Boolean =
+    private fun adoptPrepared(
+        current: RetainedLpSolver,
+        next: LpExactState,
+        token: ExecutionControl,
+        projection: LpProjectionMeter? = null,
+    ): Boolean =
         try {
-            current.adopt(next, token)
+            if (current is ComponentLpSolver) current.adopt(next, token, projection) else current.adopt(next, token)
         } finally {
             if (current is ComponentLpSolver && current.isClosed) retireNumerical()
         }

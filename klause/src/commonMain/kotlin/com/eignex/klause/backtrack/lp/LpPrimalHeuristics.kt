@@ -527,17 +527,18 @@ private fun LpEngine.solveRelaxation(
         val result = components.solveRebound(retained, cancellation)
         if (result != null) return retained.relaxation to result.primal
     }
-    if (cancellation() || lpWorkAllowanceSpent() || (components != null && rootPrimalRemainingWork() == 0L)) return null
+    if (cancellation() || lpWorkAllowanceSpent() || (components != null && rootPumpRemainingWork() == 0L)) return null
     val stamp = components?.captureSource(cancellation)
-    val relaxation = previous?.let { preparePumpObjective(it, obj, cancellation) }
-        ?: buildPumpRelaxation(obj, cancellation) ?: return null
+    val prepared = previous?.let { preparePumpObjective(it, obj, cancellation) }
+    if (cancellation() || lpWorkAllowanceSpent()) return null
+    val relaxation = prepared ?: buildPumpRelaxation(obj, cancellation) ?: return null
     if (relaxation.model.n == 0 || cancellation() || lpWorkAllowanceSpent()) return null
     val result = try {
         val component = if (components != null && stamp != null) {
             components.solveFirst(relaxation, stamp, cancellation)
         } else null
         if (component != null) component
-        else if (cancellation() || lpWorkAllowanceSpent() || (components != null && rootPrimalRemainingWork() == 0L)) {
+        else if (cancellation() || lpWorkAllowanceSpent() || (components != null && rootPumpRemainingWork() == 0L)) {
             return null
         }
         else solvePrimalRelaxation(relaxation.model, cancellation, primal = true)

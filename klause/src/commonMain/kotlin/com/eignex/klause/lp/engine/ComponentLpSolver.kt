@@ -177,18 +177,20 @@ internal class ComponentLpSolver(
         }.also { activeSolve = it }
     }
 
+    override fun adopt(state: LpExactState, token: ExecutionControl): Boolean = adopt(state, token, null)
+
     @Suppress("TooGenericExceptionCaught") // Retire every child when adoption fails, whatever the exception.
-    override fun adopt(state: LpExactState, token: ExecutionControl): Boolean {
+    internal fun adopt(state: LpExactState, token: ExecutionControl, projection: LpProjectionMeter?): Boolean {
         if (activeSolve != null) return false
         val previous = model.exactState ?: return false
         if (isClosed || !previous.sameMatrix(state) || token() || solvers.any { it !is RetainedLpSolver }) return false
-        val nextModel = state.ownerWorkingModel(LpProjectionMeter(cancellation = token)) ?: return false
+        val nextModel = state.ownerWorkingModel(projection ?: LpProjectionMeter(cancellation = token)) ?: return false
         val changes = if (state.rows === previous.rows) state.projectedScalarChanges(model, nextModel) else null
         val nextParts = ArrayList<LpNeighborhood>(parts.size)
         for (part in parts) {
             if (token()) return false
             val affected = changes == null || part.readsScalarChange(changes, model.n)
-            nextParts += if (affected) part.rebindExact(state, token) ?: return false else part
+            nextParts += if (affected) part.rebindExact(state, token, projection) ?: return false else part
         }
         if (token()) return false
         try {

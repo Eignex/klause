@@ -76,12 +76,14 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
     fun solveFirst(relaxation: LpRelaxation, source: Source, token: ExecutionControl): FloatLpResult? {
         val model = relaxation.model
         val inputWork = model.numVars.toLong() + model.csc.rowIdx.size + model.m
-        val bytes = 64L * model.numVars + 24L * model.csc.rowIdx.size + 32L * source.declared.size + 8L * (source.baked?.size ?: 0) + 128L
-        val allowance = preparationAllowance()
-        if (inputWork >= allowance || model.exactState != null || model.doubleView != null ||
-            !engine.rootGuidanceFits(bytes) || componentReuseInspection(model.n, model.m, model.csc.rowIdx.size) != null ||
-            !source.matches(token) || model.probeClampedLo.any { it } || model.probeClampedHi.any { it }
+        val bytes = 64L * model.numVars + 24L * model.csc.rowIdx.size + 32L * source.declared.size +
+            8L * (source.baked?.size ?: 0) + 128L
+        if (model.exactState != null || model.doubleView != null || !engine.rootGuidanceFits(bytes) ||
+            componentReuseInspection(model.n, model.m, model.csc.rowIdx.size) != null ||
+            model.probeClampedLo.any { it } || model.probeClampedHi.any { it } || !source.matches(token)
         ) return decline("SOURCE_LAYOUT")
+        val allowance = preparationAllowance()
+        if (inputWork >= allowance || !canSpend(inputWork)) return decline("SOURCE_FUNDING")
         engine.noteNodeOverhead(inputWork)
         val exact = model.authoritativeModel(token) ?: return decline("SOURCE_AUTHORITY")
         val solver = LpScopedSolver(
@@ -162,7 +164,7 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
         val work = preparationAllowance()
         if (work <= 1L) return decline("OBJECTIVE_FUNDING")
         val ready = reportPreparation(current.solver) {
-            // Bound each edit with fresh root funding and the same storage envelope as initial admission.
+            // Cumulative preparation is also bounded by the work the root can offer this edit.
             current.solver.restrictPreparation(LpCertificationGrant(work, STORAGE_BYTES))
             current.solver.replaceObjective(edit.objective, token) && current.solver.componentOwnerIdentity != null
         }
@@ -172,7 +174,7 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
 
     private fun solve(solver: LpScopedSolver, model: LpModel, token: ExecutionControl): FloatLpResult? {
         // Keep an equal share available for the ordinary query if the optional component query declines.
-        val offer = engine.rootPrimalRemainingWork()?.div(2)
+        val offer = engine.rootPumpRemainingWork()?.div(2)
         if (token() || engine.lpWorkAllowanceSpent() || offer == 0L) return null
         engine.beginRootPointQuery(model)
         val result = try {
@@ -196,10 +198,10 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
     }
 
     private fun preparationAllowance(): Long =
-        componentReusePreparationWork(engine.rootPrimalRemainingWork()?.div(4))
+        componentReusePreparationWork(engine.rootPumpRemainingWork()?.div(4))
 
     private fun canSpend(work: Long): Boolean =
-        !engine.lpWorkAllowanceSpent(work) && engine.rootPrimalRemainingWork(work) != 0L
+        work <= preparationAllowance() && engine.rootPumpRemainingWork(work) != 0L
 
     private fun decline(reason: String): Nothing? {
         engine.sink.lp.observePrimalPhase("PRIMAL_LP_COMPONENT", reason, 0L)
