@@ -309,8 +309,9 @@ private fun LpEngine.solveSelectedCuts(
 
 private fun LpHintSink.recordPoint(engine: LpEngine, relaxation: LpRelaxation, result: FloatLpResult) {
     if (result.blocks > 1 && !engine.params.lpPlan.componentOwnership) {
-        val permitted = engine.componentGuidanceEvidence.permitsPoint(engine.hasComponentHintIncumbent(), result.optimal) {
-                points, refutations, use ->
+        val permitted = engine.componentGuidanceEvidence.permitsPoint(
+            engine.hasComponentHintIncumbent(), result.optimal,
+        ) { points, refutations, use ->
             val observer = engine.sink.lp.certificationObserver(LpRoute.NODE)
             observer.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "COMPONENT_GUIDANCE_POINTS", 0L,
                 steps = points))

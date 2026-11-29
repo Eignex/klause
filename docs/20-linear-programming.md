@@ -510,7 +510,10 @@ children retain their numerical state through ordinary node edits. Composed comp
 points publish variable ranking and directional hints only when the direct finite-worker `LpPlan`
 enables component ownership, which also selects root component guidance, ordering
 and private rounding. Automatic retention
-uses component results for bounds, fixing and separation. A composed point supplies
+uses component results for bounds, fixing and separation. Before the first accepted
+incumbent, a finite worker counts optimal composed points and checked component
+refutations. Its first guidance opportunity after that incumbent enables composed
+value ordering when optimal points outnumber refutations. A composed point supplies
 value ordering for the selected variable through the read-only structural column maps.
 Variable ranking uses the configured selector while a composed value point is active.
 Monolithic points and explicit component guidance publish the ordinary ranking and
