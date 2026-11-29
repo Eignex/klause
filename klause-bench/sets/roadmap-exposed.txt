@@ -98,6 +98,9 @@ scheduling-completion/cumulative-completion
 mzn-bench/2014/smelt/smelt_5
 mzn-bench/2015/largescheduling/instance-0100-1
 mzn-bench/2016/rcpsp-wet/j30_27_5-wet
+mzn-bench-compatible-v1/2014/smelt/smelt_5
+mzn-bench-compatible-v1/2015/largescheduling/instance-0100-1
+mzn-bench-compatible-v1/2016/rcpsp-wet/j30_27_5-wet
 xcsp3-cop/LargeScaleScheduling-00100-0_c23
 xcsp3-cop/RCPSP-j120-01-08_c22
 xcsp3-cop/SchedulingOS-gp-04-01_c25
