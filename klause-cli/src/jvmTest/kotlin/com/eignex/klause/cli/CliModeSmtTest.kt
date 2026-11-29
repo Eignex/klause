@@ -2,9 +2,9 @@ package com.eignex.klause.cli
 
 import com.eignex.klause.solver.Sample
 import com.eignex.util.numbers.BigFraction
+import org.junit.BeforeClass
 import java.io.File
 import java.util.zip.GZIPOutputStream
-import org.junit.BeforeClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
