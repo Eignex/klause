@@ -1,0 +1,10 @@
+; SPDX-License-Identifier: Apache-2.0
+(set-logic QF_IDL)
+(declare-const start Int)
+(declare-const finish Int)
+(declare-const short Bool)
+(assert (and (>= (- finish start) 0) (<= (- finish start) 8)))
+(assert (=> short (>= (- finish start) 3)))
+(assert (=> (not short) (>= (- finish start) 5)))
+(minimize (- finish start))
+(check-sat)
