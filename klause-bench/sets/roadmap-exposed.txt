@@ -272,3 +272,11 @@ klause-generated-4657-v2/metered-blending
 # Custody claim SHA-256: f806999b443b993e686f2803a82a3e28ecaac17948258c9cc33e7e68923d129f
 klause-generated-3839-annotation-v1/prism-load
 klause-generated-3839-annotation-v1/relay-shop
+
+# #4883 connected sparse development roots and their related encodings.
+# Stored and decoded identities: https://lab.eignex.com/jobs/14689
+pb-comp/normalized-PB06/OPT-LIN/submitted-PB06/liu/vtxcov/normalized-vtxcov_v2000_e4000_34.opb.PB06
+pb-comp/normalized-PB15eval/OPT-LIN/EmployeeScheduling/normalized-sep4.5
+xcsp3-cop/ItemsetMining-k1-splice-1_c22
+xcsp3-cop/TankAllocation2-2400_c25
+pb-comp/normalized-PB24/OPT-LIN/pettersson/StableMatchings/SMTI/SMTI_PBO/SMTI_50000_3_0.95_1
