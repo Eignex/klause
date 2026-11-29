@@ -177,9 +177,14 @@ internal class RevisedSimplex(
     private val n = model.n
     private val numVars = model.numVars
     private val constructionState = model.exactState
+    private var zeroObjective: Boolean? = null
     private var numerical = initialScaling?.also {
         require(it.source === model && (!it.applied || !allowUnscaledFallback))
     } ?: LpScalingView.create(model, scalingOptions)
+        set(value) {
+            if (!field.sharesCostsWith(value)) zeroObjective = null
+            field = value
+        }
     private var continuationAvailable = false
     private var stoppedContinuationBasis: Basis? = null
 
@@ -969,7 +974,8 @@ internal class RevisedSimplex(
         return btranDense(dualRhs, dualValues, dualVec)
     }
 
-    private val allZeroCost: Boolean get() = (0 until numVars).all { cost(it) == 0.0 }
+    private val allZeroCost: Boolean
+        get() = zeroObjective ?: (0 until numVars).all { cost(it) == 0.0 }.also { zeroObjective = it }
     private fun resetGamma() = pricingState.resetReference()
 
     // Bound tightening keeps a parent's optimal basis dual-feasible, so a warm solve resumes in a few pivots. A

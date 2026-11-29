@@ -65,6 +65,7 @@ internal class LpScalingView private constructor(
 
     fun rhsD(row: Int): Double = rhs[row]
     fun costD(column: Int): Double = cost[column]
+    fun sharesCostsWith(other: LpScalingView): Boolean = cost === other.cost
     fun lowerD(column: Int): Double = lower[column]
     fun upperD(column: Int): Double = upper[column]
 
