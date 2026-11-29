@@ -14,9 +14,8 @@ import com.eignex.util.collections.IntIntMap
 /**
  * `inverse(f, g)` with optional offsets: over 0-based positions, `f(i) = j  ⇔  g(j - gOffset) = i + fOffset`.
  *
- * Propagation tightens both sides to the index span, closes the channel under value removal, and runs
- * matching filtering on each side, since both are bijections and the channel closure alone can stall
- * short of GAC.
+ * Propagation tightens both sides to the index span and closes the channel under value removal.
+ * On disjoint arrays with enumerable domains, perfect matching supports both directions.
  */
 class Inverse(
     /** Forward mapping variable ids: `f(i)` is the image of `i`. */

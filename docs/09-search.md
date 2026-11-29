@@ -729,6 +729,12 @@ forward traversal; matching state and SCC memoization belong to each path.
 Assignment-dependent payloads such as live tuples and diagram reachability stay
 state-owned.
 
+Inverse channels between disjoint arrays of distinct variables represent one
+bipartite graph. A perfect matching supports both directions of each edge, so
+matching filters one side when every domain can be enumerated. Value events
+complete the channel fixpoint and each mirrored deletion cites the corresponding
+exclusion. Aliased arrays and domains requiring bounds filtering keep both filters.
+
 Unguarded affine integer Distinct projects unit operands onto a shared value graph
 without adding finite coordinates. Exact offsets identify values; a compact
 translated universe uses signed words when its width fits, otherwise value keys
