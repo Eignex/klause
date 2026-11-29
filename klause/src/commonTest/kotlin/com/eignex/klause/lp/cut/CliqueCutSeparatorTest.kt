@@ -59,8 +59,10 @@ class CliqueCutSeparatorTest {
     fun `separator should retain signed binary premises for an edge only cut`() {
         val literals = IntArray(4) { Lit.make(it, positive = it % 2 == 0) }
         val factors = buildList<Factor> {
-            for (i in literals.indices) for (j in i + 1 until literals.size) {
-                add(Clause(intArrayOf(Lit.negate(literals[i]), Lit.negate(literals[j]))))
+            for (i in literals.indices) {
+                for (j in i + 1 until literals.size) {
+                    add(Clause(intArrayOf(Lit.negate(literals[i]), Lit.negate(literals[j]))))
+                }
             }
         }
         val p = Problem(numBoolVars = 4, numIntVars = 0, intDomains = emptyArray(), factors = factors.toTypedArray())

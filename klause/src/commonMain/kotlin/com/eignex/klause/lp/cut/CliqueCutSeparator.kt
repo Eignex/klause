@@ -156,7 +156,9 @@ private class CliqueCutSearch(
         }
         work.checkpoint()
         val proof = CutProvenance(source.model, source.epoch, facts, family = CutFamily.CLIQUE)
-        return Cut(columns.copyOf(size), coefficients.copyOf(size), Relation.LE, bound, global = true, provenance = proof)
+        return Cut(
+            columns.copyOf(size), coefficients.copyOf(size), Relation.LE, bound, global = true, provenance = proof,
+        )
     }
 
     private fun sourcePremise(literals: IntArray): CutProofFact {
