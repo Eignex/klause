@@ -803,6 +803,13 @@ selectors isolate solves that share a projection.
 Each fresh finite selector receives its native-session attachment before search
 and LP branch proposals; the attachment can precede root initialization.
 
+Sort computes strongly connected components of the matching intersection graph on
+each fire. Component offsets delimit slices of one member array. The lower-bound
+pass reads each slice in ascending position order and the upper-bound pass reads
+it in reverse. The member and offset arrays use linear space per propagation state.
+The separate intersection graph uses a quadratic adjacency matrix. A fire rebuilds
+the slices from current bounds, including after retraction.
+
 Circuit propagation removes targets claimed by fixed incoming edges and premature
 chain closures throughout successor domains, including interior values. Full
 circuits also exclude self-loops; optional cycles treat an absent self-loop as

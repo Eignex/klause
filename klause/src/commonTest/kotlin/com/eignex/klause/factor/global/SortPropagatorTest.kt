@@ -1,5 +1,8 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -8,13 +11,19 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.undoTo
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SortPropagatorTest {
@@ -44,6 +53,50 @@ class SortPropagatorTest {
 
         assertTrue(state.factorAt(0).propagate(state, 0))
         assertEquals(1L, state.intDomains[3].min)
+    }
+
+    @Test
+    fun `sort should preserve both restored bounds after a branch splits a component`() {
+        val problem = sortProblem(arrayOf(
+            IntDomain(0, 10), IntDomain(0, 2), IntDomain(8, 10),
+            IntDomain(0, 2), IntDomain(0, 10), IntDomain(8, 10),
+        ))
+        val state = PropagationState(problem, Assumptions.None)
+        check(state.runToFixpoint(allFactors = true) == null)
+        state.undoLogging = true
+        val root = state.mark()
+        state.currentLevel = 1
+        check(state.tightenIntMin(4, 4) && state.tightenIntMax(4, 6))
+        check(state.runToFixpoint(allFactors = false) == null)
+        check(state.intDomains[0] == IntDomain(4, 6))
+
+        state.undoTo(root)
+
+        assertNull(state.runToFixpoint(allFactors = true))
+        assertEquals(IntDomain(0, 10), state.intDomains[0])
+    }
+
+    @Test
+    fun `search should enumerate each input and its sorted output once`() {
+        val problem = sortProblem(arrayOf(
+            IntDomain(0, 2), IntDomain(0, 1), IntDomain(3, 3),
+            IntDomain(0, 1), IntDomain(1, 2), IntDomain(3, 3),
+        ))
+        val params = BacktrackParams(randomSeed = 0, maxDecisions = 32)
+
+        val outcomes = BacktrackSolver(problem.bake()).enumerationOutcomes(params).use { it.toList() }
+
+        assertFalse(assertIs<SearchOutcome.Exhausted>(outcomes.last()).indeterminate)
+        val models = outcomes.dropLast(1).map { assertIs<SearchOutcome.Found>(it).sample.ints.toList() }
+        val expected = setOf(
+            listOf(0L, 1L, 3L, 0L, 1L, 3L),
+            listOf(1L, 0L, 3L, 0L, 1L, 3L),
+            listOf(1L, 1L, 3L, 1L, 1L, 3L),
+            listOf(2L, 0L, 3L, 0L, 2L, 3L),
+            listOf(2L, 1L, 3L, 1L, 2L, 3L),
+        )
+        assertEquals(expected.size, models.size)
+        assertEquals(expected, models.toSet())
     }
 
     @Test
