@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
+import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
@@ -405,12 +406,25 @@ private fun orderedChain(vars: IntArray, op: LinearOp, delta: Int): Increasing? 
 
 private fun IntArray.reversedCopy(): IntArray = IntArray(size) { this[size - 1 - it] }
 
+private fun Compiler.Builder.postBinaryDomainOrder(vars: IntArray, op: LinearOp, delta: Int): Boolean {
+    if (vars.size < 2 || delta != 0 || (op != LinearOp.LE && op != LinearOp.GE)) return false
+    if (vars.any { domains[it].min < 0L || domains[it].max > 1L }) return false
+    val comparisons = arrayOf(LinearOp.LE, LinearOp.GE)
+    val bounds = longArrayOf(0L, 1L)
+    for (i in 1 until vars.size) {
+        val pair = if (op == LinearOp.LE) intArrayOf(vars[i - 1], vars[i]) else intArrayOf(vars[i], vars[i - 1])
+        factors.add(ComparisonClause(pair, comparisons, bounds))
+    }
+    return true
+}
+
 internal fun Compiler.Builder.ordered(e: XmlElement) {
     val vars = listVars(e)
     val opText = (e.child("operator")?.textContent?.trim() ?: e.attr("operator")).ifBlank { "le" }
     val (op, delta) = relOp(opText) ?: throw UnsupportedXcsp3Exception("ordered operator '$opText'")
     val lengthsEl = e.child("lengths")
     if (lengthsEl == null) {
+        if (postBinaryDomainOrder(vars, op, delta)) return
         // The chain reasons over prefix minima and suffix maxima of the whole sequence, which pairwise rows cannot.
         val chain = orderedChain(vars, op, delta)
         if (chain != null) {

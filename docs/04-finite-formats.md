@@ -112,6 +112,9 @@ A logical operand of an `intension` is a relation, another logical expression, t
 literal 0 or 1, or a variable whose declared domain lies within 0..1. The format
 assigns no truth value to other integers, so any other operand is rejected.
 
+An unweighted non-strict order over 0/1 domains posts one implication per
+adjacent pair. Its literals test the source integer bounds directly.
+
 Multiple `allDifferent` lists retain ordered tuple distinctness in one factor,
 without auxiliary coordinates or pairwise clauses. Repeated coordinates and
 declared domains stay intact. Tuple exceptions and tuple reification attributes

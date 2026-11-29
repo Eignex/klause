@@ -2,6 +2,7 @@ package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.brute.BruteForceParams
 import com.eignex.klause.brute.BruteForceSolver
+import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
 import com.eignex.klause.factor.global.Increasing
@@ -606,6 +607,20 @@ class Xcsp3GlobalsTest {
 
         assertTrue(factorsOf(parsed).none { it is Increasing })
         assertEquals(setOf(listOf(1L, 2L, 3L)), solutions(parsed, 3))
+    }
+
+    @Test
+    fun `binary-domain order constrains repeated inputs in either direction`() {
+        val declarations = """<var id="a">0..1</var><var id="b">0..1</var><var id="c">0..1</var>"""
+        for ((operator, a, c) in listOf(Triple("le", 0L, 1L), Triple("ge", 1L, 0L))) {
+            val parsed = parse(
+                "<ordered><list>a b a c</list><operator>$operator</operator></ordered>",
+                declarations,
+            )
+
+            assertEquals(3, factorsOf(parsed).count { it is ComparisonClause })
+            assertEquals(setOf(listOf(a, a, a), listOf(a, a, c), listOf(c, c, c)), solutions(parsed, 3))
+        }
     }
 
     @Test
