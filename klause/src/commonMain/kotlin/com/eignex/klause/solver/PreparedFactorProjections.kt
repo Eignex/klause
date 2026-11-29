@@ -59,9 +59,7 @@ class PreparedFactorProjections internal constructor(
 
     internal fun encoderForRequest(factorId: Int, target: EncodingTarget): Encoder? {
         val selected = capturedEncoder(factorId, target) ?: return null
-        if (target != EncodingTarget.LINEAR || selected.enforcesSource || problem.numRealVars != 0 ||
-            problem.numIntVars == 0
-        ) return selected
+        if (target != EncodingTarget.LINEAR || selected.enforcesSource || problem.numRealVars != 0) return selected
         val difference = capturedEncoder(factorId, EncodingTarget.DIFFERENCE)
             ?.takeIf { it.enforcesSource } ?: return selected
         return Encoder(difference.support) { factor, receiver ->

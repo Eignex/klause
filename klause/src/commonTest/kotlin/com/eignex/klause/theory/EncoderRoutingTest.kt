@@ -675,7 +675,7 @@ class EncoderRoutingTest {
     }
 
     @Test
-    fun `a Boolean relation installed in the difference component should be fully enforced`() {
+    fun `a Boolean relation installed in the linear component should be fully enforced`() {
         val input = assertIs<Problem>((SmtLib.parse("(declare-const b Bool) (assert b)")).source.originalSource)
         val source = input
         val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { null })

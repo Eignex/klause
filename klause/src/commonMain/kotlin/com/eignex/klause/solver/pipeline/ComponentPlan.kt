@@ -26,6 +26,7 @@ import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.RetainedLinearEncoding
 import com.eignex.klause.theory.conditionedLinearSupported
 import com.eignex.klause.theory.linearTheoryModel
+import com.eignex.klause.theory.qflra.supportsExactBooleanRelations
 import com.eignex.klause.theory.qflra.supportsExactLira
 import com.eignex.klause.theory.qflra.supportsExactLra
 import com.eignex.klause.theory.rebindEncoding
@@ -428,7 +429,7 @@ internal fun Problem.buildComponentPlan(
         fullLinearDecline = it
         if (it == EncoderDecline.RESOURCE) initialResourceDecline = true
     }
-    val customDifference = numIntVars > 0 && numRealVars == 0 &&
+    val customDifference = numRealVars == 0 &&
         projections.providers.encoder !== BuiltInEncoderProvider
     val difference = if (!customDifference || linear.exactLinearRoute() != null) null
     else install(EncodingTarget.DIFFERENCE, allFactors) {
@@ -549,7 +550,7 @@ internal fun Problem.buildComponentPlan(
 
 private fun Problem?.exactLinearRoute(): ProblemPipeline? = when {
     this == null -> null
-    supportsExactLra() -> ProblemPipeline.EXACT_LRA
+    supportsExactLra() || supportsExactBooleanRelations() -> ProblemPipeline.EXACT_LRA
     supportsExactLira() -> ProblemPipeline.EXACT_LIRA
     else -> null
 }

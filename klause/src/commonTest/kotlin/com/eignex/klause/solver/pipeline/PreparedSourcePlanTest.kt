@@ -19,6 +19,7 @@ import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.linearRows
 import com.eignex.klause.localsearch.ScoringProjectionProvider
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.NoPropagator
@@ -467,7 +468,7 @@ class PreparedSourcePlanTest {
             assertEquals(0, installations[EncodingTarget.DIFFERENCE] ?: 0)
             assertTrue(charged >= invocation * 1000L)
             val fragment = assertNotNull(plan.encodedTheoryFragment(source))
-            assertEquals(2, fragment.numFactors)
+            assertEquals(2, fragment.factors.single().linearRows.size)
             assertEquals(1, fragment.numRealVars)
             assertTrue(fragment.factors.all { assertIs<EncodedTheoryFactor>(it).attribution.sourceFactorIndex == 0 })
         }

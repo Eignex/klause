@@ -39,9 +39,9 @@ import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.solver.differenceFragmentOf
 import com.eignex.klause.solver.result.SmtStatsSink
 import com.eignex.klause.solver.search.AssembledSearchModel
-import com.eignex.klause.solver.differenceFragmentOf
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
@@ -857,7 +857,7 @@ class ExactLiraSearchComponent internal constructor(
                 when {
                     operationStop() -> ComponentResult.Indeterminate
                     differenceFragment != null && initialized is ComponentResult.Consistent ->
-                        publishIntegerDifferenceRootBounds(differenceFragment, model.numIntVars, finiteIntVars,
+                        publishIntegerDifferenceRootBounds(differenceFragment, model.intBounds, finiteIntVars,
                             context, lpStop)
                     else -> initialized
                 }
