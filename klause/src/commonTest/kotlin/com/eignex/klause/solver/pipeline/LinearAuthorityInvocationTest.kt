@@ -63,11 +63,13 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             "y-left" to SourcePremise(SourceInequality(
                 mapOf(other to BigFraction.MINUS_ONE, otherReal to BigFraction.MINUS_ONE), half.negated())),
             "y-right" to SourcePremise(SourceInequality(
-                mapOf(other to BigFraction.ONE, otherReal to BigFraction.MINUS_ONE), half)),
+                mapOf(other to BigFraction.ofLong(4), otherReal to BigFraction.MINUS_ONE), BigFraction.ofLong(2))),
         ), mapOf(real to BigFraction.ONE, otherReal to BigFraction.ofLong(10)))
         val params = TheoryParams(sourceCuts = false)
+        val incumbent = Sample(booleanArrayOf(), longArrayOf(0, 0), doubleArrayOf(0.5, 0.5))
 
-        val result = LinearAuthorityInvocation(source, params, boundOrdered = true).use { it.run { _, _ -> } }
+        val result = LinearAuthorityInvocation(source, params, external = { incumbent }, boundOrdered = true)
+            .use { it.run { _, _ -> } }
 
         val stages = assertNotNull(result.stats.smt.completeSearchStages)
         assertEquals(1L, stages["numericalReliabilityCommittedChanges"])

@@ -302,7 +302,8 @@ fractional split and its direct child, in the original objective direction. Rece
 consistent observations predict the gains of a new split from its distances to the
 two integer alternatives. With insufficient history, a bounded probe can compare
 both sides of a candidate in private floating simplex state at the current query.
-A probe supplies a ranking estimate. The regular traversal owns each child's
+The policy changes the split when both candidates have estimates and the alternative
+is expected to bring more children to the incumbent cutoff. A probe supplies a ranking estimate. The regular traversal owns each child's
 coverage, strict source checks, and proof. Source order breaks ties and handles
 unavailable advice. The separate cut-support ordering option keeps precedence when
 explicitly enabled.

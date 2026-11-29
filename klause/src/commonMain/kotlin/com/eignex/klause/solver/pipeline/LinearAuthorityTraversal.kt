@@ -605,7 +605,8 @@ internal class LinearAuthorityTraversal(
                 observe("numericalAggregateSplits")
                 return if (resourceStopped) SearchNodeDisposition.Pause else SearchNodeDisposition.Expand
             }
-            val recommendation = if (result.objectiveRelaxationSplit && queried.bound != null) {
+            val standing = if (reliability != null && result.objectiveRelaxationSplit) incumbent()?.second else null
+            val recommendation = if (result.objectiveRelaxationSplit && queried.bound != null && standing != null) {
                 reliability?.let { policy ->
                     val probe: LinearDirectionalProbe? = if (!pointCuts && !pause()) {
                         { candidates, work, token, report ->
@@ -613,7 +614,7 @@ internal class LinearAuthorityTraversal(
                                 token.includingStop(probeStop), report)
                         }
                     } else null
-                    policy.recommend(result.fractional, probe)
+                    policy.recommend(result.fractional, queried.bound, current.condition, standing, probe)
                 }
             } else null
             if (cancellation()) return SearchNodeDisposition.Indeterminate
