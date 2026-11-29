@@ -111,6 +111,8 @@ class ComponentLpSolverTest {
             }
 
             assertFalse(accepted)
+            assertEquals(1L, owner.lastMetrics.componentScalarStages)
+            assertEquals(0L, owner.lastMetrics.componentScalarAdoptions)
             val result = assertNotNull(owner.solve())
             assertSame(state, result.exactState)
             assertEquals(original.objective, result.objective, 1e-8)

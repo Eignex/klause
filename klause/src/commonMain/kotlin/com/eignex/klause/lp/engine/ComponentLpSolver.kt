@@ -336,12 +336,12 @@ internal class ComponentLpSolver(
                         metrics += staging.metrics
                         lastReservedConstructionWork += staging.reservedConstructionWork
                     }
+                    if (adoption != null) metrics += LpSolveMetrics(componentScalarStages = 1L)
                     if (stop()) return false
                     if (adoption != null) {
                         scalarEdits.add(adoption)
                         retained[scalarAncestor] = true
                         nextSolvers += solvers[scalarAncestor]
-                        metrics += LpSolveMetrics(componentScalarStages = 1L)
                         continue
                     }
                 }
