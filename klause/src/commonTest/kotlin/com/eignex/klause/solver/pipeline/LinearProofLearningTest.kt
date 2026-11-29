@@ -38,7 +38,7 @@ class LinearProofLearningTest {
     private val one = BigFraction.ONE
 
     @Test
-    fun `a checked refutation should exclude the unit side after an unrelated decision retracts`() {
+    fun `a checked refutation should close a stronger region after an unrelated decision retracts`() {
         val opening = scope.condition.bound(y, zero, upper = false)
         val local = SourceProofContext(scope.copy(condition = opening), setOf(x, y, guard), mapOf(
             "lower" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE),
@@ -52,13 +52,14 @@ class LinearProofLearningTest {
         val condition = opening.pin(0, true).bound(x, zero, upper = true).bound(y, one, upper = false)
         policy.retain(SourceEvidence(local.scope.copy(condition = condition), SourceClaim.Refutation, proof))
 
-        val match = assertNotNull(policy.find(opening.pin(0, true)) { null })
+        val sibling = opening.bound(x, BigFraction.MINUS_ONE, upper = true)
+        val match = assertNotNull(policy.find(sibling.pin(0, true)) { null })
 
-        assertEquals(x, match.missing?.coordinate)
         assertEquals(SourceEvidenceCheck.Checked,
             SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence))
-        assertNull(policy.find(opening.pin(0, false)) { null })
-        assertNull(policy.find(SourceCondition().pin(0, true)) { null })
+        assertNull(policy.find(sibling.pin(0, false)) { null })
+        assertNull(policy.find(SourceCondition().bound(x, zero, upper = true).pin(0, true)) { null })
+        assertNull(policy.find(opening.pin(0, true)) { null })
     }
 
     @Test
@@ -70,13 +71,14 @@ class LinearProofLearningTest {
         val derivation = LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))
         policy.retain(SourceEvidence(scope.copy(condition = condition), claim, derivation))
 
-        val accepted = assertNotNull(policy.find(scope.condition) { one })
+        val region = scope.condition.bound(x, one, upper = false)
+        val accepted = assertNotNull(policy.find(region) { one })
 
         assertEquals(claim, accepted.evidence.claim)
         assertEquals(SourceEvidenceCheck.Checked,
             SourceEvidenceVerifier(local.withLinearAuthority().atScope(accepted.evidence.scope)).verify(accepted.evidence))
-        assertNull(policy.find(scope.condition) { BigFraction.ofLong(2) })
-        assertNull(policy.find(scope.condition) { null })
+        assertNull(policy.find(region) { BigFraction.ofLong(2) })
+        assertNull(policy.find(region) { null })
     }
 
     @Test
@@ -87,12 +89,13 @@ class LinearProofLearningTest {
         val condition = scope.condition.bound(x, one, upper = false).bound(y, zero, upper = true)
         policy.retain(SourceEvidence(scope.copy(condition = condition), SourceClaim.Bound(SourceValue.Rational(one)),
             LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))))
+        val region = scope.condition.bound(x, one, upper = false)
 
         cancelled = true
-        assertNull(policy.find(scope.condition) { one })
+        assertNull(policy.find(region) { one })
         cancelled = false
 
-        assertNotNull(policy.find(scope.condition) { one })
+        assertNotNull(policy.find(region) { one })
     }
 
     @Test
@@ -102,7 +105,7 @@ class LinearProofLearningTest {
         val condition = scope.condition.bound(x, one, upper = false).bound(y, zero, upper = true)
         policy.retain(SourceEvidence(scope.copy(condition = condition), SourceClaim.Bound(SourceValue.Rational(one)),
             LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))))
-        val match = assertNotNull(policy.find(scope.condition) { zero })
+        val match = assertNotNull(policy.find(scope.condition.bound(x, one, upper = false)) { zero })
         val weaker = match.evidence.copy(claim = SourceClaim.Bound(SourceValue.Rational(zero), strict = true))
 
         val checked = SourceEvidenceVerifier(local.withLinearAuthority().atScope(weaker.scope)).verify(weaker)
@@ -127,7 +130,7 @@ class LinearProofLearningTest {
         )))
         policy.retain(SourceEvidence(scope.copy(condition = condition), SourceClaim.Refutation, proof))
 
-        val match = assertNotNull(policy.find(scope.condition) { null })
+        val match = assertNotNull(policy.find(scope.condition.bound(y, zero, upper = true)) { null })
 
         assertEquals(SourceEvidenceCheck.Checked,
             SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence))

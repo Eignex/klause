@@ -431,20 +431,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
 
     @Test
     fun `scoped refutation reuse should skip numerical queries while proving every integer alternative`() {
-        val left = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
-        val right = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
-        val half = BigFraction.ofLong(2).reciprocal()
-        val sum = mapOf(left to BigFraction.ONE, right to BigFraction.ONE)
-        val source = SourceProofContext(scope, setOf(integer, left, right, real), mapOf(
-            "left" to SourcePremise(SourceInequality(mapOf(left to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "right" to SourcePremise(SourceInequality(mapOf(right to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "sum-upper" to SourcePremise(SourceInequality(sum, half)),
-            "sum-lower" to SourcePremise(SourceInequality(sum.mapValues { it.value.negated() }, half.negated())),
-            "positive" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(2),
-                real to BigFraction.MINUS_ONE), BigFraction.ONE)),
-            "negative" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2),
-                real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
-        ), mapOf(real to BigFraction.ONE))
+        val source = sharedRefutationSource()
         val params = TheoryParams(sourceCuts = false, sourceProofLearning = SourceProofLearning.Disabled)
 
         for (recordFeedback in listOf(false, true)) {
@@ -479,6 +466,42 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             assertEquals(0L, stages["numericalPendingLeaves"])
             if (recordFeedback) assertTrue(reusedFeedback < baselineFeedback)
         }
+    }
+
+    @Test
+    fun `automatic proof learning should consume a refutation in a later numerical region`() {
+        val source = sharedRefutationSource()
+        val params = TheoryParams(sourceCuts = false)
+        val disabled = params.copy(sourceProofLearning = SourceProofLearning.Disabled)
+
+        val baseline = LinearAuthorityInvocation(source, disabled, boundOrdered = true).use { it.run { _, _ -> } }
+        val automatic = LinearAuthorityInvocation(source, params, boundOrdered = true).use { it.run { _, _ -> } }
+
+        val terminal = assertNotNull(automatic.terminal)
+        assertEquals(SourceClaim.Refutation, terminal.claim)
+        assertEquals(SourceEvidenceCheck.Checked,
+            SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal))
+        val baselineStages = assertNotNull(baseline.stats.smt.completeSearchStages)
+        val automaticStages = assertNotNull(automatic.stats.smt.completeSearchStages)
+        assertTrue(automaticStages.getValue("learningSourceRefutationConsumed") > 0L)
+        assertTrue(automaticStages.getValue("numericalChecks") < baselineStages.getValue("numericalChecks"))
+    }
+
+    private fun sharedRefutationSource(): SourceProofContext {
+        val left = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
+        val right = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
+        val half = BigFraction.ofLong(2).reciprocal()
+        val sum = mapOf(left to BigFraction.ONE, right to BigFraction.ONE)
+        return SourceProofContext(scope, setOf(integer, left, right, real), mapOf(
+            "left" to SourcePremise(SourceInequality(mapOf(left to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+            "right" to SourcePremise(SourceInequality(mapOf(right to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+            "sum-upper" to SourcePremise(SourceInequality(sum, half)),
+            "sum-lower" to SourcePremise(SourceInequality(sum.mapValues { it.value.negated() }, half.negated())),
+            "positive" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(2),
+                real to BigFraction.MINUS_ONE), BigFraction.ONE)),
+            "negative" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2),
+                real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
+        ), mapOf(real to BigFraction.ONE))
     }
 
     @Test
