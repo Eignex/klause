@@ -874,7 +874,8 @@ cannot fit in a smaller window within that band. The reason cites the origin
 bounds and minimum dimensions of rectangles contributing to the overload.
 When the origin bounds put every possible placement before or inside an
 overloaded strip, the widest available gap also bounds the moving rectangle's
-dimension along the sweep axis.
+dimension along the sweep axis. This dimension update requires a variable with
+no Diffn origin role.
 
 Minimizing a single integer variable over scheduling globals raises its root lower
 bound by a strip-energy floor. Chains of two-variable unit-coefficient rows and

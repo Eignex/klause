@@ -225,7 +225,8 @@ internal class DiffnPropagator(
         return Sweep(state, factorId, xAxis = true, expanded).run() &&
             Sweep(state, factorId, xAxis = false, expanded).run() &&
             (!expanded || n < 3 ||
-                (ProjectedLoad(state, xAxis = true).run() && ProjectedLoad(state, xAxis = false).run()))
+                (ProjectedLoad(state, factorId, xAxis = true).run() &&
+                    ProjectedLoad(state, factorId, xAxis = false).run()))
     }
 
     private class LoadStrips {
@@ -255,7 +256,11 @@ internal class DiffnPropagator(
     }
 
     // Minimum rectangles crossing one compulsory strip must fit disjointly on its other axis.
-    private inner class ProjectedLoad(private val state: PropagationState, private val xAxis: Boolean) {
+    private inner class ProjectedLoad(
+        private val state: PropagationState,
+        private val factorId: Int,
+        private val xAxis: Boolean,
+    ) {
         private val primary = if (xAxis) x else y
         private val orthogonal = if (xAxis) y else x
         private val widths = LongArray(n)
@@ -476,6 +481,8 @@ internal class DiffnPropagator(
 
         private fun applyWidthLimit(i: Int, size: Int, bound: Long, support: IntHashSet?): Boolean {
             val conflict = bound < state.intDomains[size].min
+            // A size that also acts as an origin can feed a bound back into the origin sweep.
+            if (!conflict && (hasOrigin(state, size) || hasExternalOrigin(state, factorId, size))) return true
             val reason = support?.let {
                 Region(state, state.undo.size, state.currentLevel, xAxis).apply {
                     projectedWidth(i, conflict, it)
