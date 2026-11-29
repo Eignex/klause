@@ -257,6 +257,24 @@ class MpsModeTest {
     }
 
     @Test
+    fun `dropped small MPS coefficients should be reported with the flag that keeps them`() {
+        val source = File.createTempFile("mps-small-coefficient", ".mps").apply {
+            writeText("ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 1\n Y COST 1 R 1e-12\nRHS\n RHS R 0.1\nENDATA\n")
+            deleteOnExit()
+        }
+        val warnings = ArrayList<String>()
+        val common = CommonOptions().apply { diagnostic = { warnings += it } }
+
+        captureStdout { MpsMode.newSession().load(source.absolutePath, common) }
+
+        val warning = warnings.single()
+        assertTrue(
+            "dropped 1 MPS constraint coefficients" in warning && "--source-small-coefficient 0" in warning,
+            warning,
+        )
+    }
+
+    @Test
     fun `an infeasible constant MPS row should retain numerical refutation under either policy`() {
         val source = File.createTempFile("mps-constant-infeasible", ".mps").apply {
             writeText(
