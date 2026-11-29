@@ -28,9 +28,9 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundSlack
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
+import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpProjectionMeter
-import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.PdhgStop
 import com.eignex.klause.lp.engine.ReconstructionLimits
