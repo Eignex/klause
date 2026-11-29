@@ -74,6 +74,7 @@ internal class InstalledCutProjectionCensus(
         val checked = HashMap<SourceInequality, List<SourceDerivation.Combination.Term>>()
         var completed = 0L
         var counterexample = false
+        var repairable = false
         for (index in opposites) {
             if (stop()) break
             val row = exactRows[index]
@@ -99,10 +100,13 @@ internal class InstalledCutProjectionCensus(
                     premises[index].id == "factor/678/row/0/booleans/0/side/0" && weight == BigFraction.ofLong(200).reciprocal()) {
                     InstalledCutScopedProjection(query, template, stop, observe)
                         .inspect(target, cutId, cut, premises, index, weight)
+                    repairable = InstalledCutProjectedRecession(query.coordinates, stop, observe)
+                        .inspect(rows, asRow(target))
                 }
             }
         }
         if (completed == opposites.size.toLong() && !stop()) observe("ProjectionPreserved", 1)
+        if (repairable && completed + 1 == opposites.size.toLong() && !stop()) observe("FiniteFeasibilityPreserved", 1)
     }
 
     private fun project(
