@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.magnitudeBitLength
@@ -438,6 +439,20 @@ internal class LpExactState internal constructor(
         if (before === this) return LpProjectedScalarChanges(intArrayOf(), intArrayOf())
         if (scalarPredecessor !== before.scalarIdentity || projection !== before.projection) return null
         return LpProjectedScalarChanges(projectionColumns, projectionCosts)
+    }
+
+    internal fun guardedComponentChanges(previous: LpExactState, token: ExecutionControl): LpProjectedScalarChanges? {
+        if (!rows.hasGuards || rows === previous.rows ||
+            !baseModel.sharesRegion(previous.baseModel) || model.objective !== previous.model.objective
+        ) return null
+        val columns = IntArrayList()
+        for (index in 0 until model.numVars) {
+            if (index % 64 == 0 && token.pollStop()) return null
+            if (model.column(index) != previous.model.column(index) ||
+                (index >= model.n && rows.row(index - model.n).active != previous.rows.row(index - model.n).active)
+            ) columns.add(index)
+        }
+        return LpProjectedScalarChanges(columns.toIntArray(), intArrayOf())
     }
 
     fun toWorkingModel(meter: LpProjectionMeter = LpProjectionMeter()): LpModel? = try {
