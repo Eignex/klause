@@ -445,7 +445,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             "negative" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2),
                 real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
         ), mapOf(real to BigFraction.ONE))
-        val params = TheoryParams(sourceCuts = false)
+        val params = TheoryParams(sourceCuts = false, sourceProofLearning = SourceProofLearning.Disabled)
 
         for (recordFeedback in listOf(false, true)) {
             var baselineFeedback = 0

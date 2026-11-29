@@ -110,6 +110,29 @@ class LinearProofLearningTest {
         assertEquals(SourceEvidenceCheck.Checked, checked)
     }
 
+    @Test
+    fun `a compact proof should preserve an implicitly established integer guard`() {
+        val other = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
+        val local = SourceProofContext(scope, setOf(x, y, other), mapOf(
+            "x-low" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), zero)),
+            "x-high" to SourcePremise(SourceInequality(mapOf(x to one), zero)),
+            "guarded" to SourcePremise(SourceInequality(mapOf(y to BigFraction.MINUS_ONE),
+                BigFraction.MINUS_ONE), emptyMap(), mapOf(x to zero)),
+        ))
+        val policy = learning(local)
+        val condition = scope.condition.bound(y, zero, upper = true).bound(other, one, upper = false)
+        val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(one, SourceDerivation.Premise("guarded")),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(y, upper = true)),
+        )))
+        policy.retain(SourceEvidence(scope.copy(condition = condition), SourceClaim.Refutation, proof))
+
+        val match = assertNotNull(policy.find(scope.condition) { null })
+
+        assertEquals(SourceEvidenceCheck.Checked,
+            SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence))
+    }
+
     private fun learning(local: SourceProofContext, stop: ExecutionControl = ExecutionControl.Never): LinearProofLearning {
         val funding = SourceLpFunding(1_000_000L, 1_000_000L).also { it.grant(1_000_000L) }
         return LinearProofLearning(local, SourceLpBudget(funding = funding), funding, stop) {}

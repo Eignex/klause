@@ -223,7 +223,8 @@ share the containing cumulative source LP allowances.
 Numerical integer search can learn from a checked infeasibility proof or from a
 checked objective bound that reaches the incumbent. The traversal keeps the
 opening conditions, the Boolean substitution and the bound sides named by the
-proof. It checks the reduced scope before retaining the derivation. Later
+proof. A proof check over the cited source premises establishes validity in the
+reduced scope before retention. Later
 applications test the queued region against those conditions and wrap the
 retained derivation as a checked import for the coverage tree. A match with one
 missing integral side can exclude that side when the regular branch selection

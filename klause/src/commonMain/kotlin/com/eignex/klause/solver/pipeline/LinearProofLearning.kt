@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
-import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.evidence.SourceBoundImport
 import com.eignex.klause.solver.evidence.SourceClaim
@@ -55,11 +54,8 @@ internal class LinearProofLearning(
 
     private val entries = ArrayDeque<Entry>()
     private val lifecycle = LearnedLifecycle()
-    private val checker by lazy { source.withLinearAuthority() }
     private val minimizes = source.scope.objective?.sense == ObjectiveSense.MINIMIZE
     private var spent = 0L
-    private var checkedShape: Long? = null
-    private var shapeDeclined = false
 
     fun observations(): Map<String, Long> = lifecycle.snapshot() +
         mapOf("numericalProofLearningWork" to spent)
@@ -74,17 +70,21 @@ internal class LinearProofLearning(
         if (evidence.scope.condition.coordinateRestrictionCount <= source.scope.condition.coordinateRestrictionCount ||
             !pay(1L)) return
         lifecycle.note(kind, LearnedStage.Constructed)
-        val proof = reduceLinearProofScope(source, evidence) { pay(it) } ?: return
+        val reduced = reduceLinearProofScope(source, evidence, ::pay) ?: return
+        val proof = reduced.evidence
         val condition = proof.scope.condition
         val restrictionCount = condition.coordinateRestrictionCount
         if (restrictionCount > 40L || !pay(restrictionCount + 1L)) return
         if (!pay(entries.size * (1L + restrictionCount)) ||
             entries.any { it.proof.scope == proof.scope && it.proof.claim == proof.claim }) return
-        val shape = verifierShape() ?: return
-        if (!pay(shape, 32L * shape + 64L * restrictionCount)) return
+        val shape = 1L + 3L * source.coordinateCount + reduced.premiseWork
+        if (!pay(shape, 48L * shape + 64L * restrictionCount)) return
+        val projection = SourceProofContext(proof.scope, source.coordinates, reduced.premises,
+            source.objective.takeIf { source.affineObjectiveAvailable }, source.objectiveConstant,
+            semantics = source.semantics).withLinearAuthority()
         val maxPolls = minOf(4_096L, funding.availableWork / 8L)
         var polls = 0L
-        val checked = SourceEvidenceVerifier(checker.atScope(proof.scope), maximumSteps = 4_096).verify(proof,
+        val checked = SourceEvidenceVerifier(projection, maximumSteps = 4_096).verify(proof,
             ExecutionControl { ++polls > maxPolls || !pay(1L) })
         if (checked != SourceEvidenceCheck.Checked || stop()) return
         val restrictions = condition.lower.map { (coordinate, endpoint) ->
@@ -144,26 +144,6 @@ internal class LinearProofLearning(
         val scope = if (match.entry.kind == LearnedKind.SourceCutoff) "Cutoff" else "Infeasible"
         val use = if (match.missing == null) "Closure" else "UnitSplit"
         observe("numericalProofLearning$scope$use")
-    }
-
-    private fun verifierShape(): Long? {
-        if (shapeDeclined) return null
-        checkedShape?.let { return it }
-        var size = 1L + source.coordinateCount + source.premiseCount
-        if (size > 2_048L || !pay(size)) {
-            shapeDeclined = size > 2_048L
-            return null
-        }
-        val admitted = source.allPremises { _, premise ->
-            val terms = premise.inequality.supportSize.toLong() + premise.guardCount + premise.integerPinCount
-            size += terms
-            size <= 2_048L && pay(terms + 1L)
-        }
-        if (!admitted) {
-            shapeDeclined = size > 2_048L
-            return null
-        }
-        return size.also { checkedShape = size }
     }
 
     private fun pay(work: Long, bytes: Long = 0L): Boolean =
