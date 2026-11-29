@@ -13,7 +13,10 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
-internal class LearnedIntegerPropagator(val row: IntegerConflictRow) : LearnedPropagator {
+internal class LearnedIntegerPropagator(
+    val row: IntegerConflictRow,
+    private val roundedConflict: Boolean = false,
+) : LearnedPropagator {
     // Admission owns this propagator, so its cache owner can unlink it without scanning other rows.
     internal var retentionSlot = -1
     private var fired = false
@@ -38,6 +41,7 @@ internal class LearnedIntegerPropagator(val row: IntegerConflictRow) : LearnedPr
         } finally {
             if (!initial && (!consistent || state.propagations != propagationsBefore)) {
                 state.integerRowPostInitialUsefulFires++
+                if (roundedConflict) state.integerRoundedConflictLaterDeductions += state.propagations - propagationsBefore
             }
             state.integerRowPropagationWork += state.work - workBefore
         }

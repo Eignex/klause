@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.abs
@@ -62,11 +63,13 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         if (row.minimum(state, budget = budget) <= row.bound) return decline("seed-not-conflicting")
         if (factorId >= state.baseFactorCount) state.integerRowRetainedSeedUses++
         val used = mutableSetOf<Pair<Int, Int>>()
+        var roundedConflict = false
         while (true) {
             budget.spend()
             val event = reason(row, used) ?: return decline("no-qualified-endpoint")
             budget.spend(bytes = 48)
             used.add(event.key)
+            roundedConflict = roundedConflict || event.roundedConflict
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
             row = event.combination.reduced(state, budget = budget) ?: event.combination
             if (row.minimum(state, budget = budget) <= row.bound) return decline("combination-lost-conflict")
@@ -90,7 +93,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 val domain = state.intDomains[variable]
                 state.boundEstablishmentLevel(variable, if (lower) domain.min else domain.max, lower) ?: 0
             }.plus(fallback.decisionLevels.toList()).distinct().sorted().toIntArray()
-            return ConflictAnalyzer.AnalysisResult.LearnedIntegerRow(row, target, levels.size, levels, fallback)
+            return ConflictAnalyzer.AnalysisResult.LearnedIntegerRow(row, target, levels.size, levels, fallback,
+                roundedConflict)
         }
     }
 
@@ -276,11 +280,24 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 roundedReason = true
             }
         }
-        if (combination.minimum(state, budget = budget) <= combination.bound) return null
+        var roundedConflict = false
+        if (combination.minimum(state, budget = budget) <= combination.bound) {
+            val divisor = row.coefficients[index].abs()
+            if (divisor == BIG_ONE) return null
+            state.integerRoundConflictAttempts++
+            val reduced = row.reduced(state, divisor, budget) ?: return null
+            if (reduced === row || reduced.minimum(state, budget = budget) <= reduced.bound) return null
+            val resolved = reduced.resolve(sourceRow, variable, budget) ?: return null
+            if (resolved.minimum(state, budget = budget) <= resolved.bound) return null
+            combination = resolved
+            roundedReason = false
+            roundedConflict = true
+            state.arithmeticLearningTrace?.record("integer.round-conflict", variable.toLong())
+        }
         if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
         state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
             marker[2].toLong(), if (roundedReason) 1L else 0L)
-        return BoundEvent(sourceRow, marker[2], key, combination)
+        return BoundEvent(sourceRow, marker[2], key, combination, roundedConflict)
     }
 
     private class BoundEvent(
@@ -288,5 +305,6 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val trail: Int,
         val key: Pair<Int, Int>,
         val combination: IntegerConflictRow,
+        val roundedConflict: Boolean,
     )
 }

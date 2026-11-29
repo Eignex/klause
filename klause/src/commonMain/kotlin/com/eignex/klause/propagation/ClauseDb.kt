@@ -165,11 +165,15 @@ internal fun PropagationState.addLearnedPb(
     return factor
 }
 
-internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd: Int): Int {
+internal fun PropagationState.addLearnedIntegerRow(
+    row: IntegerConflictRow,
+    lbd: Int,
+    roundedConflict: Boolean = false,
+): Int {
     check(intEvents.on)
     learned.lifecycle.note(LearnedKind.Integer, LearnedStage.Constructed)
     learned.lifecycle.note(LearnedKind.Integer, LearnedStage.Admitted)
-    val propagator = LearnedIntegerPropagator(row)
+    val propagator = LearnedIntegerPropagator(row, roundedConflict)
     val factor = totalFactorCount
     addGeneralLearnedRow(propagator, 0, lbd, false, OWN_ORIGIN)
     learned.nonClauseCount++
@@ -181,6 +185,7 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
     }
     work += rows.admissionWork
     rows.admit(propagator)
+    if (roundedConflict) integerRoundedConflictAdmitted++
     arithmeticLearningTrace?.stored(factor, "integer")
 
     for (watch in propagator.initialIntEventWatches) work += intEvents.subscribeMidlife(watch, factor)

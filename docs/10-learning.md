@@ -424,8 +424,10 @@ Saturation expresses the row as a positive cover over integer distances from dec
 box endpoints and caps each weight at its degree. Box degree accumulation uses checked
 words and promotes the partial sum on overflow; wide coefficients remain exact.
 If ordinary cancellation loses the conflict, scaled mixed-integer rounding can reduce
-the reason before another combination. These reductions cite only declared domains,
-never live branch bounds.
+the reason before another combination. If that also loses the conflict, the
+conflicting operand can be rounded by its non-unit pivot magnitude and combined with
+the original reason. The rounded operand and its combination must both conflict at
+the live trail. These reductions use the declared domains as their box premises.
 
 Endpoint discovery uses a heap ordered by historical deduction position, with
 coordinate order breaking ties. Unsupported projection kinds are excluded before

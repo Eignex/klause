@@ -1029,6 +1029,21 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `rounding the conflict pivot should recover an asserting row`() {
+        val native = PropagationSession(Problem(0, 2, arrayOf(IntDomain(0, 2), IntDomain(0, 2)), arrayOf(
+            Linear(intArrayOf(-2, 1), intArrayOf(0, 1), LinearOp.LE, -2),
+            Linear(intArrayOf(4, 3), intArrayOf(0, 1), LinearOp.LE, 9),
+        ))).apply { enableIntegerRowLearning() }
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(1, 1))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+        assertEquals(0L, learned.row.bound.toLongExact())
+        assertEquals(1L, learned.row.coefficient(1).toLongExact())
+        assertTrue(learned.roundedConflict)
+    }
+
+    @Test
     fun `integer rounding that loses conflict should retain clause fallback`() {
         val native = PropagationSession(Problem(0, 2, arrayOf(IntDomain(0, 3), IntDomain(0, 2)), arrayOf(
             Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 3),
