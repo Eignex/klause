@@ -4,8 +4,6 @@ import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
-import com.eignex.klause.formats.mps.effectiveMpsMagnitudes
-import com.eignex.klause.formats.mps.toBigFraction
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.formats.opb.Opb
@@ -76,7 +74,7 @@ internal object RootMultiplierProfile {
         val census = options.getValue("producer") == "census"
         val rawModel = relaxation.model
         val model = if (census) rawModel else {
-            val authority = requireNotNull(rawModel.authoritativeModel(containing)) { "LP authority unavailable" }
+            val authority = requireNotNull(rawModel.authoritativeModel()) { "LP authority unavailable" }
             requireNotNull(LpExactState(authority).toWorkingModel(LpProjectionMeter(cancellation = containing)))
         }
         println("c sourceSha256=$sha256")
@@ -231,7 +229,7 @@ internal object RootMultiplierProfile {
         println("c sourceFloorReads=$floorReads")
         val candidate = result.assignment?.let(input.witness)
         println("c witnessRejected=${result.assignment != null && candidate == null}")
-        val minimizedObjective = candidate?.objective?.let { if (input.maximize) -it else it }?.let {
+        val minimizedObjective = candidate?.objective?.let { if (input.maximize) it.negated() else it }?.let {
             it * BigFraction.ofLong(input.objectiveScale)
         }
         val rootCloses = minimizedObjective != null && consumer.bound?.let { it >= minimizedObjective } == true
@@ -387,9 +385,9 @@ private fun parseMps(source: String, policy: String): Input {
     require(policy in setOf("exact", "absolute-1e-7"))
     val absolute = if (policy == "exact") SemanticRational.ZERO
     else SemanticRational.of(BIG_ONE, bigIntOf(10_000_000L))
+    val magnitude = SemanticRational.of(bigIntOf(10_000_000_000L) * bigIntOf(10_000_000_000L))
     val overrides = SemanticOverrides(feasibilityTolerance = SourceTolerance(absolute),
-        optimalityTolerance = OptimalityTolerance(),
-        magnitudes = SourceMagnitudes(SemanticRational.of(bigIntOf(10_000_000_000L) * bigIntOf(10_000_000_000L))))
+        optimalityTolerance = OptimalityTolerance(), magnitudes = SourceMagnitudes(magnitude))
     val compiled = parser.toProblem(semanticOverrides = overrides)
     require(compiled.sourceExact) { "MPS working model changed source semantics: ${compiled.sourceDifference}" }
     val original = requireNotNull(parser.toLinearSourceProblem(overrides))
@@ -397,10 +395,10 @@ private fun parseMps(source: String, policy: String): Input {
     val minimized = if (compiled.maximize) objective.negated() else objective
     val tolerance = original.semantics.effective.feasibilityTolerance
     val slack = tolerance?.takeUnless { it.isExact }?.let {
-        LpBoundSlack(it.absolute.toBigFraction().toDouble(), it.relative.toBigFraction().toDouble())
+        LpBoundSlack(BigFraction.of(it.absolute.numerator, it.absolute.denominator).toDouble(), 0.0)
     }
     val description = "feasibility=$tolerance,gap=${original.semantics.effective.optimalityTolerance}," +
-        "magnitudes=${original.semantics.effectiveMpsMagnitudes()}"
+        "magnitudes=${overrides.magnitudes}"
     return Input(compiled.model, minimized, compiled.maximize, compiled.objectiveScale, description, slack) { sample ->
         val values = compiled.columns.map { column ->
             if (column.real) sample.exactReals?.get(column.id)
