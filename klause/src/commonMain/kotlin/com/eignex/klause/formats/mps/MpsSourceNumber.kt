@@ -18,6 +18,13 @@ internal sealed class MpsSourceNumber(val double: Double) {
     fun plus(other: MpsSourceNumber): MpsSourceNumber =
         Rational(fraction + other.fraction, double + other.double)
 
+    // Round the sum of binary64 inputs once, even when an intermediate sum exceeds binary64.
+    fun addBinaryCoefficient(other: MpsSourceNumber): MpsSourceNumber {
+        val sum = fraction + other.fraction
+        val projection = if (double == 0.0 && other.double == 0.0) double + other.double else sum.toDouble()
+        return Rational(sum, projection)
+    }
+
     fun minus(other: MpsSourceNumber): MpsSourceNumber =
         Rational(fraction - other.fraction, double - other.double)
 
@@ -87,6 +94,8 @@ internal sealed class MpsSourceNumber(val double: Double) {
             require(value.isFinite()) { "MPS source number must be finite" }
             return Ieee(value, literalBound)
         }
+
+        fun binaryProjection(value: Double): MpsSourceNumber = Ieee(value, literalBound = false)
     }
 }
 

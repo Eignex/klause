@@ -284,7 +284,7 @@ class LeafRealCompletionTest {
                         if (it.real) reals[it.id] else BigFraction.ofLong(witness.ints[it.id])
                     }
                     assertEquals(
-                        if (pin == 0L) BigFraction.ONE else BigFraction.ofLong(5L).reciprocal(),
+                        if (pin == 0L) BigFraction.ONE else assertNotNull(BigFraction.ofDouble(0.2)),
                         assertNotNull(linear.checkMpsWitness(values)).objective,
                     )
                 }

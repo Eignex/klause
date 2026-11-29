@@ -29,6 +29,8 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class MpsSemanticsTest {
+    private val zeroTolerance = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+
     @Test
     fun `unranged integer replacements should preserve unspecified defaults and declared metadata`() {
         val source = Mps.parse(
@@ -72,8 +74,8 @@ class MpsSemanticsTest {
         for (integer in listOf(false, true)) {
             val columns = if (integer) " M0 'MARKER' 'INTORG'\n X COST 1\n M1 'MARKER' 'INTEND'" else " X COST 1"
             for ((range, points) in ranges) {
-                val source = assertNotNull(Mps.parse("ROWS\n N COST\nCOLUMNS\n$columns\nBOUNDS\n $range\nENDATA")
-                    .toLinearSourceProblem(overrides))
+                val source = assertNotNull(Mps.parse("ROWS\n N COST\nCOLUMNS\n$columns\nBOUNDS\n $range\nENDATA", overrides)
+                    .toLinearSourceProblem())
                 for ((point, accepted) in points) {
                     assertEquals(accepted, source.checkMpsWitness(listOf(BigFraction.ofLong(point))) != null, range)
                 }
@@ -102,6 +104,7 @@ class MpsSemanticsTest {
     fun `finite caller integer extrema should remain finite in lowering and source validation`() {
         val source = Mps.parse(
             "ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1\n M1 'MARKER' 'INTEND'\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         )
         val overrides = SemanticOverrides(
             undeclaredIntegers = BoundsOverride(
@@ -124,7 +127,7 @@ class MpsSemanticsTest {
 
     @Test
     fun `rational caller real bounds should govern exact source rows`() {
-        val source = Mps.parse("ROWS\n L R\nCOLUMNS\n X R 0\nENDATA")
+        val source = Mps.parse("ROWS\n L R\nCOLUMNS\n X R 0\nENDATA", zeroTolerance)
         val third = SemanticRational.of(BIG_ONE, bigIntOf(3))
         val overrides = SemanticOverrides(
             undeclaredReals = BoundsOverride(BoundOverride.Value(third), BoundOverride.Value(third)),
@@ -149,7 +152,7 @@ class MpsSemanticsTest {
 
     @Test
     fun `caller real endpoints beyond the text infinity convention should remain finite`() {
-        val source = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA")
+        val source = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA", zeroTolerance)
         val lower = SemanticRational.of(parseBigInt("1000000000000000000000000000000"))
         val overrides = SemanticOverrides(
             undeclaredReals = BoundsOverride(BoundOverride.Value(lower), BoundOverride.Open),
@@ -167,7 +170,7 @@ class MpsSemanticsTest {
 
     @Test
     fun `nonfinite binary64 bound projections should preserve finite rational source authority`() {
-        val source = Mps.parse("ROWS\n L R\nCOLUMNS\n X R 0\nENDATA")
+        val source = Mps.parse("ROWS\n L R\nCOLUMNS\n X R 0\nENDATA", zeroTolerance)
         val endpoint = SemanticRational.of(parseBigInt("1" + "0".repeat(400)))
         val overrides = SemanticOverrides(
             undeclaredReals = BoundsOverride(upper = BoundOverride.Value(endpoint)),
@@ -199,7 +202,7 @@ class MpsSemanticsTest {
 
     @Test
     fun `programmatic finite real bounds should not use the text infinity convention`() {
-        val source = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA")
+        val source = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA", zeroTolerance)
             .copy(variables = listOf(MpsVar("X", false, 1e21, null)))
 
         val linear = assertNotNull(source.toLinearSourceProblem(
@@ -258,13 +261,13 @@ class MpsSemanticsTest {
     }
 
     @Test
-    fun `parsed source should declare decimal authority before lowering`() {
+    fun `a default parsed source should declare binary64 authority before lowering`() {
         val source = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 0.1\nENDATA")
 
         val compiled = source.toProblem()
 
         assertEquals(SourceFormat.MPS, source.semantics.format)
-        assertEquals(NumericAuthority.DECIMAL_LITERALS, source.semantics.numericAuthority)
+        assertEquals(NumericAuthority.BINARY64_LITERALS, source.semantics.numericAuthority)
         assertEquals(source.semantics, compiled.semantics.declared)
         assertSame(compiled.semantics, compiled.model.semantics)
         assertTrue(compiled.semantics.relaxesFeasibility)
@@ -309,9 +312,7 @@ class MpsSemanticsTest {
 
     @Test
     fun `absolute and relative tolerance should independently control row acceptance`() {
-        val source = Mps.parse(
-            "ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.1 R 1\nRHS\n RHS R 100\nENDATA",
-        )
+        val text = "ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.1 R 1\nRHS\n RHS R 100\nENDATA"
         val cases = listOf(
             SourceTolerance() to false,
             SourceTolerance(absolute = SemanticRational.ONE) to true,
@@ -319,13 +320,14 @@ class MpsSemanticsTest {
         )
 
         for ((policy, accepted) in cases) {
-            val linear = assertNotNull(source.toLinearSourceProblem(SemanticOverrides(feasibilityTolerance = policy)))
+            val model = Mps.parse(text, SemanticOverrides(feasibilityTolerance = policy))
+            val linear = assertNotNull(model.toLinearSourceProblem())
             val values = listOf(assertNotNull(BigFraction.ofDouble(99.5)))
             assertEquals(policy, linear.semantics.effective.feasibilityTolerance)
             val witness = linear.checkMpsWitness(values)
             if (accepted) {
                 assertFalse(assertNotNull(witness, "$policy").exact, "$policy")
-                assertEquals("199/20", witness.objective.toString())
+                assertEquals(assertNotNull(BigFraction.ofDouble(0.1)) * values.single(), witness.objective)
             } else {
                 assertNull(witness, "$policy")
             }
@@ -348,13 +350,15 @@ class MpsSemanticsTest {
 
     @Test
     fun `zero tolerance should retain decimals and reject a rounded equality point`() {
-        val source = Mps.parse("ROWS\n N COST\n E R\nCOLUMNS\n X R 3.0000000000000001\nRHS\n RHS R 1\nENDATA")
-        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-        val compiled = source.toProblem(semanticOverrides = exact)
+        val source = Mps.parse(
+            "ROWS\n N COST\n E R\nCOLUMNS\n X R 3.0000000000000001\nRHS\n RHS R 1\nENDATA",
+            zeroTolerance,
+        )
+        val compiled = source.toProblem()
 
         assertTrue(compiled.sourceExact)
         assertFalse(compiled.semantics.relaxesFeasibility)
-        assertNull(assertNotNull(source.toLinearSourceProblem(exact))
+        assertNull(assertNotNull(source.toLinearSourceProblem())
             .checkMpsWitness(listOf(BigFraction.ofLong(3).reciprocal())))
     }
 
@@ -375,7 +379,7 @@ class MpsSemanticsTest {
     }
 
     @Test
-    fun `exact point qualification should not depend on source projection equality`() {
+    fun `an equality point can be exact under binary64 source authority`() {
         val source = Mps.parse(
             "ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.10000000000000000001 R 3\nRHS\n RHS R 1\nENDATA",
         )
@@ -384,7 +388,7 @@ class MpsSemanticsTest {
         val witness = assertNotNull(assertNotNull(source.toLinearSourceProblem())
             .checkMpsWitness(listOf(BigFraction.ofLong(3).reciprocal())))
 
-        assertFalse(compiled.sourceExact)
+        assertTrue(compiled.sourceExact)
         assertTrue(witness.exact)
     }
 
@@ -420,7 +424,8 @@ class MpsSemanticsTest {
         val source = assertNotNull(Mps.parse(
             "ROWS\n E R\nCOLUMNS\n X R 1\nRHS\n RHS R 9007199254740993\n" +
                 "BOUNDS\n LI B X 0\n UI B X 9007199254740994\nENDATA",
-        ).toLinearSourceProblem(SemanticOverrides(feasibilityTolerance = SourceTolerance())))
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
+        ).toLinearSourceProblem())
 
         assertNotNull(source.checkMpsWitness(listOf(BigFraction.ofLong(9_007_199_254_740_993L))))
         assertNull(source.checkMpsWitness(listOf(BigFraction.ofLong(9_007_199_254_740_992L))))
@@ -456,7 +461,8 @@ class MpsSemanticsTest {
     fun `cancellation in row activity should use original decimal coefficients`() {
         val source = assertNotNull(Mps.parse(
             "ROWS\n E R\nCOLUMNS\n X R 10000000000000001\n Y R -10000000000000000\nRHS\n RHS R 0\nENDATA",
-        ).toLinearSourceProblem(SemanticOverrides(feasibilityTolerance = SourceTolerance())))
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
+        ).toLinearSourceProblem())
 
         assertNull(source.checkMpsWitness(listOf(BigFraction.ONE, BigFraction.ONE)))
         assertNotNull(source.checkMpsWitness(listOf(BigFraction.ZERO, BigFraction.ZERO)))
@@ -480,7 +486,8 @@ class MpsSemanticsTest {
         val widened = assertNotNull(model.toLinearSourceProblem(raised))
 
         assertNull(declared.variables.single().upper)
-        assertEquals(powerOfTen(25), widened.variables.single().upper)
+        assertEquals(SemanticRational.fromFraction(assertNotNull(BigFraction.ofDouble(1e25))),
+            widened.variables.single().upper)
     }
 
     @Test
@@ -518,6 +525,7 @@ class MpsSemanticsTest {
     fun `a zero feasibility tolerance should keep every constraint coefficient`() {
         val model = Mps.parse(
             "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e100\n Y COST 1 R 1e-20\nRHS\n RHS R 1\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         )
 
         val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())

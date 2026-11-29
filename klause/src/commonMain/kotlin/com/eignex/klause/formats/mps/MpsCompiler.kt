@@ -114,7 +114,7 @@ class MpsCompiled(
 /** Compile one captured MPS source through the shared linear working view under its effective policy. */
 fun MpsModel.toProblem(
     settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-    semanticOverrides: SemanticOverrides = SemanticOverrides(),
+    semanticOverrides: SemanticOverrides = captureOverrides,
 ): MpsCompiled {
     val source = checkNotNull(toLinearSourceProblem(semanticOverrides))
     return compileMpsView(source, settings,
