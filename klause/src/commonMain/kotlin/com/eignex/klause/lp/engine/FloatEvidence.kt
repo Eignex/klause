@@ -748,34 +748,47 @@ internal fun floatFarkasRay(
     onScanWork: ((Long) -> Unit)? = null,
 ): LongArray? {
     if (ray.size != model.m || !model.finiteExactInput(cancellation)) return null
+    val rowWork = model.m.toLong()
+    onScanWork?.invoke(rowWork)
     var largest = 0.0
     for (value in ray) {
         if (!value.isFinite()) return null
         largest = max(largest, abs(value))
     }
-    if (largest == 0.0) return null
+    if (largest == 0.0 || cancellation()) return null
     val view = FloatEvidenceModel(model)
+    onScanWork?.invoke(rowWork)
     val normalized = DoubleArray(ray.size) { ray[it] / largest }
     val moved = SideSlack(view, slack)
     val rows = lazy {
-        RowView(view, moved.takeUnless { slack == LpBoundSlack.NONE }).also { model.reportFarkasScan(onScanWork) }
+        model.reportFarkasScan(onScanWork)
+        RowView(view, moved.takeUnless { slack == LpBoundSlack.NONE })
     }
-    val sign = farkasSign(view, normalized, rows, moved)
     model.reportFarkasScan(onScanWork)
+    val sign = farkasSign(view, normalized, rows, moved)
     if (sign == null || cancellation()) return null
+    onScanWork?.invoke(rowWork)
     val oriented = DoubleArray(ray.size) { sign * normalized[it] }
+    model.reportFarkasScan(onScanWork)
     val open = openColumns(view)
+    model.reportFarkasScan(onScanWork)
     foldOpenColumns(view, oriented, rows, open)
     if (cancellation()) return null
+    onScanWork?.invoke(2L * rowWork)
     val rounded = roundDuals(model, oriented)?.mult ?: return LongArray(0)
-    val folded = foldExactly(model, view, rows, rounded, open) ?: return LongArray(0)
+    val folded = foldExactly(model, view, rows, rounded, open, cancellation, onScanWork)
     if (cancellation()) return null
+    if (folded == null) return LongArray(0)
     val refutes = refutesInBox(model, view, folded, moved, onScanWork)
     return if (cancellation()) null else if (refutes) folded else LongArray(0)
 }
 
-internal fun LpModel.farkasScanWork(): Long =
+private fun LpModel.farkasScanWork(): Long =
     (doubleView?.colPtr ?: csc.colPtr)[n].toLong() + numVars + m
+
+// Row initialization, pricing, open-column collection and floating folding, and the final box check.
+// Each exact fold can scan the model and rescale the row weights once.
+internal fun LpModel.farkasWorkBound(): Long = (5L + MAX_EXACT_FOLDS) * (farkasScanWork() + m)
 
 private fun LpModel.reportFarkasScan(onScanWork: ((Long) -> Unit)?) {
     onScanWork?.invoke(farkasScanWork())
@@ -811,10 +824,14 @@ private fun foldExactly(
     rows: Lazy<RowView>,
     ray: LongArray,
     open: IntArray,
+    cancellation: ExecutionControl,
+    onScanWork: ((Long) -> Unit)?,
 ): LongArray? {
     var current = ray
     val accumulator = Int128()
     repeat(MAX_EXACT_FOLDS) {
+        if (cancellation()) return null
+        model.reportFarkasScan(onScanWork)
         var column = -1
         var combination = BigFraction.ZERO
         for (j in open) {
@@ -832,6 +849,8 @@ private fun foldExactly(
         val weight = combination * coefficient.reciprocal()
         if (!weight.num.fitsLong() || !weight.den.fitsLong()) return null
         val scale = weight.den.toLong()
+        if (cancellation()) return null
+        onScanWork?.invoke(model.m.toLong())
         current = try {
             LongArray(current.size) { mulExact(current[it], scale) }.also {
                 it[implied.row] = subExact(it[implied.row], weight.num.toLong())
@@ -853,6 +872,7 @@ internal fun refutesInBox(
     moved: SideSlack = SideSlack(view, LpBoundSlack.NONE),
     onScanWork: ((Long) -> Unit)? = null,
 ): Boolean {
+    model.reportFarkasScan(onScanWork)
     var activity = 0.0
     var magnitude = 0.0
     for (i in 0 until view.m) {
@@ -893,7 +913,6 @@ internal fun refutesInBox(
         most += r * side
         magnitude += abs(r * side)
     }
-    model.reportFarkasScan(onScanWork)
     return activity - most > FLOAT_EVIDENCE_TOLERANCE * magnitude
 }
 

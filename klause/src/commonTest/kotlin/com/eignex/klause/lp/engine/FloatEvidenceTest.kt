@@ -168,7 +168,7 @@ class FloatEvidenceTest {
 
         val ray = floatFarkasRay(
             model, assertNotNull(simplex.infeasibleRay), cancellation = ExecutionControl { stopped },
-        ) { stopped = true }
+        ) { work -> if (work > model.m) stopped = true }
 
         assertNull(ray)
     }

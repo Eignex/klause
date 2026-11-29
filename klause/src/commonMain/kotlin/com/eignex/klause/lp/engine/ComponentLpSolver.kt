@@ -699,8 +699,8 @@ internal class ComponentLpSolver(
         val failed = failedBlock?.takeIf { it.matchingState } ?: return null
         val child = failed.part.model
         val liftWork = model.m.toLong() + child.m
-        if (!canCheck(3L * child.farkasScanWork() + liftWork)) return null
-        var checkedWork = child.m.toLong()
+        if (!canCheck(child.farkasWorkBound() + liftWork)) return null
+        var checkedWork = 0L
         val local = floatFarkasRay(child, failed.ray, slack, cancellation) { checkedWork += it }
         if (local == null || cancellation()) {
             // A refused speculative check leaves the ordinary parent route pending.
