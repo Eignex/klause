@@ -42,6 +42,7 @@ internal data class LinearAuthorityResult(
     val cutConflictFamilies: Set<CutFamily> = emptySet(),
     val cutTerminalBoundFamilies: Set<CutFamily> = emptySet(),
     val callerAllocationDeclined: Boolean = false,
+    val baseForBranch: LinearAuthorityResult? = null,
 )
 
 internal class LinearAuthority(
@@ -160,7 +161,7 @@ internal class LinearAuthority(
     }
 
     fun advanceWithPointCuts(source: SourceProofContext, cancellation: ExecutionControl,
-        retainBasePoint: Boolean = false): LinearAuthorityResult {
+        retainBasePoint: Boolean = false, retainBaseBranch: Boolean = false): LinearAuthorityResult {
         val policy = pointPolicy ?: LinearAuthorityPointCuts(budget, onCut = cutLifecycle::observe)
             .also { pointPolicy = it }
         if (pointFallback === template && template?.matches(source) == true) {
@@ -302,6 +303,10 @@ internal class LinearAuthority(
         return result.copy(bound = strongest, cutBoundFamilies = boundFamilies, primalStages = stages,
             advisoryPoint = pending.base.relaxedPoint.takeIf {
                 retainBasePoint && completed && result.incumbent == null && result.evidence == null
+            }, baseForBranch = pending.base.takeIf {
+                retainBaseBranch && !result.paused && !cancellation() && result.evidence == null &&
+                    result.incumbent == null && result.split != null && pending.base.split != null &&
+                    pending.base.bound != null && strongest === result.bound && boundFamilies.isNotEmpty()
             })
     }
 

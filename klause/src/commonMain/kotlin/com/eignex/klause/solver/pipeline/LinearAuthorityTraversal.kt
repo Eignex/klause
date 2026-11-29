@@ -138,6 +138,8 @@ internal class LinearAuthorityTraversal(
     private val current: CoverageNode get() = path.last().second
     private var queriedNode: CoverageNode? = null
     private var queriedSource: SourceProofContext? = null
+    private var branchCapture: Pair<CoverageNode, String>? = null
+    private var branchCaptured = false
     private val proofSource by lazy { source.withLinearAuthority() }
     private val observations = linkedMapOf(
         "numericalIncumbentDominatedSplits" to 0L,
@@ -307,6 +309,13 @@ internal class LinearAuthorityTraversal(
                 } else decision.decision as? IntegerAlternative ?: return ComponentResult.Indeterminate
                 val split = current.split as? CoverageSplit.Integer ?: return ComponentResult.Indeterminate
                 check(split.coordinate == bound.coordinate && split.threshold == bound.threshold)
+                branchCapture?.let { (node, key) ->
+                    if (node === current) {
+                        observe("${key}_committed_${bound.coordinate.id}_${bound.threshold}_${bound.upper}")
+                        branchCapture = null
+                        branchCaptured = true
+                    }
+                }
                 if (bound.upper) split.below else split.above
             }
             else -> return ComponentResult.Indeterminate
@@ -477,7 +486,10 @@ internal class LinearAuthorityTraversal(
                 queriedNode = current
                 queriedSource = it
             }
-        val queried = if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
+        val queried = if (useGuidance && useCuts && pointCuts) {
+            authority.advanceWithPointCuts(branch, cancellation,
+                retainBaseBranch = ownsAuthority && supportBranching == null)
+        }
         else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
         else authority.check(branch, cancellation)
         if (queried.callerAllocationDeclined) {
@@ -582,12 +594,23 @@ internal class LinearAuthorityTraversal(
             val candidate = if (supportBranching != null && numericalFeedback != null)
                 supportBranching.select(numericalFeedback, result.fractional, cancellation)
             else result.fractional.firstOrNull()
-            val selected = candidate?.floorSplit() ?: (coordinate to threshold)
+            val cutSplit = candidate?.floorSplit() ?: (coordinate to threshold)
+            val base = result.baseForBranch
+            val baseSplit = base?.fractional?.firstOrNull()?.floorSplit() ?: base?.split
+            val selected = if (APPLY_PAID_BASE_BRANCH && baseSplit != null) baseSplit else cutSplit
             if (supportBranching != null && lateFeedback && candidate != result.fractional.firstOrNull()) {
                 observe("numericalSupportLateSelections")
             }
             if (!reserveSplit()) return SearchNodeDisposition.Pause
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition)
+            if (baseSplit != null && baseSplit != cutSplit && !branchCaptured && branchCapture == null) {
+                val before = (checkNotNull(checkNotNull(base).bound).claim as SourceClaim.Bound).value
+                val after = (checkNotNull(result.bound).claim as SourceClaim.Bound).value
+                branchCapture = current to ("numericalPaidBaseBranch_depth_${path.size - 1}" +
+                    "_scope_${current.condition.hashCode()}_base_${baseSplit.first.id}_${baseSplit.second}" +
+                    "_cut_${cutSplit.first.id}_${cutSplit.second}_bounds_${before}_${after}" +
+                    "_standing_${incumbent()?.second}_families_${result.cutBoundFamilies}")
+            }
             observe("numericalFractionalSplits")
             return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
                 SearchNodeDisposition.Pause
@@ -738,6 +761,7 @@ internal class LinearAuthorityTraversal(
     }
 }
 
+private const val APPLY_PAID_BASE_BRANCH = false
 private const val MAX_RETAINED_COVERAGE_BYTES = 512L * 1024L * 1024L
 
 private data class IntegerAlternative(
