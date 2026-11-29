@@ -101,13 +101,18 @@ internal fun PolynomialTheoryRequest.publishSource(
     params: PolynomialTheoryParams,
     verification: ExecutionControl,
     publication: PolynomialPublicationAttempt? = null,
+    accepted: ReconstructedPolynomialIncumbent? = null,
 ): QuadraticOptimizationResult {
     if (sourcePreparation == null && sourceTolerance == null && publication == null) return result
     val stats = preparationStats(result.stats)
     val withPoint = result as? QuadraticOptimizationResult.WithIncumbent
     val bound = withPoint?.publicationBound()
     val point = withPoint?.let {
-        reconstructSource(it.incumbent, objective, params, verification, publication)
+        val incumbent = it.incumbent
+        if (accepted != null && accepted.reduced === incumbent.sample) {
+            val checked = accepted.source.incumbent
+            if (sourceTolerance != null || publication != null) checked else incumbent.copy(sample = checked.sample)
+        } else reconstructSource(incumbent, objective, params, verification, publication)
     }
     if (withPoint != null && point == null) {
         val reason = params.sourceVerificationReason(verification)
@@ -130,6 +135,11 @@ internal fun PolynomialTheoryRequest.publishSource(
         is QuadraticOptimizationResult.Unknown -> result.copy(stats = stats)
     }
 }
+
+internal class ReconstructedPolynomialIncumbent(
+    val reduced: Sample,
+    val source: QuadraticIncumbentPublication,
+)
 
 internal fun QuadraticOptimizationResult.WithIncumbent.publicationBound(): QuadraticObjectiveBound? = when (this) {
     is QuadraticOptimizationResult.Optimal -> bound

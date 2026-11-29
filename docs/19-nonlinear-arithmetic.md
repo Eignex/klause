@@ -444,8 +444,9 @@ describes.
 `QfNraParams.maximumWork` is nullable for unlimited work; zero prevents entry. One
 counted scope spans normalization, probing, projection, lifting, Boolean search and
 the final poll. A stop returns `Unknown` with its reason, never a partial verdict.
-Kernel allocation caps (65,536 dense coefficients and 262,144 matrix cells by
-default) return `Unknown(ResourceLimit)`; see
+Exact projection and lifting spend the caller's allowance as their scratch grows.
+Explicit coefficient or matrix ceilings and unrepresentable dimensions return
+`Unknown(ResourceLimit)` when they block a required operation. See
 [kernel resources](22-exact-arithmetic.md#invocation-resources). A complete
 portfolio worker keeps its root preparation between slices; see
 [portfolio preparation](15-portfolio-scheduling.md#polynomial-root-preparation).
@@ -462,6 +463,13 @@ A conditioned invocation keeps its allowance across queries. A completed witness
 can be reused for a later Boolean-only condition after a charged scan confirms
 every pin; no refutation is reused across conditions. Published algebraic scalars
 outlive the invocation.
+
+A reduced candidate stays with its search snapshot through reconstruction and
+the exact recheck. The caller's remaining work and stop token govern that check.
+Publication waits for completion. An LP point that already passes the source check
+survives a local centering refusal. For quadratic results, final publication can
+reuse the original-source check for the same reduced incumbent. Acceptance of the
+point and authority for an objective bound are checked separately.
 
 ### Implementation
 

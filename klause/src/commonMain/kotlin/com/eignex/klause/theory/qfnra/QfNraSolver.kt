@@ -140,7 +140,8 @@ internal class QfNraQuery(
     private var envelopePruning: PolynomialLpPruning? = null
     private var envelopeSpent = 0L
     private var firstAdvance = true
-    private val preparation = sequence<QfNraResult?> {
+    private var acceptingWitness = false
+    private var preparation: Iterator<QfNraResult?>? = sequence<QfNraResult?> {
         val algebraic = AlgebraicArithmetic(arithmetic)
         try {
             failureCapture?.operation("normalization", 0, 0, work.spentWork, arithmetic)
@@ -183,7 +184,7 @@ internal class QfNraQuery(
             var startedSearch = false
             var declined: QfNraResult.Unknown? = null
             while (true) {
-                if (probeCompleted && envelopePruning != null && envelopeAllowance() > 0L) {
+                if (!acceptingWitness && probeCompleted && envelopePruning != null && envelopeAllowance() > 0L) {
                     val envelope = advanceEnvelopes(normalized, fixed, algebraic,
                         envelopeAllowance())
                     if (envelope != null) {
@@ -193,7 +194,9 @@ internal class QfNraQuery(
                     yield(null)
                     continue
                 }
-                if (!reduction.finished && (searching == null || progress.rootWork < progress.searchWork)) {
+                if (!acceptingWitness && !reduction.finished &&
+                    (searching == null || progress.rootWork < progress.searchWork)
+                ) {
                     rootCapture?.let { failureCapture?.restoreCursor(it) }
                     failureCapture?.operation("root-reduction", progress.snapshots, progress.regions,
                         work.spentWork, arithmetic)
@@ -268,7 +271,7 @@ internal class QfNraQuery(
 
     private fun envelopeAllowance(): Long = (work.spentWork - envelopeSpent - envelopeSpent).coerceAtLeast(0L)
 
-    private fun advanceEnvelopes(
+    private suspend fun SequenceScope<QfNraResult?>.advanceEnvelopes(
         normalized: PolynomialFormula,
         fixed: Map<Int, BigFraction>,
         algebraic: AlgebraicArithmetic,
@@ -276,30 +279,40 @@ internal class QfNraQuery(
     ): QfNraResult? {
         val pruning = envelopePruning ?: return null
         val start = work.spentWork
-        val step = try {
-            work.envelope(allowance) {
-                pruning.advance { point ->
-                    val coordinates = (0 until realCount).associateWith { algebraic.rational(fixed[it] ?: point[it]) }
-                    checkSample(normalized, coordinates, boolCount, arithmetic, algebraic)
+        return try {
+            fun check(point: List<BigFraction>): QfNraAssignment? {
+                val coordinates = (0 until realCount).associateWith { algebraic.rational(fixed[it] ?: point[it]) }
+                return checkSample(normalized, coordinates, boolCount, arithmetic, algebraic)
+            }
+            when (val step = pruning.advance(allowance)) {
+                PolynomialLpStep.Pending -> null
+                PolynomialLpStep.Unavailable -> {
+                    envelopePruning = null
+                    null
                 }
-            } ?: PolynomialLpStep.Unavailable.also { pruning.close() }
+                PolynomialLpStep.Refuted -> QfNraResult.Unsatisfiable(work.snapshot())
+                is PolynomialLpStep.Proposal -> {
+                    val centering = (allowance - (work.spentWork - start)).coerceAtLeast(0L)
+                    val accepted = acceptWitness { check(step.point) } ?: return null
+                    val witness = pruning.centeredWitness(accepted, centering, ::check)
+                    arithmetic.step()
+                    QfNraResult.Satisfiable(witness, work.snapshot())
+                }
+            }
+        } catch (_: PolynomialResourceLimit) {
+            pruning.close()
+            envelopePruning = null
+            null
         } finally {
             envelopeSpent += work.spentWork - start
-        }
-        return when (step) {
-            PolynomialLpStep.Pending -> null
-            PolynomialLpStep.Unavailable -> {
-                envelopePruning = null
-                null
-            }
-            PolynomialLpStep.Refuted -> QfNraResult.Unsatisfiable(work.snapshot())
-            is PolynomialLpStep.Witness -> QfNraResult.Satisfiable(step.assignment, work.snapshot())
         }
     }
 
     override fun close() {
         envelopePruning?.close()
         envelopePruning = null
+        preparation = null
+        acceptingWitness = false
     }
 
     private fun search(
@@ -335,9 +348,8 @@ internal class QfNraQuery(
         probeCompleted = true
         if (refuted || witness != null) {
             val checked = witness?.let {
-                if (!formulaReduction.requiresOriginalCheck) it else {
-                    val point = formulaReduction.reconstruct(it, arithmetic, algebraic)
-                    checkNotNull(checkSample(normalized, point, boolCount, arithmetic, algebraic))
+                if (!formulaReduction.requiresOriginalCheck) it else acceptWitness {
+                    restoreSourceWitness(it, normalized, formulaReduction, algebraic)
                 }
             }
             arithmetic.step()
@@ -558,17 +570,24 @@ internal class QfNraQuery(
                             selected,
                             completeFamily = complete,
                         )
-                        val assignment = searchCells(activeFormula, activeRegion, projection, boolCount,
+                        val lifting = prepareCellSearch(activeFormula, activeRegion, projection, boolCount,
                             arithmetic, algebraic, work, fixed, if (complete) null else family,
                             failureCapture, progress.searchSnapshot, cellRegion, numericFeedback)
+                        var lifted = lifting.next()
+                        while (lifted == null) {
+                            yield(null)
+                            lifted = lifting.next()
+                        }
+                        val assignment = lifted.assignment
                         if (assignment != null) {
-                            val regionChecked = if (!reduction.changed) assignment else {
-                                val point = reduction.reconstruct(assignment, arithmetic, algebraic)
-                                checkRegionSample(reducedFormula, region, point, boolCount, arithmetic, algebraic)
-                            }
-                            val checked = if (!formulaReduction.requiresOriginalCheck) regionChecked else {
-                                val point = formulaReduction.reconstruct(regionChecked, arithmetic, algebraic)
-                                checkNotNull(checkSample(normalized, point, boolCount, arithmetic, algebraic))
+                            val checked = if (!reduction.changed && !formulaReduction.requiresOriginalCheck) {
+                                assignment
+                            } else acceptWitness {
+                                val regionChecked = if (!reduction.changed) assignment else {
+                                    val point = reduction.reconstruct(assignment, arithmetic, algebraic)
+                                    checkRegionSample(reducedFormula, region, point, boolCount, arithmetic, algebraic)
+                                }
+                                restoreSourceWitness(regionChecked, normalized, formulaReduction, algebraic)
                             }
                             arithmetic.step()
                             yield(QfNraResult.Satisfiable(checked, work.snapshot()))
@@ -603,8 +622,30 @@ internal class QfNraQuery(
         )
     }.iterator().also { cellFeedback?.replaceSnapshot(formulaReduction.formula, arithmetic) }
 
+    private fun restoreSourceWitness(
+        assignment: QfNraAssignment,
+        normalized: PolynomialFormula,
+        reduction: PolynomialFormulaReduction,
+        algebraic: AlgebraicArithmetic,
+    ): QfNraAssignment {
+        if (!reduction.requiresOriginalCheck) return assignment
+        val point = reduction.reconstruct(assignment, arithmetic, algebraic)
+        return checkNotNull(checkSample(normalized, point, boolCount, arithmetic, algebraic))
+    }
+
+    private suspend fun <T> SequenceScope<QfNraResult?>.acceptWitness(check: () -> T): T {
+        acceptingWitness = true
+        try {
+            yield(null)
+            return check()
+        } finally {
+            acceptingWitness = false
+        }
+    }
+
     fun next(): QfNraResult? {
         result?.let { return it }
+        val cursor = checkNotNull(preparation) { "polynomial query is closed" }
         var entered = false
         val next = try {
             arithmetic.execution.operation {
@@ -614,12 +655,14 @@ internal class QfNraQuery(
                 val started = work.spentWork
                 val snapshot = progress.snapshots
                 val probeFinished = probeCompleted
-                var next = preparation.next()
+                val witnessPending = acceptingWitness
+                var next = cursor.next()
                 var pauses = 1
                 while (!initial && next == null && progress.snapshots == snapshot && probeCompleted == probeFinished &&
+                    acceptingWitness == witnessPending &&
                     pauses < 8192 && work.spentWork - started < 32768
                 ) {
-                    next = preparation.next()
+                    next = cursor.next()
                     pauses++
                 }
                 next

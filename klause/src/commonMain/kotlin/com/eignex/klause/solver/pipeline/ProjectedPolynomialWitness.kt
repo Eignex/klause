@@ -14,8 +14,10 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.theory.qfnra.checkSample
 import com.eignex.klause.theory.qfnra.solveQfNra
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -69,16 +71,32 @@ internal fun checkProjectedPolynomialFormula(
 ): SourceEvidenceCheck {
     val algebraic = AlgebraicArithmetic(arithmetic)
     val fixed = mutableMapOf<Int, BigFraction>()
-    val terms = mutableListOf(formula)
     for ((id, value) in values) {
         arithmetic.step()
-        val rational = value.rational
-        if (rational != null) fixed[id] = rational
-        else terms.addAll(polynomialRootCondition(id, value, arithmetic))
+        require(id in 0 until realCount)
+        value.rational?.let { fixed[id] = it }
     }
     val bools = booleans.indices.associateWith {
         arithmetic.step()
         booleans[it]
+    }
+    if (values.size == realCount) {
+        try {
+            return arithmetic.execution.operation {
+                val conditioned = PolynomialCondition(bools).apply(formula, boolCount, realCount, arithmetic::step)
+                val normalized = PolynomialFormula.normalize(conditioned, arithmetic, fixed)
+                if (checkSample(normalized, values, boolCount, arithmetic, algebraic) == null) {
+                    SourceEvidenceCheck.Rejected("polynomial source point has no feasible lowering extension")
+                } else SourceEvidenceCheck.Checked
+            }
+        } catch (_: PolynomialResourceLimit) {
+            // Conditioning can simplify an equality before evaluating its algebraic operands.
+        }
+    }
+    val terms = mutableListOf(formula)
+    for ((id, value) in values) {
+        arithmetic.step()
+        if (value.rational == null) terms.addAll(polynomialRootCondition(id, value, arithmetic))
     }
     val checked = solveQfNra(
         PolynomialRealFormula.And(terms), boolCount, realCount,

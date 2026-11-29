@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -18,6 +19,21 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class ProjectedPolynomialWitnessTest {
+    @Test
+    fun `a complete source point should be checked without isolating its roots again`() {
+        val x = PolynomialExpression.Variable(SourceRealId(0))
+        val zero = PolynomialExpression.Constant.of(BigFraction.ZERO.num)
+        val source = PolynomialRealProblem(PolynomialRealFormula.Atom(x, PolynomialRelation.GT, zero),
+            1, 0, 1, 0, mapOf("x" to 0), emptyMap())
+        val root = AlgebraicArithmetic().roots(RationalPolynomial.of(-2, 0, 1)).last()
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.5), algebraicReals = listOf(root))
+        val limits = PolynomialLimits(maxDenseCoefficients = 1, maxMatrixCells = 0)
+
+        val checked = checkProjectedPolynomialWitness(source, point, ExecutionControl.Never, limits)
+
+        assertIs<SourceEvidenceCheck.Checked>(checked)
+    }
+
     @Test
     fun `projected rational point should admit an irrational lowering auxiliary`() {
         val x = PolynomialExpression.Variable(SourceRealId(0))
