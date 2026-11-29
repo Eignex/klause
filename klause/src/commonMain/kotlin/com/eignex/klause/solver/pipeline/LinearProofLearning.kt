@@ -147,7 +147,8 @@ internal class LinearProofLearning(
                 if (entry.visited == lookup || entry.rejected) continue
                 entry.visited = lookup
                 val required = entry.proof.scope.condition
-                if (!pay(1L + 2L * required.coordinateRestrictionCount + required.integerRowStorageEntries)) return false
+                val work = 1L + 2L * required.coordinateRestrictionCount + required.integerRowStorageEntries
+                if (!pay(work)) return false
                 if (entry.kind == LearnedKind.SourceCutoff) {
                     val standing = incumbent() ?: continue
                     val value = checkNotNull(entry.value)
@@ -182,7 +183,8 @@ internal class LinearProofLearning(
         required.forEachNumericBound { coordinate, endpoint, upper ->
             val current = condition.boundValue(coordinate, upper)
             if (current != null && (if (upper) current <= endpoint else current >= endpoint)) return@forEachNumericBound
-            if (missingCoordinate != null || coordinate.kind != SourceCoordinate.Kind.Integer || endpoint.den != BIG_ONE) {
+            if (missingCoordinate != null || coordinate.kind != SourceCoordinate.Kind.Integer ||
+                endpoint.den != BIG_ONE) {
                 return null
             }
             val opposite = condition.boundValue(coordinate, !upper)

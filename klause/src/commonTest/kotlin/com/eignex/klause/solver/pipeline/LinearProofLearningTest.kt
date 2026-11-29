@@ -85,8 +85,10 @@ class LinearProofLearningTest {
             val match = assertNotNull(policy.find(region) { null })
 
             assertEquals(missing, match.missing?.coordinate)
-            assertEquals(SourceEvidenceCheck.Checked,
-                SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence))
+            assertEquals(
+                SourceEvidenceCheck.Checked,
+                SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence),
+            )
             assertNull(policy.find(region, allowUnit = false) { null })
         }
         assertNull(policy.find(scope.condition) { null })
@@ -106,8 +108,11 @@ class LinearProofLearningTest {
         val accepted = assertNotNull(policy.find(region) { one })
 
         assertEquals(claim, accepted.evidence.claim)
-        assertEquals(SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(local.withLinearAuthority().atScope(accepted.evidence.scope)).verify(accepted.evidence))
+        assertEquals(
+            SourceEvidenceCheck.Checked,
+            SourceEvidenceVerifier(local.withLinearAuthority().atScope(accepted.evidence.scope))
+                .verify(accepted.evidence),
+        )
         assertNull(policy.find(region) { BigFraction.ofLong(2) })
         assertNull(policy.find(region) { null })
     }
@@ -167,7 +172,9 @@ class LinearProofLearningTest {
             SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence))
     }
 
-    private fun learning(local: SourceProofContext, stop: ExecutionControl = ExecutionControl.Never): LinearProofLearning {
+    private fun learning(
+        local: SourceProofContext, stop: ExecutionControl = ExecutionControl.Never,
+    ): LinearProofLearning {
         val funding = SourceLpFunding(1_000_000L, 1_000_000L).also { it.grant(1_000_000L) }
         return LinearProofLearning(local, SourceLpBudget(funding = funding), funding, stop) {}
     }

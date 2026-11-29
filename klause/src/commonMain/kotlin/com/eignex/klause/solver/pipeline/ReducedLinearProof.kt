@@ -10,7 +10,6 @@ import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceIntegerRowAssumption
 import com.eignex.klause.solver.evidence.SourcePremise
 import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.util.numbers.BigFraction
 
 internal class ReducedLinearProof(
     val evidence: SourceEvidence,
@@ -78,7 +77,8 @@ internal fun reduceLinearProofScope(
             is SourceDerivation.MixedIntegerRounding ->
                 visit(term.inequality, depth + 1) && term.bounds.all { visit(it, depth + 1) }
             is SourceIntegerRowAssumption -> {
-                if (!pay(term.row.supportSize.toLong() + 1L, 64L) || term.row !in scope.condition.integerRows) return false
+                if (!pay(term.row.supportSize.toLong() + 1L, 64L) ||
+                    term.row !in scope.condition.integerRows) return false
                 rows += term.row
                 true
             }

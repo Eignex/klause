@@ -198,8 +198,9 @@ class SourceEvidenceVerifier(
                 !scope.condition.implies(evidence.scope.condition)) {
                 return reject("bound import has a foreign source, objective or stronger assumptions")
             }
-            val comparison = if (objective.sense == ObjectiveSense.MINIMIZE) proof.compareTo(target)
-                else target.compareTo(proof)
+            val comparison = if (objective.sense == ObjectiveSense.MINIMIZE) {
+                proof.compareTo(target)
+            } else target.compareTo(proof)
             if (comparison < 0 || (comparison == 0 && requested.strict && !retained.strict)) {
                 return reject("retained bound does not imply the requested value")
             }
