@@ -35,6 +35,7 @@ import com.eignex.klause.solver.validation.decimalValue
 import com.eignex.klause.solver.validation.prepareAdjacentPublishedReals
 import com.eignex.klause.solver.validation.withinOptimalityGap
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -243,10 +244,7 @@ internal fun PolynomialTheoryRequest.reconstructSource(
     verification: ExecutionControl,
     publication: PolynomialPublicationAttempt? = null,
     recordRejection: Boolean = true,
-): Sample? {
-    val pending = prepareSourceReconstruction(sample, params, verification, publication, recordRejection)
-    while (true) pending.next()?.let { return it.sample }
-}
+): Sample? = prepareSourceReconstruction(sample, params, verification, publication, recordRejection).finish().sample
 
 internal class PolynomialSourceWitness(val sample: Sample?)
 
@@ -256,72 +254,78 @@ internal fun PolynomialTheoryRequest.prepareSourceReconstruction(
     verification: ExecutionControl,
     publication: PolynomialPublicationAttempt? = null,
     recordRejection: Boolean = true,
-): Iterator<PolynomialSourceWitness?> = sequence {
-    val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
-    val preparation = sourcePreparation?.takeIf { it.changed }
-    val lifted = if (preparation == null) sample else {
-        if (verification()) {
-            yield(PolynomialSourceWitness(null))
-            return@sequence
-        }
-        val point = preparation.mapping.reconstructFrom(preparation.problem, sample)
-        yield(null)
-        val checking = prepareQuadraticSourceWitness(originalPlan, point, verification, limits)
-        var checked = checking.next()
-        while (checked == null) {
+): RetainedArithmeticCursor<PolynomialSourceWitness> = RetainedArithmeticCursor { own ->
+    sequence {
+        val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
+        val preparation = sourcePreparation?.takeIf { it.changed }
+        val lifted = if (preparation == null) sample else {
+            if (verification()) {
+                yield(PolynomialSourceWitness(null))
+                return@sequence
+            }
+            val point = preparation.mapping.reconstructFrom(preparation.problem, sample)
             yield(null)
-            checked = checking.next()
+            val checking = prepareQuadraticSourceWitness(originalPlan, point, verification, limits)
+            own(checking)
+            var checked = checking.next()
+            while (checked == null) {
+                yield(null)
+                checked = checking.next()
+            }
+            own(null)
+            if (checked != SourceEvidenceCheck.Checked) {
+                yield(PolynomialSourceWitness(null))
+                return@sequence
+            }
+            point
         }
-        if (checked != SourceEvidenceCheck.Checked) {
-            yield(PolynomialSourceWitness(null))
+        val widening = sourceTolerance
+        val tolerance = publication?.tolerance ?: widening
+        if (tolerance == null) {
+            yield(PolynomialSourceWitness(lifted))
             return@sequence
         }
-        point
-    }
-    val widening = sourceTolerance
-    val tolerance = publication?.tolerance ?: widening
-    if (tolerance == null) {
-        yield(PolynomialSourceWitness(lifted))
-        return@sequence
-    }
-    val narrowing = lifted.preparePublishedFloats(verification, limits)
-    var narrowedPoint = narrowing.next()
-    while (narrowedPoint == null) {
-        yield(null)
-        narrowedPoint = narrowing.next()
-    }
-    val published = narrowedPoint.sample
-    if (published == null || verification()) {
-        yield(PolynomialSourceWitness(null))
-        return@sequence
-    }
-    var rejected: VarList? = null
-    val adjusted = if (tolerance.acceptsPublished(published, verification) { rejected = it }) null else {
-        val checking = verification.includingStop(publicationNarrowing())
-        val candidates = prepareAdjacentPublishedReals(published.reals, checking) { reals ->
-            tolerance.acceptsPublished(published.copy(reals = reals), checking, null)
-        }
-        var candidate = candidates.next()
-        while (candidate == null) {
+        val narrowing = lifted.preparePublishedFloats(verification, limits)
+        var narrowedPoint = narrowing.next()
+        while (narrowedPoint == null) {
             yield(null)
-            candidate = candidates.next()
+            narrowedPoint = narrowing.next()
         }
-        val values = candidate.values
-        if (values == null) {
-            if (recordRejection && !verification()) rejected?.let { publication?.reject(published, it, verification) }
+        val published = narrowedPoint.sample
+        if (published == null || verification()) {
             yield(PolynomialSourceWitness(null))
             return@sequence
         }
-        values
-    }
-    val narrowed = published.algebraicReals
-    val point = when {
-        widening != null -> published
-        narrowed != null && lifted.exactReals == null -> lifted.withNarrowedReals(published.reals, narrowed)
-        else -> lifted
-    }
-    yield(PolynomialSourceWitness(if (adjusted == null) point else point.withPublishedReals(adjusted)))
-}.iterator()
+        var rejected: VarList? = null
+        val adjusted = if (tolerance.acceptsPublished(published, verification) { rejected = it }) null else {
+            val checking = verification.includingStop(publicationNarrowing())
+            val candidates = prepareAdjacentPublishedReals(published.reals, checking) { reals ->
+                tolerance.acceptsPublished(published.copy(reals = reals), checking, null)
+            }
+            var candidate = candidates.next()
+            while (candidate == null) {
+                yield(null)
+                candidate = candidates.next()
+            }
+            val values = candidate.values
+            if (values == null) {
+                if (recordRejection && !verification()) {
+                    rejected?.let { publication?.reject(published, it, verification) }
+                }
+                yield(PolynomialSourceWitness(null))
+                return@sequence
+            }
+            values
+        }
+        val narrowed = published.algebraicReals
+        val point = when {
+            widening != null -> published
+            narrowed != null && lifted.exactReals == null -> lifted.withNarrowedReals(published.reals, narrowed)
+            else -> lifted
+        }
+        yield(PolynomialSourceWitness(if (adjusted == null) point else point.withPublishedReals(adjusted)))
+    }.iterator()
+}
 
 private class PublishedObjective(val value: BigFraction, val scale: BigFraction)
 

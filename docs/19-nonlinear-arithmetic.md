@@ -389,6 +389,9 @@ request, finite projection and polynomial formula. Complete CP traversal visits
 every finite assignment and completes its continuous objective exactly; branch
 optima and unattained limits combine in objective order. An unknown branch
 withholds global claims, while one checked unbounded branch proves unboundedness.
+Complete finite traversal retains an unfinished objective image at the same
+assignment between scheduling slices. The native work ledger charges each stage
+and the slice accounts for completed arithmetic work.
 LS and ALNS repair neighborhoods by finite enumeration with exact continuous
 completion. Finite and open-integer quadratic workers compose
 `QuadraticWorkerRuntime` for retained handles, transient publication callbacks,
@@ -476,6 +479,11 @@ splits and the current neighboring-point traversal between advances. Checks of
 binary64 and decimal coordinates use the same work allowance as reconstruction.
 The optional neighboring-point search has a local stop so recovery can seek a
 different exact point. Its attempts still debit the containing allowance.
+
+Projected source checking retains the completion of any private coordinates
+under the same allowance as the surrounding check. Objective-image traversal
+retains the projection, current fibre and point awaiting exact acceptance. A
+closed check releases the nested query and its scoped relaxation.
 
 ### Implementation
 

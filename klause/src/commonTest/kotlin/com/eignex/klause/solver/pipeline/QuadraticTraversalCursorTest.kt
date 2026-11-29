@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RetainedArithmeticCursor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -21,8 +22,12 @@ class QuadraticTraversalCursorTest {
         val completed = mutableListOf<Long>()
         val sink = SolveStatsSink("quadratic").also { it.start() }
         val cursor = QuadraticTraversalCursor(source, BacktrackParams(), sink, { 0 }) { sample, _ ->
-            completed += sample.intValue(0)
-            QuadraticBranchResult.Unknown
+            RetainedArithmeticCursor {
+                sequence {
+                    completed += sample.intValue(0)
+                    yield(QuadraticBranchResult.Unknown)
+                }.iterator()
+            }
         }
         var exhausted: SearchOutcome? = null
 
@@ -45,9 +50,13 @@ class QuadraticTraversalCursorTest {
         val completed = mutableListOf<Long>()
         val sink = SolveStatsSink("quadratic").also { it.start() }
         val cursor = QuadraticTraversalCursor(source, BacktrackParams(), sink, { native }) { sample, _ ->
-            native += 10
-            completed += sample.intValue(0)
-            QuadraticBranchResult.Unknown
+            RetainedArithmeticCursor {
+                sequence {
+                    native += 10
+                    completed += sample.intValue(0)
+                    yield(QuadraticBranchResult.Unknown)
+                }.iterator()
+            }
         }
 
         cursor.use {
@@ -67,6 +76,37 @@ class QuadraticTraversalCursorTest {
         assertTrue(cursor.isDone)
         assertEquals(listOf(0L, 1L), completed.sorted())
         assertEquals(20L, native)
+    }
+
+    @Test
+    fun `a suspended exact branch should resume before another finite candidate`() {
+        val source = Problem(0, 0, emptyArray(), emptyArray()).bake()
+        val sink = SolveStatsSink("quadratic").also { it.start() }
+        var native = 0L
+        var opened = 0
+        var completed = 0
+        val cursor = QuadraticTraversalCursor(source, BacktrackParams(), sink, { native }) { _, _ ->
+            opened++
+            RetainedArithmeticCursor {
+                sequence {
+                    native++
+                    yield(null)
+                    yield(QuadraticBranchResult.Unknown)
+                }.iterator()
+            }
+        }
+        val publish: (QuadraticBranchResult) -> Boolean = {
+            completed++
+            true
+        }
+        cursor.use {
+            assertNull(cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, 1, publish))
+            assertEquals(0, completed)
+            cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, 1, publish)
+        }
+
+        assertEquals(1, opened)
+        assertEquals(1, completed)
     }
 
     @Test
