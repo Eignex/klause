@@ -444,9 +444,9 @@ internal fun Problem.buildComponentPlan(
     }
     val completeTheory = when {
         linear?.supportsExactLra() == true -> ProblemPipeline.EXACT_LRA
+        linear?.supportsExactLira() == true -> ProblemPipeline.EXACT_LIRA
         difference != null && numRealVars == 0 && supportsCompleteDifferenceTheory(
             difference.factors, numIntVars, intBounds) -> ProblemPipeline.DIFFERENCE_THEORY
-        linear?.supportsExactLira() == true -> ProblemPipeline.EXACT_LIRA
         else -> null
     }
     val requiresDifference = numRealVars == 0 && factors.indices.any { index ->
@@ -544,9 +544,9 @@ internal fun Problem.buildComponentPlan(
         unownedOpenColumn != null || unownedRealFactor -> ProblemPipeline.UNSUPPORTED_OPEN
         !needsArithmetic -> ProblemPipeline.FINITE_CP
         fragment?.supportsExactLra() == true -> ProblemPipeline.EXACT_LRA
+        fragment?.supportsExactLira() == true -> ProblemPipeline.EXACT_LIRA
         differenceFragment != null && numRealVars == 0 && supportsCompleteDifferenceTheory(
             differenceFragment.factors, numIntVars, intBounds) -> ProblemPipeline.DIFFERENCE_THEORY
-        fragment?.supportsExactLira() == true -> ProblemPipeline.EXACT_LIRA
         else -> ProblemPipeline.UNSUPPORTED_OPEN
     }
     val culprit = factors.indices.firstOrNull { index ->
