@@ -1239,6 +1239,9 @@ class PropagationState private constructor(
         if (mark.add(v)) vars.add(v)
     }
 
+    internal fun hasIntEventDirtyVars(factorId: Int): Boolean =
+        (intEvents.dirtyVars.getOrNull(factorId)?.size ?: 0) > 0
+
     /**
      * Drain the dirty-variable delta for [factorId]: a superset of the variables changed since its last drain,
      * which a [Propagator.consumesIntEventDelta] consumer diffs against its own reversible baseline. Call exactly
