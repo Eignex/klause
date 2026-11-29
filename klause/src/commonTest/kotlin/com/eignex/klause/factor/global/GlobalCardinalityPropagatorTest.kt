@@ -629,10 +629,10 @@ class GlobalCardinalityPropagatorTest {
         val session = PropagationSession(
             Problem(
                 numBoolVars = 0,
-                numIntVars = 3,
-                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 3)),
+                numIntVars = 4,
+                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 3), IntDomain(0, 3)),
                 factors = arrayOf<Factor>(
-                    GlobalCardinality(xs = intArrayOf(0, 1, 1), cover = longArrayOf(1), countVars = intArrayOf(2)),
+                    GlobalCardinality(xs = intArrayOf(0, 1, 1), cover = longArrayOf(1, 2), countVars = intArrayOf(2, 3)),
                 ),
             ),
         )
@@ -649,10 +649,10 @@ class GlobalCardinalityPropagatorTest {
     fun `a root fire should initialize counts after undoing the first branch fire`() {
         val problem = Problem(
             numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 2)),
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
             factors = arrayOf<Factor>(
-                GlobalCardinality(xs = intArrayOf(0), cover = longArrayOf(1), countVars = intArrayOf(1)),
+                GlobalCardinality(xs = intArrayOf(0), cover = longArrayOf(1, 2), countVars = intArrayOf(1, 2)),
             ),
         )
         val state = PropagationState(problem, Assumptions.None)
