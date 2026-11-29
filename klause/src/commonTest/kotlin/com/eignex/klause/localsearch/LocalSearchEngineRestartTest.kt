@@ -39,7 +39,11 @@ class LocalSearchEngineRestartTest {
                 pause = true
             }
         }
-        val strategy = SourceDrivenStrategy(sources = emptyList(), perturbation = { Move.BoolFlip(0) })
+        val strategy = SourceDrivenStrategy(
+            sources = emptyList(),
+            perturbation = { Move.BoolFlip(0) },
+            feasibleDescent = FeasibleDescent.SelfOwned,
+        )
         val search = LocalSearchEngine(LocalSearchModel.open(problem), strategy = strategy, restartPolicy = restart)
         val budget = NodeBudget(16)
         val params = LocalSearchParams(
