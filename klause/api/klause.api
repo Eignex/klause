@@ -14052,6 +14052,10 @@ public final class com/eignex/klause/solver/pipeline/SourceExecutionResult$Trans
 	public final fun getResult ()Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryExecution;
 }
 
+public final class com/eignex/klause/solver/pipeline/SourceExecutionResult$TranscendentalOptimization : com/eignex/klause/solver/pipeline/SourceExecutionResult {
+	public final fun getResult ()Lcom/eignex/klause/solver/pipeline/TranscendentalOptimizationExecution;
+}
+
 public final class com/eignex/klause/solver/pipeline/SourceIncumbentPublication {
 	public fun <init> (JLcom/eignex/klause/solver/Sample;Lcom/eignex/klause/solver/evidence/SourceValue;)V
 	public final fun component1 ()J
@@ -14260,6 +14264,26 @@ public final class com/eignex/klause/solver/pipeline/TranscendentalAssignment : 
 
 public final class com/eignex/klause/solver/pipeline/TranscendentalAssignmentKt {
 	public static final fun symbolicRealValue (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;I)Lcom/eignex/klause/arithmetic/real/ExactRealValue;
+}
+
+public final class com/eignex/klause/solver/pipeline/TranscendentalOptimizationExecution {
+	public fun <init> (Lcom/eignex/klause/solver/pipeline/OpenTheoryExecution$Optimize;JZ)V
+	public final fun component1 ()Lcom/eignex/klause/solver/pipeline/OpenTheoryExecution$Optimize;
+	public final fun component2 ()J
+	public final fun component3 ()Z
+	public final fun copy (Lcom/eignex/klause/solver/pipeline/OpenTheoryExecution$Optimize;JZ)Lcom/eignex/klause/solver/pipeline/TranscendentalOptimizationExecution;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/TranscendentalOptimizationExecution;Lcom/eignex/klause/solver/pipeline/OpenTheoryExecution$Optimize;JZILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/TranscendentalOptimizationExecution;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getRepresentationDeclined ()Z
+	public final fun getResult ()Lcom/eignex/klause/solver/pipeline/OpenTheoryExecution$Optimize;
+	public final fun getWorkSpent ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/pipeline/TranscendentalOptimizationKt {
+	public static final fun optimize (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryRequest;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryParams;Lcom/eignex/klause/solver/pipeline/FiniteEngine;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solver/pipeline/TranscendentalOptimizationExecution;
+	public static synthetic fun optimize$default (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryRequest;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryParams;Lcom/eignex/klause/solver/pipeline/FiniteEngine;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/TranscendentalOptimizationExecution;
 }
 
 public final class com/eignex/klause/solver/pipeline/TranscendentalTheoryExecution {
