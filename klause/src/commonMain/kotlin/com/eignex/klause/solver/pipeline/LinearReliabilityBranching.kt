@@ -20,8 +20,8 @@ import com.eignex.util.numbers.BigFraction
 private const val HISTORY_AGE = 128L
 private const val DISTANCE_TOLERANCE = 1e-6
 private const val MAX_CANDIDATES = 64
-private const val MAX_PROBE_BATCHES = 6
-private const val MAX_PROBE_WORK = 65_536L
+private const val MAX_PROBE_BATCHES = 4
+private const val MAX_PROBE_WORK = 131_072L
 private const val MIN_PROBE_WORK = 8_192L
 private const val PROBE_BYTES_PER_WORK = 32L
 private const val ADMISSION_WORK = 1_024L
@@ -39,9 +39,21 @@ internal class LinearReliabilityBranching(
     private val cancellation: ExecutionControl,
     private val observe: (String, Long) -> Unit,
 ) {
+    private class Direction {
+        val checked = LpDirectionalSamples()
+        val probed = LpDirectionalSamples()
+
+        fun reliable(stamp: Long): LpDirectionalSamples? {
+            checked.expire(stamp, HISTORY_AGE)
+            if (checked.stable) return checked
+            probed.expire(stamp, HISTORY_AGE)
+            return probed.takeIf { it.stable }
+        }
+    }
+
     private class History {
-        val down = LpDirectionalSamples()
-        val up = LpDirectionalSamples()
+        val down = Direction()
+        val up = Direction()
     }
 
     internal class Parent(
@@ -71,40 +83,26 @@ internal class LinearReliabilityBranching(
         else parent.value - child
         val gain = delta.toDouble() / if (upper) parent.fraction else 1.0 - parent.fraction
         if (!gain.isFinite() || gain < 0.0) return
-        val previous = history[parent.coordinate.id]
-        val entry = previous ?: run {
-            if (!pay(8L, 192L)) return
-            History().also { history.put(parent.coordinate.id, it) }
-        }
-        val direction = if (upper) entry.down else entry.up
+        val entry = entry(parent.coordinate) ?: return
+        val direction = (if (upper) entry.down else entry.up).checked
         direction.expire(stamp, HISTORY_AGE)
         direction.add(gain, stamp)
         observe(if (upper) "BoundDown" else "BoundUp", 1L)
     }
 
-    private class Forecast(val closingSides: Int, val balancedGain: Double) {
-        fun outranks(other: Forecast?): Boolean = other == null || closingSides > other.closingSides ||
-            (closingSides == other.closingSides && balancedGain > other.balancedGain)
+    private class Forecast(val floor: Double, val ceiling: Double) {
+        fun separatedFrom(other: Forecast?): Boolean = other != null && floor > other.ceiling
     }
 
     fun recommend(
-        candidates: List<LinearFractionalCoordinate>,
-        parentBound: SourceEvidence,
-        condition: SourceCondition,
-        incumbent: BigFraction,
-        probe: LinearDirectionalProbe?,
+        candidates: List<LinearFractionalCoordinate>, probe: LinearDirectionalProbe?,
     ): LinearFractionalCoordinate? {
         if (candidates.size < 2 || !pay(8L)) return null
-        val value = boundValue(parentBound, condition) ?: return null
-        val gap = (if (scope.objective?.sense == ObjectiveSense.MINIMIZE) incumbent - value else value - incumbent)
-            .toDouble()
-        if (!gap.isFinite() || gap <= 0.0) return null
         val baseline = candidates.first()
         val baselineFraction = fraction(baseline)
         if (!validFraction(baselineFraction)) return null
-        var baselineForecast = prediction(baseline.first, baselineFraction, gap)
-        if (baselineForecast?.closingSides == 2) return null
-        var best = baseline
+        var baselineForecast = prediction(baseline.first, baselineFraction)
+        var best: LinearFractionalCoordinate? = null
         var bestForecast: Forecast? = null
         var cold: LinearFractionalCoordinate? = null
         var coldBalance = 0.0
@@ -113,9 +111,9 @@ internal class LinearReliabilityBranching(
             val candidate = candidates[index]
             val fraction = fraction(candidate)
             if (!validFraction(fraction)) continue
-            val forecast = prediction(candidate.first, fraction, gap)
+            val forecast = prediction(candidate.first, fraction)
             if (forecast != null) {
-                if (forecast.outranks(bestForecast)) {
+                if (forecast.floor > (bestForecast?.floor ?: Double.NEGATIVE_INFINITY)) {
                     best = candidate
                     bestForecast = forecast
                 }
@@ -128,25 +126,47 @@ internal class LinearReliabilityBranching(
             }
         }
         val measured = probe?.let {
-            if (bestForecast.closesMoreThan(baselineForecast)) return@let null
+            if (bestForecast?.separatedFrom(baselineForecast) == true) return@let null
             val missingBaseline = baselineForecast == null
             val challenger = cold
-            if (challenger == null && (!missingBaseline || best === baseline)) return@let null
+            if (challenger == null && (!missingBaseline || best == null)) return@let null
             val wanted = if (!missingBaseline) listOf(checkNotNull(challenger))
             else if (challenger == null) listOf(baseline) else listOf(baseline, challenger)
             measure(wanted, it)?.let { wanted.zip(it) }
         }
         measured?.forEach { (candidate, values) ->
-            val forecast = forecast(values.down, values.up, gap) ?: return@forEach
+            val fraction = fraction(candidate)
+            if (!retainProbe(candidate.first, fraction, values)) return@forEach
+            val forecast = prediction(candidate.first, fraction) ?: return@forEach
             if (candidate === baseline) baselineForecast = forecast
-            else if (forecast.outranks(bestForecast)) {
+            else if (forecast.floor > (bestForecast?.floor ?: Double.NEGATIVE_INFINITY)) {
                 best = candidate
                 bestForecast = forecast
             }
         }
-        if (!bestForecast.closesMoreThan(baselineForecast) || cancellation()) return null
-        observe(if (measured == null) "RecommendationsFromBounds" else "RecommendationsFromProbes", 1L)
+        if (bestForecast?.separatedFrom(baselineForecast) != true || cancellation()) return null
+        observe(if (measured == null) "RecommendationsFromHistory" else "RecommendationsAfterProbe", 1L)
         return best
+    }
+
+    private fun entry(coordinate: SourceCoordinate): History? {
+        history[coordinate.id]?.let { return it }
+        if (!pay(8L, 320L)) return null
+        return History().also { history.put(coordinate.id, it) }
+    }
+
+    private fun retainProbe(coordinate: SourceCoordinate, fraction: Double, gain: LpDirectionalGain): Boolean {
+        val down = gain.down / fraction
+        val up = gain.up / (1.0 - fraction)
+        if (!down.isFinite() || !up.isFinite() || down < 0.0 || up < 0.0 || !pay(8L)) return false
+        val entry = entry(coordinate) ?: return false
+        entry.down.probed.expire(stamp, HISTORY_AGE)
+        entry.up.probed.expire(stamp, HISTORY_AGE)
+        if (entry.down.probed.count > 0 && entry.down.probed.stamp == stamp) return false
+        entry.down.probed.add(down, stamp)
+        entry.up.probed.add(up, stamp)
+        observe("ProbeSamples", 1L)
+        return true
     }
 
     private fun measure(
@@ -188,28 +208,18 @@ internal class LinearReliabilityBranching(
         return true
     }
 
-    private fun prediction(coordinate: SourceCoordinate, fraction: Double, gap: Double): Forecast? {
+    private fun prediction(coordinate: SourceCoordinate, fraction: Double): Forecast? {
         val entry = history[coordinate.id] ?: return null
-        entry.down.expire(stamp, HISTORY_AGE)
-        entry.up.expire(stamp, HISTORY_AGE)
-        if (!entry.down.stable || !entry.up.stable) return null
-        return forecast(entry.down.gain * fraction, entry.up.gain * (1.0 - fraction), gap)
+        val down = entry.down.reliable(stamp) ?: return null
+        val up = entry.up.reliable(stamp) ?: return null
+        val downDistance = fraction
+        val upDistance = 1.0 - fraction
+        val minGain = score(down.gain * downDistance, up.gain * upDistance)
+        val maxGain = score(down.ceiling * downDistance, up.ceiling * upDistance)
+        return Forecast(minGain, maxGain).takeIf { minGain.isFinite() && maxGain.isFinite() }
     }
 
-    private fun forecast(down: Double, up: Double, gap: Double): Forecast? {
-        val gain = minOf(down, up) + maxOf(down, up) / 6.0
-        if (!gain.isFinite()) return null
-        val margin = gap * 1.05
-        val closing = when {
-            minOf(down, up) >= margin -> 2
-            maxOf(down, up) >= margin -> 1
-            else -> 0
-        }
-        return Forecast(closing, gain)
-    }
-
-    private fun Forecast?.closesMoreThan(baseline: Forecast?): Boolean =
-        this != null && baseline != null && closingSides > baseline.closingSides
+    private fun score(down: Double, up: Double): Double = minOf(down, up) + maxOf(down, up) / 12.0
 
     private fun fraction(candidate: LinearFractionalCoordinate): Double =
         (candidate.second - candidate.floorSplit().second).toDouble()

@@ -11,7 +11,8 @@ internal class LpDirectionalSamples {
         private set
 
     val gain: Double get() = if (count == REQUIRED) minOf(latest, previous) else latest
-    val stable: Boolean get() = count == REQUIRED && maxOf(latest, previous) <= gain * 2.0
+    val ceiling: Double get() = if (count == REQUIRED) maxOf(latest, previous) else latest
+    val stable: Boolean get() = count == REQUIRED && ceiling <= gain * 2.0
 
     fun add(normalizedGain: Double, stamp: Long) {
         previous = latest

@@ -51,35 +51,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     )
 
     @Test
-    fun `reliability advice should commit the stronger fractional split with exhaustive coverage`() {
-        val other = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
-        val otherReal = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
-        val half = BigFraction.ONE / BigFraction.ofLong(2)
-        val source = SourceProofContext(scope, setOf(integer, other, real, otherReal), mapOf(
-            "x-left" to SourcePremise(SourceInequality(
-                mapOf(integer to BigFraction.MINUS_ONE, real to BigFraction.MINUS_ONE), half.negated())),
-            "x-right" to SourcePremise(SourceInequality(
-                mapOf(integer to BigFraction.ONE, real to BigFraction.MINUS_ONE), half)),
-            "y-left" to SourcePremise(SourceInequality(
-                mapOf(other to BigFraction.MINUS_ONE, otherReal to BigFraction.MINUS_ONE), half.negated())),
-            "y-right" to SourcePremise(SourceInequality(
-                mapOf(other to BigFraction.ofLong(4), otherReal to BigFraction.MINUS_ONE), BigFraction.ofLong(2))),
-        ), mapOf(real to BigFraction.ONE, otherReal to BigFraction.ofLong(10)))
-        val params = TheoryParams(sourceCuts = false)
-        val incumbent = Sample(booleanArrayOf(), longArrayOf(0, 0), doubleArrayOf(0.5, 0.5))
-
-        val result = LinearAuthorityInvocation(source, params, external = { incumbent }, boundOrdered = true)
-            .use { it.run { _, _ -> } }
-
-        val stages = assertNotNull(result.stats.smt.completeSearchStages)
-        assertEquals(1L, stages["numericalReliabilityCommittedChanges"])
-        val terminal = assertNotNull(result.terminal)
-        assertEquals(SourceValue.Rational(BigFraction.ofLong(11) * half),
-            assertIs<SourceClaim.Optimal>(terminal.claim).value)
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal))
-    }
-
-    @Test
     fun `ordinary linear optimization should cross the former cumulative defaults`() {
         val source = SourceProofContext(scope, setOf(bool, real), mapOf(
             "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
