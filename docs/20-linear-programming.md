@@ -602,7 +602,13 @@ coordinate, with at least one integer-activity row, and retains at most 64
 proposals. A nonseparating mixed-row seed can continue greedily along one
 opposite-sign continuous incidence path through at most four original rows.
 Pure-integer points also try half rounding, two-row combinations and half scaling
-whose odd coefficients cite established endpoint premises. An established
+whose odd coefficients cite established endpoint premises. A funded sparse parity
+pass eliminates odd coefficients from nearly tight integral source sides and
+active integer bounds. An odd right side after cancellation proposes a multirow
+zero-half cut. Reconstruction uses positive exact weights on the oriented sides,
+checks coefficient parity again and rounds the integral activity. Source
+verification resolves each cited row and bound before the existing point selector
+can use the candidate. An established
 invocation bound can stand in for a missing stated endpoint only as a typed
 assumption that every cut verification resolves in the current scope; retracting it
 withholds the cut. Slack and scope ordering choose premises only. Every candidate

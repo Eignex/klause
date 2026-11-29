@@ -213,7 +213,7 @@ internal class LinearAuthority(
             val baselineQuery = prepared
             val currentRows = checkNotNull(family.cuts).rows
             val generatedRecipe = currentRows.isNotEmpty() && currentRows.size <= 64 &&
-                currentRows.all { it.family == CutFamily.SOURCE_AGGREGATION || it.family == CutFamily.AGGREGATION_MIR }
+                currentRows.all { it.family.isSourceAggregate }
             if (!generatedRecipe && !checkNotNull(family.cuts).pointDirected && directedFamily !== family &&
                 pointMask == null &&
                 (aggregateCuts || checkNotNull(family.cuts).rows.any { it.mixed })) {
@@ -327,7 +327,7 @@ internal class LinearAuthority(
             point[prepared.coordinates[index]] = value.toDouble().takeIf(Double::isFinite) ?: return null
         }
         val directed = family.atPoint(point, funded, { cutCost(it, 0L) }, ::cutCost) ?: return null
-        val refined = withAdditionalCuts(directed, funded, point) ?: return null
+        val refined = withAdditionalCuts(directed, funded, point, prepared) ?: return null
         if (funded()) return null
         if (sameCurrentCuts(family, prepared, refined, funded, 65_536L - work)) return family to prepared
         if (funded()) return null
@@ -558,6 +558,7 @@ internal class LinearAuthority(
     private fun withAdditionalCuts(
         prepared: LinearAuthorityTemplate, cancellation: ExecutionControl,
         point: Map<SourceCoordinate, Double>? = null,
+        pointQuery: LinearAuthorityQuery? = null,
     ): LinearAuthorityTemplate? {
         val generateAggregates = aggregateCuts && !deferAggregatePreparation
         if (!generateAggregates && additionalCuts.isEmpty() &&
@@ -568,23 +569,58 @@ internal class LinearAuthority(
                 when (name) {
                     "AggregateWork" -> cutCost(count, 0L)
                     "AggregateAllocation" -> cutCost(0L, count)
-                    else -> {
-                        val key = "numericalCut$name"
-                        cutEligibility[key] = (cutEligibility[key] ?: 0L) + count
-                    }
+                    else -> observeCutEligibility(name, count)
                 }
             }, maximumCandidates = 64 - additionalCuts.size,
             limits = if (point == null) LinearAuthorityAggregateCuts.sourcePairLimits
             else LinearAuthorityAggregateCuts.pointSourcePairLimits,
             point = point) else emptyList()
         if (funded()) return null
-        val additional = if (generated.isEmpty()) additionalCuts else {
+        val zeroHalfCapacity = 64 - prepared.cuts?.rows.orEmpty().size - generated.size - additionalCuts.size
+        val zeroHalf = if (generateAggregates && point != null && pointQuery != null && zeroHalfCapacity > 0) {
+            discoverZeroHalf(prepared, point, pointQuery, funded, zeroHalfCapacity)
+        } else emptyList()
+        val baseline = if (generated.isEmpty()) additionalCuts else {
             cutCost(1L, 64L + (generated.size + additionalCuts.size) * 8L)
             if (funded()) return null
             additionalCuts + generated
         }
+        val additional = if (zeroHalf.isEmpty()) baseline else {
+            cutCost(1L, 64L + (baseline.size + zeroHalf.size) * 8L)
+            if (funded()) return null
+            baseline + zeroHalf
+        }
         return prepared.withAdditional(additional, funded,
             maximumCandidates = if (point == null) Int.MAX_VALUE else 64, onCost = ::cutCost)
+    }
+
+    private fun discoverZeroHalf(
+        prepared: LinearAuthorityTemplate, point: Map<SourceCoordinate, Double>, query: LinearAuthorityQuery,
+        cancellation: ExecutionControl, maximum: Int,
+    ): List<LinearAuthorityCut> {
+        val containing = budget.funding
+        val limits = LinearAuthorityAggregateLimits(
+            work = minOf(65_536L, containing?.availableWork?.div(4) ?: Long.MAX_VALUE),
+            allocation = minOf(1_048_576L, containing?.remainingAllocation?.div(4) ?: Long.MAX_VALUE),
+        )
+        return LinearAuthorityZeroHalfCuts(point, cancellation, limits) { name, count ->
+            when (name) {
+                "AggregateWork" -> {
+                    cutCost(count, 0L)
+                    observeCutEligibility("ZeroHalfWork", count)
+                }
+                "AggregateAllocation" -> {
+                    cutCost(0L, count)
+                    observeCutEligibility("ZeroHalfAllocation", count)
+                }
+                else -> observeCutEligibility(name, count)
+            }
+        }.discover(query, prepared.numeric.premiseCount, maximum)
+    }
+
+    private fun observeCutEligibility(name: String, count: Long) {
+        val key = "numericalCut$name"
+        cutEligibility[key] = (cutEligibility[key] ?: 0L) + count
     }
 
     private fun cutCost(work: Long, allocation: Long) {

@@ -16,4 +16,5 @@ internal enum class CutFamily {
     SOURCE_ROUNDING,
     SOURCE_MIXED_ROUNDING,
     SOURCE_AGGREGATION,
+    SOURCE_ZERO_HALF,
 }
