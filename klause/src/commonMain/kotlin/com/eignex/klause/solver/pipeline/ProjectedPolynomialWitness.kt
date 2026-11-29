@@ -17,7 +17,7 @@ import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraResult
-import com.eignex.klause.theory.qfnra.checkSample
+import com.eignex.klause.theory.qfnra.prepareSampleCheck
 import com.eignex.klause.theory.qfnra.solveQfNra
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -27,23 +27,33 @@ internal fun checkProjectedPolynomialWitness(
     point: Sample,
     cancellation: ExecutionControl,
     limits: PolynomialLimits = PolynomialLimits(),
-): SourceEvidenceCheck = try {
-    val arithmetic = PolynomialArithmetic(cancellation, limits)
-    arithmetic.step()
-    if (point.numBoolVars != source.sourceBoolCount || point.numIntVars != 0 ||
-        point.numRealVars != source.sourceRealCount
-    ) {
-        SourceEvidenceCheck.Rejected("polynomial witness has different source coordinates")
-    } else {
-        projectedPolynomialPoint(source, point, cancellation, arithmetic, limits)
-    }
-} catch (_: PolynomialInterrupted) {
-    SourceEvidenceCheck.Unavailable("projected polynomial witness checking interrupted")
-} catch (_: PolynomialResourceLimit) {
-    SourceEvidenceCheck.Unavailable("projected polynomial witness checking exceeded representation limits")
-}
+): SourceEvidenceCheck = prepareProjectedPolynomialWitness(source, point, cancellation, limits).finishSourceCheck()
 
-private fun projectedPolynomialPoint(
+internal fun prepareProjectedPolynomialWitness(
+    source: PolynomialRealProblem,
+    point: Sample,
+    cancellation: ExecutionControl,
+    limits: PolynomialLimits,
+): Iterator<SourceEvidenceCheck?> = sequence {
+    val verdict = try {
+        val arithmetic = PolynomialArithmetic(cancellation, limits)
+        arithmetic.step()
+        if (point.numBoolVars != source.sourceBoolCount || point.numIntVars != 0 ||
+            point.numRealVars != source.sourceRealCount
+        ) {
+            SourceEvidenceCheck.Rejected("polynomial witness has different source coordinates")
+        } else {
+            projectedPolynomialPoint(source, point, cancellation, arithmetic, limits)
+        }
+    } catch (_: PolynomialInterrupted) {
+        SourceEvidenceCheck.Unavailable("projected polynomial witness checking interrupted")
+    } catch (_: PolynomialResourceLimit) {
+        SourceEvidenceCheck.Unavailable("projected polynomial witness checking exceeded representation limits")
+    }
+    yield(verdict)
+}.iterator()
+
+private suspend fun SequenceScope<SourceEvidenceCheck?>.projectedPolynomialPoint(
     source: PolynomialRealProblem,
     point: Sample,
     cancellation: ExecutionControl,
@@ -59,7 +69,7 @@ private fun projectedPolynomialPoint(
         point.bools, values.withIndex().associate { it.index to it.value }, cancellation, arithmetic, limits)
 }
 
-internal fun checkProjectedPolynomialFormula(
+internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomialFormula(
     formula: PolynomialRealFormula,
     boolCount: Int,
     realCount: Int,
@@ -82,13 +92,19 @@ internal fun checkProjectedPolynomialFormula(
     }
     if (values.size == realCount) {
         try {
-            return arithmetic.execution.operation {
+            val normalized = arithmetic.execution.operation {
                 val conditioned = PolynomialCondition(bools).apply(formula, boolCount, realCount, arithmetic::step)
-                val normalized = PolynomialFormula.normalize(conditioned, arithmetic, fixed)
-                if (checkSample(normalized, values, boolCount, arithmetic, algebraic) == null) {
-                    SourceEvidenceCheck.Rejected("polynomial source point has no feasible lowering extension")
-                } else SourceEvidenceCheck.Checked
+                PolynomialFormula.normalize(conditioned, arithmetic, fixed)
             }
+            val checking = prepareSampleCheck(normalized, values, boolCount, arithmetic, algebraic)
+            var checked = checking.next()
+            while (checked == null) {
+                yield(null)
+                checked = checking.next()
+            }
+            return if (checked.assignment == null) {
+                SourceEvidenceCheck.Rejected("polynomial source point has no feasible lowering extension")
+            } else SourceEvidenceCheck.Checked
         } catch (_: PolynomialResourceLimit) {
             // Conditioning can simplify an equality before evaluating its algebraic operands.
         }
@@ -118,6 +134,19 @@ internal fun checkProjectedPolynomialFormula(
             arithmetic.step()
             SourceEvidenceCheck.Checked
         }
+    }
+}
+
+internal fun Iterator<SourceEvidenceCheck?>.finishSourceCheck(): SourceEvidenceCheck {
+    while (true) next()?.let { return it }
+}
+
+internal suspend fun SequenceScope<SourceEvidenceCheck?>.resumeSourceCheck(
+    cursor: Iterator<SourceEvidenceCheck?>,
+): SourceEvidenceCheck {
+    while (true) {
+        cursor.next()?.let { return it }
+        yield(null)
     }
 }
 

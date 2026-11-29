@@ -39,7 +39,7 @@ class PolynomialSourcePreparationTest {
 
     @Test
     fun `an accepted rebuilt incumbent should survive exhausted publication work`() {
-        val request = source().pipelineRequest()
+        val request = source(ContinuousProduct(0, 1, 0)).pipelineRequest()
         val prepared = request.prepareSource(PresolveConfig.parse("off,+dependent-rows"), null,
             ExecutionControl.Never, ExecutionControl.Never, null)
         val rebuilt = assertNotNull(request.afterSourcePreparation(prepared, ExecutionControl.Never))
@@ -62,11 +62,12 @@ class PolynomialSourcePreparationTest {
         assertSame(checked.sample, assertIs<QuadraticOptimizationResult.BestFound>(published).incumbent.sample)
     }
 
-    private fun source(): Problem = Problem(0, 0, emptyArray(), arrayOf<Factor>(
+    private fun source(product: ContinuousProduct = ContinuousProduct(0, 0, 1)): Problem =
+        Problem(0, 0, emptyArray(), arrayOf<Factor>(
         Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 1.0),
         Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 2.0),
         Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 2), doubleArrayOf(1.0, -1.0), LinearOp.EQ, -1.0),
-        ContinuousProduct(0, 0, 1),
+        product,
     ), numRealVars = 3, realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
         realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY })
 }

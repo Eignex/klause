@@ -9,23 +9,23 @@ import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PolynomialLpPruningTest {
     @Test
     fun `a centering refusal should retain the checked source point`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (<= 1 x)) (assert (<= x 3))")
+        val source = centeringSource()
         val work = QfNraWork(QfNraParams())
         val arithmetic = PolynomialArithmetic(work).also { work.execution = it.execution }
         val algebraic = AlgebraicArithmetic(arithmetic)
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
         val atoms = assertNotNull(formula.forcedAtoms(arithmetic))
         var rechecked = false
-        PolynomialLpPruning(atoms, 1, arithmetic, work).use { pruning ->
+        PolynomialLpPruning(atoms, source.realCount, arithmetic, work).use { pruning ->
             val checked = checkedProposal(pruning, formula, arithmetic, algebraic)
 
             val centered = pruning.centeredWitness(checked, 4_096) {
@@ -34,13 +34,13 @@ class PolynomialLpPruningTest {
             }
 
             assertTrue(rechecked)
-            assertEquals(checked.realValue(0).rational, centered.realValue(0).rational)
+            assertSame(checked, centered)
         }
     }
 
     @Test
     fun `an exhausted centering allowance should retain the checked source point`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (<= 1 x)) (assert (<= x 3))")
+        val source = centeringSource()
         val work = QfNraWork(QfNraParams())
         val arithmetic = PolynomialArithmetic(work).also { work.execution = it.execution }
         val algebraic = AlgebraicArithmetic(arithmetic)
@@ -48,7 +48,7 @@ class PolynomialLpPruningTest {
         val atoms = assertNotNull(formula.forcedAtoms(arithmetic))
         val allowance = 4_096L
         var rechecked = false
-        PolynomialLpPruning(atoms, 1, arithmetic, work).use { pruning ->
+        PolynomialLpPruning(atoms, source.realCount, arithmetic, work).use { pruning ->
             val checked = checkedProposal(pruning, formula, arithmetic, algebraic)
 
             val centered = pruning.centeredWitness(checked, allowance) {
@@ -58,20 +58,20 @@ class PolynomialLpPruningTest {
             }
 
             assertTrue(rechecked)
-            assertEquals(checked.realValue(0).rational, centered.realValue(0).rational)
+            assertSame(checked, centered)
         }
     }
 
     @Test
     fun `caller cancellation during centering should withhold the checked source point`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (<= 1 x)) (assert (<= x 3))")
+        val source = centeringSource()
         var cancelled = false
         val work = QfNraWork(QfNraParams(cancellation = ExecutionControl { cancelled }))
         val arithmetic = PolynomialArithmetic(work).also { work.execution = it.execution }
         val algebraic = AlgebraicArithmetic(arithmetic)
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
         val atoms = assertNotNull(formula.forcedAtoms(arithmetic))
-        PolynomialLpPruning(atoms, 1, arithmetic, work).use { pruning ->
+        PolynomialLpPruning(atoms, source.realCount, arithmetic, work).use { pruning ->
             val checked = checkedProposal(pruning, formula, arithmetic, algebraic)
 
             assertFailsWith<PolynomialInterrupted> {
@@ -182,7 +182,12 @@ class PolynomialLpPruningTest {
         algebraic: AlgebraicArithmetic,
     ): QfNraAssignment {
         val proposal = assertIs<PolynomialLpStep.Proposal>(pruning.advance(4_096))
-        val point = mapOf(0 to algebraic.rational(proposal.point[0]))
+        val point = (0..1).associateWith { algebraic.rational(proposal.point[it]) }
         return assertNotNull(checkSample(formula, point, 0, arithmetic, algebraic))
     }
+
+    private fun centeringSource() = SmtLibPolynomial.parse("""
+        (declare-const x Real) (declare-const y Real)
+        (assert (and (= (* x x) 1) (<= 1 x) (<= x 1) (<= 1 y) (<= y 3)))
+    """.trimIndent())
 }

@@ -293,7 +293,13 @@ internal class QfNraQuery(
                 PolynomialLpStep.Refuted -> QfNraResult.Unsatisfiable(work.snapshot())
                 is PolynomialLpStep.Proposal -> {
                     val centering = (allowance - (work.spentWork - start)).coerceAtLeast(0L)
-                    val accepted = acceptWitness { check(step.point) } ?: return null
+                    val accepted = acceptWitness {
+                        val coordinates = (0 until realCount).associateWith {
+                            algebraic.rational(fixed[it] ?: step.point[it])
+                        }
+                        resume(prepareSampleCheck(normalized, coordinates, boolCount, arithmetic, algebraic))
+                            .assignment
+                    } ?: return null
                     val witness = pruning.centeredWitness(accepted, centering, ::check)
                     arithmetic.step()
                     QfNraResult.Satisfiable(witness, work.snapshot())
@@ -573,19 +579,16 @@ internal class QfNraQuery(
                         val lifting = prepareCellSearch(activeFormula, activeRegion, projection, boolCount,
                             arithmetic, algebraic, work, fixed, if (complete) null else family,
                             failureCapture, progress.searchSnapshot, cellRegion, numericFeedback)
-                        var lifted = lifting.next()
-                        while (lifted == null) {
-                            yield(null)
-                            lifted = lifting.next()
-                        }
-                        val assignment = lifted.assignment
+                        val assignment = resume(lifting).assignment
                         if (assignment != null) {
                             val checked = if (!reduction.changed && !formulaReduction.requiresOriginalCheck) {
                                 assignment
                             } else acceptWitness {
                                 val regionChecked = if (!reduction.changed) assignment else {
-                                    val point = reduction.reconstruct(assignment, arithmetic, algebraic)
-                                    checkRegionSample(reducedFormula, region, point, boolCount, arithmetic, algebraic)
+                                    val point = resume(reduction.prepareReconstruction(assignment, arithmetic,
+                                        algebraic))
+                                    checkNotNull(resume(prepareSampleCheck(reducedFormula, point, boolCount, arithmetic,
+                                        algebraic, region)).assignment)
                                 }
                                 restoreSourceWitness(regionChecked, normalized, formulaReduction, algebraic)
                             }
@@ -622,18 +625,27 @@ internal class QfNraQuery(
         )
     }.iterator().also { cellFeedback?.replaceSnapshot(formulaReduction.formula, arithmetic) }
 
-    private fun restoreSourceWitness(
+    private suspend fun SequenceScope<QfNraResult?>.restoreSourceWitness(
         assignment: QfNraAssignment,
         normalized: PolynomialFormula,
         reduction: PolynomialFormulaReduction,
         algebraic: AlgebraicArithmetic,
     ): QfNraAssignment {
         if (!reduction.requiresOriginalCheck) return assignment
-        val point = reduction.reconstruct(assignment, arithmetic, algebraic)
-        return checkNotNull(checkSample(normalized, point, boolCount, arithmetic, algebraic))
+        val point = resume(reduction.prepareReconstruction(assignment, arithmetic, algebraic))
+        return checkNotNull(resume(prepareSampleCheck(normalized, point, boolCount, arithmetic, algebraic)).assignment)
     }
 
-    private suspend fun <T> SequenceScope<QfNraResult?>.acceptWitness(check: () -> T): T {
+    private suspend fun <T : Any> SequenceScope<QfNraResult?>.resume(cursor: Iterator<T?>): T {
+        while (true) {
+            cursor.next()?.let { return it }
+            yield(null)
+        }
+    }
+
+    private suspend fun <T> SequenceScope<QfNraResult?>.acceptWitness(
+        check: suspend SequenceScope<QfNraResult?>.() -> T,
+    ): T {
         acceptingWitness = true
         try {
             yield(null)
@@ -658,7 +670,8 @@ internal class QfNraQuery(
                 val witnessPending = acceptingWitness
                 var next = cursor.next()
                 var pauses = 1
-                while (!initial && next == null && progress.snapshots == snapshot && probeCompleted == probeFinished &&
+                while (!initial && !witnessPending && next == null && progress.snapshots == snapshot &&
+                    probeCompleted == probeFinished &&
                     acceptingWitness == witnessPending &&
                     pauses < 8192 && work.spentWork - started < 32768
                 ) {
