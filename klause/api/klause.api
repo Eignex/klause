@@ -3637,6 +3637,8 @@ public final class com/eignex/klause/formats/xcsp3/Xcsp3 {
 	public static synthetic fun parse$default (Lcom/eignex/klause/formats/xcsp3/Xcsp3;Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/formats/xcsp3/Xcsp3Problem;
 	public static synthetic fun parse$default (Lcom/eignex/klause/formats/xcsp3/Xcsp3;Ljava/lang/String;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/xcsp3/Xcsp3Problem;
 	public static synthetic fun parse$default (Lcom/eignex/klause/formats/xcsp3/Xcsp3;Ljava/lang/String;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/formats/xcsp3/Xcsp3Problem;
+	public final fun parseComparisonExperiment (Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;Lcom/eignex/klause/util/ExecutionControl;ZLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/formats/xcsp3/Xcsp3Problem;
+	public static synthetic fun parseComparisonExperiment$default (Lcom/eignex/klause/formats/xcsp3/Xcsp3;Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;Lcom/eignex/klause/util/ExecutionControl;ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/formats/xcsp3/Xcsp3Problem;
 }
 
 public final class com/eignex/klause/formats/xcsp3/Xcsp3Kt {

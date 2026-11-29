@@ -19,18 +19,17 @@ import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
+import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.structural.ComparisonClauseFold
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchCli
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchDescriptor
 import com.eignex.lab.bench.BenchInput
 import com.eignex.lab.bench.BenchInputRoot
-import com.eignex.lab.bench.BenchProtocol
 import com.eignex.lab.bench.BenchRequest
 import com.eignex.lab.bench.BenchResources
 import com.eignex.lab.bench.BenchResult
@@ -46,7 +45,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import java.io.File
 
-/** Count Comparison disjunctions in competition source lowering. */
+/** Count comparison disjunctions in competition source lowering. */
 fun main(args: Array<String>) {
     val protocolOutput = System.out
     System.setOut(System.err)
@@ -57,11 +56,13 @@ fun main(args: Array<String>) {
 internal object ComparisonClauseCensusSuite : BenchSuite {
     private val recordJson = Json { encodeDefaults = true }
 
-    override fun describe() = BenchDescriptor("comparison-clause-census", "Comparison disjunctions in lowered competition sources")
+    override fun describe() =
+        BenchDescriptor("comparison-clause-census", "Comparison disjunctions in lowered competition sources")
 
     override fun plan(request: BenchRequest): List<BenchCase> {
         val parameters = request.parameters
-        require(parameters.keys.all { it in setOf("suite", "names", "name-prefix", "batch-size", "compile-timeout-sec", "memory-mib") })
+        val options = setOf("suite", "names", "name-prefix", "batch-size", "compile-timeout-sec", "memory-mib")
+        require(parameters.keys.all { it in options })
         require(CorpusFetcher.declaredInputs) { "Comparison clause census requires hash-declared lab inputs" }
         val suite = parameters.getValue("suite")
         val collection = when (suite) {
@@ -80,7 +81,9 @@ internal object ComparisonClauseCensusSuite : BenchSuite {
         }
             .sortedBy { it.name }
         require(refs.isNotEmpty()) { "No competition instances match $suite and ${parameters["name-prefix"]}" }
-        require(names.isEmpty() || refs.map { it.name }.toSet() == names) { "Census selection omitted a requested source" }
+        require(names.isEmpty() || refs.map { it.name }.toSet() == names) {
+            "Census selection omitted a requested source"
+        }
         val includes = index.files.filter { format == Format.MINIZINC }
             .groupBy { it.path.split('/').take(2).joinToString("/") }
         val batchSize = (parameters["batch-size"] ?: "12").toInt().also { require(it in 1..32) }
@@ -96,7 +99,8 @@ internal object ComparisonClauseCensusSuite : BenchSuite {
             val cases = members.map { ref ->
                 val source = (ref.source as ProblemSource.External).relPath
                 for (file in includes[ref.family].orEmpty()) input(file.path)
-                ClauseCensusSource(ref.name, input(source), (ref.data as? ProblemSource.External)?.let { input(it.relPath) })
+                val data = (ref.data as? ProblemSource.External)?.let { input(it.relPath) }
+                ClauseCensusSource(ref.name, input(source), data)
             }
             val key = "$suite/census/$batch"
             BenchCase(
@@ -142,6 +146,7 @@ internal object ComparisonClauseCensusSuite : BenchSuite {
             })
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun inspect(
         source: ClauseCensusSource,
         format: Format,
@@ -180,13 +185,17 @@ internal object ComparisonClauseCensusSuite : BenchSuite {
                 compiler.outputFile(fzn).delete()
                 fzn.delete()
             }
+        } catch (failure: InterruptedException) {
+            throw failure
+        } catch (failure: MiniZincCompileFailure) {
+            return ClauseCensusResult(
+                source,
+                failure.incompatibility ?: "compiler-failure",
+                diagnostic = failure.toString().take(1200),
+                compiledHash = compiledHash,
+            )
         } catch (failure: Exception) {
-            if (failure is InterruptedException) throw failure
-            val status = when (failure) {
-                is MiniZincCompileFailure -> failure.incompatibility ?: "compiler-failure"
-                else -> "frontend-failure"
-            }
-            return ClauseCensusResult(source, status, diagnostic = failure.toString().take(1200),
+            return ClauseCensusResult(source, "frontend-failure", diagnostic = failure.toString().take(1200),
                 compiledHash = compiledHash)
         }
     }
