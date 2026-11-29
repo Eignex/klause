@@ -86,6 +86,48 @@ class DifferenceSystemPropagatorTest {
     }
 
     @Test
+    fun `a guarded relative extent should reach another definition of the same span`() {
+        val input = parseFlatZinc(
+            """
+                var 0..14: start;
+                var 0..30: middle;
+                var 0..30: finish;
+                var 2..30: width;
+                var 0..30: span;
+                var 0..30: longest;
+                var bool: first;
+                var bool: second;
+                constraint int_lin_eq([1,1,-1], [start,width,finish], 0);
+                constraint int_lin_eq([-1,-1,1], [start,span,finish], 2);
+                constraint int_lin_le_reif([1,-1], [start,middle], -5, first);
+                constraint int_lin_le_reif([1,-1], [middle,finish], -6, second);
+                constraint fzn_diffn([start,15], [0,0], [width,2], [2,2]);
+                constraint array_int_maximum(longest, [span,4]);
+                solve satisfy;
+            """.trimIndent(),
+        )
+        val span = input.intVarsByName.getValue("span")
+        val longest = input.intVarsByName.getValue("longest")
+        val first = input.boolVarsByName.getValue("first")
+        val second = input.boolVarsByName.getValue("second")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem())
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        assertIs<PropagationResult.Implied>(session.pinBool(first, true))
+        val previousSpan = session.intDomain(span)
+        val previousLongest = session.intDomain(longest)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(second, true))
+
+        assertEquals(9L, session.intDomain(longest).min)
+        val state = session.explanationState
+        val reason = assertNotNull(state.reasonOf(state.intMinAntecedents[span]))
+        assertEquals(setOf(Lit.make(first, false), Lit.make(second, false)), reason.toSet())
+        session.popLast()
+        assertEquals(previousSpan, session.intDomain(span))
+        assertEquals(previousLongest, session.intDomain(longest))
+    }
+
+    @Test
     fun `a relative extent sweep should retry an interrupted head`() {
         val input = relativeExtent()
         val problem = input.problem.bake().withDifferenceSystem()

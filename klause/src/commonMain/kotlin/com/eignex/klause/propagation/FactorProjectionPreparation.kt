@@ -49,6 +49,7 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
                 }
                 if ((id + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
             }
+            yieldAll(index.prepareExtentAliases(problem, extents))
             diffnExtentLinks = extents.toList()
         }
         diffnEndIndex = index

@@ -712,9 +712,11 @@ source checks remain. See
 
 At a finite sweep head, a path from a rectangle's linked finish to its origin
 bounds their difference before either endpoint is fixed. The defining affine row
-turns that bound into a live minimum dimension. Path guards explain the tightening,
-and the defining rows remain premises of conflict cores. Extents share the guarded
-edge queries. Only heads with open guards consume the guard-head allowance.
+turns that bound into a live minimum dimension. Other columns with an exact affine
+definition from the same endpoints share the path. Path guards explain each
+tightening, and the corresponding defining rows remain premises of conflict cores.
+Extents share the guarded edge queries. Only heads with open guards consume the
+guard-head allowance.
 
 ### Selected propagation projections
 
