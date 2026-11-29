@@ -420,12 +420,13 @@ internal class GlobalCardinalityPropagator(
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val cache = (state.refPayload[factorId] as? GccPropCache) ?: run {
-            val fresh = GccPropCache(arrayOfNulls(intVars.size))
+            val fresh = GccPropCache(state, arrayOfNulls(intVars.size))
             state.refPayload[factorId] = fresh
             fresh
         }
         val dirty = if (presents.isEmpty()) state.drainIntEventDirtyVars(factorId) else emptyIntArray()
-        if (presents.isEmpty() && intVars.isNotEmpty() && cache.cachedDoms[0] != null && dirty.isEmpty()) {
+        val rescan = cache.rescanAfterInterruption
+        if (!rescan && presents.isEmpty() && intVars.isNotEmpty() && cache.cachedDoms[0] != null && dirty.isEmpty()) {
             return true
         }
         state.propagatorFailures.remove(this)
@@ -554,7 +555,7 @@ internal class GlobalCardinalityPropagator(
             if (countsChanged) {
                 // Capacity increases can provide the residual paths needed to repair decreases.
                 replay.growCountCapacities(flow, lo, hi, remainingTotal)
-                needResolve = !replay.setCountCapacities(flow, lo, hi, remainingTotal)
+                needResolve = !cache.repairResidual { replay.setCountCapacities(flow, lo, hi, remainingTotal) }
             }
             var touchedFlow = countsChanged
 
@@ -566,7 +567,7 @@ internal class GlobalCardinalityPropagator(
                     val e = xToCovEdgeIdx[i * m + k]
                     if (e < 0 || cover[k] in d || flow.capacity(e) == 0) continue
                     touchedFlow = true
-                    if (needResolve || !flow.setCapacity(e, 0)) {
+                    if (needResolve || !cache.repairResidual { flow.setCapacity(e, 0) }) {
                         needResolve = true
                     } else {
                         flow.coverResidual?.exclude(i, k)
@@ -574,7 +575,7 @@ internal class GlobalCardinalityPropagator(
                 }
             }
             fun blockChangedChoices() {
-                if (xsHasDups || countsAliasScope) {
+                if (rescan || xsHasDups || countsAliasScope) {
                     for (i in 0 until n) blockVar(i)
                 } else {
                     for (dv in dirty) {
@@ -593,7 +594,7 @@ internal class GlobalCardinalityPropagator(
             } else {
                 needFlowSolve = false
             }
-            residualChanged = touchedFlow
+            residualChanged = touchedFlow || rescan
         } else {
             val hasOtherVar = BooleanArray(n)
             val anyOther = !closed && run {
@@ -789,6 +790,7 @@ internal class GlobalCardinalityPropagator(
             }
         }
         if (presents.isEmpty()) for (i in intVars.indices) cache.cachedDoms[i] = state.intDomains[intVars[i]]
+        cache.rescanAfterInterruption = false
         return true
     }
 }

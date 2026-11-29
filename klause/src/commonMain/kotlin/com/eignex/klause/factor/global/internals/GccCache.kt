@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global.internals
 
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevIntArray
@@ -30,8 +31,9 @@ internal class GccIncrementalState(state: PropagationState, val xs: IntArray, va
     val domRef = Array(n) { RevRef<IntDomain?>(state, null) }
 }
 
-internal class GccPropCache(val cachedDoms: Array<IntDomain?>) {
-    val flow = GccFlowBuilder()
+internal class GccPropCache(state: PropagationState, val cachedDoms: Array<IntDomain?>) {
+    val flow = GccFlowBuilder(state.finiteWork)
+    var rescanAfterInterruption = false
     var flowAssign: RevIntArray? = null
     var assignmentReplay: GccAssignmentReplay? = null
 
@@ -56,6 +58,14 @@ internal class GccPropCache(val cachedDoms: Array<IntDomain?>) {
     private var xToCovBuf = IntArray(0)
     private var xToOtherBuf = IntArray(0)
     private var sccIdBuf = IntArray(0)
+
+    inline fun repairResidual(repair: () -> Boolean): Boolean = try {
+        repair()
+    } catch (interrupted: FinitePropagationInterrupted) {
+        // The drained delta may contain unprocessed choices and completed repairs still need filtering.
+        rescanAfterInterruption = true
+        throw interrupted
+    }
 
     // Written in full by computeSccResidual.
     fun sccId(nodes: Int): IntArray {
