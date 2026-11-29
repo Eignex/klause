@@ -7,7 +7,6 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.CutSourceMap
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -196,7 +195,8 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         var edit = retained.prepare(requireNotNull(core.state), domains, engine.params.cancellation) {
             engine.noteNodeOverhead(it * LpNodeOverhead.BUILD)
         } ?: return null
-        weakenedBoundDepth(edit)?.let { assertionDepth ->
+        val bounds = edit.planBounds(engine.params.cancellation) ?: return null
+        bounds.weakenedDepth?.let { assertionDepth ->
             if (assertionDepth < 0) return null
             val target = maxOf(0, assertionDepth - 1)
             if (assertionDepth == 0) {
@@ -216,21 +216,6 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         currentModel = rebound.model
         persistentState = true
         return rebound
-    }
-
-    private fun weakenedBoundDepth(edit: LpSourceEdit): Int? {
-        val current = engine.propagator.state ?: return null
-        var target: Int? = null
-        for (column in 0 until current.model.n) {
-            for (upper in listOf(false, true)) {
-                val active = current.activeSide(column, upper) ?: continue
-                val requested = if (upper) edit.bounds[column].upper else edit.bounds[column].lower
-                if (requested != null && !active.side.strongerThan(requested, upper)) continue
-                if (active.witness < 0L) return -1
-                target = minOf(target ?: active.depth, active.depth)
-            }
-        }
-        return target
     }
 
     private fun boundPremise(
