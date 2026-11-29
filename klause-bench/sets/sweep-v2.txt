@@ -1,0 +1,13 @@
+# sweep-v2: open-int, linear-real, nonlinear-real, mip, scheduling, routing, packing, globals, sat, maxsat, pb, smt-ground-sweep-v2
+@open-int
+@linear-real
+@nonlinear-real
+@mip
+@scheduling
+@routing
+@packing
+@globals
+@sat
+@maxsat
+@pb
+@smt-ground-sweep-v2

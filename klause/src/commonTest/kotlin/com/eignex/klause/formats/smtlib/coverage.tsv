@@ -105,7 +105,6 @@ Source model	native exact composite equality	C18; SmtSemanticEqualityTest; SmtAr
 Source model	retained native symbolic authority	C32; C33; SourceSamplesTest#exact native equality should retain algebraic and symbolic coordinate authority
 Source model	total arithmetic choices	C19; C34; SmtFixedModelTest; SmtArithmeticReductionTest
 Source model	abstract domain values	C24; SmtGroundFunctionsTest
-Source model	fresh model formals	C16; SmtSourceModelTest
 Source model	lazy polymorphic ranks	C17; C27; C28; C37; SmtPolymorphismTest; SmtFixedModelTest
 Source model	original publication checks	C22; SourceWitnessValidationTest
 Resource	deep array sort	R01
@@ -116,7 +115,7 @@ Resource	deep lazy model ranks	C27; C28
 Commands	assert	C23; SmtLibSessionTest; SmtSessionValidationTest
 Commands	check-sat	C23; SmtLibSessionTest; SmtSessionValidationTest
 Commands	check-sat-assuming	C23; SmtLibSessionTest; SmtSessionValidationTest
-Commands	get-model	C16; SmtLibSessionTest#model queries require enabled production and a current sat result
+Commands	get-model	SmtLibSessionTest#model queries require enabled production and a current sat result
 Commands	get-value	C23; SmtLibSessionTest; SmtSessionValidationTest
 Commands	declare-const	SmtGroundFunctionsTest; SmtLibSessionTest
 Commands	declare-fun	SmtGroundFunctionsTest; SmtLibSessionTest

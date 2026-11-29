@@ -227,8 +227,8 @@ See the theory declarations for [Core](https://smt-lib.org/theories-Core.shtml),
 The target describes the source language. A solve can return `unknown` when
 the admitted constraints exceed the available reasoning or execution budget.
 
-Klause accepts a single arithmetic `minimize` or `maximize` objective, including
-affine and quadratic expressions. Support for optimization depends on the
+Use `minimize` or `maximize` to specify one arithmetic objective. The supported
+expressions include affine and quadratic forms, depending on the
 admitted arithmetic fragment. The real-function extension provides unary
 `exp`, `log`, `sin`, `cos` and the constant `pi`. Function constraints can
 accompany an arithmetic objective. An objective containing a transcendental
@@ -543,7 +543,7 @@ negation cannot make an invalid `log` term satisfiable, and domain obligations s
 inside their conditional branch. There is no delta or tolerance mode. Function
 constraints run through traversal, LS, ALNS and portfolios with original-source
 checks. Traversal can optimize a polynomial objective with a checked rational
-value. A function in the objective expression returns UNKNOWN. See the
+value. See the
 [transcendental theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
 
 ### Results and objectives

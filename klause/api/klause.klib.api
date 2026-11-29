@@ -2637,22 +2637,6 @@ sealed interface com.eignex.klause.formats.smtlib/SmtSort { // com.eignex.klause
 sealed interface com.eignex.klause.formats.smtlib/SmtValue { // com.eignex.klause.formats.smtlib/SmtValue|null[0]
     open fun semanticEquals(com.eignex.klause.formats.smtlib/SmtValue, com.eignex.klause.formats.smtlib/SmtModelValues): kotlin/Boolean? // com.eignex.klause.formats.smtlib/SmtValue.semanticEquals|semanticEquals(com.eignex.klause.formats.smtlib.SmtValue;com.eignex.klause.formats.smtlib.SmtModelValues){}[0]
 
-    final class Application : com.eignex.klause.formats.smtlib/SmtValue { // com.eignex.klause.formats.smtlib/SmtValue.Application|null[0]
-        constructor <init>(kotlin/String, kotlin.collections/List<com.eignex.klause.formats.smtlib/SmtValue>) // com.eignex.klause.formats.smtlib/SmtValue.Application.<init>|<init>(kotlin.String;kotlin.collections.List<com.eignex.klause.formats.smtlib.SmtValue>){}[0]
-
-        final val arguments // com.eignex.klause.formats.smtlib/SmtValue.Application.arguments|{}arguments[0]
-            final fun <get-arguments>(): kotlin.collections/List<com.eignex.klause.formats.smtlib/SmtValue> // com.eignex.klause.formats.smtlib/SmtValue.Application.arguments.<get-arguments>|<get-arguments>(){}[0]
-        final val constructor // com.eignex.klause.formats.smtlib/SmtValue.Application.constructor|{}constructor[0]
-            final fun <get-constructor>(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.Application.constructor.<get-constructor>|<get-constructor>(){}[0]
-
-        final fun component1(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.Application.component1|component1(){}[0]
-        final fun component2(): kotlin.collections/List<com.eignex.klause.formats.smtlib/SmtValue> // com.eignex.klause.formats.smtlib/SmtValue.Application.component2|component2(){}[0]
-        final fun copy(kotlin/String = ..., kotlin.collections/List<com.eignex.klause.formats.smtlib/SmtValue> = ...): com.eignex.klause.formats.smtlib/SmtValue.Application // com.eignex.klause.formats.smtlib/SmtValue.Application.copy|copy(kotlin.String;kotlin.collections.List<com.eignex.klause.formats.smtlib.SmtValue>){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtValue.Application.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtValue.Application.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.Application.toString|toString(){}[0]
-    }
-
     final class Array : com.eignex.klause.formats.smtlib/SmtValue { // com.eignex.klause.formats.smtlib/SmtValue.Array|null[0]
         constructor <init>(com.eignex.klause.formats.smtlib/SmtSort.Array, com.eignex.klause.formats.smtlib/SmtValue, kotlin.collections/List<kotlin/Pair<com.eignex.klause.formats.smtlib/SmtValue, com.eignex.klause.formats.smtlib/SmtValue>>) // com.eignex.klause.formats.smtlib/SmtValue.Array.<init>|<init>(com.eignex.klause.formats.smtlib.SmtSort.Array;com.eignex.klause.formats.smtlib.SmtValue;kotlin.collections.List<kotlin.Pair<com.eignex.klause.formats.smtlib.SmtValue,com.eignex.klause.formats.smtlib.SmtValue>>){}[0]
 

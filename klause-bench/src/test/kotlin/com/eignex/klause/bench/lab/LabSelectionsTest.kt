@@ -97,7 +97,8 @@ class LabSelectionsTest {
                     assertEquals("1", recipe.getValue("parallel").jsonPrimitive.content)
                     val tags = recipe.getValue("tags").toString()
                     assertEquals("[\"platform:linux\",\"arch:x86_64\"]", tags)
-                    assertEquals("sdk-linux-v1", parameters["comparison-series"])
+                    assertEquals("sdk-linux-v2", parameters["comparison-series"])
+                    assertEquals(listOf(mapOf("set" to "sweep-v2")), LabSettings(parameters).selections)
                     assertEquals("1", parameters["compiler-seed"])
                     assertEquals("1", parameters["cpus"])
                 } else if (name.startsWith("klause-reference")) {
