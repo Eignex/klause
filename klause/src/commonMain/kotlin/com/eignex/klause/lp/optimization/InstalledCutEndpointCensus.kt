@@ -28,7 +28,7 @@ internal class InstalledCutEndpointCensus(
     cancellation: ExecutionControl,
     private val observe: (String, Long) -> Unit,
 ) {
-    private val funding = SourceLpFunding(96_000_000L, 192L * 1024 * 1024)
+    private val funding = SourceLpFunding(180_000_000L, 224L * 1024 * 1024)
     private val budget = SourceLpBudget(maxOperations = 64, funding = funding)
     private val stop = cancellation or ExecutionControl { funding.paused }
     private val policy = SparseSourceLpPolicy(quantum = 1_000_000L,
@@ -82,52 +82,33 @@ internal class InstalledCutEndpointCensus(
         val binaryColumns = query.coordinates.indices.filter { binary(query.coordinates[it]) }
         observe("DeclaredBinary", binaryColumns.size.toLong())
         val cutRows = installed.map { it.second.inequality.row(template.indices) }
-        val seen = HashSet<SourceCondition>()
-        for ((id, cut) in installed) {
+        val touched = BooleanArray(query.coordinates.size)
+        for (row in cutRows) for (column in row.columns) touched[column] = true
+        val incident = IntArray(query.coordinates.size)
+        for (row in originalRows) {
             if (stop()) return
-            val endpoint = highPoint(cut) ?: continue
-            val pins = binaryColumns.mapNotNull { column ->
-                val value = endpoint[column].toDouble()
-                when {
-                    value <= 1e-8 -> Pin(column, upper = true)
-                    value >= 1.0 - 1e-8 -> Pin(column, upper = false)
-                    else -> null
+            budget.observe(preparation = 1L + row.columns.size)
+            if (row.columns.any { touched[it] }) for (column in row.columns) incident[column]++
+        }
+        val columns = binaryColumns.filter { touched[it] || incident[it] > 0 }
+            .sortedWith(compareByDescending<Int> { touched[it] }.thenByDescending { incident[it] })
+        observe("DirectBinaryColumns", columns.count { touched[it] }.toLong())
+        observe("IncidentBinaryColumns", columns.count { !touched[it] }.toLong())
+        for (column in columns) {
+            val cutIndex = cutRows.indexOfFirst { it.columns.binarySearch(column) >= 0 }
+            val first = cutRows.getOrNull(cutIndex)?.let { row -> row.coefficients[row.columns.binarySearch(column)] }
+            val adverseUpper = first != null && first < BigFraction.ZERO
+            for (upper in listOf(adverseUpper, !adverseUpper)) {
+                if (stop() || budget.operations >= 64) {
+                    count("ProbeBudgetEnded")
+                    return
                 }
+                val pin = Pin(column, upper)
+                if (inspectEndpoints(sample++, installed.getOrNull(cutIndex)?.first ?: installed.first().first,
+                        listOf(pin), pin.addTo(SourceCondition()), installed, cutRows)) return
             }
-            if (pins.isEmpty()) {
-                count("NoEndpoints")
-                continue
-            }
-            val condition = pins.fold(SourceCondition()) { scope, next -> next.addTo(scope) }
-            if (!seen.add(condition)) {
-                count("DuplicateCondition")
-                continue
-            }
-            if (inspectEndpoints(sample++, id, pins, condition, installed, cutRows)) return
         }
-    }
-
-    private fun highPoint(cut: LinearAuthorityCut): List<BigFraction>? {
-        val costs = query.coordinates.map { cut.inequality.coefficient(it)?.negated() ?: BigFraction.ZERO }
-        count("MaxQueries")
-        var point = guide(originalRows, costs, SourceCondition())?.point
-        if (point == null && !stop()) {
-            val row = cut.inequality.row(template.indices)
-            val magnitude = if (row.rhs < BigFraction.ZERO) row.rhs.negated() else row.rhs
-            val displacement = if (magnitude > BigFraction.ONE) magnitude else BigFraction.ONE
-            val cap = ExactRationalInequality(row.columns, row.coefficients, row.rhs + displacement)
-            count("CappedMaxQueries")
-            point = guide(originalRows + cap, costs, SourceCondition())?.point
-        }
-        if (point == null || point.size != costs.size) {
-            count("MaxPointUnavailable")
-            return null
-        }
-        if (point.satisfiesSourceRows(listOf(cut.inequality.row(template.indices)), stop) || stop()) {
-            count("MaxPointDoesNotSeparate")
-            return null
-        }
-        return point
+        count("ProbeScheduleFinished")
     }
 
     private fun inspectEndpoints(
@@ -164,7 +145,6 @@ internal class InstalledCutEndpointCensus(
             val point = guidance?.point?.let(compact::expand)
             val checked = point?.takeIf { it.satisfiesSourceRows(strengthened, stop) && !stop() }
                 ?: reconstructedPoint(point, strengthened)?.also { count("ReconstructedFeasible") }
-                ?: exactPoint(strengthened, pins, interior = true)?.also { count("InteriorFeasible") }
             if (checked == null) count("StrengthenedUnresolved")
             else {
                 count("CheckedStrengthenedFeasible")
@@ -184,9 +164,11 @@ internal class InstalledCutEndpointCensus(
         count("CheckedWithInstalledSupport")
         observe("Sample${index}SupportingPins", proof.pins.size.toLong())
         observe("Sample${index}SupportingCuts", proof.support.size.toLong())
-        val parent = exactPoint(base, pins) ?: if (proof.pins.size < pins.size && !stop()) {
+        val parent = exactPoint(base, pins) ?: exactPoint(base, pins, interior = true)
+            ?: if (proof.pins.size < pins.size && !stop()) {
             count("SupportingParentCheck")
-            exactPoint(originalRows + proof.pins.map { it.row() }, proof.pins)
+            val supported = originalRows + proof.pins.map { it.row() }
+            exactPoint(supported, proof.pins) ?: exactPoint(supported, proof.pins, interior = true)
         } else null
         if (parent == null) {
             count("ParentPointUnavailable")
