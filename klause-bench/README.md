@@ -70,6 +70,8 @@ each.
 `sweep`, `smt-ground-v1` and `smt-ground-sweep-v1` retain historical datatype
 selections and their catalog identities. The historical vendored controls are available
 with [their original cohort](https://github.com/Eignex/klause/blob/06ec98c9fd5cc790525f50051678e3ae9fec22c9/klause-bench/sets/smt-qf-witness-v1.txt).
+Both sweep cohorts enumerate their cases so redrawing the thematic sets leaves
+their membership fixed.
 
 `lab/source-identity.json` accepts `cases` containing at most eight selected
 single-model corpus inputs and their packed hashes. It verifies each lab-fetched
