@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAnteced
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.CrossFactorPropagator
 import com.eignex.klause.propagation.DiffnEnd
+import com.eignex.klause.propagation.DiffnEndBounds
 import com.eignex.klause.propagation.DiffnEnds
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
@@ -47,13 +48,13 @@ internal class DiffnPropagator(
         val origins: IntArray,
         val sizes: LongArray,
         val sizeVars: IntArray?,
-        private val ends: Array<DiffnEnd?>?,
+        private val ends: Array<DiffnEndBounds?>?,
     ) {
         fun minimum(state: PropagationState, i: Int): Long =
             if (sizeVars == null) sizes[i] else state.intDomains[sizeVars[i]].min
 
-        fun affineEnd(state: PropagationState, i: Int): DiffnEnd? =
-            if (state.incremental) null else ends?.get(i)
+        inline fun affineEnd(state: PropagationState, i: Int, lower: (Int) -> Long): DiffnEnd? =
+            if (state.incremental) null else ends?.get(i)?.strongest(lower)
 
         // An interval spanning zero is enough to withhold a non-strict pair conflict.
         fun canVanish(state: PropagationState, i: Int, min: Long): Boolean =
@@ -80,15 +81,19 @@ internal class DiffnPropagator(
 
     override val premiseIntVars: IntArray = if (affineEnds == null) intVars else IntHashSet().apply {
         for (v in intVars) add(v)
-        for (link in affineEnds.x) if (link != null) add(link.variable)
-        for (link in affineEnds.y) if (link != null) add(link.variable)
+        for (bounds in affineEnds.x) bounds?.linked?.let { add(it.variable) }
+        for (bounds in affineEnds.y) bounds?.linked?.let { add(it.variable) }
     }.toIntArray()
 
     override val premiseFactors: IntArray = if (affineEnds == null) IntArray(0) else IntHashSet().apply {
-        for (axis in arrayOf(affineEnds.x, affineEnds.y)) for (link in axis) {
-            if (link == null) continue
+        fun addProof(link: DiffnEnd?) {
+            if (link == null) return
             add(link.sumFactor)
             if (link.offsetFactor >= 0) add(link.offsetFactor)
+        }
+        for (axis in arrayOf(affineEnds.x, affineEnds.y)) for (bounds in axis) {
+            addProof(bounds?.linked)
+            addProof(bounds?.floor)
         }
     }.toIntArray()
 
@@ -125,6 +130,12 @@ internal class DiffnPropagator(
         private fun ge(v: Int, need: Long) = add(state.boundLiteral(v, true, need, atTrail, atLevel))
         private fun le(v: Int, need: Long) = add(state.boundLiteral(v, false, need, atTrail, atLevel))
         private fun least(axis: Axis, i: Int): Long = axis.sizeVars?.let { lo(it[i]) } ?: axis.sizes[i]
+        private fun affineEnd(axis: Axis, i: Int): DiffnEnd? = axis.affineEnd(state, i) { lo(it) }
+        private fun endCell(end: DiffnEnd): Long = end.cell { lo(it) }
+
+        private fun citeEnd(end: DiffnEnd) {
+            if (end.variable >= 0) ge(end.variable, lo(end.variable))
+        }
 
         private fun citeSize(axis: Axis, i: Int, minimum: Long) {
             val v = axis.sizeVars?.get(i) ?: return
@@ -138,10 +149,10 @@ internal class DiffnPropagator(
             val height = least(orthogonal, i)
             val oLo = lo(opos[i])
             val oHi = hi(opos[i])
-            val movingPrimary = if (expanded) primary.affineEnd(state, i) else null
-            val movingOrthogonal = if (expanded) orthogonal.affineEnd(state, i) else null
-            val movingPEnd = movingPrimary?.let { saturatedAdd(lo(it.variable), it.cellOffset) } ?: Long.MIN_VALUE
-            val movingOEnd = movingOrthogonal?.let { saturatedAdd(lo(it.variable), it.cellOffset) } ?: Long.MIN_VALUE
+            val movingPrimary = if (expanded) affineEnd(primary, i) else null
+            val movingOrthogonal = if (expanded) affineEnd(orthogonal, i) else null
+            val movingPEnd = movingPrimary?.let { endCell(it) } ?: Long.MIN_VALUE
+            val movingOEnd = movingOrthogonal?.let { endCell(it) } ?: Long.MIN_VALUE
             ge(opos[i], oLo)
             le(opos[i], oHi)
             citeSize(primary, i, width)
@@ -158,12 +169,10 @@ internal class DiffnPropagator(
                 val qHi = hi(opos[j])
                 val pBySize = lastCell(pLo, w)
                 val qBySize = lastCell(qLo, h)
-                val pLink = primary.affineEnd(state, j)
-                val qLink = orthogonal.affineEnd(state, j)
-                val pEnd = if (pLink == null) pBySize
-                else maxOf(pBySize, saturatedAdd(lo(pLink.variable), pLink.cellOffset))
-                val qEnd = if (qLink == null) qBySize
-                else maxOf(qBySize, saturatedAdd(lo(qLink.variable), qLink.cellOffset))
+                val pLink = affineEnd(primary, j)
+                val qLink = affineEnd(orthogonal, j)
+                val pEnd = if (pLink == null) pBySize else maxOf(pBySize, endCell(pLink))
+                val qEnd = if (qLink == null) qBySize else maxOf(qBySize, endCell(qLink))
                 if (!expanded && (pHi > pEnd || qHi > qEnd)) continue
                 val pEntryBySize = firstBlockedOrigin(pHi, width)
                 val qEntryBySize = firstBlockedOrigin(qHi, height)
@@ -172,16 +181,16 @@ internal class DiffnPropagator(
                 if (pEnd < from || pEntry > minOf(to, pEnd)) continue
                 if (qEnd < oLo || qEntry > minOf(oHi, qEnd)) continue
                 le(pos[j], pHi)
-                if (pLink != null && pEnd > pBySize) ge(pLink.variable, lo(pLink.variable)) else ge(pos[j], pLo)
+                if (pLink != null && pEnd > pBySize) citeEnd(pLink) else ge(pos[j], pLo)
                 le(opos[j], qHi)
-                if (qLink != null && qEnd > qBySize) ge(qLink.variable, lo(qLink.variable)) else ge(opos[j], qLo)
+                if (qLink != null && qEnd > qBySize) citeEnd(qLink) else ge(opos[j], qLo)
                 citeSize(primary, j, w)
                 citeSize(orthogonal, j, h)
                 if (movingPrimary != null && pEntry < pEntryBySize) {
-                    ge(movingPrimary.variable, lo(movingPrimary.variable))
+                    citeEnd(movingPrimary)
                 }
                 if (movingOrthogonal != null && qEntry < qEntryBySize) {
-                    ge(movingOrthogonal.variable, lo(movingOrthogonal.variable))
+                    citeEnd(movingOrthogonal)
                 }
             }
         }
@@ -224,8 +233,7 @@ internal class DiffnPropagator(
         private fun citeEndExcludingOrder(axis: Axis, before: Int, after: Int) {
             val size = least(axis, before)
             if (beforeDiffnEnd(hi(axis.origins[after]), lo(axis.origins[before]), size)) return
-            val link = checkNotNull(axis.affineEnd(state, before))
-            ge(link.variable, lo(link.variable))
+            citeEnd(checkNotNull(affineEnd(axis, before)))
         }
 
         private fun citeBox(i: Int) {
@@ -358,8 +366,8 @@ internal class DiffnPropagator(
             starts.clear()
             val p = state.intDomains[pos[i]]
             val o = state.intDomains[opos[i]]
-            val movingPrimary = if (expanded) primary.affineEnd(state, i) else null
-            val movingOrthogonal = if (expanded) orthogonal.affineEnd(state, i) else null
+            val movingPrimary = if (expanded) liveAffineEnd(primary, i) else null
+            val movingOrthogonal = if (expanded) liveAffineEnd(orthogonal, i) else null
             val movingPEnd = movingPrimary?.let { linkedEndCell(it) } ?: Long.MIN_VALUE
             val movingOEnd = movingOrthogonal?.let { linkedEndCell(it) } ?: Long.MIN_VALUE
             starts.add(p.min)
@@ -393,12 +401,15 @@ internal class DiffnPropagator(
 
         private fun endCell(axis: Axis, i: Int, origin: Long, size: Long): Long {
             val bySize = lastCell(origin, size)
-            val link = axis.affineEnd(state, i) ?: return bySize
+            val link = liveAffineEnd(axis, i) ?: return bySize
             return maxOf(bySize, linkedEndCell(link))
         }
 
         private fun linkedEndCell(link: DiffnEnd): Long =
-            saturatedAdd(state.intDomains[link.variable].min, link.cellOffset)
+            link.cell { state.intDomains[it].min }
+
+        private fun liveAffineEnd(axis: Axis, i: Int): DiffnEnd? =
+            axis.affineEnd(state, i) { state.intDomains[it].min }
 
         private fun feasibleColumn(column: Long, oMin: Long, oMax: Long, order: IntArray): Boolean {
             var cursor = oMin
@@ -489,8 +500,8 @@ internal class DiffnPropagator(
     private fun excludesOrder(state: PropagationState, axis: Axis, before: Int, after: Int, size: Long): Boolean {
         val latest = state.intDomains[axis.origins[after]].max
         if (beforeDiffnEnd(latest, state.intDomains[axis.origins[before]].min, size)) return true
-        val end = axis.affineEnd(state, before) ?: return false
-        return saturatedAdd(state.intDomains[end.variable].min, end.cellOffset) >= latest
+        val end = axis.affineEnd(state, before) { state.intDomains[it].min } ?: return false
+        return end.cell { state.intDomains[it].min } >= latest
     }
 
     private fun findOrderCycle(state: PropagationState, xAxis: Boolean, earlier: Int, later: Int): IntArray? {

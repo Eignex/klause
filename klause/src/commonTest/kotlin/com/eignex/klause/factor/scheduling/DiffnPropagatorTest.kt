@@ -276,6 +276,65 @@ class DiffnPropagatorTest {
     }
 
     @Test
+    fun `a direct end floor should extend an obstacle compulsory part`() {
+        val problem = Problem(0, 5, arrayOf(
+            IntDomain(9, 13), IntDomain(0, 9), IntDomain(6, 13), IntDomain(1, 1), IntDomain(0, 0),
+        ), arrayOf(
+            Diffn(intArrayOf(1, 0), intArrayOf(4, 4), longArrayOf(), longArrayOf(1, 1),
+                widthVars = intArrayOf(2, 3)),
+            Linear(intArrayOf(-1, -1), intArrayOf(1, 2), LinearOp.LE, -10),
+        ))
+
+        val result = assertIs<PropagationResult.Implied>(problem.propagate())
+
+        assertEquals(10L, result.intMinOrNullCompat(0))
+    }
+
+    @Test
+    fun `a floor explanation should survive a stronger linked end later on the trail`() {
+        val problem = Problem(0, 6, arrayOf(
+            IntDomain(9, 13), IntDomain(0, 9), IntDomain(6, 13),
+            IntDomain(1, 1), IntDomain(0, 0), IntDomain(1, 15),
+        ), arrayOf(
+            Diffn(intArrayOf(1, 0), intArrayOf(4, 4), longArrayOf(), longArrayOf(1, 1),
+                widthVars = intArrayOf(2, 3)),
+            Linear(intArrayOf(1, 1, -1), intArrayOf(1, 2, 5), LinearOp.EQ, 0),
+            Linear(intArrayOf(-1, -1), intArrayOf(1, 2), LinearOp.LE, -10),
+        ))
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        state.currentLevel = 1
+        check(state.tightenIntMin(5, 10))
+        state.currentFactor = 0
+        check(state.factorAt(0).propagate(state, 0) && state.intDomains[0].min == 10L)
+        check(state.tightenIntMin(5, 11))
+
+        val reason = state.reasonOf(state.intMinAntecedents[0])!!
+
+        assertFalse(reason.any { state.atoms.intVar[Lit.variable(it)] == 5 })
+    }
+
+    @Test
+    fun `a forwarded end floor conflict should retain both defining rows`() {
+        val wall = 10_000_000L
+        val problem = Problem(0, 6, arrayOf(
+            IntDomain(wall, wall), IntDomain(0, wall), IntDomain(1, wall),
+            IntDomain(6, wall + 5), IntDomain(1, 1), IntDomain(0, 0),
+        ), arrayOf(
+            Diffn(intArrayOf(1, 0), intArrayOf(5, 5), longArrayOf(), longArrayOf(1, 1),
+                widthVars = intArrayOf(3, 4)),
+            Linear(longArrayOf(-1, -1), intArrayOf(1, 2), LinearOp.LE, -(wall - 4)),
+            Linear(intArrayOf(1, -1), intArrayOf(3, 2), LinearOp.EQ, 5),
+        ))
+        var polls = 0
+        val session = PropagationSession(problem, ExecutionControl { ++polls >= 64 }, propagationCancelFloor = 0)
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.seed(Assumptions.None))
+
+        assertEquals(setOf(0, 1, 2), conflict.conflictFactors.toSet())
+    }
+
+    @Test
     fun `a moving box whose end must cross an obstacle should start beyond it`() {
         val problem = Problem(0, 6, arrayOf(
             IntDomain(0, 13), IntDomain(9, 9), IntDomain(1, 5),

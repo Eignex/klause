@@ -865,14 +865,15 @@ even when neither box has a compulsory part. Strict boxes with a zero dimension
 still require pairwise separation. A zero dimension exempts a non-strict box from
 overlap.
 
-An unconditional unit-coefficient equality can express an axis end as an
-affine view of a variable. The stable propagation projection follows that link,
-including a constant offset on the dimension. The sweep uses a stronger linked
-end bound when available. For the moving rectangle, a linked end can rule out
-finishing before an obstacle. End variables participate in wakeups, deduction
-levels and historical explanations, and conflict cores retain the defining
-equations. The shared-order check also uses and cites linked ends when ruling
-out the other separations.
+An unconditional unit-coefficient row can express an axis end as an affine
+view of a variable or bound the sum of its origin and size directly. The stable
+propagation projection follows either form through a constant offset on the
+dimension. The sweep uses the strongest end bound available. For the moving
+rectangle, an end bound can rule out finishing before an obstacle. The
+shared-order check also uses end bounds to exclude other separations. End
+variables participate in wakeups, deduction levels and historical explanations.
+Conflict cores retain the defining rows for both linked ends and constant
+floors.
 
 Minimizing a single integer variable over scheduling globals raises its root lower
 bound by a strip-energy floor. Chains of two-variable unit-coefficient rows and
