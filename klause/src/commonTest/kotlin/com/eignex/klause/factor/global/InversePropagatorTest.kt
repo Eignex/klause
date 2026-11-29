@@ -5,7 +5,6 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
@@ -20,6 +19,7 @@ import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solver.SolveResult
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -49,7 +49,7 @@ class InversePropagatorTest {
     }
 
     @Test
-    fun `a mirrored Hall deletion should cite the forward exclusion`() {
+    fun `a mirrored Hall deletion should share the forward explanation`() {
         val problem = Problem(
             numBoolVars = 0,
             numIntVars = 8,
@@ -67,10 +67,9 @@ class InversePropagatorTest {
 
         assertNull(state.runToFixpoint(allFactors = false))
 
-        val forwardEquality = Lit.make(state.atomVarEq(1, 2), true)
-        val reason = assertNotNull(state.reasonOf(state.holeReasonFor(6, 1)))
-        assertEquals(listOf(forwardEquality), reason.toList())
-        assertFalse(2L in state.intDomains[1])
+        val forward = assertNotNull(state.reasonOf(state.holeReasonFor(1, 2)))
+        val backward = assertNotNull(state.reasonOf(state.holeReasonFor(6, 1)))
+        assertContentEquals(forward, backward)
     }
 
     @Test

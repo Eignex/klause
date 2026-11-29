@@ -3,6 +3,7 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.factor.global.internals.InverseCache
+import com.eignex.klause.factor.global.internals.ReginDeletionMirror
 import com.eignex.klause.factor.global.internals.explainBoundsHall
 import com.eignex.klause.factor.global.internals.hallReason
 import com.eignex.klause.factor.global.internals.reginFilter
@@ -139,8 +140,6 @@ internal class InversePropagator(
         }
         fun fChanged(i: Int) = full || fDirty[i]
         fun gChanged(j: Int) = full || gDirty[j]
-        // Root exclusions can use compact hole history when no trail reason is needed.
-        val compactRoot = disjoint && !state.undoLogging && state.currentLevel == 0 && state.undo.size == 0
         fun pair(i: Int, gIdx: Int): Boolean {
             val jVal = gIdx.toLong() + gOffset
             val iVal = i.toLong() + fOffset
@@ -148,13 +147,13 @@ internal class InversePropagator(
             val gHas = iVal in state.intDomains[g[gIdx]]
             // Each direction rests on the one membership the other side lacks.
             if (fHas && !gHas) {
-                val ant = if (compactRoot) null else intArrayOf(Lit.make(state.atomVarEq(g[gIdx], iVal), true))
+                val ant = intArrayOf(Lit.make(state.atomVarEq(g[gIdx], iVal), true))
                 if (!state.excludeIntValue(f[i], jVal, ant)) {
                     cache.conflictVars = intArrayOf(f[i], g[gIdx])
                     return false
                 }
             } else if (!fHas && gHas) {
-                val ant = if (compactRoot) null else intArrayOf(Lit.make(state.atomVarEq(f[i], jVal), true))
+                val ant = intArrayOf(Lit.make(state.atomVarEq(f[i], jVal), true))
                 if (!state.excludeIntValue(g[gIdx], iVal, ant)) {
                     cache.conflictVars = intArrayOf(f[i], g[gIdx])
                     return false
@@ -177,14 +176,14 @@ internal class InversePropagator(
             (f.size <= DEFAULT_DOMAIN_WALK_CAP || intVars.all {
                 state.intDomains[it].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null
             })
-        val fHall = reginFilter(state, f, NO_EXCEPT, cache.fRegin, tag = 0)
+        val mirror = if (singleMatching) matchingMirror(state, cache) else null
+        val fHall = reginFilter(state, f, NO_EXCEPT, cache.fRegin, tag = 0, mirror = mirror)
         if (fHall != null) {
-            state.propagatorFailures[this] = fHall
+            if (cache.conflictVars == null) state.propagatorFailures[this] = fHall
             return false
         }
         // At channel closure both arrays represent the same edges of a square bipartite graph.
-        // Its perfect matchings support both directions. Domain events revisit the channel to mirror
-        // deletions, citing the exclusion on the other side. Bounds filtering has no such guarantee.
+        // Its perfect matchings support both directions. Bounds filtering has no such guarantee.
         if (!singleMatching) {
             val gHall = reginFilter(state, g, NO_EXCEPT, cache.gRegin, tag = 1)
             if (gHall != null) {
@@ -194,6 +193,19 @@ internal class InversePropagator(
         }
         cache.initialized = true
         return true
+    }
+
+    private fun matchingMirror(state: PropagationState, cache: InverseCache): ReginDeletionMirror {
+        val compactRoot = !state.undoLogging && state.currentLevel == 0 && state.undo.size == 0
+        return ReginDeletionMirror { row, value, reason ->
+            val reverse = g[(value - gOffset).toInt()]
+            val image = row.toLong() + fOffset
+            val ok = image !in state.intDomains[reverse] ||
+                state.excludeIntValue(reverse, image, if (compactRoot) null else reason)
+            // An empty reverse domain can arise before channel closure, even if forward has a perfect matching.
+            if (!ok) cache.conflictVars = intVars
+            ok
+        }
     }
 
     companion object {
