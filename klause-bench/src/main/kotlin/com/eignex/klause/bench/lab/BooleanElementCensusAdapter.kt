@@ -78,7 +78,7 @@ internal object BooleanElementCensusSuite : BenchSuite {
         val includes = index.files.filter { names.isNotEmpty() || it.path.endsWith(".mzn") }
             .groupBy { it.path.split('/').take(2).joinToString("/") }
         val batchSize = (parameters["batch-size"] ?: "12").toInt().also { require(it in 1..32) }
-        val compileTimeout = (parameters["compile-timeout-sec"] ?: "25").toInt().also { require(it in 1..180) }
+        val compileTimeout = (parameters["compile-timeout-sec"] ?: "25").toInt().also { require(it in 1..1200) }
         return refs.chunked(batchSize).mapIndexed { batch, members ->
             val inputs = linkedMapOf<String, BenchInput>()
             fun input(path: String): String = "$collection/$path".also { key ->
