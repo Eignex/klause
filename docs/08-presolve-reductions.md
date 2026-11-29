@@ -69,6 +69,8 @@ Bound fusion combines matching sides into an equality or refutes crossing bounds
 These reductions preserve the solution set. Affine singleton elimination and
 singleton inequality projection require reconstruction; projection stays off for
 solution-set-sensitive queries.
+An integer alias remaps factors that mention the eliminated column with one stored
+source-target pair. Other coordinates keep their identities.
 Unrepresentable affine constants, partner coefficients or carried-bound arithmetic
 retain the source definition. A residue projection whose numerator exceeds the
 signed word retains its equality, since division can still yield a representable
