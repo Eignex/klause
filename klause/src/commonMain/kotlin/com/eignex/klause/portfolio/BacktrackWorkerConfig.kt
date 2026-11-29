@@ -123,6 +123,9 @@ internal class BacktrackWorkerConfig(
         // The gap is in the portfolio's objective units, which only a worker on the pooled model shares.
         params = params.copy(zeroObjectivePricing = zeroObjectivePricing, toleranceCheck = toleranceCheck,
             optimalityGap = optimalityGap?.takeIf { objective != null && matchedPools?.identity != null })
+        if (workerLabel == "bt/lp-default" && numericalLp && objective != null) {
+            params = params.copy(captureOrdinaryCutoffs = true)
+        }
         onGuidance?.let { observe ->
             val previous = params.branchObserver
             params = params.copy(branchObserver = object : PooledGuidanceObserver {

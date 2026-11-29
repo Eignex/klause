@@ -1645,6 +1645,14 @@ internal class ResumableMinimize(
 
     /** Refutes LP-dominated partial assignments through the shared frame stack. */
     private inner class LpNodePolicy : SearchNodePolicy {
+        private val cutoffJournal = if (
+            params.captureOrdinaryCutoffs && !rebindable && params.assumptions.isEmpty &&
+                params.assumptions.deductions.isEmpty && problem.numBoolVars == 0 && problem.numRealVars > 0
+        ) OrdinaryCutoffJournal().also {
+            println("FINITE_CUT_ORDINARY_CUTOFF_ENABLED worker=bt/lp-default " +
+                "integers=${problem.numIntVars} reals=${problem.numRealVars}")
+        } else null
+
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
             slice.charge()
             if (pausable && slice.workExpired()) return SearchNodeDisposition.Pause
@@ -1688,6 +1696,8 @@ internal class ResumableMinimize(
             }
             val pruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1,
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)
+            if (!deferSimplex) cutoffJournal?.observe(lpBound, externalBound, effectiveBound, bestObj,
+                context.decisionLevel, pruned) { searchSession.decisionPrefix(0) }
             lpEngine.fixingCutoff = Double.NaN
             lpHints?.finishNode(lpEngine.cpAdapter.currentModel?.exactState)
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on
