@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global.internals
 
+import com.eignex.klause.propagation.FinitePropagationWork
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.RevLongArray
@@ -13,24 +14,28 @@ internal class GccCoverResidual private constructor(
     private val variables: Int,
     private val values: Int,
     private val firstCountEdge: Int,
+    private val edges: IntArray,
 ) {
     private val nodes = values + 1
     private val words = (nodes + 63) ushr 6
     private val choices = RevLongArray(state, variables * words)
     private val chosen = RevIntArray(state, variables, -1)
+    private val variableWords = (variables + 63) ushr 6
+    private val assigned = RevLongArray(state, values * variableWords)
+    private val unreachedValues = LongArray(words)
     private val reach = LongArray(nodes * words)
     private val members = LongArray(nodes * words)
     private val component = IntArray(nodes)
     private val unsupported = IntArrayList()
 
-    fun initialize(flow: GccFlowBuilder, edges: IntArray) {
+    fun initialize(flow: GccFlowBuilder) {
         for (i in 0 until variables) {
             for (k in 0 until values) {
                 val edge = edges[i * values + k]
                 if (edge < 0) continue
                 val word = i * words + (k ushr 6)
                 choices[word] = choices[word] or bit(k)
-                if (flow.flowOf(edge) > 0) chosen[i] = k
+                if (flow.flowOf(edge) > 0) setAssignment(i, k, carried = true)
             }
         }
     }
@@ -41,7 +46,18 @@ internal class GccCoverResidual private constructor(
     fun recordChoiceFlow(tail: Int, head: Int, flow: Int) {
         val i = head - 2
         val k = tail - 2 - variables
-        if (flow > 0) chosen[i] = k else if (chosen[i] == k) chosen[i] = -1
+        setAssignment(i, k, carried = flow > 0)
+    }
+
+    private fun setAssignment(i: Int, k: Int, carried: Boolean) {
+        val word = k * variableWords + (i ushr 6)
+        if (carried) {
+            assigned[word] = assigned[word] or bit(i)
+            chosen[i] = k
+        } else {
+            assigned[word] = assigned[word] and bit(i).inv()
+            if (chosen[i] == k) chosen[i] = -1
+        }
     }
 
     fun exclude(i: Int, k: Int) {
@@ -52,6 +68,90 @@ internal class GccCoverResidual private constructor(
     fun chosenValue(i: Int): Int = chosen[i]
 
     fun componentOf(k: Int): Int = component[k]
+
+    // A full flow saturates every supply and drain. Paths between choice endpoints therefore use
+    // only choices and surplus edges. Enumerate them in graph order for the residual BFS.
+    @Suppress("LongParameterList")
+    fun findChoiceRepair(
+        flow: GccFlowBuilder,
+        countEdges: IntArray,
+        variable: Int,
+        value: Int,
+        parent: IntArray,
+        queue: IntArray,
+        work: FinitePropagationWork,
+    ): Boolean {
+        val firstValue = 2 + variables
+        val target = firstValue + value
+        var head = 0
+        var tail = 1
+        queue[0] = 2 + variable
+        unreachedValues.fill(-1L)
+
+        fun discoverValue(k: Int, edge: Int) {
+            val word = k ushr 6
+            unreachedValues[word] = unreachedValues[word] and bit(k).inv()
+            parent[firstValue + k] = edge
+            queue[tail++] = firstValue + k
+        }
+
+        while (head < tail && parent[target] < 0) {
+            val node = queue[head++]
+            when {
+                node == 1 -> for (k in 0 until values) {
+                    work.check()
+                    val edge = countEdges[k] xor 1
+                    if (parent[firstValue + k] < 0 && flow.hasResidual(edge)) discoverValue(k, edge)
+                }
+
+                node < firstValue -> visitUnreachedChoices(node - 2, work) { k, edge -> discoverValue(k, edge) }
+
+                else -> {
+                    val k = node - firstValue
+                    visitAssigned(k, work) { i ->
+                        if (parent[2 + i] == -1) {
+                            parent[2 + i] = edges[i * values + k] xor 1
+                            queue[tail++] = 2 + i
+                        }
+                    }
+                    val edge = countEdges[k]
+                    if (parent[1] < 0 && flow.hasResidual(edge)) {
+                        parent[1] = edge
+                        queue[tail++] = 1
+                    }
+                }
+            }
+        }
+        work.checkNow()
+        return parent[target] >= 0
+    }
+
+    private inline fun visitUnreachedChoices(i: Int, work: FinitePropagationWork, visit: (Int, Int) -> Unit) {
+        val from = chosen[i]
+        val row = i * words
+        for (w in 0 until words) {
+            work.check()
+            var remaining = choices[row + w] and unreachedValues[w]
+            if (w == (from ushr 6)) remaining = remaining and bit(from).inv()
+            while (remaining != 0L) {
+                val k = w * 64 + remaining.countTrailingZeroBits()
+                visit(k, edges[i * values + k])
+                remaining = remaining and (remaining - 1L)
+            }
+        }
+    }
+
+    private inline fun visitAssigned(k: Int, work: FinitePropagationWork, visit: (Int) -> Unit) {
+        val row = k * variableWords
+        for (w in 0 until variableWords) {
+            work.check()
+            var remaining = assigned[row + w]
+            while (remaining != 0L) {
+                visit(w * 64 + remaining.countTrailingZeroBits())
+                remaining = remaining and (remaining - 1L)
+            }
+        }
+    }
 
     fun computeComponents(flow: GccFlowBuilder, countEdges: IntArray) {
         reach.fill(0L)
@@ -131,6 +231,7 @@ internal class GccCoverResidual private constructor(
             variables: Int,
             values: Int,
             firstCountEdge: Int,
+            edges: IntArray,
         ): GccCoverResidual? {
             val nodes = values + 1L
             val words = (nodes + 63L) / 64L
@@ -139,7 +240,7 @@ internal class GccCoverResidual private constructor(
             // scanning the dense choice slots. The full graph also handles large covers with few variables.
             val denseWorkInWords = choiceCells / words
             val fits = nodes * nodes < denseWorkInWords - 2L * variables
-            return if (fits) GccCoverResidual(state, variables, values, firstCountEdge) else null
+            return if (fits) GccCoverResidual(state, variables, values, firstCountEdge, edges) else null
         }
     }
 }

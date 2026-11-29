@@ -95,6 +95,32 @@ class GlobalCardinalityPropagatorTest {
     }
 
     @Test
+    fun `a projected choice repair should restore the opposite sibling support`() {
+        val n = 18
+        val domains = Array(n + 3) { i ->
+            when (i) {
+                0, 2 -> IntDomain(1, 3)
+                1 -> IntDomain(2, 3)
+                n -> IntDomain(0, n - 2L)
+                n + 1, n + 2 -> IntDomain(0, 1)
+                else -> IntDomain(1, 1)
+            }
+        }
+        val factor = GlobalCardinality(
+            IntArray(n) { it }, longArrayOf(1, 2, 3), countVars = IntArray(3) { n + it }, closed = true,
+        )
+        val session = PropagationSession(Problem(0, n + 3, domains, arrayOf(factor)))
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtLeast(0, 2))
+        assertEquals(IntDomain(1, 1), session.intDomain(2))
+
+        session.popToLevel(0)
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 1))
+
+        assertEquals(IntDomain(2, 3), session.intDomain(2))
+    }
+
+    @Test
     fun `an open cover should count a pinned value for both entries`() {
         val factor = GlobalCardinality(
             intArrayOf(0),
