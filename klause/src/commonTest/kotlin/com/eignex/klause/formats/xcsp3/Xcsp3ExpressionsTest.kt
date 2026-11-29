@@ -1,9 +1,9 @@
 package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -67,10 +67,10 @@ class Xcsp3ExpressionsTest {
     }
 
     private fun assertMembers(constraint: String, expected: Set<Long>) {
-        val baked = parse(constraint).problem.bake()
+        val problem = parse(constraint).problem
 
         val actual = (0L..4L).filter { value ->
-            baked.propagate(Assumptions(ints = mapOf(0 to value))) is PropagationResult.Implied
+            problem.propagate(Assumptions(ints = mapOf(0 to value))) is PropagationResult.Implied
         }.toSet()
 
         assertEquals(expected, actual, constraint)
@@ -79,5 +79,6 @@ class Xcsp3ExpressionsTest {
     private fun parse(constraint: String): Xcsp3Problem = Xcsp3.parse(
         """<instance><variables><var id="x">0..4</var><var id="zero">0</var></variables>
             <constraints>$constraint</constraints></instance>""",
+        settings = ProblemSettings(),
     )
 }
