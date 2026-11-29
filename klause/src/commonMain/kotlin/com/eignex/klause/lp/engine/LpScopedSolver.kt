@@ -7,6 +7,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
+import kotlin.time.TimeSource.Monotonic
 
 @Suppress("TooGenericExceptionCaught") // Ownership boundaries preserve arbitrary primary and cleanup failures.
 internal class LpScopedSolver(
@@ -434,13 +435,24 @@ internal class LpScopedSolver(
                     LpFloatAllowance(workLimit, iterationLimit)
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
-                when {
-                    warm == null -> current.resolveBounds(queryAllowance)
-                    allowance != null && current is PersistentLpSolver ->
-                        current.withFloatAllowance(allowance) { current.solve(warm) }
-                    else -> current.solve(warm)
-                }.also {
-                    lastFloatTermination = current.lastTermination
+                val observe = context.onAttribution
+                val started = observe?.let { Monotonic.markNow() }
+                try {
+                    when {
+                        warm == null -> current.resolveBounds(queryAllowance)
+                        allowance != null && current is PersistentLpSolver ->
+                            current.withFloatAllowance(allowance) { current.solve(warm) }
+                        else -> current.solve(warm)
+                    }.also {
+                        lastFloatTermination = current.lastTermination
+                    }
+                } finally {
+                    if (observe != null && started != null) {
+                        val kind = if (current is ComponentLpSolver) "COMPONENT" else "MONOLITHIC"
+                        val route = if (allowance != null) "SCOPED_EXPLICIT" else "SCOPED_DEFAULT"
+                        observe("${route}_$kind", started.elapsedNow().inWholeNanoseconds,
+                            queryAllowance?.work ?: workLimit, (queryAllowance?.iterations ?: iterationLimit).toLong())
+                    }
                 }
             } catch (primary: Throwable) {
                 failure = primary
@@ -642,12 +654,21 @@ internal class LpScopedSolver(
         next: LpExactState,
         token: ExecutionControl,
         projection: LpProjectionMeter? = null,
-    ): Boolean =
-        try {
+    ): Boolean {
+        val observe = context.onAttribution
+        val started = observe?.let { Monotonic.markNow() }
+        val same = state === next
+        return try {
             if (current is ComponentLpSolver) current.adopt(next, token, projection) else current.adopt(next, token)
         } finally {
+            if (observe != null && started != null) {
+                val kind = if (current is ComponentLpSolver) "COMPONENT" else "MONOLITHIC"
+                val edit = if (same) "TOKEN" else "STATE"
+                observe("ADOPT_${kind}_$edit", started.elapsedNow().inWholeNanoseconds, 0L, 0L)
+            }
             if (current is ComponentLpSolver && current.isClosed) retireNumerical()
         }
+    }
 
     private fun retireNumerical() {
         val current = solver ?: return
@@ -854,34 +875,41 @@ internal class LpScopedSolver(
         components: ComponentLpSolver,
         token: ExecutionControl,
         workBudget: Long,
-    ): Boolean = try {
-        val factory = context.engineFactory
-        val adoptScalars = (factory as? LpScalarAdoptionFactory)?.let { it::prepareScalarAdoption }
-        val fork = (factory as? LpScalarForkFactory)?.takeIf { adoptScalars == null }
-        components.appendLocalRows(next, token, workBudget, componentAdmission, fork = fork?.let { copying ->
-            { source, previous, model, warm, childToken, staging ->
-                copying.newScalarFork(source, previous, model, warm, childToken, staging,
-                    componentPricing(model, next.model.n, components.rowOnlyRows))
+    ): Boolean {
+        val observe = context.onAttribution
+        val started = observe?.let { Monotonic.markNow() }
+        return try {
+            val factory = context.engineFactory
+            val adoptScalars = (factory as? LpScalarAdoptionFactory)?.let { it::prepareScalarAdoption }
+            val fork = (factory as? LpScalarForkFactory)?.takeIf { adoptScalars == null }
+            components.appendLocalRows(next, token, workBudget, componentAdmission, fork = fork?.let { copying ->
+                { source, previous, model, warm, childToken, staging ->
+                    copying.newScalarFork(source, previous, model, warm, childToken, staging,
+                        componentPricing(model, next.model.n, components.rowOnlyRows))
+                }
+            }, adoptScalars = adoptScalars) { part, childToken, childWork ->
+                newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
+                    childWork, trackDegeneracy, context.engineFactory,
+                    componentPricing(part, next.model.n, components.rowOnlyRows))
             }
-        }, adoptScalars = adoptScalars) { part, childToken, childWork ->
-            newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
-                childWork, trackDegeneracy, context.engineFactory,
-                componentPricing(part, next.model.n, components.rowOnlyRows))
+        } catch (primary: Throwable) {
+            solver = null
+            closeOwner(components, primary)
+            throw primary
+        } finally {
+            preparationWork = saturatedAdd(preparationWork, components.lastMetrics.workOps)
+            reservedConstructionWork = saturatedAdd(reservedConstructionWork, components.lastReservedConstructionWork)
+            constructionWork = saturatedAdd(constructionWork, components.lastMetrics.preparationOps)
+            preparationRefactorizations += components.lastRefactorizations
+            componentScalarStages += components.lastMetrics.componentScalarStages
+            componentScalarCopies += components.lastMetrics.componentScalarCopies
+            componentScalarAdoptions += components.lastMetrics.componentScalarAdoptions
+            componentRowStages += components.lastMetrics.componentRowStages
+            componentJoinStages += components.lastMetrics.componentJoinStages
+            if (observe != null && started != null) {
+                observe("APPEND_COMPONENT", started.elapsedNow().inWholeNanoseconds, components.lastMetrics.workOps, 0L)
+            }
         }
-    } catch (primary: Throwable) {
-        solver = null
-        closeOwner(components, primary)
-        throw primary
-    } finally {
-        preparationWork = saturatedAdd(preparationWork, components.lastMetrics.workOps)
-        reservedConstructionWork = saturatedAdd(reservedConstructionWork, components.lastReservedConstructionWork)
-        constructionWork = saturatedAdd(constructionWork, components.lastMetrics.preparationOps)
-        preparationRefactorizations += components.lastRefactorizations
-        componentScalarStages += components.lastMetrics.componentScalarStages
-        componentScalarCopies += components.lastMetrics.componentScalarCopies
-        componentScalarAdoptions += components.lastMetrics.componentScalarAdoptions
-        componentRowStages += components.lastMetrics.componentRowStages
-        componentJoinStages += components.lastMetrics.componentJoinStages
     }
 
     private fun recordAppendWork(work: Long?, complete: Boolean = work != null) {
@@ -981,6 +1009,9 @@ internal class LpScopedSolver(
         ordinaryBudget: Long = preparationCeiling(monolithicPreparationWork ?: workLimit),
         allowComponents: Boolean = componentSplit,
     ): Pair<RetainedLpSolver, Basis>? {
+        val observe = context.onAttribution
+        val started = observe?.let { Monotonic.markNow() }
+        val workAtStart = preparationWork
         preparationAttempts++
         var candidate: RetainedLpSolver? = null
         var accepted = false
@@ -1126,6 +1157,15 @@ internal class LpScopedSolver(
             }
             if (!accepted && candidate != null) {
                 closeRejectedCandidate(candidate, recordRejectedAppendWork, failure)
+            }
+            if (observe != null && started != null) {
+                val kind = when {
+                    !accepted -> "DECLINED"
+                    candidate is ComponentLpSolver -> "COMPONENT"
+                    else -> "MONOLITHIC"
+                }
+                observe("PREPARE_$kind", started.elapsedNow().inWholeNanoseconds,
+                    preparationWork - workAtStart, 0L)
             }
         }
     }

@@ -236,6 +236,12 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         recordEngineCost(route, metrics, finished)
     }
 
+    fun observeAttribution(stage: String, nanos: Long, work: Long, pivots: Long) {
+        val key = "ATTRIBUTION_${stage}_${probeRoute.name}"
+        val delta = LpPhaseStats(calls = 1L, nanos = nanos, work = work, pivots = pivots)
+        phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(delta)
+    }
+
     private fun recordEngineCost(
         route: LpRoute, metrics: LpSolveMetrics, finished: Boolean, standaloneComponent: Boolean = false,
     ) {

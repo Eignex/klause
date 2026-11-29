@@ -257,6 +257,7 @@ internal class ResumableMinimize(
     // improvement. rebind replaces it with an empty fragment incumbent.
     private var incumbents = minimizingSampleExchange(problem, params.toleranceCheck)
     private val bestObj: Double get() = incumbents.current()?.objective?.pruningBound ?: Double.POSITIVE_INFINITY
+    private var attributionIncumbents = 0
     private var singleObj: SingleIntObjective? = null
     private var discreteObjective = true
     private var objVarBest: Long? = null
@@ -1242,6 +1243,9 @@ internal class ResumableMinimize(
             return null
         }
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
+        if (params.lpPlan.boundMaxPivots > 0 && attributionIncumbents < 64) {
+            sink.search.noteNativeCount("lpAttributionIncumbentNode${++attributionIncumbents}", sink.search.nodeCount)
+        }
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
             brancher.onSolution(sample)
