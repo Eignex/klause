@@ -204,8 +204,8 @@ internal class LinearAuthority(
             }
         }
         if (pointPolicy != null) {
-            InstalledCutEndpointCensus(prepared, family, cancellation) { stage, count ->
-                pointPolicy?.observe("FiniteCutSinglePinCensus$stage", count)
+            InstalledCutFixedActivityCensus(prepared, family, cancellation) { stage, count ->
+                pointPolicy?.observe("FiniteCutFixedActivityCensus$stage", count)
             }.inspect()
         }
         return result
