@@ -859,11 +859,12 @@ for origins with shared roles within a factor. Before moving an origin shared
 across factors, the sweep checks whether a forced strict order closes a cycle of
 forced orders. Such a conflict cites the bounds and minimum sizes that exclude
 the other separations. Bound reasons reconstruct the blocked ranges at the
-deduction's trail position and cite the origin bounds and size minima of the moving
-box and its obstacles. The variable-size pairwise check detects forced overlap
-even when neither box has a compulsory part. Strict boxes with a zero dimension
-still require pairwise separation. A zero dimension exempts a non-strict box from
-overlap.
+deduction's trail position. An expanded reason selects obstacles whose ranges
+cover the excluded strip, then cites their origin bounds and size minima and
+the moving box's bounds and size minima. The variable-size pairwise check detects
+forced overlap even when neither box has a compulsory part. Strict boxes with a
+zero dimension still require pairwise separation. A zero dimension exempts a
+non-strict box from overlap.
 
 Minimizing a single integer variable over scheduling globals raises its root lower
 bound by a strip-energy floor. Chains of two-variable unit-coefficient rows and
