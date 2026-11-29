@@ -81,6 +81,9 @@ internal enum class GrantObservation {
     RepairTraversalEnter,
     RepairTraversalExit,
     DecisionStop,
+    LocalSearchOffer,
+    GreedyRestartPreparationPause,
+    GreedyRestartPreparationSettlement,
 }
 
 internal const val LS_INSTRUCTIONS_PER_WORK: Double =

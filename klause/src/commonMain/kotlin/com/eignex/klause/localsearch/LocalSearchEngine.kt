@@ -2,6 +2,7 @@
 
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.backtrack.GrantObservation
 import com.eignex.klause.factor.objective.MutableObjectiveBound
 import com.eignex.klause.factor.objective.objectiveSumIsWide
 import com.eignex.klause.factor.scheduling.Cumulative
@@ -38,6 +39,8 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.random.Random
+
+private const val SETTLE_RESTART_PREPARATION_PAUSE = false
 
 // Assignments and payloads belong to each draw; strategy and restart policy belong to the engine. A resumable handle
 // owns the engine exclusively until completion, failure or close. Local search never refutes a model whose
@@ -276,10 +279,14 @@ internal class LocalSearchEngine(
         steps: Sequence<R?>,
         params: LocalSearchParams,
         checkpoint: LocalSearchCheckpoint?,
+        onPause: () -> Unit = {},
     ): R {
         val cursor = steps.iterator()
         while (true) {
-            while (checkpoint != null && params.cancellation()) yield(null)
+            while (checkpoint != null && params.cancellation()) {
+                onPause()
+                yield(null)
+            }
             cursor.next()?.let { return it }
         }
     }
@@ -1355,7 +1362,13 @@ internal class LocalSearchEngine(
         if (checkpoint == null) {
             return greedyInit.pass(state).advance { params.cancellation() }
         }
-        val pass = preparedValue(greedyInit.preparation(state), params, checkpoint)
+        val pass = preparedValue(greedyInit.preparation(state), params, checkpoint) {
+            val instructions = (checkpoint as? LocalSearchRunControl)?.instructions ?: 0L
+            val budget = params.nodeBudget
+            if (instructions > 0L) budget?.observe(GrantObservation.GreedyRestartPreparationPause, instructions)
+            if (SETTLE_RESTART_PREPARATION_PAUSE) onPause()
+            if (instructions > 0L) budget?.observe(GrantObservation.GreedyRestartPreparationSettlement, instructions)
+        }
         while (!pass.advance { params.cancellation() }) {
             onPause()
             yield(null)

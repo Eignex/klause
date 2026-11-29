@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.backtrack.GrantObservation
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.solver.InstructionSlicedSearch
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
@@ -74,6 +75,8 @@ internal class LocalSearchOptimizeRun(
         verdict?.let { return it }
         checkOpen()
         val available = params.nodeBudget?.allowance?.movesLeft() ?: Long.MAX_VALUE
+        params.nodeBudget?.observe(GrantObservation.LocalSearchOffer, control.instructions, available,
+            if (started) 1L else 0L)
         control.offer(global, sliceMillis, sliceInstructions, available, sliceNodes, instructionsPerWork)
         if (control.token() || sliceInstructions == 0L) return null
         if (available == 0L) {
