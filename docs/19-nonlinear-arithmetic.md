@@ -679,7 +679,11 @@ it or every region of an exhaustive split has been refuted.
 
 The exact polynomial kernel also checks mandatory source conjuncts and signed
 polynomial predicates from the active Boolean region. It supplies algebraic
-witnesses and can refute a scope. LP points and rational proposals undergo symbolic repairs. For a
+witnesses and can refute a scope. The source-wide and regional polynomial cursors
+advance alongside the LP search under the same containing allowance. A regional
+cursor retains its premises across LP refinements. If refinement ends without a
+refutation, the cursor can finish checking the region. LP points and rational
+proposals undergo symbolic repairs. For a
 conjunctive equality with a variable, or a function of a variable, on one side, the
 repair assigns that variable the exact value of the other side, through the inverse
 function where needed. These proposals carry no refutation authority; each point

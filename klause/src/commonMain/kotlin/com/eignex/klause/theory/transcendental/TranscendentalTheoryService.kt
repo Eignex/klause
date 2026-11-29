@@ -22,7 +22,6 @@ import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraQuery
 import com.eignex.klause.theory.qfnra.QfNraResult
-import com.eignex.klause.theory.qfnra.solveQfNra
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkCreditPool
@@ -182,7 +181,7 @@ internal class TranscendentalTheoryService(
                             observedBools = bools
                             certifyLpPoint(point, bools, condition)
                         },
-                        complete = { atoms, bools -> completeRegion(atoms, bools, condition, strict) },
+                        complete = { atoms, bools -> prepareRegionCompletion(atoms, bools, condition, strict) },
                     )
                     if (result != null && result != TranscendentalCheckResult.Unknown) return result
                     lpPending = result == null
@@ -221,24 +220,22 @@ internal class TranscendentalTheoryService(
         strict: List<PolynomialRealFormula>,
     ): QfNraQuery = QfNraQuery(
         PolynomialRealFormula.And(listOf(polynomialProposal(formula, transcendental)) + strict),
-        source.boolCount, source.numericCount, QfNraParams(stop, 4096, polynomialLimits), condition.rational,
+        source.boolCount, source.numericCount, QfNraParams(stop, polynomialLimits = polynomialLimits), condition.rational,
     )
 
-    private fun completeRegion(
+    private fun prepareRegionCompletion(
         atoms: List<PolynomialAtom>,
         bools: BooleanArray,
         condition: TranscendentalCondition,
         strict: List<PolynomialRealFormula>,
-    ): TranscendentalCheckResult {
-        val formula = polynomialRegion(atoms, source.numericCount, transcendental)
-            ?: return TranscendentalCheckResult.Unknown
-        val result = solveQfNra(PolynomialRealFormula.And(listOf(formula) + strict), source.boolCount,
-            source.numericCount, QfNraParams(stop, 4096, polynomialLimits), condition.rational)
-        if (result is QfNraResult.Unsatisfiable) return TranscendentalCheckResult.Refuted
-        val assigned = (result as? QfNraResult.Satisfiable)?.assignment ?: return TranscendentalCheckResult.Unknown
-        val point = List(source.numericCount) { arithmetic.scalar(assigned.realValue(it)) }
-        return certify(point, bools, condition)?.let { TranscendentalCheckResult.Witness(it) }
-            ?: TranscendentalCheckResult.Unknown
+    ): TranscendentalPolynomialCompletion? {
+        val formula = polynomialRegion(atoms, source.numericCount, transcendental) ?: return null
+        val query = QfNraQuery(PolynomialRealFormula.And(listOf(formula) + strict), source.boolCount,
+            source.numericCount, QfNraParams(stop, polynomialLimits = polynomialLimits), condition.rational)
+        return TranscendentalPolynomialCompletion(query) { assignment ->
+            val point = List(source.numericCount) { arithmetic.scalar(assignment.realValue(it)) }
+            certify(point, bools, condition)
+        }
     }
 
     private fun certifyLpPoint(

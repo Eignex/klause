@@ -51,7 +51,7 @@ internal class TranscendentalLpSearch(
 
     fun advance(
         accept: (List<BigFraction>, BooleanArray) -> TranscendentalWitness?,
-        complete: (List<PolynomialAtom>, BooleanArray) -> TranscendentalCheckResult,
+        complete: (List<PolynomialAtom>, BooleanArray) -> TranscendentalPolynomialCompletion?,
     ): TranscendentalCheckResult? = try {
         advanceScope(accept, complete)
     } catch (_: PolynomialResourceLimit) {
@@ -60,7 +60,7 @@ internal class TranscendentalLpSearch(
 
     private fun advanceScope(
         accept: (List<BigFraction>, BooleanArray) -> TranscendentalWitness?,
-        complete: (List<PolynomialAtom>, BooleanArray) -> TranscendentalCheckResult,
+        complete: (List<PolynomialAtom>, BooleanArray) -> TranscendentalPolynomialCompletion?,
     ): TranscendentalCheckResult? {
         arithmetic.step()
         val region = active ?: run {
@@ -70,40 +70,61 @@ internal class TranscendentalLpSearch(
             capture(next).also { active = it }
         }
         if (scope == null && pending.isEmpty()) {
-            active = null
-            return if (regions == null) finished() else null
+            return if (region.lpIncomplete) completeWithoutLp(region, complete) else finishRegion()
         }
         val current = scope ?: openScope(region, pending.removeLast())
         val solved = current?.lp?.solve()
         arithmetic.step()
         if (solved.exactConflict()) {
             retire()
-            return if (regions == null && pending.isEmpty()) finished() else null
+            return if (pending.isEmpty() && !region.lpIncomplete) finishRegion() else null
         }
         val point = solved?.exactPrimal
         if (current != null && point != null) {
             if (refineFixedArguments(current, point)) return null
             accept(point, region.bools)?.let { return TranscendentalCheckResult.Witness(it) }
         }
-        if (!region.exactChecked) {
-            region.exactChecked = true
-            when (val exact = complete(region.atoms, region.bools)) {
-                is TranscendentalCheckResult.Witness -> return exact
-                TranscendentalCheckResult.Refuted -> {
-                    retire()
-                    pending.clear()
-                    active = null
-                    return if (regions == null) finished() else null
-                }
-                TranscendentalCheckResult.Unknown -> Unit
-            }
+        when (val exact = advanceExact(region, complete)) {
+            is TranscendentalCheckResult.Witness -> return exact
+            TranscendentalCheckResult.Refuted -> return finishRegion()
+            TranscendentalCheckResult.Unknown, null -> Unit
         }
-        if (current != null && point != null && refine(current, point)) {
-            return if (scope == null && regions == null && pending.isEmpty()) finished() else null
-        }
-        incomplete = true
+        if (current != null && point != null && refine(current, point)) return null
+        region.lpIncomplete = true
         retire()
         return null
+    }
+
+    private fun advanceExact(
+        region: Region,
+        complete: (List<PolynomialAtom>, BooleanArray) -> TranscendentalPolynomialCompletion?,
+    ): TranscendentalCheckResult? {
+        if (region.exactFinished) return TranscendentalCheckResult.Unknown
+        val cursor = region.exact ?: complete(region.atoms, region.bools).also { region.exact = it }
+        val result = if (cursor == null) TranscendentalCheckResult.Unknown else cursor.advance() ?: return null
+        region.close()
+        return result
+    }
+
+    private fun completeWithoutLp(
+        region: Region,
+        complete: (List<PolynomialAtom>, BooleanArray) -> TranscendentalPolynomialCompletion?,
+    ): TranscendentalCheckResult? = when (val exact = advanceExact(region, complete)) {
+        null -> null
+        is TranscendentalCheckResult.Witness -> exact
+        TranscendentalCheckResult.Refuted -> finishRegion()
+        TranscendentalCheckResult.Unknown -> {
+            incomplete = true
+            finishRegion()
+        }
+    }
+
+    private fun finishRegion(): TranscendentalCheckResult? {
+        retire()
+        pending.clear()
+        active?.close()
+        active = null
+        return if (regions == null) finished() else null
     }
 
     private fun finished() = if (incomplete) TranscendentalCheckResult.Unknown else TranscendentalCheckResult.Refuted
@@ -240,6 +261,8 @@ internal class TranscendentalLpSearch(
 
     override fun close() {
         retire()
+        active?.close()
+        active = null
         pending.clear()
     }
 
@@ -249,7 +272,15 @@ internal class TranscendentalLpSearch(
         (boundConflict != null || rationalConflict != null || farkasRay != null)
 
     private class Region(val atoms: List<PolynomialAtom>, val bools: BooleanArray) {
-        var exactChecked = false
+        var exact: TranscendentalPolynomialCompletion? = null
+        var exactFinished = false
+        var lpIncomplete = false
+
+        fun close() {
+            exact?.close()
+            exact = null
+            exactFinished = true
+        }
     }
     private class Scope(val lp: PolynomialLpRelaxation, val window: Map<Int, EnvelopeInterval>) {
         val queriedBounds = HashSet<Int>()
