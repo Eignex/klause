@@ -87,7 +87,8 @@ class LinearProofLearningTest {
             assertEquals(missing, match.missing?.coordinate)
             assertEquals(
                 SourceEvidenceCheck.Checked,
-                SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence),
+                SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope))
+                    .verify(match.evidence),
             )
             assertNull(policy.find(region, allowUnit = false) { null })
         }
