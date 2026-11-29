@@ -164,6 +164,10 @@ Bounds prune only against checked incumbents, and pruning supplies no learned
 clause. Exhaustion publishes an optimum, unattained limit or refutation; a stopped
 branch withholds these claims.
 
+An open-integer worker retains an unfinished exact objective image before
+committing the decision that requested it. A scheduling pause preserves that
+assertion and its work, and a local undecided check leaves its sibling eligible.
+
 Resumable traversal forwards its containing deadline and work meter to the shared
 session. Clause maintenance and arithmetic completion debit that same cumulative
 allowance across slices.
