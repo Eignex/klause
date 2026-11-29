@@ -28,6 +28,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -68,18 +69,21 @@ class SmtGmiFeasibilityTest {
             assertTrue(lp.assertBound(3, false, zero, SearchAtomPremise.Asserted(guard)))
             val guarded = lp.state
 
-            val conflict = assertIs<SmtGmiFeasibility.Conflict>(trySmtGmi(
+            val guardedTrial = assertIs<SmtGmiFeasibility.Trial>(prepareSmtGmi(
                 lp, hint, point, context, LpSolveContext.Production, ExecutionControl.Never,
             ) { _, _ -> })
+            val conflict = assertIs<SmtGmiFeasibility.Conflict>(guardedTrial.solve())
             assertContentEquals(intArrayOf(1), conflict.explanation.literals)
             assertSame(guarded, lp.state)
 
             context.popTo(0)
             assertIs<ComponentResult.Consistent>(context.push(SearchDecision.Bool(1)))
             val sibling = lp.state
-            val witness = assertIs<SmtGmiFeasibility.Point>(trySmtGmi(
+            assertNull(guardedTrial.solve())
+            val siblingTrial = assertIs<SmtGmiFeasibility.Trial>(prepareSmtGmi(
                 lp, hint, point, context, LpSolveContext.Production, ExecutionControl.Never,
             ) { _, _ -> })
+            val witness = assertIs<SmtGmiFeasibility.Point>(siblingTrial.solve())
             assertEquals(listOf(BigFraction.ZERO, BigFraction.of(BIG_ONE, bigIntOf(3))), witness.values)
             assertSame(sibling, lp.state)
         }

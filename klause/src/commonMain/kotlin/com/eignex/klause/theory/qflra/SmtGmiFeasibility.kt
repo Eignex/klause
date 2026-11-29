@@ -39,18 +39,20 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 
 internal sealed interface SmtGmiFeasibility {
-    data class Point(val values: List<BigFraction>) : SmtGmiFeasibility
-    data class Conflict(val explanation: SearchExplanation) : SmtGmiFeasibility
+    sealed interface Decision : SmtGmiFeasibility
+
+    data class Point(val values: List<BigFraction>) : Decision
+    data class Conflict(val explanation: SearchExplanation) : Decision
+    class Trial(val solve: () -> Decision?) : SmtGmiFeasibility
 }
 
-internal fun trySmtGmi(
+internal fun prepareSmtGmi(
     lp: LpPropagator,
     hint: SmtGmiBasis,
     point: List<BigFraction>,
     context: SearchContext,
     solveContext: LpSolveContext,
     stop: ExecutionControl,
-    admitTrial: () -> Boolean = { true },
     onStage: (String, Long) -> Unit,
 ): SmtGmiFeasibility? {
     val source = lp.state ?: return null
@@ -68,10 +70,23 @@ internal fun trySmtGmi(
     if (budget()) return null
     onStage("GMI_SEPARATED", 1L)
     if (cut.terms.isEmpty()) return SmtGmiFeasibility.Conflict(premises)
-    if (!admitTrial()) {
-        onStage("GMI_TRIAL_BACKOFF", 1L)
-        return null
+    return SmtGmiFeasibility.Trial {
+        tryCutTrial(lp, source, hint, cut, premises, context, solveContext, budget, onStage)
     }
+}
+
+private fun tryCutTrial(
+    lp: LpPropagator,
+    source: LpExactState,
+    hint: SmtGmiBasis,
+    cut: CheckedTableauGmi,
+    premises: SearchExplanation,
+    context: SearchContext,
+    solveContext: LpSolveContext,
+    budget: GmiWork,
+    onStage: (String, Long) -> Unit,
+): SmtGmiFeasibility.Decision? {
+    if (lp.state !== source || source.depth != context.decisionLevel) return null
     val trial = prepareCutTrial(source, cut, premises, budget, onStage) ?: return null
     val warm = hint.basis.extended(source.model, trial.model) ?: return null
     if (budget() || !context.consumeCheck()) return null

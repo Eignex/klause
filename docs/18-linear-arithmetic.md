@@ -376,7 +376,8 @@ expression. Other nonzero free directions make the row ineligible.
 The cut's equation and bound premises must still be active. When the opposite
 bounds rule out enough deviation to satisfy the cut, their premises join the
 conflict. Otherwise, the component can enter a separating cut into a temporary
-LP scope. An inconclusive trial puts later trials on deterministic exponential
+LP scope once the reduction or source point proposes an integer split. An
+inconclusive trial puts later trials on deterministic exponential
 backoff. Exact separation and direct conflicts remain available. Separation,
 LP construction and certification share the probe allowance. The scope is
 retired before returning to search. A checked LP conflict cites the cut's
