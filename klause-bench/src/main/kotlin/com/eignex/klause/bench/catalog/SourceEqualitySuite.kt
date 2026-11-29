@@ -9,5 +9,9 @@ internal object SourceEqualitySuite {
             vendored(name, expected = if (name == "real-inconsistent") Expected.Unsat else Expected.Sat,
                 relPath = "source-equalities-v1/$name.smt2", tags = setOf("source-equalities"))
         }
+        for (name in listOf("band-32", "band-56", "dense-24", "wide-32", "singular-32")) {
+            vendored(name, expected = if (name == "singular-32") Expected.Unsat else Expected.Sat,
+                relPath = "exact-basis-4877/$name.smt2", tags = setOf("exact-basis-4877"))
+        }
     }
 }
