@@ -6,6 +6,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.executionKind
+import org.junit.BeforeClass
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,6 +15,15 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class MpsModeTest {
+    companion object {
+        @JvmStatic
+        @BeforeClass
+        fun initializeSolver() {
+            val arguments = MpsModeTest().pinnedCoreArguments("--exact", "-s")
+            captureStdout { runCli(arguments) }
+        }
+    }
+
     @Test
     fun `disabled source templates should preserve prepared MPS search results`() {
         val relative = "klause-bench/smoke-corpus/lp-component-split/cover-2x3.mps"
@@ -186,10 +196,8 @@ class MpsModeTest {
 
     @Test
     fun `a pinned core worker should report unsupported numerical integer costs as a configuration error`() {
-        val arguments = finiteOptimumArguments(
-            "--presolve", "off", "--param", "arms=1",
-            "--param", "bt-arm=core-guided", "--source-absolute-tolerance", "0.0000001",
-            "--source-relative-tolerance", "0.000000001",
+        val arguments = pinnedCoreArguments(
+            "--source-absolute-tolerance", "0.0000001", "--source-relative-tolerance", "0.000000001",
         )
         var code = -1
         var output = ""
@@ -202,15 +210,19 @@ class MpsModeTest {
 
     @Test
     fun `a pinned core worker should solve exact integer costs with closed bounds`() {
-        val arguments = finiteOptimumArguments(
-            "--presolve", "off", "--exact", "-s", "--param", "arms=1", "--param", "bt-arm=core-guided",
-        )
+        val arguments = pinnedCoreArguments("--exact", "-s")
 
         val text = captureStdout { assertEquals(0, runCli(arguments)) }
 
-        assertTrue("o 2" in text.lines(), text)
-        assertTrue(text.lines().any { it.startsWith("c arm.bt/core-guided=") }, text)
+        val lines = text.lines()
+        assertTrue("s OPTIMUM FOUND" in lines, text)
+        assertTrue("o 2" in lines, text)
+        val queries = lines.firstOrNull { it.startsWith("c nativeCoreQueryCount=") }
+        assertTrue((queries?.substringAfter('=')?.toLongOrNull() ?: 0L) > 0L, text)
     }
+
+    private fun pinnedCoreArguments(vararg flags: String): Array<String> =
+        finiteOptimumArguments("--presolve", "off", "--param", "arms=1", "--param", "bt-arm=core-guided", *flags)
 
     private fun finiteOptimum(vararg flags: String): String {
         val arguments = finiteOptimumArguments(*flags)
