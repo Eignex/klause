@@ -147,6 +147,7 @@ private class PartitionSequenceReader(
         val members = ArrayList<IntArray>()
         val positionClass = IntArray(positions.size)
         for (position in positionClass.indices) {
+            if (++visits % PARTITION_BATCH == 0) yield(null)
             val label = positions[position]
             val index = classIds.getOrDefault(label, -1)
             positionClass[position] = if (index >= 0) index else members.size
