@@ -78,6 +78,8 @@ data class FixedWorkRequest(
     val warmups: Int,
     /** Retained trajectory rows for the measured invocation. */
     val traceRows: Int,
+    /** Optional work grant per learned-store maintenance attempt. */
+    val learnedMemoryWork: Long? = null,
 )
 
 /** Child JVM entry: `REQUEST.json OUTPUT-DIRECTORY`. */
@@ -151,6 +153,7 @@ object FixedWorkSatMeasurement {
                 val params = base.copy(
                     nativeSat = true,
                     cancellation = stop,
+                    learnedMemoryWork = request.learnedMemoryWork ?: base.learnedMemoryWork,
                     variableSelector = Variables(base.variableSelector, trajectory),
                     valueSelector = Values(base.valueSelector, trajectory),
                     onEvent = { event ->
@@ -202,6 +205,7 @@ object FixedWorkSatMeasurement {
             put("unit", request.unit.label)
             put("limit", request.limit)
             put("deadlineMillis", request.deadlineMillis)
+            put("learnedMemoryWork", request.learnedMemoryWork)
             put("engine", buildJsonObject {
                 put("kind", "resumable-backtrack")
                 put("nativeSatRequested", true)
@@ -233,6 +237,11 @@ object FixedWorkSatMeasurement {
                 put("rootPropagationWork", counters.rootPropagationWork.sum.toLong())
             })
             put("trajectory", trajectory.json())
+            put("cleanup", buildJsonObject {
+                for ((key, count) in counters.learning) {
+                    if (key.startsWith("learnedCap") || key == "learnedMetadataPendingRows") put(key, count)
+                }
+            })
             put("nativeSatClaim", result is SolveResult.Sat)
             put("nativeUnsatClaim", result is SolveResult.Unsat)
             put("independentSourceValidation", false)
