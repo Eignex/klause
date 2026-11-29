@@ -1,5 +1,7 @@
 package com.eignex.klause.formats.xcsp3
 
+import com.eignex.util.arrays.binarySearchLong
+
 internal fun parseSetIntervals(body: String): List<IntRange> =
     body.split(',').mapNotNull { raw ->
         val token = raw.trim()
@@ -71,7 +73,7 @@ internal class SetIntervalValues(intervals: List<IntRange>) : AbstractList<Int>(
 
     override fun get(index: Int): Int {
         if (index < 0 || index >= size) throw IndexOutOfBoundsException("set member index $index")
-        val found = ends.binarySearch(index.toLong() + 1L)
+        val found = ends.binarySearchLong(index.toLong() + 1L)
         val run = if (found >= 0) found else -found - 1
         val offset = if (run == 0) 0L else ends[run - 1]
         return (runs[run].first.toLong() + index - offset).toInt()
