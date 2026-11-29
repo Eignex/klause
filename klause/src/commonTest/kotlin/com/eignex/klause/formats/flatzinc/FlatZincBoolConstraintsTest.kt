@@ -47,8 +47,8 @@ class FlatZincBoolConstraintsTest {
         val model = FlatZincParser(FlatZincLexer("solve satisfy;")).parse()
         val compiler = FlatZincCompiler(model)
         val bool = compiler.newBool()
-        val positive = compiler.booleanElementView(Lit.make(bool, true))
-        val negative = compiler.booleanElementView(Lit.make(bool, false))
+        val positive = compiler.booleanIntegerView(Lit.make(bool, true))
+        val negative = compiler.booleanIntegerView(Lit.make(bool, false))
         val problem = Problem.of(1, compiler.intDomains.size, compiler.intDomains.toTypedArray(), compiler.factors)
 
         val session = PropagationSession(problem)
