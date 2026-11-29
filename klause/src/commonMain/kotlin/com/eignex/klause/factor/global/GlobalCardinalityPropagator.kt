@@ -10,8 +10,8 @@ import com.eignex.klause.factor.table.internals.allEventWatches
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
-import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.SurvivorRestrictionHistory
 import com.eignex.klause.propagation.boundLiteral
@@ -35,7 +35,7 @@ internal class GlobalCardinalityPropagator(
     private val presents: IntArray,
     private val definitelyPresentGccFn: (Int, PropagationState) -> Boolean,
     private val definitelyAbsentGccFn: (Int, PropagationState) -> Boolean,
-) : InterruptiblePropagator {
+) : Propagator {
 
     private val cover = coverGroups.values
     private val coverIndexByValue = coverGroups.indexByValue
@@ -418,11 +418,6 @@ internal class GlobalCardinalityPropagator(
         return true
     }
 
-    override fun interrupted(state: PropagationState, factorId: Int) {
-        // The drained delta may contain unprocessed choices, and completed repairs still need filtering.
-        (state.refPayload[factorId] as? GccPropCache)?.rescanAfterInterruption = true
-    }
-
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val cache = (state.refPayload[factorId] as? GccPropCache) ?: run {
             val fresh = GccPropCache(state, arrayOfNulls(intVars.size))
@@ -504,10 +499,7 @@ internal class GlobalCardinalityPropagator(
             tightenVariableCounts(state, cvArr, effectiveXs, counted, definite, possible)
         }
         if (!countsFeasible) return false
-        if (xs.isEmpty() || maybeXs.isNotEmpty()) {
-            cache.rescanAfterInterruption = false
-            return true
-        }
+        if (xs.isEmpty() || maybeXs.isNotEmpty()) return true
         val lo = coverGroups.lowerBounds ?: IntArray(m)
         val hi = coverGroups.upperBounds ?: IntArray(m) { n }
         if (cvArr != null) {
@@ -563,7 +555,7 @@ internal class GlobalCardinalityPropagator(
             if (countsChanged) {
                 // Capacity increases can provide the residual paths needed to repair decreases.
                 replay.growCountCapacities(flow, lo, hi, remainingTotal)
-                needResolve = !replay.setCountCapacities(flow, lo, hi, remainingTotal)
+                needResolve = !cache.repairResidual { replay.setCountCapacities(flow, lo, hi, remainingTotal) }
             }
             var touchedFlow = countsChanged
 
@@ -575,7 +567,7 @@ internal class GlobalCardinalityPropagator(
                     val e = xToCovEdgeIdx[i * m + k]
                     if (e < 0 || cover[k] in d || flow.capacity(e) == 0) continue
                     touchedFlow = true
-                    if (needResolve || !flow.setCapacity(e, 0)) {
+                    if (needResolve || !cache.repairResidual { flow.setCapacity(e, 0) }) {
                         needResolve = true
                     } else {
                         flow.coverResidual?.exclude(i, k)

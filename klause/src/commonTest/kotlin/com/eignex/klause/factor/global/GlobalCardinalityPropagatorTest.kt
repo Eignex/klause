@@ -247,6 +247,43 @@ class GlobalCardinalityPropagatorTest {
 
     @Test
     fun `a count sibling should restore supported residual choices`() {
+        val problem = denseVariableCountProblem()
+        val session = PropagationSession(problem)
+        val lastCount = problem.numIntVars - 1
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtLeast(lastCount, 1))
+        assertEquals(IntDomain(3, 3), session.intDomain(0))
+
+        session.popToLevel(0)
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(lastCount, 0L))
+        assertEquals(IntDomain(1, 2), session.intDomain(0))
+    }
+
+    @Test
+    fun `retracting an interrupted count repair should preserve sibling supports`() {
+        val problem = denseVariableCountProblem()
+        val lastCount = problem.numIntVars - 1
+        val state = PropagationState(problem, Assumptions.None)
+        state.beginRootFixpoint().forEach { }
+        while (state.rootFixpointPending) check(state.advanceRootFixpoint(ExecutionControl.Never) == null)
+        state.undoLogging = true
+        val root = state.mark()
+        state.currentLevel = 1
+        check(state.setIntMinAsDecision(lastCount, 1))
+        state.beginSeedFixpoint().forEach { }
+        var polls = 0
+
+        assertNull(state.advanceRootFixpoint(ExecutionControl { ++polls >= 2 }))
+        assertTrue(state.rootFixpointPending)
+        state.undoTo(root)
+        state.currentLevel = 1
+        check(state.setIntMaxAsDecision(lastCount, 0))
+
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertEquals(IntDomain(1, 2), state.intDomains[0])
+    }
+
+    private fun denseVariableCountProblem(): Problem {
         val n = 18
         val m = 3
         val factor = GlobalCardinality(
@@ -259,14 +296,7 @@ class GlobalCardinalityPropagatorTest {
                 else -> IntDomain(0, n.toLong())
             }
         }
-        val session = PropagationSession(Problem(0, n + m, domains, arrayOf(factor)))
-
-        assertIs<PropagationResult.Implied>(session.pinIntAtLeast(n + m - 1, 1))
-        assertEquals(IntDomain(m.toLong(), m.toLong()), session.intDomain(0))
-
-        session.popToLevel(0)
-        assertIs<PropagationResult.Implied>(session.pinIntAtMost(n + m - 1, 0L))
-        assertEquals(IntDomain(1, m - 1L), session.intDomain(0))
+        return Problem(0, n + m, domains, arrayOf(factor))
     }
 
     @Test
