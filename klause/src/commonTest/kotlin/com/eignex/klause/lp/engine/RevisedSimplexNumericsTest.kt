@@ -151,6 +151,26 @@ class RevisedSimplexNumericsTest {
     }
 
     @Test
+    fun `a bound flip found on carried values should certify after a refresh`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(0L, 20L)
+        val flip = builder.addVar(0L, 1L, cost = 1L)
+        val finishing = builder.addVar(0L, 20L, cost = 2L)
+        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
+        builder.addRow(intArrayOf(x, flip, finishing), longArrayOf(-10L, 1L, 1L), Relation.GE, 0L)
+        repeat(62) { builder.addRow(intArrayOf(finishing), longArrayOf(1L), Relation.LE, 20L + it) }
+        val authority = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val model = assertNotNull(LpExactState(authority).toWorkingModel())
+        RevisedSimplex(model).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            assertTrue(solver.lastMetrics.dualLeavingIndexedSelections > 0L)
+            assertEquals(VarStatus.AT_UPPER, result.basis.status[flip])
+            assertEquals(LpVerdict.ATTAINED_OPTIMUM, certifyLpResult(model, solver, result).verdict)
+        }
+    }
+
+    @Test
     fun `a failed near tolerance rebuild should decline without an infeasibility claim`() {
         lateinit var factors: FailingRefactorBasisSolver
         val simplex = RevisedSimplex(

@@ -79,7 +79,14 @@ Columns with at most eight stored entries price and accumulate directly from the
 installed CSC arrays. Wider sparse columns use Koblas's validated scalar kernels
 for pricing, scatter, accumulation and basis residuals. Dual leaving
 selection uses verified Devex, reselecting when a maintained weight falls below
-`0.25 * norm(rho)^2`. Entering selection uses a scaled Harris window, a ministep
+`0.25 * norm(rho)^2`. A scan on refreshed basic values can seed a packed index
+of violated rows. Carried pivots maintain membership and scores on the entering
+spike's support, including the changed heading at the pivot row. Devex
+verification reprices the selected row. The index admits bases of at least 64
+rows with at most one eighth of the rows violated and falls back to the scan
+when the spike or violations are dense. Ties prefer the lowest row index in
+both paths. An empty index on carried values requests a fresh scan of every
+row before accepting feasibility. Entering selection uses a scaled Harris window, a ministep
 floor and a breakpoint walk. Zero-objective solves choose between `MIN_BOUND_SUPPORT`
 (default) and `LARGEST_PIVOT`. Refactorization responds to backend requests, sampled
 residuals, factor fill or per-solve work growth, and a hard update cap. Unavoidable
