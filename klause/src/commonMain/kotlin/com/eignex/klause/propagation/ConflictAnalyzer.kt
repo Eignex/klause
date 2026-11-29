@@ -39,8 +39,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     fun lastBumpIntVars(): IntArrayList = lastResolvent.bumpIntVars
 
     inline fun <T> withoutUnappliedIntegerRows(action: () -> T): T {
-        // With no source Booleans the fallback cannot trigger shared Boolean conflict analysis.
-        if (!state.integerRowLearning || state.problem.numBoolVars != 0 || state.historicalTableReasons) return action()
+        if (!state.integerRowLearning || state.historicalTableReasons) return action()
         val previous = withholdIntegerRows
         withholdIntegerRows = true
         return try {
@@ -256,12 +255,15 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                     if (!supported) state.arithmeticLearningTrace?.record("integer.decline.seed-source")
                 }
             }?.let {
-                if (withholdIntegerRows) {
-                    if (it.asserting && it.literals.isNotEmpty()) state.integerRowModelBlockSkips++
-                    null
-                } else {
-                    IntegerConflictLearner(state).learn(seedFactorId, currentLevel, it)
+                if (withholdIntegerRows && keepsModelBlockClause(seedReason, it)) {
+                    if (it.asserting && it.literals.isNotEmpty()) {
+                        state.integerRowModelBlockSkips++
+                        if (state.problem.numBoolVars != 0) state.integerRowMixedModelBlockSkips++
+                    }
+                    lastResolvent = clauseResolvent
+                    return it
                 }
+                IntegerConflictLearner(state).learn(seedFactorId, currentLevel, it)
             }
             if (fallback !is AnalysisResult.Learned) {
                 state.arithmeticLearningTrace?.record("integer.decline.no-clausal-fallback")
@@ -323,6 +325,13 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             state.arithmeticLearningTrace?.clause("analysis.clause-result", it.literals, state)
         }
         return result
+    }
+
+    private fun keepsModelBlockClause(seedReason: IntArray, fallback: AnalysisResult.Learned): Boolean {
+        val booleans = state.problem.numBoolVars
+        // The component publishes all-Boolean explanations and PB analysis requires a Boolean seed.
+        return booleans == 0 || fallback.literals.any { Lit.variable(it) >= booleans } &&
+            (pbResolvent == null || seedReason.any { Lit.variable(it) >= booleans })
     }
 
     private fun historicalTableResolution(seedReason: IntArray, currentLevel: Int): AnalysisResult {
