@@ -490,6 +490,7 @@ class OpenTheoryEngine internal constructor(
                 ) SearchBranchSelection.Priority(listOf(SearchBranchKind.Boolean, SearchBranchKind.Arithmetic,
                     SearchBranchKind.Finite)) else SearchBranchSelection.Default,
             )
+            (planned.theory as? ExactLiraSearchComponent)?.finishCertificationProbeBegin()
             handedOff = true
             return OpenTheoryStart.Running(OpenTheoryRun(planned, run, prepared, stats, state, params))
         } catch (primary: Throwable) {

@@ -388,6 +388,7 @@ internal fun certifyLpResult(
     reconstructionLimits: ReconstructionLimits = ReconstructionLimits(),
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
     certificationGrant: (() -> LpCertificationGrant)? = null,
+    certificationProbe: ExactCertificationProbe? = null,
 ): CertifiedLpResult {
     require(certificationGrant == null ||
         (observer != null && (claim == LpClaim.ATTAINED_OPTIMUM || claim == LpClaim.FEASIBLE_COMPLETION)))
@@ -399,7 +400,7 @@ internal fun certifyLpResult(
         val certified = certifyLpResultWithin(
             model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
             continuationLimits, fullContinuation, refinement, sparsePointRecovery, claim, pairing,
-            reconstructionLimits, basisLimits, certificationGrant,
+            reconstructionLimits, basisLimits, certificationGrant, certificationProbe,
         )
         completed = true
         if (observer !is LpClaimObservation) observation?.finish(certified, certified.certificationReused)
@@ -439,6 +440,7 @@ private fun certifyLpResultWithin(
     reconstructionLimits: ReconstructionLimits = ReconstructionLimits(),
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
     certificationGrant: (() -> LpCertificationGrant)?,
+    certificationProbe: ExactCertificationProbe?,
 ): CertifiedLpResult {
     val meteredProofs = certificationGrant != null
     val continueFeasibility = !meteredProofs || claim == LpClaim.FEASIBLE_COMPLETION
@@ -468,7 +470,7 @@ private fun certifyLpResultWithin(
         }
     }
     val certificationStarted = refinement?.let { TimeSource.Monotonic.markNow() }
-    if (!model.finiteExactInput()) {
+    if (!certificationProbe.measureExact("INPUT") { model.finiteExactInput() }) {
         (observer as? LpClaimObservation)?.refuse("UNSUPPORTED_INPUT")
         return CertifiedLpResult(null, null, null, null, null, false, { null })
     }
@@ -490,22 +492,28 @@ private fun certifyLpResultWithin(
             (observer as? LpClaimObservation)?.refuse("UNSUPPORTED_SCOPE")
             return CertifiedLpResult(null, null, null, null, null, false, { null })
         }
-        val remembered = counterResults?.read(model, policy)
+        val remembered = certificationProbe.measureExact("RETAINED_READ") { counterResults?.read(model, policy) }
         if (remembered != null && claim.satisfiedBy(remembered) && !stopped()) {
             return CertifiedLpResult(result, remembered.bound, remembered.witness, null, null,
                 model.hasIntegralObjective(), { null }, certificationReused = true)
         }
         if (result != null && claim == LpClaim.BOUND) {
-            val direct = certifyLpBound(model, result.duals, observer, policy)
-                ?: (solver as? ComponentLpSolverCapability)?.exactBound(observer, policy)
+            val direct = certificationProbe.measureExact("DIRECT_BOUND") {
+                certifyLpBound(model, result.duals, observer, policy)
+                    ?: (solver as? ComponentLpSolverCapability)?.exactBound(observer, policy)
+            }
             val checked = if (direct == null && !stopped()) {
-                certifyLpBoundOnly(model, result.duals, reconstructionLimits, cancellation,
-                    observer, policy, result.basis)
+                certificationProbe.measureExact("RECONSTRUCT_BOUND") {
+                    certifyLpBoundOnly(model, result.duals, reconstructionLimits, cancellation,
+                        observer, policy, result.basis)
+                }
             } else
                 null
             val certified = CertifiedLpResult(result, direct ?: checked?.bound, null, null, null,
                 model.hasIntegralObjective(), { null }, reconstruction = checked?.metrics)
-            if (!stopped()) counterResults?.remember(model, certified, policy)
+            if (!stopped()) certificationProbe.measureExact("RETAINED_WRITE") {
+                counterResults?.remember(model, certified, policy)
+            }
             return if (stopped()) CertifiedLpResult(null, null, null, null, null, false, { null }) else certified
         }
         if (continueFeasibility && solver.solvedExactState !== state &&
@@ -514,7 +522,7 @@ private fun certifyLpResultWithin(
                     (solver.recessionDirection == null && continuationTarget().basis != null)
                 )
         ) {
-            val continued = continueExactLp(
+            val continued = certificationProbe.measureExact("CONTINUATION") { continueExactLp(
                 model,
                 continuationTarget().basis,
                 continuationCache,
@@ -522,7 +530,7 @@ private fun certifyLpResultWithin(
                 continuationGrant(),
                 fullEffort = fullContinuation,
                 targetMetrics = continuationTarget().metrics,
-            )
+            ) }
             pairing?.observe(continued, LpContinuationSite.EARLY, result != null)
             reportContinuation(continued.metrics)
             val accepted = policy.acceptNullable(LpCertifier.RATIONAL, continued.takeIf { it.metrics.success })
@@ -555,7 +563,7 @@ private fun certifyLpResultWithin(
             earlyWitness = point
         }
     }
-    val remembered = counterResults?.read(model, policy)
+    val remembered = certificationProbe.measureExact("RETAINED_READ") { counterResults?.read(model, policy) }
     val component = solver as? ComponentLpSolverCapability
     val direct = result?.takeUnless {
         meteredProofs || claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION
@@ -597,7 +605,7 @@ private fun certifyLpResultWithin(
             (capturedTarget?.metrics?.work ?: 0L)
         val directAllocation = (reconstruction?.metrics?.allocation ?: 0L) +
             (exactBasis?.metrics?.allocation ?: 0L) + (capturedTarget?.metrics?.allocation ?: 0L)
-        val recovered = refineLp(
+        val recovered = certificationProbe.measureExact("REFINEMENT") { refineLp(
             model, refinement, result?.primal, result?.duals,
             result?.basis ?: if (continueFeasibility) continuationTarget().basis else null,
             numericalWitness, cancellation,
@@ -614,7 +622,7 @@ private fun certifyLpResultWithin(
             diagnostic = pairing?.newRefinement(result != null && policy === ProductionLpCertificationPolicy),
             claim = claim,
             grant = remainingGrant(),
-        )
+        ) }
         refined = recovered
         refinementMetrics = refinementMetrics?.plus(recovered.metrics) ?: recovered.metrics
         pairing?.refinement = refinementMetrics
@@ -666,7 +674,7 @@ private fun certifyLpResultWithin(
         }
     }
     if (result != null && claim.needsMore(bound, witness) && !stopped()) {
-        reconstruction = reconstructCertificate(
+        reconstruction = certificationProbe.measureExact("RECONSTRUCT_WITNESS") { reconstructCertificate(
             model,
             result.primal,
             result.duals.takeUnless { claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION },
@@ -674,7 +682,7 @@ private fun certifyLpResultWithin(
             cancellation = cancellation,
             claim = claim,
             limits = reconstructionGrant(),
-        )
+        ) }
         observer?.observe(
             LpCertifier.RATIONAL,
             reconstruction.witness != null || reconstruction.bound != null,
@@ -688,7 +696,9 @@ private fun certifyLpResultWithin(
         if (stronger != null && (bound == null || stronger.value > requireNotNull(bound).value)) bound = stronger
     }
     if (!meteredProofs && result != null && witness == null && !stopped()) {
-        witness = component?.exactWitness(observer, policy, cancellation)
+        witness = certificationProbe.measureExact("COMPONENT_WITNESS") {
+            component?.exactWitness(observer, policy, cancellation)
+        }
         numericalWitness = witness ?: numericalWitness
     }
     if (!meteredProofs && result != null && numericalWitness == null && refinement != null &&
@@ -696,23 +706,23 @@ private fun certifyLpResultWithin(
     ) {
         pointAttempted = true
         val ordinaryScans = LpScanCount(model)
-        val ordinary = exactPointWitness(
+        val ordinary = certificationProbe.measureExact("EXACT_POINT") { exactPointWitness(
             model,
             result.primal,
             observer.takeUnless { sparsePointRecovery },
             ordinaryScans,
-        )
+        ) }
         val point = if (ordinary != null || !sparsePointRecovery) {
             if (sparsePointRecovery) observer?.observe(LpCertifier.EXACT_POINT, true, ordinaryScans.cost())
             ordinary
         } else {
-            val recovered = recoverExactPointWitness(
+            val recovered = certificationProbe.measureExact("PROJECTED_POINT_RECOVERY") { recoverExactPointWitness(
                 model,
                 result.primal,
                 refinement,
                 cancellation,
                 observer,
-            )
+            ) }
             observer?.observePhase(LpPhaseMetrics(
                 LpSolvePhase.EXACT_POINT_RECOVERY, recovered.decline?.name ?: "WITNESS",
                 recovered.elapsed.inWholeNanoseconds, work = recovered.work, steps = recovered.repairs,
@@ -733,7 +743,7 @@ private fun certifyLpResultWithin(
     if (result != null && refinementUnavailable &&
         claim.needsMore(bound, witness) && !stopped()
     ) {
-        val checked = verifyExactBasis(
+        val checked = certificationProbe.measureExact("EXACT_BASIS_WITNESS") { verifyExactBasis(
             model,
             result.basis,
             cache = solver.exactBasisCache ?: ExactBasisCache(),
@@ -741,7 +751,7 @@ private fun certifyLpResultWithin(
             observer = observer,
             primalOnly = claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION,
             limits = basisGrant(),
-        )
+        ) }
         exactBasis = checked
         if (checked.singularRank != null) {
             if (continueFeasibility) continuationTarget()
@@ -756,7 +766,7 @@ private fun certifyLpResultWithin(
         if (stronger != null && (bound == null || stronger.value > requireNotNull(bound).value)) bound = stronger
     }
     if (!meteredProofs && result != null && witness == null && !pointAttempted && !withheldWitness && !stopped()) {
-        val point = exactPointWitness(model, result.primal, observer)
+        val point = certificationProbe.measureExact("EXACT_POINT") { exactPointWitness(model, result.primal, observer) }
         numericalWitness = point ?: numericalWitness
         witness = policy.acceptNullable(LpCertifier.EXACT_POINT, point)
     }
@@ -764,7 +774,9 @@ private fun certifyLpResultWithin(
     if (!meteredProofs && result == null && numericalWitness == null) {
         if (state != null) {
             val scans = LpScanCount(model)
-            conflict = solver.infeasibleRay?.let { exactStateConflict(model, it, scans) }
+            conflict = certificationProbe.measureExact("DIRECT_FARKAS") {
+                solver.infeasibleRay?.let { exactStateConflict(model, it, scans) }
+            }
             observer?.observe(LpCertifier.EXACT_FARKAS, conflict != null, scans.cost())
             numericalConflict = conflict
             conflict = policy.acceptNullable(LpCertifier.EXACT_FARKAS, conflict)
@@ -785,8 +797,9 @@ private fun certifyLpResultWithin(
         !stopped()
     ) {
         solver.infeasibleRay?.let { candidate ->
-            reconstruction = reconstructCertificate(model, ray = candidate, cancellation = cancellation,
-                limits = reconstructionGrant())
+            reconstruction = certificationProbe.measureExact("RECONSTRUCT_FARKAS") {
+                reconstructCertificate(model, ray = candidate, cancellation = cancellation, limits = reconstructionGrant())
+            }
             observer?.observe(
                 LpCertifier.RATIONAL,
                 reconstruction.conflict != null,
@@ -800,7 +813,7 @@ private fun certifyLpResultWithin(
         !stopped()
     ) {
         solver.infeasibleBasis?.let { basis ->
-            val checked = verifyExactBasis(
+            val checked = certificationProbe.measureExact("EXACT_BASIS_FARKAS") { verifyExactBasis(
                 model,
                 basis,
                 rayRow = solver.infeasibleRow,
@@ -808,7 +821,7 @@ private fun certifyLpResultWithin(
                 cancellation = cancellation,
                 observer = observer,
                 limits = basisGrant(),
-            )
+            ) }
             exactBasis = checked
             if (checked.singularRank != null) {
                 if (continueFeasibility) continuationTarget()
@@ -831,7 +844,7 @@ private fun certifyLpResultWithin(
     if (continueFeasibility && continued == null && witness == null && !withheldWitness && !withheldConflict &&
         ray == null && conflict == null && (state != null || result == null || model.hasContinuous)
     ) {
-        continued = continueExactLp(
+        continued = certificationProbe.measureExact("CONTINUATION") { continueExactLp(
             model,
             continuationTarget().basis,
             continuationCache,
@@ -839,7 +852,7 @@ private fun certifyLpResultWithin(
             continuationGrant(),
             fullEffort = fullContinuation,
             targetMetrics = continuationTarget().metrics,
-        )
+        ) }
         pairing?.observe(continued, LpContinuationSite.LATE, result != null)
         reportContinuation(continued.metrics)
         observer?.observe(LpCertifier.RATIONAL, continued.metrics.success, LpCertifierCost.Reported)
@@ -910,8 +923,8 @@ private fun certifyLpResultWithin(
         // The remembered copy carries no safe bound; the returned result evaluates it lazily from a frozen snapshot.
         safeBound = { null },
     )
-    counterResults?.remember(model, certified, policy)
-    return CertifiedLpResult(
+    certificationProbe.measureExact("RETAINED_WRITE") { counterResults?.remember(model, certified, policy) }
+    return certificationProbe.measureExact("PUBLICATION") { CertifiedLpResult(
         result,
         bound,
         witness,
@@ -946,5 +959,5 @@ private fun certifyLpResultWithin(
             ?: exactBasis?.conflictSupport?.takeIf { conflict === exactBasis.conflict }
             ?: reconstruction?.conflictSupport?.takeIf { conflict === reconstruction.conflict }
             ?: conflict?.let(model::exactConflictSupport),
-    )
+    ) }
 }

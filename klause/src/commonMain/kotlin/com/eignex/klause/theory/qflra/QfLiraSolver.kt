@@ -25,6 +25,8 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
+import com.eignex.klause.lp.engine.ExactCertificationProbe
+import com.eignex.klause.lp.engine.measureBoundary
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
@@ -262,6 +264,9 @@ class ExactLiraSearchComponent internal constructor(
     private var partialLinearProducerNs = 0L
     private var partialLinearAssertionNs = 0L
     private var partialLinearNumericalNs = 0L
+    private var certificationProbe: ExactCertificationProbe? = null
+    private var certificationProbeVisit = 0
+    private var certificationProbePostBegin = false
     private var linearOperationStops = 0L
     private var sourceInstalled = false
     private var solveContext = LpSolveContext.Production
@@ -304,6 +309,7 @@ class ExactLiraSearchComponent internal constructor(
             certificationObserver = object : LpCertificationObserver {
                 override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
                     if (cost is LpCertifierCost.Metered) lpStop.charge(cost.work)
+                    certificationProbe?.observe(certifier, success, cost)
                     primaryLpObserver?.observe(certifier, success, cost)
                 }
                 override fun observeExactInput(accepted: Boolean) {
@@ -317,10 +323,12 @@ class ExactLiraSearchComponent internal constructor(
                 }
                 override fun observeBasisVerification(metrics: ExactBasisMetrics) {
                     lpStop.charge(metrics.work)
+                    certificationProbe?.basis(metrics)
                     primaryLpObserver?.observeBasisVerification(metrics)
                 }
                 override fun observeContinuation(metrics: ExactContinuationMetrics) {
                     lpStop.charge(metrics.work)
+                    certificationProbe?.continuation(metrics.work, metrics.allocation)
                     primaryLpObserver?.observeContinuation(metrics)
                     smtStats?.observeContinuation(metrics)
                 }
@@ -361,6 +369,10 @@ class ExactLiraSearchComponent internal constructor(
     internal fun observePrimaryLpWith(observer: LpCertificationObserver) {
         check(context == null && primaryLpObserver == null)
         primaryLpObserver = observer
+    }
+
+    internal fun finishCertificationProbeBegin() {
+        certificationProbePostBegin = true
     }
 
     internal val defaultMixedPointOwner: Boolean
@@ -1705,21 +1717,35 @@ class ExactLiraSearchComponent internal constructor(
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
+        val probe = if (completeTraversalObserved) {
+            ExactCertificationProbe(++certificationProbeVisit, context.decisionLevel, certificationProbePostBegin,
+                fine = false)
+        } else null
+        certificationProbe = probe
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
-            lp.solve(sparsePointRecovery = true, claim = LpClaim.FEASIBLE_COMPLETION)
+            lp.solve(sparsePointRecovery = true, claim = LpClaim.FEASIBLE_COMPLETION, certificationProbe = probe)
         }
+        probe?.result(result)
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
             !system.hasPositiveMargin(result.exactPrimal) && !operationStop()
         ) {
             // The auxiliary margin can be zero at a point that satisfies every original strict row.
             if (complete && solveContext.certificationPolicy === ProductionLpCertificationPolicy) {
-                projectedWitness = checkedCompleteWitness(result.exactPrimal?.take(model.numRealVars))
+                projectedWitness = probe.measureBoundary("PROJECTED_SOURCE") {
+                    checkedCompleteWitness(result.exactPrimal?.take(model.numRealVars))
+                }
             }
             if (projectedWitness == null) {
-                result = lp.solve(sparsePointRecovery = true, claim = LpClaim.BOUND) ?: result
+                val bound = lp.solve(sparsePointRecovery = true, claim = LpClaim.BOUND, certificationProbe = probe)
+                probe?.result(bound)
+                result = bound ?: result
             }
         }
+        certificationProbe = null
+        if (probe != null) probe.report(projectedWitness?.let {
+            (it.reals.hashCode() * 31 + it.bools.contentHashCode()) * 31 + it.ints.contentHashCode()
+        })
         if (complete) {
             val key = if (result == null)
                 "NO_RESULT" else
