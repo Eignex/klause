@@ -53,6 +53,8 @@ internal class DiffnPropagator(
         fun minimum(state: PropagationState, i: Int): Long =
             if (sizeVars == null) sizes[i] else state.intDomains[sizeVars[i]].min
 
+        fun linkedEndVariable(i: Int): Int? = ends?.get(i)?.linked?.variable
+
         inline fun affineEnd(state: PropagationState, i: Int, lower: (Int) -> Long): DiffnEnd? =
             if (state.incremental) null else ends?.get(i)?.strongest(lower)
 
@@ -60,6 +62,17 @@ internal class DiffnPropagator(
         fun canVanish(state: PropagationState, i: Int, min: Long): Boolean =
             min == 0L || (min < 0L && sizeVars != null && state.intDomains[sizeVars[i]].max >= 0L)
     }
+
+    fun forEachLinkedEnd(visit: (variable: Int, box: Int) -> Unit) {
+        if (n < 2) return
+        for (i in 0 until n) {
+            x.linkedEndVariable(i)?.let { visit(it, i) }
+            y.linkedEndVariable(i)?.let { visit(it, i) }
+        }
+    }
+
+    fun hasPositiveArea(state: PropagationState, box: Int): Boolean =
+        x.minimum(state, box) > 0 && y.minimum(state, box) > 0
 
     private fun findCoupledOrigins(): IntArray {
         val axes = arrayOf(x, y)

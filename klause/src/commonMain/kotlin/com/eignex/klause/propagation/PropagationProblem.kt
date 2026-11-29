@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.scheduling.Diffn
+import com.eignex.klause.factor.scheduling.DiffnPropagator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.PreparedFactorProjections
@@ -9,6 +10,7 @@ import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntObjectMap
 
 /**
  * Propagation-engine projection of an immutable `Problem`. It owns the propagator table and every
@@ -140,6 +142,23 @@ class PropagationProblem private constructor(
     }
 
     internal val unreadColumns: LeafColumns? by lazy { unreadColumnsOf(problem) }
+
+    private class LinkedBox(val propagator: DiffnPropagator, val box: Int)
+
+    private val linkedDiffnBoxes by lazy {
+        val byEnd = MutableIntObjectMap<MutableList<LinkedBox>>()
+        for (propagator in propagators) {
+            if (propagator !is DiffnPropagator) continue
+            propagator.forEachLinkedEnd { variable, box ->
+                val boxes = byEnd[variable] ?: ArrayList<LinkedBox>().also { byEnd.put(variable, it) }
+                boxes.add(LinkedBox(propagator, box))
+            }
+        }
+        byEnd
+    }
+
+    internal fun hasPositiveLinkedDiffnEnd(state: PropagationState, variable: Int): Boolean =
+        linkedDiffnBoxes[variable]?.any { it.propagator.hasPositiveArea(state, it.box) } == true
 
     internal val clauseArena: ClauseArena by lazy { ClauseArena.of(problem) }
 

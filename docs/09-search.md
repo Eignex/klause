@@ -795,6 +795,12 @@ selectors isolate solves that share a projection.
 Each fresh finite selector receives its native-session attachment before search
 and LP branch proposals; the attachment can precede root initialization.
 
+The automatic SAT-optimized backtrack arm biases its random fallback split in
+finite optimization toward the lower half of an affine end variable when it
+bounds a variable-size Diffn box with positive live minimum dimensions. Saved
+phases, LP proposals and incumbent replay keep their priority. Both sides of the
+split remain available.
+
 Circuit propagation removes targets claimed by fixed incoming edges and premature
 chain closures throughout successor domains, including interior values. Full
 circuits also exclude self-loops; optional cycles treat an absent self-loop as
