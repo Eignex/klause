@@ -597,7 +597,11 @@ internal fun ExactLpSide.strongerThan(other: ExactLpSide, upper: Boolean): Boole
     compareStrength(other, upper) > 0
 
 internal fun ExactLpSide.compareStrength(other: ExactLpSide, upper: Boolean): Int {
-    val comparison = if (upper) other.number.value.compareTo(number.value) else number.value.compareTo(other.number.value)
+    val comparison = if (upper) {
+        other.number.value.compareTo(number.value)
+    } else {
+        number.value.compareTo(other.number.value)
+    }
     return if (comparison == 0) strict.compareTo(other.strict) else comparison
 }
 

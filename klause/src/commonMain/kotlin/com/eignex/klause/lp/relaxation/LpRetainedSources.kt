@@ -58,7 +58,11 @@ internal class LpSourceEdit(
         val tightened = ArrayList<Tightening>()
         for (column in bounds.indices) {
             val existing = column < before.model.n
-            val previous = if (existing) before.model.column(column).bounds else columns[column - before.model.n].column.bounds
+            val previous = if (existing) {
+                before.model.column(column).bounds
+            } else {
+                columns[column - before.model.n].column.bounds
+            }
             val requested = bounds[column]
             if (requested === previous) continue
             for (sideIndex in 0..1) {

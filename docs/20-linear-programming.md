@@ -870,6 +870,9 @@ objective edits invalidate dependent proofs.
 [LpScopedSolver](../klause/src/commonMain/kotlin/com/eignex/klause/lp/engine/LpScopedSolver.kt)
 and [CpLpAdapter](../klause/src/commonMain/kotlin/com/eignex/klause/lp/bounding/CpLpAdapter.kt)
 hold bound trails, active-row identity and verification caches.
+Retained source rebinds plan weakened and tightened sides against the same exact
+snapshot. Weakened assertions determine the rollback scope. Tightenings acquire
+witness IDs only when applied to the source state they were planned against.
 
 Rows have stable identities. The deepest retractable row scope lets a bound-only pop
 reuse the row layout directly. Deactivation removes slack bounds, strictness and
