@@ -101,12 +101,13 @@ internal object RootMultiplierAdapter : BenchSuite {
         ) + settings.filterKeys { it != "producer" }
         val reportedHash = invocation.stats["sourceSha256"]
         val resources = LabRuntime.resourceMetrics(report)
+        val measured = resources.associate { it.name to it.value.toString() }
         val record = SolveRecord(
             case.attributes.getValue("problem"), "klause", "root-multipliers", case.resources.cpus,
             parameters.getValue("seed").toLong(), budget.timeoutMillis, "optimize",
             invocation.stats["maximize"] == "true", invocation.feasible, invocation.objective,
             timeToBestMs = null, proven = invocation.proven,
-            stats = invocation.stats + ("producer" to producer) + resources.associate { it.name to it.value.toString() },
+            stats = invocation.stats + ("producer" to producer) + measured,
             gitSha = revision, timestamp = timestamp, command = invocation.command, buildProvenance = provenance,
             buildFingerprint = provenance.fingerprint, elapsedMs = invocation.elapsedMs,
             sourceHashes = reportedHash?.let { mapOf("model" to it) }.orEmpty(),
