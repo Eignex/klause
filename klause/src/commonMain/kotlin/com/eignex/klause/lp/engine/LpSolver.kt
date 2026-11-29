@@ -110,6 +110,9 @@ internal data class LpSolveMetrics(
     val factorEntriesBuilt: Long = 0L,
     val dualLeavingRowsInspected: Long = 0L,
     val dualLeavingIndexedSelections: Long = 0L,
+    val objectiveTransposeSolves: Long = 0L,
+    val dualEnteringColumnEntries: Long = 0L,
+    val dualPivotRowEntries: Long = 0L,
 ) {
     operator fun minus(previous: LpSolveMetrics) = LpSolveMetrics(
         pivots = pivots - previous.pivots,
@@ -143,6 +146,9 @@ internal data class LpSolveMetrics(
         factorEntriesBuilt = factorEntriesBuilt - previous.factorEntriesBuilt,
         dualLeavingRowsInspected = dualLeavingRowsInspected - previous.dualLeavingRowsInspected,
         dualLeavingIndexedSelections = dualLeavingIndexedSelections - previous.dualLeavingIndexedSelections,
+        objectiveTransposeSolves = objectiveTransposeSolves - previous.objectiveTransposeSolves,
+        dualEnteringColumnEntries = dualEnteringColumnEntries - previous.dualEnteringColumnEntries,
+        dualPivotRowEntries = dualPivotRowEntries - previous.dualPivotRowEntries,
     )
 
     operator fun plus(other: LpSolveMetrics) = LpSolveMetrics(
@@ -171,6 +177,9 @@ internal data class LpSolveMetrics(
         factorEntriesBuilt + other.factorEntriesBuilt,
         dualLeavingRowsInspected + other.dualLeavingRowsInspected,
         dualLeavingIndexedSelections + other.dualLeavingIndexedSelections,
+        objectiveTransposeSolves + other.objectiveTransposeSolves,
+        dualEnteringColumnEntries + other.dualEnteringColumnEntries,
+        dualPivotRowEntries + other.dualPivotRowEntries,
     )
 }
 

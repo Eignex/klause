@@ -383,6 +383,7 @@ internal class DualSimplexPhase(
             val cols = rowCols[i]
             val vals = rowVals[i]
             work.add(cols.size)
+            observations.dualPivotRowEntries += cols.size
             touchedCount = SparseSlices.scatterAxpy(
                 rhoI, cols, 0, vals, 0, cols.size,
                 pivotRowEntries, columnEpochs, epoch, touchedColumns, 0, touchedCount,
@@ -419,6 +420,7 @@ internal class DualSimplexPhase(
             }
             if (!eligible) continue
             progressTrace?.let { it.pricedColumns++ }
+            observations.dualEnteringColumnEntries += operations.columnNnz(j)
             enteringRatios[j] = abs((numerical.costD(j) - operations.dotColumn(y, j)) / a)
             eligibleColumns.add(j)
         }

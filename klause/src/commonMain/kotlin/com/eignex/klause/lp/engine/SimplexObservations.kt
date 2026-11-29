@@ -21,6 +21,9 @@ internal class SimplexObservations {
     var lastDevexWeightCorrections: Int = 0
     var dualLeavingRowsInspected = 0L
     var dualLeavingIndexedSelections = 0L
+    var objectiveTransposeSolves = 0L
+    var dualEnteringColumnEntries = 0L
+    var dualPivotRowEntries = 0L
     var lastHarrisMinistepSelections: Int = 0
     var lastTheoryPricingAttempts: Int = 0
     var lastTheoryPricingSamples: Int = 0
@@ -83,6 +86,9 @@ internal class SimplexObservations {
         lastDevexWeightCorrections = 0
         dualLeavingRowsInspected = 0L
         dualLeavingIndexedSelections = 0L
+        objectiveTransposeSolves = 0L
+        dualEnteringColumnEntries = 0L
+        dualPivotRowEntries = 0L
         lastHarrisMinistepSelections = 0
         lastTheoryPricingAttempts = 0
         lastTheoryPricingSamples = 0
@@ -123,5 +129,8 @@ internal class SimplexObservations {
         factorEntriesBuilt = factorEntriesBuilt,
         dualLeavingRowsInspected = dualLeavingRowsInspected,
         dualLeavingIndexedSelections = dualLeavingIndexedSelections,
+        objectiveTransposeSolves = objectiveTransposeSolves,
+        dualEnteringColumnEntries = dualEnteringColumnEntries,
+        dualPivotRowEntries = dualPivotRowEntries,
     )
 }

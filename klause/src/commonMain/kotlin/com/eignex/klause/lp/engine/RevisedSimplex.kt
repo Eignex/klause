@@ -967,6 +967,7 @@ internal class RevisedSimplex(
             dualValues.fill(0.0)
             return dualValues
         }
+        observations.objectiveTransposeSolves++
         if (column >= 0 && status[column] != VarStatus.BASIC) {
             // The transpose call still supplies basis accounting and numerical quality checks.
             dualRhs.fill(0.0)
