@@ -138,7 +138,7 @@ class LinearAuthorityAggregateCutsTest {
 
     @Test
     fun `a selected bound should retain the funded base branch across suspension`() {
-        val source = mixedWithFractionalRemainder()
+        val source = mixedWithFractionalRemainder(nonnegativePair = true)
         val funding = SourceLpFunding(4_000_000L, 8_000_000L).apply { grant(4_000_000L) }
         var operations = 0L
         val budget = SourceLpBudget(funding = funding, onWork = {
@@ -784,7 +784,7 @@ internal object AggregateCutTestSource {
     val right = SourceInequality(mapOf(y to BigFraction.ofLong(2), real to BigFraction.MINUS_ONE),
         BigFraction.ZERO)
 
-    fun mixedWithFractionalRemainder(): SourceProofContext {
+    fun mixedWithFractionalRemainder(nonnegativePair: Boolean = false): SourceProofContext {
         val residual = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
         val triangle = (2..4).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
         val premises = linkedMapOf(
@@ -793,6 +793,10 @@ internal object AggregateCutTestSource {
             "lower" to SourcePremise(SourceInequality(mapOf(residual to BigFraction.MINUS_ONE), BigFraction.ZERO)),
             "upper" to SourcePremise(SourceInequality(mapOf(residual to BigFraction.ONE), BigFraction.ONE)),
         )
+        if (nonnegativePair) {
+            premises["x lower"] = SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.ZERO))
+            premises["y lower"] = SourcePremise(SourceInequality(mapOf(y to BigFraction.MINUS_ONE), BigFraction.ZERO))
+        }
         for ((index, coordinate) in triangle.withIndex()) {
             premises["nonnegative $index"] = SourcePremise(SourceInequality(
                 mapOf(coordinate to BigFraction.MINUS_ONE), BigFraction.ZERO))

@@ -5,8 +5,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.AggregateCutTestSource.mixedWithFractionalRemainder
-import com.eignex.klause.lp.optimization.AggregateCutTestSource.x
-import com.eignex.klause.lp.optimization.AggregateCutTestSource.y
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.withLinearAuthority
@@ -36,6 +34,7 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -43,7 +42,10 @@ import kotlin.test.assertTrue
 class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
     @Test
     fun `paid branch guidance should apply to source order while support uses selected candidates`() {
-        val source = mixedWithFractionalRemainder()
+        val source = mixedWithFractionalRemainder(nonnegativePair = true)
+        val paid = LinearAuthority(SourceLpBudget(), retainLp = true).use {
+            assertNotNull(it.advance(source, ExecutionControl.Never, cuts = true).split)
+        }
         for (support in listOf(false, true)) {
             val funding = SourceLpFunding(4_000_000L, 8_000_000L).apply { grant(4_000_000L) }
             val capture = LinearAuthorityCapture(8, 10_000L, 1_000_000L, ExecutionControl.Never)
@@ -54,14 +56,16 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
                 val session = SearchComponentSet(listOf(component)).session()
                 assertEquals(ComponentResult.Consistent, session.initialize())
                 assertEquals(SearchNodeDisposition.Expand, component.beforeBranch(session))
+                if (support) assertTrue(component.observations().getValue("numericalSupportConsultations") > 0L)
 
                 val alternatives = assertNotNull(component.nextBranch(session))
                 assertEquals(ComponentResult.Consistent, session.push(alternatives.first()))
                 component.beforeBranch(session)
 
                 val condition = capture.records.first { it.parent == source.scope }.context.scope.condition
-                val coordinate = condition.upper.keys.single()
-                assertEquals(!support, coordinate == x || coordinate == y)
+                val (coordinate, threshold) = condition.upper.entries.single()
+                val committed = coordinate to threshold
+                if (support) assertNotEquals(paid, committed) else assertEquals(paid, committed)
                 val bound = assertNotNull(component.rootBound)
                 assertEquals(SourceValue.Rational(BigFraction.ofLong(5) * BigFraction.ofLong(2).reciprocal()),
                     assertIs<SourceClaim.Bound>(bound.claim).value)
