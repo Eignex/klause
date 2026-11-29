@@ -49,6 +49,9 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
     var currentModel: LpModel? = null
         private set
 
+    fun hasFixedNodeLayout(session: PropagationSession): Boolean =
+        native === session && persistentState && cuts.storageUnits == 0L && sources?.domainIndependent != false
+
     fun attach(session: PropagationSession, feasibility: Boolean) {
         sharedNative = session
         this.feasibility = feasibility

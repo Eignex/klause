@@ -15,6 +15,8 @@ internal class LpEmissionDependencies(
     private val integers = integers.toMap()
     private val booleans = booleans.toMap()
 
+    val usesLiveDomains: Boolean get() = integers.isNotEmpty() || booleans.isNotEmpty()
+
     fun matches(domains: RelaxationDomains): Boolean = domains.honorsOpenSides == honorsOpenSides &&
         integers.all { (variable, domain) -> domains.intDomain(variable) === domain } &&
         booleans.all { (variable, value) -> domains.boolValue(variable) == value }
@@ -55,6 +57,8 @@ internal class LpEmissionCache(private val relaxer: CpToLpRelaxation) {
         private set
     var emittedRegions: Long = 0L
         private set
+    var domainIndependent: Boolean = false
+        private set
 
     fun retract(targetDepth: Int) {
         require(targetDepth in 0..depth)
@@ -62,6 +66,7 @@ internal class LpEmissionCache(private val relaxer: CpToLpRelaxation) {
         while (trail.isNotEmpty() && trail.last().depth > targetDepth) {
             val change = trail.removeAt(trail.lastIndex)
             current[change.index] = change.previous
+            domainIndependent = false
         }
         depth = targetDepth
         generation++
@@ -108,13 +113,18 @@ internal class LpEmissionCache(private val relaxer: CpToLpRelaxation) {
             if (next[index] !== current[index]) changed.add(index)
         }
         if (cancellation()) throw LpAssemblyCancelled()
-        return LpEmissionUpdate(next.map { requireNotNull(it) }, changed) {
+        var fixed = true
+        val emissions = next.map {
+            requireNotNull(it).also { emission -> fixed = fixed && !emission.dependencies.usesLiveDomains }
+        }
+        return LpEmissionUpdate(emissions, changed) {
             check(generation == expectedGeneration) { "stale emission update" }
             while (trail.size > retained) trail.removeAt(trail.lastIndex)
             for (change in changes) {
                 if (change.depth > 0) trail.add(change)
             }
             next.copyInto(current)
+            domainIndependent = fixed
             depth = targetDepth
             generation++
         }
