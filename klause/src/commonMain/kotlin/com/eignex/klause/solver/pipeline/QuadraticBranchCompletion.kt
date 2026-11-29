@@ -111,7 +111,7 @@ internal class QuadraticBranchCompletion(
             val convex = try {
                 tryConvexPolynomialOptimum(
                     formula, expression, model.service.boolCount, model.service.realCount, condition.bools,
-                    arithmetic, QuadraticControl(numerical, maximumMatrixCells = params.maximumMatrixCells),
+                    arithmetic, QuadraticControl(numerical, maximumMatrixCells = limits.optionalMatrixCells),
                 )
             } catch (stop: QuadraticInterrupted) {
                 if (stop.reason != QuadraticStop.MATRIX_LIMIT) throw stop

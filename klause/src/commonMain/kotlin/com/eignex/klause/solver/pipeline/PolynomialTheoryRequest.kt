@@ -76,8 +76,8 @@ data class PolynomialTheoryParams(
     val maximumWork: Long? = null,
     /** Maximum dense coefficient count; null disables the cap subject to checked dimensions. */
     val maximumDenseCoefficients: Int? = 65536,
-    /** Maximum matrix cell count; null disables the cap subject to checked dimensions. */
-    val maximumMatrixCells: Long? = 262144,
+    /** Optional matrix cell ceiling for exact elimination; optional relaxations have their own defaults. */
+    val maximumMatrixCells: Long? = null,
     /** Wall-time token retained separately for the common termination reason. */
     val timeout: ExecutionControl = ExecutionControl.Never,
     /** External cooperative token, forwarding native charges once to its meter. */

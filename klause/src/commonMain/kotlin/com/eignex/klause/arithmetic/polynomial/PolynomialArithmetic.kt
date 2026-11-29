@@ -2,6 +2,8 @@ package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.magnitudeBitLength
 
@@ -11,10 +13,16 @@ internal enum class PolynomialResource { DENSE_COEFFICIENTS, MATRIX_CELLS, DEGRE
 
 internal class PolynomialResourceLimit(val resource: PolynomialResource) : RuntimeException()
 
-internal data class PolynomialLimits(val maxDenseCoefficients: Int? = 65536, val maxMatrixCells: Long? = 262144) {
+internal data class PolynomialLimits(val maxDenseCoefficients: Int? = 65536, val maxMatrixCells: Long? = null) {
     init {
         require(maxDenseCoefficients == null || maxDenseCoefficients > 0)
         require(maxMatrixCells == null || maxMatrixCells >= 0)
+    }
+
+    val optionalMatrixCells: Long get() = maxMatrixCells ?: OPTIONAL_MATRIX_CELLS
+
+    private companion object {
+        const val OPTIONAL_MATRIX_CELLS = 262_144L
     }
 }
 
@@ -63,17 +71,13 @@ internal class PolynomialArithmetic(
 
     fun multiply(left: Polynomial, right: Polynomial): Polynomial = execution.operation {
         step()
-        return@operation Polynomial.of(buildList {
-            val leftTerms = left.terms
-            if (leftTerms.isNotEmpty()) {
-                val rightTerms = right.terms
-                for (a in leftTerms) {
-                    for (b in rightTerms) {
-                        add(product(a, b))
-                    }
-                }
-            }
-        })
+        if (left.isZero || right.isZero) return@operation Polynomial.ZERO
+        val merged = HashMap<Monomial, BigFraction>()
+        val rightTerms = right.terms
+        for (a in left.terms) {
+            for (b in rightTerms) accumulateProduct(merged, a, b)
+        }
+        return@operation productResult(merged)
     }
 
     private fun product(left: PolynomialTerm, right: PolynomialTerm): PolynomialTerm {
@@ -86,6 +90,19 @@ internal class PolynomialArithmetic(
         return PolynomialTerm(left.monomial.times(right.monomial), left.coefficient * right.coefficient)
     }
 
+    private fun accumulateProduct(
+        merged: MutableMap<Monomial, BigFraction>,
+        left: PolynomialTerm,
+        right: PolynomialTerm,
+    ) {
+        val term = product(left, right)
+        val total = (merged[term.monomial] ?: BigFraction.ZERO) + term.coefficient
+        if (total.isZero) merged.remove(term.monomial) else merged[term.monomial] = total
+    }
+
+    private fun productResult(merged: Map<Monomial, BigFraction>): Polynomial =
+        Polynomial.of(merged.map { (monomial, coefficient) -> PolynomialTerm(monomial, coefficient) })
+
     fun prepareMultiply(left: Polynomial, right: Polynomial): Iterator<Polynomial?> = execution.iterator(sequence {
         step()
         val leftTerms = left.terms
@@ -94,15 +111,14 @@ internal class PolynomialArithmetic(
         var batch = 0
         for (a in leftTerms) {
             for (b in rightTerms) {
-                val term = product(a, b)
-                merged[term.monomial] = (merged[term.monomial] ?: BigFraction.ZERO) + term.coefficient
+                accumulateProduct(merged, a, b)
                 if (++batch == PREPARATION_BATCH) {
                     batch = 0
                     yield(null)
                 }
             }
         }
-        yield(Polynomial.of(merged.map { (monomial, coefficient) -> PolynomialTerm(monomial, coefficient) }))
+        yield(productResult(merged))
     }.iterator())
 
     private fun prepareDivision(dividend: Polynomial, divisor: Polynomial): Iterator<Polynomial?> =
@@ -232,20 +248,7 @@ internal class PolynomialArithmetic(
         val n = b.lastIndex
         if (m == 0) return@operation power(a[0], n)
         if (n == 0) return@operation power(b[0], m)
-        val matrix = matrix(m.toLong() + n)
-        for (row in 0 until n) {
-            for (column in a.indices) {
-                step()
-                matrix[row][row + column] = a[m - column]
-            }
-        }
-        for (row in 0 until m) {
-            for (column in b.indices) {
-                step()
-                matrix[n + row][row + column] = b[n - column]
-            }
-        }
-        return@operation determinant(matrix)
+        return@operation determinant(matrix(a, b, 0))
     }
 
     fun principalSubresultants(left: Polynomial, right: Polynomial, variable: Int): List<Polynomial> =
@@ -262,21 +265,7 @@ internal class PolynomialArithmetic(
             }
             return@operation (0 until minOf(m, n)).map { index ->
                 subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, index) } }
-                val matrix = matrix(m.toLong() + n - 2L * index)
-                val size = matrix.size
-                for (row in 0 until n - index) {
-                    for (column in a.indices) {
-                        step()
-                        if (row + column < size) matrix[row][row + column] = a[m - column]
-                    }
-                }
-                for (row in 0 until m - index) {
-                    for (column in b.indices) {
-                        step()
-                        if (row + column < size) matrix[n - index + row][row + column] = b[n - column]
-                    }
-                }
-                determinant(matrix)
+                determinant(matrix(a, b, index))
             }
         }
 
@@ -311,22 +300,7 @@ internal class PolynomialArithmetic(
         val result = ArrayList<Polynomial>()
         for (index in 0 until minOf(m, n)) {
             subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, index) } }
-            val matrix = matrix(m.toLong() + n - 2L * index)
-            val size = matrix.size
-            for (row in 0 until n - index) {
-                for (column in a.indices) {
-                    step()
-                    if (row + column < size) matrix[row][row + column] = a[m - column]
-                }
-                yield(null)
-            }
-            for (row in 0 until m - index) {
-                for (column in b.indices) {
-                    step()
-                    if (row + column < size) matrix[n - index + row][row + column] = b[n - column]
-                }
-                yield(null)
-            }
+            val matrix = matrix(a, b, index)
             val pending = prepareDeterminant(matrix)
             var determinant: Polynomial? = null
             while (determinant == null) {
@@ -338,33 +312,39 @@ internal class PolynomialArithmetic(
         yield(result.toList())
     }.iterator())
 
-    private fun prepareDeterminant(matrix: Array<Array<Polynomial>>): Iterator<Polynomial?> =
+    private fun prepareDeterminant(matrix: PolynomialEliminationMatrix): Iterator<Polynomial?> =
         execution.iterator(sequence {
             var previous = Polynomial.ONE
             var negative = false
             for (column in 0 until matrix.lastIndex) {
                 step()
-                val pivotRow = (column..matrix.lastIndex).firstOrNull { !matrix[it][column].isZero }
+                val pivotRow = pivotRow(matrix, column)
                 if (pivotRow == null) {
                     yield(Polynomial.ZERO)
                     return@sequence
                 }
                 if (pivotRow != column) {
-                    val row = matrix[column]
-                    matrix[column] = matrix[pivotRow]
-                    matrix[pivotRow] = row
+                    matrix.swap(column, pivotRow)
                     negative = !negative
                 }
-                val pivot = matrix[column][column]
+                val pivot = matrix[column, column]
+                val unchanged = matrix.implicit && pivot == previous
                 for (row in column + 1..matrix.lastIndex) {
+                    val eliminated = matrix[row, column]
+                    matrix.retireColumnEntry(row, column)
+                    if (matrix.implicit) {
+                        step()
+                        if ((row - column) % PREPARATION_BATCH == 0) yield(null)
+                        if (unchanged && eliminated.isZero) continue
+                    }
                     for (entry in column + 1..matrix.lastIndex) {
-                        val left = prepareMultiply(pivot, matrix[row][entry])
+                        val left = prepareMultiply(pivot, matrix[row, entry])
                         var a: Polynomial? = null
                         while (a == null) {
                             a = left.next()
                             if (a == null) yield(null)
                         }
-                        val right = prepareMultiply(matrix[row][column], matrix[column][entry])
+                        val right = prepareMultiply(eliminated, matrix[column, entry])
                         var b: Polynomial? = null
                         while (b == null) {
                             b = right.next()
@@ -376,14 +356,14 @@ internal class PolynomialArithmetic(
                             value = division.next()
                             if (value == null) yield(null)
                         }
-                        matrix[row][entry] = value
+                        matrix[row, entry] = value
                         yield(null)
                     }
-                    matrix[row][column] = Polynomial.ZERO
                 }
+                matrix.retireRow(column)
                 previous = pivot
             }
-            val result = matrix.last().last()
+            val result = matrix[matrix.lastIndex, matrix.lastIndex]
             yield(if (negative) negate(result) else result)
         }.iterator())
 
@@ -395,57 +375,166 @@ internal class PolynomialArithmetic(
         return@operation degree + 1
     }
 
-    fun matrixCells(rows: Long, columns: Long) = execution.operation {
+    fun matrixCells(rows: Long, columns: Long) =
+        checkMatrixCells(rows, columns, limits.optionalMatrixCells)
+
+    private fun checkMatrixCells(rows: Long, columns: Long, maximum: Long) = execution.operation {
         execution.boundary()
         require(rows >= 0 && columns >= 0)
         step()
         if (rows > Int.MAX_VALUE || columns > Int.MAX_VALUE ||
-            (columns != 0L && rows > (limits.maxMatrixCells ?: Long.MAX_VALUE) / columns)
+            (columns != 0L && rows > maximum / columns)
         ) {
             throw PolynomialResourceLimit(PolynomialResource.MATRIX_CELLS)
         }
     }
 
-    private fun matrix(size: Long): Array<Array<Polynomial>> {
-        matrixCells(size, size)
-        return Array(size.toInt()) {
+    private fun matrix(a: List<Polynomial>, b: List<Polynomial>, index: Int): PolynomialEliminationMatrix {
+        val size = a.lastIndex.toLong() + b.lastIndex - 2L * index
+        checkMatrixCells(size, size, limits.maxMatrixCells ?: Long.MAX_VALUE)
+        val initial = SylvesterEntries(a, b, index)
+        val dimension = size.toInt()
+        val dense = if (dimension > DENSE_MATRIX_SIDE) null else Array(dimension) { row ->
             step()
-            Array(size.toInt()) { Polynomial.ZERO }
+            Array(dimension) { Polynomial.ZERO }.also { initial.copyRow(row, it, ::step) }
         }
+        return PolynomialEliminationMatrix(dimension, initial, dense)
+    }
+
+    private fun pivotRow(matrix: PolynomialEliminationMatrix, column: Int): Int? {
+        for (row in column..matrix.lastIndex) {
+            if (matrix.implicit) step()
+            if (!matrix[row, column].isZero) return row
+        }
+        return null
     }
 
     // Fraction-free Bareiss elimination: each update divides exactly by the previous pivot
     // (E. H. Bareiss, "Sylvester's identity and multistep integer-preserving Gaussian elimination",
     // Math. Comp. 22(103), 1968, https://doi.org/10.1090/S0025-5718-1968-0226829-0).
-    private fun determinant(matrix: Array<Array<Polynomial>>): Polynomial {
+    private fun determinant(matrix: PolynomialEliminationMatrix): Polynomial {
         var previous = Polynomial.ONE
         var negative = false
         for (column in 0 until matrix.lastIndex) {
             step()
-            val pivotRow = (column..matrix.lastIndex).firstOrNull { !matrix[it][column].isZero }
+            val pivotRow = pivotRow(matrix, column)
                 ?: return Polynomial.ZERO
             if (pivotRow != column) {
-                val row = matrix[column]
-                matrix[column] = matrix[pivotRow]
-                matrix[pivotRow] = row
+                matrix.swap(column, pivotRow)
                 negative = !negative
             }
-            val pivot = matrix[column][column]
+            val pivot = matrix[column, column]
+            val unchanged = matrix.implicit && pivot == previous
             for (row in column + 1..matrix.lastIndex) {
+                val eliminated = matrix[row, column]
+                matrix.retireColumnEntry(row, column)
+                if (matrix.implicit) {
+                    step()
+                    if (unchanged && eliminated.isZero) continue
+                }
                 for (entry in column + 1..matrix.lastIndex) {
                     val numerator = subtract(
-                        multiply(pivot, matrix[row][entry]),
-                        multiply(matrix[row][column], matrix[column][entry]),
+                        multiply(pivot, matrix[row, entry]),
+                        multiply(eliminated, matrix[column, entry]),
                     )
-                    matrix[row][entry] = divideExact(numerator, previous)
+                    matrix[row, entry] = divideExact(numerator, previous)
                 }
-                matrix[row][column] = Polynomial.ZERO
             }
+            matrix.retireRow(column)
             previous = pivot
         }
-        val result = matrix.last().last()
+        val result = matrix[matrix.lastIndex, matrix.lastIndex]
         return if (negative) negate(result) else result
     }
 }
 
+private class SylvesterEntries(
+    private val left: List<Polynomial>,
+    private val right: List<Polynomial>,
+    index: Int,
+) {
+    private val leftRows = right.lastIndex - index
+
+    operator fun get(row: Int, column: Int): Polynomial {
+        val coefficients = if (row < leftRows) left else right
+        val shift = if (row < leftRows) row else row - leftRows
+        val offset = column - shift
+        return if (offset in coefficients.indices) coefficients[coefficients.lastIndex - offset] else Polynomial.ZERO
+    }
+
+    fun copyRow(row: Int, target: Array<Polynomial>, step: () -> Unit) {
+        val coefficients = if (row < leftRows) left else right
+        val shift = if (row < leftRows) row else row - leftRows
+        for (column in coefficients.indices) {
+            step()
+            if (column < target.size - shift) target[shift + column] = coefficients[coefficients.lastIndex - column]
+        }
+    }
+}
+
+// Large Sylvester layouts borrow their shifted coefficient rows. Only elimination changes need storage.
+private class PolynomialEliminationMatrix(
+    size: Int,
+    private val initial: SylvesterEntries,
+    private val dense: Array<Array<Polynomial>>?,
+) {
+    private val changes = MutableIntObjectMap<MutableIntObjectMap<Polynomial>>()
+    private val permutation = MutableIntIntMap()
+    val lastIndex = size - 1
+    val implicit: Boolean get() = dense == null
+
+    operator fun get(row: Int, column: Int): Polynomial {
+        dense?.let { return it[row][column] }
+        val sourceRow = permutation.getOrDefault(row, row)
+        return changes[sourceRow]?.get(column) ?: initial[sourceRow, column]
+    }
+
+    operator fun set(row: Int, column: Int, value: Polynomial) {
+        if (dense != null) {
+            dense[row][column] = value
+        } else {
+            val sourceRow = permutation.getOrDefault(row, row)
+            if (value == initial[sourceRow, column]) {
+                forgetEntry(sourceRow, column)
+            } else {
+                val entries = changes[sourceRow] ?: MutableIntObjectMap<Polynomial>().also {
+                    changes.put(sourceRow, it)
+                }
+                entries.put(column, value)
+            }
+        }
+    }
+
+    fun swap(first: Int, second: Int) {
+        if (dense != null) {
+            val row = dense[first]
+            dense[first] = dense[second]
+            dense[second] = row
+        } else {
+            val firstSource = permutation.getOrDefault(first, first)
+            val secondSource = permutation.getOrDefault(second, second)
+            permutation.put(first, secondSource)
+            permutation.put(second, firstSource)
+        }
+    }
+
+    fun retireColumnEntry(row: Int, column: Int) {
+        if (dense == null) forgetEntry(permutation.getOrDefault(row, row), column)
+    }
+
+    fun retireRow(row: Int) {
+        if (dense == null) {
+            changes.remove(permutation.getOrDefault(row, row))
+            permutation.remove(row)
+        }
+    }
+
+    private fun forgetEntry(source: Int, column: Int) {
+        val entries = changes[source] ?: return
+        entries.remove(column)
+        if (entries.size == 0) changes.remove(source)
+    }
+}
+
+private const val DENSE_MATRIX_SIDE = 128
 private const val PREPARATION_BATCH = 256
