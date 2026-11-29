@@ -68,6 +68,24 @@ class RationalPolynomialTest {
     }
 
     @Test
+    fun `sparse isolation should exhaust the same allowance after suspension`() {
+        val polynomial = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.ONE, BigFraction.MINUS_ONE),
+            PolynomialTerm(Monomial.of(mapOf(0 to 65_536)), BigFraction.ONE),
+        ))
+        val existing = AlgebraicArithmetic().specialize(polynomial, 0, emptyMap())
+        val allowance = ArithmeticBudget(ExecutionControl.Never, 200)
+        val algebraic = AlgebraicArithmetic(PolynomialArithmetic(allowance))
+        val pending = algebraic.prepareRoots(existing)
+        assertNull(pending.next())
+
+        assertFailsWith<PolynomialInterrupted> {
+            repeat(64) { check(pending.next() == null) }
+        }
+        assertEquals(200L, allowance.spent)
+    }
+
+    @Test
     fun `rational polynomial images should retain exact signed fractional values`() {
         val half = BigFraction.ofLong(2).reciprocal()
         val polynomial = RationalPolynomial(listOf(half, BigFraction.ofLong(3).reciprocal(),

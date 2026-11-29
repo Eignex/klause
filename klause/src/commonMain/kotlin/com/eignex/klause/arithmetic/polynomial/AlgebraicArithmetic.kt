@@ -195,7 +195,8 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     private fun signAtValue(polynomial: RationalPolynomial, value: AlgebraicReal): Int {
         arithmetic.step()
         value.rational?.let { return univariate.evaluate(polynomial, it).signum() }
-        if (!polynomial.sparse || !value.definingPolynomial.sparse) {
+        val reduceFirst = polynomial.sparse && value.definingPolynomial.sparse
+        if (!reduceFirst) {
             enclosedSign {
                 if (!polynomial.sparse) arithmetic.denseSize(polynomial.degree)
                 enclose(polynomial, value.interval)
@@ -203,6 +204,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         }
         val remainder = univariate.divide(polynomial, value.definingPolynomial).second
         if (remainder.degree <= 0) return remainder[0].signum()
+        if (reduceFirst) enclosedSign { enclose(remainder, value.interval) }?.let { return it }
         val common = univariate.gcd(remainder, value.definingPolynomial)
         if (common.degree > 0 && univariate.countOpen(univariate.sturm(common), value.interval) > 0) return 0
         var current = value
@@ -558,9 +560,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         polynomial: Polynomial,
         coordinates: Map<Int, AlgebraicReal>,
     ): Pair<RationalPolynomial, AlgebraicReal>? {
-        if (coordinates.values.none { it.definingPolynomial.sparse }) return null
-        repeat(polynomial.termCount) { arithmetic.step() }
-        val variable = polynomial.variables.singleOrNull() ?: return null
+        val variable = polynomial.wideUnivariateVariable ?: return null
         val root = coordinates[variable]?.takeIf { it.definingPolynomial.sparse } ?: return null
         return extract(polynomial, variable) to root
     }

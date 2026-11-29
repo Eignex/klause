@@ -26,6 +26,38 @@ class AlgebraicArithmeticTest {
     }
 
     @Test
+    fun `a sparse root should preserve cheap enclosure checks on smaller powers`() {
+        val defining = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.ONE, BigFraction.ofLong(-2)),
+            PolynomialTerm(Monomial.of(mapOf(0 to 65_536)), BigFraction.ONE),
+        ))
+        val root = arithmetic.roots(arithmetic.specialize(defining, 0, emptyMap())).last()
+        val checking = AlgebraicArithmetic(PolynomialArithmetic(ArithmeticBudget(ExecutionControl.Never, 200)))
+        val positive = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.ONE, BigFraction.ONE),
+            PolynomialTerm(Monomial.of(mapOf(0 to 1_000)), BigFraction.ONE),
+        ))
+
+        assertEquals(1, checking.pointEvaluation(mapOf(0 to root)).signAt(positive))
+    }
+
+    @Test
+    fun `a sparse remainder enclosure should settle the witness sign before gcd`() {
+        val defining = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.ONE, BigFraction.ofLong(-2)),
+            PolynomialTerm(Monomial.of(mapOf(0 to 65_536)), BigFraction.ONE),
+        ))
+        val root = arithmetic.roots(arithmetic.specialize(defining, 0, emptyMap())).last()
+        val checking = AlgebraicArithmetic(PolynomialArithmetic(ArithmeticBudget(ExecutionControl.Never, 200)))
+        val positive = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.ONE, BigFraction.ONE),
+            PolynomialTerm(Monomial.of(mapOf(0 to 65_537)), BigFraction.ONE),
+        ))
+
+        assertEquals(1, checking.pointEvaluation(mapOf(0 to root)).signAt(positive))
+    }
+
+    @Test
     fun `independent point signs should avoid algebraic image elimination`() {
         val coordinates = mapOf(
             0 to arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last(),
