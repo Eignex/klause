@@ -35,6 +35,7 @@ internal class DualSimplexPhase(
     private val progressTrace: SimplexProgressTrace? get() = monitor.trace
     private val tolerance = 1e-7
     private val feasibilityTolerance = 1e-6
+    private val leavingPricing = DualLeavingPricing(basicVar, gamma, artificialBounds, observations, tolerance)
     private val harrisTolerance: Double get() = 0.5 * tolerance
     private val minimumDelta: Double get() = 0.01 * tolerance
     var infeasibleRow: Int = -1
@@ -79,6 +80,7 @@ internal class DualSimplexPhase(
         var useCached = cachedValues
         var valueUpdates = 0
         val carryValues = model.exactState != null && !artificialBounds.active
+        leavingPricing.begin(carryValues)
         val beta = workspace.dualBeta
         val pivotRowEntry = pivotRowEntries // ρ·A_j per nonbasic, reused by the bound-flip ratio test
         val ratioBuf = enteringRatios // |d_j / a_j| per eligible nonbasic
@@ -105,6 +107,7 @@ internal class DualSimplexPhase(
                 return stop(LpFloatTermination.WORK, haveBeta)
             }
             // β = B⁻¹ (b − Σ_{j nonbasic at upper} A_j·u_j)
+            var refreshLeaving = !useCached || valueUpdates == 0
             if (!useCached) {
                 operations.basicValues(beta)
                 valueUpdates = 0
@@ -134,14 +137,17 @@ internal class DualSimplexPhase(
             var belowLower = false
             var pivotRow: IndexedVector
             while (true) {
-                r = mostInfeasibleRow(model, numerical, beta, enforced, finiteLower, finiteUpper)
+                r = profiled(SimplexProfilePhase.PRICING) {
+                    leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
+                }
+                refreshLeaving = false
                 if (r == -1 && valueUpdates > 0) {
                     progress.dualIterations--
                     continue@iterations
                 }
                 if (r != -1) {
-                    worst = leavingViolation
-                    belowLower = leavingBelowLower
+                    worst = leavingPricing.violation
+                    belowLower = leavingPricing.belowLower
                 }
                 if (r == -1 && artificialBounds.active) {
                     // Optimal for the boxed LP. With no nonbasic seated on an artificial side it is optimal
@@ -174,6 +180,7 @@ internal class DualSimplexPhase(
                 val trueWeight = norm * norm
                 if (!(gamma[r] < DEVEX_WEIGHT_THRESHOLD * trueWeight)) break
                 pricingState.correctWeight(r, trueWeight)
+                profiled(SimplexProfilePhase.PRICING) { leavingPricing.correctWeight(r) }
                 observations.lastDevexWeightCorrections++
                 if (cancellation()) {
                     return stop(
@@ -301,6 +308,11 @@ internal class DualSimplexPhase(
             status[leaving] = leavingSide
             basicVar[r] = q
             status[q] = VarStatus.BASIC
+            if (carried) {
+                profiled(SimplexProfilePhase.PRICING) {
+                    leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
+                }
+            }
             observations.pivots++
             // Hand the solver back the spike and the pivotal row it just produced, so folding the pivot
             // in costs one FTRAN rather than a recomputation. A rebuild opens a fresh Devex reference
@@ -351,50 +363,6 @@ internal class DualSimplexPhase(
         spike.forEachStored { i, _ -> if (i != row) beta[i] = next[i] }
         beta[row] = entered
         return true
-    }
-
-    // The violation and side of the row [mostInfeasibleRow] chose; unset when it found none.
-    private var leavingViolation = 0.0
-    private var leavingBelowLower = false
-
-    // -1 when every basic value is within its bounds.
-    private fun mostInfeasibleRow(
-        model: LpModel,
-        numerical: LpScalingView,
-        beta: DoubleArray,
-        enforced: BooleanArray?,
-        finiteLower: BooleanArray?,
-        finiteUpper: BooleanArray?,
-    ): Int = profiled(SimplexProfilePhase.PRICING) {
-        var r = -1
-        var bestScore = 0.0
-        observations.dualLeavingRowsInspected += model.m
-        for (i in 0 until model.m) {
-            val v = basicVar[i]
-            // An unenforced row's basic slack is free: its value is never a violation.
-            if (enforced != null && v >= model.n && !enforced[v - model.n]) continue
-            val below = if (finiteLower?.get(v) ?: model.hasFiniteLower(v)) {
-                artificialBounds.lowerAt(numerical, v) - beta[i]
-            } else {
-                Double.NEGATIVE_INFINITY
-            }
-            val above = if (finiteUpper?.get(v) ?: model.hasFiniteUpper(v)) {
-                beta[i] - artificialBounds.upperAt(numerical, v)
-            } else {
-                Double.NEGATIVE_INFINITY
-            }
-            val isBelow = below >= above
-            val viol = if (isBelow) below else above
-            if (viol <= tolerance) continue
-            val score = viol * viol / gamma[i]
-            if (r == -1 || score > bestScore) {
-                bestScore = score
-                r = i
-                leavingViolation = viol
-                leavingBelowLower = isBelow
-            }
-        }
-        return@profiled r
     }
 
     /*
