@@ -486,6 +486,7 @@ private fun certifyLpResultWithin(
     if (state != null) {
         if (stopped()) return CertifiedLpResult(null, null, null, null, null, false, { null })
         certifyBoundConflict(state, cancellation, policy, observer, claim)?.let { return it }
+        if (claim == LpClaim.FEASIBLE_COMPLETION) exactBasisReplayProbe(model, result, cancellation)?.let { return it }
         if (result != null && (solver.solvedExactState !== state || result.exactState !== state)) {
             (observer as? LpClaimObservation)?.refuse("UNSUPPORTED_SCOPE")
             return CertifiedLpResult(null, null, null, null, null, false, { null })
