@@ -237,6 +237,8 @@ class ExactLiraSearchComponent internal constructor(
     private var retainedPointHintValues: IntArray? = null
     private var pointHintLevel = -1
     private var pointHintStop = ExecutionControl.Never
+    internal var defaultPointHintsRetired = false
+        private set
     private var dirty = true
     private var useIntegerDifference = false
     private var integerDifference: IntegerDifferencePropagation? = null
@@ -852,6 +854,7 @@ class ExactLiraSearchComponent internal constructor(
                 IntegerDifferencePropagation.prepare(it, model.numBoolVars, finiteIntVars.isEmpty(), lpStop)
             }
             if (integerDifference != null && pointHintRows != null) {
+                defaultPointHintsRetired = true
                 releasePartialPointHints()
                 smtStats?.hintUsage?.index(HintIndexOutcome.NO_PROVIDER)
             }

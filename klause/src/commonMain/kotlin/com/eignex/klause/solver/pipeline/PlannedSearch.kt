@@ -15,6 +15,7 @@ import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
 import com.eignex.klause.util.ArithmeticWorkSource
@@ -31,8 +32,12 @@ class PlannedSearch internal constructor(
     /** Theory participant, if selected. */
     val theory: SearchComponent?,
     private val resources: SearchInvocationResources,
-    internal val candidateHints: SearchCandidateHints = SearchCandidateHints.None,
+    private val openedCandidateHints: SearchCandidateHints = SearchCandidateHints.None,
 ) : AutoCloseable {
+    internal val candidateHints: SearchCandidateHints
+        get() = if ((theory as? ExactLiraSearchComponent)?.defaultPointHintsRetired == true)
+            SearchCandidateHints.None else openedCandidateHints
+
     override fun close() = resources.close()
 
     internal fun closeAfter(failure: Throwable?) = resources.closeAfter(failure)
