@@ -27,6 +27,7 @@ fun MpsModel.toLinearSourceProblem(
     if (cancellation()) return null
     return captureLinearSource(semantics.resolve(semanticOverrides), cancellation)
 }
+
 /**
  * Check declaration-order coordinates against a captured MPS source and its resolved tolerance.
  * Returns null for a rejected point or an interrupted check.
