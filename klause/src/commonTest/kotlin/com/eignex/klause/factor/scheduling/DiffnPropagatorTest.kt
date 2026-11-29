@@ -254,6 +254,39 @@ class DiffnPropagatorTest {
     }
 
     @Test
+    fun `a compulsory strip should prune on overload inside a smaller placement window`() {
+        val problem = Problem(0, 9, arrayOf(
+            IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 4),
+            IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 6), IntDomain(0, 2), IntDomain(2, 3),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1, 2, 3), ys = intArrayOf(4, 5, 6, 7),
+            widths = longArrayOf(), widthVars = intArrayOf(8, 8, 8, 8), heights = longArrayOf(2, 2, 2, 2),
+        )))
+
+        val result = assertIs<PropagationResult.Implied>(problem.propagate())
+
+        assertEquals(2L, result.intMinOrNullCompat(3))
+    }
+
+    @Test
+    fun `a projected window reason should imply the move after a box acquires positive load`() {
+        val problem = Problem(0, 10, arrayOf(
+            IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 4),
+            IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 6), IntDomain(0, 2),
+            IntDomain(0, 1), IntDomain(2, 2),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1, 2, 3), ys = intArrayOf(4, 5, 6, 7), widths = longArrayOf(2, 2, 2, 2),
+            heights = longArrayOf(), heightVars = intArrayOf(8, 9, 9, 9), nonStrict = true,
+        )))
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "diffn-projected-window") {
+            it.tightenIntMin(8, 1)
+        }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
     fun `a blocked origin reason should entail the deduction using both variable obstacles`() {
         val problem = Problem(0, 8, arrayOf(
             IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3),

@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
+import com.eignex.klause.factor.scheduling.internals.CumulativeThetaTree
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
@@ -221,17 +222,24 @@ internal class DiffnPropagator(
         val low = LongArrayList()
         val high = LongArrayList()
         val demand = LongArrayList()
+        val minSpan = LongArrayList()
         val count = IntArrayList()
         val size: Int get() = first.size
 
-        fun add(from: Long, to: Long, bandLow: Long, bandHigh: Long, height: ULong, members: Int) {
+        @Suppress("LongParameterList")
+        fun add(from: Long, to: Long, bandLow: Long, bandHigh: Long, height: ULong, shortest: ULong, members: Int) {
             first.add(from)
             last.add(to)
             low.add(bandLow)
             high.add(bandHigh)
             demand.add(height.toLong())
+            minSpan.add(shortest.toLong())
             count.add(members)
         }
+    }
+
+    private class LoadWindows(val byDeadline: IntArray, val theta: CumulativeThetaTree) {
+        val inserted = IntArrayList()
     }
 
     // Minimum rectangles crossing one compulsory strip must fit disjointly on its other axis.
@@ -244,6 +252,7 @@ internal class DiffnPropagator(
         private val last = LongArray(n)
         private val low = LongArray(n)
         private val high = LongArray(n)
+        private val windows by lazy(LazyThreadSafetyMode.NONE) { prepareWindows() }
 
         fun run(): Boolean {
             val strips = strips() ?: return true
@@ -296,6 +305,7 @@ internal class DiffnPropagator(
                 var bandLow = Long.MAX_VALUE
                 var bandHigh = Long.MIN_VALUE
                 var demand = 0uL
+                var shortest = ULong.MAX_VALUE
                 var count = 0
                 for (i in 0 until n) {
                     state.checkFiniteWork()
@@ -303,9 +313,10 @@ internal class DiffnPropagator(
                     bandLow = minOf(bandLow, low[i])
                     bandHigh = maxOf(bandHigh, high[i])
                     demand = addDemand(demand, heights[i])
+                    shortest = minOf(shortest, high[i].toULong() - low[i].toULong())
                     count++
                 }
-                if (count >= 2) result.add(from, to, bandLow, bandHigh, demand, count)
+                if (count >= 2) result.add(from, to, bandLow, bandHigh, demand, shortest, count)
             }
             return result
         }
@@ -315,16 +326,70 @@ internal class DiffnPropagator(
         private fun addDemand(demand: ULong, height: Long): ULong =
             demand + minOf(ULong.MAX_VALUE - demand, height.toULong())
 
-        private fun overload(i: Int, strips: LoadStrips, k: Int): Boolean {
+        private fun overloadDeadline(i: Int, strips: LoadStrips, k: Int): Long? {
             val included = active(i, strips.first[k])
-            if (included && strips.count[k] < 3) return false
+            if (included && strips.count[k] < 3) return null
             val bandLow = minOf(strips.low[k], low[i])
             val bandHigh = maxOf(strips.high[k], high[i])
             val span = bandHigh.toULong() - bandLow.toULong()
             val stripDemand = strips.demand[k].toULong()
             val demand = if (included) stripDemand else addDemand(stripDemand, heights[i])
             // Subtracting one from the capacity avoids wrapping on a full Long-width band.
-            return demand > 0uL && demand - 1uL > span
+            if (demand - 1uL > span) return Long.MAX_VALUE
+            val shortest = minOf(strips.minSpan[k].toULong(), high[i].toULong() - low[i].toULong())
+            if (demand - 1uL <= shortest) return null
+            return windowOverload(i, strips.first[k])
+        }
+
+        private fun prepareWindows(): LoadWindows? {
+            var total = 0uL
+            var earliest = Long.MAX_VALUE
+            var latest = Long.MIN_VALUE
+            for (i in 0 until n) {
+                state.checkFiniteWork()
+                if (heights[i] == 0L || high[i] == Long.MAX_VALUE) continue
+                total = addDemand(total, heights[i])
+                earliest = minOf(earliest, low[i])
+                latest = maxOf(latest, low[i])
+            }
+            if (total > Long.MAX_VALUE.toULong() || total == 0uL) return null
+            val energy = total.toLong()
+            // The tree's sentinel must remain below real envelopes even after adding a whole subtree.
+            if (latest > Long.MAX_VALUE - energy || earliest <= CumulativeThetaTree.NO_ENV + energy) return null
+            val byRelease = argsortBy(n) { a, b ->
+                state.checkFiniteWork()
+                low[a].compareTo(low[b])
+            }
+            val leafOf = IntArray(n)
+            for (slot in byRelease.indices) {
+                state.checkFiniteWork()
+                leafOf[byRelease[slot]] = slot
+            }
+            val byDeadline = argsortBy(n) { a, b ->
+                state.checkFiniteWork()
+                high[a].compareTo(high[b])
+            }
+            val tree = CumulativeThetaTree(n, capacity = 1L)
+            tree.setLeafOrder(leafOf)
+            return LoadWindows(byDeadline, tree)
+        }
+
+        // At a common primary cell, an overloaded deadline prefix is sufficient to exclude the strip.
+        private fun windowOverload(target: Int, cell: Long): Long? {
+            val check = windows ?: return null
+            for (k in 0 until check.inserted.size) {
+                state.checkFiniteWork()
+                check.theta.deactivate(check.inserted[k])
+            }
+            check.inserted.clear()
+            for (i in check.byDeadline) {
+                state.checkFiniteWork()
+                if (heights[i] == 0L || high[i] == Long.MAX_VALUE || (i != target && !active(i, cell))) continue
+                check.theta.activate(i, low[i], heights[i])
+                check.inserted.add(i)
+                if (check.theta.envOfTheta() > high[i] + 1L) return high[i]
+            }
+            return null
         }
 
         private fun trim(i: Int, strips: LoadStrips, lower: Boolean): Boolean {
@@ -341,12 +406,13 @@ internal class DiffnPropagator(
                 val stripLast = strips.last[k]
                 val from = firstBlockedOrigin(stripFirst, widths[i])
                 if (if (lower) from > next else stripLast < next) break
-                if (next !in from..stripLast || !overload(i, strips, k)) continue
+                if (next !in from..stripLast) continue
+                val deadline = overloadDeadline(i, strips, k) ?: continue
                 if (state.currentLevel > 0) {
                     val selected = support ?: IntHashSet().also { support = it }
                     for (j in 0 until n) {
                         state.checkFiniteWork()
-                        if (j != i && active(j, stripFirst)) selected.add(j)
+                        if (j != i && high[j] <= deadline && active(j, stripFirst)) selected.add(j)
                     }
                 }
                 if (if (lower) stripLast >= domain.max else from <= domain.min) {
