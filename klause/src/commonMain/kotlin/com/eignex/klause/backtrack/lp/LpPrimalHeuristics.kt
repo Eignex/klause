@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.backtrack.snapshotAssignment
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.ContiguousDomain
 import com.eignex.klause.lp.bounding.LpEngine
@@ -14,6 +15,8 @@ import com.eignex.klause.lp.bounding.checkContinuedRootBound
 import com.eignex.klause.lp.bounding.componentReusePreparationWork
 import com.eignex.klause.lp.bounding.numericalComponentAdmission
 import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
@@ -527,7 +530,8 @@ private fun LpEngine.solveRelaxation(
     previous: PumpPreparation? = null,
     components: PumpComponentOwner? = null,
 ): Pair<LpRelaxation, DoubleArray>? {
-    val reused = previous?.let { preparePumpObjective(it, obj, cancellation) }
+    val reused = components?.reuseLayout(obj, cancellation)
+        ?: previous?.let { preparePumpObjective(it, obj, cancellation) }
     if (cancellation() || lpWorkAllowanceSpent()) return null
     val relaxation = reused ?: run {
         val started = TimeSource.Monotonic.markNow()
@@ -569,6 +573,7 @@ private fun LpEngine.solveRelaxation(
     } catch (_: CheckedLongOverflowException) {
         return null
     } ?: return null
+    components?.retainLayout(relaxation, cancellation)
     return relaxation to result.primal
 }
 
@@ -576,21 +581,78 @@ private class PumpComponentOwner(
     private val engine: LpEngine,
     private val initialObjective: LinearObjective,
 ) : AutoCloseable {
+    private class Layout(val base: LpRelaxation, val domains: Array<IntDomain>)
+
     private var owner: LpScopedSolver? = null
+    private var layout: Layout? = null
     private var declined = false
     val objectiveSupport: LinearObjective? get() = initialObjective.takeUnless { declined }
+
+    fun retainLayout(base: LpRelaxation, token: ExecutionControl) {
+        if (owner?.componentOwnerIdentity == null || layout != null || engine.problem.numBoolVars > 0 ||
+            base.model.exactState != null || base.model.doubleView != null || token()
+        ) return
+        val estimatedBytes = 64L * base.model.numVars + 24L * base.model.csc.rowIdx.size +
+            32L * engine.problem.numIntVars + 128L
+        if (!engine.rootGuidanceFits(estimatedBytes)) return
+        val effort = engine.problem.numIntVars.toLong() + base.model.n + 1L
+        if (engine.lpWorkAllowanceSpent(effort)) return
+        val domains = Array(engine.problem.numIntVars) { variable -> engine.problem.rootDomainOf(variable) }
+        engine.noteNodeOverhead(effort)
+        if (token()) return
+        layout = Layout(base.withModel(base.model, sources = base.sourceMap), domains)
+    }
+
+    fun reuseLayout(objective: LinearObjective, token: ExecutionControl): LpRelaxation? {
+        val retained = layout ?: return null
+        if (objective.constant != 0L || objective.realCoefficientValues.isNotEmpty() ||
+            objective.boolWeightValues.isNotEmpty() || token()
+        ) return null
+        val base = retained.base
+        val effort = retained.domains.size.toLong() + 3L * base.model.n + base.model.m + 1L
+        if (engine.lpWorkAllowanceSpent(effort)) return null
+        engine.noteNodeOverhead(effort)
+        for (variable in retained.domains.indices) {
+            if (variable % 64 == 0 && token()) return null
+            if (retained.domains[variable] != engine.problem.rootDomainOf(variable)) {
+                engine.sink.lp.observePrimalPhase("PRIMAL_LP_COMPONENT_LAYOUT", "SOURCE_CHANGED", 0L)
+                layout = null
+                return null
+            }
+        }
+        for (variable in objective.intCoefficientValues.indices) {
+            if (variable % 64 == 0 && token()) return null
+            if (objective.intCoefficientValues[variable] != 0L && base.intColOf[variable] < 0) return null
+        }
+        val columns = IntArray(base.model.n) { it }
+        val coefficients = LongArray(base.model.n) { column ->
+            val variable = base.colVarId[column]
+            if (variable >= 0 && base.intColOf[variable] == column) {
+                objective.intCoefficientValues.getOrElse(variable) { 0L }
+            } else 0L
+        }
+        val revised = try {
+            base.model.withRowObjective(columns, coefficients)
+        } catch (_: CheckedLongOverflowException) {
+            return null
+        }
+        if (token()) return null
+        engine.sink.lp.observePrimalPhase("PRIMAL_LP_COMPONENT_LAYOUT", "REUSED", 0L, effort)
+        return base.withModel(revised, sources = base.sourceMap, objectiveConstant = 0L)
+    }
 
     fun solve(model: LpModel, token: ExecutionControl): FloatLpResult? {
         if (declined || token()) return null
         val offer = engine.rootPrimalWorkBudget()
         val preparation = componentReusePreparationWork(offer.takeIf { it > 0L })
-        val inputWork = model.numVars.toLong() + model.csc.rowIdx.size + model.m
+        val existing = owner
+        val sameSource = existing != null && layout?.base?.model?.csc === model.csc
+        val inputWork = model.numVars.toLong() + if (sameSource) 1L else model.csc.rowIdx.size.toLong() + model.m
         if (inputWork >= preparation || engine.lpWorkAllowanceSpent(inputWork)) return null
         engine.noteNodeOverhead(inputWork)
-        val state = model.exactState ?: LpExactState(model.authoritativeModel() ?: return null)
-        val existing = owner
+        val state = if (sameSource) null else model.exactState ?: LpExactState(model.authoritativeModel() ?: return null)
         val current = existing ?: LpScopedSolver(
-            state, token, engine.solveContext, pricing = engine.pricingOptions, componentSplit = true,
+            requireNotNull(state), token, engine.solveContext, pricing = engine.pricingOptions, componentSplit = true,
             componentAdmission = engine.numericalComponentAdmission, monolithicPreparationWork = 1L,
             workLimit = preparation,
         ).also { owner = it }
@@ -598,12 +660,20 @@ private class PumpComponentOwner(
         val ready = try {
             if (existing == null) current.prepare(token, preparation - inputWork) &&
                 current.componentOwnerIdentity != null
-            else current.adopt(state, token) && current.componentOwnerIdentity != null
+            else if (sameSource) current.replaceObjective(
+                ExactLpObjective(
+                    List(model.numVars) { ExactLpNumber.of(model.cost[it]) },
+                    ExactLpNumber.of(model.objConstant),
+                    sense = model.sense,
+                ),
+                token,
+            ) && current.componentOwnerIdentity != null
+            else current.adopt(requireNotNull(state), token) && current.componentOwnerIdentity != null
         } finally {
             engine.noteNodeOverhead((current.metrics.measuredPreparationWork - before).coerceAtLeast(0L))
         }
         if (!ready) {
-            val reason = if (existing == null) "PREPARATION_DECLINED" else if (!current.state.sameMatrix(state)) {
+            val reason = if (existing == null) "PREPARATION_DECLINED" else if (state != null && !current.state.sameMatrix(state)) {
                 "LAYOUT_DECLINED"
             } else "ADOPTION_DECLINED"
             engine.sink.lp.observePrimalPhase("PRIMAL_LP_COMPONENT", reason, 0L)
@@ -628,6 +698,7 @@ private class PumpComponentOwner(
     override fun close() {
         val current = owner
         owner = null
+        layout = null
         current?.close()
     }
 }

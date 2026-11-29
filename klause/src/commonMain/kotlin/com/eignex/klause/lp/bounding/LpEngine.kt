@@ -585,7 +585,7 @@ internal class LpEngine(
         return values
     }
 
-    private fun rootGuidanceFits(additionalBytes: Long): Boolean {
+    internal fun rootGuidanceFits(additionalBytes: Long): Boolean {
         val rounding = rootRoundingWarmStart
         val targets = rootPrimalTargets
         val roundingBytes = rounding?.primal?.size?.toLong()?.times(Double.SIZE_BYTES) ?: 0L
