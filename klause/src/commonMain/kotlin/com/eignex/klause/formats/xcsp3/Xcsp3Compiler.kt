@@ -535,7 +535,9 @@ internal object Compiler {
         internal fun materializeVar(lin: IntComb, knownDomain: IntDomain? = null): Int {
             (lin as? IntComb.Narrow)?.lin?.asSimpleVar()?.let { return it }
             val domain = knownDomain ?: linearDomain(lin, domains)
-                ?: throw UnsupportedXcsp3Exception("cannot materialise an integer expression outside the signed 64-bit range into one variable")
+                ?: throw UnsupportedXcsp3Exception(
+                    "cannot materialise an integer expression outside the signed 64-bit range into one variable",
+                )
             return problemBuilder.newIntExpression(lin, domain,
                 define = { output, coefficients, variables, bound ->
                     definedVars.add(output)
