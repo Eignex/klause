@@ -2,6 +2,7 @@
 
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.IncumbentBootstrapSearch
@@ -140,6 +141,7 @@ class Portfolio(
     private val onProgress: ((PortfolioEvent) -> Unit)? = null,
 ) : PortfolioExecutor {
     internal var runTimeSource: TimeSource = TimeSource.Monotonic
+    internal var chargeDiagnosticBudget: NodeBudget? = null
     internal var workerExitReporting: Boolean = onProgress != null
     internal var invocationStarted: TimeMark? = null
     internal var reserveBeforeIncumbentOnly: Boolean = false
@@ -573,6 +575,7 @@ class Portfolio(
         }
 
         run.execute { claim ->
+            val beforeCharge = chargeDiagnosticBudget?.diagnosticPhaseStart()
             val evaluationStarted = runTimeSource.markNow()
             val arm = claim.arm
             val worker = workers[arm]
@@ -675,6 +678,7 @@ class Portfolio(
             (terminal as? MinimizeResult.WithSample)?.let { accept(claim, it) }
             check(claim)
             val bounded = handle as? GapBoundedSearch
+            chargeDiagnosticBudget?.recordDiagnosticPhase(worker.label, beforeCharge)
             // Facts any arm learned after a gap prune reach its peers, so every proof is read below the least gap
             // floor of the run.
             val runGapFloor = run.locked {

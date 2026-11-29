@@ -131,6 +131,7 @@ internal class PortfolioInvocation(
             } ?: controls.onProgress,
         ).also {
             it.workerExitReporting = controls.onProgress != null
+            if (resources.lanes == 1) it.chargeDiagnosticBudget = controls.nodeBudget
             it.invocationStarted = started
             it.exactLinearObjective = objective
             it.evidenceVerification = evidence

@@ -15,6 +15,9 @@ import com.eignex.klause.solver.resources.NodeAllowance
  * Charges use exact atomic counters; concurrent scheduling is not reproducible.
  */
 class NodeBudget private constructor(internal val allowance: NodeAllowance) {
+    private val diagnosticPhases = if (allowance.limit == 4_096L) ArrayList<String>(16) else null
+    private var diagnosticPhaseCount = 0
+
     /** Create a solve allowance, including an already exhausted zero allowance. */
     constructor(limit: Long) : this(NodeAllowance(limit))
 
@@ -23,6 +26,21 @@ class NodeBudget private constructor(internal val allowance: NodeAllowance) {
 
     /** Completed decision-node equivalents, including cooperative overspend. */
     val spent: Long get() = allowance.spent
+
+    /** Observed phase boundaries for the single-lane fixed-grant diagnostic. */
+    val phaseDiagnostic: String?
+        get() = diagnosticPhases?.joinToString("~", prefix = "$diagnosticPhaseCount~")
+
+    internal fun diagnosticPhaseStart(): Long? = diagnosticPhases?.let { spent }
+
+    internal fun recordDiagnosticPhase(label: String, before: Long?, work: Long? = null) {
+        if (before == null) return
+        val phases = diagnosticPhases ?: return
+        val after = spent
+        if (work == null && (after < limit || before == after)) return
+        diagnosticPhaseCount++
+        if (phases.size < 16) phases += "$label,$before,$after,${work ?: -1L}"
+    }
 
     /** Whether completed work has consumed this allowance or a containing allowance. */
     fun exhausted(): Boolean = allowance.exhausted()

@@ -309,7 +309,9 @@ internal class Alns(
                 // counting deterministic, as LocalSearchSolver's counted restart does.
                 instructionsUsed += iterFlips
                 telemetry.outerAllowance += iterFlips
+                val beforeOuter = nodeBudget?.diagnosticPhaseStart()
                 nodeBudget?.allowance?.spendMoves(iterFlips)
+                nodeBudget?.recordDiagnosticPhase("alns-outer", beforeOuter, iterFlips)
                 pooled.acquire(bestSample, params.cancellation)?.let { sample ->
                     if (adopt(sample, publish = false)) onIncumbent?.invoke(result())
                 }
@@ -361,7 +363,10 @@ internal class Alns(
                     },
                 )
                 val repairStarted = TimeSource.Monotonic.markNow()
+                val beforeRepair = nodeBudget?.diagnosticPhaseStart()
+                val repairNodes = telemetry.repairCpNodes
                 val repaired = repairOperators[repairIdx].repair(context)
+                nodeBudget?.recordDiagnosticPhase("alns-repair", beforeRepair, telemetry.repairCpNodes - repairNodes)
                 telemetry.repairNanos += repairStarted.elapsedNow().inWholeNanoseconds
                 if (repaired == null) {
                     repairTrace?.finish(attempt, RepairEndpoint.Unresolved)
