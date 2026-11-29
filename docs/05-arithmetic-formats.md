@@ -63,6 +63,10 @@ rendered objectives stay in source units when working rows are scaled.
 
 ## Source correspondence
 
+An edited `MpsModel.copy` transfers row and column provenance from the first matching
+reference in the original lists. A retained coefficient keeps its exact value while its
+binary64 bits match the captured projection. Replacement entries use their supplied doubles.
+
 `MpsModel.toLinearSourceProblem` captures original rational declarations, row sides,
 source terms, integer indicators and the affine objective before engine
 normalization. `LinearSourceProblem.checkMpsWitness` checks points against it with the
@@ -218,23 +222,38 @@ maps and the original objective and direction. Callers pass
 the frontend never classifies a source by the solver it will need. Interruption
 throws `CancellationException` before any source is published.
 
-The frontend admits quantifier-free Boolean structure, free sorts and functions,
-bitvectors, arrays, algebraic datatypes and exact integer and real arithmetic.
-Supported `minimize`/`maximize` objectives include affine and quadratic arithmetic.
-The real-function extension admits unary `exp`, `log`, `sin`, `cos` and the constant `pi`. One
-`check-sat` or `check-sat-assuming` query is accepted by `SmtLib.parse`, with Boolean
-formula assumptions conjoined to the assertions; `get-model` and `get-objectives` are
-accepted requests. Ground extensional arrays compose with admitted scalar sorts,
-including nested arrays and arrays used as indexes or function arguments and results.
-Floating point, strings, regular expressions, quantifiers and higher-order maps
-are outside the supported source language. Negative or noninteger real powers and
-multiple or nonquadratic objectives decline explicitly, including in constant branches.
+The SMT-LIB 2.7 target is quantifier-free formulas over Boolean logic, exact
+integer and real arithmetic, and fixed-size bitvectors. Formulas can mix these
+sorts, including through `ubv_to_int`, `sbv_to_int` and `(_ int_to_bv m)`.
+See the theory declarations for [Core](https://smt-lib.org/theories-Core.shtml),
+[Reals_Ints](https://smt-lib.org/theories-Reals_Ints.shtml) and
+[FixedSizeBitVectors](https://smt-lib.org/theories-FixedSizeBitVectors.shtml).
+The target describes the source language. A solve can return `unknown` when
+the admitted constraints exceed the available reasoning or execution budget.
+
+Use `minimize` or `maximize` to specify one arithmetic objective. The supported
+expressions include affine and quadratic forms, depending on the
+admitted arithmetic fragment. The real-function extension provides unary
+`exp`, `log`, `sin`, `cos` and the constant `pi`. Function constraints can
+accompany an arithmetic objective. An objective containing a transcendental
+function returns `unknown`. See [Results and objectives](#results-and-objectives).
+
+`SmtLib.parse` accepts at most one `check-sat` or `check-sat-assuming` command.
+Boolean assumptions become assertions for that single source. The parser
+accepts `get-model` and `get-objectives` request markers. Interactive requests
+and repeated checks use [command sessions](#command-sessions).
+
+The frontend also has ground encodings for free sorts, uninterpreted functions
+and extensional arrays, including nested arrays and arrays used as indexes or
+function arguments and results. Datatype declarations, `match`, term quantifiers,
+floating-point, string and regular-expression terms, and higher-order maps are
+rejected. Real powers require nonnegative integer exponents.
 
 ### Bitvector lowering
 
 Bitvector semantics follow SMT-LIB 2.7's
 [FixedSizeBitVectors revision of 2025-09-09](https://smt-lib.org/theories-FixedSizeBitVectors.shtml)
-and [QF_BV extensions revision of 2025-02-25](https://smt-lib.org/logics-all.shtml#QF_BV).
+and [QF_BV derived operators](https://smt-lib.org/logics-all.shtml#QF_BV).
 Fixed-width bitvectors retain their declared positive width as Boolean coordinates,
 with no machine-word packing. Bitwise operators, modular arithmetic, comparisons,
 division, signed remainder and modulo, symbolic shifts and overflow predicates lower
@@ -242,7 +261,7 @@ to shared Boolean circuits. Concatenation, extraction, extension, repetition and
 indexed rotations preserve the source bit order. Division by zero and shifts by at
 least the word width retain the SMT-LIB values.
 
-`ubv_to_int` and `sbv_to_int` use exact weighted Boolean sums; `int_to_bv` channels
+`ubv_to_int` and `sbv_to_int` use exact weighted Boolean sums; `(_ int_to_bv m)` channels
 `x = unsigned(bits) + 2^width*k` with a fresh open integer quotient `k`. The source
 integer remains open.
 Private bits reconstruct width-correct source binary values, and an independent
@@ -258,8 +277,8 @@ capture, including Real qualifications whose arguments are integer literals.
 Definition arguments and results retain declared Real ranks with explicit
 integer-to-real coercions, including later queries on the retained model.
 Retained query evaluation records source result ranks in one typed traversal per
-query or specialized definition body. Selected conditional and match branches
-retain their common rank before enclosing polymorphic function lookup; lookup
+query or specialized definition body. A selected conditional branch retains
+the common branch rank before enclosing polymorphic function lookup; lookup
 selects the instantiated source rank before inspecting its fixed interpretation.
 Each ground application receives a private result and typed argument coordinates.
 Named coordinates at the selected source parameter rank are reused directly;
@@ -271,9 +290,8 @@ defaults while public scalar maps retain original scalar sorts.
 Unobserved arguments share an observed result as the total default at the same
 function rank; functions without applications receive a fresh typed result.
 
-Array and datatype lowering expose ground helper bodies before scalar compilation.
-Admission skips early exposure when the source has no array or datatype structure
-and no partial logarithm checks. The direct scalar lowering route evaluates each
+Admission exposes ground helper bodies before scalar compilation when arrays or
+partial logarithm checks require it. The direct scalar lowering route evaluates each
 lexical `let` binding and each `define-fun` argument once, reusing its compiled
 value throughout the body.
 
@@ -282,8 +300,7 @@ instances can refute them; finite instance satisfaction alone supplies no SAT
 certificate. Boolean schema tautologies admit interpretation-independent checking.
 Pure free-function, equality and Boolean schemas also admit one shared Boolean
 archetype transported to two distinguished values of each instantiated sort.
-Datatype declarations disable that construction because their domains may be
-singletons. Definitions whose bodies contain type parameters absent from their
+Definitions whose bodies contain type parameters absent from their
 ranks carry universal coherence obligations even when unused. Uncertified schema
 obligations withhold SAT and terminal claims through the source witness validator.
 
@@ -292,60 +309,23 @@ can instantiate an unobserved rank from the same chosen interpretation; known
 ranks resolve their distinct private binding keys. Partial model output preserves
 the source function name and concrete rank of every returned instance.
 
-### Algebraic datatypes
-
-Datatype declarations retain instantiated constructor and selector sorts, including
-parametric and mutually recursive declarations. Typed `match` patterns bind fields
-in their branch scope and require exhaustive coverage. Capture represents matches
-with tester, selector and conditional nodes; datatype operator metadata preserves
-raw symbol spelling, operator kind and instantiated rank through specialization.
-Ill-founded declarations and recursive occurrences below a field sort's head are
-rejected.
-
-Ground constructors, selectors and testers reduce to typed function consistency,
-constructor tags and strict integer depth comparisons. Exhaustiveness introduces
-one layer of constructor witnesses only; witness fields do not trigger recursive
-unfolding. Typed operation applications share scalar coordinates by their exact
-function rank and argument identities. Explicit constructor terms retain their
-known shape instead of allocating exhaustive alternatives. Testers on a known
-shape reduce to Boolean literals, and matching selectors return its captured fields.
-Arrays and function
-applications retain opaque datatype sorts until
-their own reduction has introduced every relevant coordinate. Scalar erasure then
-maps datatype values to integer identities and supplies constructor recipes for
-original and private coordinates.
-
-Finite datatype domains constrain identities by their constructor cardinality,
-including finite word and extensional array fields. Cardinality arithmetic saturates
-at the number of datatype coordinates after array and function exposure:
-domains at least that large can always inject those identities. Recursive and other
-infinite datatype domains impose no integer interval. Strict depth comparisons
-exclude cycles without a depth bound. Reconstruction follows the observed acyclic
-constructor graph and assigns unused minimum-depth constructor terms to remaining
-identities, preserving disequalities. Source checks compare actual constructor
-fields and enforce consistent total selectors even on a different constructor.
-With multiple constructors, each observed selector rank retains its checked
-function table and typed default for later queries on the underspecified branch.
-Selectors of a sole constructor always return its fields and need no default.
-Reconstruction tables are cached within one witness for mutually dependent
-instantiated sorts; nested parameters can therefore cross array fields without
-sharing a recursive table with a different instantiation. The retained typed
-registry supplies datatype cardinalities to extensional array value comparisons.
-
 ### Command sessions
 
 `SmtLibSession` owns command-stream state separately from single-source admission.
-Each query rebuilds one active assertion snapshot; assumptions belong only to that
-query. Assertion levels scope declarations and definitions as well as assertions.
+It supports repeated `check-sat` and `check-sat-assuming` calls, `push`, `pop`,
+`reset` and `reset-assertions`. Each check rebuilds one active assertion snapshot.
+Assumptions last for that check only. Assertion levels scope declarations and definitions as well as assertions.
 Global declarations enter the base signature in source order and survive stack
 operations and `reset-assertions`; `reset`
 restores the initial state, including options. `:print-success` defaults to false,
-and model production must be enabled in start mode. Model queries inspect the same
-checked interpretation until the context changes. Assignment production returns
-the values of Boolean named terms. Enabling optional proof, core and
-unsat-assumption production responds `unsupported`; querying disabled production
-is a protocol error. Unsupported standard options retain their specified default
-in `get-option`.
+and model production must be enabled in start mode. `get-model` and `get-value`
+read the same checked interpretation until the context changes. `get-assertions`
+and `get-assignment` require their respective production options. Assignments
+give the values of Boolean named terms. The session accepts arithmetic objective
+commands and responds `unsupported` to `get-objectives`. Enabling optional proof,
+core or unsat-assumption production also responds `unsupported`. Querying disabled
+production is a protocol error. Unsupported standard options retain their specified
+default in `get-option`.
 
 Each command validates syntax, declaration order and expression sorts before it
 changes the session. Protocol errors preserve the previous assertion context and
@@ -379,13 +359,12 @@ query error without replacing the retained model.
 
 Recursive command-session definitions use necessary ground equations for
 refutation. Initial instances use false or zero literals for Boolean, integer,
-real and bit-vector arguments, and qualified nullary constructors at their resolved
-datatype rank when available. Other non-scalar sorts retain fresh constants. A satisfying
+real and bitvector arguments. Other sorts use fresh constants. A satisfying
 result requires either a total interpretation whose equations pass a counterexample
 check, or a checked integer ranking that proves all recursive calls decrease for
 arbitrary inputs, followed by evaluation of the source assertions.
-Call collection expands parallel lets and substitutes typed match fields and
-constructor guards throughout definition bodies.
+Call collection expands parallel lets and tracks conditional guards throughout
+definition bodies.
 Ground evaluation uses an explicit work stack and a resource allowance; exhausted
 work yields an inconclusive result and supplies no recursive completion claim.
 
@@ -415,13 +394,13 @@ bare token.
 Structured sort equality, hashing and rendering use explicit work stacks. Frontend
 interning and composite sort-key operations charge their current execution control
 for structural work. A shared builtin result-sort helper keeps post-reduction
-bookkeeping consistent across arrays and datatypes, including qualified and indexed
+bookkeeping consistent through composite lowering, including qualified and indexed
 operators and mixed numeric conditionals. Lexical scope, user ranks and source
 well-sortedness remain owned by the typed admission walk.
 
 Parallel `let` values read the enclosing scope. Typed nonrecursive `define-fun`
 macros capture their definition scope and check argument sorts even for unused
-arguments; recursive helpers decline. Assertions see only the declarations visible
+arguments. Recursive definitions require the command-session path. Assertions see only the declarations visible
 at their command. Compiler binding tables are discarded after lowering; the owned
 typed source and original declaration order and spellings remain attached.
 
@@ -568,7 +547,7 @@ negation cannot make an invalid `log` term satisfiable, and domain obligations s
 inside their conditional branch. There is no delta or tolerance mode. Function
 constraints run through traversal, LS, ALNS and portfolios with original-source
 checks. Traversal can optimize a polynomial objective with a checked rational
-value. A function in the objective expression returns UNKNOWN. See the
+value. See the
 [transcendental theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
 
 ### Results and objectives

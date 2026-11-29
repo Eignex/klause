@@ -10,11 +10,35 @@ import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.executionKind
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
 class SmtLibScopeTest {
+    @Test
+    fun `datatype declaration commands are rejected by name`() {
+        for ((command, arguments) in listOf(
+            "declare-datatype" to "D ((a))",
+            "declare-datatypes" to "((D 0)) (((a)))",
+        )) {
+            val error = assertFailsWith<UnsupportedSmtException> {
+                SmtLib.parse("($command $arguments)")
+            }
+
+            assertContains(error.message.orEmpty(), "unsupported command '$command'")
+        }
+    }
+
+    @Test
+    fun `match in an annotated branch of an unused helper is rejected by name`() {
+        val source = "(define-fun f ((p Bool)) Bool (ite true true (! (match p ((x x))) :named removed)))"
+
+        val error = assertFailsWith<UnsupportedSmtException> { SmtLib.parse(source) }
+
+        assertContains(error.message.orEmpty(), "unsupported term 'match'")
+    }
+
     @Test
     fun `source declarations cannot use reserved solver names`() {
         for (name in listOf("@value", ".private", "|@quoted|", "|.quoted|")) {

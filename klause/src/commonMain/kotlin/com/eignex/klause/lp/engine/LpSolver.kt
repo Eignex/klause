@@ -70,6 +70,7 @@ internal interface LpCertificationObserver {
     fun observeSolveProgress(metrics: LpSolveMetrics, component: Boolean, finished: Boolean) {
         observeSolve(metrics, component)
     }
+    fun observeDualLeavingPricing(metrics: LpSolveMetrics) {}
     fun observeBasisVerification(metrics: ExactBasisMetrics) {}
     fun observeContinuation(metrics: com.eignex.klause.simplex.exact.ExactContinuationMetrics) {}
     fun observePhase(metrics: LpPhaseMetrics) {}
@@ -112,6 +113,8 @@ internal data class LpSolveMetrics(
     val componentJoinStages: Long = 0L,
     val componentScalarCopies: Long = 0L,
     val componentScalarAdoptions: Long = 0L,
+    val dualLeavingRowsInspected: Long = 0L,
+    val dualLeavingIndexedSelections: Long = 0L,
 ) {
     operator fun minus(previous: LpSolveMetrics) = LpSolveMetrics(
         pivots = pivots - previous.pivots,
@@ -148,6 +151,8 @@ internal data class LpSolveMetrics(
         componentJoinStages = componentJoinStages - previous.componentJoinStages,
         componentScalarCopies = componentScalarCopies - previous.componentScalarCopies,
         componentScalarAdoptions = componentScalarAdoptions - previous.componentScalarAdoptions,
+        dualLeavingRowsInspected = dualLeavingRowsInspected - previous.dualLeavingRowsInspected,
+        dualLeavingIndexedSelections = dualLeavingIndexedSelections - previous.dualLeavingIndexedSelections,
     )
 
     operator fun plus(other: LpSolveMetrics) = LpSolveMetrics(
@@ -179,6 +184,8 @@ internal data class LpSolveMetrics(
         componentJoinStages + other.componentJoinStages,
         componentScalarCopies + other.componentScalarCopies,
         componentScalarAdoptions + other.componentScalarAdoptions,
+        dualLeavingRowsInspected + other.dualLeavingRowsInspected,
+        dualLeavingIndexedSelections + other.dualLeavingIndexedSelections,
     )
 }
 

@@ -43,7 +43,6 @@ private fun retainSmtSessionModel(
             checkpoint()
             when (val item = work.removeLast()) {
                 is SmtValue.Real -> values.exactReal(item)?.let { authorities[item] = it }
-                is SmtValue.Application -> work.addAll(item.arguments)
                 is SmtValue.Function -> {
                     work += item.default
                     item.entries.forEach { (arguments, result) ->
@@ -91,11 +90,10 @@ private fun retainSmtSessionModel(
         override fun real(name: String): String = (value(name) as SmtValue.Real).term
         override fun exactReal(value: SmtValue.Real): ExactRealValue? =
             authorities[value] ?: smtRationalValue(value.term, control)
-        override fun cardinality(sort: SmtSort, cap: Int): Int? {
-            problem.originalSource?.typed?.datatypes?.cardinality(sort, cap, control)?.let { return it }
-            return if (sort is SmtSort.Uninterpreted &&
-                freeSorts[smtSessionSymbol(sort.name)] == sort.arguments.size) cap else null
-        }
+        override fun cardinality(sort: SmtSort, cap: Int): Int? =
+            if (sort is SmtSort.Uninterpreted && freeSorts[smtSessionSymbol(sort.name)] == sort.arguments.size) {
+                cap
+            } else null
     }
     val original = problem.originalSource?.typed?.commands ?: emptyList()
     val source = normalizeSmtSourceCommands(original, SmtLibScope(control), control)

@@ -56,7 +56,7 @@ Specialised solvers are mature and usually faster on problems squarely in their 
 
 - On large MIPs, hard SAT instances or SMT benchmarks, established solvers are usually much faster.
 - Nonlinear integer and transcendental arithmetic are incomplete: Klause can find solutions but may stop with an unknown result instead of a proof. Nonconvex quadratic objectives get no global optimality claim when a branch stays unresolved.
-- SMT-LIB support covers the first-order quantifier-free language, including bitvectors, free sorts and functions, extensional arrays, algebraic datatypes and command sessions. Floating point, strings and regular expressions, term quantifiers and higher-order maps are excluded. Optional proof, core and unsat-assumption production is unsupported.
+- The SMT-LIB target is quantifier-free Boolean logic, integer and real arithmetic, and fixed-size bitvectors. The frontend also admits ground arrays, free sorts and uninterpreted functions. Command sessions support repeated checks and model queries. Datatypes, term quantifiers, floating-point, string and regular-expression terms, and higher-order maps are rejected. Optional proof, core and unsat-assumption production is unsupported. See [supported models](docs/05-arithmetic-formats.md#supported-models).
 - Klause cannot yet export proof files for an independent checker.
 - Not every kind of model has every search style yet; local search and portfolio coverage still have gaps.
 

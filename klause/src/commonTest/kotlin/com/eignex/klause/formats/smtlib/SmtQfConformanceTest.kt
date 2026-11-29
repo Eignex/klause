@@ -78,50 +78,10 @@ class SmtQfConformanceTest {
     }
 
     @Test
-    fun `datatype function results retain bitvector and exact real array fields`() {
+    fun `nested array models contain integer values at bitvector indexes`() {
         val parsed = SmtLib.parse("""
-            (declare-datatype Packet ((packet (bits (_ BitVec 1)) (weights (Array Bool Real)))))
-            (declare-const w (Array Bool Real))
-            (declare-fun payload (Bool) Packet)
-            (assert (= (payload true) (packet #b1 w)))
-            (assert (= (select w true) (/ 1.0 3.0)))
-        """.trimIndent())
-
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
-        val values = parsed.reconstructModel(assignment).values.associate { it.first.name to it.second }
-
-        val payload = assertIs<SmtValue.Function>(values.getValue("payload"))
-        val packet = assertIs<SmtValue.Application>(payload.entries.lastOrNull {
-            it.first == listOf(SmtValue.Boolean(true))
-        }?.second ?: payload.default)
-        assertEquals(SmtValue.BitVector("1"), packet.arguments[0])
-        val weights = assertIs<SmtValue.Array>(packet.arguments[1])
-        val weight = weights.entries.lastOrNull { it.first == SmtValue.Boolean(true) }?.second ?: weights.default
-        assertEquals("(/ 1.0 3.0)", assertIs<SmtValue.Real>(weight).term)
-        assertEquals(setOf("w", "payload"), values.keys)
-    }
-
-    @Test
-    fun `datatype array indexes preserve function congruence`() {
-        val parsed = SmtLib.parse("""
-            (declare-datatype Key ((first) (second)))
-            (declare-fun key (Bool) Key)
-            (declare-const a (Array Key (_ BitVec 2)))
-            (assert (= (key true) second))
-            (assert (distinct (select (store a second #b11) (key true)) #b11))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
-    fun `nested array models contain datatype values at bitvector indexes`() {
-        val parsed = SmtLib.parse("""
-            (declare-datatype Color ((red) (green)))
-            (declare-const a (Array (_ BitVec 1) (Array Bool Color)))
-            (assert (= (select (select a #b1) true) green))
+            (declare-const a (Array (_ BitVec 1) (Array Bool Int)))
+            (assert (= (select (select a #b1) true) 7))
         """.trimIndent())
 
         val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
@@ -130,23 +90,8 @@ class SmtQfConformanceTest {
         val inner = assertIs<SmtValue.Array>(outer.entries.lastOrNull {
             it.first == SmtValue.BitVector("1")
         }?.second ?: outer.default)
-        val color = inner.entries.lastOrNull { it.first == SmtValue.Boolean(true) }?.second ?: inner.default
-        assertEquals("green", assertIs<SmtValue.Application>(color).constructor)
-    }
-
-    @Test
-    fun `finite datatype cardinality includes bitvector fields`() {
-        val parsed = SmtLib.parse("""
-            (declare-datatype Box ((box (bit (_ BitVec 1)))))
-            (declare-const a Box)
-            (declare-const b Box)
-            (declare-const c Box)
-            (assert (distinct a b c))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        val value = inner.entries.lastOrNull { it.first == SmtValue.Boolean(true) }?.second ?: inner.default
+        assertEquals(SmtValue.Integer("7"), value)
     }
 
     @Test
@@ -218,27 +163,23 @@ class SmtQfConformanceTest {
     }
 
     @Test
-    fun `indexed divisibility composes with datatype bitvector array values`() {
+    fun `indexed divisibility composes with bitvector array values`() {
         val parsed = SmtLib.parse("""
-            (declare-datatype Tag ((tag (bit (_ BitVec 1)))))
-            (declare-const a (Array Bool Tag))
-            (assert (= (select a true) (tag #b1)))
+            (declare-const a (Array Bool (_ BitVec 1)))
+            (assert (= (select a true) #b1))
             (assert ((_ divisible 18446744073709551618) 36893488147419103236))
         """.trimIndent())
 
         val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
         val array = assertIs<SmtValue.Array>(parsed.reconstructModel(assignment).values.single().second)
 
-        val tag = assertIs<SmtValue.Application>(array.entries.lastOrNull {
-            it.first == SmtValue.Boolean(true)
-        }?.second ?: array.default)
-        assertEquals(listOf(SmtValue.BitVector("1")), tag.arguments)
+        val value = array.entries.lastOrNull { it.first == SmtValue.Boolean(true) }?.second ?: array.default
+        assertEquals(SmtValue.BitVector("1"), value)
     }
 
     @Test
     fun `mixed numeric conditionals retain real array index sorts`() {
         val parsed = SmtLib.parse("""
-            (declare-datatype Unit ((unit)))
             (declare-const a (Array Real Bool))
             (declare-const c Bool)
             (declare-const bit (_ BitVec 1))
@@ -255,8 +196,6 @@ class SmtQfConformanceTest {
     @Test
     fun `qualified indexed operators retain their declared result sorts`() {
         val parsed = SmtLib.parse("""
-            (declare-datatype Tag ((tag (bit (_ BitVec 1)))))
-            (assert ((as (_ is tag) Bool) (tag #b1)))
             (assert (= ((as (_ extract 0 0) (_ BitVec 1)) #b11) #b1))
             (assert ((as (_ divisible 2) Bool) 4))
         """.trimIndent())
@@ -293,19 +232,6 @@ class SmtQfConformanceTest {
         val result = solve(parsed)
 
         assertIs<OpenTheoryResult.Sat>(result)
-    }
-
-    @Test
-    fun `function model formals cannot shadow source constructors`() {
-        val constructor = "(declare-datatype Value ((x0 (field Bool))))"
-        val parsed = SmtLib.parse("$constructor (declare-fun f (Bool) Value)")
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
-        val rendered = parsed.reconstructModel(assignment).toSmtLib()
-
-        val commands = SExprReader(constructor + rendered.removePrefix("(").removeSuffix(")")).readAll()
-        val scope = SmtLibScope(ExecutionControl.Never, allowSolverSymbols = true)
-
-        assertTrue(commands.all(scope::command))
     }
 
     @Test
@@ -371,25 +297,6 @@ class SmtQfConformanceTest {
         assertEquals("7", quotient)
         assertEquals("(- 2)", remainder)
         assertEquals(unseen, model.evaluate(SExprReader("(div (+ 2 2) 0)").readAll().single()))
-    }
-
-    @Test
-    fun `retained datatype selectors preserve observed and unobserved result sorts`() {
-        val parsed = SmtLib.parse("""
-            (declare-datatype Option (par (T) ((none) (some (value T)))))
-            (assert (= (value (as none (Option Int))) 17))
-        """.trimIndent())
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
-        val model = parsed.reconstructSessionModel(assignment)
-
-        val observed = model.evaluate(SExprReader("(value (as none (Option Int)))").readAll().single())
-        val constructorField = model.evaluate(SExprReader("(value (some 99))").readAll().single())
-        val unseen = model.evaluate(SExprReader("(value (as none (Option Bool)))").readAll().single())
-
-        assertEquals("17", observed)
-        assertEquals("99", constructorField)
-        assertTrue(unseen in setOf("true", "false"))
-        assertEquals(unseen, model.evaluate(SExprReader("(value (as none (Option Bool)))").readAll().single()))
     }
 
     @Test
@@ -478,7 +385,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `qualified numeric aliases retain real array index values`() {
-        for (context in listOf("", "(declare-datatype Marker ((mark)))", "(declare-sort-parameter A)")) {
+        for (context in listOf("", "(declare-sort-parameter A)")) {
             val parsed = SmtLib.parse("""
                 $context
                 (define-sort R () Real)
@@ -499,7 +406,7 @@ class SmtQfConformanceTest {
     @Test
     fun `defined numeric ranks retain real array index values`() {
         val indexes = listOf("result", "(as result R)", "(identity 3)")
-        for (context in listOf("", "(declare-datatype Marker ((mark)))", "(declare-sort-parameter A)")) {
+        for (context in listOf("", "(declare-sort-parameter A)")) {
             for (index in indexes) {
                 val parsed = SmtLib.parse("""
                     $context
@@ -526,8 +433,6 @@ class SmtQfConformanceTest {
         val parsed = SmtLib.parse("""
             (declare-sort-parameter A)
             (define-sort R () Real)
-            (declare-datatype Choice ((left) (right)))
-            (declare-datatype Box ((box (value R))))
             (declare-fun p (A) Bool)
             (define-fun result () R 3)
             (define-fun identity ((x R)) R x)
@@ -544,8 +449,6 @@ class SmtQfConformanceTest {
             "(p (ite true 3 3.0))" to "false",
             "(p ((as ite R) true 3 4))" to "false",
             "(p (let ((x (ite true 3 3.0))) x))" to "false",
-            "(p (match left ((left 3) (right 3.0))))" to "false",
-            "(p (value (box 3)))" to "false",
         )
 
         for ((expression, expected) in queries) {

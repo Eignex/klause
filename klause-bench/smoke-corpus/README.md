@@ -10,7 +10,7 @@ declaration. See [corpus management](../README.md#corpus-and-build-identity).
 | `dimacs` | SATLIB-style small random 3-SAT samples; self-authored pigeonhole, implication-chain, bipartite-colouring and weighted MaxSAT cases |
 | `opb` | Self-authored set-cover/cardinality; academic PB/MaxSAT competition samples `sporttournament06.opb` and `queens4-soft.wbo` |
 | `schema` | Self-authored campaign and roster schemas; regenerate campaign with `:klause-bench:dumpSchema` |
-| `smtlib` | Self-authored linear arithmetic and combined QF satisfaction, optimization, infeasibility, exact-rational, wide-word, datatype and total-division cases |
+| `smtlib` | Self-authored linear arithmetic and combined QF satisfaction, optimization, infeasibility, exact-rational, wide-word and total-division cases |
 | `xcsp3` | Self-authored magic-series, sum optimization, pair-cover cost, magic-square and graph-colouring cases |
 | `extensional-overlap` | Self-authored Apache-2.0 table/MDD shared-tuple contradiction and reconvergence controls |
 | `mps` | Self-authored integer and continuous optimization, equality feasibility, infeasibility, unboundedness and open decimal witness controls |
@@ -45,14 +45,11 @@ fixture with one lower-bounded integer and 300 strictly ordered reals between
 that integer and its successor. The assignment `i = 0`, `x(k) = (k + 1) / 301`
 satisfies every source row.
 
-`set=smt-qf-witness-v1` selects ten self-authored Apache-2.0 single-query sources
-from `smtlib`. They combine arrays, datatypes, 129-bit function arguments and exact
-arithmetic, with paired Euclidean quotient controls, finite-tree cycle rejection,
-independent division-by-zero choices, wide divisibility and integer exponent
-conventions. Seven are satisfiable and three are unsatisfiable by the stated
-source laws. These expectations are not executed verification. Integer `**`
-requires the SMT-LIB 2.7 Ints revision; a reference tool without that revision
-must report unsupported coverage rather than supplying contrary evidence.
+`set=smt-qf-witness-v2` selects eight self-authored Apache-2.0 single-query sources
+from `smtlib`. They cover arrays, 129-bit function arguments, exact arithmetic,
+Euclidean quotients, division-by-zero choices, wide divisibility and integer
+exponentiation. The expected verdicts follow from the source laws. Integer `**`
+requires the SMT-LIB 2.7 Ints revision.
 
 ## Polynomial-real SMT fixtures
 

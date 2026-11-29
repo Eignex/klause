@@ -21,6 +21,22 @@ import kotlin.test.assertTrue
 
 class LpStatsTest {
     @Test
+    fun `dual pricing totals should retain pivot and warm start deltas from a slice without row inspections`() {
+        val sink = LpStatsSink()
+        val observer = sink.certificationObserver(LpRoute.ROOT)
+        val pricing = LpSolveMetrics(dualLeavingRowsInspected = 64L, dualLeavingIndexedSelections = 1L)
+        val completion = LpSolveMetrics(pivots = 3, warmAttempts = 1, warmHits = 1)
+
+        observer.observeSolveProgress(pricing, component = false, finished = false)
+        observer.observeSolveProgress(completion, component = false, finished = true)
+
+        assertEquals(
+            mapOf("ROWS_INSPECTED" to 64L, "INDEXED_SELECTIONS" to 1L, "SOLVE_PIVOTS" to 3L, "WARM_STARTS" to 1L),
+            sink.snapshot().phases.getValue("DUAL_LEAVING_ROOT").outcomes,
+        )
+    }
+
+    @Test
     fun `directional branch snapshots retain counts after later observations`() {
         val sink = LpStatsSink()
         sink.observeDirectionalBranch("UP")

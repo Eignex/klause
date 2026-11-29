@@ -16,6 +16,76 @@ import kotlin.test.assertTrue
 
 class RevisedSimplexResolveBoundsTest {
 
+    @Test
+    fun `sparse bound re-solving should inspect fewer rows before certifying feasibility`() {
+        val trail = LpBoundTrail(chainAuthority(cost = 1L))
+        RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
+            assertNotNull(solver.solve())
+            assertTrue(trail.push())
+            assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L)), 1L))
+            val child = assertNotNull(trail.state.toWorkingModel())
+            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+
+            val result = assertNotNull(solver.resolveBounds())
+
+            val certified = certifyLpResult(child, solver, result)
+            assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
+            assertEquals(BigFraction.ofLong(7L), certified.lowerBound)
+            val rows = child.m.toLong()
+            assertTrue(solver.lastMetrics.dualLeavingRowsInspected in (2 * rows)..(4 * rows))
+        }
+    }
+
+    @Test
+    fun `backtracking after sparse pricing should certify a conflicting sibling`() {
+        val trail = LpBoundTrail(chainAuthority(cost = 1L))
+        RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
+            assertNotNull(solver.solve())
+            assertTrue(trail.push())
+            assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L)), 1L))
+            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+            assertNotNull(solver.resolveBounds())
+            assertTrue(solver.lastMetrics.dualLeavingIndexedSelections > 0L)
+            assertTrue(trail.pop(0))
+            assertTrue(trail.push())
+            assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 2L))
+            assertTrue(trail.assertBound(6, true, ExactLpSide(ExactLpNumber.of(1L)), 3L))
+            val sibling = assertNotNull(trail.state.toWorkingModel())
+            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+
+            val result = solver.resolveBounds()
+
+            assertEquals(LpVerdict.INFEASIBLE, certifyLpResult(sibling, solver, result).verdict)
+        }
+    }
+
+    @Test
+    fun `changing the row mask should price every newly enforced slack`() {
+        val trail = LpBoundTrail(chainAuthority(firstLower = 1L))
+        assertTrue(trail.push())
+        assertTrue(trail.suspend(setOf(5L)))
+        RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
+            val partial = assertNotNull(solver.solve())
+            assertEquals(0.0, partial.primal[6])
+            assertTrue(solver.lastMetrics.dualLeavingIndexedSelections > 0L)
+            assertTrue(trail.pop(0))
+            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+
+            val full = assertNotNull(solver.resolveBounds())
+
+            assertEquals(1.0, full.primal[6])
+        }
+    }
+
+    private fun chainAuthority(cost: Long = 0L, firstLower: Long = 0L): ExactLpModel = LpBuilder().apply {
+        addVar(firstLower, 10L, cost = cost)
+        repeat(6) { addVar(0L, 10L, cost = cost) }
+        repeat(6) { row ->
+            addRow(intArrayOf(row, row + 1), longArrayOf(-1L, 1L), Relation.GE, 0L)
+        }
+        repeat(58) { addRow(intArrayOf(0), longArrayOf(1L), Relation.LE, 10L + it) }
+    }.build(Sense.MINIMIZE).let { assertNotNull(it.authoritativeModel()) }
+
     private fun base(): LpModel {
         val b = LpBuilder()
         val x = b.addVar(0L, 10L, cost = 1L)

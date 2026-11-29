@@ -3464,20 +3464,6 @@ public abstract interface class com/eignex/klause/formats/smtlib/SmtValue {
 	public fun semanticEquals (Lcom/eignex/klause/formats/smtlib/SmtValue;Lcom/eignex/klause/formats/smtlib/SmtModelValues;)Ljava/lang/Boolean;
 }
 
-public final class com/eignex/klause/formats/smtlib/SmtValue$Application : com/eignex/klause/formats/smtlib/SmtValue {
-	public fun <init> (Ljava/lang/String;Ljava/util/List;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/util/List;
-	public final fun copy (Ljava/lang/String;Ljava/util/List;)Lcom/eignex/klause/formats/smtlib/SmtValue$Application;
-	public static synthetic fun copy$default (Lcom/eignex/klause/formats/smtlib/SmtValue$Application;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtValue$Application;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getArguments ()Ljava/util/List;
-	public final fun getConstructor ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun semanticEquals (Lcom/eignex/klause/formats/smtlib/SmtValue;Lcom/eignex/klause/formats/smtlib/SmtModelValues;)Ljava/lang/Boolean;
-	public fun toString ()Ljava/lang/String;
-}
-
 public final class com/eignex/klause/formats/smtlib/SmtValue$Array : com/eignex/klause/formats/smtlib/SmtValue {
 	public fun <init> (Lcom/eignex/klause/formats/smtlib/SmtSort$Array;Lcom/eignex/klause/formats/smtlib/SmtValue;Ljava/util/List;)V
 	public final fun component1 ()Lcom/eignex/klause/formats/smtlib/SmtSort$Array;

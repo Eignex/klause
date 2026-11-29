@@ -55,7 +55,7 @@ class SuitesTest {
         val suite = byId.getValue(id)
         val layout = assertNotNull(suite.sourceLayout)
         val index = assertNotNull(CommittedCorpusIndexes.load(layout.collection.id))
-        val cases = ProblemSets.load(listOf("smt-ground-v1")).filter { it.suite == id }
+        val cases = ProblemSets.load(listOf("smt-ground-v2")).filter { it.suite == id }
 
         assertEquals(1, suite.defaultPerFamily)
         assertTrue(cases.isNotEmpty(), "no sweep cases for $logic")
