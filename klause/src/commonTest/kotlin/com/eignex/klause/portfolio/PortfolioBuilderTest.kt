@@ -17,6 +17,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.VariableSelection
@@ -53,6 +54,61 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PortfolioBuilderTest {
+    @Test
+    fun `the default single-core mixed ceiling should consult a funded sparse root`() {
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) }, listOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+        ), settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1_000L)).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
+        val workers = PortfolioBuilder.build(problem, scenario, objective)
+
+        try {
+            val worker = workers.first { it.label == "bt/lp-default" }
+            val result = worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256)
+                .last()
+
+            assertEquals(1L, result.stats.lp.sparseTrial["Admitted"])
+        } finally {
+            workers.forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun `sources beyond the factor ordering cap keep the ordinary portfolio route`() {
+        val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, List(2_829) { row })
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
+
+        val eligible = with(PortfolioBuilder) { scenario.permitsSparseRootDefault(problem, objective) }
+
+        assertFalse(eligible)
+    }
+
+    @Test
+    fun `source row overlap should keep the ordinary portfolio without sparse preparation`() {
+        val columns = 10
+        val row = Linear(IntArray(columns) { 1 }, IntArray(columns) { it }, LinearOp.GE, 1)
+        val problem = Problem(0, columns, Array(columns) { IntDomain(0, 1) }, listOf(row),
+            settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1_000L)).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(columns) { 1L })
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
+        val workers = PortfolioBuilder.build(problem, scenario, objective)
+
+        try {
+            val worker = workers.first { it.label == "bt/lp-default" }
+            val result = worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256)
+                .last()
+
+            assertTrue(result.stats.lp.sparseTrial.isEmpty())
+        } finally {
+            workers.forEach { it.close() }
+        }
+    }
+
     @Test
     fun `a native factory should guide its first descent from accepted canonical incumbents`() {
         val problem = Problem(8, 0, emptyArray(), arrayOf<Factor>(

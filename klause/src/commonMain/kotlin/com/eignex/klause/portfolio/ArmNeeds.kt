@@ -10,6 +10,7 @@ import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.SparseSourceRowOverlap
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.presolve.binaryChannelLiteral
@@ -47,6 +48,7 @@ internal class ProblemFacts(
     val binaryEqualityObjective: Boolean = false,
     val extensionalSupports: Boolean = false,
     val construction: WorkerConstructionCost = WorkerConstructionCost(0, 0),
+    val permitsSparseSourceRows: Boolean = false,
     private val observer: ((String, WorkerEligibility) -> Unit)? = null,
     private val relaxation: (LpEmphasis) -> Boolean,
 ) {
@@ -77,33 +79,39 @@ internal class ProblemFacts(
             profile: ProblemProfile,
             lpCeiling: LpConfig,
             objective: LinearObjective? = null,
+            inspectSparseSourceRows: Boolean = false,
             observer: ((String, WorkerEligibility) -> Unit)? = null,
         ): ProblemFacts {
             val binary = problem.binaryIntegers
             val binarySource = objective?.binaryIntegerSource
             val binaryView = binarySource != null
+            val binaryEquality = (binary && problem.hasBinaryEqualityObjective(objective)) || binarySource?.let {
+                it.problem.binaryIntegers && it.problem.hasBinaryEqualityObjective(it.objective)
+            } == true
+            val continuous = objective?.realCoefficientValues?.any { it != 0.0 } == true
+            val sparseRows = if (inspectSparseSourceRows) SparseSourceRowOverlap() else null
+            val integerLinear = problem.factors.any { it !is SymmetryHandling } && problem.factors.all {
+                sparseRows?.include(it)
+                if (it is SymmetryHandling || (binaryView && it is DifferenceSystem)) return@all true
+                if (binaryView && it.binaryChannelLiteral() != Lit.NONE) {
+                    val domain = problem.rootIntDomain(it.intVars.single())
+                    if (domain.min >= 0L && domain.max <= 1L) return@all true
+                }
+                val form = it.linearForm as? LinearForm.Conjunction ?: return@all false
+                form.rows.isNotEmpty() && form.rows.all { row ->
+                    row.isLongUnconditional && (row.isIntegerOnly || binaryView)
+                }
+            }
             return ProblemFacts(
                 profile,
                 construction = WorkerConstructionCost(problem.numBoolVars.toLong() + problem.numIntVars +
                     problem.numRealVars, problem.factors.size),
+                permitsSparseSourceRows = integerLinear && sparseRows?.permitsDefault == true,
                 observer = observer,
                 binaryIntegers = binary,
-                binaryEqualityObjective = (binary && problem.hasBinaryEqualityObjective(objective)) ||
-                    binarySource?.let {
-                        it.problem.binaryIntegers && it.problem.hasBinaryEqualityObjective(it.objective)
-                    } == true,
-                continuousObjective = objective?.realCoefficientValues?.any { it != 0.0 } == true,
-                integerLinear = problem.factors.any { it !is SymmetryHandling } && problem.factors.all {
-                    if (it is SymmetryHandling || (binaryView && it is DifferenceSystem)) return@all true
-                    if (binaryView && it.binaryChannelLiteral() != Lit.NONE) {
-                        val domain = problem.rootIntDomain(it.intVars.single())
-                        if (domain.min >= 0L && domain.max <= 1L) return@all true
-                    }
-                    val form = it.linearForm as? LinearForm.Conjunction ?: return@all false
-                    form.rows.isNotEmpty() && form.rows.all { row ->
-                        row.isLongUnconditional && (row.isIntegerOnly || binaryView)
-                    }
-                },
+                binaryEqualityObjective = binaryEquality,
+                continuousObjective = continuous,
+                integerLinear = integerLinear,
                 booleanObjective = objective?.let {
                     CoreGuidedSearch.eligible(problem, it) &&
                         it.boolWeightValues.any { weight -> weight != 0L }

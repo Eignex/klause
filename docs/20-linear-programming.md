@@ -400,7 +400,9 @@ before writing and stops at two million entries or eight million work units;
 declines publish no factors or rank claim. Sparse admission never changes the dense
 exact-continuation caps.
 
-Opt-in automatic admission (`+automatic-sparse`) applies only to pure-integer
+The curated single-core mixed optimization portfolio permits automatic sparse
+admission under the DEFAULT LP ceiling. An explicit `+automatic-sparse` or
+`-automatic-sparse` overrides that choice. Admission applies to pure-integer
 optimization over closed declarations whose dense tableau exceeds the ordinary cell
 cap, without component ownership, the best-bound tree or the objective cone. It
 evaluates source and work guards inside the LP owner
@@ -408,13 +410,24 @@ under the existing root and solve allowances. Resolved cut plans keep the ordina
 LP path. A scan can decline once its nonzero and fill counts exceed the funded
 pass forecast. The diagnostic observer records completed admission decisions and their evaluated
 guards, including preparation and query allowances at the producer and helper.
-The compact forecast covers the initial factor attempt and full source pass.
-Later attempts draw on the live continuation allowance.
+The default screen requires ordering work within the factor cap and total pair
+incidence in rows and columns within eight times the nonzero count. Before
+materializing the portfolio, its integer-linear factor inspection counts declared
+row pairs and nonzeros. The ordinary configuration applies when the ordering size
+exceeds the factor cap or the rows alone exceed the overlap allowance. Eligible
+owners check source column overlap before assembly and check the emitted layout
+and scalar width before numerical work. Implied rows and
+unused columns can be absent from the layout. An explicit opt-in uses the component forecast
+for factor funding and can admit higher-overlap layouts.
+The compact forecast pays for the initial factor attempt and full source pass.
+A default layout with exactly representable integer scalars can reserve the
+entire factor cap when the component forecast exceeds it. The factor's live
+limits bound fill and work. Later attempts draw on the live continuation allowance.
 Automatic workers on the same baked source can reuse one admitted compact layout
-and its forecasts from the preparation cache. The identical source and objective
-and grants covering its preparation and source pass allow a paid lookup. Each
-worker still needs a query grant covering the compact forecast to consume the
-layout. An unfunded compact forecast returns the query decline. Each admitted
+and its forecasts from the preparation cache. The identical source, objective
+and admission policy, with grants covering preparation and the source pass, allow
+a paid lookup. Each worker needs a query grant covering the compact forecast.
+An unfunded compact forecast returns the query decline. Each admitted
 worker installs its own root state and pays for its numerical preparation and queries.
 Root point events identify the original owner, model and point through queries,
 retention and search consultations. A consultation supplies ordering guidance.

@@ -2,11 +2,15 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.InvariantNetworkPreparation
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchPreparation
+import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpRootPointObservation
+import com.eignex.klause.lp.bounding.LpTechnique
+import com.eignex.klause.lp.bounding.permitsDefaultSparseShape
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.propagation.Assumptions
@@ -100,11 +104,15 @@ object PortfolioBuilder {
         onSession: ((String, PropagationSession) -> Unit)? = null,
         onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
     ): List<FinitePortfolioFactory> {
-        val facts = ProblemFacts.of(problem, profile, scenario.lpCeiling, objective) { recipe, eligibility ->
+        val inspectSparseRows = scenario.permitsSparseRootDefault(problem, objective)
+        val facts = ProblemFacts.of(problem, profile, scenario.lpCeiling, objective, inspectSparseRows) { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
         }
-        val plan = PortfolioComposition.plan(scenario, facts)
+        val plannedScenario = if (facts.permitsSparseSourceRows) {
+            scenario.copy(lpCeiling = scenario.lpCeiling.withDefaultSparseAdmission())
+        } else scenario
+        val plan = PortfolioComposition.plan(plannedScenario, facts)
         if (scenario.btPool != null &&
             plan.arms.any { it is BacktrackWorkerConfig && it.label == BacktrackArm.CoreGuided.label } &&
             (objective == null || !CoreGuidedSearch.admits(problem, objective))
@@ -217,6 +225,16 @@ object PortfolioBuilder {
                 worker
             }
         }
+    }
+
+    internal fun PortfolioScenario.permitsSparseRootDefault(
+        problem: Problem,
+        objective: LinearObjective?,
+    ): Boolean {
+        if (cores != 1 || engine != EngineMix.MIXED || kind != Kind.COP) return false
+        if (btPool != null || lsPool != null || objective == null) return false
+        if (lpCeiling.emphasis != LpEmphasis.DEFAULT || LpTechnique.AUTOMATIC_SPARSE in lpCeiling.overrides) return false
+        return permitsDefaultSparseShape(problem) && !problem.intBounds.hasOpenSides
     }
 
     /**
