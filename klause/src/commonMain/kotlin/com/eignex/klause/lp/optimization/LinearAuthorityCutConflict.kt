@@ -87,11 +87,11 @@ internal class RootCutCoverProjection(
     private var collected = false
     private var stopped = false
 
-    fun project(cut: LinearAuthorityCut): SourceEvidence? {
+    fun project(cut: LinearAuthorityCut, installed: SourceEvidence? = null): SourceEvidence? {
         if (stopped) return null
         observe("DenseFiniteProjectionAttempts", 1L)
         return try {
-            projectFunded(cut)
+            projectFunded(cut, installed)
         } catch (stop: AggregateStop) {
             observe("DenseFiniteProjection" + stop.reason, 1L)
             if (stop.reason != "ScalarLimit") stopped = true
@@ -99,7 +99,7 @@ internal class RootCutCoverProjection(
         }
     }
 
-    private fun projectFunded(cut: LinearAuthorityCut): SourceEvidence? {
+    private fun projectFunded(cut: LinearAuthorityCut, installed: SourceEvidence?): SourceEvidence? {
         val row = cut.inequality
         meter.reserve(1L + row.supportSize, 256L + row.supportSize * 160L)
         val activity = row.coefficients
@@ -119,7 +119,8 @@ internal class RootCutCoverProjection(
         }
         var rhs = meter.number(row.rhs)
         var strict = row.strict
-        val terms = arrayListOf(SourceDerivation.Combination.Term(BigFraction.ONE, cut.derivation))
+        val origin = installed?.let { SourceDerivation.Import(it) } ?: cut.derivation
+        val terms = arrayListOf(SourceDerivation.Combination.Term(BigFraction.ONE, origin))
         for ((coordinate, coefficient) in activity) {
             if (coordinate in coefficients) continue
             meter.number(coefficient)
