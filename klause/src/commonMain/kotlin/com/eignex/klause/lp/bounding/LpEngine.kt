@@ -1351,7 +1351,7 @@ internal class LpEngine(
         rootQueryPolicy == LpRootQueryPolicy.CHECKPOINTED_WORK
     internal var measuredRootLowerBound: Double? = null
         private set
-    internal var rootBoundBeforeSchedulingCuts: Double = Double.NaN
+    internal var rootBoundBeforeSchedulingCuts: Pair<CpToLpRelaxation, Double>? = null
 
     internal fun recordRootLowerBound(lower: Double) {
         if (measuresRootQueries && lower.isFinite()) {

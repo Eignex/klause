@@ -293,8 +293,10 @@ data class LpPlan(
     val mirEnabled: Boolean get() = cuts && mir
 }
 
-internal fun LpPlan.hasDefaultNumericalSettings(): Boolean =
-    this == DefaultNumericalPlans.byPreparation[sourcePreparation.ordinal]
+internal fun LpPlan.hasDefaultNumericalSettings(): Boolean {
+    val comparable = if (!cuts && !schedulingCompletionCuts) copy(schedulingCompletionCuts = true) else this
+    return comparable == DefaultNumericalPlans.byPreparation[sourcePreparation.ordinal]
+}
 
 private object DefaultNumericalPlans {
     val byPreparation = LpSourcePreparation.entries.map { LpPlan(sourcePreparation = it) }

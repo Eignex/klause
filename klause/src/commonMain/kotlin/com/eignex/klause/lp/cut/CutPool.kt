@@ -275,10 +275,10 @@ internal class CutPool(
     }
 
     // The stable sort lets insertion order break activity ties.
-    fun retainMostActive() {
-        if (entries.size <= maxCuts) return
+    fun retainMostActive(limit: Int = maxCuts) {
+        if (entries.size <= limit) return
         entries.sortByDescending { it.activity }
-        while (entries.size > maxCuts) {
+        while (entries.size > limit) {
             val entry = entries.removeAt(entries.size - 1)
             releasePreparation(entry)
             observe(entry.source?.family ?: entry.cut?.family ?: CutFamily.UNSPECIFIED, "RETIREMENT", "CAPACITY")
