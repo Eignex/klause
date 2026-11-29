@@ -205,7 +205,7 @@ internal class LinearAuthority(
         }
         if (denseBaseline != null) {
             RootCutParentCensus(prepared, family, cancellation) { stage, count ->
-                pointPolicy?.observe("FiniteCoverParentCensus$stage", count)
+                pointPolicy?.observe("FiniteCoverParentClassifier$stage", count)
             }.inspect()
         }
         return result

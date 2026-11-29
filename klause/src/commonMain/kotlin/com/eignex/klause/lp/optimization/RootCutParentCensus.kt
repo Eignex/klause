@@ -2,7 +2,10 @@ package com.eignex.klause.lp.optimization
 
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.ReconstructionLimits
+import com.eignex.klause.lp.engine.reconstructRational
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.lp.sourceLpPoint
 import com.eignex.klause.simplex.exact.ExactRationalInequality
@@ -16,6 +19,7 @@ import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.time.TimeSource.Monotonic
 
 internal class RootCutParentCensus(
@@ -28,6 +32,7 @@ internal class RootCutParentCensus(
     private val budget = SourceLpBudget(maxOperations = 24, funding = funding)
     private val stop = cancellation or ExecutionControl { funding.paused }
     private val checkedParents = mutableSetOf<SourceCondition>()
+    private val originalProofs = ArrayList<SourceDerivation>()
     private val context get() = query.context
     private fun count(stage: String) = observe(stage, 1L)
 
@@ -74,6 +79,7 @@ internal class RootCutParentCensus(
             if (stop()) return
             if (id !in query.inactive && query.cited[id].second is SourceDerivation.Premise) {
                 originals += query.rows[id]
+                originalProofs += query.cited[id].second
             }
         }
         if (originals.size != context.premiseCount) {
@@ -126,6 +132,7 @@ internal class RootCutParentCensus(
             var condition = SourceCondition()
             val terms = arrayListOf(SourceDerivation.Combination.Term(BigFraction.ONE, proof))
             val restrictions = ArrayList<ExactRationalInequality>()
+            val restrictionProofs = ArrayList<SourceDerivation>()
             for ((column, entry) in entries.withIndex()) {
                 val coordinate = entry.key
                 val upper = !adverse[column]
@@ -137,6 +144,7 @@ internal class RootCutParentCensus(
                 }
                 val justification = if (column in fixed) SourceDerivation.Assumption(coordinate, upper)
                 else SourceDerivation.Premise("int/${coordinate.id}/${if (upper) "upper" else "lower"}")
+                if (column in fixed) restrictionProofs += justification
                 terms += SourceDerivation.Combination.Term(weights[column], justification)
             }
             val scope = context.scope.copy(condition = condition)
@@ -163,12 +171,24 @@ internal class RootCutParentCensus(
                 observe("Sample${index}${side}Int${entries[column].key.id}", 1L)
             }
             val parent = originals + restrictions
-            val point = exactParent(parent)
+            val guide = parentGuidance(parent, condition)
+            val weights = guide?.coordinateConflictWeights ?: guide?.result?.conflictWeights
+            if (weights != null) {
+                val parentDerivation = originalProofs + restrictionProofs
+                if (checkParentConflict(condition, weights, parentDerivation)) {
+                    count("ParentCheckedRefutation")
+                    observe("Sample${index}ParentCheckedRefutation", 1L)
+                    continue
+                }
+                count("ParentConflictProofDeclined")
+            }
+            val cutRow = cut.inequality.row(template.indices)
+            val point = exactParent(parent, cutRow, guide?.point)
             if (point == null) {
                 count("ParentPointUnavailable")
                 continue
             }
-            if (point.satisfiesSourceRows(listOf(cut.inequality.row(template.indices)), stop) || stop()) {
+            if (point.satisfiesSourceRows(listOf(cutRow), stop) || stop()) {
                 count("PointDoesNotSeparate")
                 continue
             }
@@ -191,18 +211,79 @@ internal class RootCutParentCensus(
         return true
     }
 
-    private fun exactParent(rows: List<ExactRationalInequality>): List<BigFraction>? {
+    private fun parentGuidance(
+        rows: List<ExactRationalInequality>,
+        condition: SourceCondition,
+    ): LinearAuthorityLpGuidance? {
+        budget.observe(preparation = 1L + rows.size + query.coordinates.size)
+        funding.charge(0L, 256L + 8L * (rows.size + query.coordinates.size))
+        val costs = List(query.coordinates.size) { BigFraction.ZERO }
+        val scope = context.scope.copy(condition = condition)
+        val allowance = SparseSourceLpPolicy(quantum = 1_000_000L,
+            certificate = ReconstructionLimits(maxCoordinates = Int.MAX_VALUE, maxEntries = Int.MAX_VALUE,
+                maxWork = 2_000_000L, maxAllocation = 64L * 1024 * 1024, maxAttempts = 1))
+        val owner = LinearAuthorityLp(budget, retain = true, guidancePolicy = allowance)
+        try {
+            repeat(12) {
+                if (stop()) return null
+                val candidate = owner.advance(rows, costs, BigFraction.ZERO, scope, stop,
+                    emptySet(), unconditionalRows = true) ?: return null
+                if (!candidate.paused) {
+                    candidate.termination?.let { count("ParentTermination${it.name}") }
+                    return candidate
+                }
+            }
+            count("ParentGuideQuantumLimit")
+            return null
+        } finally {
+            budget.closeOwner(owner)
+        }
+    }
+
+    private fun checkParentConflict(
+        condition: SourceCondition,
+        weights: List<BigFraction>,
+        derivations: List<SourceDerivation>,
+    ): Boolean {
+        if (weights.size != derivations.size || weights.any { it < BigFraction.ZERO }) return false
+        val scope = context.scope.copy(condition = condition)
+        val terms = weights.mapIndexedNotNull { index, weight ->
+            if (weight.isZero) null else SourceDerivation.Combination.Term(weight, derivations[index])
+        }
+        val evidence = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.Combination(terms))
+        val checking = stop or ExecutionControl {
+            budget.observe(conflictCertification = 1L)
+            funding.charge(0L, 64L)
+            false
+        }
+        return SourceEvidenceVerifier(context.atScope(scope)).verify(evidence, checking) ==
+            SourceEvidenceCheck.Checked && !stop()
+    }
+
+    private fun exactParent(
+        rows: List<ExactRationalInequality>,
+        cut: ExactRationalInequality,
+        candidate: List<BigFraction>?,
+    ): List<BigFraction>? {
         val work = rows.sumOf { 1L + it.columns.size }
         budget.observe(preparation = work)
         funding.charge(0L, 64L * rows.size + 16L * work)
         if (stop()) return null
-        val interior = rows.map {
-            if (it.columns.size <= 1 || it.strict) it
-            else ExactRationalInequality(it.columns, it.coefficients, it.rhs, strict = true)
+        if (candidate?.size == query.coordinates.size) {
+            val reconstructed = candidate.map { value ->
+                if (stop()) return null
+                val rational = reconstructRational(value.toDouble(), onStep = { budget.observe(refinement = 1L) })
+                rational?.let { BigFraction.of(bigIntOf(it.numerator), bigIntOf(it.denominator)) } ?: value
+            }
+            budget.observe(refinement = work * 2L)
+            for (point in listOf(reconstructed, candidate)) {
+                if (!stop() && point.satisfiesSourceRows(rows, stop) &&
+                    !point.satisfiesSourceRows(listOf(cut), stop) && !stop()) return point
+            }
         }
-        val point = sourceLpPoint(interior, query.coordinates.size, budget, stop)
-            ?: sourceLpPoint(rows, query.coordinates.size, budget, stop)
-            ?: return null
+        val violation = ExactRationalInequality(cut.columns, cut.coefficients.map { it.negated() },
+            cut.rhs.negated(), strict = !cut.strict)
+        val point = sourceLpPoint(rows + violation, query.coordinates.size, budget, stop) ?: return null
         budget.observe(refinement = work)
         return point.takeIf { !stop() && it.satisfiesSourceRows(rows, stop) && !stop() }
     }
