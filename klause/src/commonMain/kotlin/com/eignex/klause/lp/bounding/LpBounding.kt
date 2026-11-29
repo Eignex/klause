@@ -503,7 +503,7 @@ internal fun LpEngine.sparseSafePrune(
         val localCuts = ArrayList<SourceCut>()
         var rounds = 0
         while (rounds++ < SEARCH_CUT_ROUNDS && !cancellation.pollStop()) {
-            val ctx = CutContext(problem, boundRel, boundRes.primal, session)
+            val ctx = CutContext(problem, boundRel, boundRes.primal, session, cancellation)
             val fresh = ArrayList<Cut>()
             for (i in lpSeparators.indices) {
                 if (!lpSeparatorGate.shouldRun(i)) {
