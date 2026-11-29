@@ -76,7 +76,9 @@ internal object FrozenSourceDescriptors {
                 add("MINIZINC model ${it.path} is not a .mzn file")
             }
             data.singleOrNull()?.let {
-                if (!it.path.endsWith(".dzn")) add("MINIZINC data ${it.path} is not a .dzn file")
+                if (!it.path.endsWith(".dzn") && !it.path.endsWith(".json")) {
+                    add("MINIZINC data ${it.path} is not a .dzn or .json file")
+                }
                 addAll(plainIdentity(attributes, "sourceDataPlainSha256", it.path, it.sha256))
             }
         } else if (format != null) {
