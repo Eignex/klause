@@ -183,6 +183,8 @@ internal class LpRetainedSources(
                 model.rowPremises.sumOf { (it?.vars?.size ?: 0).toLong() * 3L + (it?.boolLits?.size ?: 0) }
         }
     }
+    private class GuardedSource(val id: Long, val variable: Int, val value: Long, val emission: LpEmission)
+
     private class Change(val depth: Int, val index: Int, val previous: Binding?)
     private class SourceLayout(
         val columns: List<Column>,
@@ -225,7 +227,7 @@ internal class LpRetainedSources(
         }
     }
 
-    private val emissions = LpEmissionCache(relaxer)
+    private val emissions = LpEmissionCache(relaxer, if (retainIndicatorRows) ::retainedIndicatorEmission else null)
     private var columns = emptyList<Column>()
     private var handles = emptyMap<ColumnKey, Int>()
     private var columnUses = IntArray(0)
@@ -234,7 +236,7 @@ internal class LpRetainedSources(
     private var compactionView: CompactionView? = null
     private var realDefinitions = emptyMap<Int, Long>()
     private val bindings = arrayOfNulls<Binding>(relaxer.emissionRegions.size)
-    private var guardedRows = emptyMap<Int, Long>()
+    private var guardedRows = emptyMap<Int, GuardedSource>()
     private val trail = ArrayList<Change>()
     private var generation = 0L
     private var columnEpoch = 0L
@@ -261,6 +263,11 @@ internal class LpRetainedSources(
         generation++
         cached = null
         compactionView = null
+    }
+
+    private fun retainedIndicatorEmission(index: Int, domains: RelaxationDomains): LpEmission? {
+        val source = guardedRows[index] ?: return null
+        return source.emission.takeIf { it.dependencies.matchesFixedInteger(domains, source.variable, source.value) }
     }
 
     fun prepare(
@@ -364,7 +371,7 @@ internal class LpRetainedSources(
             }
             epoch++
             val previous = bindings[index]
-            val existingGuard = guardedRows[index]
+            val existingGuard = guardedRows[index]?.id
             if (existingGuard != null) {
                 check(source.m <= 1)
                 val row = state.rows.index(existingGuard)
@@ -375,10 +382,11 @@ internal class LpRetainedSources(
                 next[index] = Binding(emission, mapped, ids)
                 continue
             }
-            val newGuard = retainIndicatorRows && state.depth > 0 && source.m == 1 &&
+            val indicator = if (retainIndicatorRows && state.depth > 0 && source.m == 1 &&
                 previous?.rows?.isNotEmpty() != true && !source.row(0).global && source.row(0).premises != null &&
-                !source.row(0).strict && source.objective.cost(source.n).value.isZero &&
-                relaxer.isRetainableIndicator(emission.region)
+                !source.row(0).strict && source.objective.cost(source.n).value.isZero
+            ) relaxer.retainedIndicator(emission.region) else null
+            val trigger = if (indicator?.whenOne == true) 1L else 0L
             val rowTerms = Array(source.m) { ArrayList<Pair<Int, ExactLpNumber>>() }
             val rhs = List(source.m) { source.rhs(it) }.toMutableList()
             for (local in mapped.indices) {
@@ -407,9 +415,9 @@ internal class LpRetainedSources(
                 )
                 rows.add(row)
                 rowIds[local] = id
-                if (newGuard) {
+                if (indicator != null && emission.dependencies.matchesFixedInteger(domains, indicator.indicator, trigger)) {
                     check(real == null)
-                    stagedGuards[index] = id
+                    stagedGuards[index] = GuardedSource(id, indicator.indicator, trigger, emission)
                     newGuards.add(id)
                 }
                 if (real != null) {
@@ -428,7 +436,11 @@ internal class LpRetainedSources(
         checkCancellation(cancellation)
         relaxer.observeBoundTemplates(boundTemplates)
         val uses = columnUses.copyOf(staged.size)
-        var owned = ownedStorageUnits + staged.drop(columns.size).sumOf { it.storageUnits } + newGuards.size * 4L
+        var owned = ownedStorageUnits + staged.drop(columns.size).sumOf { it.storageUnits }
+        for (index in update.changed) {
+            val binding = requireNotNull(next[index])
+            if (binding.rows.any { it in newGuards }) owned += 6L + binding.storageUnits
+        }
         var unused = unusedColumns + (columns.size until staged.size).count { staged[it].reclaimable() }
         fun reference(binding: Binding?, delta: Int) {
             binding?.columns?.forEach { column ->

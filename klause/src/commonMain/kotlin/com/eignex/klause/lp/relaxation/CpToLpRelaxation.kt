@@ -371,9 +371,11 @@ internal class CpToLpRelaxation(
         }
     }
 
-    fun isRetainableIndicator(region: LpEmissionRegion): Boolean =
-        region.kind == LpEmissionKind.FACTOR && projections?.usesBuiltInRelaxation(region.index) != false &&
-            (problem.factors[region.index] as? LinearIndicator)?.variables?.reals?.isEmpty() == true
+    fun retainedIndicator(region: LpEmissionRegion): LinearIndicator? = if (
+        region.kind == LpEmissionKind.FACTOR && projections?.usesBuiltInRelaxation(region.index) != false
+    ) {
+        (problem.factors[region.index] as? LinearIndicator)?.takeIf { it.variables.reals.isEmpty() }
+    } else null
 
     fun emitRegion(
         region: LpEmissionRegion,

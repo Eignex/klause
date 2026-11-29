@@ -17,6 +17,11 @@ internal class LpEmissionDependencies(
 
     val usesLiveDomains: Boolean get() = integers.isNotEmpty() || booleans.isNotEmpty()
 
+    fun matchesFixedInteger(domains: RelaxationDomains, variable: Int, value: Long): Boolean =
+        domains.honorsOpenSides == honorsOpenSides && booleans.isEmpty() && integers.size == 1 &&
+            integers[variable]?.let { it.min == value && it.max == value } == true &&
+            domains.intDomain(variable).let { it.min == value && it.max == value }
+
     fun matches(domains: RelaxationDomains): Boolean = domains.honorsOpenSides == honorsOpenSides &&
         integers.all { (variable, domain) -> domains.intDomain(variable) === domain } &&
         booleans.all { (variable, value) -> domains.boolValue(variable) == value }
@@ -47,7 +52,10 @@ internal class LpEmissionUpdate(
     fun commit() = publish()
 }
 
-internal class LpEmissionCache(private val relaxer: CpToLpRelaxation) {
+internal class LpEmissionCache(
+    private val relaxer: CpToLpRelaxation,
+    private val retainedEmission: ((Int, RelaxationDomains) -> LpEmission?)? = null,
+) {
     private class Change(val depth: Int, val index: Int, val previous: LpEmission?)
 
     private val current = arrayOfNulls<LpEmission>(relaxer.emissionRegions.size)
@@ -105,8 +113,10 @@ internal class LpEmissionCache(private val relaxer: CpToLpRelaxation) {
             if (cancellation()) throw LpAssemblyCancelled()
             val previous = next[index]
             if (previous == null || !previous.dependencies.matches(domains)) {
-                val emitted = relaxer.emitRegion(relaxer.emissionRegions[index], domains, cancellation, onWork)
-                emittedRegions++
+                val emitted = retainedEmission?.invoke(index, domains)
+                    ?: relaxer.emitRegion(relaxer.emissionRegions[index], domains, cancellation, onWork).also {
+                        emittedRegions++
+                    }
                 if (targetDepth > 0 && saved.add(index)) changes.add(Change(targetDepth, index, previous))
                 next[index] = emitted
             }
