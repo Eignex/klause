@@ -637,6 +637,15 @@ repair capacity decreases that displace flow. If repair fails, the same graph
 recomputes a flow with the current capacities. Backtracking restores both the
 capacities and their flow.
 
+
+For dense variable-count graphs, the residual support check computes components
+on the cover values and the sink. Every variable has one incoming residual choice,
+from its assigned value. A two-edge path through a variable becomes an arc from
+the assigned value to an alternative. Value reachability is unchanged, so an
+alternative is supported when it can return to the assigned value. The full
+residual graph supplies the cut explanations. The choice sets and assignments
+used in the projection are trailed with the flow.
+
 Global cardinality retains a previous variable-to-value flow assignment. When the
 network needs a new flow, a surviving assignment seeds one unit along its recorded
 residual edges if the value minimum or the remaining total capacity can receive it.

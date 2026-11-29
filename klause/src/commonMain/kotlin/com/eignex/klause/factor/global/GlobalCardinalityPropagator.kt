@@ -566,7 +566,11 @@ internal class GlobalCardinalityPropagator(
                     val e = xToCovEdgeIdx[i * m + k]
                     if (e < 0 || cover[k] in d || flow.capacity(e) == 0) continue
                     touchedFlow = true
-                    if (needResolve || !flow.setCapacity(e, 0)) needResolve = true
+                    if (needResolve || !flow.setCapacity(e, 0)) {
+                        needResolve = true
+                    } else {
+                        flow.coverResidual?.exclude(i, k)
+                    }
                 }
             }
             fun blockChangedChoices() {
@@ -694,18 +698,25 @@ internal class GlobalCardinalityPropagator(
                     cutReason(state, effectiveXs, reach, xToOtherEdgeIdx, flow.frozen).build()
                 return false
             }
-            if (cache.structBuilt && !flow.frozen) flow.freeze(state)
+            if (cache.structBuilt && !flow.frozen) {
+                flow.freeze(state, xToCovEdgeIdx, requireNotNull(cache.assignmentReplay), liveCountCapacities)
+            }
             cache.flowAssign?.let { assign ->
+                val coverResidual = flow.coverResidual
                 for (i in 0 until n) {
-                    var chosen = -1
-                    for (k in 0 until m) {
-                        val e = xToCovEdgeIdx[i * m + k]
-                        if (e >= 0 && flow.flowOf(e) > 0) {
-                            chosen = k
-                            break
+                    if (coverResidual == null) {
+                        var chosen = -1
+                        for (k in 0 until m) {
+                            val e = xToCovEdgeIdx[i * m + k]
+                            if (e >= 0 && flow.flowOf(e) > 0) {
+                                chosen = k
+                                break
+                            }
                         }
+                        assign[i] = chosen
+                    } else {
+                        assign[i] = coverResidual.chosenValue(i)
                     }
-                    assign[i] = chosen
                 }
             }
         }
@@ -713,47 +724,68 @@ internal class GlobalCardinalityPropagator(
             if (presents.isEmpty()) for (i in intVars.indices) cache.cachedDoms[i] = state.intDomains[intVars[i]]
             return true
         }
-        val sccId = cache.sccId(baseNodes)
-        flow.computeSccResidual(baseNodes, sccId)
+        val coverResidual = flow.coverResidual
+        val sccId = if (coverResidual == null) {
+            cache.sccId(baseNodes).also { flow.computeSccResidual(baseNodes, it) }
+        } else {
+            coverResidual.computeComponents(flow, requireNotNull(cache.assignmentReplay).aboveMinimum)
+            null
+        }
         // A prune of x(i) = cover(k) holds because nothing the value's node reaches leads back to x(i); the cut
         // around what it reaches is shared by every value of its component.
         val cutBySource = HashMap<Int, IntArray?>()
-        fun cutFrom(node: Int): IntArray? = cutBySource.getOrPut(sccId[node]) {
-            cutReason(state, effectiveXs, flow.residualReachable(node), xToOtherEdgeIdx, flow.frozen).build()
+        fun cutFrom(node: Int): IntArray? {
+            val component = coverResidual?.componentOf(node - firstValue) ?: requireNotNull(sccId)[node]
+            return cutBySource.getOrPut(component) {
+                cutReason(state, effectiveXs, flow.residualReachable(node), xToOtherEdgeIdx, flow.frozen).build()
+            }
         }
-        for (i in 0 until n) {
-            for (k in 0 until m) {
-                val eIdx = xToCovEdgeIdx[i * m + k]
-                if (eIdx < 0 || !flow.hasResidual(eIdx)) continue
-                if (sccId[2 + i] == sccId[2 + n + k]) continue
-                val ant = cutFrom(2 + n + k)
-                if (!state.excludeIntValue(effectiveXs[i], cover[k], ant)) {
-                    state.propagatorFailures[this] = Reason(state).apply {
-                        ant?.forEach { add(it) }
-                        lacksOthers(effectiveXs[i])
-                    }.build()
-                    return false
+        fun pruneChoice(i: Int, k: Int): Boolean {
+            val x = effectiveXs[i]
+            val ant = cutFrom(firstValue + k)
+            if (state.excludeIntValue(x, cover[k], ant)) return true
+            state.propagatorFailures[this] = Reason(state).apply {
+                ant?.forEach { add(it) }
+                lacksOthers(x)
+            }.build()
+            return false
+        }
+        if (coverResidual != null) {
+            for (i in 0 until n) {
+                val unsupported = coverResidual.unsupportedChoices(i)
+                for (j in 0 until unsupported.size) {
+                    if (!pruneChoice(i, unsupported[j])) return false
                 }
             }
-            val oIdx = xToOtherEdgeIdx[i]
-            if (oIdx >= 0 && flow.flowOf(oIdx) == 0 && sccId[2 + i] != sccId[otherNode]) {
-                val d = state.intDomains[effectiveXs[i]]
-                if (d.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null) {
-                    val toRemove = LongArrayList()
-                    d.values.forEach { if (!coverIndexByValue.containsKey(it)) toRemove.add(it) }
-                    if (toRemove.size == 0) continue
-                    val ant = cutFrom(otherNode)
-                    for (k in 0 until toRemove.size) {
-                        if (!state.excludeIntValue(effectiveXs[i], toRemove[k], ant)) {
-                            state.propagatorFailures[this] = Reason(state).apply {
-                                ant?.forEach { add(it) }
-                                lacksOthers(effectiveXs[i])
-                            }.build()
-                            return false
+        } else {
+            val component = requireNotNull(sccId)
+            for (i in 0 until n) {
+                for (k in 0 until m) {
+                    val eIdx = xToCovEdgeIdx[i * m + k]
+                    if (eIdx < 0 || !flow.hasResidual(eIdx)) continue
+                    if (component[2 + i] == component[firstValue + k]) continue
+                    if (!pruneChoice(i, k)) return false
+                }
+                val oIdx = xToOtherEdgeIdx[i]
+                if (oIdx >= 0 && flow.flowOf(oIdx) == 0 && component[2 + i] != component[otherNode]) {
+                    val d = state.intDomains[effectiveXs[i]]
+                    if (d.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null) {
+                        val toRemove = LongArrayList()
+                        d.values.forEach { if (!coverIndexByValue.containsKey(it)) toRemove.add(it) }
+                        if (toRemove.size == 0) continue
+                        val ant = cutFrom(otherNode)
+                        for (k in 0 until toRemove.size) {
+                            if (!state.excludeIntValue(effectiveXs[i], toRemove[k], ant)) {
+                                state.propagatorFailures[this] = Reason(state).apply {
+                                    ant?.forEach { add(it) }
+                                    lacksOthers(effectiveXs[i])
+                                }.build()
+                                return false
+                            }
                         }
                     }
+                    // A domain too large to walk is skipped; the removal runs once it narrows below the cap.
                 }
-                // A domain too large to walk is skipped; the removal runs once it narrows below the cap.
             }
         }
         if (presents.isEmpty()) for (i in intVars.indices) cache.cachedDoms[i] = state.intDomains[intVars[i]]
