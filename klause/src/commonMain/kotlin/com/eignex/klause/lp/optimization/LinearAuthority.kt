@@ -296,6 +296,24 @@ internal class LinearAuthority(
             policy.observeRound(pending.rows, result.evidence != null || result.incumbent != null ||
                 (strongest != null && strongest !== pending.base.bound))
         }
+        val branchBase = if (retainBaseBranch && !result.paused && !cancellation()) {
+            val base = pending.base
+            val disposition = when {
+                result.bound == null -> "AbsentSelectedBound"
+                base.bound == null -> "AbsentPaidBound"
+                strongest !== result.bound -> "NoStrongerBound"
+                boundFamilies.isEmpty() -> "NoCutSupport"
+                result.evidence != null || result.incumbent != null -> "SelectedConclusion"
+                base.split == null -> "AbsentPaidSplit"
+                result.split == null -> "AbsentSelectedSplit"
+                base.split != result.split -> "DifferentSplit"
+                base.fractional != result.fractional -> "SameSplitChangedFractions"
+                else -> "SameSplitSameFractions"
+            }
+            policy.observe("PaidBranch${disposition}")
+            if (disposition in setOf("DifferentSplit", "SameSplitChangedFractions", "SameSplitSameFractions")) base
+            else null
+        } else null
         if (!result.paused && result.evidence == null && result.incumbent == null && result.split == null) {
             policy.observe("UnavailableRounds")
             return fallback()
@@ -303,11 +321,7 @@ internal class LinearAuthority(
         return result.copy(bound = strongest, cutBoundFamilies = boundFamilies, primalStages = stages,
             advisoryPoint = pending.base.relaxedPoint.takeIf {
                 retainBasePoint && completed && result.incumbent == null && result.evidence == null
-            }, baseForBranch = pending.base.takeIf {
-                retainBaseBranch && !result.paused && !cancellation() && result.evidence == null &&
-                    result.incumbent == null && result.split != null && pending.base.split != null &&
-                    pending.base.bound != null && strongest === result.bound && boundFamilies.isNotEmpty()
-            })
+            }, baseForBranch = branchBase)
     }
 
     private fun preparePointFamily(

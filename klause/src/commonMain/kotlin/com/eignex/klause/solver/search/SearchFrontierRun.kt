@@ -11,6 +11,7 @@ internal class SearchFrontierRun<K>(
     private val pause: () -> Boolean,
     private val revision: () -> Long = { 0L },
     private val maximumPending: Int = 4096,
+    private val onCommit: (() -> Unit)? = null,
 ) {
     private class Path(val parent: Path?, val decision: SearchDecision) {
         val depth: Int = (parent?.depth ?: 0) + 1
@@ -119,6 +120,7 @@ internal class SearchFrontierRun<K>(
                     session.markDecisionBudgetExhausted()
                     return finish(SearchRunEvent.Indeterminate.Budget)
                 }
+                onCommit?.invoke()
             }
         }
         return null

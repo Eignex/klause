@@ -309,13 +309,6 @@ internal class LinearAuthorityTraversal(
                 } else decision.decision as? IntegerAlternative ?: return ComponentResult.Indeterminate
                 val split = current.split as? CoverageSplit.Integer ?: return ComponentResult.Indeterminate
                 check(split.coordinate == bound.coordinate && split.threshold == bound.threshold)
-                branchCapture?.let { (node, key) ->
-                    if (node === current) {
-                        observe("${key}_committed_${bound.coordinate.id}_${bound.threshold}_${bound.upper}")
-                        branchCapture = null
-                        branchCaptured = true
-                    }
-                }
                 if (bound.upper) split.below else split.above
             }
             else -> return ComponentResult.Indeterminate
@@ -323,6 +316,15 @@ internal class LinearAuthorityTraversal(
         child.assertion = decision
         path += context.decisionLevel to child
         return ComponentResult.Consistent
+    }
+
+    fun recordBranchCommit() {
+        val (node, key) = branchCapture ?: return
+        if (path.getOrNull(path.lastIndex - 1)?.second !== node) return
+        val decision = (current.assertion as? SearchDecision.Theory)?.decision as? IntegerAlternative ?: return
+        observe("${key}_committed_${decision.coordinate.id}_${decision.threshold}_${decision.upper}")
+        branchCapture = null
+        branchCaptured = true
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
@@ -603,13 +605,15 @@ internal class LinearAuthorityTraversal(
             }
             if (!reserveSplit()) return SearchNodeDisposition.Pause
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition)
-            if (baseSplit != null && baseSplit != cutSplit && !branchCaptured && branchCapture == null) {
+            if (baseSplit != null && baseSplit != cutSplit && !branchCaptured && branchCapture == null &&
+                current.condition.integerRowStorageEntries == 0L) {
                 val before = (checkNotNull(checkNotNull(base).bound).claim as SourceClaim.Bound).value
-                val after = (checkNotNull(result.bound).claim as SourceClaim.Bound).value
+                val after = (checkNotNull(queried.bound).claim as SourceClaim.Bound).value
+                val families = queried.cutBoundFamilies.map { it.name }.sorted().joinToString(",")
                 branchCapture = current to ("numericalPaidBaseBranch_depth_${path.size - 1}" +
-                    "_scope_${current.condition.hashCode()}_base_${baseSplit.first.id}_${baseSplit.second}" +
-                    "_cut_${cutSplit.first.id}_${cutSplit.second}_bounds_${before}_${after}" +
-                    "_standing_${incumbent()?.second}_families_${result.cutBoundFamilies}")
+                    "_scope_${diagnosticScope(current.condition)}_base_${baseSplit.first.id}_${baseSplit.second}" +
+                    "_cut_${cutSplit.first.id}_${cutSplit.second}_bounds_${(before as SourceValue.Rational).value}" +
+                    "_${(after as SourceValue.Rational).value}_standing_${incumbent()?.second}_families_${families}")
             }
             observe("numericalFractionalSplits")
             return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
@@ -763,6 +767,14 @@ internal class LinearAuthorityTraversal(
 
 private const val APPLY_PAID_BASE_BRANCH = false
 private const val MAX_RETAINED_COVERAGE_BYTES = 512L * 1024L * 1024L
+
+private fun diagnosticScope(condition: SourceCondition): String {
+    fun coordinates(sides: Map<SourceCoordinate, BigFraction>) =
+        sides.entries.sortedWith(compareBy({ it.key.kind }, { it.key.id }))
+            .joinToString(",") { "${it.key.kind}${it.key.id}:${it.value}" }
+    val bools = condition.bools.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value}" }
+    return "B[$bools]L[${coordinates(condition.lower)}]U[${coordinates(condition.upper)}]"
+}
 
 private data class IntegerAlternative(
     val coordinate: SourceCoordinate, val threshold: BigFraction, val upper: Boolean,
