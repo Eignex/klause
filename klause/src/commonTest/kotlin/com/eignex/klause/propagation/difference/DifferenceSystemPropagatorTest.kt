@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation.difference
 
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -8,17 +9,96 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.FinitePropagationInterrupted
+import com.eignex.klause.propagation.PropagationProblem
+import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.mark
+import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solver.differenceFragmentOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DifferenceSystemPropagatorTest {
+    private fun relativeExtent() = parseFlatZinc(
+        """
+            var 0..14: start;
+            var 0..30: middle;
+            var 0..30: finish;
+            var 2..30: width;
+            var bool: first;
+            var bool: second;
+            constraint int_lin_eq([1,1,-1], [start,width,finish], 0);
+            constraint int_lin_le_reif([1,-1], [start,middle], -5, first);
+            constraint int_lin_le_reif([1,-1], [middle,finish], -6, second);
+            constraint fzn_diffn([start,15], [0,0], [width,2], [2,2]);
+            solve satisfy;
+        """.trimIndent(),
+    )
+
+    @Test
+    fun `a guarded relative extent should narrow a movable Diffn origin`() {
+        val input = relativeExtent()
+        val start = input.intVarsByName.getValue("start")
+        val width = input.intVarsByName.getValue("width")
+        val first = input.boolVarsByName.getValue("first")
+        val second = input.boolVarsByName.getValue("second")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem())
+
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        assertIs<PropagationResult.Implied>(session.pinBool(first, true))
+        assertEquals(2L, session.intDomain(width).min)
+        assertEquals(13L, session.intDomain(start).max)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(second, true))
+
+        assertEquals(11L, session.intDomain(width).min)
+        assertEquals(4L, session.intDomain(start).max)
+        val state = session.explanationState
+        val explanation = assertNotNull(state.reasonOf(state.intMinAntecedents[width]))
+        assertEquals(setOf(Lit.make(first, false), Lit.make(second, false)), explanation.toSet())
+
+        session.popLast()
+        assertEquals(2L, session.intDomain(width).min)
+        assertEquals(13L, session.intDomain(start).max)
+    }
+
+    @Test
+    fun `a relative extent sweep should retry an interrupted head`() {
+        val input = relativeExtent()
+        val problem = input.problem.bake().withDifferenceSystem()
+        val projection = PropagationProblem(problem)
+        val state = PropagationState(projection, Assumptions.None)
+        val factor = systemId(problem)
+        val graph = projection.propagators[factor]
+        val width = input.intVarsByName.getValue("width")
+        assertTrue(graph.propagate(state, factor))
+        state.undoLogging = true
+        for (guardName in listOf("first", "second")) {
+            val guard = input.boolVarsByName.getValue(guardName)
+            state.levelToDecisionVar.add(guard)
+            state.currentLevel = state.levelToDecisionVar.size
+            assertTrue(state.pinBool(guard, true))
+        }
+        state.currentFactor = factor
+        state.workLimit = state.work + 3
+
+        assertFailsWith<FinitePropagationInterrupted> { graph.propagate(state, factor) }
+        assertEquals(2L, state.intDomains[width].min)
+
+        state.workLimit = Long.MAX_VALUE
+        assertTrue(graph.propagate(state, factor))
+        assertEquals(11L, state.intDomains[width].min)
+    }
+
     private fun row(aux: Int, hi: Int, lo: Int, bound: Long) =
         ReifiedLinear(aux, longArrayOf(1, -1), intArrayOf(hi, lo), LinearOp.LE, bound)
 

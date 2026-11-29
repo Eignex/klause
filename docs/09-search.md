@@ -710,6 +710,12 @@ excluded before all discrete columns are fixed. A consistent graph supplies no m
 source checks remain. See
 [finite real propagation](17-theories.md#finite-real-propagation).
 
+At a finite sweep head, a path from a rectangle's linked finish to its origin
+bounds their difference before either endpoint is fixed. The defining affine row
+turns that bound into a live minimum dimension. Path guards explain the tightening,
+and the defining rows remain premises of conflict cores. Extents share the guarded
+edge queries and their sweep budget.
+
 ### Selected propagation projections
 
 `PropagationProjectionProvider` selects a source-bound factory and its filtering and

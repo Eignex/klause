@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.difference.DifferencePathCompletion
 import com.eignex.klause.arithmetic.difference.DifferencePathEdges
 import com.eignex.klause.arithmetic.difference.DifferencePathScratch
 import com.eignex.klause.arithmetic.difference.differenceShortestPaths
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
@@ -164,8 +165,8 @@ internal class IncrementalDifferenceGraph(
     }
 
     // Settles every vertex in needed; read back with distanceTo and pathTo until the next call.
-    fun shortestPathsFrom(origin: Int, needed: IntArray) {
-        differenceShortestPaths(queryEdges, active, potential, origin, needed, query, skipped = hub)
+    fun shortestPathsFrom(origin: Int, needed: IntArray, stop: ExecutionControl = ExecutionControl.Never) {
+        differenceShortestPaths(queryEdges, active, potential, origin, needed, query, stop, skipped = hub)
     }
 
     // A shortest path visits zero at most once, so splitting there keeps deductions exact while per-head
@@ -257,7 +258,8 @@ internal class IncrementalDifferenceGraph(
     }
 
     // Tail first; empty when node is the origin.
-    fun pathTo(node: Int): IntArray = query.pathTo(node, source) ?: intArrayOf()
+    fun pathTo(node: Int, stop: ExecutionControl = ExecutionControl.Never): IntArray =
+        query.pathTo(node, source, stop) ?: intArrayOf()
 
     internal companion object {
         const val UNREACHABLE: Long = Long.MAX_VALUE
