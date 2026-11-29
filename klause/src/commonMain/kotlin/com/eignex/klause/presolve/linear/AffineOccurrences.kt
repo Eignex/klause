@@ -164,12 +164,12 @@ internal class AffineSeedOccurrences(
 // holds one entry per occurrence; its per-list order is irrelevant because every reader tests membership.
 internal class AffineWorkingSet(
     base: Array<Factor>,
-    nVars: Int,
+    private val nVars: Int,
     seed: SharedIntOccurrence?,
     private val rewriteStructured: Boolean,
 ) : FactorOcc {
     private val slots = ArrayList<Factor?>(base.size + 1).apply { addAll(base) }
-    private val intOcc = Array(nVars) { IntArrayList(0) }
+    private val intOcc = AffineOccurrenceIndex(nVars)
 
     // A fold can promote a non-candidate into a candidate (`c·x = b` becomes an equality over the definition's
     // partners); those few ids are tracked apart from the pristine [baseEqIds]. Dropped or degraded ids stay and
@@ -204,11 +204,10 @@ internal class AffineWorkingSet(
     init {
         if (seed != null) {
             for (v in 0 until nVars) {
-                val occ = intOcc[v]
-                for (k in seed.offsets[v] until seed.offsets[v + 1]) occ.add(seed.flat[k])
+                for (k in seed.offsets[v] until seed.offsets[v + 1]) intOcc.add(v, seed.flat[k])
             }
         } else {
-            for (id in base.indices) for (v in base[id].intVars) intOcc[v].add(id)
+            for (id in base.indices) for (v in base[id].intVars) intOcc.add(v, id)
         }
     }
 
@@ -221,7 +220,7 @@ internal class AffineWorkingSet(
     fun drop(id: Int) {
         val f = slots[id] ?: return
         if (absorbed[id] >= FOLD_ABSORB_CAP && isCappable(f)) for (v in f.intVars) atCapCount[v]--
-        for (v in f.intVars) intOcc[v].removeValueSwap(id)
+        for (v in f.intVars) intOcc.remove(v, id)
         slots[id] = null
     }
 
@@ -229,9 +228,9 @@ internal class AffineWorkingSet(
         val was = absorbed[id]
         if (was >= FOLD_ABSORB_CAP && isCappable(prev)) for (v in prev.intVars) atCapCount[v]--
         absorbed[id] = was + 1
-        for (v in prev.intVars) intOcc[v].removeValueSwap(id)
+        for (v in prev.intVars) intOcc.remove(v, id)
         slots[id] = next
-        for (v in next.intVars) intOcc[v].add(id)
+        for (v in next.intVars) intOcc.add(v, id)
         if (was + 1 >= FOLD_ABSORB_CAP && isCappable(next)) for (v in next.intVars) atCapCount[v]++
         if (isEqCand(next) && !isEqCand(prev) && !inBaseEq(id) && promotedSet.add(id)) promoted.add(id)
     }
@@ -240,7 +239,7 @@ internal class AffineWorkingSet(
         val id = slots.size
         slots.add(next)
         absorbed.add(0)
-        for (v in next.intVars) intOcc[v].add(id)
+        for (v in next.intVars) intOcc.add(v, id)
     }
 
     override fun degreeOf(x: Int): Int = intOcc[x].size
@@ -372,7 +371,7 @@ internal class AffineWorkingSet(
 
     fun alias(boolCount: Int, ranges: ColumnRanges, c: AffineCandidate): Int {
         val y = c.termVars[0]
-        val mapping = VarRemap.intAlias(boolCount, intOcc.size, c.x, y)
+        val mapping = VarRemap.intAlias(boolCount, nVars, c.x, y)
         // A factor holding both `x` and `y` coalesces to one `y`, so `y`'s entries are re-derived after remapping.
         val occX = intOcc[c.x]
         val touched = IntArray(occX.size) { occX[it] }
@@ -385,15 +384,15 @@ internal class AffineWorkingSet(
             val atCap = absorbed[id] >= FOLD_ABSORB_CAP && isCappable(f)
             val remapped = f.remap(mapping)
             slots[id] = remapped
-            intOcc[y].removeValueSwap(id)
+            intOcc.remove(y, id)
             val hasY = remapped.intVars.contains(y)
-            if (hasY) intOcc[y].add(id)
+            if (hasY) intOcc.add(y, id)
             if (atCap) {
                 if (f.intVars.contains(y)) atCapCount[y]--
                 if (hasY) atCapCount[y]++
             }
         }
-        intOcc[c.x].clear()
+        intOcc.clear(c.x)
         // Drop first: it removes the x=y row's own at-cap y-contribution.
         drop(c.defIdx)
         atCapCount[c.x] = 0
