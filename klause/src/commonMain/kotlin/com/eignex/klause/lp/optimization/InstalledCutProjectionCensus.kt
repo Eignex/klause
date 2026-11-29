@@ -95,6 +95,11 @@ internal class InstalledCutProjectionCensus(
                 println("FINITE_CUT_PROJECTION_UNPROVED cut=$cutId coordinate=${coordinate.id} " +
                     "opposite=${premises[index].id} weight=$weight")
                 if (!counterexample && !stop()) counterexample = witness(target, rows, cutId, coordinate, premises[index].id)
+                if (cutId == 194 && coordinate.id == 9 &&
+                    premises[index].id == "factor/678/row/0/booleans/0/side/0" && weight == BigFraction.ofLong(200).reciprocal()) {
+                    InstalledCutScopedProjection(query, template, stop, observe)
+                        .inspect(target, cutId, cut, premises, index, weight)
+                }
             }
         }
         if (completed == opposites.size.toLong() && !stop()) observe("ProjectionPreserved", 1)
