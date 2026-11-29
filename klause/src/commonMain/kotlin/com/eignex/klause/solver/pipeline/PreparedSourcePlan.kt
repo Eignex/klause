@@ -477,7 +477,6 @@ internal fun Problem.preparedWithComponents(
 
         ProblemPipeline.EXACT_LIRA -> checkedCompletionContract(ProcedureCompleteness.EXHAUSTIVE)
 
-
         ProblemPipeline.FINITE_CP -> if (finiteRealCompletionSupported(ownership.factorProjections)) {
             checkedCompletionContract(ProcedureCompleteness.DECISION)
         } else {

@@ -13,6 +13,9 @@ fun Problem.supportsExactLra(): Boolean = numIntVars == 0 && numRealVars != 0 &&
 
 internal fun Problem.supportsExactLira(): Boolean = numIntVars != 0 && factors.all { it.exactTheoryOwnable }
 
+internal fun Problem.supportsExactBooleanRelations(): Boolean =
+    numIntVars == 0 && numRealVars == 0 && factors.all { it.exactTheoryOwnable }
+
 internal val Factor.exactTheoryOwnable: Boolean
     get() = (linearForm is LinearForm.Conjunction || linearForm is LinearForm.Disjunction) && linearRows.all { row ->
         when (val constants = row.constants) {

@@ -3,16 +3,19 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceFragment
 import com.eignex.klause.arithmetic.difference.ShortestPaths
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 
 private const val ROOT_PATH_WORK_LIMIT = 65_536L
 
 internal fun publishIntegerDifferenceRootBounds(
     source: DifferenceFragment,
-    numIntVars: Int,
+    declared: IntBounds,
     finite: IntArray,
     context: SearchContext,
     stop: ExecutionControl,
@@ -21,22 +24,36 @@ internal fun publishIntegerDifferenceRootBounds(
         return ComponentResult.Consistent
     }
     val edges = ArrayList<DifferenceEdge>()
-    val connected = BooleanArray(numIntVars)
+    val connected = IntHashSet()
     for (edge in source.edges) {
-        if (edge.guard != DifferenceEdge.ALWAYS) continue
+        stop.charge(1)
+        if (stop()) return ComponentResult.Indeterminate
+        if (edge.guard != DifferenceEdge.ALWAYS || edge.domainBound) continue
         edges += edge
-        if (!edge.domainBound) {
-            if (edge.source >= 0) connected[edge.source] = true
-            if (edge.target >= 0) connected[edge.target] = true
-        }
+        if (edge.source >= 0) connected.add(edge.source)
+        if (edge.target >= 0) connected.add(edge.target)
+        if (rootWorkLimit(edges.size, connected.size + 1) == null) return ComponentResult.Consistent
     }
-    if (finite.none { connected[it] }) return ComponentResult.Consistent
+    val peers = IntArrayList()
+    for (variable in finite) {
+        stop.charge(1)
+        if (stop()) return ComponentResult.Indeterminate
+        if (variable in connected) peers.add(variable)
+    }
+    if (peers.isEmpty()) return ComponentResult.Consistent
     // Root publications are fixed for the invocation, so these paths need no Boolean premises.
-    for (variable in source.nodes) {
-        context.intUpperBound(variable)?.let { edges += DifferenceEdge(DifferenceFragment.ZERO, variable, it) }
-        context.intLowerBound(variable)?.takeUnless { it == Long.MIN_VALUE }?.let {
+    for (variable in connected.toIntArray().sortedArray()) {
+        stop.charge(2)
+        if (stop()) return ComponentResult.Indeterminate
+        val declaredUpper = if (declared.hasUpper(variable)) declared.upper(variable) else null
+        val declaredLower = if (declared.hasLower(variable)) declared.lower(variable) else null
+        val upper = context.intUpperBound(variable)?.let { minOf(it, declaredUpper ?: it) } ?: declaredUpper
+        val lower = context.intLowerBound(variable)?.let { maxOf(it, declaredLower ?: it) } ?: declaredLower
+        upper?.let { edges += DifferenceEdge(DifferenceFragment.ZERO, variable, it) }
+        lower?.takeUnless { it == Long.MIN_VALUE }?.let {
             edges += DifferenceEdge(variable, DifferenceFragment.ZERO, -it)
         }
+        if (rootWorkLimit(edges.size, connected.size + 1) == null) return ComponentResult.Consistent
     }
     val fragment = DifferenceFragment(edges)
     if (!fragment.carriesAPotential()) return ComponentResult.Consistent
@@ -47,8 +64,10 @@ internal fun publishIntegerDifferenceRootBounds(
         return ComponentResult.Conflict()
     }
     if (upper !is ShortestPaths.Found || negatedLower !is ShortestPaths.Found) return ComponentResult.Consistent
-    for (variable in finite) {
-        if (!connected[variable]) continue
+    for (index in 0 until peers.size) {
+        stop.charge(1)
+        if (stop()) return ComponentResult.Indeterminate
+        val variable = peers[index]
         val node = fragment.nodeOf(variable)
         val lower = negatedLower.values[node].takeIf { negatedLower.reachable[node] }?.let { -it }
         val newUpper = upper.values[node].takeIf { upper.reachable[node] }
@@ -66,11 +85,16 @@ internal fun publishIntegerDifferenceRootBounds(
     return ComponentResult.Consistent
 }
 
+private fun rootWorkLimit(edges: Int, nodes: Int): Int? {
+    val construction = edges * 4L
+    val workPerNode = 4L + edges * 2L
+    if (nodes > (ROOT_PATH_WORK_LIMIT - construction) / workPerNode) return null
+    return (construction + nodes * workPerNode).toInt()
+}
+
 private fun DifferenceFragment.rootPaths(stop: ExecutionControl): Pair<ShortestPaths, ShortestPaths>? {
     val construction = edges.size * 4L
-    val workPerNode = 4L + edges.size * 2L
-    if (numNodes > (ROOT_PATH_WORK_LIMIT - construction) / workPerNode) return null
-    val maximum = (construction + numNodes * workPerNode).toInt()
+    val maximum = rootWorkLimit(edges.size, numNodes) ?: return null
     val work = stop.admission?.takeIf { it.metered }
     val reservation = work?.reserve(maximum)
     if (work != null && (reservation == null || reservation.capacity < maximum)) {
@@ -78,7 +102,9 @@ private fun DifferenceFragment.rootPaths(stop: ExecutionControl): Pair<ShortestP
         return null
     }
     var used = 0
-    val charge: (Long) -> Unit = if (reservation == null) stop::charge else { used += it.toInt() }
+    val charge: (Long) -> Unit = { units ->
+        if (reservation == null) stop.charge(units) else used += units.toInt()
+    }
     return try {
         if (stop()) return null
         val graph = graph()

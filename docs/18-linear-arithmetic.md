@@ -21,6 +21,7 @@ factors wholly represented by admitted exact linear forms. Source bounds,
 reification, disjunction and strictness remain authoritative. Nonconstant real
 products belong to [polynomial real arithmetic](19-nonlinear-arithmetic.md#polynomial-real-arithmetic).
 Real difference rows use the same certified LP owner as general linear rows.
+Exact linear encodings can also enforce Boolean relations with no arithmetic columns.
 
 ### Solving and composition
 
