@@ -62,10 +62,18 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
         return Source(declared, propagated).takeUnless { token() }
     }
 
+    private val Source.matchWork: Long get() = declared.size.toLong() + (baked?.size ?: 0)
+
+    private fun sourceDecline(source: Source, token: ExecutionControl): String? = when {
+        token() -> "CANCELLED"
+        !canSpend(source.matchWork) -> "SOURCE_FUNDING"
+        source.matches(token) -> null
+        token() -> "CANCELLED"
+        else -> "SOURCE_CHANGED"
+    }
+
     private fun Source.matches(token: ExecutionControl): Boolean {
-        val work = declared.size.toLong() + (baked?.size ?: 0)
-        if (!canSpend(work)) return false
-        engine.noteNodeOverhead(work)
+        engine.noteNodeOverhead(matchWork)
         val stride = PollStride()
         for (variable in declared.indices) {
             if ((stride.due() && token()) || declared[variable] !== engine.problem.rootDomainOf(variable) ||
@@ -82,8 +90,9 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
             8L * (source.baked?.size ?: 0) + 128L
         if (model.exactState != null || model.doubleView != null || !engine.rootGuidanceFits(bytes) ||
             componentReuseInspection(model.n, model.m, model.csc.rowIdx.size) != null ||
-            model.probeClampedLo.any { it } || model.probeClampedHi.any { it } || !source.matches(token)
+            model.probeClampedLo.any { it } || model.probeClampedHi.any { it }
         ) return decline("SOURCE_LAYOUT")
+        sourceDecline(source, token)?.let { return decline(it) }
         val allowance = preparationAllowance()
         if (inputWork >= allowance || !canSpend(inputWork)) return decline("SOURCE_FUNDING")
         engine.noteNodeOverhead(inputWork)
@@ -101,7 +110,7 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
             }
             if (!ready) return decline("PREPARATION")
             val result = solve(solver, model, token) ?: return decline("FIRST_QUERY")
-            if (!source.matches(token)) return decline("SOURCE_CHANGED")
+            sourceDecline(source, token)?.let { return decline(it) }
             session = Session(source, relaxation.withModel(model, sources = relaxation.sourceMap), solver)
             published = true
             return result
@@ -112,10 +121,7 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
 
     fun rebind(objective: LinearObjective, token: ExecutionControl): ObjectiveEdit? {
         val current = session ?: return null
-        if (!current.source.matches(token)) {
-            decline("SOURCE_CHANGED")
-            return null
-        }
+        sourceDecline(current.source, token)?.let { return decline(it) }
         val base = current.base
         val work = 3L * base.model.n + base.model.m + objective.intCoefficientValues.size + 1L
         if (objective.constant != 0L || objective.realCoefficientValues.isNotEmpty() ||
@@ -162,20 +168,26 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
 
     fun continueAfterFailedPinning(pinning: PropagationSession, token: ExecutionControl): Boolean {
         val current = session ?: return true
+        if (token()) return false
         val variables = engine.problem.numIntVars
         if (!canSpend(variables.toLong())) return true
         val stride = PollStride()
         var fixed = 0
         var inspected = 0L
+        var charged = 0L
         try {
             for (variable in 0 until variables) {
-                if (stride.due() && token()) return false
+                if (stride.due()) {
+                    engine.noteNodeOverhead(inspected - charged)
+                    charged = inspected
+                    if (token()) return false
+                }
                 val domain = pinning.intDomain(variable)
                 if (domain.min == domain.max) fixed++
                 inspected++
             }
         } finally {
-            engine.noteNodeOverhead(inspected)
+            engine.noteNodeOverhead(inspected - charged)
         }
         if (token()) return false
         // Measure the completed native fixpoint, including implied pins and excluding rolled-back probes.
@@ -183,9 +195,9 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
             bestFixed = fixed
             return true
         }
-        if (!current.source.matches(token)) {
-            decline("SOURCE_CHANGED")
-            return !token()
+        sourceDecline(current.source, token)?.let {
+            decline(it)
+            return it != "CANCELLED"
         }
         engine.sink.lp.observePrimalPhase("PRIMAL_PUMP_PROGRESS", "STALLED", 0L, inspected)
         return false

@@ -441,6 +441,7 @@ private fun LpEngine.feasibilityPump(
         val started = TimeSource.Monotonic.markNow()
         val session = PropagationSession(problem, cancellation)
         var outcome = "PINNING_DECLINED"
+        var failedPinning = false
         try {
             if (!session.isUnsatAtRoot) {
                 val sample = pinToward(session, relaxation) { col ->
@@ -451,15 +452,14 @@ private fun LpEngine.feasibilityPump(
                     outcome = "PROPOSED"
                     accept(sample)?.let { return it }
                 }
-                if (sample == null && !session.fixpointCancelled &&
-                    components?.continueAfterFailedPinning(session, cancellation) == false
-                ) return null
+                failedPinning = sample == null && !session.fixpointCancelled
             }
         } finally {
             primalPropagationWork += session.work
             if (session.fixpointCancelled || session.probeCancelled) outcome = "CANCELLED"
             sink.lp.observePrimalPhase("PRIMAL_PUMP_ROUND", outcome, started.elapsedNow().inWholeNanoseconds)
         }
+        if (failedPinning && components?.continueAfterFailedPinning(session, cancellation) == false) return null
         val distance = distanceObjective(relaxation, intTarget, boolTarget) ?: return null
         solved = solveRelaxation(distance, cancellation, preparedRoot, components) ?: return null
         if (preparedRoot?.valid == false) preparedRoot = null
