@@ -91,6 +91,7 @@ class OpenTheorySolverHintTest {
             val sat = assertIs<OpenTheoryResult.Sat>(result)
             assertEquals(false, sat.assignment.boolValue(0))
             assertTrue(satisfiesClauses(model, sat.assignment))
+            assertEquals(1L, sat.stats.openHints.usage.noProvider)
             assertEquals(0L, sat.stats.openHints.usage.componentSelections)
         }
     }
