@@ -307,6 +307,8 @@ admission, preparation and the completed or interrupted child solves.
 When both histories are cold, the challenger goes first because ordinary
 source-order traversal can observe the other candidate.
 Completed pairs supply ranking samples even if a later candidate exhausts the batch.
+The second pair opens only if the remaining grant covers the first pair's
+measured solve work.
 A probe that exhausts its grant without a completed pair retires optional
 probing for the invocation. Two distinct parent
 observations are required for a stable direction. The policy changes the split

@@ -196,21 +196,37 @@ internal class LinearReliabilityBranching(
                 budget.observe(preparation = ADMISSION_WORK)
                 observe("ProbeWork", ADMISSION_WORK)
                 val partial = ArrayList<LpDirectionalGain>(candidates.size)
+                val childAllowance = allowance - ADMISSION_WORK
+                var charged = 0L
+                var solveWork = 0L
+                var stopAfterPair = false
                 var decline: LpProbeDecline? = null
-                val complete = probe(candidates, allowance - ADMISSION_WORK, token) { metrics ->
+                val probeStop = ExecutionControl { token() || stopAfterPair }
+                val complete = probe(candidates, childAllowance, probeStop) { metrics ->
                     budget.observe(preparation = metrics.preparationWork, floatWork = metrics.solveWork)
                     observe("ProbeWork", metrics.work)
                     observe("ProbeChildren", metrics.completed.toLong())
+                    charged += metrics.work
+                    solveWork += metrics.solveWork
                     metrics.gainSample?.let {
-                        if (it.candidate == partial.size) partial.add(it.gain)
+                        if (it.candidate == partial.size) {
+                            partial.add(it.gain)
+                            if (partial.size < candidates.size && childAllowance - charged < solveWork) {
+                                stopAfterPair = true
+                                observe("ProbeStoppedAfterPair", 1L)
+                            }
+                        }
                     }
                     metrics.decline?.let {
                         decline = it
-                        observe("ProbeDeclined" + it.name, 1L)
+                        if (!stopAfterPair || it != LpProbeDecline.CANCELLED) {
+                            observe("ProbeDeclined" + it.name, 1L)
+                        }
                     }
                 }
                 if (token()) return@runPairing null
                 if (complete != null) return@runPairing complete
+                if (stopAfterPair) return@runPairing partial
                 if (decline == LpProbeDecline.ALLOWANCE && partial.isEmpty()) {
                     probeAvailable = false
                     observe("ProbesRetired", 1L)

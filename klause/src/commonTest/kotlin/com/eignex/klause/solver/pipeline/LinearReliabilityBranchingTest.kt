@@ -15,6 +15,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 class LinearReliabilityBranchingTest {
@@ -89,6 +90,23 @@ class LinearReliabilityBranchingTest {
         }
 
         assertEquals(1, attempts)
+    }
+
+    @Test
+    fun `a paid pair should leave an unfunded second pair unstarted`() {
+        val policy = policy()
+        var attemptedSecond = false
+        val reportFirst: LinearDirectionalProbe = { _, _, stop, report ->
+            report(LpProbeMetrics(32L, 70_000L, 2, gainSample = LpProbeGainSample(0, high)))
+            attemptedSecond = !stop()
+            report(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.CANCELLED))
+            null
+        }
+        policy.beginObservation()
+
+        policy.recommend(candidates, reportFirst)
+
+        assertFalse(attemptedSecond)
     }
 
     @Test
