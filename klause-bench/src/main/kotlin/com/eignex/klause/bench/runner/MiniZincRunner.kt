@@ -51,7 +51,7 @@ internal class MiniZincRunner(
 
     // The cache binds model/data, compiler identity and solver-library contents to paired FlatZinc and `.ozn` output
     // mappings. The output mapping is published before the `.fzn`, which acts as the commit marker.
-    fun compileFzn(ref: ProblemRef, fresh: Boolean = false): File {
+    fun compileFzn(ref: ProblemRef, fresh: Boolean = false, outputDirectory: File? = null): File {
         require(supports(ref)) { "${ref.name}: MiniZincRunner only resolves MINIZINC problems" }
         val root = CorpusFetcher.workspaceRoot()
         val mzn = CorpusFetcher.resolve(ref.source)
@@ -59,7 +59,8 @@ internal class MiniZincRunner(
         val includes = CorpusFetcher.includeDirs(ref.source)
         val includedFiles = includes.flatMap { it.walkTopDown().filter(File::isFile).toList() }
             .distinctBy { it.canonicalPath }.sortedBy { it.path }
-        val workDir = File(root, "klause-bench/build/mzn-fzn-output-v3-seed$MZN_RANDOM_SEED").apply { mkdirs() }
+        val workDir = (outputDirectory ?: File(root, "klause-bench/build/mzn-fzn-output-v3-seed$MZN_RANDOM_SEED"))
+            .apply { mkdirs() }
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update(MiniZincCompatibility.compiler.toString().toByteArray())
         for (
