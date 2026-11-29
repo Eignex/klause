@@ -132,7 +132,10 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
         val cover = coverResidual ?: return setCapacity(choice, 0)
         val source = edgeTo[choice xor 1]
         prepareRepair(source)
-        if (!cover.findChoiceRepair(this, replay.aboveMinimum, variable, value, parentEdge, bfsQueue, work)) return false
+        if (!cover.findChoiceRepair(
+                this, replay.aboveMinimum, variable, value, parentEdge, bfsQueue, work,
+            )
+        ) return false
         pushRepairPath(source, edgeTo[choice])
         capSet(choice xor 1, 0)
         capSet(choice, 0)
