@@ -89,7 +89,7 @@ internal object BooleanElementCensusSuite : BenchSuite {
             val cases = members.map { ref ->
                 val source = (ref.source as ProblemSource.External).relPath
                 for (file in includes[ref.family].orEmpty()) input(file.path)
-                CensusSource(ref.name, input(source), (ref.data as? ProblemSource.External)?.let { input(it.relPath) })
+                ElementCensusSource(ref.name, input(source), (ref.data as? ProblemSource.External)?.let { input(it.relPath) })
             }
             val key = "$suite/census/$batch"
             BenchCase(
@@ -108,7 +108,7 @@ internal object BooleanElementCensusSuite : BenchSuite {
         LabInputs.verify(case, context)
         val format = Format.valueOf(case.attributes.getValue("format"))
         val declarations = case.inputs.associateBy { it.path }
-        val sources = recordJson.decodeFromString<List<CensusSource>>(case.parameters.getValue("sources"))
+        val sources = recordJson.decodeFromString<List<ElementCensusSource>>(case.parameters.getValue("sources"))
         val report = context.outputDirectory.resolve("boolean-elements.jsonl").toFile()
         val compiler = MiniZincRunner(case.parameters.getValue("compile-timeout-sec").toInt())
         val scratch = context.outputDirectory.resolve("compiler-scratch").toFile()
@@ -136,17 +136,17 @@ internal object BooleanElementCensusSuite : BenchSuite {
     }
 
     private fun inspect(
-        source: CensusSource,
+        source: ElementCensusSource,
         format: Format,
         path: File,
         data: File?,
         compiler: MiniZincRunner,
         scratch: File,
-    ): CensusResult {
+    ): ElementCensusResult {
         var compiledHash: String? = null
         try {
             if (format == Format.XCSP3) {
-                if (!hasElement(path)) return CensusResult(source, "no-element", Counts())
+                if (!hasElement(path)) return ElementCensusResult(source, "no-element", ElementCensusCounts())
                 return countXcsp3(source, path)
             }
             val ref = ProblemRef(source.name, format, ProblemSource.Prepared(path), Category.OPTIMIZATION,
@@ -166,7 +166,7 @@ internal object BooleanElementCensusSuite : BenchSuite {
 
                 else -> "frontend-failure"
             }
-            return CensusResult(source, disposition, diagnostic = failure.toString().take(300),
+            return ElementCensusResult(source, disposition, diagnostic = failure.toString().take(300),
                 compiledHash = compiledHash)
         }
     }
@@ -189,8 +189,8 @@ internal object BooleanElementCensusSuite : BenchSuite {
         return false
     }
 
-    private fun countXcsp3(source: CensusSource, path: File): CensusResult {
-        val lowered = CorpusCharSource(path).use { Xcsp3.parse(it) }
+    private fun countXcsp3(source: ElementCensusSource, path: File): ElementCensusResult {
+        val lowered = ElementCorpusCharSource(path).use { Xcsp3.parse(it) }
         val problem = lowered.problem
         val declared = lowered.intVarNames.values.toHashSet()
         val lookups = problem.factors.filterIsInstance<Element>().filter { element ->
@@ -203,7 +203,7 @@ internal object BooleanElementCensusSuite : BenchSuite {
         val distinct = HashSet<Int>()
         for (lookup in lookups) for (entry in lookup.arr) distinct.add(entry.toInt())
         val occurrences = lookups.sumOf { it.arr.size.toLong() }
-        return CensusResult(source, "lowered", Counts(
+        return ElementCensusResult(source, "lowered", ElementCensusCounts(
             width = lookups.maxOfOrNull { it.arr.size } ?: 0,
             lookups = lookups.size,
             occurrences = occurrences,
@@ -213,9 +213,9 @@ internal object BooleanElementCensusSuite : BenchSuite {
         ))
     }
 
-    private fun countFlatZinc(source: CensusSource, path: File): CensusResult {
+    private fun countFlatZinc(source: ElementCensusSource, path: File): ElementCensusResult {
         val entries = openTextFile(path.path).use(::inspectBooleanElementEntries)
-        return CensusResult(source, "lowered", Counts(
+        return ElementCensusResult(source, "lowered", ElementCensusCounts(
             width = entries[0].toInt(),
             lookups = entries[1].toInt(),
             occurrences = entries[2],
@@ -228,10 +228,10 @@ internal object BooleanElementCensusSuite : BenchSuite {
 }
 
 @Serializable
-private data class CensusSource(val name: String, val model: String, val data: String? = null)
+private data class ElementCensusSource(val name: String, val model: String, val data: String? = null)
 
 @Serializable
-private data class Counts(
+private data class ElementCensusCounts(
     val width: Int = 0,
     val lookups: Int = 0,
     val occurrences: Long = 0,
@@ -243,17 +243,17 @@ private data class Counts(
 )
 
 @Serializable
-private data class CensusResult(
-    val source: CensusSource,
+private data class ElementCensusResult(
+    val source: ElementCensusSource,
     val status: String,
-    val counts: Counts? = null,
+    val counts: ElementCensusCounts? = null,
     val modelSha256: String? = null,
     val dataSha256: String? = null,
     val compiledHash: String? = null,
     val diagnostic: String? = null,
 )
 
-private class CorpusCharSource(path: File) : CharSource {
+private class ElementCorpusCharSource(path: File) : CharSource {
     private val reader = CorpusFiles.open(path).bufferedReader()
     private val buffer = CharArray(64 * 1024)
 
