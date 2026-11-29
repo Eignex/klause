@@ -39,8 +39,8 @@ defaults.
 MPS has no infinity token, so `SourceMagnitudes` declares the marker: a parsed bound or
 row side of magnitude 10^20 or more is absent. Bounds supplied as doubles on a
 programmatic model are kept literally. The same policy carries two constraint
-coefficient thresholds: an entry of magnitude at most `smallCoefficient` (10^-9)
-leaves its row, and one of magnitude at least `largeCoefficient` (10^15) raises
+coefficient thresholds: an entry of magnitude at most `smallCoefficient` (10^-16)
+leaves its row, and one of magnitude at least `largeCoefficient` (10^100) raises
 `MpsLoweringException`. Duplicate entries are summed first, and objective
 coefficients are read as written. The CLI reports how many entries were dropped and
 names the flag that keeps them. The coefficient thresholds are numerical policy:

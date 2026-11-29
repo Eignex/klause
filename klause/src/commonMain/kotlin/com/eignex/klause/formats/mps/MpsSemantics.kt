@@ -16,13 +16,12 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 
-// MPS has no infinity token, so writers mark an absent bound with a magnitude of 1e20 or more. The coefficient
-// thresholds are those of numerical MIP solvers: an entry within 1e-9 is noise, and one at 1e15 or more leaves
-// binary64 no digits beside an ordinary activity.
+// MPS has no infinity token, so writers mark an absent bound with a magnitude of 1e20 or more. A coefficient
+// within 1e-16 is below binary64 resolution beside a unit entry, and one at 1e100 or more is no usable quantity.
 internal val mpsMagnitudes: SourceMagnitudes = SourceMagnitudes(
     infiniteBound = SemanticRational.of(parseBigInt("100000000000000000000")),
-    smallCoefficient = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000_000L)),
-    largeCoefficient = SemanticRational.ofLong(1_000_000_000_000_000L),
+    smallCoefficient = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000_000_000_000L)),
+    largeCoefficient = SemanticRational.of(parseBigInt("1" + "0".repeat(100))),
 )
 
 // Every written constraint coefficient is kept: the reading of a zero feasibility tolerance.
@@ -35,7 +34,7 @@ internal fun SemanticRational.toBigFraction(): BigFraction = BigFraction.of(nume
 
 /**
  * Decimal authority, wholly unranged declaration defaults, an absolute feasibility slack, an optimality gap, the
- * infinity marker at 1e20 and the constraint coefficient thresholds 1e-9 and 1e15.
+ * infinity marker at 1e20 and the constraint coefficient thresholds 1e-16 and 1e100.
  */
 val mpsSemantics: SourceSemantics = SourceSemantics(
     format = SourceFormat.MPS,
