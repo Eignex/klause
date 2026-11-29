@@ -147,7 +147,8 @@ val BACKTRACK_OVERRIDE_KEYS = listOf(
     "inprocessing-vivify-work", "inprocessing-interval", "inprocessing-growth", "inprocessing-cooldown",
     "inprocessing-warmup-work", "inprocessing-probe-interval",
     "lp-objective-cone", "lp-auto-off-reprobe",
-    "lp-knapsack-lagrangian", "lp-component-split", "lp-bound-max-pivots", "lp-adaptive-work",
+    "lp-knapsack-lagrangian", "lp-component-split", "lp-component-reuse",
+    "lp-bound-max-pivots", "lp-adaptive-work",
     "lp-branching", "lp-directional-gains", "lp-directional-advice", "lp-variable-shaving", "lp-prune-hulls", "lp-root-cuts",
     "pb-learning", "pb-objective-cutoff", "integer-row-learning", "integer-row-admission", "integer-row-reuse",
     "arithmetic-learning-work", "arithmetic-learning-allocation-bytes",
@@ -213,6 +214,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
     val lpAutoOff = p[ExecutionOption.lpAutoOffReprobe]
     val lpKnapsack = p[ExecutionOption.lpKnapsackLagrangian]
     val lpComponentSplit = p[ExecutionOption.lpComponentSplit]
+    val lpComponentReuse = p[ExecutionOption.lpComponentReuse]
     val lpBoundMaxPivots = p[ExecutionOption.lpBoundMaxPivots]
     val lpAdaptiveWork = p[ExecutionOption.lpAdaptiveWork]
     val lpBranching = p[ExecutionOption.lpBranching]
@@ -250,7 +252,8 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         inprocessingWork, inprocessingRootWork, inprocessingProbeWork, inprocessingSubsumeWork,
         inprocessingVivifyWork, inprocessingInterval, inprocessingGrowth, inprocessingCooldown,
         inprocessingWarmupWork, inprocessingProbeInterval,
-        lpCone, lpAutoOff, lpKnapsack, lpComponentSplit, lpBoundMaxPivots, lpAdaptiveWork,
+        lpCone, lpAutoOff, lpKnapsack, lpComponentSplit, lpComponentReuse,
+        lpBoundMaxPivots, lpAdaptiveWork,
         lpBranching, lpVariableShaving, lpPruneHulls, lpRootCuts, pbLearning,
         pbObjectiveCutoff, integerRowLearning, integerRowAdmission, integerRowReuse,
         arithmeticLearningWork, arithmeticLearningAllocationBytes,
@@ -306,6 +309,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         lpAutoOff?.let { out = out.copy(lpPlan = out.lpPlan.copy(autoOffReprobe = it)) }
         lpKnapsack?.let { out = out.copy(lpPlan = out.lpPlan.copy(knapsackLagrangian = it)) }
         lpComponentSplit?.let { out = out.copy(lpPlan = out.lpPlan.copy(componentSplit = it)) }
+        lpComponentReuse?.let { out = out.copy(lpPlan = out.lpPlan.copy(componentReuse = it)) }
         lpBoundMaxPivots?.let { out = out.copy(lpPlan = out.lpPlan.copy(boundMaxPivots = it)) }
         lpAdaptiveWork?.let { out = out.copy(lpPlan = out.lpPlan.copy(boundAdaptiveWork = it)) }
         lpBranching?.let { out = out.copy(lpPlan = out.lpPlan.copy(branching = it)) }

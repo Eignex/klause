@@ -24,8 +24,8 @@ internal data class CutColumnSource(
     init {
         require(!scale.isZero)
     }
-    private val sourceExpression = CutExpression(mapOf(source to scale), offset)
-    fun expression(): CutExpression = sourceExpression
+    private val expression = CutExpression(mapOf(source to scale), offset)
+    fun expression(): CutExpression = expression
 }
 
 internal class LpAuxiliarySources {
@@ -62,18 +62,14 @@ internal class LpAuxiliarySources {
 }
 
 private class CutSourceDefinition(
-    columns: List<CutColumnSource?>,
-    globalPremises: Set<CutPremise>,
-    fixed: Map<CutSource, BigFraction>,
-    assumptions: Set<String>,
-    auxiliaryDefinitions: Map<CutSource, CutAuxiliaryDefinition>,
-) {
-    val columns = columns.toList()
-    val globals = globalPremises.toSet()
-    val fixed = fixed.toMap()
-    val assumptions = assumptions.toSet()
-    val auxiliaryDefinitions = auxiliaryDefinitions.toMap()
-}
+    val columns: List<CutColumnSource?>,
+    val globals: Set<CutPremise>,
+    val fixed: Map<CutSource, BigFraction>,
+    val assumptions: Set<String>,
+    val auxiliaryDefinitions: Map<CutSource, CutAuxiliaryDefinition>,
+)
+
+private class CutLpBounds(val identity: Any?, val facts: Set<CutPremise>)
 
 internal class CutSourceMap private constructor(
     val model: Any,
@@ -82,6 +78,7 @@ internal class CutSourceMap private constructor(
     private val activeSnapshot: Set<CutPremise>,
     private val parentSnapshot: Map<Int, CutProvenance>,
     private val cpBounds: CpCutBounds?,
+    private val lpBounds: CutLpBounds?,
 ) {
     constructor(
         model: Any,
@@ -93,8 +90,12 @@ internal class CutSourceMap private constructor(
         assumptions: Set<String> = emptySet(),
         parentRows: Map<Int, CutProvenance> = emptyMap(),
         auxiliaryDefinitions: Map<CutSource, CutAuxiliaryDefinition> = emptyMap(),
-    ) : this(model, epoch, CutSourceDefinition(columns, globalPremises, fixed, assumptions, auxiliaryDefinitions),
-        activePremises.toSet(), parentRows.toMap(), null)
+    ) : this(
+        model, epoch,
+        CutSourceDefinition(columns.toList(), globalPremises.toSet(), fixed.toMap(),
+            assumptions.toSet(), auxiliaryDefinitions.toMap()),
+        activePremises.toSet(), parentRows.toMap(), null, null,
+    )
 
     private val auxiliaryByDefinition: Map<CutAuxiliaryDefinition, CutSource?> by lazy(
         LazyThreadSafetyMode.PUBLICATION,
@@ -118,10 +119,10 @@ internal class CutSourceMap private constructor(
     }
     fun parent(row: Int): CutProvenance? = parentSnapshot[row]
     fun parentFamilies(): Map<Int, CutFamily> = parentSnapshot.mapValues { it.value.family }
-    fun auxiliarySource(source: CutSource, definition: CutAuxiliaryDefinition): CutSource? = when {
-        source.kind != CutSourceKind.AUXILIARY -> null
-        sourceDefinition.auxiliaryDefinitions[source] == definition -> source
-        else -> auxiliaryByDefinition[definition]
+    fun auxiliarySource(source: CutSource, definition: CutAuxiliaryDefinition): CutSource? {
+        if (source.kind != CutSourceKind.AUXILIARY) return null
+        if (sourceDefinition.auxiliaryDefinitions[source] == definition) return source
+        return auxiliaryByDefinition[definition]
     }
     fun isGlobal(premise: CutPremise): Boolean = implied(premise, sourceDefinition.globals) ||
         (
@@ -134,13 +135,14 @@ internal class CutSourceMap private constructor(
     fun isActive(premise: CutPremise): Boolean = isGlobal(premise) || impliedActive(premise)
 
     private fun impliedActive(premise: CutPremise): Boolean {
-        if (premise in activeSnapshot) return true
+        if (premise in activeSnapshot || lpBounds?.facts?.contains(premise) == true) return true
         if (premise is CutPremise.Fixed) {
             val expression = CutExpression(mapOf(premise.source to BigFraction.ONE))
             return impliedActive(CutPremise.Bound(expression, false, premise.value)) &&
                 impliedActive(CutPremise.Bound(expression, true, premise.value))
         }
-        return cpBounds?.implies(premise) == true || implied(premise, activeSnapshot)
+        return cpBounds?.implies(premise) == true || implied(premise, activeSnapshot) ||
+            lpBounds?.facts?.let { implied(premise, it) } == true
     }
 
     fun presenceGuard(premise: CutPremise.Bound): CutPremise.Excluded? {
@@ -176,41 +178,122 @@ internal class CutSourceMap private constructor(
         }
     }
 
-    fun withBounds(bounds: LpModel, active: Set<CutPremise> = emptySet()): CutSourceMap = CutSourceMap(
-        model,
-        epoch + 1,
-        sourceDefinition,
-        columnBounds(bounds, sourceDefinition.columns) + active,
-        parentSnapshot,
-        null,
-    )
-
-    fun withParentRows(parents: Map<Int, CutProvenance>): CutSourceMap = CutSourceMap(
-        model, epoch, sourceDefinition, activeSnapshot, parents.toMap(), cpBounds,
-    )
-
-    fun withActivePremises(premises: Set<CutPremise>): CutSourceMap = CutSourceMap(
-        model, epoch, sourceDefinition, activeSnapshot + premises, parentSnapshot, cpBounds,
-    )
-
-    fun withCpBounds(
+    fun withBounds(
         bounds: LpModel,
-        session: com.eignex.klause.propagation.PropagationSession,
-    ): CutSourceMap {
-        val facts = columnBounds(bounds, sourceDefinition.columns)
-        val cp = CpCutBounds.capture(session)
-        for (definition in sourceDefinition.auxiliaryDefinitions.values) {
-            for (index in definition.required.indices step 2) {
-                val variable = definition.required[index].toInt()
-                val value = definition.required[index + 1]
-                if (!session.intDomain(variable).contains(value)) {
-                    facts.add(
-                        CutPremise.Excluded(CutSource(CutSourceKind.INTEGER, variable), BigFraction.ofLong(value)),
-                    )
+        active: Set<CutPremise> = emptySet(),
+        onWork: ((CutSourceWork) -> Unit)? = null,
+    ): CutSourceMap = measureCutSourceWork(onWork) { work ->
+        val lp = captureBounds(bounds.exactState?.boundSnapshotIdentity, work) { column ->
+            bounds.exactBounds(column) to bounds.exactShift(column)
+        }
+        work.structural(active.size.toLong())
+        withBoundSnapshot(active.toSet(), lp = lp)
+    }
+
+    fun withDomainBounds(
+        model: LpModel,
+        domains: RelaxationDomains,
+        onWork: ((CutSourceWork) -> Unit)? = null,
+    ): CutSourceMap = measureCutSourceWork(onWork) { work ->
+        val lp = captureBounds(model.exactState?.boundSnapshotIdentity, work) { column ->
+            model.exactBounds(column) to model.exactShift(column)
+        }
+        withBoundSnapshot(domainExclusions(domains, work), lp = lp)
+    }
+
+    fun bindCpLayout(
+        domains: RelaxationDomains?,
+        parents: Map<Int, CutProvenance>,
+        onWork: ((CutSourceWork) -> Unit)? = null,
+        boundIdentity: Any? = null,
+        bound: (Int) -> Pair<ExactLpBounds, BigFraction>,
+    ): CutSourceMap = measureCutSourceWork(onWork) { work ->
+        val lp = captureBounds(boundIdentity, work, bound)
+        val active = domainExclusions(domains, work)
+        work.structural(parents.size.toLong() + 1L)
+        CutSourceMap(model, epoch, sourceDefinition, active, parents.toMap(), null, lp)
+    }
+
+    private fun captureBounds(
+        identity: Any?,
+        work: CutSourceWorkMeter,
+        bound: (Int) -> Pair<ExactLpBounds, BigFraction>,
+    ): CutLpBounds {
+        work.structural()
+        return lpBounds?.takeIf { identity != null && it.identity === identity }
+            ?: CutLpBounds(identity, columnBounds(sourceDefinition.columns, work, bound))
+    }
+
+    private fun domainExclusions(
+        domains: RelaxationDomains?,
+        work: CutSourceWorkMeter,
+    ): Set<CutPremise> {
+        val active = HashSet<CutPremise>()
+        if (domains != null) {
+            for (definition in sourceDefinition.auxiliaryDefinitions.values) {
+                val required = definition.required
+                work.structural(required.size.toLong() + 1L)
+                for (index in required.indices step 2) {
+                    work.structural()
+                    val variable = required[index].toInt()
+                    val value = required[index + 1]
+                    if (!domains.intDomain(variable).contains(value)) {
+                        work.exact()
+                        active.add(
+                            CutPremise.Excluded(CutSource(CutSourceKind.INTEGER, variable), BigFraction.ofLong(value)),
+                        )
+                    }
                 }
             }
         }
-        return CutSourceMap(model, epoch + 1, sourceDefinition, facts, parentSnapshot, cp)
+        return active
+    }
+
+    private fun withBoundSnapshot(
+        active: Set<CutPremise>,
+        cp: CpCutBounds? = null,
+        lp: CutLpBounds? = null,
+    ): CutSourceMap = CutSourceMap(
+        model,
+        epoch + 1,
+        sourceDefinition, active, parentSnapshot, cp, lp,
+    )
+
+    fun withCpBounds(
+        model: LpModel,
+        session: com.eignex.klause.propagation.PropagationSession,
+        onWork: ((CutSourceWork) -> Unit)? = null,
+    ): CutSourceMap = measureCutSourceWork(onWork) { work ->
+        val lp = captureBounds(model.exactState?.boundSnapshotIdentity, work) { column ->
+            model.exactBounds(column) to model.exactShift(column)
+        }
+        val cp = CpCutBounds.capture(session, work)
+        withBoundSnapshot(domainExclusions(SessionDomains(session), work), cp, lp)
+    }
+
+    fun withParentRows(
+        parents: Map<Int, CutProvenance>,
+        onWork: ((CutSourceWork) -> Unit)? = null,
+    ): CutSourceMap = measureCutSourceWork(onWork) { work ->
+        work.structural(parents.size.toLong())
+        CutSourceMap(model, epoch, sourceDefinition, activeSnapshot, parents.toMap(), cpBounds, lpBounds)
+    }
+
+    fun withActivePremises(premises: Set<CutPremise>): CutSourceMap = CutSourceMap(
+        model, epoch, sourceDefinition, activeSnapshot + premises, parentSnapshot, cpBounds, lpBounds,
+    )
+
+    companion object {
+        // The CP layout builder transfers fresh collections; bound publications share their immutable contents.
+        fun ownedCpLayout(
+            model: Any,
+            columns: List<CutColumnSource?>,
+            globals: Set<CutPremise>,
+            auxiliary: Map<CutSource, CutAuxiliaryDefinition>,
+        ): CutSourceMap = CutSourceMap(
+            model, 0L, CutSourceDefinition(columns, globals, emptyMap(), emptySet(), auxiliary),
+            emptySet(), emptyMap(), null, null,
+        )
     }
 }
 
@@ -225,8 +308,9 @@ internal fun cpCutSources(
     presence: List<CutAuxiliaryDefinition?> = List(model.n) { null },
     auxiliarySources: LpAuxiliarySources = LpAuxiliarySources(),
     domains: RelaxationDomains? = null,
+    onWork: ((CutSourceWork) -> Unit)? = null,
 ): CutSourceMap = cpCutSources(
-    problem, vars, booleans, realIds, realSigns, parents, presence, auxiliarySources, domains,
+    problem, vars, booleans, realIds, realSigns, parents, presence, auxiliarySources, domains, onWork,
 ) { column -> model.exactBounds(column) to model.exactShift(column) }
 
 internal fun cpCutSources(
@@ -239,12 +323,32 @@ internal fun cpCutSources(
     presence: List<CutAuxiliaryDefinition?>,
     auxiliarySources: LpAuxiliarySources,
     domains: RelaxationDomains?,
+    onWork: ((CutSourceWork) -> Unit)? = null,
     bound: (Int) -> Pair<ExactLpBounds, BigFraction>,
-): CutSourceMap {
+): CutSourceMap = measureCutSourceWork(onWork) { work ->
+    cpCutSourceLayout(problem, vars, booleans, realIds, realSigns, presence, auxiliarySources, work::add)
+        .bindCpLayout(domains, parents, work::add, bound = bound)
+}
+
+internal fun cpCutSourceLayout(
+    problem: com.eignex.klause.ir.Problem,
+    vars: IntArray,
+    booleans: BooleanArray,
+    realIds: IntArray,
+    realSigns: IntArray,
+    presence: List<CutAuxiliaryDefinition?>,
+    auxiliarySources: LpAuxiliarySources,
+    onWork: ((CutSourceWork) -> Unit)? = null,
+): CutSourceMap = measureCutSourceWork(onWork) { work ->
     val globals = HashSet<CutPremise>()
     val auxiliary = HashMap<CutSource, CutAuxiliaryDefinition>()
-    val realCounts = realIds.filter { it >= 0 }.groupingBy { it }.eachCount()
+    val realCounts = HashMap<Int, Int>()
+    for (real in realIds) {
+        work.structural()
+        if (real >= 0) realCounts[real] = (realCounts[real] ?: 0) + 1
+    }
     val columns = List(vars.size) { col ->
+        work.structural()
         val real = realIds[col]
         val source = when {
             vars[col] >= 0 -> CutSource(if (booleans[col]) CutSourceKind.BOOLEAN else CutSourceKind.INTEGER, vars[col])
@@ -259,18 +363,23 @@ internal fun cpCutSources(
         }
         source?.let { CutColumnSource(it) }
     }
+    work.structural(columns.size.toLong())
     for (column in columns.filterNotNull()) {
+        work.structural()
         val source = column.source
         val expression = column.expression()
         when (source.kind) {
             CutSourceKind.INTEGER -> {
+                work.structural()
                 globals.add(CutPremise.Integral(expression))
                 if (problem.intBounds.hasLower(source.id)) {
+                    work.exact()
                     globals.add(
                         CutPremise.Bound(expression, false, BigFraction.ofLong(problem.intBounds.lower(source.id))),
                     )
                 }
                 if (problem.intBounds.hasUpper(source.id)) {
+                    work.exact()
                     globals.add(
                         CutPremise.Bound(expression, true, BigFraction.ofLong(problem.intBounds.upper(source.id))),
                     )
@@ -278,7 +387,9 @@ internal fun cpCutSources(
             }
 
             CutSourceKind.BOOLEAN -> {
+                work.structural()
                 globals.add(CutPremise.Integral(expression))
+                work.exact(2L)
                 globals.add(CutPremise.Bound(expression, false, BigFraction.ZERO))
                 globals.add(CutPremise.Bound(expression, true, BigFraction.ONE))
             }
@@ -286,63 +397,62 @@ internal fun cpCutSources(
             CutSourceKind.REAL -> {
                 BigFraction.ofDouble(
                     problem.realLower[source.id],
-                )?.let { globals.add(CutPremise.Bound(expression, false, it)) }
+                )?.let {
+                    work.exact()
+                    globals.add(CutPremise.Bound(expression, false, it))
+                }
                 BigFraction.ofDouble(
                     problem.realUpper[source.id],
-                )?.let { globals.add(CutPremise.Bound(expression, true, it)) }
+                )?.let {
+                    work.exact()
+                    globals.add(CutPremise.Bound(expression, true, it))
+                }
             }
 
             CutSourceKind.TERM -> Unit
 
             CutSourceKind.AUXILIARY -> {
                 val definition = requireNotNull(auxiliary[source])
+                work.exact(2L)
                 globals.add(CutPremise.Bound(expression, false, BigFraction.ZERO))
                 globals.add(CutPremise.Bound(expression, true, BigFraction.ofLong(definition.presentUpper)))
-                if (definition.integralExtension) globals.add(CutPremise.Integral(expression))
-            }
-        }
-    }
-    val active = columnBounds(columns, bound).toMutableSet()
-    if (domains != null) {
-        for (definition in auxiliary.values) {
-            for (index in definition.required.indices step 2) {
-                val variable = definition.required[index].toInt()
-                val value = definition.required[index + 1]
-                if (!domains.intDomain(variable).contains(value)) {
-                    active.add(
-                        CutPremise.Excluded(CutSource(CutSourceKind.INTEGER, variable), BigFraction.ofLong(value)),
-                    )
+                if (definition.integralExtension) {
+                    work.structural()
+                    globals.add(CutPremise.Integral(expression))
                 }
             }
         }
     }
-    return CutSourceMap(problem, 0, columns, globals, active, parentRows = parents, auxiliaryDefinitions = auxiliary)
+    work.structural()
+    CutSourceMap.ownedCpLayout(problem, columns, globals, auxiliary)
 }
-
-private fun columnBounds(model: LpModel, columns: List<CutColumnSource?>): MutableSet<CutPremise> =
-    columnBounds(columns) { column -> model.exactBounds(column) to model.exactShift(column) }
 
 private fun columnBounds(
     columns: List<CutColumnSource?>,
+    work: CutSourceWorkMeter,
     bound: (Int) -> Pair<ExactLpBounds, BigFraction>,
 ): MutableSet<CutPremise> {
     val active = HashSet<CutPremise>()
     for ((index, column) in columns.withIndex()) {
+        work.structural()
         if (column == null) continue
         val (bounds, origin) = bound(index)
         if (bounds.lower == null && bounds.upper == null) continue
         val expression = column.expression()
         bounds.lower?.let {
+            work.exact()
             active.add(
                 CutPremise.Bound(expression, false, it.number.value + origin, it.strict),
             )
         }
         bounds.upper?.let {
+            work.exact()
             active.add(
                 CutPremise.Bound(expression, true, it.number.value + origin, it.strict),
             )
         }
         if (column.source.kind == CutSourceKind.BOOLEAN) {
+            work.exact(2L)
             if (bounds.lower?.number?.value?.plus(origin) == BigFraction.ONE) {
                 active.add(CutPremise.Literal(column.source.id shl 1))
             }
