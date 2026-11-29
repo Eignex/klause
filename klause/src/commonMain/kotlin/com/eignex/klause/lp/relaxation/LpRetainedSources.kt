@@ -23,7 +23,7 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactShift
-import com.eignex.klause.lp.engine.strongerThan
+import com.eignex.klause.lp.engine.compareStrength
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -44,27 +44,52 @@ internal class LpSourceEdit(
     fun isCurrent(): Boolean = valid()
     fun commit() = publish()
 
+    class Tightening(val column: Int, val upper: Boolean, val side: ExactLpSide)
+    class BoundsPlan(val weakenedDepth: Int?, val tightened: List<Tightening> = emptyList())
+
+    private var boundsPlan: BoundsPlan? = null
+
+    fun planBounds(cancellation: ExecutionControl): BoundsPlan? {
+        if (!isCurrent() || cancellation()) return null
+        boundsPlan?.let { return it }
+        val before = sourceState
+        if (bounds.size != before.model.n + columns.size) return null
+        var weakened: Int? = null
+        val tightened = ArrayList<Tightening>()
+        for (column in bounds.indices) {
+            val existing = column < before.model.n
+            val previous = if (existing) before.model.column(column).bounds else columns[column - before.model.n].column.bounds
+            val requested = bounds[column]
+            if (requested === previous) continue
+            for (sideIndex in 0..1) {
+                val upper = sideIndex == 1
+                val side = if (upper) requested.upper else requested.lower
+                val active = if (upper) previous.upper else previous.lower
+                if (side === active) continue
+                val change = if (side == null) -1 else if (active == null) 1 else side.compareStrength(active, upper)
+                if (change < 0) {
+                    val assertion = if (existing) before.activeSide(column, upper) else null
+                    if (assertion == null || assertion.witness < 0L) return BoundsPlan(-1)
+                    weakened = minOf(weakened ?: assertion.depth, assertion.depth)
+                } else if (change > 0 && weakened == null) {
+                    tightened.add(Tightening(column, upper, requireNotNull(side)))
+                }
+            }
+        }
+        if (cancellation()) return null
+        return BoundsPlan(weakened, if (weakened == null) tightened else emptyList()).also { boundsPlan = it }
+    }
+
     fun boundAssertions(nextWitness: Long, cancellation: ExecutionControl =
         ExecutionControl.Never): List<LpBoundAssertion>? {
-        val before = sourceState
-        if (nextWitness < 0L || bounds.size != before.model.n + columns.size || !isCurrent() || cancellation()) {
-            return null
-        }
-        val assertions = ArrayList<LpBoundAssertion>()
-        for (column in bounds.indices) {
-            val previous = if (column < before.model.n) {
-                before.model.column(column).bounds
-            } else {
-                columns[column - before.model.n].column.bounds
-            }
-            for (upper in listOf(false, true)) {
-                val side = if (upper) bounds[column].upper else bounds[column].lower
-                val active = if (upper) previous.upper else previous.lower
-                if (active != null && (side == null || active.strongerThan(side, upper))) return null
-                if (side == null || (active != null && !side.strongerThan(active, upper))) continue
-                if (nextWitness > Long.MAX_VALUE - assertions.size - 1L || cancellation()) return null
-                assertions.add(LpBoundAssertion(column, upper, side, nextWitness + assertions.size, before.depth))
-            }
+        if (nextWitness < 0L) return null
+        val plan = planBounds(cancellation) ?: return null
+        if (plan.weakenedDepth != null) return null
+        val assertions = ArrayList<LpBoundAssertion>(plan.tightened.size)
+        for (change in plan.tightened) {
+            if (nextWitness > Long.MAX_VALUE - assertions.size - 1L || cancellation()) return null
+            assertions.add(LpBoundAssertion(change.column, change.upper, change.side,
+                nextWitness + assertions.size, sourceState.depth))
         }
         return assertions.takeUnless { cancellation() }
     }

@@ -593,10 +593,12 @@ internal class LpExactState internal constructor(
 
 private fun LpBoundAssertion.storageUnits(): Long = 5L + (side.premises?.size ?: 0L)
 
-internal fun ExactLpSide.strongerThan(other: ExactLpSide, upper: Boolean): Boolean {
-    val comparison = number.value.compareTo(other.number.value)
-    return (if (upper) comparison < 0 else comparison > 0) ||
-        (comparison == 0 && strict && !other.strict)
+internal fun ExactLpSide.strongerThan(other: ExactLpSide, upper: Boolean): Boolean =
+    compareStrength(other, upper) > 0
+
+internal fun ExactLpSide.compareStrength(other: ExactLpSide, upper: Boolean): Int {
+    val comparison = if (upper) other.number.value.compareTo(number.value) else number.value.compareTo(other.number.value)
+    return if (comparison == 0) strict.compareTo(other.strict) else comparison
 }
 
 // Successful scalar projections are finite; NaN keeps failure out of the boxed numeric path.
