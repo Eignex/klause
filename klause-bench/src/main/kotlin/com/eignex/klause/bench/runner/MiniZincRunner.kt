@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit
 internal class MiniZincRunner(
     private val timeoutSec: Int = System.getProperty("klause.bench.mzn.timeoutSec")?.toIntOrNull() ?: 60,
     private val exactFloats: Boolean = false,
+    private val keepPaths: Boolean = false,
 ) : Runner {
     override val id = "minizinc"
 
@@ -63,6 +64,7 @@ internal class MiniZincRunner(
             .apply { mkdirs() }
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update(MiniZincCompatibility.compiler.toString().toByteArray())
+        if (keepPaths) digest.update(1.toByte())
         for (
         source in listOfNotNull(mzn, dzn) + includedFiles +
             File(root, "klause-mzn-lib/share/minizinc").walkTopDown().filter { it.isFile }.sortedBy { it.path }.toList()
@@ -134,6 +136,7 @@ internal class MiniZincRunner(
             add("--solver")
             add(msc.absolutePath)
             add("-c")
+            if (keepPaths) add("--keep-paths")
             add("--output-mode")
             add("dzn")
             add("--output-objective")

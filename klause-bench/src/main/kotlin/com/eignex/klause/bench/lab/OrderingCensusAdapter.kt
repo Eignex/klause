@@ -56,12 +56,14 @@ internal object OrderingCensusSuite : BenchSuite {
     private val orderPredicate = Regex(
         "^constraint\\s+(?:(?:fzn|klause)_)?(?:strictly_)?(?:increasing|decreasing)_(?:int|bool)\\s*\\(",
     )
+    private val binaryImplication = Regex("^constraint bool_clause\\(\\[[^,\\]]+],\\[[^,\\]]+]\\)")
 
     override fun describe() = BenchDescriptor("ordering-census", "Order factors in lowered sources")
 
     override fun plan(request: BenchRequest): List<BenchCase> {
         val parameters = request.parameters
-        require(parameters.keys.all { it in setOf("suite", "names", "name-prefix", "batch-size", "compile-timeout-sec") })
+        val supported = setOf("suite", "names", "name-prefix", "batch-size", "compile-timeout-sec", "keep-paths")
+        require(parameters.keys.all { it in supported })
         require(CorpusFetcher.declaredInputs) { "Ordering census requires hash-declared lab inputs" }
         val suite = parameters.getValue("suite")
         val collection = when (suite) {
@@ -75,6 +77,8 @@ internal object OrderingCensusSuite : BenchSuite {
         val catalogId = if (suite == "mzn-bench") "mzn-bench-compatible-v1" else suite
         val dynamic = Catalog.dynamicSuites.single { it.id == catalogId }
         val names = parameters["names"]?.let { recordJson.decodeFromString<Set<String>>(it) }.orEmpty()
+        val keepPaths = parameters["keep-paths"]?.toBooleanStrict() ?: false
+        require(!keepPaths || format == Format.MINIZINC && names.isNotEmpty())
         val refs = Catalog.discovered(dynamic).filter {
             it.name.startsWith(parameters["name-prefix"].orEmpty()) && (names.isEmpty() || it.name in names)
         }
@@ -100,8 +104,11 @@ internal object OrderingCensusSuite : BenchSuite {
             val key = "$suite/census/$batch"
             BenchCase(
                 id = key,
-                parameters = mapOf("sources" to recordJson.encodeToString(cases),
-                    "compile-timeout-sec" to "$compileTimeout"),
+                parameters = mapOf(
+                    "sources" to recordJson.encodeToString(cases),
+                    "compile-timeout-sec" to "$compileTimeout",
+                    "keep-paths" to "$keepPaths",
+                ),
                 resources = BenchResources(1, 4096L, batchSize * (compileTimeout + 10L) + 30),
                 inputs = inputs.values.toList(),
                 attributes = mapOf("suite" to suite, "problem" to "census/$batch", "format" to format.name,
@@ -116,7 +123,8 @@ internal object OrderingCensusSuite : BenchSuite {
         val declarations = case.inputs.associateBy { it.path }
         val sources = recordJson.decodeFromString<List<CensusSource>>(case.parameters.getValue("sources"))
         val report = context.outputDirectory.resolve("ordering.jsonl").toFile()
-        val compiler = MiniZincRunner(case.parameters.getValue("compile-timeout-sec").toInt())
+        val keepPaths = case.parameters.getValue("keep-paths").toBooleanStrict()
+        val compiler = MiniZincRunner(case.parameters.getValue("compile-timeout-sec").toInt(), keepPaths = keepPaths)
         val scratch = context.outputDirectory.resolve("compiler-scratch").toFile()
         val records = report.bufferedWriter().use { writer ->
             sources.map { source ->
@@ -124,7 +132,7 @@ internal object OrderingCensusSuite : BenchSuite {
                 val data = source.data?.let(declarations::getValue)
                 val path = LabInputs.path(model, context).toFile()
                 val dataFile = data?.let { LabInputs.path(it, context).toFile() }
-                val result = inspect(source, format, path, dataFile, compiler, scratch)
+                val result = inspect(source, format, path, dataFile, compiler, scratch, keepPaths)
                 val retained = result.copy(modelSha256 = model.sha256, dataSha256 = data?.sha256)
                 writer.appendLine(recordJson.encodeToString(retained))
                 writer.flush()
@@ -148,6 +156,7 @@ internal object OrderingCensusSuite : BenchSuite {
         data: File?,
         compiler: MiniZincRunner,
         scratch: File,
+        keepPaths: Boolean,
     ): CensusResult {
         var compiledHash: String? = null
         try {
@@ -160,12 +169,17 @@ internal object OrderingCensusSuite : BenchSuite {
             val fzn = compiler.compileFzn(ref, fresh = true, outputDirectory = scratch)
             try {
                 compiledHash = SolveEvidence.flatZincContentHash(fzn)
+                val attributed = if (keepPaths) booleanOrderPaths(fzn) else emptyMap()
                 // A compiled file without these producers cannot lower to Increasing.
                 if (!fzn.useLines { lines -> lines.any { orderPredicate.containsMatchIn(it.trimStart()) } }) {
-                    return CensusResult(source, "no-native-order", Counts(), compiledHash = compiledHash)
+                    return CensusResult(
+                        source, "no-native-order", Counts(), compiledHash = compiledHash, booleanOrderPaths = attributed,
+                    )
                 }
                 val problem = openTextFile(fzn.path).use { parseFlatZinc(it).sourceProgram.problem }
-                return CensusResult(source, "lowered", count(problem, format), compiledHash = compiledHash)
+                return CensusResult(
+                    source, "lowered", count(problem, format), compiledHash = compiledHash, booleanOrderPaths = attributed,
+                )
             } finally {
                 compiler.outputFile(fzn).delete()
                 fzn.delete()
@@ -180,6 +194,19 @@ internal object OrderingCensusSuite : BenchSuite {
             return CensusResult(source, disposition, diagnostic = failure.toString().take(300),
                 compiledHash = compiledHash)
         }
+    }
+
+    private fun booleanOrderPaths(fzn: File): Map<String, Int> = fzn.useLines { lines ->
+        val counts = sortedMapOf<String, Int>()
+        for (line in lines) {
+            if (!line.startsWith("constraint ") || ":: mzn_path(" !in line || "|ca|fzn_increasing_bool;" !in line) {
+                continue
+            }
+            val predicate = line.removePrefix("constraint ").substringBefore('(')
+            val form = if (binaryImplication.containsMatchIn(line)) "binary-implication" else predicate
+            counts.merge(form, 1, Int::plus)
+        }
+        counts
     }
 
     private fun hasOrderedTag(path: File): Boolean {
@@ -269,6 +296,7 @@ private data class CensusResult(
     val dataSha256: String? = null,
     val compiledHash: String? = null,
     val diagnostic: String? = null,
+    val booleanOrderPaths: Map<String, Int> = emptyMap(),
 )
 
 private class CorpusCharSource(path: File) : CharSource {
