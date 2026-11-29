@@ -128,9 +128,18 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
         captureSuppressed = true
     }
 
-    fun invalidateRetiredHandles() {
+    fun retiredHandleInvalidationWork(index: Int): Long = if (needsPendingReinspection(index)) 3L else 1L
+
+    fun invalidateRetiredHandle(index: Int) {
         revision++
+        if (needsPendingReinspection(index)) {
+            stage = Stage.Inspect
+            changed()
+        }
     }
+
+    private fun needsPendingReinspection(index: Int): Boolean = pending == index &&
+        (stage == Stage.Classify || stage == Stage.Mark || stage == Stage.Admit)
 
     fun prepareUntrackedRetirement(retirement: Int, budget: ReclamationPreparation) {
         if (retirement <= retirementBaseline) return

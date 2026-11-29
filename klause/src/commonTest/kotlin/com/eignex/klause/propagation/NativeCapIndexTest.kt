@@ -23,7 +23,7 @@ class NativeCapIndexTest {
         assertTrue(rows.alive[5])
         rows.alive[5] = false
         rows.keys[5] = 0
-        rows.index.invalidateRetiredHandles()
+        rows.index.invalidateRetiredHandle(5)
         rows.retireHook = {}
         rows.cancelled = false
 
@@ -47,7 +47,7 @@ class NativeCapIndexTest {
         assertTrue(rows.alive[5])
         rows.alive[5] = false
         rows.keys[5] = 0
-        rows.index.invalidateRetiredHandles()
+        rows.index.invalidateRetiredHandle(5)
         rows.retireHook = {}
         rows.cancelled = false
         rows.budget = ReclamationPreparation(100_000L, 1_048_576L, { false }, {})
@@ -262,7 +262,7 @@ class NativeCapIndexTest {
         rows.finish(0)
         val before = rows.calls.copyOf()
         rows.alive[2] = false
-        rows.index.invalidateRetiredHandles()
+        rows.index.invalidateRetiredHandle(2)
 
         rows.finish(4)
 
@@ -280,7 +280,7 @@ class NativeCapIndexTest {
         rows.attempt(7)
         rows.alive[1] = false
         rows.keys[1] = 0
-        rows.index.invalidateRetiredHandles()
+        rows.index.invalidateRetiredHandle(1)
         rows.retireHook = {}
         rows.cancelled = false
         var completed = false
@@ -459,7 +459,7 @@ class NativeCapIndexTest {
         } catch (_: ReclamationPreparation.Deferred) { }
         assertTrue(rows.index.bootstrapping)
         rows.alive.fill(false)
-        rows.index.invalidateRetiredHandles()
+        rows.alive.indices.forEach(rows.index::invalidateRetiredHandle)
 
         rows.finish(8)
 
@@ -477,7 +477,7 @@ class NativeCapIndexTest {
             rows.index.advance(0, rows.configuration, rows.budget, rows.policy)
         } catch (_: ReclamationPreparation.Deferred) { }
         rows.alive[1] = false
-        rows.index.invalidateRetiredHandles()
+        rows.index.invalidateRetiredHandle(1)
         rows.finish(4)
         assertEquals(ClauseTier.MID, rows.tiers[0])
         assertTrue(rows.calls.all { it == 0 })
@@ -511,7 +511,7 @@ class NativeCapIndexTest {
         rows.finish(1)
         rows.index.reset()
         rows.alive.fill(false)
-        rows.index.invalidateRetiredHandles()
+        rows.alive.indices.forEach(rows.index::invalidateRetiredHandle)
 
         rows.finish(1)
 
