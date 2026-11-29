@@ -655,6 +655,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         arithmetic.step()
         if (coefficients is SparseCoefficients<*>) {
             val nonzero = coefficients.mapStored(rational(BigFraction.ZERO), { sign(it) == 0 }) { it }
+
             @Suppress("UNCHECKED_CAST")
             val sparse = nonzero as SparseCoefficients<AlgebraicReal>
             return@operation AlgebraicPolynomial(sparse.trimTo(sparse.storedDegree + 1))

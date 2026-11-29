@@ -24,6 +24,7 @@ class AlgebraicArithmeticTest {
 
         assertFailsWith<PolynomialInterrupted> { point.signAt(polynomial) }
     }
+
     @Test
     fun `independent point signs should avoid algebraic image elimination`() {
         val coordinates = mapOf(
