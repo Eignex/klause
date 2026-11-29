@@ -215,14 +215,24 @@ internal class DiffnPropagator(
                 (ProjectedLoad(state, xAxis = true).run() && ProjectedLoad(state, xAxis = false).run()))
     }
 
-    private class LoadStrip(
-        val first: Long,
-        val last: Long,
-        val low: Long,
-        val high: Long,
-        val demand: ULong,
-        val count: Int,
-    )
+    private class LoadStrips {
+        val first = LongArrayList()
+        val last = LongArrayList()
+        val low = LongArrayList()
+        val high = LongArrayList()
+        val demand = LongArrayList()
+        val count = IntArrayList()
+        val size: Int get() = first.size
+
+        fun add(from: Long, to: Long, bandLow: Long, bandHigh: Long, height: ULong, members: Int) {
+            first.add(from)
+            last.add(to)
+            low.add(bandLow)
+            high.add(bandHigh)
+            demand.add(height.toLong())
+            count.add(members)
+        }
+    }
 
     // Minimum rectangles crossing one compulsory strip must fit disjointly on its other axis.
     private inner class ProjectedLoad(private val state: PropagationState, private val xAxis: Boolean) {
@@ -236,8 +246,8 @@ internal class DiffnPropagator(
         private val high = LongArray(n)
 
         fun run(): Boolean {
-            val strips = strips()
-            if (strips.isEmpty()) return true
+            val strips = strips() ?: return true
+            if (strips.size == 0) return true
             for (i in 0 until n) {
                 state.checkFiniteWork()
                 if (heights[i] > 0L && (!trim(i, strips, lower = true) || !trim(i, strips, lower = false))) {
@@ -247,8 +257,9 @@ internal class DiffnPropagator(
             return true
         }
 
-        private fun strips(): List<LoadStrip> {
+        private fun strips(): LoadStrips? {
             val events = LongArrayList()
+            var compulsory = 0
             for (i in 0 until n) {
                 state.checkFiniteWork()
                 val w = primary.minimum(state, i)
@@ -264,16 +275,24 @@ internal class DiffnPropagator(
                 low[i] = o.min
                 high[i] = lastCell(o.max, h)
                 if (first[i] > last[i]) continue
+                compulsory++
                 events.add(first[i])
                 if (last[i] < Long.MAX_VALUE) events.add(last[i] + 1L)
             }
-            events.sort()
-            val result = ArrayList<LoadStrip>()
-            for (event in 0 until events.size) {
+            if (compulsory < 2) return null
+            val order = argsortBy(events.size) { a, b ->
                 state.checkFiniteWork()
-                val from = events[event]
-                if (event + 1 < events.size && from == events[event + 1]) continue
-                val to = if (event + 1 < events.size) events[event + 1] - 1L else Long.MAX_VALUE
+                events[a].compareTo(events[b])
+            }
+            val result = LoadStrips()
+            for (event in order.indices) {
+                state.checkFiniteWork()
+                val from = events[order[event]]
+                val to = if (event < order.lastIndex) {
+                    val next = events[order[event + 1]]
+                    if (from == next) continue
+                    next - 1L
+                } else Long.MAX_VALUE
                 var bandLow = Long.MAX_VALUE
                 var bandHigh = Long.MIN_VALUE
                 var demand = 0uL
@@ -286,7 +305,7 @@ internal class DiffnPropagator(
                     demand = addDemand(demand, heights[i])
                     count++
                 }
-                if (count >= 2) result.add(LoadStrip(from, to, bandLow, bandHigh, demand, count))
+                if (count >= 2) result.add(from, to, bandLow, bandHigh, demand, count)
             }
             return result
         }
@@ -296,43 +315,45 @@ internal class DiffnPropagator(
         private fun addDemand(demand: ULong, height: Long): ULong =
             demand + minOf(ULong.MAX_VALUE - demand, height.toULong())
 
-        private fun overload(i: Int, strip: LoadStrip): Boolean {
-            val included = active(i, strip.first)
-            if (included && strip.count < 3) return false
-            val bandLow = minOf(strip.low, low[i])
-            val bandHigh = maxOf(strip.high, high[i])
+        private fun overload(i: Int, strips: LoadStrips, k: Int): Boolean {
+            val included = active(i, strips.first[k])
+            if (included && strips.count[k] < 3) return false
+            val bandLow = minOf(strips.low[k], low[i])
+            val bandHigh = maxOf(strips.high[k], high[i])
             val span = bandHigh.toULong() - bandLow.toULong()
-            val demand = if (included) strip.demand else addDemand(strip.demand, heights[i])
+            val stripDemand = strips.demand[k].toULong()
+            val demand = if (included) stripDemand else addDemand(stripDemand, heights[i])
             // Subtracting one from the capacity avoids wrapping on a full Long-width band.
             return demand > 0uL && demand - 1uL > span
         }
 
-        private fun trim(i: Int, strips: List<LoadStrip>, lower: Boolean): Boolean {
+        private fun trim(i: Int, strips: LoadStrips, lower: Boolean): Boolean {
             val origin = primary.origins[i]
             val domain = state.intDomains[origin]
             val old = if (lower) domain.min else domain.max
             var next = old
             var exhausted = false
             var support: IntHashSet? = null
-            val order = if (lower) strips.indices else strips.indices.reversed()
+            val order = if (lower) 0 until strips.size else strips.size - 1 downTo 0
             for (k in order) {
                 state.checkFiniteWork()
-                val strip = strips[k]
-                val from = firstBlockedOrigin(strip.first, widths[i])
-                if (if (lower) from > next else strip.last < next) break
-                if (next !in from..strip.last || !overload(i, strip)) continue
+                val stripFirst = strips.first[k]
+                val stripLast = strips.last[k]
+                val from = firstBlockedOrigin(stripFirst, widths[i])
+                if (if (lower) from > next else stripLast < next) break
+                if (next !in from..stripLast || !overload(i, strips, k)) continue
                 if (state.currentLevel > 0) {
                     val selected = support ?: IntHashSet().also { support = it }
                     for (j in 0 until n) {
                         state.checkFiniteWork()
-                        if (j != i && active(j, strip.first)) selected.add(j)
+                        if (j != i && active(j, stripFirst)) selected.add(j)
                     }
                 }
-                if (if (lower) strip.last >= domain.max else from <= domain.min) {
+                if (if (lower) stripLast >= domain.max else from <= domain.min) {
                     exhausted = true
                     break
                 }
-                next = if (lower) strip.last + 1L else from - 1L
+                next = if (lower) stripLast + 1L else from - 1L
             }
             if (!exhausted && next == old) return true
             val reason = support?.let {
