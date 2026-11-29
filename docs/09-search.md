@@ -632,8 +632,8 @@ value. The count bounds exclude an input when its multiplicity exceeds the
 remaining upper slack and require it when removing that multiplicity would
 violate the lower bound. Integer events update trailed membership and count
 totals. Reasons cite the contributing pins or exclusions and the relevant
-variable-count bound. A resumed fire recounts membership if interruption
-invalidated a drained delta.
+variable-count bound. A suspended fire retains its membership, premise and
+filtering cursors for the next grant. Retraction invalidates those cursors.
 
 Flow-based global cardinality stores its graph in paired forward and reverse edges.
 Their residual capacities sum to the current edge capacity, and the reverse
