@@ -215,8 +215,9 @@ internal class LinearReliabilityBranching(
                     probeAvailable = false
                     observe("ProbesRetired", 1L)
                 }
-                partial.takeIf { it.isNotEmpty() &&
-                    (decline == LpProbeDecline.ALLOWANCE || decline == LpProbeDecline.CHILD) }
+                partial.takeIf {
+                    it.isNotEmpty() && (decline == LpProbeDecline.ALLOWANCE || decline == LpProbeDecline.CHILD)
+                }
             }
         } finally {
             probeWork += funding.spent - before

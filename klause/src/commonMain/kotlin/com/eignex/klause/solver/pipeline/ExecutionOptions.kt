@@ -161,6 +161,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
 
         /** Advisory integer branching from installed checked numerical cut supports. */
         val sourceCutBranching: ExecutionOption<Boolean> = ExecutionOption("source-cut-branching", ValueKind.BOOLEAN)
+
         /** Choose automatic, source-order or withheld numerical reliability branching. */
         val sourceReliabilityBranching: ExecutionOption<String> =
             ExecutionOption("source-reliability-branching", ValueKind.STRING)
