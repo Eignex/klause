@@ -18,10 +18,11 @@ deductions stay eager. Reasons are built only when a bound actually tightens the
 domain. A reified equality whose target value is a hole keeps that removal as a
 premise, because bounds alone cannot justify the conflict.
 
-Mandatory unit-integer `Distinct` deductions retain the Hall source positions in a
-lazy payload. Explanation reconstructs their bounds and holes at the deduction's
-trail boundary; later carves cannot enter the earlier reason. Offset identities are
-immutable, so the premises name only original integer coordinates. Matching failures
+Mandatory unit-integer `Distinct` matching deletions at the root skip Hall reason
+construction. Below the root, deletions reuse the reason for the value's component.
+A lazy payload retains the Hall source positions so explanation can reconstruct
+bounds and holes at the deduction's trail boundary. Immutable offsets let the
+premises name only original integer coordinates. Matching failures
 retain the deficient Hall set. Within the value-walk allowance, bounds can lift
 across values already occupied by that set, and holes inside its union need no premise.
 
