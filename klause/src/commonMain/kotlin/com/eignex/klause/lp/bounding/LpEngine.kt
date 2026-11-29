@@ -1129,8 +1129,11 @@ internal class LpEngine(
     private var cumulativeFlowBound: CumulativeFlowBound? = null
     private var stripEnergyBound: StripEnergyMakespanBound? = null
 
-    internal fun stripEnergyFloor(session: PropagationSession, cancellation: ExecutionControl): StripEnergyFloor? =
-        stripEnergyBound?.floor(session, cancellation)
+    internal fun stripEnergyFloor(
+        session: PropagationSession,
+        cancellation: ExecutionControl,
+        charge: (Long) -> Unit,
+    ): StripEnergyFloor? = stripEnergyBound?.floor(session, cancellation, charge)
 
     // `(v, g, r)` when the objective variable is defined by `a·v + Σ cⱼ·xⱼ = b` with `|a| = 1` and
     // `g = gcd(cⱼ) > 1`, so `v ≡ r (mod g)` in every solution and an LP bound on `v` rounds up to residue `r`.

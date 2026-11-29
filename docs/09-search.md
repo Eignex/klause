@@ -861,9 +861,10 @@ objective. Among jobs with the same duration `p`, count the `n` jobs that
 start at or after a given release `r` and end at least `q` units before the
 objective. Some lane must fit `ceil(n/k)` of those whole jobs, where
 `k` is the live lane count. The objective is at least
-`r + q + p * ceil(n/k)`. The strongest such window competes with the
-area floor. The raise cites the live start and perpendicular bounds it reads;
-starts or coordinates the model leaves open are skipped.
+`r + q + p * ceil(n/k)`. The scan charges distinct release and tail windows to
+the search slice and keeps the strongest completed floor alongside the area floor.
+The raise cites the live start and perpendicular bounds it reads. Starts or
+coordinates the model leaves open are skipped.
 
 ### Complete finite checks
 
