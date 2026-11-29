@@ -14,8 +14,8 @@ import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceBoolId
+import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceSemantics
