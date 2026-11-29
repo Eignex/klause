@@ -295,7 +295,11 @@ internal object JointRepairLpCapture {
         return requireNotNull(copy.invoke(context, *arguments))
     }
 
-    internal fun captureContext(model: Problem, objective: LinearObjective, stop: ExecutionControl): SourceProofContext {
+    internal fun captureContext(
+        model: Problem,
+        objective: LinearObjective,
+        stop: ExecutionControl,
+    ): SourceProofContext {
         val companionType = Class.forName(PIPELINE + "FiniteNumericalCompanions")
         val companion = companionType.getField("Companion").get(null)
         val capture = companion.javaClass.declaredMethods.single { it.name == "captureContext" }

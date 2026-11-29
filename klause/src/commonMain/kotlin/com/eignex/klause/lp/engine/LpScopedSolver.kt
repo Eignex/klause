@@ -37,6 +37,7 @@ internal class LpScopedSolver(
     private var pendingFloat: PendingFloat? = null
     private var floatInvocation: ExecutionControl = ExecutionControl.Never
     private var advancingFloat = false
+
     // The simplex caches its accounting sink when it adopts the solve token.
     private val floatWorkMeter = if (deferFloatWorkAccounting) {
         WorkMeter { units -> if (!advancingFloat) floatInvocation.charge(units) }
