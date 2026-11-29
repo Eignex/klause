@@ -332,30 +332,47 @@ internal class LpDirectionalHistory(
     }
 
     internal fun depthPruneMargin(variable: VarRef, value: Double, cutoff: Double, current: () -> Boolean): Double {
-        if (!fractionalDepthPoint(variable, value)) return Double.NaN
+        fun declined(reason: String): Double {
+            observe(reason)
+            return Double.NaN
+        }
+        if (!fractionalDepthPoint(variable, value)) return declined("DEPTH_RANK_POINT")
         val version = generation
         val node = stamp
         fun live(): Boolean = current() && version == generation && node == stamp
         charge(8L)
-        if (!live() || depthFormations?.containsKey(depthContextKey(variable, depth)) != true) return Double.NaN
-        val restored = depthJournal?.restore(variable, depth, node, current = ::live) ?: return Double.NaN
-        if (!reliableDepth(restored, variable, value)) return Double.NaN
+        if (!live()) return declined("DEPTH_RANK_INTERRUPTED")
+        if (depthFormations?.containsKey(depthContextKey(variable, depth)) != true) {
+            return declined("DEPTH_RANK_CONTEXT")
+        }
+        val restored = depthJournal?.restore(variable, depth, node, current = ::live)
+            ?: return declined("DEPTH_RANK_CONTEXT_OR_INTERRUPTED")
+        if (!reliableDepth(restored, variable, value)) return declined("DEPTH_RANK_NUMERIC")
         charge(16L)
-        if (!live()) return Double.NaN
+        if (!live()) return declined("DEPTH_RANK_INTERRUPTED")
         val down = outcomeRate(restored.down)
         val up = outcomeRate(restored.up)
-        if (!((down == 1.0 && up == 0.0) || (up == 1.0 && down == 0.0))) return Double.NaN
+        if (!down.isFinite() || !up.isFinite()) return declined("DEPTH_RANK_OUTCOMES_UNAVAILABLE")
+        if (!((down == 1.0 && up == 0.0) || (up == 1.0 && down == 0.0))) {
+            return declined("DEPTH_RANK_OUTCOMES_ASYMMETRY")
+        }
         val preferUp = up == 1.0
         val gap = cutoff - objective
         val fraction = value - floor(value)
         val pruneSide = if (preferUp) restored.up.gain * (1.0 - fraction) else restored.down.gain * fraction
         val open = if (preferUp) restored.down else restored.up
         val openSide = maxOf(open.latest, open.previous) * if (preferUp) fraction else 1.0 - fraction
-        if (!gap.isFinite() || gap <= 0.0 || !pruneSide.isFinite() || !openSide.isFinite() ||
-            pruneSide < gap || openSide >= gap || !live()
-        ) return Double.NaN
+        if (!gap.isFinite() || gap <= 0.0 || !pruneSide.isFinite() || !openSide.isFinite()) {
+            return declined("DEPTH_RANK_GAP")
+        }
+        if (pruneSide < gap) return declined("DEPTH_RANK_PRUNE_REACH")
+        if (openSide >= gap) return declined("DEPTH_RANK_OPEN_REACH")
+        if (!live()) return declined("DEPTH_RANK_INTERRUPTED")
         val preferred = preferred(restored, value, cutoff, version)
-        return if (live() && preferred == preferUp) pruneSide - gap else Double.NaN
+        if (!live()) return declined("DEPTH_RANK_INTERRUPTED")
+        if (preferred != preferUp) return declined("DEPTH_RANK_PARENT_CONTEXT")
+        observe("DEPTH_RANK_ELIGIBLE")
+        return pruneSide - gap
     }
 
     internal inline fun forEachCandidate(crossinline current: () -> Boolean, crossinline visit: (VarRef) -> Unit) {

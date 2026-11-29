@@ -314,6 +314,7 @@ internal class LpHints(
         var bestMargin = Double.NEGATIVE_INFINITY
         var baselineQualified = false
         val complete = history.forEachFormedVariable({ current() && !baselineQualified && depthChecksRemaining > 0 }) { variable ->
+            observe("PASSIVE_DEPTH_VARIABLE_FORMED_SEEN")
             val candidatePoint = value(variable)
             val fraction = candidatePoint - floor(candidatePoint)
             if (fraction > INT_TOL && fraction < 1.0 - INT_TOL && openSplit(variable, candidatePoint) && current()) {
@@ -321,8 +322,11 @@ internal class LpHints(
                 observe("PASSIVE_DEPTH_VARIABLE_LOOKUP")
                 val margin = history.depthPruneMargin(variable, candidatePoint, workingCutoff, ::current)
                 if (margin.isFinite() && current()) {
-                    if (variable == baseline) baselineQualified = true
-                    else {
+                    if (variable == baseline) {
+                        observe("PASSIVE_DEPTH_VARIABLE_ELIGIBLE_BASELINE")
+                        baselineQualified = true
+                    } else {
+                        observe("PASSIVE_DEPTH_VARIABLE_ELIGIBLE_ALTERNATIVE")
                         val previous = proposal
                         val earlier = previous != null && if ((variable is VarRef.Bool) == (previous is VarRef.Bool)) {
                             variable.varId < previous.varId
