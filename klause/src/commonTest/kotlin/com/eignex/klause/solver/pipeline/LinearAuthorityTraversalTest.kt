@@ -4,7 +4,11 @@ import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.optimization.AggregateCutTestSource.mixedWithFractionalRemainder
+import com.eignex.klause.lp.optimization.AggregateCutTestSource.x
+import com.eignex.klause.lp.optimization.AggregateCutTestSource.y
 import com.eignex.klause.lp.optimization.LinearAuthority
+import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
@@ -18,10 +22,15 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponentSet
+import com.eignex.klause.solver.search.SearchDecisionBudget
+import com.eignex.klause.solver.search.SearchFrontierRun
 import com.eignex.klause.solver.search.SearchNodeDisposition
+import com.eignex.klause.solver.search.SearchRunEvent
+import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -32,6 +41,66 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
+    @Test
+    fun `paid branch guidance should apply to source order while support uses selected candidates`() {
+        val source = mixedWithFractionalRemainder()
+        for (support in listOf(false, true)) {
+            val funding = SourceLpFunding(4_000_000L, 8_000_000L).apply { grant(4_000_000L) }
+            val capture = LinearAuthorityCapture(8, 10_000L, 1_000_000L, ExecutionControl.Never)
+            LinearAuthorityTraversal(source, SourceLpBudget(funding = funding), ExecutionControl.Never,
+                { false }, {}, { null }, useGuidance = true, pointCuts = true,
+                useSupportBranching = support, aggregateCuts = true).use { component ->
+                component.captureTo(capture)
+                val session = SearchComponentSet(listOf(component)).session()
+                assertEquals(ComponentResult.Consistent, session.initialize())
+                assertEquals(SearchNodeDisposition.Expand, component.beforeBranch(session))
+
+                val alternatives = assertNotNull(component.nextBranch(session))
+                assertEquals(ComponentResult.Consistent, session.push(alternatives.first()))
+                component.beforeBranch(session)
+
+                val condition = capture.records.first { it.parent == source.scope }.context.scope.condition
+                val coordinate = condition.upper.keys.single()
+                assertEquals(!support, coordinate == x || coordinate == y)
+                val bound = assertNotNull(component.rootBound)
+                assertEquals(SourceValue.Rational(BigFraction.ofLong(5) * BigFraction.ofLong(2).reciprocal()),
+                    assertIs<SourceClaim.Bound>(bound.claim).value)
+                assertEquals(SourceEvidenceCheck.Checked,
+                    SourceEvidenceVerifier(source.withLinearAuthority()).verify(bound))
+            }
+        }
+    }
+
+    @Test
+    fun `cancelled selected cuts should leave the frontier before committing a decision`() {
+        val source = mixedWithFractionalRemainder()
+        var cancelled = false
+        val stop = ExecutionControl { cancelled }
+        val funding = SourceLpFunding(4_000_000L, 8_000_000L).apply { grant(4_000_000L) }
+        var operations = 0L
+        val budget = SourceLpBudget(funding = funding, onWork = {
+            operations += it.operations
+            if (operations == 2L) cancelled = true
+        })
+        LinearAuthorityTraversal(source, budget, stop, { false }, {}, { null }, useGuidance = true,
+            pointCuts = true, aggregateCuts = true).use { component ->
+            val session = SearchComponentSet(listOf(component)).session(cancellation = stop)
+            assertEquals(ComponentResult.Consistent, session.initialize())
+            var committed = 0
+            val decisions = SearchDecisionBudget {
+                committed++
+                true
+            }
+            val frontier = SearchFrontierRun(session, SearchSolveParams(), BooleanBranching.SourceOrder(0), component,
+                decisions, { 0 }, naturalOrder(), { false })
+
+            val event = frontier.next()
+
+            assertIs<SearchRunEvent.Indeterminate.Cancelled>(event)
+            assertEquals(0, committed)
+        }
+    }
+
     @Test
     fun `incumbent guidance should order splits only within available funding`() {
         for ((registered, limited) in listOf(false to false, true to false, false to true, true to true)) {

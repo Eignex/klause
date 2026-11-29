@@ -160,7 +160,7 @@ internal class LinearAuthority(
     }
 
     fun advanceWithPointCuts(source: SourceProofContext, cancellation: ExecutionControl,
-        retainBasePoint: Boolean = false): LinearAuthorityResult {
+        retainBasePoint: Boolean = false, useBaseBranch: Boolean = false): LinearAuthorityResult {
         val policy = pointPolicy ?: LinearAuthorityPointCuts(budget, onCut = cutLifecycle::observe)
             .also { pointPolicy = it }
         if (pointFallback === template && template?.matches(source) == true) {
@@ -290,8 +290,13 @@ internal class LinearAuthority(
         fun fallback() = pending.base.copy(bound = strongest, cutBoundFamilies = boundFamilies, primalStages = stages)
         if (result.callerAllocationDeclined ||
             (result.paused && (budget.funding?.exhausted == true || cancellation()))) return fallback()
-        val completed = !result.paused && budget.funding?.paused != true && !cancellation()
-        if (completed) {
+        val paidBranchEligible = useBaseBranch && result.evidence == null && result.incumbent == null &&
+            result.split != null && pending.base.split != null && pending.base.bound != null &&
+            strongest === result.bound && boundFamilies.isNotEmpty()
+        val funded = budget.funding?.paused != true
+        val completed = !result.paused && (funded || paidBranchEligible) && !cancellation()
+        val fundedCompletion = funded && completed
+        if (fundedCompletion) {
             policy.observeRound(pending.rows, result.evidence != null || result.incumbent != null ||
                 (strongest != null && strongest !== pending.base.bound))
         }
@@ -299,9 +304,11 @@ internal class LinearAuthority(
             policy.observe("UnavailableRounds")
             return fallback()
         }
+        val branch = if (paidBranchEligible && completed) pending.base else result
         return result.copy(bound = strongest, cutBoundFamilies = boundFamilies, primalStages = stages,
+            split = branch.split, fractional = branch.fractional,
             advisoryPoint = pending.base.relaxedPoint.takeIf {
-                retainBasePoint && completed && result.incumbent == null && result.evidence == null
+                retainBasePoint && fundedCompletion && result.incumbent == null && result.evidence == null
             })
     }
 

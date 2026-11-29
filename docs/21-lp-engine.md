@@ -443,12 +443,13 @@ A checked incumbent can close a numerical node whose scoped bound excludes a bet
 objective, including a bound retained from a paused query after the incumbent
 improves; a global optimum still requires the checked root witness and the complete
 composed bound. Fractional branching keeps every eligible exact integer coordinate
-in source order. An internal opt-in history of checked immediate-child bound gains
-can choose the coordinate instead, and an internal aggregate branch policy, disabled
-by default, can split on a primitive integer direction from paired active rows whose
-feasible activity lies strictly between adjacent integers. The two aggregate split
-restrictions stay in the coverage tree and the original-source checker; neither
-policy supplies pruning or proof authority.
+in source order. In the ordinary numerical frontier, a completed point-cut query
+can strengthen the checked bound while branching uses the paid preceding split
+and its fractional candidates. The explicit cut-support policy uses the selected
+point and its candidates. An internal aggregate branch policy, disabled by default,
+can split on a primitive integer direction from paired active rows whose feasible
+activity lies strictly between adjacent integers. The two aggregate split restrictions
+stay in the coverage tree and the original-source checker.
 
 Joint repair binds separation, point selection and aggregation to its shared
 numerical owner for root preparation and retained neighborhood queries. Before its

@@ -5,6 +5,7 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.optimization.AggregateCutTestSource.left
+import com.eignex.klause.lp.optimization.AggregateCutTestSource.mixedWithFractionalRemainder
 import com.eignex.klause.lp.optimization.AggregateCutTestSource.real
 import com.eignex.klause.lp.optimization.AggregateCutTestSource.right
 import com.eignex.klause.lp.optimization.AggregateCutTestSource.scope
@@ -98,23 +99,7 @@ class LinearAuthorityAggregateCutsTest {
 
     @Test
     fun `root guidance should retain the paid base point beside a stronger checked bound`() {
-        val residual = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
-        val triangle = (2..4).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
-        val premises = linkedMapOf(
-            "left" to SourcePremise(SourceInequality(left.coefficients + (residual to BigFraction.ONE), left.rhs)),
-            "right" to SourcePremise(right),
-            "lower" to SourcePremise(SourceInequality(mapOf(residual to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "upper" to SourcePremise(SourceInequality(mapOf(residual to BigFraction.ONE), BigFraction.ONE)),
-        )
-        for ((index, coordinate) in triangle.withIndex()) {
-            premises["nonnegative $index"] = SourcePremise(SourceInequality(
-                mapOf(coordinate to BigFraction.MINUS_ONE), BigFraction.ZERO))
-            premises["edge $index"] = SourcePremise(SourceInequality(
-                mapOf(coordinate to BigFraction.ONE, triangle[(index + 1) % 3] to BigFraction.ONE), BigFraction.ONE))
-        }
-        val source = SourceProofContext(scope.copy(objective = SourceObjective("sum", ObjectiveSense.MAXIMIZE)),
-            setOf(x, y, real, residual) + triangle, premises,
-            (triangle + x + y).associateWith { BigFraction.ONE })
+        val source = mixedWithFractionalRemainder()
         for (pause in listOf(false, true)) {
             val funding = SourceLpFunding(4_000_000L, 8_000_000L).apply { grant(4_000_000L) }
             var blocked = false
@@ -149,6 +134,36 @@ class LinearAuthorityAggregateCutsTest {
                 SourceEvidenceVerifier(source.withLinearAuthority()).verify(assertNotNull(result.bound)))
             assertEquals(2, budget.operations)
         }
+    }
+
+    @Test
+    fun `a selected bound should retain the funded base branch across suspension`() {
+        val source = mixedWithFractionalRemainder()
+        val funding = SourceLpFunding(4_000_000L, 8_000_000L).apply { grant(4_000_000L) }
+        var operations = 0L
+        val budget = SourceLpBudget(funding = funding, onWork = {
+            operations += it.operations
+            if (operations == 2L && it.operations != 0L) funding.grant(0L)
+        })
+        val base = LinearAuthority(SourceLpBudget(), retainLp = true).use {
+            it.advance(source, ExecutionControl.Never, cuts = true)
+        }
+
+        val result = LinearAuthority(budget, retainLp = true, aggregateCuts = true).use { authority ->
+            val paused = authority.advanceWithPointCuts(source, ExecutionControl.Never, useBaseBranch = true)
+            assertTrue(paused.paused)
+            funding.grant(4_000_000L)
+            authority.advanceWithPointCuts(source, ExecutionControl.Never, useBaseBranch = true)
+        }
+
+        assertFalse(result.paused)
+        assertEquals(assertNotNull(base.split), result.split)
+        assertEquals(base.fractional, result.fractional)
+        val bound = assertNotNull(result.bound)
+        assertEquals(SourceValue.Rational(BigFraction.ofLong(5) * BigFraction.ofLong(2).reciprocal()),
+            assertIs<SourceClaim.Bound>(bound.claim).value)
+        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source.withLinearAuthority()).verify(bound))
+        assertEquals(2, budget.operations)
     }
 
     @Test
@@ -768,4 +783,24 @@ internal object AggregateCutTestSource {
         BigFraction.ofLong(3))
     val right = SourceInequality(mapOf(y to BigFraction.ofLong(2), real to BigFraction.MINUS_ONE),
         BigFraction.ZERO)
+
+    fun mixedWithFractionalRemainder(): SourceProofContext {
+        val residual = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
+        val triangle = (2..4).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
+        val premises = linkedMapOf(
+            "left" to SourcePremise(SourceInequality(left.coefficients + (residual to BigFraction.ONE), left.rhs)),
+            "right" to SourcePremise(right),
+            "lower" to SourcePremise(SourceInequality(mapOf(residual to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+            "upper" to SourcePremise(SourceInequality(mapOf(residual to BigFraction.ONE), BigFraction.ONE)),
+        )
+        for ((index, coordinate) in triangle.withIndex()) {
+            premises["nonnegative $index"] = SourcePremise(SourceInequality(
+                mapOf(coordinate to BigFraction.MINUS_ONE), BigFraction.ZERO))
+            premises["edge $index"] = SourcePremise(SourceInequality(
+                mapOf(coordinate to BigFraction.ONE, triangle[(index + 1) % 3] to BigFraction.ONE), BigFraction.ONE))
+        }
+        return SourceProofContext(scope.copy(objective = SourceObjective("sum", ObjectiveSense.MAXIMIZE)),
+            setOf(x, y, real, residual) + triangle, premises,
+            (triangle + x + y).associateWith { BigFraction.ONE })
+    }
 }
