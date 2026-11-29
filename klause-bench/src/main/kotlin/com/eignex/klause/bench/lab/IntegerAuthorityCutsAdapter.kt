@@ -67,7 +67,8 @@ internal object IntegerAuthorityCutsSuite : BenchSuite {
             case.parameters.getValue("shape"), case.parameters.getValue("seed"),
             case.parameters.getValue("node-limit"), case.parameters.getValue("aggregate"),
             case.parameters.getValue("incumbent"), output.toAbsolutePath().toString())
-        val process = ProcessBuilder(args).redirectErrorStream(true).redirectOutput(output.resolve("profile.log").toFile())
+        val process = ProcessBuilder(args).redirectErrorStream(true)
+            .redirectOutput(output.resolve("profile.log").toFile())
             .start()
         try {
             check(process.waitFor(75, TimeUnit.SECONDS)) { "Integer source cut profile timed out" }

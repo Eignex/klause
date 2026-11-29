@@ -33,6 +33,7 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.plus
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -108,6 +109,10 @@ object IntegerAuthorityCutsProfile {
             put("computedObjective", result.value?.toString())
             put("expectedOptimum", optimum.toString())
             put("witnessChecked", witness != null)
+            if (witness != null) {
+                val selected = (0 until witness.numIntVars).filter { witness.exactIntValue(it) == BIG_ONE }
+                put("witnessTrueVariables", JsonArray(selected.map { JsonPrimitive(it + 1) }))
+            }
             put("optimumChecked", terminal is SourceClaim.Optimal)
             put("termination", result.reason.name)
             put("decisions", nodes.spent)
@@ -175,7 +180,9 @@ object IntegerAuthorityCutsProfile {
             val relation = statement.relation
             val activity = activity(relation.terms)
             val rhs = BigFraction.of(relation.bound, BIG_ONE) - activity.constant
-            if (relation.op != PbOp.GE) premises["row-$index-upper"] = SourcePremise(SourceInequality(activity.values, rhs))
+            if (relation.op != PbOp.GE) {
+                premises["row-$index-upper"] = SourcePremise(SourceInequality(activity.values, rhs))
+            }
             if (relation.op != PbOp.LE) {
                 premises["row-$index-lower"] = SourcePremise(
                     SourceInequality(activity.values.mapValues { it.value.negated() }, rhs.negated()))
@@ -196,7 +203,8 @@ object IntegerAuthorityCutsProfile {
             value == BIG_ONE
         }
         fun evaluate(terms: List<OpbTerm>): BigInt = terms.fold(BIG_ZERO) { value, term ->
-            if (term.literals.all { values[Lit.variable(it)] == Lit.isPositive(it) }) value + term.coefficient else value
+            val satisfied = term.literals.all { values[Lit.variable(it)] == Lit.isPositive(it) }
+            if (satisfied) value + term.coefficient else value
         }
         for (statement in document.statements.filterIsInstance<OpbStatement.Constraint>()) {
             val relation = statement.relation
@@ -207,7 +215,8 @@ object IntegerAuthorityCutsProfile {
                 PbOp.EQ -> activity == relation.bound
             })
         }
-        return BigFraction.of(evaluate(document.statements.filterIsInstance<OpbStatement.Objective>().single().terms), BIG_ONE)
+        val objective = document.statements.filterIsInstance<OpbStatement.Objective>().single()
+        return BigFraction.of(evaluate(objective.terms), BIG_ONE)
     }
 
     private fun boundValue(evidence: SourceEvidence?): BigFraction? =
