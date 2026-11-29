@@ -330,11 +330,21 @@ internal class DiffnPropagator(
 
     @Suppress("LongParameterList")
     private fun separationOptions(state: PropagationState, axis: Axis, i: Int, j: Int, sizeI: Long, sizeJ: Long): Int {
-        val a = state.intDomains[axis.origins[i]]
-        val b = state.intDomains[axis.origins[j]]
-        val firstBeforeSecond = !beforeDiffnEnd(b.max, a.min, sizeI)
-        val secondBeforeFirst = !beforeDiffnEnd(a.max, b.min, sizeJ)
+        val firstBeforeSecond = canSeparate(state, axis, i, j, sizeI)
+        val secondBeforeFirst = canSeparate(state, axis, j, i, sizeJ)
         return (if (firstBeforeSecond) 1 else 0) + (if (secondBeforeFirst) 2 else 0)
+    }
+
+    private fun canSeparate(state: PropagationState, axis: Axis, from: Int, to: Int, size: Long): Boolean {
+        val fromVar = axis.origins[from]
+        val toVar = axis.origins[to]
+        val fromMin = state.intDomains[fromVar].min
+        // Equal terms cancel algebraically without waiting for bound propagation to expose a contradiction.
+        return when {
+            fromVar == toVar -> size <= 0L
+            axis.sizeVars?.get(from) == toVar -> fromMin <= 0L
+            else -> !beforeDiffnEnd(state.intDomains[toVar].max, fromMin, size)
+        }
     }
 
     // A single viable direction makes separation a precedence, even when neither box has a compulsory part.
@@ -347,9 +357,18 @@ internal class DiffnPropagator(
         val to = if (options == 1) j else i
         val fromVar = axis.origins[from]
         val toVar = axis.origins[to]
+        val sizeVar = axis.sizeVars?.get(from)
         val size = axis.minimum(state, from)
-        val rightMin = saturatedAdd(state.intDomains[fromVar].min, size)
-        val leftMax = saturatedSub(state.intDomains[toVar].max, size)
+        val rightMin = if (fromVar == toVar || sizeVar == toVar) Long.MIN_VALUE else {
+            saturatedAdd(state.intDomains[fromVar].min, size)
+        }
+        val toMax = state.intDomains[toVar].max
+        val leftMax = when {
+            fromVar == toVar -> if (sizeVar == fromVar) 0L else Long.MAX_VALUE
+            sizeVar == toVar -> 0L
+            sizeVar == fromVar -> toMax.floorDiv(2L)
+            else -> saturatedSub(toMax, size)
+        }
 
         fun reason(): IntArray? = when {
             state.currentLevel == 0 -> null

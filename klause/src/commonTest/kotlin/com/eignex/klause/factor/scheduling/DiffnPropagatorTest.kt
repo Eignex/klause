@@ -278,6 +278,46 @@ class DiffnPropagatorTest {
     }
 
     @Test
+    fun `positive widths at a shared origin should rule out both horizontal orders`() {
+        val problem = Problem(0, 4, arrayOf(
+            IntDomain(0, 1000), IntDomain(0, 0), IntDomain(1, 2), IntDomain(1001, 1002),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 0), ys = intArrayOf(1, 1), widths = longArrayOf(), heights = longArrayOf(1, 1),
+            widthVars = intArrayOf(2, 3),
+        )))
+        val state = PropagationState(problem, Assumptions.None)
+
+        assertFalse(state.factorAt(0).propagate(state, 0))
+    }
+
+    @Test
+    fun `a width shared with the destination should cancel in its ordering test`() {
+        val problem = Problem(0, 4, arrayOf(
+            IntDomain(1, 1), IntDomain(2, 1000), IntDomain(0, 0), IntDomain(1, 1),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1), ys = intArrayOf(2, 2), widths = longArrayOf(), heights = longArrayOf(1, 1),
+            widthVars = intArrayOf(1, 3),
+        )))
+        val state = PropagationState(problem, Assumptions.None)
+
+        assertFalse(state.factorAt(0).propagate(state, 0))
+    }
+
+    @Test
+    fun `a width shared with its origin should double the left term in the order`() {
+        val problem = Problem(0, 4, arrayOf(
+            IntDomain(1, 5), IntDomain(6, 7), IntDomain(0, 0), IntDomain(5, 5),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1), ys = intArrayOf(2, 2), widths = longArrayOf(), heights = longArrayOf(1, 1),
+            widthVars = intArrayOf(0, 3),
+        )))
+
+        val result = assertIs<PropagationResult.Implied>(problem.propagate())
+
+        assertEquals(3L, result.intMaxOrNullCompat(0))
+    }
+
+    @Test
     fun `a variable sweep should retain the last long coordinate before an obstacle`() {
         val end = Long.MAX_VALUE
         val problem = Problem(0, 5, arrayOf(
