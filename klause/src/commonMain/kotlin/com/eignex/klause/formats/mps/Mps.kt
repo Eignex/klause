@@ -2,7 +2,9 @@ package com.eignex.klause.formats.mps
 
 import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.splitWhitespace
+import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.lineSequence
@@ -65,8 +67,16 @@ object Mps {
     /** Parse MPS [text] into an [MpsModel]. */
     fun parse(text: String): MpsModel = parse(StringCharSource(text))
 
+    /** Parse MPS [text] under [semanticOverrides], retaining written decimals at zero feasibility tolerance. */
+    fun parse(text: String, semanticOverrides: SemanticOverrides): MpsModel =
+        parse(StringCharSource(text), semanticOverrides)
+
     /** Parse an MPS [source] into an [MpsModel], consuming it line by line. */
-    fun parse(source: CharSource): MpsModel {
+    fun parse(source: CharSource): MpsModel = parse(source, SemanticOverrides())
+
+    /** Parse [source] line by line under [semanticOverrides], which also supply the default capture policy. */
+    fun parse(source: CharSource, semanticOverrides: SemanticOverrides): MpsModel {
+        val keepDecimals = !mpsSemantics.resolve(semanticOverrides).relaxesFeasibility
         val rows = ArrayList<Row>()
         val rowByName = HashMap<String, Row>()
         val vars = ArrayList<Var>()
@@ -113,13 +123,13 @@ object Mps {
 
                 Section.COLUMNS ->
                     inIntegerMarker =
-                        readColumn(fields, rowByName, vars, varByName, inIntegerMarker)
+                        readColumn(fields, rowByName, vars, varByName, inIntegerMarker, keepDecimals)
 
-                Section.RHS -> readRhs(fields, rowByName)
+                Section.RHS -> readRhs(fields, rowByName, keepDecimals)
 
-                Section.RANGES -> readRanges(fields, rowByName)
+                Section.RANGES -> readRanges(fields, rowByName, keepDecimals)
 
-                Section.BOUNDS -> readBounds(fields, varByName)
+                Section.BOUNDS -> readBounds(fields, varByName, keepDecimals)
 
                 Section.INDICATORS -> readIndicators(fields, rowByName, varByName)
 
@@ -127,7 +137,7 @@ object Mps {
             }
         }
 
-        return build(name, sense, rows, vars, objectiveRow)
+        return build(name, sense, rows, vars, objectiveRow, keepDecimals).withParseOverrides(semanticOverrides)
     }
 
     private fun openSection(fields: List<String>): Section = when (fields[0].uppercase()) {
@@ -184,6 +194,7 @@ object Mps {
         vars: MutableList<Var>,
         varByName: MutableMap<String, Var>,
         inMarker: Boolean,
+        keepDecimals: Boolean,
     ): Boolean {
         if (fields.any { it.equals("'MARKER'", true) || it == "MARKER" }) {
             return when {
@@ -201,24 +212,30 @@ object Mps {
             val value = fields.getOrNull(i + 1)
                 ?: throw MpsFormatException("COLUMNS entry '$colName' missing value for row '$rowName'")
             val row = rowByName[rowName] ?: throw MpsFormatException("COLUMNS entry references unknown row '$rowName'")
-            val number = parseNum(value, "coefficient")
-            row.coeffs[v.index] = row.coeffs[v.index]?.plus(number) ?: number
+            val number = parseNum(value, "coefficient", keepDecimals)
+            val previous = row.coeffs[v.index]
+            row.coeffs[v.index] = when {
+                previous == null -> number
+                keepDecimals -> previous.plus(number)
+                else -> previous.addBinaryCoefficient(number)
+            }
             i += 2
         }
         return inMarker
     }
 
     // A value against the objective row becomes the negated objective constant in build.
-    private fun readRhs(fields: List<String>, rowByName: Map<String, Row>) =
-        forEachRowValue(fields, rowByName, "RHS") { row, value -> row.rhs = value }
+    private fun readRhs(fields: List<String>, rowByName: Map<String, Row>, keepDecimals: Boolean) =
+        forEachRowValue(fields, rowByName, "RHS", keepDecimals) { row, value -> row.rhs = value }
 
-    private fun readRanges(fields: List<String>, rowByName: Map<String, Row>) =
-        forEachRowValue(fields, rowByName, "RANGES") { row, value -> row.range = value }
+    private fun readRanges(fields: List<String>, rowByName: Map<String, Row>, keepDecimals: Boolean) =
+        forEachRowValue(fields, rowByName, "RANGES", keepDecimals) { row, value -> row.range = value }
 
     private inline fun forEachRowValue(
         fields: List<String>,
         rowByName: Map<String, Row>,
         section: String,
+        keepDecimals: Boolean,
         apply: (Row, MpsSourceNumber) -> Unit,
     ) {
         if (fields.size < 2) mpsError("$section line needs a row and a value: '${fields.joinToString(" ")}'")
@@ -231,7 +248,7 @@ object Mps {
             val value = fields.getOrNull(i + 1)
                 ?: throw MpsFormatException("$section entry missing value for row '$rowName'")
             val row = rowByName[rowName] ?: throw MpsFormatException("$section references unknown row '$rowName'")
-            apply(row, parseNum(value, "$section value", marker = row.type != RowType.OBJECTIVE))
+            apply(row, parseNum(value, "$section value", keepDecimals, marker = row.type != RowType.OBJECTIVE))
             i += 2
         }
     }
@@ -244,7 +261,7 @@ object Mps {
         }
         val row = rowByName[rest[0]] ?: mpsError("INDICATORS references unknown row '${rest[0]}'")
         val v = varByName[rest[1]] ?: mpsError("INDICATORS references unknown column '${rest[1]}'")
-        val whenOne = when (parseNum(rest[2], "INDICATORS value").fraction) {
+        val whenOne = when (parseNum(rest[2], "INDICATORS value", keepDecimals = true).fraction) {
             BigFraction.ONE -> true
             BigFraction.ZERO -> false
             else -> mpsError("INDICATORS value must be 0 or 1, got '${rest[2]}'")
@@ -253,7 +270,7 @@ object Mps {
         row.indicator = MpsIndicator(v.index, whenOne)
     }
 
-    private fun readBounds(fields: List<String>, varByName: Map<String, Var>) {
+    private fun readBounds(fields: List<String>, varByName: Map<String, Var>, keepDecimals: Boolean) {
         if (fields.size < 2) throw MpsFormatException("BOUNDS line too short: '${fields.joinToString(" ")}'")
         val type = fields[0].uppercase()
         // A value-less bound (FR/MI/PL/BV) ends at the column; the rest carry a trailing value. This
@@ -271,11 +288,9 @@ object Mps {
             else -> fields[fields.size - 2]
         }
         val v = varByName[col] ?: throw MpsFormatException("BOUNDS references unknown column '$col'")
-        applyBound(
-            v,
-            type,
-            if (valueless) MpsSourceNumber.ZERO else parseNum(fields.last(), "bound value", true),
-        )
+        val value = if (valueless) MpsSourceNumber.ZERO
+        else parseNum(fields.last(), "bound value", keepDecimals, marker = true)
+        applyBound(v, type, value)
     }
 
     private fun applyBound(v: Var, type: String, value: MpsSourceNumber) {
@@ -345,6 +360,7 @@ object Mps {
         rows: List<Row>,
         vars: List<Var>,
         objectiveRow: Row?,
+        keepDecimals: Boolean,
     ): MpsModel {
         vars.forEach { v ->
             if (v.integer && !v.explicitLower && !v.explicitUpper) {
@@ -362,41 +378,62 @@ object Mps {
         }
         val variables = vars.map { MpsVar(it.name, it.integer, it.lower?.double, it.upper?.double) }
         val constraints = ArrayList<MpsConstraint>()
-        val constraintCoefficients = ArrayList<List<MpsSourceNumber>>()
-        val constraintBounds = ArrayList<Pair<MpsSourceNumber?, MpsSourceNumber?>>()
+        val constraintCoefficients = if (keepDecimals) ArrayList<List<MpsSourceNumber>>() else null
+        val constraintBounds = if (keepDecimals) ArrayList<Pair<MpsSourceNumber?, MpsSourceNumber?>>() else null
         for (row in rows) {
             if (row.type == RowType.OBJECTIVE || row.type == RowType.FREE) continue
             val indices = row.coeffs.keys.toIntArray()
-            val coefficients = row.coeffs.values.toList()
-            val coeffs = DoubleArray(indices.size) { coefficients[it].double }
-            val bounds = bounds(row)
-            constraints += MpsConstraint(row.name, indices, coeffs, bounds.first?.double, bounds.second?.double,
+            val decimals = if (keepDecimals) row.coeffs.values.toList() else null
+            val coeffs = if (decimals == null) binaryCoefficientProjections(row)
+            else DoubleArray(indices.size) { decimals[it].double }
+            val sides = bounds(row, keepDecimals)
+            constraints += MpsConstraint(row.name, indices, coeffs, sides.first?.double, sides.second?.double,
                 row.indicator)
-            constraintCoefficients += coefficients
-            constraintBounds += bounds
+            constraintCoefficients?.add(checkNotNull(decimals))
+            constraintBounds?.add(sides)
         }
         // An objective RHS `b` names a constant `-b` on the objective's value (it sits on the rhs side).
-        val objectiveConstant = objectiveRow?.rhs?.negated() ?: MpsSourceNumber.ZERO
-        val objectiveCoefficients = objectiveRow?.coeffs?.values?.toList().orEmpty()
+        val objectiveConstant = objectiveRow?.rhs?.let { negate(it, keepDecimals) } ?: MpsSourceNumber.ZERO
+        val objectiveDecimals = if (keepDecimals) objectiveRow?.coeffs?.values?.toList().orEmpty() else null
         val objective = if (objectiveRow == null) {
             MpsObjective("", IntArray(0), DoubleArray(0), 0.0)
         } else {
             val indices = objectiveRow.coeffs.keys.toIntArray()
-            val coeffs = DoubleArray(indices.size) { objectiveCoefficients[it].double }
+            val coeffs = if (objectiveDecimals == null) binaryCoefficientProjections(objectiveRow)
+            else DoubleArray(indices.size) { objectiveDecimals[it].double }
             MpsObjective(objectiveRow.name, indices, coeffs, objectiveConstant.double)
+        }
+        if (!keepDecimals) {
+            val origins = vars.map {
+                if (it.explicitLower || it.explicitUpper) MpsRangeOrigin.PARSED else MpsRangeOrigin.IMPLICIT
+            }
+            return MpsModel(name, sense, objective, variables, constraints)
+                .withBinaryRanges(MpsBinaryRanges(variables, origins))
         }
         val source = MpsSourceNumbers(
             vars.map { it.lower to it.upper },
-            constraintCoefficients,
-            constraintBounds,
-            objectiveCoefficients,
+            checkNotNull(constraintCoefficients),
+            checkNotNull(constraintBounds),
+            checkNotNull(objectiveDecimals),
             objectiveConstant,
             explicitVariableRanges = vars.map { it.explicitLower || it.explicitUpper },
         )
-        return MpsModel(name, sense, objective, variables, constraints, mpsSemantics).withSourceNumbers(source)
+        val declared = mpsSemantics.copy(numericAuthority = NumericAuthority.DECIMAL_LITERALS)
+        return MpsModel(name, sense, objective, variables, constraints, declared).withSourceNumbers(source)
     }
 
-    private fun bounds(row: Row): Pair<MpsSourceNumber?, MpsSourceNumber?> {
+    private fun binaryCoefficientProjections(row: Row): DoubleArray {
+        val values = row.coeffs.values.iterator()
+        return DoubleArray(row.coeffs.size) {
+            val value = values.next().double
+            mpsErrorIf(!value.isFinite()) {
+                "summed coefficient in row '${row.name}' exceeds binary64; use zero feasibility tolerance"
+            }
+            value
+        }
+    }
+
+    private fun bounds(row: Row, keepDecimals: Boolean): Pair<MpsSourceNumber?, MpsSourceNumber?> {
         val r = row.range
         if (r == null) {
             return when (row.type) {
@@ -406,8 +443,26 @@ object Mps {
                 else -> null to null
             }
         }
-        return applyRange(row.type, row.rhs, r)
+        if (keepDecimals) return applyRange(row.type, row.rhs, r)
+        val rhs = row.rhs.double
+        val range = r.double
+        val side = when (row.type) {
+            RowType.LE -> rhs - kotlin.math.abs(range)
+            RowType.GE -> rhs + kotlin.math.abs(range)
+            RowType.EQ -> rhs + range
+            else -> return null to null
+        }
+        mpsErrorIf(side.isNaN()) { "indeterminate binary64 range in row '${row.name}'; use zero feasibility tolerance" }
+        val ranged = MpsSourceNumber.binaryProjection(side)
+        return when (row.type) {
+            RowType.LE -> ranged to row.rhs
+            RowType.GE -> row.rhs to ranged
+            else -> if (range < 0.0) ranged to row.rhs else row.rhs to ranged
+        }
     }
+
+    private fun negate(number: MpsSourceNumber, keepDecimals: Boolean): MpsSourceNumber =
+        if (keepDecimals) number.negated() else MpsSourceNumber.binaryProjection(-number.double)
 
     // `L`: `[rhs − |R|, rhs]`; `G`: `[rhs, rhs + |R|]`; `E`: `[rhs, rhs + R]` when `R ≥ 0`, else `[rhs + R, rhs]`.
     private fun applyRange(
@@ -423,7 +478,7 @@ object Mps {
 
     // A bound or row side may exceed binary64: its exact value decides whether it is an infinity marker, and its
     // projection is then infinite. A coefficient has no such reading, so it must project to a finite value.
-    private fun parseNum(token: String, role: String, marker: Boolean = false): MpsSourceNumber {
+    private fun parseNum(token: String, role: String, keepDecimals: Boolean, marker: Boolean = false): MpsSourceNumber {
         val normalized = token.replace('D', 'E').replace('d', 'E')
         val projection = normalized.toDoubleOrNull()?.takeIf { it.isFinite() || (marker && !it.isNaN()) }
             ?: invalidNumber(role, token)
@@ -442,6 +497,7 @@ object Mps {
         if (digits.isEmpty() || digits.any { it !in '0'..'9' }) {
             invalidNumber(role, token)
         }
+        if (!keepDecimals) return MpsSourceNumber.binaryProjection(projection)
         val significand = if (dot < 0) mantissa.toLongOrNull() else digits.toLongOrNull()?.let {
             if (negative) -it else it
         }
