@@ -27,7 +27,9 @@ internal fun ProblemBuilder.newIntProductTerm(
     if (leftDomain != null && rightDomain != null) {
         val product = productBounds(leftDomain, rightDomain)
         if (product != null) {
-            return intVariableTerm(newIntProduct(materialize(left, leftDomain), materialize(right, rightDomain), product))
+            return intVariableTerm(
+                newIntProduct(materialize(left, leftDomain), materialize(right, rightDomain), product),
+            )
         }
     }
     val leftAffine = left.toWide()
@@ -35,12 +37,14 @@ internal fun ProblemBuilder.newIntProductTerm(
     val a = productDigits(leftAffine)
     val b = if (leftAffine == rightAffine) a else productDigits(rightAffine)
     val terms = HashMap<Int, BigInt>()
-    for (i in a.indices) for (j in b.indices) {
-        val x = a[i]
-        val y = b[j]
-        val domain = checkNotNull(productBounds(intDomains[x], intDomains[y]))
-        val result = newIntProduct(x, y, domain)
-        terms[result] = WideIntDigits.pow2((i + j) * PRODUCT_DIGIT_WIDTH)
+    for (i in a.indices) {
+        for (j in b.indices) {
+            val x = a[i]
+            val y = b[j]
+            val domain = checkNotNull(productBounds(intDomains[x], intDomains[y]))
+            val result = newIntProduct(x, y, domain)
+            terms[result] = WideIntDigits.pow2((i + j) * PRODUCT_DIGIT_WIDTH)
+        }
     }
     return IntComb.Wide(WideLinComb(terms, BIG_ZERO))
 }
