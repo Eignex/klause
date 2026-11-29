@@ -470,12 +470,13 @@ private fun parse(format: String, source: String, mpsPolicy: String): Input = wh
     }
     "XCSP3" -> {
         val parsed = Xcsp3.parse(source)
-        val objective = requireNotNull(parsed.objective).toLinearObjective()
+        val minimized = requireNotNull(parsed.objective).toLinearObjective()
         val maximize = parsed.sense == ObjectiveSense.MAXIMIZE
-        Input(parsed.problem, if (maximize) objective.negated() else objective, maximize) { sample ->
+        Input(parsed.problem, minimized, maximize) { sample ->
             val names = parsed.intVarNames.keys.joinToString(" ")
             val values = parsed.intVarNames.values.joinToString(" ") { sample.exactIntValue(it).toString() }
-            Witness(objective.evaluateExact(sample),
+            val value = minimized.evaluateExact(sample)
+            Witness(if (maximize) value.negated() else value,
                 "v <instantiation><list>$names</list><values>$values</values></instantiation>")
         }
     }
