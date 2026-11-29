@@ -83,6 +83,41 @@ class ComponentLpSolverTest {
     }
 
     @Test
+    fun `cancellation before publication leaves the scalar owner usable`() {
+        val builder = LpBuilder()
+        repeat(3) {
+            val column = builder.addVar(0L, 5L, cost = 1L)
+            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
+        }
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val next = LpBoundTrail(state)
+        val zero = ExactLpNumber.of(0L)
+        assertTrue(next.assertBound(1, false, ExactLpSide(ExactLpNumber.of(4L)), 1L))
+        assertTrue(next.append(LpScopedRow(3L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
+            ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))), false))
+        var cancelled = false
+
+        assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()))).use { owner ->
+            val original = assertNotNull(owner.solve())
+            val accepted = owner.appendLocalRows(next.state, ExecutionControl { cancelled }, 100_000L,
+                adoptScalars = { source, previous, target, token, staging ->
+                    val adoption = assertNotNull(ProductionLpEngineFactory.prepareScalarAdoption(
+                        source, previous, target, token, staging,
+                    ))
+                    cancelled = true
+                    adoption
+                }) { model, token, work ->
+                newPersistentLpSolver(model, cancellation = token, workLimit = work)
+            }
+
+            assertFalse(accepted)
+            val result = assertNotNull(owner.solve())
+            assertSame(state, result.exactState)
+            assertEquals(original.objective, result.objective, 1e-8)
+        }
+    }
+
+    @Test
     fun `cancelling a scalar fork should preserve the unpublished collection`() {
         val builder = LpBuilder()
         repeat(3) {

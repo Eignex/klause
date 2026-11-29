@@ -12,6 +12,20 @@ internal class LpScalarFork(create: () -> PersistentLpSolver) {
     }
 }
 
+internal fun interface LpScalarAdoption {
+    fun commit()
+}
+
+internal interface LpScalarAdoptionFactory {
+    fun prepareScalarAdoption(
+        source: LpSolver,
+        previous: LpModel,
+        next: LpModel,
+        token: ExecutionControl,
+        staging: LpComponentStaging,
+    ): LpScalarAdoption? = (source as? RevisedSimplex)?.prepareScalarAdoption(previous, next, token, staging)
+}
+
 // Opting in separately preserves constructor overrides on delegated engine factories.
 internal interface LpScalarForkFactory {
     fun newScalarFork(

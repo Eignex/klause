@@ -105,7 +105,7 @@ class LpScopedSolverTest {
     }
 
     @Test
-    fun `mixed scalar and local row replacements should copy the scalar basis once`() {
+    fun `mixed scalar and local row replacements should retain the live scalar basis`() {
         val builder = LpBuilder()
         repeat(3) {
             val column = builder.addVar(0L, 5L, cost = 1L)
@@ -127,7 +127,8 @@ class LpScopedSolverTest {
 
             assertEquals(BigFraction.ofLong(15L) * BigFraction.ofLong(2L).reciprocal(), result.lowerBound)
             assertEquals(1L, owner.metrics.preparationRefactorizations - before)
-            assertEquals(1L, owner.metrics.componentScalarCopies)
+            assertEquals(0L, owner.metrics.componentScalarCopies)
+            assertEquals(1L, owner.metrics.componentScalarAdoptions)
             assertEquals(1, owner.lastMetrics.componentReuses)
         }
     }

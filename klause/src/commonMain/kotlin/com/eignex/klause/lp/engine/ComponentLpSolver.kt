@@ -273,6 +273,7 @@ internal class ComponentLpSolver(
         workLimit: Long,
         admission: LpComponentAdmission? = null,
         fork: ((LpSolver, LpModel, LpModel, Basis, ExecutionControl, LpComponentStaging) -> LpScalarFork?)? = null,
+        adoptScalars: ((LpSolver, LpModel, LpModel, ExecutionControl, LpComponentStaging) -> LpScalarAdoption?)? = null,
         engine: (LpModel, ExecutionControl, Long) -> PersistentLpSolver,
     ): Boolean {
         check(!isClosed && activeSolve == null)
@@ -300,17 +301,49 @@ internal class ComponentLpSolver(
         val origins = IntArray(plan.parts.size) { index ->
             plan.ancestors[index].singleOrNull()?.takeIf { plan.parts[index] === parts[it] } ?: -1
         }
+        // A scalar edit can retain the solver without retaining its result authority.
+        val retained = BooleanArray(parts.size)
+        val scalarEdits = ArrayList<LpScalarAdoption>()
         val replacements = ArrayList<LpSolver>()
         val nextSolvers = ArrayList<LpSolver>(plan.parts.size)
         var published = false
+        var scalarCommitStarted = false
         var failure: Throwable? = null
         try {
             val stop = token or ExecutionControl { workLimit > 0L && currentWork >= workLimit }
             for (index in plan.parts.indices) {
                 if (stop()) return false
                 if (origins[index] >= 0) {
+                    retained[origins[index]] = true
                     nextSolvers += solvers[origins[index]]
                     continue
+                }
+                val nextPart = plan.parts[index]
+                val ancestors = plan.ancestors[index]
+                val scalarAncestor = ancestors.singleOrNull()?.takeIf {
+                    nextPart.rows.contentEquals(parts[it].rows) && nextPart.cols.contentEquals(parts[it].cols)
+                }
+                if (scalarAncestor != null && adoptScalars != null) {
+                    val staging = LpComponentStaging(if (workLimit > 0L) workLimit - metrics.workOps else 0L, token)
+                    val adoption = try {
+                        adoptScalars(solvers[scalarAncestor], parts[scalarAncestor].model, nextPart.model, token, staging)
+                    } catch (_: LpProjectionStop) {
+                        lastLocalEditDecline = if (token() || token.admission?.exhausted == true) {
+                            LpComponentEditDecline.STOPPED
+                        } else LpComponentEditDecline.PROJECTION_LIMIT
+                        return false
+                    } finally {
+                        metrics += staging.metrics
+                        lastReservedConstructionWork += staging.reservedConstructionWork
+                    }
+                    if (stop()) return false
+                    if (adoption != null) {
+                        scalarEdits.add(adoption)
+                        retained[scalarAncestor] = true
+                        nextSolvers += solvers[scalarAncestor]
+                        metrics += LpSolveMetrics(componentScalarStages = 1L)
+                        continue
+                    }
                 }
                 val warmProjection = LpProjectionMeter(
                     workLimit = if (workLimit > 0L) workLimit - metrics.workOps else Long.MAX_VALUE,
@@ -330,14 +363,10 @@ internal class ComponentLpSolver(
                 val staging = LpComponentStaging(if (workLimit > 0L) workLimit - metrics.workOps else 0L, token)
                 activeStaging = staging
                 try {
-                    val nextModel = plan.parts[index].model
-                    val ancestors = plan.ancestors[index]
-                    val scalar = ancestors.size == 1 &&
-                        plan.parts[index].rows.contentEquals(parts[ancestors.single()].rows) &&
-                        plan.parts[index].cols.contentEquals(parts[ancestors.single()].cols)
-                    val copied = if (scalar && warm != null) {
-                        val ancestor = ancestors.single()
-                        fork?.invoke(solvers[ancestor], parts[ancestor].model, nextModel, warm, token, staging)
+                    val nextModel = nextPart.model
+                    val copied = if (scalarAncestor != null && warm != null) {
+                        fork?.invoke(solvers[scalarAncestor], parts[scalarAncestor].model,
+                            nextModel, warm, token, staging)
                     } else null
                     val remaining = if (copied == null) {
                         staging.reserveConstruction(LpScalingView.constructionWorkBound(nextModel),
@@ -346,7 +375,7 @@ internal class ComponentLpSolver(
                     } else 0L
                     metrics += when {
                         ancestors.size > 1 -> LpSolveMetrics(componentJoinStages = 1L)
-                        scalar -> LpSolveMetrics(componentScalarStages = 1L)
+                        scalarAncestor != null -> LpSolveMetrics(componentScalarStages = 1L)
                         else -> LpSolveMetrics(componentRowStages = 1L)
                     }
                     var child: PersistentLpSolver? = null
@@ -391,14 +420,19 @@ internal class ComponentLpSolver(
                 }
             }
             if (token()) return false
-            val retired = publishRowEdits(plan, nextSolvers, origins)
+            val retired = publishRowEdits(plan, nextSolvers, origins, retained) {
+                if (token()) return false
+                scalarCommitStarted = scalarEdits.isNotEmpty()
+                scalarEdits.forEach { it.commit() }
+            }
             published = true
+            metrics += LpSolveMetrics(componentScalarAdoptions = scalarEdits.size.toLong())
             closeComponentSolvers(retired)
             lastLocalEditDecline = null
             return true
         } catch (primary: Throwable) {
             failure = primary
-            if (published) {
+            if (published || scalarCommitStarted) {
                 try {
                     close()
                 } catch (cleanup: Throwable) {
@@ -411,13 +445,13 @@ internal class ComponentLpSolver(
         }
     }
 
-    private fun publishRowEdits(
+    private inline fun publishRowEdits(
         plan: LpComponentRowPlan,
         nextSolvers: List<LpSolver>,
         origins: IntArray,
+        retained: BooleanArray,
+        commitScalarEdits: () -> Unit,
     ): List<LpSolver> {
-        val retained = BooleanArray(parts.size)
-        for (origin in origins) if (origin >= 0) retained[origin] = true
         val retired = solvers.filterIndexed { index, _ -> !retained[index] }
         val nextReusable = Array(plan.parts.size) { index -> origins[index].takeIf { it >= 0 }?.let { reusable[it] } }
         val nextChecked = Array(plan.parts.size) { index ->
@@ -427,6 +461,7 @@ internal class ComponentLpSolver(
         val nextOrder = plan.parts.indices.sortedWith(
             compareBy<Int> { plan.parts[it].model.m.toLong() + plan.parts[it].model.n }.thenBy { it },
         )
+        commitScalarEdits()
         model = plan.model
         parts = plan.parts
         solvers = nextSolvers

@@ -547,9 +547,9 @@ address for the ordinary source mapper and cut pool. The replacement checks
 columns by identity or exact prefix and checks row identities before retaining an
 owner. The planner reads exact support from the appended column suffixes. An
 automatically admitted collection rechecks the full resulting layout. Rows confined
-to existing blocks replace those children and any others whose scalar authority changes.
-Replacements validate their own bases using private retained bases as warm hints;
-unchanged children keep their checked evidence. Rows joining existing blocks form a
+to existing blocks replace their affected structural children. Replacements validate
+their own bases using private retained bases as warm hints. Unchanged children keep
+their checked evidence. Rows joining existing blocks form a
 fresh child for each union after admission checks the complete resulting shape.
 Their private basis headings supply a block-triangular warm hint; appended-row
 logicals complete it, and the fresh child validates and refactors it. Other children
@@ -560,20 +560,19 @@ uses the ordinary owner. A component collection retired during partial scalar
 adoption leaves the accepted exact trail in place for the next preparation.
 Callers that need one retained basis keep the monolithic constructor.
 
-A scalar replacement with the same exact matrix, coordinates and ordered basis can
-fork the current factors through an explicit factory capability. Its matrix views
-remain immutable, while factors, statuses and scratch belong to the new owner.
-Scalar refresh, compatibility checks and factor-copy work spend the same staging
-allowance before any fresh-construction fallback. Unsafe refreshes use that fallback;
-a stopped copied-basis preparation aborts the unpublished edit. The source stays
-live until the complete replacement publishes, and no result evidence crosses the fork.
+A child whose matrix and coordinate origins stay fixed can stage a scalar view
+under the edit's work allowance. The collection installs the view on that child's
+existing factors when every structural replacement is ready. The scalar child
+discards its result and continuation evidence before supplying a fresh result.
+Unsuitable views use ordinary replacement. An explicitly supported factor-copy
+factory can instead prepare private factors within the same staging allowance.
 
 Component staging observations count construction attempts separately for unchanged
 ordered row/column selections with scalar authority changes, added local rows and
 joined blocks. Failed and cancelled attempts remain counted; these observations
 establish neither committed owners nor consumed numerical reuse.
-The scalar-copy count records installed copied factors after a valid prepared basis;
-it supplies no claim that the whole edit published or a later query consumed it.
+The scalar-adoption count records published edits that retain the child's numerical
+owner. The scalar-copy count records installed copies after basis preparation.
 Each staged child reserves construction from its own remaining allowance before
 creating an owner. Its active reservations and numerical work narrow live child
 grants. A complete scalar-refresh report or positive engine preparation report

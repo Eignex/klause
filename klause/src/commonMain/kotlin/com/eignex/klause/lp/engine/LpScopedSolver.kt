@@ -75,6 +75,7 @@ internal class LpScopedSolver(
     private var constructionWork = 0L
     private var componentScalarStages = 0L
     private var componentScalarCopies = 0L
+    private var componentScalarAdoptions = 0L
     private var componentRowStages = 0L
     private var componentJoinStages = 0L
     private var pendingAppendSolveWork: Long? = null
@@ -98,7 +99,7 @@ internal class LpScopedSolver(
         state.rows.size, state.rows.activeCount,
         appendBasisWork, appendUnknownWork, reservedConstructionWork, constructionWork,
         componentScalarStages, componentRowStages, componentJoinStages, componentScalarCopies,
-        preparationAllocation,
+        preparationAllocation, componentScalarAdoptions,
     )
 
     val primalGuidanceState: String
@@ -844,13 +845,15 @@ internal class LpScopedSolver(
         token: ExecutionControl,
         workBudget: Long,
     ): Boolean = try {
-        val fork = context.engineFactory as? LpScalarForkFactory
-        components.appendLocalRows(next, token, workBudget, componentAdmission, fork = fork?.let { factory ->
+        val factory = context.engineFactory
+        val adoptScalars = (factory as? LpScalarAdoptionFactory)?.let { it::prepareScalarAdoption }
+        val fork = (factory as? LpScalarForkFactory)?.takeIf { adoptScalars == null }
+        components.appendLocalRows(next, token, workBudget, componentAdmission, fork = fork?.let { copying ->
             { source, previous, model, warm, childToken, staging ->
-                factory.newScalarFork(source, previous, model, warm, childToken, staging,
+                copying.newScalarFork(source, previous, model, warm, childToken, staging,
                     componentPricing(model, next.model.n, components.rowOnlyRows))
             }
-        }) { part, childToken, childWork ->
+        }, adoptScalars = adoptScalars) { part, childToken, childWork ->
             newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
                 childWork, trackDegeneracy, context.engineFactory,
                 componentPricing(part, next.model.n, components.rowOnlyRows))
@@ -866,6 +869,7 @@ internal class LpScopedSolver(
         preparationRefactorizations += components.lastRefactorizations
         componentScalarStages += components.lastMetrics.componentScalarStages
         componentScalarCopies += components.lastMetrics.componentScalarCopies
+        componentScalarAdoptions += components.lastMetrics.componentScalarAdoptions
         componentRowStages += components.lastMetrics.componentRowStages
         componentJoinStages += components.lastMetrics.componentJoinStages
     }

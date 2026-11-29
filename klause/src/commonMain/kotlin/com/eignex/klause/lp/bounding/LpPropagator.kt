@@ -123,6 +123,7 @@ internal class LpPropagator(
     private var preparedRefactors = 0L
     private var preparedScalarStages = 0L
     private var preparedScalarCopies = 0L
+    private var preparedScalarAdoptions = 0L
     private var preparedRowStages = 0L
     private var preparedJoinStages = 0L
     private var solved = false
@@ -549,6 +550,7 @@ internal class LpPropagator(
             initialRefactorizations = (metrics.preparationRefactorizations - preparedRefactors).toInt(),
             componentScalarStages = metrics.componentScalarStages - preparedScalarStages,
             componentScalarCopies = metrics.componentScalarCopies - preparedScalarCopies,
+            componentScalarAdoptions = metrics.componentScalarAdoptions - preparedScalarAdoptions,
             componentRowStages = metrics.componentRowStages - preparedRowStages,
             componentJoinStages = metrics.componentJoinStages - preparedJoinStages,
         )
@@ -556,6 +558,7 @@ internal class LpPropagator(
         preparedRefactors = metrics.preparationRefactorizations
         preparedScalarStages = metrics.componentScalarStages
         preparedScalarCopies = metrics.componentScalarCopies
+        preparedScalarAdoptions = metrics.componentScalarAdoptions
         preparedRowStages = metrics.componentRowStages
         preparedJoinStages = metrics.componentJoinStages
         return preparation
@@ -670,6 +673,7 @@ internal class LpPropagator(
         preparedRefactors = 0L
         preparedScalarStages = 0L
         preparedScalarCopies = 0L
+        preparedScalarAdoptions = 0L
         preparedRowStages = 0L
         preparedJoinStages = 0L
         owner = newOwner(retained)
@@ -690,6 +694,7 @@ internal class LpPropagator(
         preparedRefactors = 0L
         preparedScalarStages = 0L
         preparedScalarCopies = 0L
+        preparedScalarAdoptions = 0L
         preparedRowStages = 0L
         preparedJoinStages = 0L
         lastMetrics = LpSolveMetrics()

@@ -48,6 +48,7 @@ internal data class LpScopedMetrics(
     val componentJoinStages: Long = 0L,
     val componentScalarCopies: Long = 0L,
     val preparationAllocation: Long = 0L,
+    val componentScalarAdoptions: Long = 0L,
 ) {
     val editDeclines: Long get() = editAttempts - editSuccesses
     val preparationDeclines: Long get() = preparationAttempts - preparationSuccesses

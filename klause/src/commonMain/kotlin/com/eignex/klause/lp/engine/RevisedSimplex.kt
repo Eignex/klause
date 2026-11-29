@@ -1051,6 +1051,45 @@ internal class RevisedSimplex(
 
     override fun prepareBasis(basis: Basis, token: ExecutionControl): Basis? = prepareSourceBasis(basis, token)
 
+    internal fun prepareScalarAdoption(
+        previous: LpModel,
+        next: LpModel,
+        token: ExecutionControl,
+        staging: LpComponentStaging,
+    ): LpScalarAdoption? {
+        val source = previous.exactState ?: return null
+        val target = next.exactState ?: return null
+        if (model !== previous || activeSolve != null || !basisLifecycle.kept || !basisLifecycle.factorized ||
+            next.n != n || next.m != m || token()
+        ) return null
+        val view = numerical
+        staging.reserve(numVars.toLong() + 1L)
+        if (!source.sameMatrix(target) ||
+            (0 until numVars).any { source.model.column(it).origin != target.model.column(it).origin }
+        ) return null
+
+        staging.reserveConstruction(view.refreshWorkBound(next))
+        staging.startConstruction()
+        var refreshed: LpScalingView? = null
+        try {
+            refreshed = view.refresh(next)
+        } finally {
+            staging.recordConstruction(refreshed?.let { LpSolveMetrics(preparationOps = it.metrics.work) },
+                complete = refreshed != null)
+        }
+        val nextView = refreshed ?: return null
+        return LpScalarAdoption {
+            check(model === previous && numerical === view && activeSolve == null)
+            continuationAvailable = false
+            stoppedContinuationBasis = null
+            model = next
+            numerical = nextView
+            solveControl.stopToken = token
+            observations.termination = null
+            clearNumericalPublication()
+        }
+    }
+
     internal fun scalarFork(
         previous: LpModel,
         next: LpModel,
