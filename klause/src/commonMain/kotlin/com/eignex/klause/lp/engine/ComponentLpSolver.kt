@@ -296,7 +296,7 @@ internal class ComponentLpSolver(
             } else LpComponentEditDecline.PROJECTION_LIMIT
             return false
         } finally {
-            metrics += LpSolveMetrics(workOps = projection.work)
+            metrics += LpSolveMetrics(workOps = projection.work, componentStagingAllocation = projection.allocation)
         }
         lastLocalEditDecline = LpComponentEditDecline.CONSTRUCTION
         val origins = IntArray(plan.parts.size) { index ->
@@ -358,7 +358,8 @@ internal class ComponentLpSolver(
                     } else LpComponentEditDecline.PROJECTION_LIMIT
                     return false
                 } finally {
-                    metrics += LpSolveMetrics(workOps = warmProjection.work)
+                    metrics += LpSolveMetrics(workOps = warmProjection.work,
+                        componentStagingAllocation = warmProjection.allocation)
                 }
                 if (stop()) return false
                 val staging = LpComponentStaging(if (workLimit > 0L) workLimit - metrics.workOps else 0L, token)

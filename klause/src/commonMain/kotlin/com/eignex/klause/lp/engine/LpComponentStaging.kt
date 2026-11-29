@@ -17,7 +17,9 @@ internal class LpComponentStaging(private val workLimit: Long, token: ExecutionC
     }
 
     val work: Long get() = projection.work + reported.workOps
-    val metrics: LpSolveMetrics get() = reported + LpSolveMetrics(workOps = projection.work)
+    val metrics: LpSolveMetrics get() = reported + LpSolveMetrics(
+        workOps = projection.work, componentStagingAllocation = projection.allocation,
+    )
     val reservedConstructionWork: Long
         get() = completedConstruction + if (constructionStarted) 0L else construction + workspace
 

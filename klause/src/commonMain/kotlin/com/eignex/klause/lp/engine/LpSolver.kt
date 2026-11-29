@@ -112,6 +112,7 @@ internal data class LpSolveMetrics(
     val componentJoinStages: Long = 0L,
     val componentScalarCopies: Long = 0L,
     val componentScalarAdoptions: Long = 0L,
+    val componentStagingAllocation: Long = 0L,
 ) {
     operator fun minus(previous: LpSolveMetrics) = LpSolveMetrics(
         pivots = pivots - previous.pivots,
@@ -148,6 +149,7 @@ internal data class LpSolveMetrics(
         componentJoinStages = componentJoinStages - previous.componentJoinStages,
         componentScalarCopies = componentScalarCopies - previous.componentScalarCopies,
         componentScalarAdoptions = componentScalarAdoptions - previous.componentScalarAdoptions,
+        componentStagingAllocation = componentStagingAllocation - previous.componentStagingAllocation,
     )
 
     operator fun plus(other: LpSolveMetrics) = LpSolveMetrics(
@@ -179,6 +181,7 @@ internal data class LpSolveMetrics(
         componentJoinStages + other.componentJoinStages,
         componentScalarCopies + other.componentScalarCopies,
         componentScalarAdoptions + other.componentScalarAdoptions,
+        componentStagingAllocation + minOf(other.componentStagingAllocation, Long.MAX_VALUE - componentStagingAllocation),
     )
 }
 

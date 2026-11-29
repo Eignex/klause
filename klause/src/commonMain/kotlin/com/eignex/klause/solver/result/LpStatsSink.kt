@@ -273,6 +273,12 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
                         "SCALAR_ADOPTED" to metrics.componentScalarAdoptions)),
             )
         }
+        if (metrics.componentStagingAllocation > 0L) {
+            val key = "COMPONENT_STAGING_ALLOCATION_${effectiveRoute.name}"
+            phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(
+                LpPhaseStats(calls = 1L, outcomes = mapOf("BYTES" to metrics.componentStagingAllocation)),
+            )
+        }
         if (metrics.sourceResidualCalls > 0L) {
             val key = "SOURCE_RESIDUALS_${effectiveRoute.name}"
             phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(

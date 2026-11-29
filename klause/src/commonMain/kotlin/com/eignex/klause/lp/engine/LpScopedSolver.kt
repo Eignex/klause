@@ -76,6 +76,7 @@ internal class LpScopedSolver(
     private var componentScalarStages = 0L
     private var componentScalarCopies = 0L
     private var componentScalarAdoptions = 0L
+    private var componentStagingAllocation = 0L
     private var componentRowStages = 0L
     private var componentJoinStages = 0L
     private var pendingAppendSolveWork: Long? = null
@@ -100,7 +101,7 @@ internal class LpScopedSolver(
         state.rows.size, state.rows.activeCount,
         appendBasisWork, appendUnknownWork, reservedConstructionWork, constructionWork,
         componentScalarStages, componentRowStages, componentJoinStages, componentScalarCopies,
-        preparationAllocation, componentScalarAdoptions,
+        preparationAllocation, componentScalarAdoptions, componentStagingAllocation,
     )
 
     val primalGuidanceState: String
@@ -871,6 +872,7 @@ internal class LpScopedSolver(
         componentScalarStages += components.lastMetrics.componentScalarStages
         componentScalarCopies += components.lastMetrics.componentScalarCopies
         componentScalarAdoptions += components.lastMetrics.componentScalarAdoptions
+        componentStagingAllocation = saturatedAdd(componentStagingAllocation, components.lastMetrics.componentStagingAllocation)
         componentRowStages += components.lastMetrics.componentRowStages
         componentJoinStages += components.lastMetrics.componentJoinStages
     }

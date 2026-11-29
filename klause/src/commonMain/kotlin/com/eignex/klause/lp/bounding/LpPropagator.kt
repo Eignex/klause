@@ -124,6 +124,7 @@ internal class LpPropagator(
     private var preparedScalarStages = 0L
     private var preparedScalarCopies = 0L
     private var preparedScalarAdoptions = 0L
+    private var preparedComponentAllocation = 0L
     val componentOwnerIdentity: Any? get() = owner?.componentOwnerIdentity
     private var preparedRowStages = 0L
     private var preparedJoinStages = 0L
@@ -552,6 +553,7 @@ internal class LpPropagator(
             componentScalarStages = metrics.componentScalarStages - preparedScalarStages,
             componentScalarCopies = metrics.componentScalarCopies - preparedScalarCopies,
             componentScalarAdoptions = metrics.componentScalarAdoptions - preparedScalarAdoptions,
+            componentStagingAllocation = metrics.componentStagingAllocation - preparedComponentAllocation,
             componentRowStages = metrics.componentRowStages - preparedRowStages,
             componentJoinStages = metrics.componentJoinStages - preparedJoinStages,
         )
@@ -560,6 +562,7 @@ internal class LpPropagator(
         preparedScalarStages = metrics.componentScalarStages
         preparedScalarCopies = metrics.componentScalarCopies
         preparedScalarAdoptions = metrics.componentScalarAdoptions
+        preparedComponentAllocation = metrics.componentStagingAllocation
         preparedRowStages = metrics.componentRowStages
         preparedJoinStages = metrics.componentJoinStages
         return preparation
@@ -675,6 +678,7 @@ internal class LpPropagator(
         preparedScalarStages = 0L
         preparedScalarCopies = 0L
         preparedScalarAdoptions = 0L
+        preparedComponentAllocation = 0L
         preparedRowStages = 0L
         preparedJoinStages = 0L
         owner = newOwner(retained)
@@ -696,6 +700,7 @@ internal class LpPropagator(
         preparedScalarStages = 0L
         preparedScalarCopies = 0L
         preparedScalarAdoptions = 0L
+        preparedComponentAllocation = 0L
         preparedRowStages = 0L
         preparedJoinStages = 0L
         lastMetrics = LpSolveMetrics()

@@ -1184,6 +1184,7 @@ internal class LpEngine(
     private val nodeQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
         LpEffortLadder.DEFAULT_WARMUP)
     private val componentNodeCadence = LpComponentNodeCadence()
+    private var componentQueryAllocation = 0L
     private val automaticComponentReuse: Boolean
         get() = params.lpPlan.componentReuse && componentReuseFunded && !sparseTrialActive
     private fun automaticNodeComponentOwner(session: PropagationSession): Any? =
@@ -1455,6 +1456,7 @@ internal class LpEngine(
     private fun observeNodePreparation(metrics: LpSolveMetrics) {
         sink.lp.observeEngineCost(LpRoute.NODE, metrics)
         noteSolveOps(metrics.workOps)
+        componentQueryAllocation = saturatedAdd(componentQueryAllocation, metrics.componentStagingAllocation)
     }
 
     internal fun nodeRelaxation(
@@ -1928,6 +1930,7 @@ internal class LpEngine(
                 null
             }
             nodeWorkStoppedAfterProgress = false
+            componentQueryAllocation = 0L
             val outcome = try {
                 lpBoundAndFix(
                     lpRelaxerL,
@@ -1945,6 +1948,9 @@ internal class LpEngine(
             } finally {
                 if (usesNodeCredit) {
                     nodeQueryFunding.observeWork(totalSolveWork())
+                    if (automaticComponentReuse && !params.lpPlan.componentOwnership) {
+                        nodeQueryFunding.recordWork(componentQueryAllocation / 4L)
+                    }
                 }
             }
             lpEffortGovernor.observeSolve(pendingSolveOps, outcome.prune,
