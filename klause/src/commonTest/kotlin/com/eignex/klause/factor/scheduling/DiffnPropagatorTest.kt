@@ -231,19 +231,21 @@ class DiffnPropagatorTest {
 
     @Test
     fun `an affine end conflict should retain both defining equations`() {
+        val wall = 10_000_000L
         val problem = Problem(0, 7, arrayOf(
-            IntDomain(9, 9), IntDomain(0, 9), IntDomain(1, 8), IntDomain(1, 12),
-            IntDomain(6, 13), IntDomain(0, 0), IntDomain(1, 1),
+            IntDomain(wall, wall), IntDomain(0, wall), IntDomain(1, wall), IntDomain(1, 2 * wall),
+            IntDomain(6, wall + 5), IntDomain(0, 0), IntDomain(1, 1),
         ), arrayOf(
             Diffn(intArrayOf(1, 0), intArrayOf(5, 5), longArrayOf(), longArrayOf(1, 1),
                 widthVars = intArrayOf(4, 6)),
             Linear(intArrayOf(1, 1, -1), intArrayOf(1, 2, 3), LinearOp.EQ, 0),
             Linear(intArrayOf(1, -1), intArrayOf(4, 2), LinearOp.EQ, 5),
         ))
-        val session = PropagationSession(problem)
+        var polls = 0
+        val session = PropagationSession(problem, ExecutionControl { ++polls >= 64 }, propagationCancelFloor = 0)
         check(session.seed(Assumptions.None) is PropagationResult.Implied)
 
-        val conflict = assertIs<PropagationResult.Unsat>(session.pinIntAtLeast(3, 5))
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinIntAtLeast(3, wall - 4))
 
         assertEquals(setOf(0, 1, 2), conflict.conflictFactors.toSet())
     }

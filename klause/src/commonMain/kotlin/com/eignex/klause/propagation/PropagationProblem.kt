@@ -20,6 +20,7 @@ class PropagationProblem private constructor(
     preparedPropagators: Array<out Propagator>?,
     private val preparedIndexes: PropagationIndexes? = null,
     internal val selection: PreparedFactorProjections? = null,
+    private val retainAffineEnds: Boolean = true,
 ) {
     /** Construct a private propagation projection over [problem]. */
     constructor(problem: Problem) : this(problem, null, null, (problem as? BakedProblem)?.factorProjections)
@@ -50,7 +51,7 @@ class PropagationProblem private constructor(
     /** One propagator per model factor, materialized only by consumers of the general CP lane. */
     val propagators: Array<out Propagator> by lazy {
         preparedPropagators ?: run {
-            val preparation = FactorProjectionPreparation(problem)
+            val preparation = FactorProjectionPreparation(problem.takeIf { retainAffineEnds })
             Array(problem.numFactors) {
                 selection?.propagator(it, preparation)
                     ?: problem.factors[it].propagatorProjection(preparation)
@@ -143,6 +144,9 @@ class PropagationProblem private constructor(
     internal val clauseArena: ClauseArena by lazy { ClauseArena.of(problem) }
 
     internal companion object {
+        fun forMutablePresolve(problem: BakedProblem): PropagationProblem =
+            PropagationProblem(problem, null, selection = problem.factorProjections, retainAffineEnds = false)
+
         fun preparation(
             problem: Problem,
             selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
