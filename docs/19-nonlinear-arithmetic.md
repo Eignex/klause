@@ -635,9 +635,9 @@ sectors with invariant source feasibility. Those cells justify the
 
 ## Transcendental real arithmetic
 
-The transcendental service gives sound incomplete satisfaction for exp/log/sin/cos
-constraints. Certified relaxations can refute a scope; symbolic repairs and original
-function checks can establish witnesses. It supplies no optimization procedure.
+The transcendental service gives sound incomplete satisfaction and optimization
+for exp/log/sin/cos constraints. Certified relaxations can refute a scope. Symbolic
+repairs and original function checks can establish witnesses.
 
 ### Scope and boundaries
 
@@ -648,8 +648,8 @@ integrality, and continuous coordinates never become finite CP domains.
 
 Every arithmetic atom must have defined terms: invalid log arguments stay invalid
 under negation and disjunction, so Boolean truth cannot turn an undefined term into
-a witness. No delta or tolerance mode alters these semantics. Function objectives
-return UNKNOWN/Unsupported. [SMT-LIB semantics](05-arithmetic-formats.md#smt-lib-source-semantics) defines the syntax.
+a witness. No delta or tolerance mode alters these semantics.
+[SMT-LIB semantics](05-arithmetic-formats.md#smt-lib-source-semantics) defines the syntax.
 
 ### Solving and composition
 
@@ -716,10 +716,29 @@ function completion; ALNS uses those same checks in finite repair and improvemen
 Each portfolio worker owns its service, with the containing native allowance shared
 across workers. Candidate refutations cannot establish a global refutation.
 
-Function composition supports satisfaction only. Unsupported real factors carry
-their canonical factor index in the decline; open finite-peer integers and resource
+Unsupported real factors carry their canonical factor index in the decline.
+Open finite-peer integers and resource
 interruption have separate preparation causes. Native formula execution without a
 finite peer retains its unrestricted integer semantics.
+
+#### Objective descent
+
+Traversal can minimize or maximize a captured rational polynomial expression in
+the original numeric coordinates. A bound affine or quadratic API objective can
+also weight Boolean coordinates by their zero or one value. An incumbent requires
+an exact rational objective value on the original checked assignment. A symbolic
+coordinate may appear in that assignment if the objective still has a rational
+value. Function-valued objective expressions are outside this operation's scope.
+Optimization uses one traversal worker. MIXED selects that arm automatically.
+
+Each accepted value sets a strict cutoff in the original objective direction.
+The next query enforces that cutoff in the LP relaxation and checks it again on
+the repaired source point. Interpolation from an incumbent toward an LP proposal
+can supply additional candidates for the original-function check. Finite
+composition keeps the same native factors and completes each candidate under the
+finite trail. The traversal and proof scope belong to one cutoff, while the
+worker, native meter and containing decision allowance span the descent. A paused
+traversal retains its current cutoff and incumbent.
 
 ### Results and proof authority
 
@@ -729,6 +748,12 @@ refuted. Finite depth, heuristic window exhaustion and unavailable equality
 certification keep UNKNOWN. Exact special identities are supported; arbitrary
 function-root equalities can stay uncertified. Floating residuals and algebraic
 approximations never establish a transcendental equality.
+
+A checked incumbent and source-wide refutation of its strict improvement query
+establish an attained optimum. The same refutation without a cutoff establishes
+infeasibility. An undecided improvement query leaves the latest accepted value
+as best-found. This descent publishes attained optima through cutoff refutation.
+Unattained limits and unboundedness require separate source evidence.
 
 For positive rational `x` and a nonnegative integer `n`, the exact identity
 `exp(n*log(x)) = x^n` retains a rational coordinate. Repeated squaring charges the

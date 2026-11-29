@@ -79,6 +79,7 @@ internal fun executeNativeSource(
     request: SourceExecutionRequest,
     route: SourceProblemRoute.NativeFormula,
     callbacks: SourceExecutionCallbacks,
+    validation: SourceWitnessPublication? = null,
 ): SourceExecutionResult {
     val invocation = request.invocation
     val native = route.execution
@@ -216,11 +217,20 @@ internal fun executeNativeSource(
                     if (controls.cancellation.accounting != null) controls.cancellation else invocation.cancellation,
                 ) or invocation.cancellation,
                 timeout = controls.timeout or invocation.nativeDeadline(),
+                nodeBudget = controls.nodeBudget ?: request.nodeBudget,
             )
-            SourceExecutionResult.Transcendental(
-                invocation,
-                OpenTheoryPipeline.execute(native.request, params, engine, request.cores),
-            )
+            if (invocation.operation == ExecutionOperation.OPTIMIZE) {
+                val validate = validation?.let { publication ->
+                    { candidate: TranscendentalAssignment, stop: ExecutionControl ->
+                        if (publication.accept(candidate, stop)) null else publication.reason
+                    }
+                }
+                SourceExecutionResult.TranscendentalOptimization(invocation,
+                    optimizeTranscendental(native.request, params, engine, callbacks.onLinearIncumbent, validate))
+            } else {
+                SourceExecutionResult.Transcendental(invocation,
+                    OpenTheoryPipeline.execute(native.request, params, engine, request.cores))
+            }
         }
     }
 }

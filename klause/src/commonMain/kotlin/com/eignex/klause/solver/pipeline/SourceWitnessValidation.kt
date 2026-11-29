@@ -6,6 +6,7 @@ import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.includingStop
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.coroutines.cancellation.CancellationException
@@ -29,16 +30,17 @@ internal class SourceWitnessPublication(
 
     fun accept(sample: Sample): Boolean = accept(OpenTheoryAssignment.Sampled(sample))
 
-    fun accept(assignment: OpenTheoryAssignment): Boolean {
+    fun accept(assignment: OpenTheoryAssignment, workerStop: ExecutionControl = ExecutionControl.Never): Boolean {
         if (failed) return false
+        val stop = cancellation.includingStop(workerStop)
         for (validator in source.witnessValidators) {
             var interrupted = false
-            val checked = if (cancellation()) {
+            val checked = if (stop()) {
                 interrupted = true
                 SourceEvidenceCheck.Unavailable("original-source witness checking interrupted")
             } else try {
-                validator.validate(assignment, cancellation).let {
-                    if (cancellation()) {
+                validator.validate(assignment, stop).let {
+                    if (stop()) {
                         interrupted = true
                         SourceEvidenceCheck.Unavailable("original-source witness checking interrupted")
                     } else it
@@ -49,7 +51,7 @@ internal class SourceWitnessPublication(
             }
             if (checked != SourceEvidenceCheck.Checked) {
                 val reason = if (interrupted) {
-                    if (cancellation.deadline()?.hasPassedNow() == true) TerminationReason.Timeout
+                    if (stop.deadline()?.hasPassedNow() == true) TerminationReason.Timeout
                     else TerminationReason.Cancelled
                 } else TerminationReason.RepresentationDeclined
                 failure.compareAndSet(null, reason)
@@ -115,7 +117,8 @@ internal class SourceWitnessPublication(
                 result.result.acceptedIncumbent?.incumbent?.sample?.let(::accept)
                 (result.result.result as? QuadraticOptimizationResult.WithIncumbent)?.incumbent?.sample?.let(::accept)
             }
-            is SourceExecutionResult.Finite, is SourceExecutionResult.Declined,
+            is SourceExecutionResult.TranscendentalOptimization, is SourceExecutionResult.Finite,
+            is SourceExecutionResult.Declined,
             is SourceExecutionResult.Prepared, is SourceExecutionResult.Refuted -> Unit
         }
         return if (failed) withhold(result).also {

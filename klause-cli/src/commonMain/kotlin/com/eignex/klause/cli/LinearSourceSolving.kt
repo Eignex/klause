@@ -171,6 +171,8 @@ private fun SourceExecutionResult.linearSourceStats(): SolveStats = when (this) 
 
     is SourceExecutionResult.Transcendental -> result.result.stats
 
+    is SourceExecutionResult.TranscendentalOptimization -> result.result.result.stats
+
     is SourceExecutionResult.Prepared, is SourceExecutionResult.Declined, is SourceExecutionResult.Refuted ->
         SolveStats.EMPTY
 }
@@ -192,6 +194,8 @@ private fun SourceExecutionResult.linearSourceReason(): TerminationReason? = whe
     }
 
     is SourceExecutionResult.Transcendental -> (result.result as? OpenTheoryResult.Unknown)?.reason
+
+    is SourceExecutionResult.TranscendentalOptimization -> (result.result.result as? OpenTheoryOptimum.Bounded)?.reason
 
     is SourceExecutionResult.Finite -> if (linearSourceStats().run.timedOut) TerminationReason.Timeout else null
 

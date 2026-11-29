@@ -160,6 +160,10 @@ internal class PreparedOperationBinding(
 ) {
     fun supportedBy(source: PreparedSourceStructure): Boolean {
         val execution = source.execution
+        if (execution is PreparedExecution.Transcendental && execution.source.hasObjective) {
+            return objective == null && quadraticObjective == null &&
+                requireNotNull(execution.source.objective).supportsTranscendentalObjective()
+        }
         if ((source.originalSource as? LinearSourceProblem)?.objective != null) {
             val working = workingLinearObjective ?: return false
             val model = execution.model ?: return false
@@ -169,7 +173,8 @@ internal class PreparedOperationBinding(
                 working.realCoefficientValues.all { it.isFinite() }
         }
         if (quadraticObjective != null) {
-            return (execution.polynomial != null || execution is PreparedExecution.NonlinearInteger) &&
+            return (execution.polynomial != null || execution is PreparedExecution.NonlinearInteger ||
+                execution is PreparedExecution.Transcendental) &&
                 quadraticObjective.terms.all { term ->
                     listOfNotNull(term.first, term.second).all { variable ->
                         when (variable) {
@@ -188,6 +193,6 @@ internal class PreparedOperationBinding(
         ) {
             return false
         }
-        return execution !is PreparedExecution.Transcendental
+        return true
     }
 }

@@ -15,6 +15,7 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialCondition
@@ -36,6 +37,7 @@ internal class TranscendentalCondition(
     val rational: PolynomialCondition = PolynomialCondition(),
     lowerStrict: Set<Int> = emptySet(),
     upperStrict: Set<Int> = emptySet(),
+    val objective: TranscendentalObjectiveQuery? = null,
 ) {
     val lowerStrict = lowerStrict.toSet()
     val upperStrict = upperStrict.toSet()
@@ -46,6 +48,7 @@ internal class TranscendentalWitness(
     integers: List<BigInt>,
     reals: List<ExactRealValue>,
     coordinates: List<ExactRealValue>,
+    val objectiveValue: BigFraction? = null,
 ) {
     private val booleanValues = bools.copyOf()
     private val integerValues = integers.toList()
@@ -158,8 +161,10 @@ internal class TranscendentalTheoryService(
             addBounds(condition.lowerStrict, pins.lower, PolynomialRelation.GT)
             addBounds(condition.upperStrict, pins.upper, PolynomialRelation.LT)
         }
+        val cutoff = condition.objective?.cutoffFormula()
+        val formula = cutoff?.let { TranscendentalFormula.And(listOf(source.formula, it)) } ?: source.formula
         val lp = try {
-            TranscendentalLpSearch(source, condition, polynomial, arithmetic, stop, ::remainingWork, strict)
+            TranscendentalLpSearch(source, condition, polynomial, arithmetic, stop, ::remainingWork, strict, formula)
         } catch (_: PolynomialResourceLimit) {
             null
         } catch (_: TranscendentalResourceLimit) {
@@ -184,7 +189,7 @@ internal class TranscendentalTheoryService(
                     if (!lpPending) lp.close()
                 }
                 if (exactPending) {
-                    val query = exact ?: polynomialCompletion(condition, strict).also { exact = it }
+                    val query = exact ?: polynomialCompletion(formula, condition, strict).also { exact = it }
                     val result = query.next() ?: continue
                     exactPending = false
                     // The exact query contains only conjuncts required by the original source.
@@ -211,10 +216,11 @@ internal class TranscendentalTheoryService(
     }
 
     private fun polynomialCompletion(
+        formula: TranscendentalFormula,
         condition: TranscendentalCondition,
         strict: List<PolynomialRealFormula>,
     ): QfNraQuery = QfNraQuery(
-        PolynomialRealFormula.And(listOf(polynomialProposal(source.formula, transcendental)) + strict),
+        PolynomialRealFormula.And(listOf(polynomialProposal(formula, transcendental)) + strict),
         source.boolCount, source.numericCount, QfNraParams(stop, 4096, polynomialLimits), condition.rational,
     )
 
@@ -242,6 +248,7 @@ internal class TranscendentalTheoryService(
     ): TranscendentalWitness? {
         val proposed = List(source.numericCount) { arithmetic.rational(point[it]) }
         certify(proposed, bools, condition)?.let { return it }
+        interpolateIncumbent(point, bools, condition)?.let { return it }
         if (source.integerCoordinates.none { point[it].den != BIG_ONE }) return null
         val rounded = proposed.toMutableList()
         for (id in source.integerCoordinates) {
@@ -249,6 +256,26 @@ internal class TranscendentalTheoryService(
             rounded[id] = arithmetic.rational(BigFraction.of(point[id].ceilInteger(), BIG_ONE))
         }
         return certify(rounded, bools, condition)
+    }
+
+    private fun interpolateIncumbent(
+        point: List<BigFraction>,
+        bools: BooleanArray,
+        condition: TranscendentalCondition,
+    ): TranscendentalWitness? {
+        val incumbent = condition.objective?.incumbent ?: return null
+        if (!incumbent.bools.contentEquals(bools)) return null
+        val center = incumbent.coordinates.map { it.rational ?: return null }
+        if (source.integerCoordinates.any { point[it] != center[it] }) return null
+        // Move toward the known feasible point if the relaxation's point violates a source function.
+        var candidate = point.take(center.size)
+        repeat(TranscendentalObjectiveQuery.INTERPOLATION_STEPS) {
+            candidate = candidate.indices.map { id ->
+                transcendental.divide(transcendental.add(candidate[id], center[id]), BigFraction.ofLong(2))
+            }
+            certify(candidate.map(arithmetic::rational), bools, condition)?.let { return it }
+        }
+        return null
     }
 
     private fun rationalProposal(
@@ -304,7 +331,11 @@ internal class TranscendentalTheoryService(
             val scalar = values[id].algebraic ?: return null
             arithmetic.algebraic.exactInteger(scalar) ?: return null
         }
-        if (TranscendentalSourceCheck(arithmetic, values, bools).check(source.formula) != SourceTruth.TRUE) return null
-        return TranscendentalWitness(bools, integers, source.realCoordinates.map(values::get), values)
+        val check = TranscendentalSourceCheck(arithmetic, values, bools)
+        val objective = condition.objective
+        val score = objective?.checkedValue(check, arithmetic)
+        if (objective != null && score == null) return null
+        if (check.check(source.formula) != SourceTruth.TRUE) return null
+        return TranscendentalWitness(bools, integers, source.realCoordinates.map(values::get), values, score)
     }
 }

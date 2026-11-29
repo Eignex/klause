@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
@@ -8,6 +9,7 @@ import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Candidate
@@ -37,15 +39,27 @@ internal class FiniteTranscendentalWorker(
     private val strategy = params.strategy
     private val finite = model.finite.bake(model.finiteProjections, cancellation)
     private val pointCheck = FinitePointCheck(finite)
-    private val backtrack = strategy.backtrack.withAssumptions(strategy.assumptions).copy(
+    private val finiteIntegers = model.problem.integerCoordinates.withIndex().associate { it.index to it.value }
+    private val backtrack = backtrackParams(root, strategy.backtrack, capture)
+
+    private fun backtrackParams(
+        condition: TranscendentalCondition,
+        controls: BacktrackParams,
+        capture: (TranscendentalWitness) -> Sample,
+    ) = controls.withAssumptions(strategy.assumptions).copy(
         nodeBudget = params.nodeBudget ?: strategy.backtrack.nodeBudget,
-        cancellation = strategy.backtrack.cancellation.withAccounting(cancellation) or cancellation,
+        cancellation = controls.cancellation.withAccounting(cancellation) or cancellation,
         componentFactory = {
-            listOf(TranscendentalSearchComponent(model.problem, service, root, params.maximumDepth,
-                finiteIntegers = model.problem.integerCoordinates.withIndex().associate { it.index to it.value },
-                capture = capture))
+            listOf(TranscendentalSearchComponent(model.problem, service, condition, params.maximumDepth,
+                finiteIntegers = finiteIntegers, capture = capture))
         },
     )
+
+    fun completeHandle(
+        condition: TranscendentalCondition,
+        controls: BacktrackParams,
+        capture: (TranscendentalWitness) -> Sample,
+    ): ResumableSolve = BacktrackSolver(finite).resumableSolve(backtrackParams(condition, controls, capture))
     private val local = strategy.localSearch.withAssumptions(strategy.assumptions).copy(
         nodeBudget = params.nodeBudget ?: strategy.localSearch.nodeBudget,
         cancellation = strategy.localSearch.cancellation.withAccounting(cancellation) or cancellation,

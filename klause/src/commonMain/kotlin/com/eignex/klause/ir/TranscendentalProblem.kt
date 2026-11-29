@@ -38,7 +38,7 @@ class TranscendentalProblem internal constructor(
     /** Independent original Boolean declaration identities. */
     val boolVarNames: Map<String, Int> get() = booleans.toMap()
 
-    /** Whether the source includes an objective whose exact optimization is unsupported by this route. */
+    /** Whether the source includes an objective. */
     val hasObjective: Boolean get() = objective != null
 
     /**
