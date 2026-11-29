@@ -1190,6 +1190,10 @@ internal class LpEngine(
     private val componentNodeCadence = LpComponentNodeCadence()
     private val automaticComponentReuse: Boolean
         get() = params.lpPlan.componentReuse && componentReuseFunded && !sparseTrialActive
+    internal val automaticRootPumpComponents: Boolean
+        get() = automaticComponentReuse && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual &&
+            problem.numRealVars == 0
+
     private fun automaticNodeComponentOwner(session: PropagationSession): Any? =
         if (automaticComponentReuse && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual &&
             cutPool.size == 0 && cpAdapter.hasFixedNodeLayout(session)

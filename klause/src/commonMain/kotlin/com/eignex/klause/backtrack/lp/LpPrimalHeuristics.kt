@@ -11,12 +11,18 @@ import com.eignex.klause.lp.bounding.LpRounding
 import com.eignex.klause.lp.bounding.RootComponentRounding
 import com.eignex.klause.lp.bounding.RootRoundingWarmStart
 import com.eignex.klause.lp.bounding.checkContinuedRootBound
+import com.eignex.klause.lp.bounding.componentReusePreparationWork
+import com.eignex.klause.lp.bounding.numericalComponentAdmission
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpPreparationTemplates
@@ -399,8 +405,19 @@ internal fun LpEngine.lpFeasibilityPump(
     initial: Sample? = null,
     accept: (Sample) -> Sample? = { it },
 ): Sample? {
+    val components = if (automaticRootPumpComponents) PumpComponentOwner(this) else null
+    return components.use { feasibilityPump(objective, cancellation, initial, accept, it) }
+}
+
+private fun LpEngine.feasibilityPump(
+    objective: LinearObjective,
+    cancellation: ExecutionControl,
+    initial: Sample?,
+    accept: (Sample) -> Sample?,
+    components: PumpComponentOwner?,
+): Sample? {
     val seed = initial?.takeIf { it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars }
-    var solved = solveRelaxation(objective, cancellation) ?: return null
+    var solved = solveRelaxation(objective, cancellation, components = components) ?: return null
     val seen = HashSet<String>()
     val rng = Random(params.randomSeed ?: 0L)
     var restarts = 0
@@ -447,7 +464,7 @@ internal fun LpEngine.lpFeasibilityPump(
             sink.lp.observePrimalPhase("PRIMAL_PUMP_ROUND", outcome, started.elapsedNow().inWholeNanoseconds)
         }
         val distance = distanceObjective(relaxation, intTarget, boolTarget) ?: return null
-        solved = solveRelaxation(distance, cancellation, preparedRoot) ?: return null
+        solved = solveRelaxation(distance, cancellation, preparedRoot, components) ?: return null
         if (preparedRoot?.valid == false) preparedRoot = null
     }
     return null
@@ -508,6 +525,7 @@ private fun LpEngine.solveRelaxation(
     obj: LinearObjective,
     cancellation: ExecutionControl,
     previous: PumpPreparation? = null,
+    components: PumpComponentOwner? = null,
 ): Pair<LpRelaxation, DoubleArray>? {
     val reused = previous?.let { preparePumpObjective(it, obj, cancellation) }
     if (cancellation() || lpWorkAllowanceSpent()) return null
@@ -543,12 +561,66 @@ private fun LpEngine.solveRelaxation(
     }
     if (relaxation.model.n == 0 || cancellation() || lpWorkAllowanceSpent()) return null
     val result = try {
-        solvePrimalRelaxation(relaxation.model, cancellation, primal = true)
+        components?.solve(relaxation.model, cancellation)
+            ?: solvePrimalRelaxation(relaxation.model, cancellation, primal = true)
             ?: solvePrimalRelaxation(relaxation.model, cancellation, primal = false)
     } catch (_: CheckedLongOverflowException) {
         return null
     } ?: return null
     return relaxation to result.primal
+}
+
+private class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable {
+    private var owner: LpScopedSolver? = null
+    private var declined = false
+
+    fun solve(model: LpModel, token: ExecutionControl): FloatLpResult? {
+        if (declined || token()) return null
+        val offer = engine.rootPrimalWorkBudget()
+        val preparation = componentReusePreparationWork(offer.takeIf { it > 0L })
+        val inputWork = model.numVars.toLong() + model.csc.rowIdx.size + model.m
+        if (inputWork >= preparation || engine.lpWorkAllowanceSpent(inputWork)) return null
+        engine.noteNodeOverhead(inputWork)
+        val state = model.exactState ?: LpExactState(model.authoritativeModel() ?: return null)
+        val existing = owner
+        val current = existing ?: LpScopedSolver(
+            state, token, engine.solveContext, pricing = engine.pricingOptions, componentSplit = true,
+            componentAdmission = engine.numericalComponentAdmission, monolithicPreparationWork = 1L,
+            workLimit = preparation,
+        ).also { owner = it }
+        val before = current.metrics.measuredPreparationWork
+        val ready = try {
+            if (existing == null) current.prepare(token, preparation - inputWork) &&
+                current.componentOwnerIdentity != null
+            else current.adopt(state, token) && current.componentOwnerIdentity != null
+        } finally {
+            engine.noteNodeOverhead((current.metrics.measuredPreparationWork - before).coerceAtLeast(0L))
+        }
+        if (!ready) {
+            engine.sink.lp.observePrimalPhase("PRIMAL_LP_COMPONENT", "DECLINED", 0L)
+            declined = true
+            close()
+            return null
+        }
+        val remaining = engine.rootPrimalWorkBudget()
+        if (token() || engine.lpWorkAllowanceSpent() || (offer > 0L && remaining <= 0L)) return null
+        engine.beginRootPointQuery(model)
+        val result = try {
+            current.solveFloat(token = token, allowance = LpFloatAllowance(remaining, 0))?.second
+        } finally {
+            engine.observeRootWork(current.lastMetrics)
+        }
+        engine.endRootPointQuery(model, result)
+        engine.sink.lp.observePrimalPhase("PRIMAL_LP_COMPONENT",
+            if (result?.optimal == true) "OPTIMAL" else current.lastFloatTermination?.name ?: "DECLINED", 0L)
+        return result?.takeIf { it.optimal }
+    }
+
+    override fun close() {
+        val current = owner
+        owner = null
+        current?.close()
+    }
 }
 
 private class PumpPreparation(
