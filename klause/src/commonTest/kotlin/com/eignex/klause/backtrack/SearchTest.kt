@@ -5,17 +5,24 @@ import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.backtrack.selector.boundsMidpoint
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.portfolio.BacktrackCatalog
+import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.ClauseExchange
+import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchComponent
@@ -24,6 +31,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -211,6 +219,93 @@ class SearchTest {
         val out = splitIntAlternatives(session, VarRef.IntVar(0), preferred = 0L).first()
         assertEquals(SearchDecision.IntAtMost(0, 0L), out)
     }
+
+    @Test
+    fun `random optimization should split a linked positive extent toward its lower end`() {
+        val attempts = ArrayList<SearchDecision>()
+        val params = BacktrackCatalog.byLabel("satOptimized").build(3L, null).copy(
+            variableSelector = InputOrder, lpConfig = null,
+            maxDecisions = 4, branchObserver = object : SearchBranchAttemptObserver {
+                override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                    attempts.add(decision)
+                }
+            })
+        val objective = LinearObjective(intCoefficients = longArrayOf(0, 1))
+
+        BacktrackSolver(positiveLinkedEndProblem().bake()).minimize(objective, params)
+
+        assertEquals(SearchDecision.IntAtMost(0, 7), attempts.first())
+    }
+
+    @Test
+    fun `LP value ordering should take precedence over a compact linked end`() {
+        val params = BacktrackCatalog.byLabel("satOptimized").build(3L, null).copy(variableSelector = InputOrder)
+        val brancher = BacktrackBrancher(PropagationSession(positiveLinkedEndProblem()), params,
+            sink = null, restart = RestartSchedule.from(params), preferCompactDiffnEnds = true,
+            branching = object : BacktrackBranching {
+                override fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> =
+                    sequenceOf(11L) + values
+            })
+
+        val alternatives = brancher.nextBranch(SearchSession(emptyList()))
+
+        assertEquals(listOf(SearchDecision.IntAtMost(0, 11), SearchDecision.IntAtLeast(0, 12)), alternatives)
+    }
+
+    @Test
+    fun `a replayed linked end should keep precedence over the compact fallback`() {
+        val params = BacktrackCatalog.byLabel("satOptimized").build(3L, null).copy(variableSelector = InputOrder)
+        val brancher = BacktrackBrancher(PropagationSession(positiveLinkedEndProblem()), params,
+            sink = null, restart = RestartSchedule.from(params), preferCompactDiffnEnds = true)
+        brancher.importPooledSolution(Sample(booleanArrayOf(), longArrayOf(10, 6, 30, 4, 2, 0)), replay = true)
+
+        val alternatives = brancher.nextBranch(SearchSession(emptyList()))
+
+        assertEquals(listOf(SearchDecision.IntAtMost(0, 10), SearchDecision.IntAtLeast(0, 11)), alternatives)
+    }
+
+    @Test
+    fun `compact end ordering should follow a live non strict width through undo`() {
+        val session = PropagationSession(positiveLinkedEndProblem(minimumWidth = 0))
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        val params = BacktrackCatalog.byLabel("satOptimized").build(3L, null).copy(variableSelector = InputOrder)
+        fun first(): SearchDecision? = BacktrackBrancher(session, params,
+            sink = null, restart = RestartSchedule.from(params), preferCompactDiffnEnds = true)
+            .nextBranch(SearchSession(emptyList()))?.firstOrNull()
+        val withoutPositiveWidth = assertIs<SearchDecision.IntAtMost>(first()).upper
+        assertTrue(withoutPositiveWidth > 7)
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtLeast(3, 2))
+        val withPositiveWidth = first()
+        session.popLast()
+
+        assertEquals(SearchDecision.IntAtMost(0, 7), withPositiveWidth)
+        assertEquals(SearchDecision.IntAtMost(0, withoutPositiveWidth), first())
+    }
+
+    @Test
+    fun `compact linked end ordering should keep each value across midpoint holes`() {
+        val domain = checkNotNull(IntDomain(2, 12).excludeValues(longArrayOf(3, 4, 5, 6, 7, 8, 10, 11)))
+        val session = PropagationSession(positiveLinkedEndProblem(endDomain = domain))
+        val values = BacktrackCatalog.byLabel("satOptimized").build(3L, null).valueSelector
+
+        val ordered = values.values(session, VarRef.IntVar(0), Random(3L)).toList()
+
+        assertEquals(2L, ordered.first())
+        assertEquals(listOf(2L, 9L, 12L), ordered.sorted())
+    }
+
+    private fun positiveLinkedEndProblem(
+        minimumWidth: Long = 2,
+        endDomain: IntDomain = IntDomain(2, 12),
+    ): Problem = Problem(0, 6, arrayOf(
+        endDomain, IntDomain(0, 10), IntDomain(30, 30), IntDomain(minimumWidth, 4),
+        IntDomain(2, 2), IntDomain(0, 0),
+    ), arrayOf(
+        Diffn(intArrayOf(1, 2), intArrayOf(5, 5), longArrayOf(), longArrayOf(1, 1),
+            nonStrict = true, widthVars = intArrayOf(3, 4)),
+        Linear(intArrayOf(1, 1, -1), intArrayOf(1, 3, 0), LinearOp.EQ, 0),
+    ))
 
     @Test
     fun `a replayed point should lead an integer value order the selector would not choose`() {
