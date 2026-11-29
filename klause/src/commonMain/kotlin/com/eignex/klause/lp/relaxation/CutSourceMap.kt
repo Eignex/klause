@@ -67,9 +67,42 @@ private class CutSourceDefinition(
     val fixed: Map<CutSource, BigFraction>,
     val assumptions: Set<String>,
     val auxiliaryDefinitions: Map<CutSource, CutAuxiliaryDefinition>,
-)
+) {
+    val expressionColumns by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        columns.indices.filter { columns[it] != null }.groupBy { requireNotNull(columns[it]).expression() }
+    }
+    val booleanColumns by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        columns.indices.filter { columns[it]?.source?.kind == CutSourceKind.BOOLEAN }
+            .groupBy { requireNotNull(columns[it]).source.id }
+    }
+}
 
-private class CutLpBounds(val identity: Any?, val facts: Set<CutPremise>)
+private class CutLpBounds(
+    val identity: Any?,
+    private val definition: CutSourceDefinition,
+    private val columns: Array<Pair<ExactLpBounds, BigFraction>?>,
+) {
+    fun implies(premise: CutPremise): Boolean = when (premise) {
+        is CutPremise.Bound -> definition.expressionColumns[premise.expression]?.any { index ->
+            val (bounds, origin) = requireNotNull(columns[index])
+            val side = (if (premise.upper) bounds.upper else bounds.lower) ?: return@any false
+            val comparison = (side.number.value + origin).compareTo(premise.value)
+            (if (premise.upper) comparison < 0 else comparison > 0) ||
+                (comparison == 0 && (!premise.strict || side.strict))
+        } == true
+
+        is CutPremise.Literal -> definition.booleanColumns[premise.literal ushr 1]?.any { index ->
+            val (bounds, origin) = requireNotNull(columns[index])
+            if (premise.literal and 1 == 0) {
+                bounds.lower?.let { it.number.value + origin } == BigFraction.ONE
+            } else {
+                bounds.upper?.let { it.number.value + origin } == BigFraction.ZERO
+            }
+        } == true
+
+        else -> false
+    }
+}
 
 internal class CutSourceMap private constructor(
     val model: Any,
@@ -135,14 +168,14 @@ internal class CutSourceMap private constructor(
     fun isActive(premise: CutPremise): Boolean = isGlobal(premise) || impliedActive(premise)
 
     private fun impliedActive(premise: CutPremise): Boolean {
-        if (premise in activeSnapshot || lpBounds?.facts?.contains(premise) == true) return true
+        if (premise in activeSnapshot) return true
         if (premise is CutPremise.Fixed) {
             val expression = CutExpression(mapOf(premise.source to BigFraction.ONE))
             return impliedActive(CutPremise.Bound(expression, false, premise.value)) &&
                 impliedActive(CutPremise.Bound(expression, true, premise.value))
         }
         return cpBounds?.implies(premise) == true || implied(premise, activeSnapshot) ||
-            lpBounds?.facts?.let { implied(premise, it) } == true
+            lpBounds?.implies(premise) == true
     }
 
     fun presenceGuard(premise: CutPremise.Bound): CutPremise.Excluded? {
@@ -221,7 +254,7 @@ internal class CutSourceMap private constructor(
     ): CutLpBounds {
         work.structural()
         return lpBounds?.takeIf { identity != null && it.identity === identity }
-            ?: CutLpBounds(identity, columnBounds(sourceDefinition.columns, work, bound))
+            ?: CutLpBounds(identity, sourceDefinition, columnBounds(sourceDefinition.columns, work, bound))
     }
 
     private fun domainExclusions(
@@ -431,37 +464,17 @@ private fun columnBounds(
     columns: List<CutColumnSource?>,
     work: CutSourceWorkMeter,
     bound: (Int) -> Pair<ExactLpBounds, BigFraction>,
-): MutableSet<CutPremise> {
-    val active = HashSet<CutPremise>()
-    for ((index, column) in columns.withIndex()) {
-        work.structural()
-        if (column == null) continue
-        val (bounds, origin) = bound(index)
-        if (bounds.lower == null && bounds.upper == null) continue
-        val expression = column.expression()
-        bounds.lower?.let {
-            work.exact()
-            active.add(
-                CutPremise.Bound(expression, false, it.number.value + origin, it.strict),
-            )
-        }
-        bounds.upper?.let {
-            work.exact()
-            active.add(
-                CutPremise.Bound(expression, true, it.number.value + origin, it.strict),
-            )
-        }
-        if (column.source.kind == CutSourceKind.BOOLEAN) {
-            work.exact(2L)
-            if (bounds.lower?.number?.value?.plus(origin) == BigFraction.ONE) {
-                active.add(CutPremise.Literal(column.source.id shl 1))
-            }
-            if (bounds.upper?.number?.value?.plus(origin) == BigFraction.ZERO) {
-                active.add(CutPremise.Literal((column.source.id shl 1) or 1))
-            }
-        }
+): Array<Pair<ExactLpBounds, BigFraction>?> = Array(columns.size) { index ->
+    work.structural()
+    val column = columns[index] ?: return@Array null
+    val snapshot = bound(index)
+    val bounds = snapshot.first
+    if (bounds.lower != null || bounds.upper != null) {
+        if (bounds.lower != null) work.exact()
+        if (bounds.upper != null) work.exact()
+        if (column.source.kind == CutSourceKind.BOOLEAN) work.exact(2L)
     }
-    return active
+    snapshot
 }
 
 internal fun cutProofApplies(
