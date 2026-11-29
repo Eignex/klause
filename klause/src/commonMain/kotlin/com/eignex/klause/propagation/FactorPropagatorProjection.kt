@@ -21,7 +21,10 @@ import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.propagation.difference.DifferenceSystemPropagator
 import com.eignex.klause.util.PermutationGroup
+import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.LongHashSet
+
+private const val USE_DEDICATED_SELF_INVERSE_PROPAGATION = true
 
 internal fun Factor.propagatorProjection(
     preparation: FactorProjectionPreparation? = null,
@@ -86,7 +89,11 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is Increasing -> IncreasingPropagator(xs, gap)
 
-    is Inverse -> InversePropagator(boolVars, intVars, f, g, fOffset, gOffset, fIndexOf, gIndexOf)
+    is Inverse -> if (USE_DEDICATED_SELF_INVERSE_PROPAGATION && fOffset == gOffset && f.contentEquals(g)) {
+        SymmetricAllDifferentPropagator(boolVars, intVars, f, fOffset)
+    } else {
+        InversePropagator(boolVars, intVars, f, g, fOffset, gOffset, fIndexOf, gIndexOf)
+    }
 
     is LexLess -> LexLessPropagator(boolVars, intVars, xs, ys, strict)
 
@@ -176,7 +183,12 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is Sort -> SortPropagator(boolVars, intVars, xs, ys)
 
-    is SymmetricAllDifferent -> SymmetricAllDifferentPropagator(boolVars, intVars, xs, indexOffset)
+    is SymmetricAllDifferent -> if (USE_DEDICATED_SELF_INVERSE_PROPAGATION) {
+        SymmetricAllDifferentPropagator(boolVars, intVars, xs, indexOffset)
+    } else {
+        val indices = IntIntMap.build(xs, IntArray(xs.size) { it }, absent = -1)
+        InversePropagator(boolVars, intVars, xs, xs, indexOffset, indexOffset, indices, indices)
+    }
 
     is SymmetryHandling -> symmetryPropagator()
 
