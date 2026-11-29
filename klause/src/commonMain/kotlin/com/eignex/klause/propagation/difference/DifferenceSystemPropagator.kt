@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.CrossFactorPropagator
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.propagation.collectLevelsForVars
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyIntArray
@@ -312,7 +313,7 @@ internal class DifferenceSystemPropagator(
             collectOpenEdges(state, session, v)
             val extents = if (state.incremental) emptyList() else extentsByHead[v].orEmpty()
             if (session.pending.size == 0 && extents.isEmpty()) continue
-            openHeads++
+            if (session.pending.size > 0) openHeads++
             val open = refuteViaHub(state, session, v)
             if (open == HUB_REFUTATION_FAILED) return false
             if (open == 0 && extents.isEmpty()) continue
@@ -347,12 +348,19 @@ internal class DifferenceSystemPropagator(
             val lower = link.offset - distance
             if (((link.offset xor distance) and (link.offset xor lower)) < 0L) continue
             if (lower <= state.intDomains[link.dimension].min) continue
-            val reason = blockingClause(session, graph.pathTo(extent.origin, visits))
+            val reason = blockingClause(session, graph.pathTo(extent.origin, visits), visits)
             if (state.tightenIntMin(link.dimension, lower, reason)) continue
+            val dimensions = intArrayOf(link.dimension)
             val limits = collectLinearTightenAntecedents(
-                state, intArrayOf(link.dimension), excludeIdx = -1, extraLit = 0,
+                state, dimensions, excludeIdx = -1, extraLit = 0,
             )
-            session.reason = if (limits == null) reason else reason + limits
+            val conflict = if (limits == null) reason else reason + limits
+            val premises = IntArray(conflict.size) { i ->
+                state.checkFiniteWork()
+                Lit.variable(conflict[i])
+            }
+            session.reason = conflict
+            state.conflictLevels = state.collectLevelsForVars(premises, dimensions)
             return false
         }
         return true
@@ -397,7 +405,8 @@ internal class DifferenceSystemPropagator(
             if (state.litTruth(session.guards[e]) != null) continue // an earlier refutation in this sweep decided it
             val d = graph.distanceTo(tail[e])
             if (!closesNegativeCycle(d, bound[e])) continue
-            if (!refute(state, session, e, blockingClause(session, graph.pathTo(tail[e], visits)))) return false
+            val path = graph.pathTo(tail[e], visits)
+            if (!refute(state, session, e, blockingClause(session, path, visits))) return false
         }
         return true
     }
@@ -411,14 +420,20 @@ internal class DifferenceSystemPropagator(
 
     // Negated guards of asserted edges, all currently false as conflict analysis requires. An
     // all-unconditional set yields the empty clause: the system is unsatisfiable outright.
-    private fun blockingClause(session: Session, edges: IntArray): IntArray {
-        // Edge sets are small, so a linear membership check beats a hash set and keeps the clause deterministic.
+    private fun blockingClause(
+        session: Session,
+        edges: IntArray,
+        visits: ExecutionControl = ExecutionControl.Never,
+    ): IntArray {
         val lits = IntArrayList(edges.size)
+        val seen = if (visits === ExecutionControl.Never) null else IntHashSet(edges.size)
         for (e in edges) {
+            if (seen != null) visits()
             val g = session.guards[e]
             if (g == DifferenceEdge.ALWAYS) continue
             val negated = Lit.negate(g)
-            if (!lits.contains(negated)) lits.add(negated)
+            val fresh = seen?.add(negated) ?: !lits.contains(negated)
+            if (fresh) lits.add(negated)
         }
         return if (lits.isEmpty()) emptyIntArray() else lits.toIntArray()
     }
