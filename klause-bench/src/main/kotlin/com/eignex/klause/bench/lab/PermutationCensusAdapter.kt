@@ -57,7 +57,7 @@ internal object PermutationCensusSuite : BenchSuite {
 
     override fun plan(request: BenchRequest): List<BenchCase> {
         val parameters = request.parameters
-        require(parameters.keys.all { it in setOf("suite", "name-prefix", "batch-size", "compile-timeout-sec") })
+        require(parameters.keys.all { it in setOf("suite", "names", "name-prefix", "batch-size", "compile-timeout-sec") })
         require(CorpusFetcher.declaredInputs) { "Permutation census requires hash-declared lab inputs" }
         val suite = parameters.getValue("suite")
         val collection = when (suite) {
@@ -70,10 +70,14 @@ internal object PermutationCensusSuite : BenchSuite {
         val format = if (suite == "mzn-bench") Format.MINIZINC else Format.XCSP3
         val catalogId = if (suite == "mzn-bench") "mzn-bench-compatible-v1" else suite
         val dynamic = Catalog.dynamicSuites.single { it.id == catalogId }
-        val refs = Catalog.discovered(dynamic).filter { it.name.startsWith(parameters["name-prefix"].orEmpty()) }
+        val names = parameters["names"]?.let { recordJson.decodeFromString<Set<String>>(it) }.orEmpty()
+        val refs = Catalog.discovered(dynamic).filter {
+            it.name.startsWith(parameters["name-prefix"].orEmpty()) && (names.isEmpty() || it.name in names)
+        }
             .sortedBy { it.name }
         require(refs.isNotEmpty()) { "No competition instances match $suite and ${parameters["name-prefix"]}" }
-        val includes = index.files.filter { it.path.endsWith(".mzn") }
+        require(names.isEmpty() || refs.map { it.name }.toSet() == names) { "Census selection omitted a requested source" }
+        val includes = index.files.filter { names.isNotEmpty() || it.path.endsWith(".mzn") }
             .groupBy { it.path.split('/').take(2).joinToString("/") }
         val batchSize = (parameters["batch-size"] ?: "12").toInt().also { require(it in 1..32) }
         val compileTimeout = (parameters["compile-timeout-sec"] ?: "25").toInt().also { require(it in 1..180) }
