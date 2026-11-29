@@ -35,5 +35,11 @@ class SemanticRational private constructor(
         /** Capture an exact rational, normalizing sign and common factors. */
         fun of(numerator: BigInt, denominator: BigInt = BIG_ONE): SemanticRational =
             SemanticRational(BigFraction.of(numerator, denominator))
+
+        internal fun fromFraction(value: BigFraction): SemanticRational = when (value) {
+            BigFraction.ZERO -> ZERO
+            BigFraction.ONE -> ONE
+            else -> SemanticRational(value)
+        }
     }
 }

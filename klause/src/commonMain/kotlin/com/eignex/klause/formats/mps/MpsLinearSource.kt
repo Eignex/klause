@@ -27,7 +27,6 @@ fun MpsModel.toLinearSourceProblem(
     if (cancellation()) return null
     return captureLinearSource(semantics.resolve(semanticOverrides), cancellation)
 }
-
 /**
  * Check declaration-order coordinates against a captured MPS source and its resolved tolerance.
  * Returns null for a rejected point or an interrupted check.
@@ -54,7 +53,8 @@ internal fun MpsModel.captureLinearSource(
 
     // Null drops a coefficient the policy reads as zero; a zero threshold keeps every written term.
     fun retained(coefficient: MpsSourceNumber, column: Int, row: String): SemanticRational? {
-        val magnitude = coefficient.absolute().fraction
+        val fraction = coefficient.fraction
+        val magnitude = if (fraction.signum() < 0) fraction.negated() else fraction
         if (large != null && magnitude >= large) {
             throw MpsLoweringException(
                 "coefficient of '${variables[column].name}' in row '$row' reaches the large coefficient threshold " +
@@ -62,7 +62,7 @@ internal fun MpsModel.captureLinearSource(
                     "(--source-large-coefficient <N>|none)",
             )
         }
-        return if (small.signum() > 0 && magnitude <= small) null else coefficient.toSemanticRational()
+        return if (small.signum() > 0 && magnitude <= small) null else SemanticRational.fromFraction(fraction)
     }
     val declarations = ArrayList<LinearSourceVariable>(variables.size)
     for ((index, variable) in variables.withIndex()) {
@@ -70,7 +70,8 @@ internal fun MpsModel.captureLinearSource(
         if (cancellation()) return null
         val (lower, upper) = bounds[index]
         declarations += LinearSourceVariable(variable.name, variable.integer,
-            lower.finiteMps(infinite)?.toSemanticRational(), upper.finiteMps(infinite)?.toSemanticRational())
+            lower.finiteMps(infinite)?.let(SemanticRational::fromFraction),
+            upper.finiteMps(infinite)?.let(SemanticRational::fromFraction))
     }
     val rows = ArrayList<LinearSourceRow>(constraints.size)
     for ((index, row) in constraints.withIndex()) {
@@ -85,8 +86,8 @@ internal fun MpsModel.captureLinearSource(
             terms += LinearSourceTerm(row.indices[entry], coefficient)
         }
         val (lower, upper) = numbers.constraintBounds[index]
-        rows += LinearSourceRow(terms, lower.finiteMps(infinite)?.toSemanticRational(),
-            upper.finiteMps(infinite)?.toSemanticRational(),
+        rows += LinearSourceRow(terms, lower.finiteMps(infinite)?.let(SemanticRational::fromFraction),
+            upper.finiteMps(infinite)?.let(SemanticRational::fromFraction),
             row.indicator?.let { LinearSourceIndicator(it.column, it.whenOne) })
     }
     val original = objective
@@ -96,13 +97,10 @@ internal fun MpsModel.captureLinearSource(
             cancellation.charge(1L)
             if (cancellation()) return null
             terms += LinearSourceTerm(original.indices[entry],
-                numbers.objectiveCoefficients[entry].toSemanticRational())
+                SemanticRational.fromFraction(numbers.objectiveCoefficients[entry].fraction))
         }
-        LinearSourceObjective(terms, numbers.objectiveConstant.toSemanticRational(), sense)
+        LinearSourceObjective(terms, SemanticRational.fromFraction(numbers.objectiveConstant.fraction), sense)
     }
     if (cancellation()) return null
     return LinearSourceProblem(declarations, rows, objective, policy).takeUnless { cancellation() }
 }
-
-private fun MpsSourceNumber.toSemanticRational(): SemanticRational =
-    fraction.let { SemanticRational.of(it.num, it.den) }
