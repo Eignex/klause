@@ -28,14 +28,17 @@ class LinearAuthorityZeroHalfCutsTest {
     private val objectiveScope = scope.copy(objective = SourceObjective("sum", ObjectiveSense.MINIMIZE))
 
     @Test
-    fun `odd cycle should strengthen the checked frontier bound`() {
+    fun `odd cycle should strengthen the checked bound in a full candidate pool`() {
         val edges = cycle.indices.associate { index ->
             "edge$index" to SourcePremise(SourceInequality(mapOf(cycle[index] to BigFraction.ONE,
                 cycle[(index + 1) % cycle.size] to BigFraction.ONE), BigFraction.ONE))
         }
         val box = SourceCondition(lower = cycle.associateWith { BigFraction.ZERO },
             upper = cycle.associateWith { BigFraction.ONE })
-        val source = SourceProofContext(objectiveScope.copy(condition = box), cycle.toSet(), edges,
+        val redundant = SourcePremise(SourceInequality(mapOf(cycle.first() to BigFraction.ofLong(2)),
+            BigFraction.ofLong(3)))
+        val premises = edges + (0 until 64).associate { "redundant$it" to redundant }
+        val source = SourceProofContext(objectiveScope.copy(condition = box), cycle.toSet(), premises,
             cycle.associateWith { BigFraction.MINUS_ONE })
 
         val result = LinearAuthority(SourceLpBudget(), retainLp = true, aggregateCuts = true).use {
@@ -44,7 +47,7 @@ class LinearAuthorityZeroHalfCutsTest {
 
         val evidence = assertNotNull(result.bound)
         assertEquals(SourceValue.Rational(BigFraction.ofLong(-2)), assertIs<SourceClaim.Bound>(evidence.claim).value)
-        assertEquals(setOf(CutFamily.SOURCE_ZERO_HALF), result.cutBoundFamilies)
+        assertTrue(CutFamily.SOURCE_ZERO_HALF in result.cutBoundFamilies)
         assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source.withLinearAuthority()).verify(evidence))
     }
 
@@ -65,7 +68,7 @@ class LinearAuthorityZeroHalfCutsTest {
         val template = assertNotNull(LinearAuthorityTemplate.prepare(pinned, ExecutionControl.Never))
         val pinnedQuery = assertNotNull(LinearAuthorityQuery.prepare(pinned, template, ExecutionControl.Never))
         val freeQuery = assertNotNull(LinearAuthorityQuery.prepare(source, template, ExecutionControl.Never))
-        val point = mapOf(x to 0.5, y to 0.5, z to 0.5, pin to 1.0)
+        val point = mapOf(x to 0.75, y to 0.75, z to 0.25, pin to 1.5)
 
         val cut = LinearAuthorityZeroHalfCuts(point, ExecutionControl.Never, LinearAuthorityAggregateLimits(),
             observe = { _, _ -> }).discover(pinnedQuery, source.premiseCount, 1).single()
@@ -79,6 +82,28 @@ class LinearAuthorityZeroHalfCutsTest {
         assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(source).verify(
             SourceEvidence(scope, SourceClaim.Consequence(expected), cut.derivation)))
         assertTrue(free.isEmpty())
+    }
+
+    @Test
+    fun `zero half discovery should continue past a row that exceeds its scalar allowance`() {
+        val unrelated = SourceCoordinate(SourceCoordinate.Kind.Integer, cycle.size)
+        val premises = linkedMapOf("wide" to SourcePremise(SourceInequality(
+            mapOf(unrelated to BigFraction.MINUS_ONE), BigFraction.ofLong(-15), strict = true)))
+        for (index in cycle.indices) {
+            premises["edge$index"] = SourcePremise(SourceInequality(mapOf(cycle[index] to BigFraction.ONE,
+                cycle[(index + 1) % cycle.size] to BigFraction.ONE), BigFraction.ONE))
+        }
+        val source = SourceProofContext(scope, cycle.toSet() + unrelated, premises)
+        val template = assertNotNull(LinearAuthorityTemplate.prepare(source, ExecutionControl.Never))
+        val query = assertNotNull(LinearAuthorityQuery.prepare(source, template, ExecutionControl.Never))
+        val point = cycle.associateWith { 0.5 } + (unrelated to 15.0)
+
+        val limits = LinearAuthorityAggregateLimits(scalarBits = 4)
+        val cuts = LinearAuthorityZeroHalfCuts(point, ExecutionControl.Never, limits, observe = { _, _ -> })
+            .discover(query, source.premiseCount, 1)
+
+        assertEquals(SourceInequality(cycle.associateWith { BigFraction.ONE }, BigFraction.ofLong(2)),
+            cuts.single().inequality)
     }
 
     @Test

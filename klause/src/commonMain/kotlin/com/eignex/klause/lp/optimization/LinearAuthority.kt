@@ -576,7 +576,7 @@ internal class LinearAuthority(
             else LinearAuthorityAggregateCuts.pointSourcePairLimits,
             point = point) else emptyList()
         if (funded()) return null
-        val zeroHalfCapacity = 64 - prepared.cuts?.rows.orEmpty().size - generated.size - additionalCuts.size
+        val zeroHalfCapacity = 64 - generated.size - additionalCuts.size
         val zeroHalf = if (generateAggregates && point != null && pointQuery != null && zeroHalfCapacity > 0 &&
             pointQuery.coordinates.all { it.kind == SourceCoordinate.Kind.Integer }
         ) {

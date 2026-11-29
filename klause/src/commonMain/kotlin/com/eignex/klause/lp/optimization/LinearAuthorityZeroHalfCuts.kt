@@ -90,7 +90,13 @@ internal class LinearAuthorityZeroHalfCuts(
                 if (index in query.inactive || (owner == null && cited.second !is SourceDerivation.Assumption)) {
                     continue
                 }
-                val row = input(owner, cited.first, cited.second, scanMeter) ?: continue
+                val row = try {
+                    input(owner, cited.first, cited.second, scanMeter)
+                } catch (stop: AggregateStop) {
+                    if (stop.reason != "ScalarLimit") throw stop
+                    observe("ZeroHalfInputScalarLimit", 1L)
+                    null
+                } ?: continue
                 scanMeter.reserve(1L, 128L)
                 inputs += row
                 observe(if (row.source.supportSize == 1) "ZeroHalfTightBounds" else "ZeroHalfTightRows", 1L)
@@ -124,6 +130,7 @@ internal class LinearAuthorityZeroHalfCuts(
         }
         val rounded = source.strict || scaledRhs.den != BIG_ONE
         val rhs = if (rounded) roundedRhs(scaledRhs, source.strict, meter) else scaledRhs
+        val rounding = if (rounded) meter.add(scaledRhs, rhs.negated()).toDouble() else 0.0
         var slack = rhs.toDouble()
         meter.reserve(1L, 32L + source.supportSize * 8L)
         val columns = IntArray(source.supportSize)
@@ -139,7 +146,7 @@ internal class LinearAuthorityZeroHalfCuts(
             true
         }
         // A half cut can gain at most one half unit over the integral row sum.
-        if (!integral || !slack.isFinite() || slack < -POINT_TOLERANCE || slack >= 1.0) return null
+        if (!integral || !slack.isFinite() || slack + rounding < -POINT_TOLERANCE || slack >= 1.0) return null
         meter.reserve(sortWork(size))
         columns.sort(0, size)
         return Input(owner, source, premise, scale, rhs, rounded, columns.copyOf(size), maxOf(0.0, slack))
