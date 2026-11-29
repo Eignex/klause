@@ -1,11 +1,13 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RationalPolynomialTest {
@@ -24,6 +26,63 @@ class RationalPolynomialTest {
         assertEquals(2, roots.size)
         assertEquals(0, algebraic.compare(roots[0], algebraic.rational(BigFraction.MINUS_ONE)))
         assertEquals(0, algebraic.compare(roots[1], algebraic.rational(BigFraction.ONE)))
+    }
+
+    @Test
+    fun `root isolation should resume its exact sparse Sturm computation`() {
+        val low = BigFraction.MINUS_ONE
+        val high = BigFraction.ONE
+        val polynomial = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.ONE, low),
+            PolynomialTerm(Monomial.of(mapOf(0 to 65_536)), high),
+        ))
+        val existing = AlgebraicArithmetic().specialize(polynomial, 0, emptyMap())
+        val uninterrupted = ArithmeticBudget(ExecutionControl.Never, 100_000)
+        val resumed = ArithmeticBudget(ExecutionControl.Never, 100_000)
+        val expected = AlgebraicArithmetic(PolynomialArithmetic(uninterrupted)).roots(existing)
+        val algebraic = AlgebraicArithmetic(PolynomialArithmetic(resumed))
+        val pending = algebraic.prepareRoots(existing)
+        assertNull(pending.next())
+
+        var actual = pending.next()
+        while (actual == null) actual = pending.next()
+
+        assertEquals(uninterrupted.spent, resumed.spent)
+        assertEquals(expected.map { it.interval }, actual.map { it.interval })
+    }
+
+    @Test
+    fun `cancelling a suspended sparse isolation should withhold roots`() {
+        val polynomial = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.ONE, BigFraction.MINUS_ONE),
+            PolynomialTerm(Monomial.of(mapOf(0 to 65_536)), BigFraction.ONE),
+        ))
+        val existing = AlgebraicArithmetic().specialize(polynomial, 0, emptyMap())
+        var stop = false
+        val algebraic = AlgebraicArithmetic(PolynomialArithmetic(ExecutionControl { stop }))
+        val pending = algebraic.prepareRoots(existing)
+        assertNull(pending.next())
+        stop = true
+
+        assertFailsWith<PolynomialInterrupted> { pending.next() }
+    }
+
+    @Test
+    fun `sparse isolation should exhaust the same allowance after suspension`() {
+        val polynomial = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.ONE, BigFraction.MINUS_ONE),
+            PolynomialTerm(Monomial.of(mapOf(0 to 65_536)), BigFraction.ONE),
+        ))
+        val existing = AlgebraicArithmetic().specialize(polynomial, 0, emptyMap())
+        val allowance = ArithmeticBudget(ExecutionControl.Never, 200)
+        val algebraic = AlgebraicArithmetic(PolynomialArithmetic(allowance))
+        val pending = algebraic.prepareRoots(existing)
+        assertNull(pending.next())
+
+        assertFailsWith<PolynomialInterrupted> {
+            repeat(64) { check(pending.next() == null) }
+        }
+        assertEquals(200L, allowance.spent)
     }
 
     @Test

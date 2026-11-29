@@ -11,6 +11,7 @@ import com.eignex.klause.theory.qfnra.PolynomialSigns.NEGATIVE_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.POSITIVE_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.ZERO_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.relationSigns
+import com.eignex.klause.util.resumeArithmetic
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.numbers.BigFraction
 
@@ -135,7 +136,7 @@ private class CadFrame(
     var nextCell: Long = 0
 }
 
-private fun liftFrame(
+private suspend fun SequenceScope<PolynomialCellSearchResult?>.liftFrame(
     projection: PolynomialProjection,
     level: Int,
     coordinates: Map<Int, AlgebraicReal>,
@@ -151,14 +152,16 @@ private fun liftFrame(
     projection.rootSection(level)?.let {
         val specialized = algebraic.specialize(it.polynomial, variable, coordinates)
         // A lost leading degree violates this region's source nonzero premises.
-        val roots = if (specialized.degree == it.degree) algebraic.roots(specialized) else emptyList()
+        val roots = if (specialized.degree == it.degree) {
+            resumeArithmetic(algebraic.prepareRoots(specialized))
+        } else emptyList()
         return CadFrame(level, variable, roots, rootsOnly = true)
     }
     val roots = mutableListOf<AlgebraicReal>()
     for (polynomial in projection.polynomials(level)) {
         arithmetic.step()
         val specialized = algebraic.specialize(polynomial, variable, coordinates)
-        if (!specialized.isZero) roots.addAll(algebraic.roots(specialized))
+        if (!specialized.isZero) roots.addAll(resumeArithmetic(algebraic.prepareRoots(specialized)))
     }
     roots.sortWith(Comparator { left, right -> algebraic.compare(left, right) })
     val distinct = mutableListOf<AlgebraicReal>()

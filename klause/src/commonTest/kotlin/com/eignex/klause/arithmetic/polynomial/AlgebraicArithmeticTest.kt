@@ -26,6 +26,70 @@ class AlgebraicArithmeticTest {
     }
 
     @Test
+    fun `a sparse root should preserve cheap enclosure checks on smaller powers`() {
+        val defining = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.ONE, BigFraction.ofLong(-2)),
+            PolynomialTerm(Monomial.of(mapOf(0 to 65_536)), BigFraction.ONE),
+        ))
+        val root = arithmetic.roots(arithmetic.specialize(defining, 0, emptyMap())).last()
+        val checking = AlgebraicArithmetic(PolynomialArithmetic(ArithmeticBudget(ExecutionControl.Never, 200)))
+        val positive = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.ONE, BigFraction.ONE),
+            PolynomialTerm(Monomial.of(mapOf(0 to 1_000)), BigFraction.ONE),
+        ))
+
+        assertEquals(1, checking.pointEvaluation(mapOf(0 to root)).signAt(positive))
+    }
+
+    @Test
+    fun `a sparse remainder enclosure should settle the witness sign before gcd`() {
+        val defining = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.ONE, BigFraction.ofLong(-2)),
+            PolynomialTerm(Monomial.of(mapOf(0 to 65_536)), BigFraction.ONE),
+        ))
+        val root = arithmetic.roots(arithmetic.specialize(defining, 0, emptyMap())).last()
+        val checking = AlgebraicArithmetic(PolynomialArithmetic(ArithmeticBudget(ExecutionControl.Never, 200)))
+        val positive = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.ONE, BigFraction.ONE),
+            PolynomialTerm(Monomial.of(mapOf(0 to 65_537)), BigFraction.ONE),
+        ))
+
+        assertEquals(1, checking.pointEvaluation(mapOf(0 to root)).signAt(positive))
+    }
+
+    @Test
+    fun `cancelled wide terms should preserve the retained univariate check`() {
+        val x = Monomial.of(mapOf(0 to 65_536))
+        val y = Monomial.of(mapOf(1 to 65_536))
+        val constant = PolynomialTerm(Monomial.ONE, BigFraction.ofLong(-2))
+        val source = Polynomial.of(listOf(
+            PolynomialTerm(x, BigFraction.ONE), PolynomialTerm(y, BigFraction.ONE),
+            PolynomialTerm(x, BigFraction.MINUS_ONE), constant,
+        ))
+        val root = arithmetic.roots(arithmetic.specialize(source, 1, emptyMap())).last()
+        val checking = AlgebraicArithmetic(PolynomialArithmetic(ArithmeticBudget(ExecutionControl.Never, 200)))
+
+        assertEquals(0, checking.pointEvaluation(mapOf(1 to root)).signAt(source))
+    }
+
+    @Test
+    fun `unit interval bounds should settle a wide sign before division`() {
+        val defining = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.ONE, BigFraction.ofLong(-2).reciprocal()),
+            PolynomialTerm(Monomial.of(mapOf(0 to 65_536)), BigFraction.ONE),
+        ))
+        val root = arithmetic.roots(arithmetic.specialize(defining, 0, emptyMap())).last()
+        val narrowed = arithmetic.splitAt(root, BigFraction.ONE)
+        val checking = AlgebraicArithmetic(PolynomialArithmetic(ArithmeticBudget(ExecutionControl.Never, 200)))
+        val positive = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.ONE, BigFraction.ONE),
+            PolynomialTerm(Monomial.of(mapOf(0 to 100_000_000)), BigFraction.ONE),
+        ))
+
+        assertEquals(1, checking.pointEvaluation(mapOf(0 to narrowed)).signAt(positive))
+    }
+
+    @Test
     fun `independent point signs should avoid algebraic image elimination`() {
         val coordinates = mapOf(
             0 to arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last(),

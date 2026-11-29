@@ -111,6 +111,10 @@ internal class PolynomialArithmetic(
 
     fun prepareMultiply(left: Polynomial, right: Polynomial): Iterator<Polynomial?> = execution.iterator(sequence {
         step()
+        if (left.isZero || right.isZero) {
+            yield(Polynomial.ZERO)
+            return@sequence
+        }
         val leftTerms = left.terms
         val rightTerms = right.terms
         val merged = mutableMapOf<Monomial, BigFraction>()
@@ -290,6 +294,27 @@ internal class PolynomialArithmetic(
         if (n == 0) return@operation power(b[0], m)
         return@operation determinant(matrix(a, b, 0))
     }
+
+    fun prepareResultant(left: Polynomial, right: Polynomial, variable: Int): Iterator<Polynomial?> =
+        execution.iterator(sequence {
+            step()
+            if (left.isZero || right.isZero) {
+                yield(Polynomial.ZERO)
+                return@sequence
+            }
+            val a = coefficients(left, variable)
+            val b = coefficients(right, variable)
+            if (a.lastIndex == 0 || b.lastIndex == 0) {
+                yield(if (a.lastIndex == 0) power(a[0], b.lastIndex) else power(b[0], a.lastIndex))
+                return@sequence
+            }
+            val determinant = prepareDeterminant(matrix(a, b, 0))
+            while (true) {
+                val stage = determinant.next()
+                yield(stage)
+                if (stage != null) return@sequence
+            }
+        }.iterator())
 
     fun principalSubresultants(left: Polynomial, right: Polynomial, variable: Int): List<Polynomial> =
         execution.operation {
