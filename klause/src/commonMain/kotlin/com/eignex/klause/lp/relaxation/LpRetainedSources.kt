@@ -318,6 +318,12 @@ internal class LpRetainedSources(
                 }
             }
             epoch++
+            val previous = bindings[index]
+            if (previous != null && hasSameRows(previous, fragment, source, mapped, state.rows)) {
+                if (state.depth > 0 && saved.add(index)) changes.add(Change(state.depth, index, previous))
+                next[index] = Binding(emission, mapped, previous.rows)
+                continue
+            }
             val rowTerms = Array(source.m) { ArrayList<Pair<Int, ExactLpNumber>>() }
             val rhs = List(source.m) { source.rhs(it) }.toMutableList()
             for (local in mapped.indices) {
@@ -351,7 +357,6 @@ internal class LpRetainedSources(
                     permanent.add(id)
                 }
             }
-            val previous = bindings[index]
             previous?.let {
                 for (local in it.rows.indices) {
                     if (local !in it.emission.relaxation.realUpperRows) retired.add(it.rows[local])
@@ -410,6 +415,23 @@ internal class LpRetainedSources(
             cached = null
             compactionView = null
         }
+    }
+
+    private fun hasSameRows(
+        previous: Binding,
+        fragment: LpRelaxation,
+        source: ExactLpModel,
+        mapped: IntArray,
+        rows: LpScopedRows,
+    ): Boolean {
+        val old = previous.emission.relaxation
+        if (source.m == 0 || source.m != previous.rows.size || !mapped.contentEquals(previous.columns) ||
+            old.realUpperRows != fragment.realUpperRows || !old.rowFactorIds.contentEquals(fragment.rowFactorIds)
+        ) return false
+        // Equal emissions can share a row while the source trail still owns it.
+        if (previous.rows.any { id -> rows.index(id).let { it < 0 || !rows.row(it).active } }) return false
+        val authority = old.model.authoritativeModel() ?: return false
+        return source.sameAuthority(authority)
     }
 
     private fun checkCancellation(cancellation: ExecutionControl) {
