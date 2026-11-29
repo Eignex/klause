@@ -7,7 +7,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.linearRows
@@ -371,12 +370,9 @@ internal class AffineWorkingSet(
         return minTouched
     }
 
-    fun alias(problem: Problem, ranges: ColumnRanges, c: AffineCandidate): Int {
-        val boolMap = IntArray(problem.numBoolVars) { it }
-        val intMap = IntArray(problem.numIntVars) { it }
+    fun alias(boolCount: Int, ranges: ColumnRanges, c: AffineCandidate): Int {
         val y = c.termVars[0]
-        intMap[c.x] = y
-        val mapping = VarRemap(boolMap, intMap)
+        val mapping = VarRemap.intAlias(boolCount, intOcc.size, c.x, y)
         // A factor holding both `x` and `y` coalesces to one `y`, so `y`'s entries are re-derived after remapping.
         val occX = intOcc[c.x]
         val touched = IntArray(occX.size) { occX[it] }
