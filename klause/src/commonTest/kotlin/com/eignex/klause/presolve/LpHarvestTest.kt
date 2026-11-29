@@ -258,11 +258,16 @@ class LpHarvestTest {
     @Test
     fun `component proof admission should decline tolerance on scaled integer rows`() {
         val tolerance = SourceTolerance(absolute = SemanticRational.of(bigIntOf(1), bigIntOf(10)))
-        val semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve()
-        val problem = coverSystem(independentRows = 24).withExactRows(denominator = 10L)
-            .withSourceSemantics(semantics).bake()
+        val source = coverSystem(independentRows = 24).withExactRows(denominator = 10L)
+        val policies = listOf(
+            SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance),
+            SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous, feasibilityTolerance = tolerance),
+        )
 
-        assertFalse(problem.admitsPresolveComponentProof())
+        for (policy in policies) {
+            val problem = source.withSourceSemantics(policy.resolve()).bake()
+            assertFalse(problem.admitsPresolveComponentProof(), policy.format.toString())
+        }
     }
 
     @Test
