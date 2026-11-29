@@ -269,7 +269,7 @@ class MpsModeTest {
     }
 
     @Test
-    fun `nonzero underflow should decline MPS under either certification policy`() {
+    fun `underflow should follow the selected MPS numeric authority`() {
         val source = File.createTempFile("mps-underflow-numerical", ".mps").apply {
             writeText(
                 "ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 1e-400\n" +
@@ -277,11 +277,12 @@ class MpsModeTest {
             )
             deleteOnExit()
         }
-        for (flags in listOf(emptyArray(), arrayOf("--exact"))) {
+        for (exact in listOf(false, true)) {
+            val flags = if (exact) arrayOf("--exact") else emptyArray()
             val loaded = MpsMode.newSession().load(
                 source.absolutePath,
                 CommonOptions().apply {
-                    exact = flags.isNotEmpty()
+                    this.exact = exact
                     sourceOptions.smallCoefficient = SemanticRational.ZERO
                 },
             )
@@ -292,8 +293,10 @@ class MpsModeTest {
             }
 
             val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
-            assertEquals(SourceExecutionKind.LINEAR, SourceSetup.executionKind(invocation))
-            assertTrue("s UNKNOWN" in text.lines(), text)
+            val kind = if (exact) SourceExecutionKind.LINEAR else SourceExecutionKind.FINITE
+            val verdict = if (exact) "s UNKNOWN" else "s UNSATISFIABLE"
+            assertEquals(kind, SourceSetup.executionKind(invocation))
+            assertTrue(verdict in text.lines(), text)
             assertTrue("c solvePipeline=linear-source" in text.lines(), text)
             assertFalse("declaredTheoryRoute=" in text, text)
             assertFalse(text.lines().any { it.startsWith("v ") }, text)
