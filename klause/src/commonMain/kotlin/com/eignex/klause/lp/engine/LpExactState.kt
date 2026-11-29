@@ -131,6 +131,7 @@ internal class LpExactState internal constructor(
     val model: ExactLpModel
     val conflict: LpBoundConflict?
     val trailStorageUnits: Long
+    val witnessUpperBound: Long
 
     internal fun probeBound(column: Int, upper: Boolean, endpoint: Long, meter: LpProjectionMeter): LpExactState? {
         if (column !in 0 until model.n || boundRevision == Long.MAX_VALUE) return null
@@ -184,7 +185,7 @@ internal class LpExactState internal constructor(
             changedBounds = emptySet()
             trailStorageUnits = activeAssertions.sumOf { it.storageUnits() } + scopeMarks.size
             validateRows()
-            validateAssertions(0)
+            witnessUpperBound = validateAssertions(0, -1L)
             lower = arrayOfNulls(baseModel.numVars)
             upper = arrayOfNulls(baseModel.numVars)
             for (j in 0 until baseModel.numVars) seedDeclared(j, previous)
@@ -201,7 +202,7 @@ internal class LpExactState internal constructor(
             }
             for (index in shared until activeAssertions.size) storage += activeAssertions[index].storageUnits()
             trailStorageUnits = storage
-            validateAssertions(shared)
+            witnessUpperBound = validateAssertions(shared, source.witnessUpperBound)
             val touched = HashSet<Int>()
             for (index in shared until source.activeAssertions.size) touched.add(source.activeAssertions[index].column)
             for (index in shared until activeAssertions.size) touched.add(activeAssertions[index].column)
@@ -263,22 +264,40 @@ internal class LpExactState internal constructor(
     }
 
     // Checks the assertions from [from] on; the ones before it were checked when the state that shares them was built.
-    private fun validateAssertions(from: Int) {
-        val witnesses = LongHashSet()
+    private fun validateAssertions(from: Int, earlierWitnessBound: Long): Long {
+        if (from == activeAssertions.size) return earlierWitnessBound
+        var scope = depthAtAssertion(from)
+        var upperBound = earlierWitnessBound
+        var ordered = true
         for (index in from until activeAssertions.size) {
             val assertion = activeAssertions[index]
+            while (scope < scopeMarks.size && scopeMarks[scope] <= index) scope++
             require(assertion.column in 0 until baseModel.numVars && assertion.witness >= 0L)
             require(assertion.column < baseModel.n || rows.row(assertion.column - baseModel.n).active)
             require(
                 assertion.column < baseModel.n ||
                     assertion.depth >= (rows.row(assertion.column - baseModel.n).depth ?: 0),
             )
-            require(assertion.depth == scopeMarks.count { it <= index })
-            require(witnesses.add(assertion.witness))
+            require(assertion.depth == scope)
+            ordered = ordered && assertion.witness > upperBound
+            upperBound = maxOf(upperBound, assertion.witness)
         }
-        if (from > 0 && !witnesses.isEmpty()) {
+        if (!ordered) {
+            val witnesses = LongHashSet()
+            for (index in from until activeAssertions.size) require(witnesses.add(activeAssertions[index].witness))
             for (index in 0 until from) require(activeAssertions[index].witness !in witnesses)
         }
+        return upperBound
+    }
+
+    private fun depthAtAssertion(index: Int): Int {
+        var lower = 0
+        var upper = scopeMarks.size
+        while (lower < upper) {
+            val middle = lower + (upper - lower) / 2
+            if (scopeMarks[middle] <= index) lower = middle + 1 else upper = middle
+        }
+        return lower
     }
 
     private fun sharedPrefix(before: List<LpBoundAssertion>): Int {

@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.pollStop
+import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
@@ -38,7 +39,8 @@ internal class LpBoundTrail(initial: LpExactState) {
     ): Boolean {
         if (token.admission?.exhausted == true || token.pollStop() || column !in 0 until state.model.numVars ||
             (column >= state.model.n && !state.rows.row(column - state.model.n).active) || witness < 0L ||
-            state.assertionView.any { it.witness == witness } || state.boundRevision == Long.MAX_VALUE
+            (witness <= state.witnessUpperBound && state.assertionView.any { it.witness == witness }) ||
+            state.boundRevision == Long.MAX_VALUE
         ) {
             return false
         }
@@ -62,7 +64,10 @@ internal class LpBoundTrail(initial: LpExactState) {
             return assertUnprojectedBounds(assertions, token)
         }
         val before = state.assertionView
-        val witnesses = before.mapTo(HashSet()) { it.witness }
+        val witnesses = LongHashSet()
+        val earlierWitnesses by lazy {
+            LongHashSet().apply { for (assertion in before) add(assertion.witness) }
+        }
         val lower = Array(state.model.numVars) { state.activeSide(it, false) }
         val upper = Array(state.model.numVars) { state.activeSide(it, true) }
         val changed = LinkedHashSet<Int>()
@@ -73,6 +78,7 @@ internal class LpBoundTrail(initial: LpExactState) {
             if ((stride.due() && token()) || assertion.column !in lower.indices || assertion.depth != state.depth ||
                 (assertion.column >= state.model.n && !state.rows.row(assertion.column - state.model.n).active) ||
                 assertion.witness < 0L || !witnesses.add(assertion.witness) ||
+                (assertion.witness <= state.witnessUpperBound && assertion.witness in earlierWitnesses) ||
                 state.boundRevision > Long.MAX_VALUE - count - 1L
             ) {
                 return LpBoundBatchResult.Declined(count + 1)
