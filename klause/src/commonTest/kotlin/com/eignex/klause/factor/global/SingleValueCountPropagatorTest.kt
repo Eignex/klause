@@ -13,9 +13,9 @@ import com.eignex.klause.propagation.setIntMinAsDecision
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class SingleValueCountPropagatorTest {
     @Test
@@ -62,8 +62,23 @@ class SingleValueCountPropagatorTest {
     }
 
     @Test
-    fun `resuming a saturated count should finish pending exclusions`() {
-        val size = 96
+    fun `successive finite grants should finish initializing a wide count`() {
+        val size = 192
+        val factor = GlobalCardinality(
+            IntArray(size) { it }, longArrayOf(1), countLow = intArrayOf(0), countHigh = intArrayOf(1),
+        )
+        val domains = Array(size) { IntDomain(if (it == 0) 1 else 0, 1) }
+        val state = PropagationState(Problem(0, size, domains, arrayOf(factor)), Assumptions.None)
+        state.beginRootFixpoint().forEach { }
+
+        finishAcrossFiniteGrants(state)
+
+        assertEquals(IntDomain(0, 0), state.intDomains[size - 1])
+    }
+
+    @Test
+    fun `successive finite grants should finish a saturated count with a branch reason`() {
+        val size = 192
         val factor = GlobalCardinality(
             IntArray(size) { it }, longArrayOf(1), countLow = intArrayOf(0), countHigh = intArrayOf(1),
         )
@@ -75,12 +90,18 @@ class SingleValueCountPropagatorTest {
         state.currentLevel = 1
         check(state.setIntMinAsDecision(0, 1))
         state.beginSeedFixpoint().forEach { }
-        var polls = 0
 
-        assertNull(state.advanceRootFixpoint(ExecutionControl { ++polls >= 2 }))
-        assertTrue(state.rootFixpointPending)
-        while (state.rootFixpointPending) assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+        finishAcrossFiniteGrants(state)
 
         assertEquals(IntDomain(0, 0), state.intDomains[size - 1])
+    }
+
+    private fun finishAcrossFiniteGrants(state: PropagationState) {
+        repeat(32) {
+            if (!state.rootFixpointPending) return
+            val start = state.work
+            assertNull(state.advanceRootFixpoint(ExecutionControl { state.work - start >= 64L }))
+        }
+        assertFalse(state.rootFixpointPending)
     }
 }
