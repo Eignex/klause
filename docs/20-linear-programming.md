@@ -848,6 +848,9 @@ sides, and pop restores bounds and deactivates scoped rows.
 Trail edits borrow owned immutable assertion lists for reading. An empty scope
 push shares its predecessor's captured list; changed assertions receive a fresh
 capture, and caller snapshots remain independent copies.
+The finite adapter opens skipped empty decision scopes in one numerical update
+while keeping each scope's retraction boundary and work debit. A batch of
+assertions validates depths with one traversal of the ordered scope marks.
 Witness cleanup reads that capture with primitive IDs after a pop; a rollback
 that leaves the LP scope unchanged keeps its witness map directly.
 Row appends share unchanged immutable matrix columns and validate the added entries.

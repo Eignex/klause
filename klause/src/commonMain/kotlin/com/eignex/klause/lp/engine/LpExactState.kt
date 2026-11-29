@@ -264,8 +264,11 @@ internal class LpExactState internal constructor(
 
     // Checks the assertions from [from] on; the ones before it were checked when the state that shares them was built.
     private fun validateAssertions(from: Int) {
+        if (from == activeAssertions.size) return
         val witnesses = LongHashSet()
+        var scopeDepth = 0
         for (index in from until activeAssertions.size) {
+            while (scopeDepth < scopeMarks.size && scopeMarks[scopeDepth] <= index) scopeDepth++
             val assertion = activeAssertions[index]
             require(assertion.column in 0 until baseModel.numVars && assertion.witness >= 0L)
             require(assertion.column < baseModel.n || rows.row(assertion.column - baseModel.n).active)
@@ -273,7 +276,7 @@ internal class LpExactState internal constructor(
                 assertion.column < baseModel.n ||
                     assertion.depth >= (rows.row(assertion.column - baseModel.n).depth ?: 0),
             )
-            require(assertion.depth == scopeMarks.count { it <= index })
+            require(assertion.depth == scopeDepth)
             require(witnesses.add(assertion.witness))
         }
         if (from > 0 && !witnesses.isEmpty()) {

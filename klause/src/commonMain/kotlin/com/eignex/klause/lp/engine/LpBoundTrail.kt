@@ -24,8 +24,21 @@ internal class LpBoundTrail(initial: LpExactState) {
         private set
 
     fun push(token: ExecutionControl = ExecutionControl.Never): Boolean {
-        if (token() || state.depth == Int.MAX_VALUE) return false
-        val next = snapshot(scopes = state.scopes + state.assertionView.size)
+        if (state.depth == Int.MAX_VALUE) return false
+        return pushTo(state.depth + 1, token)
+    }
+
+    fun pushTo(depth: Int, token: ExecutionControl = ExecutionControl.Never): Boolean {
+        if (token() || depth < state.depth) return false
+        if (depth == state.depth) return true
+        val assertionMark = state.assertionView.size
+        val scopes = state.scopes.toMutableList()
+        val stride = PollStride()
+        while (scopes.size < depth) {
+            if (stride.due() && token.pollStop()) return false
+            scopes.add(assertionMark)
+        }
+        val next = snapshot(scopes = scopes)
         return commit(next, token)
     }
 

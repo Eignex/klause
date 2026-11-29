@@ -157,6 +157,8 @@ internal class LpScopedSolver(
 
     fun push(token: ExecutionControl = cancellation): Boolean = edit(token) { it.push(token) }
 
+    fun pushTo(depth: Int, token: ExecutionControl): Boolean = edit(token) { it.pushTo(depth, token) }
+
     fun assertBound(
         column: Int,
         upper: Boolean,

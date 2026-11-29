@@ -248,9 +248,10 @@ internal class LpPropagator(
             if (!current.pop(depth, token)) return invalidate()
             retainWitnesses()
         }
-        while (current.state.depth < depth) {
-            onEdit(current.state.model.numVars.toLong())
-            if (!current.push(token)) return invalidate()
+        if (current.state.depth < depth) {
+            val crossedScopes = depth - current.state.depth
+            onEdit(crossedScopes.toLong() * current.state.model.numVars)
+            if (!current.pushTo(depth, token)) return invalidate()
         }
         return true
     }
