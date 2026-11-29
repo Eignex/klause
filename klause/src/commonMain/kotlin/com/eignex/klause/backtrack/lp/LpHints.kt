@@ -31,6 +31,7 @@ internal class LpHints(
     private var passivePoint: LpRelaxation? = null
     private var passiveState: LpExactState? = null
     private var freshRecord = false
+    private var componentRecord = false
     private var objectiveRecorded = false
     private var directionalChoice: VarRef? = null
     private var scopeModel: ExactLpModel? = null
@@ -379,7 +380,13 @@ internal class LpHints(
         recorded = false
     }
 
+    override fun recordComponent(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
+        record(relaxation, primal, duals)
+        componentRecord = true
+    }
+
     override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
+        componentRecord = false
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_POINT")
@@ -421,7 +428,7 @@ internal class LpHints(
     fun branchScore(varRef: VarRef): Double = branchScore(varRef.varId, varRef is VarRef.Bool)
 
     fun branchScore(id: Int, isBool: Boolean): Double {
-        if (!recorded) return Double.NaN
+        if (!recorded || (componentRecord && COMPONENT_VALUE_ONLY)) return Double.NaN
         val vals = if (isBool) boolVal else intVal
         if (id < 0 || id >= vals.size) return Double.NaN
         if ((if (isBool) boolStamp else intStamp)[id] != solveStamp) return Double.NaN
@@ -438,7 +445,7 @@ internal class LpHints(
     // the floor separates the LP point between the children. An integral value or a Boolean rounds toward the
     // LP. Lazy for integers, so a wide domain costs O(consumed).
     fun order(varRef: VarRef, values: Sequence<Long>): Sequence<Long> {
-        if (!recorded) return values
+        if (!recorded || (componentRecord && !COMPONENT_VALUE_ONLY)) return values
         val id = when (varRef) {
             is VarRef.IntVar -> varRef.varId
             is VarRef.Bool -> varRef.varId
@@ -462,6 +469,8 @@ internal class LpHints(
     }
 
     private companion object {
+        const val COMPONENT_VALUE_ONLY = true
+
         const val RC_TOL = 1e-7
 
         const val RC_DECAY = 0.9
