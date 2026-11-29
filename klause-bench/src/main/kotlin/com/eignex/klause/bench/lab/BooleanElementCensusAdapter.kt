@@ -196,8 +196,8 @@ internal object BooleanElementCensusSuite : BenchSuite {
         val lookups = problem.factors.filterIsInstance<Element>().filter { element ->
             element.arrIsVars && element.arr.all { entry ->
                 val id = entry.toInt()
-                val domain = problem.intDomains[id]
-                id in declared && domain.min >= 0L && domain.max <= 1L
+                val domain = problem.intDomainOrNull(id)
+                id in declared && domain != null && domain.min >= 0L && domain.max <= 1L
             }
         }
         val distinct = HashSet<Int>()
