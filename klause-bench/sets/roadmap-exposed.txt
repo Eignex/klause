@@ -272,3 +272,8 @@ klause-generated-4657-v2/metered-blending
 # Custody claim SHA-256: f806999b443b993e686f2803a82a3e28ecaac17948258c9cc33e7e68923d129f
 klause-generated-3839-annotation-v1/prism-load
 klause-generated-3839-annotation-v1/relay-shop
+
+# #4657 ordered first use covers two fresh MPS primaries and their related encodings.
+# Custody: https://github.com/Eignex/klause/issues/4695#issuecomment-7261015282
+klause-generated-4657-v3/canal-batches
+klause-generated-4657-v3/gauge-transfer
