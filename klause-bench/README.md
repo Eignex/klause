@@ -42,7 +42,7 @@ These manifests build `:klause-bench:installCliHarness` and run `LabAdapterKt` f
 `klause-bench/build/install/klause-bench-cli/lib/*`. That distribution contains the
 CLI driver and its shared recording helpers, without standalone profiling programs.
 Strict comparison identities cover every shipped bench class and dependency.
-Profiles and the other lab adapters use `:klause-bench:installDist`.
+Standalone profiles use `:klause-bench:installDist`.
 
 `ObjectiveSymmetryCapture` accepts exact `suite/problem` selections in a lab profile
 and records original-source identity, bounded default/protected preparation, and
