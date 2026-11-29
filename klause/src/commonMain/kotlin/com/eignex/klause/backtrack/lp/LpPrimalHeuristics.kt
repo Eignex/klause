@@ -405,7 +405,7 @@ internal fun LpEngine.lpFeasibilityPump(
     initial: Sample? = null,
     accept: (Sample) -> Sample? = { it },
 ): Sample? {
-    val components = if (automaticRootPumpComponents) PumpComponentOwner(this) else null
+    val components = if (automaticRootPumpComponents) PumpComponentOwner(this, objective) else null
     return components.use { feasibilityPump(objective, cancellation, initial, accept, it) }
 }
 
@@ -540,11 +540,13 @@ private fun LpEngine.solveRelaxation(
                 return null
             }
             var built: LpRelaxation? = null
-            primalRelaxer(obj).prepareBuild(SessionDomains(session), cancellation, onWork = {
-                val work = it * LpNodeOverhead.BUILD
-                noteNodeOverhead(work)
-                cancellation.charge(work)
-            }, onComplete = { built = it }).forEach { }
+            primalRelaxer(obj, stableObjectiveSupport = components?.objectiveSupport).prepareBuild(
+                SessionDomains(session), cancellation, onWork = {
+                    val work = it * LpNodeOverhead.BUILD
+                    noteNodeOverhead(work)
+                    cancellation.charge(work)
+                }, onComplete = { built = it },
+            ).forEach { }
             outcome = "BUILT"
             checkNotNull(built)
         } catch (_: LpAssemblyCancelled) {
@@ -570,9 +572,13 @@ private fun LpEngine.solveRelaxation(
     return relaxation to result.primal
 }
 
-private class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable {
+private class PumpComponentOwner(
+    private val engine: LpEngine,
+    private val initialObjective: LinearObjective,
+) : AutoCloseable {
     private var owner: LpScopedSolver? = null
     private var declined = false
+    val objectiveSupport: LinearObjective? get() = initialObjective.takeUnless { declined }
 
     fun solve(model: LpModel, token: ExecutionControl): FloatLpResult? {
         if (declined || token()) return null
@@ -597,7 +603,10 @@ private class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable {
             engine.noteNodeOverhead((current.metrics.measuredPreparationWork - before).coerceAtLeast(0L))
         }
         if (!ready) {
-            engine.sink.lp.observePrimalPhase("PRIMAL_LP_COMPONENT", "DECLINED", 0L)
+            val reason = if (existing == null) "PREPARATION_DECLINED" else if (!current.state.sameMatrix(state)) {
+                "LAYOUT_DECLINED"
+            } else "ADOPTION_DECLINED"
+            engine.sink.lp.observePrimalPhase("PRIMAL_LP_COMPONENT", reason, 0L)
             declined = true
             close()
             return null

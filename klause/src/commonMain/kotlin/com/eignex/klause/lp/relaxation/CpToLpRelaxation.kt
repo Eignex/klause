@@ -161,6 +161,7 @@ internal class CpToLpRelaxation(
     private val reuseTemplateMetadata: Boolean = false,
     private val earnTemplatePreparation: Boolean = false,
     private val omitBoundRows: Boolean = false,
+    private val stableObjectiveSupport: LinearObjective? = null,
     private val onTemplateWork: (Long) -> Unit = {},
 ) {
     private val elementIndexes = elementIndexes?.toSet()
@@ -803,36 +804,47 @@ internal class CpToLpRelaxation(
             }
         }.iterator()
 
+        // Materialize objective-only coordinates after factor columns when this owner changes objectives.
+        private suspend fun SequenceScope<Unit>.materializeObjective(
+            retained: LinearObjective?,
+            checkpoint: () -> Unit,
+        ) {
+            val obj = objective?.takeIf { emits(LpEmissionKind.OBJECTIVE) } ?: return
+            val integerSupport = retained?.intCoefficientValues
+            for (variable in 0 until maxOf(obj.intCoefficientValues.size, integerSupport?.size ?: 0)) {
+                if (obj.intCoefficientValues.getOrElse(variable) { 0L } != 0L ||
+                    integerSupport?.getOrElse(variable) { 0L }?.let { it != 0L } == true
+                ) intColumn(variable)
+                if ((variable + 1) % CONSTRUCTION_BATCH_SIZE == 0) {
+                    checkpoint()
+                    yield(Unit)
+                }
+            }
+            val booleanSupport = retained?.boolWeightValues
+            for (variable in 0 until maxOf(obj.boolWeightValues.size, booleanSupport?.size ?: 0)) {
+                if (obj.boolWeightValues.getOrElse(variable) { 0L } != 0L ||
+                    booleanSupport?.getOrElse(variable) { 0L }?.let { it != 0L } == true
+                ) boolColumn(variable)
+                if ((variable + 1) % CONSTRUCTION_BATCH_SIZE == 0) {
+                    checkpoint()
+                    yield(Unit)
+                }
+            }
+            for (variable in obj.realCoefficientValues.indices) {
+                if (obj.realCoefficientValues[variable] != 0.0) realColumn(variable)
+                if ((variable + 1) % CONSTRUCTION_BATCH_SIZE == 0) {
+                    checkpoint()
+                    yield(Unit)
+                }
+            }
+        }
+
         private suspend fun SequenceScope<Unit>.assembleBody(
             extraCuts: List<Cut>,
             checkpoint: () -> Unit,
         ): LpRelaxation {
             checkCancellation()
-            // Materialize objective-only variables, real columns included, so the relaxed objective is
-            // complete and its optimum a valid bound.
-            objective?.takeIf { emits(LpEmissionKind.OBJECTIVE) }?.let { obj ->
-                for (i in obj.intCoefficientValues.indices) {
-                    if (obj.intCoefficientValues[i] != 0L) intColumn(i)
-                    if ((i + 1) % CONSTRUCTION_BATCH_SIZE == 0) {
-                        checkpoint()
-                        yield(Unit)
-                    }
-                }
-                for (b in obj.boolWeightValues.indices) {
-                    if (obj.boolWeightValues[b] != 0L) boolColumn(b)
-                    if ((b + 1) % CONSTRUCTION_BATCH_SIZE == 0) {
-                        checkpoint()
-                        yield(Unit)
-                    }
-                }
-                for (r in obj.realCoefficientValues.indices) {
-                    if (obj.realCoefficientValues[r] != 0.0) realColumn(r)
-                    if ((r + 1) % CONSTRUCTION_BATCH_SIZE == 0) {
-                        checkpoint()
-                        yield(Unit)
-                    }
-                }
-            }
+            if (stableObjectiveSupport == null) materializeObjective(null, checkpoint)
             // Per-factor hulls come from the main loop below; only relaxations not owned by one factor live
             // here. Cone mode is the minimal linear+Boolean probe and skips them.
             if (!objectiveCone) {
@@ -901,6 +913,7 @@ internal class CpToLpRelaxation(
 
             if (booleanRlt && emits(LpEmissionKind.BOOLEAN_RLT)) buildBooleanRlt()
             attributeRows(-1)
+            stableObjectiveSupport?.let { materializeObjective(it, checkpoint) }
 
             val kinds = BooleanArray(colIsBool.size) { colIsBool[it] == 1 }
             val colVarIds = IntArray(colVarId.size) { colVarId[it] }
