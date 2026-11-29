@@ -65,6 +65,7 @@ internal object FixedWorkSatSuite : BenchSuite {
         val recipe: String,
         val traceRows: Int,
         val heapMiB: Int,
+        val learnedMemoryWork: Long?,
     ) {
         val processSeconds: Long get() = (warmups + 1L) * deadlineSeconds + PROCESS_MARGIN_SECONDS
 
@@ -101,8 +102,10 @@ internal object FixedWorkSatSuite : BenchSuite {
                 require(rows in 0..MAX_TRACE_ROWS) { "trace-rows must be in 0..$MAX_TRACE_ROWS" }
                 val heap = parameters["heap-mib"]?.toInt() ?: DEFAULT_HEAP_MIB
                 require(heap in MIN_HEAP_MIB..MAX_HEAP_MIB) { "heap-mib must be in $MIN_HEAP_MIB..$MAX_HEAP_MIB" }
+                val learnedMemoryWork = parameters["learned-memory-work"]?.toLong()
+                require(learnedMemoryWork == null || learnedMemoryWork >= 0L) { "learned-memory-work must be nonnegative" }
                 return Options(sources, seeds, FixedWorkUnit.of(parameters.getValue("unit")), limit, deadline,
-                    measurement, warmups, recipe, rows, heap)
+                    measurement, warmups, recipe, rows, heap, learnedMemoryWork)
             }
         }
     }
@@ -142,7 +145,7 @@ internal object FixedWorkSatSuite : BenchSuite {
         val source = out.resolve("source.cnf")
         Files.write(source, bytes)
         val request = FixedWorkRequest(source.toString(), sha256(bytes), seed, options.recipe, options.unit,
-            options.limit, options.deadlineSeconds * MILLIS, options.warmups, options.traceRows)
+            options.limit, options.deadlineSeconds * MILLIS, options.warmups, options.traceRows, options.learnedMemoryWork)
         val requestFile = out.resolve("request.json")
         Files.writeString(requestFile, Reports.json.encodeToString(FixedWorkRequest.serializer(), request) + "\n")
         val identity = identity(context, input, bytes)
@@ -313,7 +316,7 @@ internal object FixedWorkSatSuite : BenchSuite {
     private fun JsonObject.number(key: String): Long = requireNotNull(long(key)) { "Missing $key" }
 
     private val REQUIRED = setOf("unit", "limit", "deadline-seconds")
-    private val OPTIONAL = setOf("measurement", "warmups", "recipe", "trace-rows", "heap-mib")
+    private val OPTIONAL = setOf("measurement", "warmups", "recipe", "trace-rows", "heap-mib", "learned-memory-work")
     private const val IDENTITY = "identity.json"
     private const val LOG = "measure.log"
     private const val MAX_SEEDS = 8
