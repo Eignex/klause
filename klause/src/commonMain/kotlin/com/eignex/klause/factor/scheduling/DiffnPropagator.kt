@@ -13,6 +13,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedSub
 
 // A compulsory-part sweep over both axes using minimum dimensions
 // (after N. Beldiceanu and M. Carlsson, "Sweep as a Generic Pruning Technique Applied to the
@@ -49,9 +50,13 @@ internal class DiffnPropagator(
     override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars)
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
-        Region(state, atTrail, atLevel, payload[0] == 0).apply {
-            val bound = (payload[3].toLong() shl 32) or (payload[4].toLong() and 0xFFFFFFFFL)
-            moved(payload[1], lower = payload[2] == 1, bound = bound)
+        Region(state, atTrail, atLevel, payload[0] != 1).apply {
+            if (payload[0] == PAIR_REASON) {
+                pair(payload[1], payload[2])
+            } else {
+                val bound = (payload[3].toLong() shl 32) or (payload[4].toLong() and 0xFFFFFFFFL)
+                moved(payload[1], lower = payload[2] == 1, bound = bound)
+            }
         }.literals()
 
     // Rectangle origins and compulsory parts as of [atTrail] along one axis ([xAxis] primary), with the literals a
@@ -163,7 +168,7 @@ internal class DiffnPropagator(
         if (n < 2) return true
         // Forced overlap can survive without a compulsory part. Empty strict boxes also require separation.
         if (varSize || hasDegenerateFixedSize) {
-            pairConflictReason(state)?.let {
+            pairConflictReason(state, filterOrigins = varSize)?.let {
                 state.propagatorFailures[this] = it
                 return false
             }
@@ -297,7 +302,7 @@ internal class DiffnPropagator(
         }
     }
 
-    private fun pairConflictReason(state: PropagationState): IntArray? {
+    private fun pairConflictReason(state: PropagationState, filterOrigins: Boolean = false): IntArray? {
         for (i in 0 until n) {
             state.finiteWork.check()
             val wI = x.minimum(state, i)
@@ -308,20 +313,56 @@ internal class DiffnPropagator(
                 val wJ = x.minimum(state, j)
                 val hJ = y.minimum(state, j)
                 if (nonStrict && (x.canVanish(state, j, wJ) || y.canVanish(state, j, hJ))) continue
-                if (!forcedOverlap(state, x, i, j, wI, wJ) || !forcedOverlap(state, y, i, j, hI, hJ)) continue
-                return Region(state, state.undo.size, state.currentLevel, xAxis = true)
-                    .apply { pair(i, j) }.literals()
+                val xOptions = separationOptions(state, x, i, j, wI, wJ)
+                if (!filterOrigins && xOptions != 0) continue
+                val yOptions = separationOptions(state, y, i, j, hI, hJ)
+                if (xOptions == 0 && yOptions == 0) return pairReason(state, i, j)
+                if (filterOrigins && !filterSeparation(state, i, j, xOptions, yOptions)) {
+                    return pairReason(state, i, j)
+                }
             }
         }
         return null
     }
 
+    private fun pairReason(state: PropagationState, i: Int, j: Int): IntArray =
+        Region(state, state.undo.size, state.currentLevel, xAxis = true).apply { pair(i, j) }.literals()
+
     @Suppress("LongParameterList")
-    private fun forcedOverlap(state: PropagationState, axis: Axis, i: Int, j: Int, sizeI: Long, sizeJ: Long): Boolean {
+    private fun separationOptions(state: PropagationState, axis: Axis, i: Int, j: Int, sizeI: Long, sizeJ: Long): Int {
         val a = state.intDomains[axis.origins[i]]
         val b = state.intDomains[axis.origins[j]]
-        return beforeDiffnEnd(a.max, b.min, sizeJ) && beforeDiffnEnd(b.max, a.min, sizeI)
+        val firstBeforeSecond = !beforeDiffnEnd(b.max, a.min, sizeI)
+        val secondBeforeFirst = !beforeDiffnEnd(a.max, b.min, sizeJ)
+        return (if (firstBeforeSecond) 1 else 0) + (if (secondBeforeFirst) 2 else 0)
+    }
+
+    // A single viable direction makes separation a precedence, even when neither box has a compulsory part.
+    private fun filterSeparation(state: PropagationState, i: Int, j: Int, xOptions: Int, yOptions: Int): Boolean {
+        if (xOptions != 0 && yOptions != 0) return true
+        val options = xOptions + yOptions
+        if (options == 3) return true
+        val axis = if (xOptions != 0) x else y
+        val from = if (options == 1) i else j
+        val to = if (options == 1) j else i
+        val fromVar = axis.origins[from]
+        val toVar = axis.origins[to]
+        val size = axis.minimum(state, from)
+        val rightMin = saturatedAdd(state.intDomains[fromVar].min, size)
+        val leftMax = saturatedSub(state.intDomains[toVar].max, size)
+
+        fun reason(): IntArray? = when {
+            state.currentLevel == 0 -> null
+            state.undoLogging -> state.lazyReason(intArrayOf(PAIR_REASON, i, j))
+            else -> pairReason(state, i, j)
+        }
+        return (rightMin <= state.intDomains[toVar].min || state.tightenIntMin(toVar, rightMin, reason())) &&
+            (leftMax >= state.intDomains[fromVar].max || state.tightenIntMax(fromVar, leftMax, reason()))
     }
 
     private fun lastCell(origin: Long, size: Long): Long = saturatedAdd(origin, size - 1L)
+
+    private companion object {
+        const val PAIR_REASON = 2
+    }
 }

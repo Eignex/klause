@@ -247,6 +247,37 @@ class DiffnPropagatorTest {
     }
 
     @Test
+    fun `the only surviving separation should tighten both origins without compulsory parts`() {
+        val problem = Problem(0, 5, arrayOf(
+            IntDomain(0, 4), IntDomain(1, 5), IntDomain(0, 0), IntDomain(2, 3), IntDomain(4, 5),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1), ys = intArrayOf(2, 2), widths = longArrayOf(), heights = longArrayOf(1, 1),
+            widthVars = intArrayOf(3, 4),
+        )))
+
+        val result = assertIs<PropagationResult.Implied>(problem.propagate())
+
+        assertEquals(3L, result.intMaxOrNullCompat(0))
+        assertEquals(2L, result.intMinOrNullCompat(1))
+    }
+
+    @Test
+    fun `a forced order reason should entail its bounds with variable widths`() {
+        val problem = Problem(0, 5, arrayOf(
+            IntDomain(0, 4), IntDomain(1, 5), IntDomain(0, 0), IntDomain(1, 2), IntDomain(2, 4),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1), ys = intArrayOf(2, 2), widths = longArrayOf(), heights = longArrayOf(1, 1),
+            widthVars = intArrayOf(3, 4),
+        )))
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "diffn-forced-order") { state ->
+            state.tightenIntMin(3, 2) && state.tightenIntMin(4, 4)
+        }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
     fun `a variable sweep should retain the last long coordinate before an obstacle`() {
         val end = Long.MAX_VALUE
         val problem = Problem(0, 5, arrayOf(
