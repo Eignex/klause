@@ -54,8 +54,12 @@ class SolverInvocationTest {
     }
 
     @ParameterizedTest
-    @CsvSource("source-absolute-tolerance,0", "source-relative-tolerance,1/1000000", "source-tolerance-envelope,true")
-    fun `tolerance options should be passed as source flags`(name: String, value: String) {
+    @CsvSource(
+        "source-absolute-tolerance,0", "source-relative-tolerance,1/1000000", "source-tolerance-envelope,true",
+        "source-absolute-optimality-tolerance,1e-7", "source-relative-optimality-tolerance,1e-4",
+        "source-infinite-bound,1e20", "source-small-coefficient,1e-16", "source-large-coefficient,1e100",
+    )
+    fun `numerical source options should be passed as source flags`(name: String, value: String) {
         val command = solverCommand(SolverInvocation.Settings(params = listOf("$name=$value")))
 
         assertEquals(listOf("--$name", value), command.takeLast(2))
