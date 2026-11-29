@@ -637,7 +637,6 @@ repair capacity decreases that displace flow. If repair fails, the same graph
 recomputes a flow with the current capacities. Backtracking restores both the
 capacities and their flow.
 
-
 For dense variable-count graphs, the residual support check computes components
 on the cover values and the sink. Every variable has one incoming residual choice,
 from its assigned value. A two-edge path through a variable becomes an arc from

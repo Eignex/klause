@@ -66,8 +66,9 @@ internal class GccFlowBuilder {
         for (e in 0 until edgeCount) r[e] = cap[e]
         revCap = r
         if (variableCounts) {
-            coverResidual = GccCoverResidual.create(state, replay.supply.size, replay.minimum.size, replay.aboveMinimum[0])
-                ?.also { it.initialize(this, choices) }
+            coverResidual =
+                GccCoverResidual.create(state, replay.supply.size, replay.minimum.size, replay.aboveMinimum[0])
+                    ?.also { it.initialize(this, choices) }
         }
     }
 

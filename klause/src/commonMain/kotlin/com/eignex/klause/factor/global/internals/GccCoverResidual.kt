@@ -35,6 +35,7 @@ internal class GccCoverResidual private constructor(
         }
     }
 
+    // Choice pairs sit between the source-to-variable pairs and the first count arc.
     fun observes(edge: Int): Boolean = edge and 1 == 1 && edge >= 2 * variables && edge < firstCountEdge
 
     fun recordChoiceFlow(tail: Int, head: Int, flow: Int) {
