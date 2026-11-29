@@ -2,6 +2,8 @@
 
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.GrantObservation
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.IncumbentBootstrapSearch
@@ -140,6 +142,7 @@ class Portfolio(
     private val onProgress: ((PortfolioEvent) -> Unit)? = null,
 ) : PortfolioExecutor {
     internal var runTimeSource: TimeSource = TimeSource.Monotonic
+    internal var observedNodeBudget: NodeBudget? = null
     internal var workerExitReporting: Boolean = onProgress != null
     internal var invocationStarted: TimeMark? = null
     internal var reserveBeforeIncumbentOnly: Boolean = false
@@ -572,12 +575,15 @@ class Portfolio(
             if (diagnostics != null || claim.checkDue()) check(claim)
         }
 
+        observedNodeBudget?.observe(GrantObservation.PortfolioEnter)
         run.execute { claim ->
             val evaluationStarted = runTimeSource.markNow()
             val arm = claim.arm
             val worker = workers[arm]
             claim.hadIncumbent = incumbent.current() != null
             val opening = run.handles[arm] == null
+            observedNodeBudget?.observe(GrantObservation.WorkerAdmitted, arm.toLong(), claim.handleNodes,
+                if (opening) 1L else 0L)
             val armToken = segmentToken(worker, run.token, claim)
             val workerBound = {
                 val current = incumbent.current()
@@ -594,6 +600,8 @@ class Portfolio(
             }
             val handle = opened.getOrNull()
             val openingFailure = opened.exceptionOrNull()
+            observedNodeBudget?.observe(GrantObservation.WorkerOpened, arm.toLong(),
+                if (handle != null) 1L else 0L, if (openingFailure == null) 0L else 1L)
             if (opening && (handle != null || openingFailure != null)) {
                 claim.initializationNanos = setup.elapsedNow().inWholeNanoseconds
                 claim.initializationWork = handle?.initialWork
@@ -668,6 +676,12 @@ class Portfolio(
                 }.exceptionOrNull()
                 work = countedWork(claim, terminal?.stats)
             }
+            observedNodeBudget?.observe(GrantObservation.WorkerReturned, arm.toLong(), work, when (val result = terminal) {
+                is MinimizeResult.BestFound -> result.reason.ordinal.toLong()
+                is MinimizeResult.Unknown -> result.reason.ordinal.toLong()
+                null -> if (failure == null) -1L else -2L
+                else -> TerminationReason.SearchExhausted.ordinal.toLong()
+            })
             run.exits?.minimized(arm, terminal, failure)
             callbackFailure?.let { throw it }
             val failed = failure != null && failure !is SearchInitializationCancelled
@@ -847,7 +861,9 @@ class Portfolio(
                     run.retire(arm, retirementCause(failure))
                 }
             }
+            observedNodeBudget?.observe(GrantObservation.WorkerSettled, arm.toLong())
         }
+        observedNodeBudget?.observe(GrantObservation.PortfolioExit)
         val stats = run.folded()
         unbounded?.let { return it.copy(stats = stats) }
         // ExecutionControl or retirement stopped a still-open search: keep the incumbent (BestFound) or report Unknown.

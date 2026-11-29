@@ -189,7 +189,9 @@ class BacktrackSolver internal constructor(
                     activeExactCutoff = exactCutoff
                     exactCompletion = requireExactCompletion
                     activeCancellation = params.cancellation.withAccounting(cancellation) or cancellation
+                    params.nodeBudget?.observe(GrantObservation.RepairRebindEnter, detail = decisionBudget)
                     handle.rebind(assumptions, decisionBudget)
+                    params.nodeBudget?.observe(GrantObservation.RepairRebindExit, detail = decisionBudget)
                     best = null
                     terminal = null
                     started = true
@@ -208,7 +210,10 @@ class BacktrackSolver internal constructor(
                 terminal?.let { return it }
                 check(!closed) { "repair search is closed" }
                 check(started) { "no repair fragment has been started" }
+                val budget = params.nodeBudget
+                budget?.observe(GrantObservation.RepairTraversalEnter, detail = work)
                 if (activeCancellation()) {
+                    budget?.observe(GrantObservation.RepairTraversalExit, outcome = TerminationReason.Cancelled.ordinal.toLong())
                     return RepairSearchStep(best, TerminationReason.Cancelled).also { terminal = it }
                 }
                 val result = handle.runSlice(cancellation, millis, work) { best = it.sample }
@@ -220,6 +225,7 @@ class BacktrackSolver internal constructor(
                     result != null -> TerminationReason.SearchExhausted
                     else -> null
                 }
+                budget?.observe(GrantObservation.RepairTraversalExit, outcome = reason?.ordinal?.toLong() ?: -1L)
                 return RepairSearchStep(best, reason).also { if (reason != null) terminal = it }
             }
 

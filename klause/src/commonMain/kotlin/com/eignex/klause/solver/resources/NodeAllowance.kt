@@ -22,6 +22,8 @@ internal class NodeAllowance private constructor(
     private var children: List<NodeAllowance>? = null
 
     val spent: Long get() = saturatedAdd(used.value, pricedInstructions(moves.value))
+    val observedDecisions: Long get() = used.value
+    val observedInstructions: Long get() = moves.value
 
     internal fun spend() {
         record(nodes = 1L, instructions = 0L)

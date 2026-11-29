@@ -2,6 +2,7 @@ package com.eignex.klause.meta.alns
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.GrantObservation
 import com.eignex.klause.localsearch.AcceptanceCriterion
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -309,7 +310,9 @@ internal class Alns(
                 // counting deterministic, as LocalSearchSolver's counted restart does.
                 instructionsUsed += iterFlips
                 telemetry.outerAllowance += iterFlips
+                nodeBudget?.observe(GrantObservation.AlnsOuterEnter, iter.toLong(), iterFlips)
                 nodeBudget?.allowance?.spendMoves(iterFlips)
+                nodeBudget?.observe(GrantObservation.AlnsOuterExit, iter.toLong(), iterFlips)
                 pooled.acquire(bestSample, params.cancellation)?.let { sample ->
                     if (adopt(sample, publish = false)) onIncumbent?.invoke(result())
                 }
@@ -361,7 +364,11 @@ internal class Alns(
                     },
                 )
                 val repairStarted = TimeSource.Monotonic.markNow()
+                val repairNodes = telemetry.repairCpNodes
+                nodeBudget?.observe(GrantObservation.AlnsRepairEnter, iter.toLong(), repairIdx.toLong())
                 val repaired = repairOperators[repairIdx].repair(context)
+                nodeBudget?.observe(GrantObservation.AlnsRepairExit, iter.toLong(),
+                    telemetry.repairCpNodes - repairNodes)
                 telemetry.repairNanos += repairStarted.elapsedNow().inWholeNanoseconds
                 if (repaired == null) {
                     repairTrace?.finish(attempt, RepairEndpoint.Unresolved)

@@ -1918,9 +1918,12 @@ internal class ResumableMinimize(
         // and the solve-spanning nodeBudget.
         override val decisionBudget = SearchDecisionBudget {
             val withinSlice = --decisionLimit >= 0L
-            val budget = params.nodeBudget?.allowance ?: return@SearchDecisionBudget withinSlice
-            budget.spend()
-            withinSlice && !budget.exhausted()
+            val budget = params.nodeBudget ?: return@SearchDecisionBudget withinSlice
+            budget.allowance.spend()
+            val continues = withinSlice && !budget.exhausted()
+            if (!continues) budget.observe(GrantObservation.DecisionStop,
+                owner = if (rebindable) 1L else 0L, detail = decisionLimit)
+            continues
         }
         override val observer = brancher
         override val modelContinuation = if (rebindable) {
