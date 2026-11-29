@@ -1,0 +1,9 @@
+{
+  "main": "com.eignex.klause.bench.lab.IntegerAuthorityCutsAdapterKt",
+  "classpath": ["klause-bench/build/install/klause-bench/lib/*"],
+  "buildTasks": [":klause:stageLpProfileJvm", ":klause-bench:installDist"],
+  "jvmArgs": ["-Xmx256m", "-XX:ActiveProcessorCount=1"],
+  "runtime": {"java": 25, "tools": [], "environment": {}},
+  "sourceHistory": "snapshot",
+  "workspaceInputs": ["klause/build/lp-profile/jvm", "klause-bench/build/install"]
+}

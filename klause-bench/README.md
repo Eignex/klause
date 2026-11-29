@@ -159,6 +159,12 @@ all lifecycle costs. A lack of new candidates describes only that complete
 propositional control. Unsupported/partial views need an applicability or grant
 diagnosis; these observations do not retire the rebuilding objective.
 
+`lab/integer-authority-cuts.json` pairs fixed-node numerical frontier runs on
+seeded OPB cycle packing and matching cardinality sources. It records the root
+bound, cut work, checked frontier outcome and source bytes. Select `shapes`,
+`seeds` and `node-limit`. `aggregate=false` admits ordinary row cuts only.
+`incumbent=false` starts without the matching or stable-set witness.
+
 ## Build and run
 
 Lab workers seed the wrapper-pinned Gradle distribution through the JDK release-asset transport

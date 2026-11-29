@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
@@ -76,8 +77,8 @@ data class PolynomialTheoryParams(
     val maximumWork: Long? = null,
     /** Maximum dense coefficient count; null disables the cap subject to checked dimensions. */
     val maximumDenseCoefficients: Int? = 65536,
-    /** Maximum matrix cell count; null disables the cap subject to checked dimensions. */
-    val maximumMatrixCells: Long? = 262144,
+    /** Matrix cell ceiling. Minus one uses automatic admission, and null disables both ceilings. */
+    val maximumMatrixCells: Long? = PolynomialLimits.AUTOMATIC_MATRIX_CELLS,
     /** Wall-time token retained separately for the common termination reason. */
     val timeout: ExecutionControl = ExecutionControl.Never,
     /** External cooperative token, forwarding native charges once to its meter. */
@@ -88,7 +89,10 @@ data class PolynomialTheoryParams(
     init {
         require(maximumWork == null || maximumWork >= 0)
         require(maximumDenseCoefficients == null || maximumDenseCoefficients > 0)
-        require(maximumMatrixCells == null || maximumMatrixCells >= 0)
+        require(
+            maximumMatrixCells == null || maximumMatrixCells >= 0 ||
+                maximumMatrixCells == PolynomialLimits.AUTOMATIC_MATRIX_CELLS,
+        )
     }
 }
 
