@@ -995,11 +995,12 @@ class PropagationSession private constructor(
         row: IntegerConflictRow,
         lbd: Int,
         captureAttachment: Boolean = false,
+        contracted: Boolean = false,
     ): PropagationResult =
         registerAndPropagate(base = state.undoTop, attachmentStage = if (captureAttachment) "row" else null) {
             val before = state.work
             try {
-                state.addLearnedIntegerRow(row, lbd)
+                state.addLearnedIntegerRow(row, lbd, contracted)
             } finally {
                 state.integerRowAttachmentWork += state.work - before
             }
@@ -1009,7 +1010,8 @@ class PropagationSession private constructor(
         val publicationBase = state.undoTop
         val capture = state.arithmeticLearningTrace?.beginIntegerAttachment(state, decisionLevel) == true
         if (state.integerRowAdmission) {
-            val result = addLearnedIntegerRow(learned.row, learned.lbd, capture)
+            val result = addLearnedIntegerRow(learned.row, learned.lbd, capture,
+                contracted = learned.uncontracted != null)
             if (result is PropagationResult.Unsat || fixpointCancelled) return result
         } else {
             state.integerRowAdmissionsDeclined++
@@ -1444,6 +1446,9 @@ class PropagationSession private constructor(
             "learningIntegerPropagationWork" to it.integerRowPropagationWork,
             "learningIntegerPostInitialFires" to it.integerRowPostInitialFires,
             "learningIntegerPostInitialUsefulFires" to it.integerRowPostInitialUsefulFires,
+            "learningIntegerContractionAttempts" to it.integerContractionAttempts,
+            "learningIntegerContractedAdmitted" to it.integerContractedAdmitted,
+            "learningIntegerContractedLaterDeductions" to it.integerContractedLaterDeductions,
         ) else counts
     } ?: retiredLifecycle
 

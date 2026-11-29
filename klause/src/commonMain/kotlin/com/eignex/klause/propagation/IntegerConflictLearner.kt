@@ -70,28 +70,69 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
             row = event.combination.reduced(state, budget = budget) ?: event.combination
             if (row.minimum(state, budget = budget) <= row.bound) return decline("combination-lost-conflict")
-            val duplicate = state.learned.integerRows?.any {
-                budget.spend()
-                if (it.row.directionHash == row.directionHash) budget.spend(row.variables.size.toLong())
-                it.row.subsumes(row)
-            } == true
-            if (duplicate) continue
-            val asserts = row.assertsAt(state, trail, budget)
+            if (alreadyRetained(row)) continue
+            val assertion = row.assertingIndexAt(state, trail, budget)
             state.arithmeticLearningTrace?.record("integer.assertion", target.toLong(), trail.toLong(),
-                if (asserts) 1 else 0)
-            if (!asserts) continue
-            val metadataSize = row.variables.size.toLong() + fallback.decisionLevels.size
-            budget.spend(work = metadataSize * (Long.SIZE_BITS - metadataSize.countLeadingZeroBits()),
-                bytes = metadataSize * 40)
-            val levels = row.variables.indices.map { index ->
-                budget.spend()
-                val variable = row.variables[index]
-                val lower = row.coefficients[index] > BIG_ZERO
-                val domain = state.intDomains[variable]
-                state.boundEstablishmentLevel(variable, if (lower) domain.min else domain.max, lower) ?: 0
-            }.plus(fallback.decisionLevels.toList()).distinct().sorted().toIntArray()
-            return ConflictAnalyzer.AnalysisResult.LearnedIntegerRow(row, target, levels.size, levels, fallback)
+                if (assertion >= 0) 1 else 0)
+            if (assertion < 0) continue
+            val learned = learnedAt(row, target, fallback)
+            if (row.variables.size < 2) return learned
+            return try {
+                val candidate = contract(row, row.variables[assertion], trail, used) ?: return learned
+                learnedAt(candidate, target, fallback, uncontracted = learned)
+            } catch (stop: ArithmeticLearningDeclined) {
+                state.arithmeticLearningTrace?.record("integer.decline.contraction-${stop.reason}")
+                learned
+            } catch (_: CheckedLongOverflowException) {
+                state.arithmeticLearningTrace?.record("integer.decline.contraction-overflow")
+                learned
+            }
         }
+    }
+
+    private fun alreadyRetained(row: IntegerConflictRow): Boolean = state.learned.integerRows?.any {
+        budget.spend()
+        if (it.row.directionHash == row.directionHash) budget.spend(row.variables.size.toLong())
+        it.row.subsumes(row)
+    } == true
+
+    private fun learnedAt(
+        row: IntegerConflictRow,
+        target: Int,
+        fallback: ConflictAnalyzer.AnalysisResult.Learned,
+        uncontracted: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? = null,
+    ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow {
+        val metadataSize = row.variables.size.toLong() + fallback.decisionLevels.size
+        budget.spend(work = metadataSize * (Long.SIZE_BITS - metadataSize.countLeadingZeroBits()),
+            bytes = metadataSize * 40)
+        val levels = row.variables.indices.map { index ->
+            budget.spend()
+            val variable = row.variables[index]
+            val lower = row.coefficients[index] > BIG_ZERO
+            val domain = state.intDomains[variable]
+            state.boundEstablishmentLevel(variable, if (lower) domain.min else domain.max, lower) ?: 0
+        }.plus(fallback.decisionLevels.toList()).distinct().sorted().toIntArray()
+        return ConflictAnalyzer.AnalysisResult.LearnedIntegerRow(row, target, levels.size, levels, fallback,
+            uncontracted)
+    }
+
+    private fun contract(row: IntegerConflictRow, assertion: Int, trail: Int,
+        used: Set<Pair<Int, Int>>): IntegerConflictRow? {
+        state.integerContractionAttempts++
+        state.arithmeticLearningTrace?.record("integer.contract", assertion.toLong())
+        val event = reason(row, used, keep = assertion) ?: return null
+        val candidate = event.combination.reduced(state, budget = budget) ?: event.combination
+        if (candidate.minimum(state, budget = budget) <= candidate.bound) return null
+        val coefficient = candidate.coefficient(assertion)
+        val lower = row.coefficient(assertion) < BIG_ZERO
+        if (coefficient == BIG_ZERO || (coefficient < BIG_ZERO) != lower) return null
+        val before = row.boundFor(state, assertion, trail, budget) ?: return null
+        val after = candidate.boundFor(state, assertion, trail, budget) ?: return null
+        if (if (lower) after < before else after > before) return null
+        val historical = state.domainAt(assertion, trail)
+        if (!state.inDomainAt(assertion, after, trail, historical) || alreadyRetained(candidate)) return null
+        state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
+        return candidate
     }
 
     private fun normalizedSource(source: IntegerSourceRow, useLo: Boolean): IntegerConflictRow? {
@@ -109,12 +150,13 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         forBoundReason: Boolean = false,
     ): IntegerSourceRow? = sources.source(factorId, trail, forBoundReason)
 
-    private fun reason(row: IntegerConflictRow, used: Set<Pair<Int, Int>>): BoundEvent? {
+    private fun reason(row: IntegerConflictRow, used: Set<Pair<Int, Int>>, keep: Int = -1): BoundEvent? {
         var candidates: LongArray? = null
         var count = 0
         for (index in row.variables.indices) {
             budget.spend()
             val variable = row.variables[index]
+            if (variable == keep) continue
             val lower = row.coefficients[index] > BIG_ZERO
             val factorId = if (lower) state.intMinReason[variable] else state.intMaxReason[variable]
             if (!state.hasIntegerArithmeticSource(factorId)) continue
@@ -155,7 +197,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             priorities[0] = priorities[remaining]
             sift(0, remaining)
             budget.spend()
-            qualifiedReason(row, index, (priority shr Int.SIZE_BITS).toInt())?.let { return it }
+            qualifiedReason(row, index, (priority shr Int.SIZE_BITS).toInt(), compact = keep >= 0)?.let { return it }
         }
         return null
     }
@@ -221,7 +263,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         }
     }
 
-    private fun qualifiedReason(row: IntegerConflictRow, index: Int, trail: Int): BoundEvent? {
+    private fun qualifiedReason(row: IntegerConflictRow, index: Int, trail: Int, compact: Boolean): BoundEvent? {
         val variable = row.variables[index]
         val lower = row.coefficients[index] > BIG_ZERO
         val marker = endpointMarker(row, index, trail) ?: return null
@@ -252,6 +294,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         if ((source.op == LinearOp.LE && !useLo) || (source.op == LinearOp.GE && useLo)) return null
         val sourceRow = normalizedSource(source, useLo) ?: return null
         if ((sourceRow.coefficient(variable) > BIG_ZERO) == lower) return null
+        if (compact && ((sourceRow.guard != Lit.NONE && sourceRow.guard != row.guard) ||
+                !supportSubset(sourceRow, row))) return null
         state.arithmeticLearningTrace?.row("integer.endpoint-row", sourceRow, state, marker[2])
         val proposed = sourceRow.boundFor(state, variable, marker[2], budget)
         if (proposed == null) {
@@ -281,6 +325,20 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
             marker[2].toLong(), if (roundedReason) 1L else 0L)
         return BoundEvent(sourceRow, marker[2], key, combination)
+    }
+
+    private fun supportSubset(source: IntegerConflictRow, conflict: IntegerConflictRow): Boolean {
+        if (source.variables.size > conflict.variables.size) return false
+        var position = 0
+        for (variable in source.variables) {
+            while (position < conflict.variables.size && conflict.variables[position] < variable) {
+                budget.spend()
+                position++
+            }
+            budget.spend()
+            if (position == conflict.variables.size || conflict.variables[position] != variable) return false
+        }
+        return true
     }
 
     private class BoundEvent(

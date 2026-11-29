@@ -98,8 +98,11 @@ internal class IntegerConflictRow private constructor(
         return if (next.fitsLong()) next.toLongExact() else null
     }
 
-    fun assertsAt(state: PropagationState, trail: Int, budget: ArithmeticLearningBudget? = null): Boolean {
-        if (!state.integerGuardTrueAt(guard, trail)) return false
+    fun assertsAt(state: PropagationState, trail: Int, budget: ArithmeticLearningBudget? = null): Boolean =
+        assertingIndexAt(state, trail, budget) >= 0
+
+    fun assertingIndexAt(state: PropagationState, trail: Int, budget: ArithmeticLearningBudget? = null): Int {
+        if (!state.integerGuardTrueAt(guard, trail)) return -1
         budget?.spend(bytes = variables.size.toLong() * 48)
         val domains = Array(variables.size) {
             visit(state, budget)
@@ -117,7 +120,7 @@ internal class IntegerConflictRow private constructor(
             scalar(state, budget, minimum, contribution)
             minimum += contribution
         }
-        if (minimum > bound) return false
+        if (minimum > bound) return -1
         for (index in variables.indices) {
             visit(state, budget)
             val coefficient = coefficients[index]
@@ -127,13 +130,13 @@ internal class IntegerConflictRow private constructor(
             val tightens = if (coefficient > BIG_ZERO) next < bigIntOf(domain.max) else next > bigIntOf(domain.min)
             // Admission certifies a raw bound assertion, without relying on sparse snapping.
             if (tightens && next.fitsLong() &&
-                state.inDomainAt(variables[index], next.toLongExact(), trail, domain)) return true
+                state.inDomainAt(variables[index], next.toLongExact(), trail, domain)) return index
         }
-        return false
+        return -1
     }
 
     private fun narrowAssertion(state: PropagationState, trail: Int, domains: Array<IntDomain>,
-        budget: ArithmeticLearningBudget?): Boolean? {
+        budget: ArithmeticLearningBudget?): Int? {
         if (!bound.fitsLong()) return null
         budget?.spend(bytes = variables.size.toLong() * Long.SIZE_BYTES)
         val contributions = LongArray(variables.size)
@@ -149,7 +152,7 @@ internal class IntegerConflictRow private constructor(
             contributions[index] = contribution
         }
         val upper = bound.toLongExact()
-        if (minimum > upper) return false
+        if (minimum > upper) return -1
         for (index in variables.indices) {
             visit(state, budget)
             state.checkIntegerWordWork(budget)
@@ -161,9 +164,9 @@ internal class IntegerConflictRow private constructor(
             val next = if (coefficient > 0) floorDivLong(residual, coefficient) else ceilDivLong(residual, coefficient)
             val domain = domains[index]
             val tightens = if (coefficient > 0) next < domain.max else next > domain.min
-            if (tightens && state.inDomainAt(variables[index], next, trail, domain)) return true
+            if (tightens && state.inDomainAt(variables[index], next, trail, domain)) return index
         }
-        return false
+        return -1
     }
 
     fun resolve(other: IntegerConflictRow, variable: Int,

@@ -299,6 +299,9 @@ class PropagationState private constructor(
     internal var integerRowPropagationWork = 0L
     internal var integerRowPostInitialFires = 0L
     internal var integerRowPostInitialUsefulFires = 0L
+    internal var integerContractionAttempts = 0L
+    internal var integerContractedAdmitted = 0L
+    internal var integerContractedLaterDeductions = 0L
     internal var arithmeticLearningLimits = ArithmeticLearningLimits()
     internal var factorAttribution: FactorAttribution? = null
     internal var historicalTableReasons = false

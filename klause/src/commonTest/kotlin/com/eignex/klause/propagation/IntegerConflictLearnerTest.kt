@@ -1029,6 +1029,22 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `an asserting row should contract through a supported bound reason`() {
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(intArrayOf(-1, 1), intArrayOf(0, 2), LinearOp.LE, 4),
+            ))).apply { enableIntegerRowLearning() }
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 3))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+        assertContentEquals(intArrayOf(0), learned.row.variables)
+        assertEquals(1L, learned.row.bound.toLongExact())
+    }
+
+    @Test
     fun `integer rounding that loses conflict should retain clause fallback`() {
         val native = PropagationSession(Problem(0, 2, arrayOf(IntDomain(0, 3), IntDomain(0, 2)), arrayOf(
             Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 3),

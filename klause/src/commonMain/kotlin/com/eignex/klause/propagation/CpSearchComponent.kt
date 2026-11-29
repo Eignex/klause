@@ -88,15 +88,19 @@ class CpSearchComponent(
     override val prefersNativeConflictAnalysis: Boolean
         get() = session.problem.numIntVars == 0 || when (val learned = lastConflict?.learnedClause) {
             is ConflictAnalyzer.AnalysisResult.LearnedPb -> usableMixedPb(learned)
-            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> usableIntegerRow(learned)
+            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> mappedIntegerRow(learned) != null
             else -> false
         }
 
-    private fun usableIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
-        val usable = checkIntegerRow(learned)
-        if (!usable) session.explanationState.arithmeticLearningTrace?.record(
-            "integer.decline.shared-assertion-or-premise")
-        return usable
+    private fun mappedIntegerRow(
+        learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow,
+    ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? {
+        if (checkIntegerRow(learned)) return learned
+        val uncontracted = learned.uncontracted
+        val state = session.explanationState
+        if (uncontracted != null && !state.runCancelled && checkIntegerRow(uncontracted)) return uncontracted
+        state.arithmeticLearningTrace?.record("integer.decline.shared-assertion-or-premise")
+        return null
     }
 
     private fun checkIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
@@ -576,7 +580,7 @@ class CpSearchComponent(
     ): ConflictAnalyzer.AnalysisResult.LearnedConstraint? = when {
         session.problem.numIntVars > 0 && learned is ConflictAnalyzer.AnalysisResult.LearnedPb &&
             !usableMixedPb(learned) -> learned.fallbackClause
-        learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow && !usableIntegerRow(learned) ->
+        learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> mappedIntegerRow(learned) ?:
             learned.fallbackClause
         else -> learned
     }

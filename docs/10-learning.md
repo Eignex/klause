@@ -457,6 +457,12 @@ Foreign unavailable bound premises keep clause analysis. A retained row suppress
 new consequence only with identical normalized coefficients, a stronger bound and an
 unconditional or identical guard; a duplicate intermediate can continue its derivation.
 
+After finding an asserting row, funded cancellation can remove another coordinate
+using a reason supported on the row's existing coordinates. The shorter consequence
+must keep the guard, the live conflict and at least the same raw bound on the selected
+historical assertion coordinate. The first row remains available if contraction runs
+out of local resources or cannot pass the mapped assertion and premise checks.
+
 Rows keep at most one distinct signed guard; a source needing a different guard
 cannot join the combination. A guarded row asserts only where its guard already holds at both
 the native and mapped shared target. An inactive guard withholds arithmetic
