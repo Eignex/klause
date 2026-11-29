@@ -486,7 +486,7 @@ class MpsSemanticsTest {
     @Test
     fun `a constraint coefficient within the small threshold should leave its row`() {
         val model = Mps.parse(
-            "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1\n Y COST 1 R 1e-20\nRHS\n RHS R 1\nENDATA",
+            "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R -1\n Y COST 1 R -1e-16\n Z R 0\nRHS\n RHS R 1\nENDATA",
         )
 
         val source = assertNotNull(model.toLinearSourceProblem())
@@ -496,9 +496,11 @@ class MpsSemanticsTest {
 
     @Test
     fun `a constraint coefficient reaching the large threshold should be rejected`() {
-        val model = Mps.parse("ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e100\nRHS\n RHS R 1\nENDATA")
+        for (coefficient in listOf("1e100", "-1e100")) {
+            val model = Mps.parse("ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R $coefficient\nRHS\n RHS R 1\nENDATA")
 
-        assertFailsWith<MpsLoweringException> { model.toLinearSourceProblem() }
+            assertFailsWith<MpsLoweringException>(coefficient) { model.toLinearSourceProblem() }
+        }
     }
 
     @Test
