@@ -95,7 +95,9 @@ internal object IntegerAuthorityCutsSuite : BenchSuite {
             .redirectOutput(report.resolve("$phase.log").toFile()).start()
         try {
             val remaining = deadline - System.nanoTime()
-            check(remaining > 0L && process.waitFor(remaining, TimeUnit.NANOSECONDS)) { "Integer cut $phase profile timed out" }
+            check(remaining > 0L && process.waitFor(remaining, TimeUnit.NANOSECONDS)) {
+                "Integer cut $phase profile timed out"
+            }
             check(process.exitValue() == 0) { "Integer cut $phase profile failed. See $phase.log." }
         } finally {
             if (process.isAlive) process.destroyForcibly()
