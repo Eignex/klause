@@ -243,6 +243,26 @@ class DiffnPropagatorTest {
     }
 
     @Test
+    fun `an overlap reason should omit an obstacle bound already guaranteed by the root`() {
+        val problem = Problem(0, 6, arrayOf(
+            IntDomain(0, 4), IntDomain(0, 1), IntDomain(0, 0), IntDomain(0, 0), IntDomain(3, 3), IntDomain(2, 2),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1), ys = intArrayOf(2, 3), widths = longArrayOf(),
+            heights = longArrayOf(1, 1), widthVars = intArrayOf(4, 5),
+        )))
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        state.currentLevel = 1
+        check(state.tightenIntMax(1, 0))
+        state.currentFactor = 0
+
+        check(state.factorAt(0).propagate(state, 0) && state.intDomains[0].min == 2L)
+        val reason = state.reasonOf(state.intMinAntecedents[0])!!
+
+        assertTrue(reason.none { state.atoms.intVar[Lit.variable(it)] == 1 })
+    }
+
+    @Test
     fun `an overlap range reason should cover successive strips`() {
         val problem = Problem(0, 8, arrayOf(
             IntDomain(0, 3), IntDomain(0, 2), IntDomain(1, 2),
@@ -302,8 +322,10 @@ class DiffnPropagatorTest {
         check((4..7).all { state.tightenIntMin(it, 3) })
         val reason = state.reasonOf(state.intMinAntecedents[1])!!
 
-        val cited = reason.map { Lit.variable(it) }.associate { state.atoms.intVar[it] to state.atoms.threshold[it] }
-        assertEquals(mapOf(0 to 0L, 2 to 1L, 3 to 2L, 4 to 2L, 5 to 2L, 6 to 2L, 7 to 2L), cited)
+        val citedSizes = reason.map { Lit.variable(it) }
+            .filter { state.atoms.intVar[it] in 4..7 }
+            .associate { state.atoms.intVar[it] to state.atoms.threshold[it] }
+        assertEquals(mapOf(4 to 2L, 5 to 2L, 6 to 2L, 7 to 2L), citedSizes)
     }
 
     @Test

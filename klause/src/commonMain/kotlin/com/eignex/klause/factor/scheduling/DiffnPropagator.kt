@@ -17,6 +17,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedSub
 
 // A compulsory-part sweep over both axes using minimum dimensions
 // (after N. Beldiceanu and M. Carlsson, "Sweep as a Generic Pruning Technique Applied to the
@@ -138,7 +139,9 @@ internal class DiffnPropagator(
                 if (cover == null) citeObstacle(j)
                 else cover.add(j, pStart, pEnd, qStart, qEnd)
             }
-            cover?.cite(from, to, oLo, oHi, ::citeObstacle)
+            cover?.cite(from, to, oLo, oHi) { j, pLo, pHi, qLo, qHi ->
+                citeCoveredObstacle(j, width, height, pLo, pHi, qLo, qHi)
+            }
         }
 
         private fun citeObstacle(i: Int) {
@@ -148,6 +151,20 @@ internal class DiffnPropagator(
             ge(opos[i], lo(opos[i]))
             citeSize(primary, i, least(primary, i))
             citeSize(orthogonal, i, least(orthogonal, i))
+        }
+
+        @Suppress("LongParameterList")
+        private fun citeCoveredObstacle(
+            i: Int, width: Long, height: Long, pLo: Long, pHi: Long, qLo: Long, qHi: Long,
+        ) {
+            val obstacleWidth = least(primary, i)
+            val obstacleHeight = least(orthogonal, i)
+            le(pos[i], lastCell(pLo, width))
+            ge(pos[i], saturatedSub(pHi, obstacleWidth - 1L))
+            le(opos[i], lastCell(qLo, height))
+            ge(opos[i], saturatedSub(qHi, obstacleHeight - 1L))
+            citeSize(primary, i, obstacleWidth)
+            citeSize(orthogonal, i, obstacleHeight)
         }
 
         // [i]'s origin moved to [bound] ([lower]) past columns it could not take.
@@ -204,25 +221,28 @@ internal class DiffnPropagator(
             yEnd.add(yHi)
         }
 
-        fun cite(from: Long, to: Long, low: Long, high: Long, citeBox: (Int) -> Unit) {
+        fun cite(from: Long, to: Long, low: Long, high: Long, citeBox: (Int, Long, Long, Long, Long) -> Unit) {
             val order = argsortBy(boxes.size) { a, b ->
                 state.finiteWork.check()
                 yStart[a].compareTo(yStart[b])
             }
-            val selected = BooleanArray(boxes.size)
+            val support = CoverSupport(boxes.size)
             var column = from
             while (true) {
-                val end = coverColumn(column, low, high, order, selected)
+                val end = coverColumn(column, low, high, order, support)
+                support.closeStrip(state, column, minOf(to, end))
                 if (end >= to) break
                 column = end + 1L
             }
-            for (i in selected.indices) {
+            for (i in 0 until boxes.size) {
                 state.finiteWork.check()
-                if (selected[i]) citeBox(boxes[i])
+                if (support.pLow[i] <= support.pHigh[i]) {
+                    citeBox(boxes[i], support.pLow[i], support.pHigh[i], support.qLow[i], support.qHigh[i])
+                }
             }
         }
 
-        private fun coverColumn(column: Long, low: Long, high: Long, order: IntArray, selected: BooleanArray): Long {
+        private fun coverColumn(column: Long, low: Long, high: Long, order: IntArray, support: CoverSupport): Long {
             var row = low
             var next = 0
             var end = Long.MAX_VALUE
@@ -237,10 +257,35 @@ internal class DiffnPropagator(
                     ) best = candidate
                 }
                 check(best >= 0)
-                selected[best] = true
+                support.coverRows(best, row, minOf(high, yEnd[best]))
                 end = minOf(end, xEnd[best])
                 if (yEnd[best] >= high) return end
                 row = yEnd[best] + 1L
+            }
+        }
+
+        // The envelope of the slices assigned to each obstacle.
+        private class CoverSupport(size: Int) {
+            val pLow = LongArray(size) { Long.MAX_VALUE }
+            val pHigh = LongArray(size) { Long.MIN_VALUE }
+            val qLow = LongArray(size) { Long.MAX_VALUE }
+            val qHigh = LongArray(size) { Long.MIN_VALUE }
+            private val strip = IntArrayList()
+
+            fun coverRows(obstacle: Int, low: Long, high: Long) {
+                strip.add(obstacle)
+                qLow[obstacle] = minOf(qLow[obstacle], low)
+                qHigh[obstacle] = maxOf(qHigh[obstacle], high)
+            }
+
+            fun closeStrip(state: PropagationState, low: Long, high: Long) {
+                for (i in 0 until strip.size) {
+                    state.finiteWork.check()
+                    val obstacle = strip[i]
+                    pLow[obstacle] = minOf(pLow[obstacle], low)
+                    pHigh[obstacle] = maxOf(pHigh[obstacle], high)
+                }
+                strip.clear()
             }
         }
     }
