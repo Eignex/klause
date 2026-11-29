@@ -23,6 +23,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     // Its bump sets feed VSIDS.
     private var lastResolvent: ConflictResolvent = clauseResolvent
+    private var withholdIntegerRows = false
 
     private var universe = 0
 
@@ -36,6 +37,18 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     fun lastBumpBoolVars(): IntArrayList = lastResolvent.bumpBoolVars
 
     fun lastBumpIntVars(): IntArrayList = lastResolvent.bumpIntVars
+
+    inline fun <T> withoutUnappliedIntegerRows(action: () -> T): T {
+        // With no source Booleans the fallback cannot trigger shared Boolean conflict analysis.
+        if (!state.integerRowLearning || state.problem.numBoolVars != 0 || state.historicalTableReasons) return action()
+        val previous = withholdIntegerRows
+        withholdIntegerRows = true
+        return try {
+            action()
+        } finally {
+            withholdIntegerRows = previous
+        }
+    }
 
     override fun universeSize(): Int = universe
 
@@ -243,7 +256,12 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                     if (!supported) state.arithmeticLearningTrace?.record("integer.decline.seed-source")
                 }
             }?.let {
-                IntegerConflictLearner(state).learn(seedFactorId, currentLevel, it)
+                if (withholdIntegerRows) {
+                    if (it.asserting && it.literals.isNotEmpty()) state.integerRowModelBlockSkips++
+                    null
+                } else {
+                    IntegerConflictLearner(state).learn(seedFactorId, currentLevel, it)
+                }
             }
             if (fallback !is AnalysisResult.Learned) {
                 state.arithmeticLearningTrace?.record("integer.decline.no-clausal-fallback")

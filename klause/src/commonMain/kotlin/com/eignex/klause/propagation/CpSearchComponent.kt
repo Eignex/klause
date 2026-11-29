@@ -279,7 +279,13 @@ class CpSearchComponent(
         decision: SearchDecision,
         context: com.eignex.klause.solver.search.SearchContext,
     ): ComponentResult = session.withCancellation(context.executionControls.cancellation) {
-        assertDecision(decision, context)
+        if (sharedRootLevel == 0 && (context as? SearchSession)?.withholdsNativeBackjumpFor(this) == true) {
+            session.explanationState.conflictAnalyzer.withoutUnappliedIntegerRows {
+                assertDecision(decision, context)
+            }
+        } else {
+            assertDecision(decision, context)
+        }
     }
 
     private fun assertDecision(
