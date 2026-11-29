@@ -158,6 +158,10 @@ interface SmtModelValues {
     fun equal(left: SmtValue, right: SmtValue): Boolean? = smtValuesEqual(this, left, right)
 }
 
+internal interface SmtSortCardinalities {
+    fun cardinality(sort: SmtSort, cap: Int): Int?
+}
+
 /** A source-owned recipe which never depends on a mutable compiler environment. */
 fun interface SmtReconstruction {
     /** Reconstruct a value from one checked solver assignment. */
