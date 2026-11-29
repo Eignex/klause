@@ -46,6 +46,12 @@ rounds, the harvest rerunning only when it tightened something. Automatic harves
 skips clausal satisfaction unless rewrites expose cardinalities with stronger LP rows,
 and propagator-only symmetry does not change that eligibility; explicit
 `+lp-harvest`, nonclausal sources and optimization keep it.
+When the harvest and construction-time integer probing are both scheduled, a
+bounded proof query can test compact independent blocks of a closed integer
+linear relaxation before probing. It spends part of the same presolve allowance
+on assembly, splitting, solving and lifting the child ray. Only a contradiction
+checked on the whole relaxation under the source policy is published. The
+ordinary probing and harvest continue after an inconclusive query.
 [Wide-integer pre-bake bounds](08-presolve-reductions.md#pre-bake-lp-bounds) use a separate safety gate.
 
 The finite invocation carries its source-template policy through pre-bake LP checks,
