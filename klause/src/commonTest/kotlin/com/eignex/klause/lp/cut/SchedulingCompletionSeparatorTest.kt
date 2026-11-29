@@ -1,9 +1,12 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
@@ -17,6 +20,7 @@ import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -34,6 +38,39 @@ class SchedulingCompletionSeparatorTest {
             val bound = engine.rootLpRelaxationBound(relaxer, engine.lpGlobalCuts)
 
             assertEquals(3.0, bound)
+        }
+    }
+
+    @Test
+    fun `an interrupted cut query retains the checked bound before separation`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(10, 1_000_000) }, listOf(
+            Cumulative.unary(intArrayOf(0, 1), longArrayOf(2, 2)),
+        ))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
+        LpEngine(problem, objective, LpParams(lpConfig = LpConfig.AGGRESSIVE),
+            SolveStatsSink("scheduling-pre-cut-root-bound")).use { engine ->
+            val relaxer = assertNotNull(engine.harvestRootRelaxation(ExecutionControl.Never))
+            val cancelled = ExecutionControl { true }
+
+            val bound = engine.rootLpRelaxationBound(relaxer, engine.lpGlobalCuts, cancelled)
+
+            assertEquals(20.0, bound)
+        }
+    }
+
+    @Test
+    fun `a resolved plan keeps scheduling cuts disabled`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1_000_000) }, listOf(
+            Cumulative.unary(intArrayOf(0, 1), longArrayOf(2, 2)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 10),
+        ))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
+        val plan = LpAutoConfig.resolve(problem, LpConfig.parse("aggressive,-scheduling-completion"))
+        LpEngine(problem, objective, LpParams(lpPlan = plan), SolveStatsSink("disabled-scheduling-cut")).use { engine ->
+            val relaxer = assertNotNull(engine.harvestRootRelaxation(ExecutionControl.Never))
+            val bound = engine.rootLpRelaxationBound(relaxer, engine.lpGlobalCuts)
+
+            assertEquals(0.0, bound)
         }
     }
 
@@ -125,5 +162,38 @@ class SchedulingCompletionSeparatorTest {
         assertNotNull(source.toCut(assertNotNull(node.sourceMap).withCpBounds(node.model, session)).orNull())
         session.popLast()
         assertNull(source.toCut(assertNotNull(root.sourceMap)).orNull())
+    }
+
+    @Test
+    fun `a global cut uses the declared capacity above the finite search box`() {
+        val start = IntDomain(0, 100)
+        val problem = Problem(0, 3, arrayOf(start, start, IntDomain(0, 2)), arrayOf(
+            Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), capacity = 2L, capacityVar = 2),
+        ), openIntLo = booleanArrayOf(false, false, true)).withIntDomains(arrayOf(start, start, IntDomain(1, 1)))
+        val session = PropagationSession(problem)
+        val relaxer = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1, 1, 0)))
+        val relaxation = relaxer.build(session)
+        val primal = DoubleArray(relaxation.model.n) { if (relaxation.colVarId[it] == 2) 1.0 else 0.0 }
+
+        val cuts = SchedulingCompletionSeparator(intArrayOf(0)).separate(CutContext(problem, relaxation, primal, session))
+
+        assertTrue(cuts.isEmpty())
+    }
+
+    @Test
+    fun `a sparse scheduling cut maps when the LP column count exceeds its proof allowance`() {
+        val problem = Problem(0, 20, Array(20) { IntDomain(0, 100) }, listOf(
+            Cumulative.unary(intArrayOf(0, 1), longArrayOf(2, 2)),
+        ))
+        val session = PropagationSession(problem)
+        val relaxer = CpToLpRelaxation(problem, LinearObjective(intCoefficients = LongArray(20) { 1L }))
+        val relaxation = relaxer.build(session)
+        val cut = SchedulingCompletionSeparator(intArrayOf(0)).separate(
+            CutContext(problem, relaxation, DoubleArray(relaxation.model.n), session),
+        ).single()
+
+        val source = assertNotNull(SourceCut.fromCut(cut, relaxation, CutMappingLimits(terms = 12)).orNull())
+
+        assertEquals(2L, assertNotNull(source.toCut(assertNotNull(relaxation.sourceMap)).orNull()).rhs)
     }
 }

@@ -75,6 +75,14 @@ private class CutSourceDefinition(
     val fixed = fixed.toMap()
     val assumptions = assumptions.toSet()
     val auxiliaryDefinitions = auxiliaryDefinitions.toMap()
+    val columnIndexes: Map<CutSource, Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        buildMap {
+            for ((index, definition) in this@CutSourceDefinition.columns.withIndex()) {
+                val source = definition?.source ?: continue
+                if (source !in this) put(source, index)
+            }
+        }
+    }
 }
 
 internal class CutSourceMap private constructor(
@@ -115,6 +123,7 @@ internal class CutSourceMap private constructor(
     val fixed: Map<CutSource, BigFraction> get() = sourceDefinition.fixed.toMap()
     val assumptions: Set<String> get() = sourceDefinition.assumptions.toSet()
     fun column(index: Int): CutColumnSource? = sourceDefinition.columns.getOrNull(index)
+    fun columnIndex(source: CutSource): Int = sourceDefinition.columnIndexes[source] ?: -1
     fun columnForInt(variable: Int): CutColumnSource? = sourceDefinition.columns.firstOrNull {
         it?.source == CutSource(CutSourceKind.INTEGER, variable)
     }

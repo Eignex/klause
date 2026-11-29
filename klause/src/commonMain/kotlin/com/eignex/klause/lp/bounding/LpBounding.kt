@@ -8,6 +8,7 @@ import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
 import com.eignex.klause.lp.engine.Cut
+import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.FarkasRoute
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -522,9 +523,9 @@ internal fun LpEngine.sparseSafePrune(
             }
             sink.lp.observeCutAccounting(fresh.size, 0, 0)
             if (fresh.isEmpty() || cutCancellation()) break
-            val sources = recordSearchCuts(fresh, boundRes.primal, boundRel, session)
+            recordSearchCuts(fresh, boundRes.primal, boundRel, session)
             for (c in fresh) {
-                if (!c.global) {
+                if (!c.global && c.family != CutFamily.SCHEDULING_COMPLETION) {
                     SourceCut.fromCut(c, boundRel).orNull()?.let(localCuts::add)
                 }
             }
@@ -532,7 +533,7 @@ internal fun LpEngine.sparseSafePrune(
                 boundRes.primal,
                 objectiveCoefficients(boundRel.model),
                 cutPool.maxCuts,
-            ) + localCuts.mapNotNull { source -> sources?.let { source.toCut(it).orNull() } }
+            ) + localCuts.mapNotNull { source -> boundRel.sourceMap?.let { source.toCut(it).orNull() } }
             val previous = LpCutOutcome.Solved(boundRel, boundRes)
             val outcome = solveSelectedCuts(session, previous, selectedCuts, cutCancellation, sink, learn)
             when (outcome) {

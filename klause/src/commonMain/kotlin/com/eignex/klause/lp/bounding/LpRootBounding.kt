@@ -56,7 +56,7 @@ internal fun LpEngine.rootLpRelaxationBound(
         else -> "STANDALONE"
     }
     var stage = "ENTRY"
-    return try {
+    val bound = try {
         if (retainedRootEnabled) {
             retainedRootLpRelaxationBound(relaxer, globalCuts, cancellation, preparationCancellation) { stage = it }
         } else {
@@ -74,6 +74,10 @@ internal fun LpEngine.rootLpRelaxationBound(
     } finally {
         timer.finish("${route}_$stage", totalSolveWork() - before)
     }
+    val preCut = rootBoundBeforeSchedulingCuts
+    return if (preCut.isFinite() && (bound.isNaN() || preCut > bound) &&
+        globalCuts.any { it.family == CutFamily.SCHEDULING_COMPLETION }
+    ) preCut else bound
 }
 
 @Suppress("LongMethod", "CyclomaticComplexMethod") // Root ownership cleanup covers every admission boundary.
@@ -233,16 +237,24 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
                 simplex.close()
             }
         }
-        val lower = result?.let {
-            if (retainedRootEnabled) {
-                retainedRootLowerBound(relaxation.model, it, cancellation)
-            } else {
-                objectiveLowerBound(relaxation.model, it.duals, rootCertificationObserver())
-            }
-        }
+        val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
         retainRootPrimalGuidance(relaxation, result, cancellation)
-        projectCertifiedLowerBound(relaxation, lower)
+        bound
     }
+}
+
+private fun LpEngine.checkedRootBound(
+    relaxation: LpRelaxation,
+    result: FloatLpResult,
+    cancellation: ExecutionControl,
+    charged: Boolean = false,
+): Double {
+    val lower = if (retainedRootEnabled) {
+        retainedRootLowerBound(relaxation.model, result, cancellation)
+    } else {
+        objectiveLowerBound(relaxation.model, result.duals, rootCertificationObserver(), charged)
+    }
+    return projectCertifiedLowerBound(relaxation, lower)
 }
 
 private fun LpEngine.retainedRootLowerBound(
@@ -433,6 +445,7 @@ internal fun LpEngine.harvestRootCuts(
             }
             var result = initial ?: return emptyList()
             var resultObserved = false
+            var beforeScheduling = true
             var round = 0
             while (round++ < CUT_POOL_ROUNDS && !cancellation.pollStop()) {
                 relaxation.sourceMap?.withCpBounds(relaxation.model, session)?.let(pool::remap)
@@ -454,6 +467,10 @@ internal fun LpEngine.harvestRootCuts(
                     simplex.mirCuts(GOMORY_CUTS_PER_ROUND).map { it.withFamily(CutFamily.MIR) }
                 } else emptyList()
                 val mappedTableau = (gomoryCuts + mirCuts).mapNotNull { mapGlobalCut(it, relaxation) }
+                if (beforeScheduling && structural.any { it.family == CutFamily.SCHEDULING_COMPLETION }) {
+                    beforeScheduling = false
+                    rootBoundBeforeSchedulingCuts = checkedRootBound(relaxation, result, cancellation, charged = true)
+                }
                 val candidates = structural + mappedTableau
                 val added = candidates.count { pool.add(it, relaxation) }
                 observeRootCutAccounting(candidates.size, 0, 0)

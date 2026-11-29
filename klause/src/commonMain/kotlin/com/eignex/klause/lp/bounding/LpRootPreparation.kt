@@ -5,6 +5,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.ExecutionControl
 
 internal fun LpEngine.harvestRootRelaxation(token: ExecutionControl): CpToLpRelaxation? {
+    rootBoundBeforeSchedulingCuts = Double.NaN
     if (params.lpPlan.pruneHulls) pruneIneffectiveHulls(token)
     val relaxer = lpRelaxer ?: return null
     val gomory = params.lpPlan.gomoryEnabled

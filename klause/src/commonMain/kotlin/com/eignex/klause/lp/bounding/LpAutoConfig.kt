@@ -55,7 +55,6 @@ internal data class LpAdmission(
     val elementIndexes: Set<Int>? = null,
     val sparseTrial: SparseLpAdmission? = null,
     val observation: LpRootAdmissionObservation? = null,
-    val schedulingCutEligible: Boolean = false,
 )
 
 /**
@@ -276,8 +275,9 @@ object LpAutoConfig {
         val cells = tableauCells(rows, baseCols)
 
         val cutEligible = allDifferent || globalCardinality
-        val schedulingCutEligible = completionCuts && (base.cuts || config.resolved(LpTechnique.CUTS)) &&
-            config.resolved(LpTechnique.SCHEDULING_COMPLETION) && !base.objectiveCone && !base.realResidual
+        val schedulingCutEligible = completionCuts && base.schedulingCompletionCuts &&
+            (base.cuts || config.resolved(LpTechnique.CUTS)) && config.resolved(LpTechnique.SCHEDULING_COMPLETION) &&
+            !base.objectiveCone && !base.realResidual
         val structApplicable =
             lpEmittable || cutEligible || schedulingCutEligible || pseudoBoolean || circuit || constArrayElement ||
                 table || nValue || regular || mdd || gccCount || makespanPlans > 0 || diffnPlans > 0 ||
@@ -326,6 +326,7 @@ object LpAutoConfig {
             sourcePreparation = sourcePreparation,
             bounding = base.bounding || lpActive,
             cuts = base.cuts || cuts,
+            schedulingCompletionCuts = schedulingCutEligible,
             // The objective-bound reason reuses the exact basis certificate the bounding solve computes.
             learn = base.learn || lpActive,
             probe = base.probe || lpActive,
@@ -422,7 +423,7 @@ object LpAutoConfig {
             if (base.element) null else selection.elementIndexes.toSet(), sparse,
             trace?.snapshot(config.emphasis, sparseOverride, sparsePermitted, automaticSparse,
                 rows, baseCols, cells, baseCap, ceilingCap, structApplicable, sparseTrialAllowed,
-                sparseTrialQueryWork, sparseTrialWork, plan, sparse?.metrics.orEmpty()), schedulingCutEligible))
+                sparseTrialQueryWork, sparseTrialWork, plan, sparse?.metrics.orEmpty())))
         return plan
     }
 
