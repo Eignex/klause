@@ -32,18 +32,18 @@ internal class SymmetricAllDifferentPropagator(
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         state.propagatorFailures.remove(this)
-        val lo = indexOffset
-        val hi = indexOffset + xs.size - 1
+        val lo = indexOffset.toLong()
+        val hi = lo + xs.lastIndex
         for (v in xs) {
-            if (!state.tightenIntMin(v, lo.toLong())) return false
-            if (!state.tightenIntMax(v, hi.toLong())) return false
+            if (!state.tightenIntMin(v, lo)) return false
+            if (!state.tightenIntMax(v, hi)) return false
         }
         // Every domain lies in [lo, hi], so a fixed value indexes its claimant directly.
         val claimedBy = IntArray(xs.size) { -1 }
         for (v in xs) {
             val d = state.intDomains[v]
             if (d.min != d.max) continue
-            val slot = (d.min - indexOffset).toInt()
+            val slot = (d.min - lo).toInt()
             if (claimedBy[slot] != -1) {
                 state.propagatorFailures[this] = intArrayOf(claimedBy[slot], v)
                 return false
@@ -53,13 +53,12 @@ internal class SymmetricAllDifferentPropagator(
         for (i in xs.indices) {
             val d = state.intDomains[xs[i]]
             if (d.min != d.max) continue
-            val target = d.min - indexOffset
-            if (target < 0 || target >= xs.size) return false
-            val mirror = i + indexOffset
+            val target = xs[(d.min - lo).toInt()]
+            val mirror = lo + i
             val ant = state.composeIntVarAtomAntecedents(intArrayOf(xs[i]))
-            state.propagatorFailures[this] = intArrayOf(xs[i], xs[target.toInt()])
-            if (!state.tightenIntMin(xs[target.toInt()], mirror.toLong(), ant)) return false
-            if (!state.tightenIntMax(xs[target.toInt()], mirror.toLong(), ant)) return false
+            state.propagatorFailures[this] = intArrayOf(xs[i], target)
+            if (!state.tightenIntMin(target, mirror, ant)) return false
+            if (!state.tightenIntMax(target, mirror, ant)) return false
             state.propagatorFailures.remove(this)
         }
         return true
