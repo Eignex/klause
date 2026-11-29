@@ -512,8 +512,8 @@ advice. Earlier monolithic advice can survive a withheld point, as it can a skip
 query; monolithic results keep their ordinary hint publication.
 
 Backoff applies to optional queries for an automatically admitted owner in the
-same CP session with domain-independent emissions, permanent active rows, and no
-reclaimable source storage or retained or pooled cuts.
+same CP session with domain-independent emissions, stable row activity and no
+reclaimable rows, source storage or retained or pooled cuts.
 An empty pruning window backs off those queries, and a pruning probe restores
 their normal cadence. A tighter incumbent cutoff or replacement owner opens
 a fresh window. Node work accounting and query allowances also apply to the probes.
