@@ -633,7 +633,8 @@ remaining upper slack and require it when removing that multiplicity would
 violate the lower bound. Integer events update trailed membership and count
 totals. Reasons cite the contributing pins or exclusions and the relevant
 variable-count bound. A suspended fire retains its membership, premise and
-filtering cursors for the next grant. Retraction invalidates those cursors.
+filtering cursors for the next grant. Each integer publication completes its atom
+wakes atomically. Retraction invalidates the suspended cursors.
 
 Flow-based global cardinality stores its graph in paired forward and reverse edges.
 Their residual capacities sum to the current edge capacity, and the reverse

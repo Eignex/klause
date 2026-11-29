@@ -96,6 +96,21 @@ class SingleValueCountPropagatorTest {
         assertEquals(IntDomain(0, 0), state.intDomains[size - 1])
     }
 
+    @Test
+    fun `a forced input should publish all bound atoms within finite grants`() {
+        val value = 192L
+        val factor = GlobalCardinality(
+            intArrayOf(0), longArrayOf(value), countLow = intArrayOf(1), countHigh = intArrayOf(1),
+        )
+        val state = PropagationState(Problem(0, 1, arrayOf(IntDomain(0, value)), arrayOf(factor)), Assumptions.None)
+        for (threshold in 1L..value) state.atomVarGe(0, threshold)
+        state.beginRootFixpoint().forEach { }
+
+        finishAcrossFiniteGrants(state)
+
+        assertEquals(IntDomain(value, value), state.intDomains[0])
+    }
+
     private fun finishAcrossFiniteGrants(state: PropagationState) {
         repeat(32) {
             if (!state.rootFixpointPending) return
