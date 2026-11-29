@@ -47,12 +47,13 @@ skips clausal satisfaction unless rewrites expose cardinalities with stronger LP
 and propagator-only symmetry does not change that eligibility; explicit
 `+lp-harvest`, nonclausal sources and optimization keep it.
 When the harvest and construction-time integer probing are both scheduled, a
-bounded proof query can test compact independent blocks of a closed integer
-linear relaxation before probing. It screens factor incidence before assembling
-the relaxation and verifies component membership on the emitted rows. Assembly,
-splitting, solving and lifting the child ray spend the same presolve allowance.
-Only a contradiction checked on the whole relaxation under the source policy is published. The
-ordinary probing and harvest continue after an inconclusive query.
+bounded proof query tests compact independent blocks of closed integer linear
+relaxations with exact or absolute feasibility policy before probing. It screens
+factor incidence and available work before assembly, then verifies component
+membership on the emitted rows. Assembly, splitting, solving and lifting the
+child ray spend the same presolve allowance. Only a contradiction checked on
+the whole relaxation under the source policy is published. The ordinary probing
+and harvest continue after an inconclusive or exhausted query.
 [Wide-integer pre-bake bounds](08-presolve-reductions.md#pre-bake-lp-bounds) use a separate safety gate.
 
 The finite invocation carries its source-template policy through pre-bake LP checks,

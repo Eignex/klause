@@ -237,12 +237,14 @@ object PresolvePipeline {
                 root.admitsPresolveComponentProof()
             ) {
                 val grant = minOf(MAX_PRE_PROBING_LP_WORK, presolveBudget.remaining() / 16L)
-                val stats = LpStatsSink(LpRoute.ROOT)
-                componentProofStats = stats
-                componentRefuted = presolveComponentProof(
-                    root, presolveBudget.slice(grant) or token, zeroObjectivePricing, randomSeed,
-                    numericalLp, stats,
-                )
+                if (grant > 0L) {
+                    val stats = LpStatsSink(LpRoute.ROOT)
+                    componentProofStats = stats
+                    val proofToken = presolveBudget.sliceWithoutStopObservation(grant) or token
+                    componentRefuted = presolveComponentProof(
+                        root, proofToken, zeroObjectivePricing, randomSeed, numericalLp, stats,
+                    )
+                }
             }
             val explicit = if (componentRefuted) RootBaker.provenInfeasible(root, bakeConfig)
             else RootBaker.reseed(root, bakeConfig)
