@@ -27,6 +27,11 @@ import com.eignex.klause.lowering.tseitinIff
 import com.eignex.klause.lowering.tseitinOr
 import com.eignex.klause.lowering.wideConstHolds
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.signum
+import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.unaryMinus
 
 internal fun Compiler.Builder.sum(e: XmlElement) {
     // Terms may be plain variables or expressions (e.g. `ne(x,0)` counting occurrences);
@@ -200,8 +205,7 @@ internal fun Compiler.Builder.intension(node: FExpr) {
     } else {
         // A disjunction of single-variable comparisons lowers directly to a ComparisonClause, avoiding a reifying
         // indicator and reified row per comparison.
-        val cc = tryComparisonClause(node)
-        if (cc != null) factors.add(cc) else factors.add(Clause(intArrayOf(compileBool(node))))
+        if (!postComparisonClause(node)) factors.add(Clause(intArrayOf(compileBool(node))))
     }
 }
 
@@ -242,59 +246,136 @@ private fun Compiler.Builder.reifyRelationFactor(r: RelParts): Int = when (val r
     is LinRelation.WideRel -> reifyLinear(rel.coeffs, rel.vars, r.op, rel.bound)
 }
 
-// Needs at least two comparisons: a single one stays on the cheaper Linear path.
-private fun Compiler.Builder.tryComparisonClause(node: FExpr): ComparisonClause? {
-    val vars = IntArrayList()
-    val ops = ArrayList<LinearOp>()
-    val consts = ArrayList<Long>()
-    if (!collectClauseLiterals(node, negated = false, vars, ops, consts)) return null
-    if (vars.size < 2) return null
-    return ComparisonClause(vars.toIntArray(), ops.toTypedArray(), consts.toLongArray())
+private fun Compiler.Builder.postComparisonClause(node: FExpr): Boolean {
+    val comparisons = ClauseComparisons()
+    if (!collectClauseLiterals(node, negated = false, comparisons)) return false
+    if (comparisons.satisfied) return true
+    val vars = comparisons.vars
+    val ops = comparisons.ops
+    val bounds = comparisons.bounds
+    when {
+        vars.size >= 2 -> factors.add(ComparisonClause(vars.toIntArray(), ops.toTypedArray(), bounds.toLongArray()))
+        !comparisons.hasConstant -> return false
+        vars.size == 1 -> factors.add(Linear(longArrayOf(1L), vars.toIntArray(), ops.single(), bounds.single()))
+        else -> factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+    }
+    return true
 }
 
 private fun Compiler.Builder.collectClauseLiterals(
     node: FExpr,
     negated: Boolean,
-    vars: IntArrayList,
-    ops: MutableList<LinearOp>,
-    consts: MutableList<Long>,
+    comparisons: ClauseComparisons,
 ): Boolean {
     if (node !is FExpr.Call) return false
     when (node.fn) {
-        "not" -> return node.args.size == 1 && collectClauseLiterals(node.args[0], !negated, vars, ops, consts)
+        "not" -> return node.args.size == 1 && collectClauseLiterals(node.args[0], !negated, comparisons)
 
         // ¬(a ∨ b) is a conjunction, not a clause.
-        "or" -> return !negated && node.args.all { collectClauseLiterals(it, false, vars, ops, consts) }
+        "or" -> return !negated && node.args.all { collectClauseLiterals(it, false, comparisons) }
 
         // a ⇒ b ≡ ¬a ∨ b; ¬(a ⇒ b) is a conjunction.
         "imp" ->
             return !negated && node.args.size == 2 &&
-                collectClauseLiterals(node.args[0], true, vars, ops, consts) &&
-                collectClauseLiterals(node.args[1], false, vars, ops, consts)
+                collectClauseLiterals(node.args[0], true, comparisons) &&
+                collectClauseLiterals(node.args[1], false, comparisons)
 
         in REL -> {
             if (node.args.size != 2) return false
-            val lit = singleVarComparison(node) ?: return false
-            val (v, op, c) = if (negated) negateComparison(lit) else lit
-            vars.add(v)
-            ops.add(op)
-            consts.add(c)
-            return true
+            return comparisons.add(relationParts(node), negated)
         }
 
         else -> return false
     }
 }
 
-// A `-1` coefficient is folded by flipping the operator and negating the bound.
-private fun Compiler.Builder.singleVarComparison(node: FExpr.Call): Triple<Int, LinearOp, Long>? {
-    val r = relationParts(node)
-    val rel = r.rel as? LinRelation.LongRel ?: return null
-    if (rel.vars.size != 1) return null
-    return when (rel.coeffs[0]) {
-        1L -> Triple(rel.vars[0], r.op, rel.bound)
-        -1L -> Triple(rel.vars[0], r.op.flipSign(), -rel.bound)
-        else -> null
+private class ClauseComparisons {
+    val vars = IntArrayList()
+    val ops = ArrayList<LinearOp>()
+    val bounds = ArrayList<Long>()
+
+    var hasConstant = false
+        private set
+    var satisfied = false
+        private set
+
+    fun add(parts: RelParts, negated: Boolean): Boolean {
+        val op = parts.op
+        when (val relation = parts.rel) {
+            is LinRelation.LongRel -> {
+                if (relation.vars.size != 1) return false
+                val variable = relation.vars[0]
+                val bound = relation.bound
+                when (relation.coeffs[0]) {
+                    1L -> add(variable, op, bound, negated)
+                    -1L -> if (bound == Long.MIN_VALUE) {
+                        addOutsideRange(op.flipSign(), above = true, negated = negated)
+                    } else {
+                        add(variable, op.flipSign(), -bound, negated)
+                    }
+                    else -> return false
+                }
+            }
+            is LinRelation.WideRel -> {
+                if (relation.vars.size != 1) return false
+                val reverse = when (relation.coeffs[0]) {
+                    BIG_ONE -> false
+                    -BIG_ONE -> true
+                    else -> return false
+                }
+                val bound = if (reverse) -relation.bound else relation.bound
+                val direction = if (reverse) op.flipSign() else op
+                if (bound.fitsLong()) add(relation.vars[0], direction, bound.toLongExact(), negated)
+                else addOutsideRange(direction, above = bound.signum() > 0, negated = negated)
+            }
+        }
+        return true
+    }
+
+    private fun add(variable: Int, op: LinearOp, bound: Long, negated: Boolean) {
+        if ((op == LinearOp.LE && bound == Long.MAX_VALUE) || (op == LinearOp.GE && bound == Long.MIN_VALUE)) {
+            addConstant(!negated)
+            return
+        }
+        vars.add(variable)
+        if (!negated) {
+            ops.add(op)
+            bounds.add(bound)
+            return
+        }
+        when (op) {
+            LinearOp.LE -> {
+                ops.add(LinearOp.GE)
+                bounds.add(bound + 1L)
+            }
+            LinearOp.GE -> {
+                ops.add(LinearOp.LE)
+                bounds.add(bound - 1L)
+            }
+            LinearOp.EQ -> {
+                ops.add(LinearOp.NE)
+                bounds.add(bound)
+            }
+            LinearOp.NE -> {
+                ops.add(LinearOp.EQ)
+                bounds.add(bound)
+            }
+        }
+    }
+
+    private fun addOutsideRange(op: LinearOp, above: Boolean, negated: Boolean) {
+        val holds = when (op) {
+            LinearOp.LE -> above
+            LinearOp.GE -> !above
+            LinearOp.EQ -> false
+            LinearOp.NE -> true
+        }
+        addConstant(holds != negated)
+    }
+
+    private fun addConstant(holds: Boolean) {
+        hasConstant = true
+        satisfied = satisfied || holds
     }
 }
 
@@ -303,16 +384,6 @@ private fun LinearOp.flipSign(): LinearOp = when (this) {
     LinearOp.GE -> LinearOp.LE
     LinearOp.EQ -> LinearOp.EQ
     LinearOp.NE -> LinearOp.NE
-}
-
-private fun Compiler.Builder.negateComparison(lit: Triple<Int, LinearOp, Long>): Triple<Int, LinearOp, Long> {
-    val (v, op, c) = lit
-    return when (op) {
-        LinearOp.LE -> Triple(v, LinearOp.GE, c + 1)
-        LinearOp.GE -> Triple(v, LinearOp.LE, c - 1)
-        LinearOp.EQ -> Triple(v, LinearOp.NE, c)
-        LinearOp.NE -> Triple(v, LinearOp.EQ, c)
-    }
 }
 
 private fun Compiler.Builder.plainVar(e: FExpr): Int? = if (e is FExpr.Ref) ref(e.name) else null
