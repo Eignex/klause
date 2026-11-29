@@ -25,7 +25,9 @@ class MpsOutputTest {
                 SourceValue.Rational(assertNotNull(point.objective)))
         }
 
-        assertEquals("o 1/6\nv X=1/3 Y=2/3\n", text)
+        val objective = assertNotNull(BigFraction.ofDouble(0.1)) * third +
+            assertNotNull(BigFraction.ofDouble(0.2)) * BigFraction.ofLong(2) * third
+        assertEquals("o $objective\nv X=1/3 Y=2/3\n", text)
     }
 
     @Test

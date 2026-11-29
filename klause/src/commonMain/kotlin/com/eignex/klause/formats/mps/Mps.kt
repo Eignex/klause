@@ -288,11 +288,9 @@ object Mps {
             else -> fields[fields.size - 2]
         }
         val v = varByName[col] ?: throw MpsFormatException("BOUNDS references unknown column '$col'")
-        applyBound(
-            v,
-            type,
-            if (valueless) MpsSourceNumber.ZERO else parseNum(fields.last(), "bound value", keepDecimals, marker = true),
-        )
+        val value = if (valueless) MpsSourceNumber.ZERO
+        else parseNum(fields.last(), "bound value", keepDecimals, marker = true)
+        applyBound(v, type, value)
     }
 
     private fun applyBound(v: Var, type: String, value: MpsSourceNumber) {
@@ -385,20 +383,24 @@ object Mps {
         for (row in rows) {
             if (row.type == RowType.OBJECTIVE || row.type == RowType.FREE) continue
             val indices = row.coeffs.keys.toIntArray()
-            val coeffs = coefficientProjections(row, keepDecimals)
+            val decimals = if (keepDecimals) row.coeffs.values.toList() else null
+            val coeffs = if (decimals == null) binaryCoefficientProjections(row)
+            else DoubleArray(indices.size) { decimals[it].double }
             val sides = bounds(row, keepDecimals)
             constraints += MpsConstraint(row.name, indices, coeffs, sides.first?.double, sides.second?.double,
                 row.indicator)
-            constraintCoefficients?.add(row.coeffs.values.toList())
+            constraintCoefficients?.add(checkNotNull(decimals))
             constraintBounds?.add(sides)
         }
         // An objective RHS `b` names a constant `-b` on the objective's value (it sits on the rhs side).
         val objectiveConstant = objectiveRow?.rhs?.let { negate(it, keepDecimals) } ?: MpsSourceNumber.ZERO
+        val objectiveDecimals = if (keepDecimals) objectiveRow?.coeffs?.values?.toList().orEmpty() else null
         val objective = if (objectiveRow == null) {
             MpsObjective("", IntArray(0), DoubleArray(0), 0.0)
         } else {
             val indices = objectiveRow.coeffs.keys.toIntArray()
-            val coeffs = coefficientProjections(objectiveRow, keepDecimals)
+            val coeffs = if (objectiveDecimals == null) binaryCoefficientProjections(objectiveRow)
+            else DoubleArray(indices.size) { objectiveDecimals[it].double }
             MpsObjective(objectiveRow.name, indices, coeffs, objectiveConstant.double)
         }
         if (!keepDecimals) {
@@ -412,7 +414,7 @@ object Mps {
             vars.map { it.lower to it.upper },
             checkNotNull(constraintCoefficients),
             checkNotNull(constraintBounds),
-            objectiveRow?.coeffs?.values?.toList().orEmpty(),
+            checkNotNull(objectiveDecimals),
             objectiveConstant,
             explicitVariableRanges = vars.map { it.explicitLower || it.explicitUpper },
         )
@@ -420,11 +422,11 @@ object Mps {
         return MpsModel(name, sense, objective, variables, constraints, declared).withSourceNumbers(source)
     }
 
-    private fun coefficientProjections(row: Row, keepDecimals: Boolean): DoubleArray {
+    private fun binaryCoefficientProjections(row: Row): DoubleArray {
         val values = row.coeffs.values.iterator()
         return DoubleArray(row.coeffs.size) {
             val value = values.next().double
-            mpsErrorIf(!keepDecimals && !value.isFinite()) {
+            mpsErrorIf(!value.isFinite()) {
                 "summed coefficient in row '${row.name}' exceeds binary64; use zero feasibility tolerance"
             }
             value

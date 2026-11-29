@@ -74,8 +74,8 @@ class MpsSemanticsTest {
         for (integer in listOf(false, true)) {
             val columns = if (integer) " M0 'MARKER' 'INTORG'\n X COST 1\n M1 'MARKER' 'INTEND'" else " X COST 1"
             for ((range, points) in ranges) {
-                val source = assertNotNull(Mps.parse("ROWS\n N COST\nCOLUMNS\n$columns\nBOUNDS\n $range\nENDATA", overrides)
-                    .toLinearSourceProblem())
+                val model = Mps.parse("ROWS\n N COST\nCOLUMNS\n$columns\nBOUNDS\n $range\nENDATA", overrides)
+                val source = assertNotNull(model.toLinearSourceProblem())
                 for ((point, accepted) in points) {
                     assertEquals(accepted, source.checkMpsWitness(listOf(BigFraction.ofLong(point))) != null, range)
                 }
