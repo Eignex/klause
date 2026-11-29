@@ -30,7 +30,7 @@ internal object Suites {
             NonlinearIntegerSuite.suite + NonlinearIntegerCellSuite.suite + NonlinearIntegerResidueSuite.suite +
             NonlinearIntegerImageSuite.suite +
             NonlinearIntegerBooleanResidueSuite.suite +
-            DivModSuite.suite + AbsSuite.suite +
+            DivModSuite.suite + AbsSuite.suite + SchedulingCompletionSuite.suite +
             ContinuousArithmeticSuite.suite + MpsLinearSourceSuite.suite + LpLifecycleSuite.suite +
             LpLifecycleSuite.heldoutSuite + LpLifecycleSuite.reuseSuite +
             SourceOwnershipSuite.suite + RewriteStructureSuite.suite + RewriteStructureSuite.canonicalSuite +

@@ -90,6 +90,21 @@ xcsp3-cop/VRP_LC-09-05-10-s2_c24
 xcsp3-cop/VRP_LC-09-05-10-s3_c24
 xcsp3-cop/CarpetCutting-test05_c23
 xcsp3-cop/GBACP-UD04_c23
+
+# Scheduling completion cut controls and development cases (#4881).
+# The public LargeScheduling and LargeScaleScheduling cases share a provenance family.
+scheduling-completion/unary-precedence
+scheduling-completion/cumulative-completion
+mzn-bench/2014/smelt/smelt_5
+mzn-bench/2015/largescheduling/instance-0100-1
+mzn-bench/2016/rcpsp-wet/j30_27_5-wet
+mzn-bench-compatible-v1/2014/smelt/smelt_5
+mzn-bench-compatible-v1/2015/largescheduling/instance-0100-1
+mzn-bench-compatible-v1/2016/rcpsp-wet/j30_27_5-wet
+xcsp3-cop/LargeScaleScheduling-00100-0_c23
+xcsp3-cop/RCPSP-j120-01-08_c22
+xcsp3-cop/SchedulingOS-gp-04-01_c25
+
 # SAT
 satlib/ai/hoos/Shortcuts/UF250.1065.100/uf250-0100
 satlib/UUF250.1065.100/uuf250-014
