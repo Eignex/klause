@@ -1,5 +1,6 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -11,6 +12,18 @@ import kotlin.test.assertTrue
 class AlgebraicArithmeticTest {
     private val polynomial = PolynomialArithmetic()
     private val arithmetic = AlgebraicArithmetic(polynomial)
+
+    @Test
+    fun `an exact rational point should exhaust before expanding a large power`() {
+        val work = ArithmeticBudget(ExecutionControl.Never, 200)
+        val algebraic = AlgebraicArithmetic(PolynomialArithmetic(work))
+        val point = algebraic.pointEvaluation(mapOf(0 to algebraic.rational(BigFraction.ofLong(2))))
+        val polynomial = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.of(mapOf(0 to 1_000_000)), BigFraction.ONE),
+        ))
+
+        assertFailsWith<PolynomialInterrupted> { point.signAt(polynomial) }
+    }
 
     @Test
     fun `independent point signs should avoid algebraic image elimination`() {

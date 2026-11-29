@@ -6514,6 +6514,8 @@ final class com.eignex.klause.arithmetic.polynomial/AlgebraicReal { // com.eigne
         final fun <get-rootIndex>(): kotlin/Int // com.eignex.klause.arithmetic.polynomial/AlgebraicReal.rootIndex.<get-rootIndex>|<get-rootIndex>(){}[0]
     final val upperBound // com.eignex.klause.arithmetic.polynomial/AlgebraicReal.upperBound|{}upperBound[0]
         final fun <get-upperBound>(): com.eignex.util.numbers/BigFraction // com.eignex.klause.arithmetic.polynomial/AlgebraicReal.upperBound.<get-upperBound>|<get-upperBound>(){}[0]
+
+    final fun toExactString(): kotlin/String // com.eignex.klause.arithmetic.polynomial/AlgebraicReal.toExactString|toExactString(){}[0]
 }
 
 final class com.eignex.klause.arithmetic.real/ExactRealValue { // com.eignex.klause.arithmetic.real/ExactRealValue|null[0]

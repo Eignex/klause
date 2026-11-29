@@ -1,7 +1,6 @@
 package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal class AffineLineEvaluation(
     base: List<BigFraction>,
@@ -63,11 +62,9 @@ internal class AffineLineEvaluation(
         powers[key]?.let { return it }
         var base = coordinates[variable]
         if (base.degree <= 0) {
-            val coefficient = base[0]
-            val minimumBits = maxOf(coefficient.num.magnitudeBitLength(), coefficient.den.magnitudeBitLength()) - 1L
-            if (minimumBits * exponent + 1 > Int.MAX_VALUE) {
-                throw PolynomialResourceLimit(PolynomialResource.DEGREE_OVERFLOW)
-            }
+            arithmetic.admitRationalPower(base[0], exponent)
+        } else if (base[0].isZero) {
+            arithmetic.admitRationalPower(base[1], exponent)
         }
         var result = RationalPolynomial.ONE
         var remaining = exponent

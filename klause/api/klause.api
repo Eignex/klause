@@ -12,6 +12,7 @@ public final class com/eignex/klause/arithmetic/polynomial/AlgebraicReal {
 	public final fun getRational ()Lcom/eignex/util/numbers/BigFraction;
 	public final fun getRootIndex ()I
 	public final fun getUpperBound ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun toExactString ()Ljava/lang/String;
 }
 
 public abstract interface class com/eignex/klause/arithmetic/real/ExactRealExpression {

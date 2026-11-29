@@ -1,5 +1,6 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -10,14 +11,35 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 
 internal class RationalPolynomial(coefficients: List<BigFraction>) {
-    private val captured = coefficients.dropLastWhile { it.isZero }
-    val coefficients: List<BigFraction> get() = captured.toList()
+    private val captured = capture(coefficients)
+    val coefficients: List<BigFraction> get() = if (captured is SparseCoefficients<*>) captured else captured.toList()
     val degree: Int get() = captured.lastIndex
     val isZero: Boolean get() = captured.isEmpty()
+    val sparse: Boolean get() = captured is SparseCoefficients<*>
     operator fun get(degree: Int): BigFraction = captured.getOrElse(degree) { BigFraction.ZERO }
 
-    override fun equals(other: Any?): Boolean = other is RationalPolynomial && captured == other.captured
-    override fun hashCode(): Int = captured.hashCode()
+    fun forEachCoefficient(action: (Int, BigFraction) -> Unit) = captured.forEachStored(action)
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is RationalPolynomial || degree != other.degree) return false
+        if (!sparse && !other.sparse) return captured == other.captured
+        var firstCount = 0
+        var secondCount = 0
+        var equal = true
+        forEachCoefficient { degree, value ->
+            if (!value.isZero) firstCount++
+            if (value != other[degree]) equal = false
+        }
+        other.forEachCoefficient { _, value -> if (!value.isZero) secondCount++ }
+        return equal && firstCount == secondCount
+    }
+
+    override fun hashCode(): Int {
+        var hash = 1
+        forEachCoefficient { degree, value -> if (!value.isZero) hash = 31 * (31 * hash + degree) + value.hashCode() }
+        return hash
+    }
 
     companion object {
         val ZERO = RationalPolynomial(emptyList())
@@ -25,6 +47,12 @@ internal class RationalPolynomial(coefficients: List<BigFraction>) {
         val X = RationalPolynomial(listOf(BigFraction.ZERO, BigFraction.ONE))
         fun of(vararg coefficients: Long): RationalPolynomial =
             RationalPolynomial(coefficients.map(BigFraction::ofLong))
+
+        @Suppress("UNCHECKED_CAST")
+        private fun capture(coefficients: List<BigFraction>): List<BigFraction> {
+            val sparse = coefficients as? SparseCoefficients<BigFraction>
+            return sparse?.trimTo(sparse.storedDegree + 1) ?: coefficients.dropLastWhile { it.isZero }
+        }
     }
 }
 
@@ -39,8 +67,14 @@ internal data class SquareFreeFactor(val polynomial: RationalPolynomial, val mul
 
 internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic = PolynomialArithmetic()) {
     fun add(left: RationalPolynomial, right: RationalPolynomial): RationalPolynomial = arithmetic.execution.operation {
-        RationalPolynomial(
-            List(arithmetic.denseSize(maxOf(left.degree, right.degree))) {
+        val degree = maxOf(left.degree, right.degree)
+        if (left.sparse || right.sparse) {
+            val terms = copyTerms(left)
+            right.forEachCoefficient { index, coefficient -> accumulate(terms, index, coefficient) }
+            return@operation fromTerms(terms)
+        }
+        return@operation RationalPolynomial(
+            List(arithmetic.denseSize(degree)) {
                 arithmetic.step(left[it], right[it])
                 left[it] + right[it]
             },
@@ -50,11 +84,73 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
     fun scale(value: RationalPolynomial, coefficient: BigFraction): RationalPolynomial =
         arithmetic.execution.operation {
             arithmetic.step()
+            if (value.sparse) {
+                val terms = MutableIntObjectMap<BigFraction>()
+                value.forEachCoefficient { degree, term ->
+                    arithmetic.step(term, coefficient)
+                    val scaled = term * coefficient
+                    if (!scaled.isZero) terms.put(degree, scaled)
+                }
+                return@operation fromTerms(terms)
+            }
             return@operation RationalPolynomial(value.coefficients.map {
                 arithmetic.step(it, coefficient)
                 it * coefficient
             })
         }
+
+    fun reverse(value: RationalPolynomial): RationalPolynomial = arithmetic.execution.operation {
+        if (!value.sparse) return@operation RationalPolynomial(value.coefficients.asReversed())
+        val terms = MutableIntObjectMap<BigFraction>()
+        value.forEachCoefficient { degree, coefficient ->
+            arithmetic.step()
+            terms.put(value.degree - degree, coefficient)
+        }
+        return@operation fromTerms(terms)
+    }
+
+    fun compose(
+        value: RationalPolynomial,
+        replacement: RationalPolynomial,
+        modulus: RationalPolynomial? = null,
+    ): RationalPolynomial = arithmetic.execution.operation {
+        fun reduce(polynomial: RationalPolynomial) =
+            if (modulus == null) polynomial else divide(polynomial, modulus).second
+        fun multiplyReduced(left: RationalPolynomial, right: RationalPolynomial) = reduce(multiply(left, right))
+
+        val coefficients = value.coefficients
+        if (coefficients !is SparseCoefficients<*>) {
+            var result = RationalPolynomial.ZERO
+            for (coefficient in coefficients.asReversed()) {
+                arithmetic.step()
+                result = reduce(add(multiply(result, replacement), RationalPolynomial(listOf(coefficient))))
+            }
+            return@operation result
+        }
+        fun power(exponent: Int): RationalPolynomial {
+            if (replacement.degree <= 1 && replacement[0].isZero) {
+                arithmetic.admitRationalPower(replacement[1], exponent)
+            }
+            var result = RationalPolynomial.ONE
+            var base = replacement
+            var remaining = exponent
+            while (remaining != 0) {
+                arithmetic.step()
+                if (remaining and 1 != 0) result = multiplyReduced(result, base)
+                remaining = remaining ushr 1
+                if (remaining != 0) base = multiplyReduced(base, base)
+            }
+            return result
+        }
+        var degree = value.degree
+        var result = RationalPolynomial(listOf(value[degree]))
+        for (index in coefficients.storedCount - 2 downTo 0) {
+            val next = coefficients.degreeAt(index)
+            result = reduce(add(multiplyReduced(result, power(degree - next)), RationalPolynomial(listOf(value[next]))))
+            degree = next
+        }
+        return@operation multiplyReduced(result, power(degree))
+    }
 
     fun multiply(left: RationalPolynomial, right: RationalPolynomial): RationalPolynomial =
         arithmetic.execution.operation {
@@ -63,7 +159,18 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             if (left.degree > Int.MAX_VALUE - right.degree) {
                 throw PolynomialResourceLimit(PolynomialResource.DEGREE_OVERFLOW)
             }
-            val result = MutableList(arithmetic.denseSize(left.degree + right.degree)) { BigFraction.ZERO }
+            val degree = left.degree + right.degree
+            if (left.sparse || right.sparse || degree >= DENSE_COEFFICIENT_SLOTS) {
+                val terms = MutableIntObjectMap<BigFraction>()
+                left.forEachCoefficient { i, a ->
+                    if (!a.isZero) right.forEachCoefficient { j, b ->
+                        arithmetic.step(a, b)
+                        accumulate(terms, i + j, a * b)
+                    }
+                }
+                return@operation fromTerms(terms)
+            }
+            val result = MutableList(arithmetic.denseSize(degree)) { BigFraction.ZERO }
             for (i in 0..left.degree) {
                 for (j in 0..right.degree) {
                     arithmetic.step(left[i], right[j])
@@ -75,6 +182,14 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
 
     fun derivative(value: RationalPolynomial): RationalPolynomial = arithmetic.execution.operation {
         arithmetic.step()
+        if (value.sparse) {
+            val terms = MutableIntObjectMap<BigFraction>()
+            value.forEachCoefficient { degree, coefficient ->
+                arithmetic.step(coefficient)
+                if (degree != 0) terms.put(degree - 1, coefficient * BigFraction.ofLong(degree.toLong()))
+            }
+            return@operation fromTerms(terms)
+        }
         arithmetic.denseSize((value.degree - 1).coerceAtLeast(-1))
         return@operation RationalPolynomial((1..value.degree).map {
             arithmetic.step(value[it])
@@ -86,6 +201,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         arithmetic.step()
         if (value.degree <= 0 || at.isZero) return@operation value[0]
         val coefficients = value.coefficients
+        if (coefficients is SparseCoefficients<*>) return@operation evaluateSparse(coefficients, at)
         var denominator = BIG_ONE
         for (coefficient in coefficients) {
             arithmetic.step(coefficient)
@@ -110,6 +226,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         arithmetic.execution.operation {
             require(!right.isZero)
             arithmetic.step()
+            if (left.sparse || right.sparse) return@operation divideSparse(left, right)
             val quotient = MutableList(arithmetic.denseSize((left.degree - right.degree).coerceAtLeast(-1))) {
                 BigFraction.ZERO
             }
@@ -128,6 +245,93 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             }
             return@operation RationalPolynomial(quotient) to remainder
         }
+
+    private fun copyTerms(value: RationalPolynomial): MutableIntObjectMap<BigFraction> {
+        val terms = MutableIntObjectMap<BigFraction>()
+        value.forEachCoefficient { degree, coefficient ->
+            arithmetic.step()
+            if (!coefficient.isZero) terms.put(degree, coefficient)
+        }
+        return terms
+    }
+
+    private fun accumulate(terms: MutableIntObjectMap<BigFraction>, degree: Int, coefficient: BigFraction) {
+        arithmetic.step()
+        if (coefficient.isZero) return
+        val total = (terms[degree] ?: BigFraction.ZERO) + coefficient
+        if (total.isZero) terms.remove(degree) else terms.put(degree, total)
+    }
+
+    private fun degree(terms: MutableIntObjectMap<BigFraction>): Int {
+        var highest = -1
+        terms.forEach { degree, _ ->
+            arithmetic.step()
+            highest = maxOf(highest, degree)
+        }
+        return highest
+    }
+
+    private fun fromTerms(terms: MutableIntObjectMap<BigFraction>): RationalPolynomial {
+        val degree = degree(terms)
+        if (degree < 0) return RationalPolynomial.ZERO
+        if (degree == Int.MAX_VALUE) throw PolynomialResourceLimit(PolynomialResource.DENSE_COEFFICIENTS)
+        return RationalPolynomial(SparseCoefficients(degree + 1, BigFraction.ZERO, terms))
+    }
+
+    private fun divideSparse(left: RationalPolynomial, right: RationalPolynomial):
+        Pair<RationalPolynomial, RationalPolynomial> {
+        if (left.degree < right.degree) return RationalPolynomial.ZERO to left
+        if (right.degree == 0) return scale(left, right[0].reciprocal()) to RationalPolynomial.ZERO
+        val remaining = copyTerms(left)
+        val quotient = MutableIntObjectMap<BigFraction>()
+        val inverse = right[right.degree].reciprocal()
+        var lead = left.degree
+        while (lead >= right.degree) {
+            arithmetic.step()
+            val coefficient = checkNotNull(remaining[lead]) * inverse
+            val shift = lead - right.degree
+            quotient.put(shift, coefficient)
+            right.forEachCoefficient { degree, value ->
+                arithmetic.step(coefficient, value)
+                accumulate(remaining, shift + degree, (coefficient * value).negated())
+            }
+            lead = degree(remaining)
+        }
+        return fromTerms(quotient) to fromTerms(remaining)
+    }
+
+    private fun evaluateSparse(coefficients: List<BigFraction>, at: BigFraction): BigFraction {
+        check(coefficients is SparseCoefficients<*>)
+        var degree = coefficients.lastIndex
+        var value = coefficients[degree]
+        for (position in coefficients.storedCount - 2 downTo 0) {
+            val next = coefficients.degreeAt(position)
+            val scaled = if (value.isZero) value else value * power(at, degree - next)
+            arithmetic.step(scaled, coefficients[next])
+            value = scaled + coefficients[next]
+            degree = next
+        }
+        return if (value.isZero) value else value * power(at, degree)
+    }
+
+    private fun power(at: BigFraction, exponent: Int): BigFraction {
+        arithmetic.admitRationalPower(at, exponent)
+        var result = BigFraction.ONE
+        var base = at
+        var remaining = exponent
+        while (remaining != 0) {
+            if (remaining and 1 != 0) {
+                arithmetic.step(result, base)
+                result *= base
+            }
+            remaining = remaining ushr 1
+            if (remaining != 0) {
+                arithmetic.step(base, base)
+                base *= base
+            }
+        }
+        return result
+    }
 
     fun divideExact(left: RationalPolynomial, right: RationalPolynomial): RationalPolynomial =
         arithmetic.execution.operation {
@@ -223,7 +427,8 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         val sequence = sturm(polynomial)
         var bound = BigFraction.ONE
         val leading = polynomial[polynomial.degree].reciprocal()
-        for (coefficient in polynomial.coefficients.dropLast(1)) {
+        polynomial.forEachCoefficient { degree, coefficient ->
+            if (degree == polynomial.degree) return@forEachCoefficient
             val ratio = coefficient * leading
             val limit = (if (ratio.signum() < 0) ratio.negated() else ratio) + BigFraction.ONE
             while (bound <= limit) {

@@ -44,8 +44,7 @@ internal class FlatZincValues private constructor(
         { sample.approximateRealValue(it) },
         { id ->
             sample.exactReals?.get(id)?.toString() ?: sample.algebraicReals?.get(id)?.let { value ->
-                value.rational?.toString()
-                    ?: "root(${value.rootIndex};[${value.definingCoefficients.joinToString(",")}])"
+                value.toExactString()
             }
         },
         displayed,

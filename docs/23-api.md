@@ -254,6 +254,8 @@ checks and exact rendering; an approximate coordinate is display or heuristic da
   `OpenTheoryAssignment.algebraicRealValue(id)` reads it through source reconstruction.
   `OpenTheoryAssignment.realValue(id)` renders rationals as reduced text and others as
   `root(index;[c0,c1,...])` with ascending coefficients and a one-based root index.
+  High-degree definitions render as `root(index;{degree:coefficient,...})` with
+  nonzero terms in ascending degree order.
   `Sample.algebraicReals` carries the same coordinates.
 - `TranscendentalAssignment.exactRealValue(id)` and `symbolicRealValue(id)` expose
   [exact analytic real](22-exact-arithmetic.md#exact-analytic-real-coordinates)

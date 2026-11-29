@@ -40,6 +40,10 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
             if (entry == null) continue
             if (entry.polynomial === polynomial) return entry.count
             if (entry.polynomial.degree != polynomial.degree) continue
+            if (entry.polynomial.sparse || polynomial.sparse) {
+                if (sameSparsePolynomial(entry.polynomial, polynomial)) return entry.count
+                continue
+            }
             var same = true
             for (index in 0..polynomial.degree) {
                 arithmetic.step()
@@ -96,7 +100,12 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     private fun compareValue(left: AlgebraicReal, right: AlgebraicReal): Int {
         arithmetic.step()
         if (left === right) return 0
-        if (left.definingPolynomial == right.definingPolynomial && left.rootIndex == right.rootIndex) return 0
+        if (left.rootIndex == right.rootIndex) {
+            val a = left.definingPolynomial
+            val b = right.definingPolynomial
+            if (a === b) return 0
+            if (a.degree == b.degree && (if (a.sparse || b.sparse) sameSparsePolynomial(a, b) else a == b)) return 0
+        }
         left.rational?.let { return -compareRational(right, it) }
         right.rational?.let { return compareRational(left, it) }
         if (left.interval.upper <= right.interval.lower) return -1
@@ -129,7 +138,8 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         if (value.interval.lower >= other) return 1
         value.image?.let { image ->
             try {
-                arithmetic.denseSize(image.base.definingPolynomial.degree)
+                val defining = image.base.definingPolynomial
+                if (!defining.sparse) arithmetic.denseSize(defining.degree)
                 val difference = univariate.add(image.polynomial, RationalPolynomial(listOf(other.negated())))
                 return signAt(difference, image.base)
             } catch (_: PolynomialResourceLimit) {
@@ -174,7 +184,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         arithmetic.step()
         value.rational?.let { return univariate.evaluate(polynomial, it).signum() }
         enclosedSign {
-            arithmetic.denseSize(polynomial.degree)
+            if (!polynomial.sparse) arithmetic.denseSize(polynomial.degree)
             enclose(polynomial, value.interval)
         }?.let { return it }
         val remainder = univariate.divide(polynomial, value.definingPolynomial).second
@@ -228,12 +238,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         if (scale.isZero) return rational(offset)
         val inverse = scale.reciprocal()
         val replacement = RationalPolynomial(listOf(offset.negated() * inverse, inverse))
-        var defining = RationalPolynomial.ZERO
-        for (coefficient in value.definingPolynomial.coefficients.asReversed()) {
-            defining = univariate.add(
-                univariate.multiply(defining, replacement), RationalPolynomial(listOf(coefficient)),
-            )
-        }
+        val defining = univariate.compose(value.definingPolynomial, replacement)
         val a = value.lowerBound * scale + offset
         val b = value.upperBound * scale + offset
         val interval = if (scale.signum() > 0) RationalInterval(a, b) else RationalInterval(b, a)
@@ -280,8 +285,13 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         if (compare(left, right) == 0) return@operation evaluate(RationalPolynomial.of(0, 0, 1), left)
         val first = lift(left.definingPolynomial, 0)
         val degree = right.definingPolynomial.degree
-        val second = Polynomial.of(right.definingPolynomial.coefficients.mapIndexed { index, coefficient ->
-            PolynomialTerm(Monomial.of(mapOf(0 to degree - index, 1 to index)), coefficient)
+        val second = Polynomial.of(buildList {
+            right.definingPolynomial.forEachCoefficient { index, coefficient ->
+                arithmetic.step()
+                if (!coefficient.isZero) {
+                    add(PolynomialTerm(Monomial.of(mapOf(0 to degree - index, 1 to index)), coefficient))
+                }
+            }
         })
         val annihilator = extract(arithmetic.resultant(first, second, 0), 1)
         var a = left
@@ -297,7 +307,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     fun reciprocal(value: AlgebraicReal): AlgebraicReal = arithmetic.execution.operation {
         require(sign(value) != 0) { "reciprocal of zero" }
         value.rational?.let { return@operation rational(it.reciprocal()) }
-        val annihilator = RationalPolynomial(value.definingPolynomial.coefficients.asReversed())
+        val annihilator = univariate.reverse(value.definingPolynomial)
         var current = value
         return@operation select(annihilator) {
             while (current.interval.lower.signum() <= 0 && current.interval.upper.signum() >= 0) {
@@ -329,14 +339,31 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     private fun sameIndexedRoot(a: AlgebraicReal, b: AlgebraicReal): Boolean {
         arithmetic.step()
         if (a.rootIndex != b.rootIndex) return false
-        arithmetic.denseSize(a.definingPolynomial.degree)
-        arithmetic.denseSize(b.definingPolynomial.degree)
+        if (!a.definingPolynomial.sparse) arithmetic.denseSize(a.definingPolynomial.degree)
+        if (!b.definingPolynomial.sparse) arithmetic.denseSize(b.definingPolynomial.degree)
         if (a.definingPolynomial.degree != b.definingPolynomial.degree) return false
+        if (a.definingPolynomial.sparse || b.definingPolynomial.sparse) {
+            return sameSparsePolynomial(a.definingPolynomial, b.definingPolynomial)
+        }
         for (index in 0..a.definingPolynomial.degree) {
             arithmetic.step()
             if (a.definingPolynomial[index] != b.definingPolynomial[index]) return false
         }
         return true
+    }
+
+    private fun sameSparsePolynomial(left: RationalPolynomial, right: RationalPolynomial): Boolean {
+        var matches = true
+        left.forEachCoefficient { index, coefficient ->
+            arithmetic.step()
+            if (coefficient != right[index]) matches = false
+        }
+        if (!matches) return false
+        right.forEachCoefficient { index, coefficient ->
+            arithmetic.step()
+            if (coefficient != left[index]) matches = false
+        }
+        return matches
     }
 
     private fun sharedImage(
@@ -365,14 +392,9 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     }
 
     private fun composeImage(polynomial: RationalPolynomial, image: AlgebraicImage): RationalPolynomial {
-        arithmetic.denseSize(image.base.definingPolynomial.degree)
-        var result = RationalPolynomial.ZERO
-        for (coefficient in polynomial.coefficients.asReversed()) {
-            arithmetic.step()
-            result = univariate.divide(univariate.add(univariate.multiply(result, image.polynomial),
-                RationalPolynomial(listOf(coefficient))), image.base.definingPolynomial).second
-        }
-        return result
+        val defining = image.base.definingPolynomial
+        if (!defining.sparse) arithmetic.denseSize(defining.degree)
+        return univariate.compose(polynomial, image.polynomial, defining)
     }
 
     private fun captureImage(
@@ -395,6 +417,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
 
     fun power(value: AlgebraicReal, exponent: Int): AlgebraicReal = arithmetic.execution.operation {
         require(exponent >= 0)
+        value.rational?.let { arithmetic.admitRationalPower(it, exponent) }
         var result = rational(BigFraction.ONE)
         var base = value
         var remaining = exponent
@@ -516,8 +539,17 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     fun specialize(polynomial: Polynomial, variable: Int, coordinates: Map<Int, AlgebraicReal>): AlgebraicPolynomial =
         arithmetic.execution.operation {
             val coefficients = arithmetic.coefficients(polynomial, variable)
+            if (coefficients is SparseCoefficients<*>) {
+                val zero = rational(BigFraction.ZERO)
+                return@operation this.polynomial(coefficients.mapStored(zero, { it.rational?.isZero == true }) {
+                    evaluate(it, coordinates)
+                })
+            }
             val captured = captureSpecialization(coefficients, coordinates)
                 ?: return@operation this.polynomial(coefficients.map { evaluate(it, coordinates) })
+            if (captured.base.definingPolynomial.sparse || captured.coefficients.any { it.sparse }) {
+                return@operation this.polynomial(coefficients.map { evaluate(it, coordinates) })
+            }
             val expressions = captured.coefficients
             var size = expressions.size
             while (size > 0 && signAt(expressions[size - 1], captured.base) == 0) size--
@@ -601,6 +633,13 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
 
     fun polynomial(coefficients: List<AlgebraicReal>): AlgebraicPolynomial = arithmetic.execution.operation {
         arithmetic.step()
+        if (coefficients is SparseCoefficients<*>) {
+            val nonzero = coefficients.mapStored(rational(BigFraction.ZERO), { sign(it) == 0 }) { it }
+
+            @Suppress("UNCHECKED_CAST")
+            val sparse = nonzero as SparseCoefficients<AlgebraicReal>
+            return@operation AlgebraicPolynomial(sparse.trimTo(sparse.storedDegree + 1))
+        }
         var size = coefficients.size
         while (size > 0 && sign(coefficients[size - 1]) == 0) size--
         return@operation AlgebraicPolynomial(coefficients.take(size))
@@ -609,7 +648,20 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     fun evaluate(polynomial: AlgebraicPolynomial, value: AlgebraicReal): AlgebraicReal =
         arithmetic.execution.operation {
             var result = rational(BigFraction.ZERO)
-            for (coefficient in polynomial.coefficients(this).asReversed()) {
+            val coefficients = polynomial.coefficients(this)
+            if (coefficients is SparseCoefficients<*>) {
+                rationalCoefficients(coefficients)?.let { return@operation evaluate(it, value) }
+                if (coefficients.isEmpty()) return@operation result
+                var degree = coefficients.lastIndex
+                result = coefficients[degree]
+                for (position in coefficients.storedCount - 2 downTo 0) {
+                    val next = coefficients.degreeAt(position)
+                    result = add(multiply(result, power(value, degree - next)), coefficients[next])
+                    degree = next
+                }
+                return@operation if (degree == 0) result else multiply(result, power(value, degree))
+            }
+            for (coefficient in coefficients.asReversed()) {
                 result = add(multiply(result, value), coefficient)
             }
             return@operation result
@@ -617,9 +669,14 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
 
     fun signAt(polynomial: AlgebraicPolynomial, value: AlgebraicReal): Int =
         arithmetic.execution.operation {
+            val coefficients = polynomial.coefficients(this)
+            if (coefficients is SparseCoefficients<*>) {
+                rationalCoefficients(coefficients)?.let { return@operation signAt(it, value) }
+                return@operation sign(evaluate(polynomial, value))
+            }
             enclosedSign {
                 var result = RationalInterval(BigFraction.ZERO, BigFraction.ZERO)
-                for (coefficient in polynomial.coefficients(this).asReversed()) {
+                for (coefficient in coefficients.asReversed()) {
                     arithmetic.step()
                     result = intervalAdd(intervalMultiply(result, value.interval), coefficient.interval)
                 }
@@ -635,26 +692,24 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         // Independent coefficient conjugates give a superset of roots. The leading coefficient's
         // annihilator excludes zero, ensuring every conjugate polynomial retains positive degree.
         val coefficients = polynomial.coefficients(this)
-        val rational = ArrayList<BigFraction>()
-        for (coefficient in coefficients) {
-            arithmetic.step()
-            val value = coefficient.rational ?: break
-            rational.add(value)
-        }
-        if (rational.size == coefficients.size) {
-            arithmetic.denseSize(polynomial.degree)
-            return@operation roots(RationalPolynomial(rational))
+        rationalCoefficients(coefficients)?.let {
+            if (!it.sparse) arithmetic.denseSize(polynomial.degree)
+            return@operation roots(it)
         }
         val variable = coefficients.size
-        var relation = Polynomial.ZERO
-        for ((index, coefficient) in coefficients.withIndex()) {
-            arithmetic.step()
-            val scalar = coefficient.rational?.let(Polynomial::constant) ?: Polynomial.variable(index)
-            val power = arithmetic.power(Polynomial.variable(variable), index)
-            relation = arithmetic.add(relation, arithmetic.multiply(scalar, power))
+        val terms = buildList {
+            coefficients.forEachStored { index, coefficient ->
+                arithmetic.step()
+                val scalar = coefficient.rational
+                if (scalar?.isZero != true) {
+                    val powers = if (scalar == null) mapOf(index to 1, variable to index) else mapOf(variable to index)
+                    add(PolynomialTerm(Monomial.of(powers), scalar ?: BigFraction.ONE))
+                }
+            }
         }
-        for ((index, coefficient) in coefficients.withIndex()) {
-            if (coefficient.rational != null) continue
+        var relation = Polynomial.of(terms)
+        coefficients.forEachStored { index, coefficient ->
+            if (coefficient.rational != null) return@forEachStored
             var defining = coefficient.definingPolynomial
             if (index == polynomial.degree && defining[0].isZero) {
                 defining = univariate.divideExact(defining, RationalPolynomial.X)
@@ -663,6 +718,21 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         }
         val annihilator = extract(relation, variable)
         return@operation roots(annihilator).filter { signAt(polynomial, it) == 0 }
+    }
+
+    private fun rationalCoefficients(coefficients: List<AlgebraicReal>): RationalPolynomial? {
+        if (coefficients is SparseCoefficients<*>) {
+            return RationalPolynomial(coefficients.mapStored(BigFraction.ZERO, { it.isZero }) {
+                arithmetic.step()
+                it.rational ?: return null
+            })
+        }
+        val rational = ArrayList<BigFraction>()
+        for (coefficient in coefficients) {
+            arithmetic.step()
+            rational.add(coefficient.rational ?: return null)
+        }
+        return RationalPolynomial(rational)
     }
 
     private fun select(polynomial: RationalPolynomial, enclosure: () -> RationalInterval): AlgebraicReal {
@@ -680,21 +750,37 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         }
     }
 
-    private fun lift(value: RationalPolynomial, variable: Int): Polynomial = Polynomial.of(
-        value.coefficients.mapIndexed { degree, coefficient ->
+    private fun lift(value: RationalPolynomial, variable: Int): Polynomial = Polynomial.of(buildList {
+        value.forEachCoefficient { degree, coefficient ->
             arithmetic.step()
-            PolynomialTerm(Monomial.of(mapOf(variable to degree)), coefficient)
-        },
-    )
+            if (!coefficient.isZero) add(PolynomialTerm(Monomial.of(mapOf(variable to degree)), coefficient))
+        }
+    })
 
     private fun extract(value: Polynomial, variable: Int): RationalPolynomial {
         require(value.variables.all { it == variable })
-        return RationalPolynomial(arithmetic.coefficients(value, variable).map { it.coefficient(Monomial.ONE) })
+        return RationalPolynomial(arithmetic.coefficients(value, variable)
+            .mapStored(BigFraction.ZERO, { it.isZero }) { it.coefficient(Monomial.ONE) })
     }
 
     private fun enclose(polynomial: RationalPolynomial, interval: RationalInterval): RationalInterval {
         var result = RationalInterval(BigFraction.ZERO, BigFraction.ZERO)
-        for (coefficient in polynomial.coefficients.asReversed()) {
+        val coefficients = polynomial.coefficients
+        if (coefficients is SparseCoefficients<*>) {
+            if (coefficients.isEmpty()) return result
+            var degree = coefficients.lastIndex
+            val leading = coefficients[degree]
+            result = RationalInterval(leading, leading)
+            for (position in coefficients.storedCount - 2 downTo 0) {
+                val next = coefficients.degreeAt(position)
+                val coefficient = coefficients[next]
+                result = intervalAdd(intervalMultiply(result, intervalPower(interval, degree - next)),
+                    RationalInterval(coefficient, coefficient))
+                degree = next
+            }
+            return intervalMultiply(result, intervalPower(interval, degree))
+        }
+        for (coefficient in coefficients.asReversed()) {
             arithmetic.step()
             result = intervalAdd(intervalMultiply(result, interval), RationalInterval(coefficient, coefficient))
         }
@@ -735,7 +821,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     private fun intervalPower(interval: RationalInterval, exponent: Int): RationalInterval {
         arithmetic.step()
         if (exponent == 0) return RationalInterval(BigFraction.ONE, BigFraction.ONE)
-        arithmetic.denseSize(exponent)
+        if (exponent < DENSE_COEFFICIENT_SLOTS) arithmetic.denseSize(exponent)
         val lower = arithmetic.power(Polynomial.constant(interval.lower), exponent).coefficient(Monomial.ONE)
         val upper = arithmetic.power(Polynomial.constant(interval.upper), exponent).coefficient(Monomial.ONE)
         if (exponent and 1 != 0) return RationalInterval(lower, upper)
