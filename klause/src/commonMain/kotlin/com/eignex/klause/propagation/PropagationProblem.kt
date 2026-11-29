@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.PreparedFactorProjections
@@ -49,7 +50,7 @@ class PropagationProblem private constructor(
     /** One propagator per model factor, materialized only by consumers of the general CP lane. */
     val propagators: Array<out Propagator> by lazy {
         preparedPropagators ?: run {
-            val preparation = FactorProjectionPreparation()
+            val preparation = FactorProjectionPreparation(problem)
             Array(problem.numFactors) {
                 selection?.propagator(it, preparation)
                     ?: problem.factors[it].propagatorProjection(preparation)
@@ -147,12 +148,16 @@ class PropagationProblem private constructor(
             selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
         ): Iterator<PropagationProblem?> = sequence {
             selection?.requireSource(problem)
-            val preparation = FactorProjectionPreparation()
+            val preparation = FactorProjectionPreparation(problem)
             val propagators = arrayOfNulls<Propagator>(problem.numFactors)
             yield(null)
             for (fid in propagators.indices) {
+                val factor = problem.factors[fid]
+                if (factor is Diffn && factor.varSize) {
+                    for (step in preparation.prepareDiffnEndIndex()) yield(null)
+                }
                 propagators[fid] = selection?.propagator(fid, preparation)
-                    ?: problem.factors[fid].propagatorProjection(preparation)
+                    ?: factor.propagatorProjection(preparation)
                 if ((fid + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
             @Suppress("UNCHECKED_CAST")

@@ -3,8 +3,10 @@ package com.eignex.klause.factor.scheduling
 import com.eignex.klause.factor.ConflictReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
@@ -204,6 +206,71 @@ class DiffnPropagatorTest {
         val implied = assertIs<PropagationResult.Implied>(problem.propagate())
 
         assertEquals(2L, implied.intMinOrNullCompat(1))
+    }
+
+    @Test
+    fun `an affine end bound should move an origin until its decision is undone`() {
+        val problem = Problem(0, 7, arrayOf(
+            IntDomain(9, 13), IntDomain(0, 9), IntDomain(1, 8), IntDomain(1, 12),
+            IntDomain(6, 13), IntDomain(0, 0), IntDomain(1, 1),
+        ), arrayOf(
+            Diffn(intArrayOf(1, 0), intArrayOf(5, 5), longArrayOf(), longArrayOf(1, 1),
+                widthVars = intArrayOf(4, 6)),
+            Linear(intArrayOf(1, 1, -1), intArrayOf(1, 2, 3), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(4, 2), LinearOp.EQ, 5),
+        ))
+        val session = PropagationSession(problem)
+        check(session.seed(Assumptions.None) is PropagationResult.Implied)
+
+        check(session.pinIntAtLeast(3, 5) is PropagationResult.Implied)
+
+        assertEquals(10L, session.intDomain(0).min)
+        session.popLast()
+        assertEquals(9L, session.intDomain(0).min)
+    }
+
+    @Test
+    fun `an affine end conflict should retain both defining equations`() {
+        val problem = Problem(0, 7, arrayOf(
+            IntDomain(9, 9), IntDomain(0, 9), IntDomain(1, 8), IntDomain(1, 12),
+            IntDomain(6, 13), IntDomain(0, 0), IntDomain(1, 1),
+        ), arrayOf(
+            Diffn(intArrayOf(1, 0), intArrayOf(5, 5), longArrayOf(), longArrayOf(1, 1),
+                widthVars = intArrayOf(4, 6)),
+            Linear(intArrayOf(1, 1, -1), intArrayOf(1, 2, 3), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(4, 2), LinearOp.EQ, 5),
+        ))
+        val session = PropagationSession(problem)
+        check(session.seed(Assumptions.None) is PropagationResult.Implied)
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinIntAtLeast(3, 5))
+
+        assertEquals(setOf(0, 1, 2), conflict.conflictFactors.toSet())
+    }
+
+    @Test
+    fun `an affine end explanation should cite the original end bound after it changes`() {
+        val problem = Problem(0, 7, arrayOf(
+            IntDomain(9, 13), IntDomain(0, 9), IntDomain(1, 8), IntDomain(1, 12),
+            IntDomain(6, 13), IntDomain(0, 0), IntDomain(1, 1),
+        ), arrayOf(
+            Diffn(intArrayOf(1, 0), intArrayOf(5, 5), longArrayOf(), longArrayOf(1, 1),
+                widthVars = intArrayOf(4, 6)),
+            Linear(intArrayOf(1, 1, -1), intArrayOf(1, 2, 3), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(4, 2), LinearOp.EQ, 5),
+        ))
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        state.currentLevel = 1
+        check(state.tightenIntMin(3, 5))
+        state.currentFactor = 0
+        check(state.factorAt(0).propagate(state, 0) && state.intDomains[0].min == 10L)
+        check(state.tightenIntMin(3, 6))
+
+        val reason = state.reasonOf(state.intMinAntecedents[0])!!
+
+        val bound = reason.map { Lit.variable(it) }.single { state.atoms.intVar[it] == 3 }
+        assertEquals(5L, state.atoms.threshold[bound])
     }
 
     @Test

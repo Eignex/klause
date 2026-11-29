@@ -2,9 +2,11 @@ package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.CrossFactorPropagator
+import com.eignex.klause.propagation.DiffnEnd
+import com.eignex.klause.propagation.DiffnEnds
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.boundAt
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
@@ -32,17 +34,26 @@ internal class DiffnPropagator(
     private val nonStrict: Boolean,
     private val n: Int,
     private val varSize: Boolean,
-) : Propagator {
+    affineEnds: DiffnEnds?,
+) : CrossFactorPropagator {
 
-    private val x = Axis(xs, widths, widthVars)
-    private val y = Axis(ys, heights, heightVars)
+    private val x = Axis(xs, widths, widthVars, affineEnds?.x)
+    private val y = Axis(ys, heights, heightVars, affineEnds?.y)
     private val coupledOrigins = if (varSize) findCoupledOrigins() else IntArray(0)
     private val hasDegenerateFixedSize = !varSize &&
         (widths.any { it < 0L || (!nonStrict && it == 0L) } || heights.any { it < 0L || (!nonStrict && it == 0L) })
 
-    private class Axis(val origins: IntArray, val sizes: LongArray, val sizeVars: IntArray?) {
+    private class Axis(
+        val origins: IntArray,
+        val sizes: LongArray,
+        val sizeVars: IntArray?,
+        private val ends: Array<DiffnEnd?>?,
+    ) {
         fun minimum(state: PropagationState, i: Int): Long =
             if (sizeVars == null) sizes[i] else state.intDomains[sizeVars[i]].min
+
+        fun affineEnd(state: PropagationState, i: Int): DiffnEnd? =
+            if (state.incremental) null else ends?.get(i)
 
         // An interval spanning zero is enough to withhold a non-strict pair conflict.
         fun canVanish(state: PropagationState, i: Int, min: Long): Boolean =
@@ -67,7 +78,21 @@ internal class DiffnPropagator(
 
     override val expensiveBake: Boolean get() = true
 
-    override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars)
+    override val premiseIntVars: IntArray = if (affineEnds == null) intVars else IntHashSet().apply {
+        for (v in intVars) add(v)
+        for (link in affineEnds.x) if (link != null) add(link.variable)
+        for (link in affineEnds.y) if (link != null) add(link.variable)
+    }.toIntArray()
+
+    override val premiseFactors: IntArray = if (affineEnds == null) IntArray(0) else IntHashSet().apply {
+        for (axis in arrayOf(affineEnds.x, affineEnds.y)) for (link in axis) {
+            if (link == null) continue
+            add(link.sumFactor)
+            if (link.offsetFactor >= 0) add(link.offsetFactor)
+        }
+    }.toIntArray()
+
+    override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(premiseIntVars)
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
         Region(state, atTrail, atLevel, payload[0] and 1 == 0, payload[0] and EXPANDED != 0).apply {
@@ -127,15 +152,21 @@ internal class DiffnPropagator(
                 val pHi = hi(pos[j])
                 val qLo = lo(opos[j])
                 val qHi = hi(opos[j])
-                val pEnd = lastCell(pLo, w)
-                val qEnd = lastCell(qLo, h)
+                val pBySize = lastCell(pLo, w)
+                val qBySize = lastCell(qLo, h)
+                val pLink = primary.affineEnd(state, j)
+                val qLink = orthogonal.affineEnd(state, j)
+                val pEnd = if (pLink == null) pBySize
+                else maxOf(pBySize, saturatedAdd(lo(pLink.variable), pLink.cellOffset))
+                val qEnd = if (qLink == null) qBySize
+                else maxOf(qBySize, saturatedAdd(lo(qLink.variable), qLink.cellOffset))
                 if (!expanded && (pHi > pEnd || qHi > qEnd)) continue
                 if (pEnd < from || firstBlockedOrigin(pHi, width) > minOf(to, pEnd)) continue
                 if (qEnd < oLo || firstBlockedOrigin(qHi, height) > minOf(oHi, qEnd)) continue
                 le(pos[j], pHi)
-                ge(pos[j], pLo)
+                if (pLink != null && pEnd > pBySize) ge(pLink.variable, lo(pLink.variable)) else ge(pos[j], pLo)
                 le(opos[j], qHi)
-                ge(opos[j], qLo)
+                if (qLink != null && qEnd > qBySize) ge(qLink.variable, lo(qLink.variable)) else ge(opos[j], qLo)
                 citeSize(primary, j, w)
                 citeSize(orthogonal, j, h)
             }
@@ -307,12 +338,12 @@ internal class DiffnPropagator(
                 val h = orthogonal.minimum(state, j)
                 if (w <= 0L || h <= 0L) continue
                 val pc = state.intDomains[pos[j]]
-                val pEnd = lastCell(pc.min, w)
+                val pEnd = endCell(primary, j, pc.min, w)
                 if (pEnd < p.min || (!expanded && pc.max > pEnd)) continue
                 val pEntry = firstBlockedOrigin(pc.max, width)
                 if (pEntry > minOf(p.max, pEnd)) continue
                 val oc = state.intDomains[opos[j]]
-                val oEnd = lastCell(oc.min, h)
+                val oEnd = endCell(orthogonal, j, oc.min, h)
                 if (oEnd < o.min || (!expanded && oc.max > oEnd)) continue
                 val oEntry = firstBlockedOrigin(oc.max, height)
                 if (oEntry > minOf(o.max, oEnd)) continue
@@ -324,6 +355,12 @@ internal class DiffnPropagator(
                 if (pEntry > p.min) starts.add(pEntry)
                 if (pEnd < p.max) starts.add(pEnd + 1L)
             }
+        }
+
+        private fun endCell(axis: Axis, i: Int, origin: Long, size: Long): Long {
+            val bySize = lastCell(origin, size)
+            val link = axis.affineEnd(state, i) ?: return bySize
+            return maxOf(bySize, saturatedAdd(state.intDomains[link.variable].min, link.cellOffset))
         }
 
         private fun feasibleColumn(column: Long, oMin: Long, oMax: Long, order: IntArray): Boolean {
