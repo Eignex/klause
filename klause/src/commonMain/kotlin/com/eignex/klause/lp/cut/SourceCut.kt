@@ -263,7 +263,11 @@ internal class SourceCut(
         val structuralScheduling = family == CutFamily.SCHEDULING_COMPLETION
         val columns = if (structuralScheduling) emptyList() else map.columns
         for ((source, coefficient) in expression.terms) {
-            val col = if (structuralScheduling) map.columnIndex(source) else columns.indexOfFirst { it?.source == source }
+            val col = if (structuralScheduling) {
+                map.columnIndex(source)
+            } else {
+                columns.indexOfFirst { it?.source == source }
+            }
             if (col >= 0) {
                 val definition = checkNotNull(map.column(col))
                 if (!limits.accepts(definition.scale) || !limits.accepts(definition.offset)) {
