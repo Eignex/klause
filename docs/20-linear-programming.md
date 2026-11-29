@@ -511,6 +511,11 @@ uses component results for bounds, fixing and separation without replacing branc
 advice. Earlier monolithic advice can survive a withheld point, as it can a skipped
 query; monolithic results keep their ordinary hint publication.
 
+An automatically admitted owner whose node queries produce no pruning during
+its observation window backs off optional queries. A pruning probe restores the
+normal cadence. A tighter incumbent cutoff or replacement owner opens a fresh
+window. Node work accounting and query allowances also apply to the probes.
+
 Finite node bounding retains one numerical owner per admitted row-coupled block.
 Each child keeps its basis
 and exact result authority; empty structural rows form one logical-only child that
@@ -573,10 +578,6 @@ joined blocks. Failed and cancelled attempts remain counted; these observations
 establish neither committed owners nor consumed numerical reuse.
 The scalar-adoption count records published edits that retain the child's numerical
 owner. The scalar-copy count records installed copies after basis preparation.
-An automatically admitted owner whose node queries produce no pruning during
-its observation window backs off optional queries. A pruning probe restores the
-normal cadence. A tighter incumbent cutoff or replacement owner opens a fresh
-window. Node work accounting and query allowances also apply to the probes.
 Each staged child reserves construction from its own remaining allowance before
 creating an owner. Its active reservations and numerical work narrow live child
 grants. A complete scalar-refresh report or positive engine preparation report

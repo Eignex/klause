@@ -278,16 +278,18 @@ class LpStatsTest {
         val sink = LpStatsSink()
         val first = LpSolveMetrics(componentScalarStages = 2L, componentRowStages = 3L)
         val copied = first + LpSolveMetrics(componentScalarCopies = 1L)
-        val total = copied + LpSolveMetrics(componentJoinStages = 1L)
+        val adopted = copied + LpSolveMetrics(componentScalarAdoptions = 1L)
+        val total = adopted + LpSolveMetrics(componentJoinStages = 1L)
 
         sink.observeEngineCost(LpRoute.NODE, first, finished = false)
         sink.observeEngineCost(LpRoute.NODE, copied - first, finished = false)
-        sink.observeEngineCost(LpRoute.NODE, total - copied, finished = false)
+        sink.observeEngineCost(LpRoute.NODE, adopted - copied, finished = false)
+        sink.observeEngineCost(LpRoute.NODE, total - adopted, finished = false)
 
         val phase = assertNotNull(sink.snapshot().phases["COMPONENT_STAGING_NODE"])
         assertEquals(6L, phase.calls)
         assertEquals(mapOf("SCALAR_ATTEMPT" to 2L, "LOCAL_ROWS_ATTEMPT" to 3L, "JOINED_ATTEMPT" to 1L,
-            "SCALAR_COPY" to 1L), phase.outcomes)
+            "SCALAR_COPY" to 1L, "SCALAR_ADOPTED" to 1L), phase.outcomes)
     }
 
     @Test
