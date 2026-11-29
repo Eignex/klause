@@ -688,10 +688,15 @@ internal class ComponentLpSolver(
         )
     }
 
-    override fun numericalFarkasRay(state: LpExactState, slack: LpBoundSlack): LpComponentRefutation? {
+    override fun numericalFarkasRay(
+        state: LpExactState,
+        slack: LpBoundSlack,
+        onScanWork: ((Long) -> Unit)?,
+    ): LpComponentRefutation? {
         if (state !== model.exactState || !currentAuthority()) return null
         val failed = failedBlock?.takeIf { it.matchingState } ?: return null
-        val local = floatFarkasRay(failed.part.model, failed.ray, slack) ?: return null
+        val localModel = failed.part.model
+        val local = floatFarkasRay(localModel, failed.ray, slack, onScanWork) ?: return null
         val lifted = if (local.isEmpty()) local else LongArray(model.m).also { ray ->
             for (row in local.indices) ray[failed.part.rows[row]] = local[row]
         }

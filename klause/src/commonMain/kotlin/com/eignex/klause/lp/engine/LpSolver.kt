@@ -289,7 +289,11 @@ internal class LpComponentRefutation(val ray: LongArray, val columns: IntArray)
 // decorator around a component engine cannot hide the certification routes.
 internal interface ComponentLpSolverCapability : LpSolver {
     // A checked numerical refutation and its structural scope in parent coordinates.
-    fun numericalFarkasRay(state: LpExactState, slack: LpBoundSlack): LpComponentRefutation? = null
+    fun numericalFarkasRay(
+        state: LpExactState,
+        slack: LpBoundSlack,
+        onScanWork: ((Long) -> Unit)? = null,
+    ): LpComponentRefutation? = null
 
     fun partialBoundDuals(cancellation: ExecutionControl = ExecutionControl.Never): DoubleArray? = null
 

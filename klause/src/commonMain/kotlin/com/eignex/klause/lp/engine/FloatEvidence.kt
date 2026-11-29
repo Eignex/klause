@@ -739,7 +739,12 @@ private fun reducedCost(view: FloatEvidenceModel, y: DoubleArray, j: Int): Pair<
 // against the box alone at the sides an infeasibility clause cites; when that fails, the empty ray refutes without a
 // citable combination. Every finite side moves outward by [slack] first, so only a model infeasible by more refutes.
 @Suppress("ReturnCount")
-internal fun floatFarkasRay(model: LpModel, ray: DoubleArray, slack: LpBoundSlack = LpBoundSlack.NONE): LongArray? {
+internal fun floatFarkasRay(
+    model: LpModel,
+    ray: DoubleArray,
+    slack: LpBoundSlack = LpBoundSlack.NONE,
+    onScanWork: ((Long) -> Unit)? = null,
+): LongArray? {
     if (ray.size != model.m || !model.finiteExactInput()) return null
     var largest = 0.0
     for (value in ray) {
@@ -750,14 +755,24 @@ internal fun floatFarkasRay(model: LpModel, ray: DoubleArray, slack: LpBoundSlac
     val view = FloatEvidenceModel(model)
     val normalized = DoubleArray(ray.size) { ray[it] / largest }
     val moved = SideSlack(view, slack)
-    val rows = lazy { RowView(view, moved.takeUnless { slack == LpBoundSlack.NONE }) }
-    val sign = farkasSign(view, normalized, rows, moved) ?: return null
+    val rows = lazy {
+        RowView(view, moved.takeUnless { slack == LpBoundSlack.NONE }).also { model.reportFarkasScan(onScanWork) }
+    }
+    val sign = farkasSign(view, normalized, rows, moved)
+    model.reportFarkasScan(onScanWork)
+    if (sign == null) return null
     val oriented = DoubleArray(ray.size) { sign * normalized[it] }
     val open = openColumns(view)
     foldOpenColumns(view, oriented, rows, open)
     val rounded = roundDuals(model, oriented)?.mult ?: return LongArray(0)
     val folded = foldExactly(model, view, rows, rounded, open) ?: return LongArray(0)
-    return folded.takeIf { refutesInBox(model, view, it, moved) } ?: LongArray(0)
+    return folded.takeIf { refutesInBox(model, view, it, moved, onScanWork) } ?: LongArray(0)
+}
+
+private fun LpModel.reportFarkasScan(onScanWork: ((Long) -> Unit)?) {
+    if (onScanWork == null) return
+    val entries = (doubleView?.colPtr ?: csc.colPtr)[n]
+    onScanWork(entries.toLong() + numVars + m)
 }
 
 // Columns with an open side, slacks first: folding a structural column back into a cancelled slack's row would undo it.
@@ -830,6 +845,7 @@ internal fun refutesInBox(
     view: FloatEvidenceModel,
     ray: LongArray,
     moved: SideSlack = SideSlack(view, LpBoundSlack.NONE),
+    onScanWork: ((Long) -> Unit)? = null,
 ): Boolean {
     var activity = 0.0
     var magnitude = 0.0
@@ -871,6 +887,7 @@ internal fun refutesInBox(
         most += r * side
         magnitude += abs(r * side)
     }
+    model.reportFarkasScan(onScanWork)
     return activity - most > FLOAT_EVIDENCE_TOLERANCE * magnitude
 }
 

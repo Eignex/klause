@@ -168,6 +168,19 @@ class FloatEvidenceTest {
     }
 
     @Test
+    fun `a rejected refutation should account for the completed matrix scan`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 9L)
+            addRow(intArrayOf(x), longArrayOf(1L), Relation.EQ, 3L)
+        }.build(Sense.MINIMIZE)
+        var work = 0L
+
+        floatFarkasRay(model, doubleArrayOf(1.0), onScanWork = { work += it })
+
+        assertEquals(4L, work)
+    }
+
+    @Test
     fun `a float deduction bound at an integral optimum should not round up past it`() {
         val model = LpBuilder().apply {
             val x = addVar(0L, 9L, cost = 1L)
