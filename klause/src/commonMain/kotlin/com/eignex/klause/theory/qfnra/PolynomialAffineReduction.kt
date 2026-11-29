@@ -30,17 +30,18 @@ internal class PolynomialAffineReduction private constructor(
         }
     }
 
-    fun reconstruct(
+    fun prepareReconstruction(
         assignment: QfNraAssignment,
         arithmetic: PolynomialArithmetic,
         algebraic: AlgebraicArithmetic,
-    ): Map<Int, AlgebraicReal> {
+    ): Iterator<Map<Int, AlgebraicReal>?> = arithmetic.execution.iterator(sequence {
         val point = HashMap<Int, AlgebraicReal>()
         for (id in 0 until assignment.realCount) {
             arithmetic.step()
             point[id] = assignment.realValue(id)
         }
         for (fibre in fibres.asReversed()) {
+            yield(null)
             arithmetic.step()
             val graph = fibre.point
             if (graph != null) {
@@ -56,8 +57,8 @@ internal class PolynomialAffineReduction private constructor(
             else algebraic.rational(algebraic.sampleBetween(lower?.value, upper?.value))
         }
         arithmetic.step()
-        return point
-    }
+        yield(point)
+    }.iterator())
 
     companion object {
         fun prepare(

@@ -389,6 +389,9 @@ request, finite projection and polynomial formula. Complete CP traversal visits
 every finite assignment and completes its continuous objective exactly; branch
 optima and unattained limits combine in objective order. An unknown branch
 withholds global claims, while one checked unbounded branch proves unboundedness.
+Complete finite traversal retains an unfinished objective image at the same
+assignment between scheduling slices. The native work ledger charges each stage
+and the slice accounts for completed arithmetic work.
 LS and ALNS repair neighborhoods by finite enumeration with exact continuous
 completion. Finite and open-integer quadratic workers compose
 `QuadraticWorkerRuntime` for retained handles, transient publication callbacks,
@@ -463,6 +466,24 @@ A conditioned invocation keeps its allowance across queries. A completed witness
 can be reused for a later Boolean-only condition after a charged scan confirms
 every pin; no refutation is reused across conditions. Published algebraic scalars
 outlive the invocation.
+
+A reduced candidate stays with its search snapshot through reconstruction and
+the exact recheck. The caller's remaining work and stop token govern that check.
+Publication waits for completion. An LP point that already passes the source check
+survives a local centering refusal. For quadratic results, final publication can
+reuse the original-source check for the same reduced incumbent. Acceptance of the
+point and authority for an objective bound are checked separately.
+
+Original-source publication retains reconstructed coordinates, completed rounding
+splits and the current neighboring-point traversal between advances. Checks of
+binary64 and decimal coordinates use the same work allowance as reconstruction.
+The optional neighboring-point search has a local stop so recovery can seek a
+different exact point. Its attempts still debit the containing allowance.
+
+Projected source checking retains the completion of any private coordinates
+under the same allowance as the surrounding check. Objective-image traversal
+retains the projection, current fibre and point awaiting exact acceptance. A
+closed check releases the nested query and its scoped relaxation.
 
 ### Implementation
 

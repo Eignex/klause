@@ -78,12 +78,12 @@ internal fun optimizeQuadratic(
 ): QuadraticOptimizationExecution {
     require(cores > 0)
     val native = QuadraticNativeScope(params, concurrent = cores > 1 && engine != FiniteEngine.FIXED)
-    var acceptedSource: QuadraticIncumbentPublication? = null
+    var acceptedSource: ReconstructedPolynomialIncumbent? = null
     val publication = QuadraticPublicationObserver { accepted ->
         request.reconstructSource(accepted.incumbent, objective, params, native.polynomial, publicationAttempt,
             recordRejection = false)?.let { point ->
             val source = if (point === accepted.incumbent) accepted else accepted.copy(incumbent = point)
-            acceptedSource = source
+            acceptedSource = ReconstructedPolynomialIncumbent(accepted.incumbent.sample, source)
             onAccepted?.invoke(source)
         }
     }
@@ -110,11 +110,11 @@ internal fun optimizeQuadratic(
             }
         }
         QuadraticOptimizationExecution(
-            request.publishSource(result, objective, params, native.polynomial, publicationAttempt),
+            request.publishSource(result, objective, params, native.polynomial, publicationAttempt, acceptedSource),
             native.polynomialStats, native.numericalWork, native.work,
             if (result is QuadraticOptimizationResult.Unknown || result is QuadraticOptimizationResult.BestFound) {
                 native.declinedResource
             } else native.resource,
-        ).also { it.retainPublication(acceptedSource) }
+        ).also { it.retainPublication(acceptedSource?.source) }
     }.withSourceSemantics(request.preparedPlan.sourceSemantics)
 }

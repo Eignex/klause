@@ -24,10 +24,10 @@ import com.eignex.klause.theory.qfnra.PolynomialObjectiveResult
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.polynomialPointFixings
-import com.eignex.klause.theory.qfnra.solvePolynomialObjectiveImage
+import com.eignex.klause.theory.qfnra.preparePolynomialObjectiveImage
 import com.eignex.klause.theory.qfnra.tryConvexPolynomialOptimum
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 
@@ -52,18 +52,7 @@ internal class QuadraticBranchCompletion(
     private val native: QuadraticNativeScope,
 ) {
     private val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
-    private var operation: ExecutionControl = ExecutionControl.Never
-    private fun token(parent: ExecutionControl): ExecutionControl = object : ExecutionControl() {
-        override val admission get() = parent.admission
-        override fun isCancelled(): Boolean = parent() || operation()
-        override val accounting: WorkMeter? get() = parent.accounting
-        override fun deadline() = parent.deadline()?.let { outer ->
-            operation.deadline()?.let { inner -> minOf(outer, inner) } ?: outer
-        } ?: operation.deadline()
-    }
-    private val polynomial = token(native.polynomial)
-    private val numerical = token(native.numerical)
-    private val arithmetic = PolynomialArithmetic(polynomial, limits)
+    private val arithmetic = PolynomialArithmetic(native.polynomial, limits)
     val algebraic = AlgebraicArithmetic(arithmetic)
     private var fixedPoints: Map<Int, BigFraction>? = null
 
@@ -80,96 +69,122 @@ internal class QuadraticBranchCompletion(
         finite: Sample,
         proposed: PolynomialCondition,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): QuadraticBranchResult {
-        operation = cancellation
-        return try {
-            arithmetic.step()
-            val lower = proposed.lower.toMutableMap()
-            val upper = proposed.upper.toMutableMap()
-            for ((id, value) in conditionedPointFixings(proposed.bools)) {
-                arithmetic.step()
-                lower[id] = lower[id]?.let { if (it > value) it else value } ?: value
-                upper[id] = upper[id]?.let { if (it < value) it else value } ?: value
+    ): QuadraticBranchResult = prepare(finite, proposed, cancellation).finish()
+
+    fun prepare(
+        finite: Sample,
+        proposed: PolynomialCondition,
+        cancellation: ExecutionControl,
+    ): RetainedArithmeticCursor<QuadraticBranchResult> = RetainedArithmeticCursor { own ->
+        sequence {
+            fun token(parent: ExecutionControl): ExecutionControl = object : ExecutionControl(parent) {
+                override fun isCancelled(): Boolean = parent() || cancellation()
+                override fun deadline() = parent.deadline()?.let { outer ->
+                    cancellation.deadline()?.let { inner -> minOf(outer, inner) } ?: outer
+                } ?: cancellation.deadline()
             }
-            val condition = PolynomialCondition(proposed.bools, lower, upper)
-            if (lower.any { (id, value) ->
+            val polynomial = token(native.polynomial)
+            val numerical = token(native.numerical)
+            val arithmetic = PolynomialArithmetic(polynomial, limits)
+            val algebraic = AlgebraicArithmetic(arithmetic)
+            val finished = try {
+                arithmetic.step()
+                val lower = proposed.lower.toMutableMap()
+                val upper = proposed.upper.toMutableMap()
+                for ((id, value) in conditionedPointFixings(proposed.bools, arithmetic::step)) {
                     arithmetic.step()
-                    upper[id]?.let { value > it } == true
+                    lower[id] = lower[id]?.let { if (it > value) it else value } ?: value
+                    upper[id] = upper[id]?.let { if (it < value) it else value } ?: value
                 }
-            ) {
-                arithmetic.step()
-                return QuadraticBranchResult.Infeasible(QuadraticEngineDerivation.Condition(condition))
-            }
-            val expression = objective.polynomialFor(finite).let {
-                if (sense == ObjectiveSense.MINIMIZE) it else PolynomialExpression.Product(listOf(
-                    PolynomialExpression.Constant.of(bigIntOf(-1)), it,
-                ))
-            }
-            val formula = condition.apply(
-                model.service.formula, model.service.boolCount, model.service.realCount, arithmetic::step,
-            )
-            val convex = try {
-                tryConvexPolynomialOptimum(
-                    formula, expression, model.service.boolCount, model.service.realCount, condition.bools,
-                    arithmetic, QuadraticControl(numerical, maximumMatrixCells = limits.optionalMatrixCells),
+                val condition = PolynomialCondition(proposed.bools, lower, upper)
+                if (lower.any { (id, value) ->
+                        arithmetic.step()
+                        upper[id]?.let { value > it } == true
+                    }
+                ) {
+                    arithmetic.step()
+                    yield(QuadraticBranchResult.Infeasible(QuadraticEngineDerivation.Condition(condition)))
+                    return@sequence
+                }
+                val expression = objective.polynomialFor(finite).let {
+                    if (sense == ObjectiveSense.MINIMIZE) it else PolynomialExpression.Product(listOf(
+                        PolynomialExpression.Constant.of(bigIntOf(-1)), it,
+                    ))
+                }
+                val formula = condition.apply(
+                    model.service.formula, model.service.boolCount, model.service.realCount, arithmetic::step,
                 )
-            } catch (stop: QuadraticInterrupted) {
-                if (stop.reason != QuadraticStop.MATRIX_LIMIT) throw stop
-                null
-            }
-            if (convex != null) {
-                val point = capture(convex.assignment, finite)
-                arithmetic.step()
-                QuadraticBranchResult.Optimal(point, point.value, QuadraticEngineDerivation.Both(
-                    QuadraticEngineDerivation.Condition(condition), QuadraticEngineDerivation.Convex(convex),
-                ))
-            } else {
-                val result = solvePolynomialObjectiveImage(
-                    model.service.formula, expression, model.service.boolCount, model.service.realCount,
-                    QfNraParams(polynomial, polynomialLimits = limits), condition,
-                )
-                native.observe(result.stats)
-                when (result) {
-                    is PolynomialObjectiveResult.Optimum -> QuadraticBranchResult.Optimal(
-                        capture(result.assignment, finite), sourceValue(result.value),
-                        QuadraticEngineDerivation.Both(QuadraticEngineDerivation.Condition(condition),
-                            QuadraticEngineDerivation.Image(result.evidence)),
+                val convex = try {
+                    tryConvexPolynomialOptimum(
+                        formula, expression, model.service.boolCount, model.service.realCount, condition.bools,
+                        arithmetic, QuadraticControl(numerical, maximumMatrixCells = limits.optionalMatrixCells),
                     )
-                    is PolynomialObjectiveResult.Infimum -> QuadraticBranchResult.Limit(
-                        capture(result.incumbent, finite), sourceValue(result.value),
-                        QuadraticEngineDerivation.Both(QuadraticEngineDerivation.Condition(condition),
-                            QuadraticEngineDerivation.Image(result.evidence)),
+                } catch (stop: QuadraticInterrupted) {
+                    if (stop.reason != QuadraticStop.MATRIX_LIMIT) throw stop
+                    null
+                }
+                if (convex != null) {
+                    val point = capture(convex.assignment, finite, algebraic)
+                    arithmetic.step()
+                    QuadraticBranchResult.Optimal(point, point.value, QuadraticEngineDerivation.Both(
+                        QuadraticEngineDerivation.Condition(condition), QuadraticEngineDerivation.Convex(convex),
+                    ))
+                } else {
+                    val image = preparePolynomialObjectiveImage(
+                        model.service.formula, expression, model.service.boolCount, model.service.realCount,
+                        QfNraParams(polynomial, polynomialLimits = limits), condition,
                     )
-                    is PolynomialObjectiveResult.Unbounded -> QuadraticBranchResult.Unbounded(
-                        capture(result.incumbent, finite),
-                        QuadraticEngineDerivation.Both(QuadraticEngineDerivation.Condition(condition),
-                            QuadraticEngineDerivation.Image(result.evidence)),
-                    )
-                    is PolynomialObjectiveResult.Infeasible -> QuadraticBranchResult.Infeasible(
-                        QuadraticEngineDerivation.Condition(condition),
-                    )
-                    is PolynomialObjectiveResult.Unknown -> {
-                        result.resource?.let(native::decline)
-                        QuadraticBranchResult.Unknown
+                    own(image)
+                    var result = image.next()
+                    while (result == null) {
+                        yield(null)
+                        result = image.next()
+                    }
+                    own(null)
+                    native.observe(result.stats)
+                    when (result) {
+                        is PolynomialObjectiveResult.Optimum -> QuadraticBranchResult.Optimal(
+                            capture(result.assignment, finite, algebraic), sourceValue(result.value, algebraic),
+                            QuadraticEngineDerivation.Both(QuadraticEngineDerivation.Condition(condition),
+                                QuadraticEngineDerivation.Image(result.evidence)),
+                        )
+                        is PolynomialObjectiveResult.Infimum -> QuadraticBranchResult.Limit(
+                            capture(result.incumbent, finite, algebraic), sourceValue(result.value, algebraic),
+                            QuadraticEngineDerivation.Both(QuadraticEngineDerivation.Condition(condition),
+                                QuadraticEngineDerivation.Image(result.evidence)),
+                        )
+                        is PolynomialObjectiveResult.Unbounded -> QuadraticBranchResult.Unbounded(
+                            capture(result.incumbent, finite, algebraic),
+                            QuadraticEngineDerivation.Both(QuadraticEngineDerivation.Condition(condition),
+                                QuadraticEngineDerivation.Image(result.evidence)),
+                        )
+                        is PolynomialObjectiveResult.Infeasible -> QuadraticBranchResult.Infeasible(
+                            QuadraticEngineDerivation.Condition(condition),
+                        )
+                        is PolynomialObjectiveResult.Unknown -> {
+                            result.resource?.let(native::decline)
+                            QuadraticBranchResult.Unknown
+                        }
                     }
                 }
+            } catch (_: PolynomialInterrupted) {
+                QuadraticBranchResult.Unknown
+            } catch (stop: PolynomialResourceLimit) {
+                native.decline(stop.resource)
+                QuadraticBranchResult.Unknown
+            } catch (_: QuadraticInterrupted) {
+                QuadraticBranchResult.Unknown
             }
-        } catch (_: PolynomialInterrupted) {
-            QuadraticBranchResult.Unknown
-        } catch (stop: PolynomialResourceLimit) {
-            native.decline(stop.resource)
-            QuadraticBranchResult.Unknown
-        } catch (_: QuadraticInterrupted) {
-            QuadraticBranchResult.Unknown
-        } finally {
-            operation = ExecutionControl.Never
-        }
+            yield(finished)
+        }.iterator()
     }
 
-    private fun sourceValue(value: AlgebraicReal): AlgebraicReal =
+    private fun sourceValue(value: AlgebraicReal, algebraic: AlgebraicArithmetic): AlgebraicReal =
         if (sense == ObjectiveSense.MINIMIZE) value else algebraic.negate(value)
 
-    private fun capture(assignment: QfNraAssignment, finite: Sample): QuadraticIncumbent {
+    private fun capture(
+        assignment: QfNraAssignment, finite: Sample, algebraic: AlgebraicArithmetic,
+    ): QuadraticIncumbent {
         val full = model.capture(assignment, finite.bools, finite.ints)
         val sample = if (request.sharedModel != null) full else Sample(
             BooleanArray(request.problem.sourceBoolCount) { full.boolValue(it) }, full.ints,
@@ -177,7 +192,7 @@ internal class QuadraticBranchCompletion(
             algebraicReals = requireNotNull(full.algebraicReals).take(request.problem.sourceRealCount),
         )
         val value = objective.evaluateExact(sample, algebraic)
-        arithmetic.step()
+        algebraic.arithmetic.step()
         return QuadraticIncumbent(sample, value)
     }
 }

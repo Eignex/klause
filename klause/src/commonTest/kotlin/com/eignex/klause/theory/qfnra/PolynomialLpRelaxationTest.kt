@@ -41,8 +41,10 @@ class PolynomialLpRelaxationTest {
         val arithmetic = PolynomialArithmetic(work).also { work.execution = it.execution }
         val atoms = requireNotNull(PolynomialFormula.normalize(source.formula, arithmetic).forcedAtoms(arithmetic))
         val result = PolynomialLpPruning(atoms, source.realCount, arithmetic, work).use { pruning ->
-            var step = pruning.advance { null }
-            while (step == PolynomialLpStep.Pending) step = pruning.advance { null }
+            var step = pruning.advance(100_000)
+            while (step == PolynomialLpStep.Pending || step is PolynomialLpStep.Proposal) {
+                step = pruning.advance(100_000)
+            }
             step
         }
 
@@ -63,19 +65,25 @@ class PolynomialLpRelaxationTest {
         val atoms = requireNotNull(PolynomialFormula.normalize(source.formula, arithmetic).forcedAtoms(arithmetic))
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
         val algebraic = AlgebraicArithmetic(arithmetic)
+        fun check(point: List<BigFraction>): QfNraAssignment? =
+            checkSample(formula, mapOf(0 to algebraic.rational(point[0])), 0, arithmetic, algebraic)
         var rejected = 0
-        val result = PolynomialLpPruning(atoms, 1, arithmetic, work).use { pruning ->
-            var step: PolynomialLpStep = PolynomialLpStep.Pending
-            while (step == PolynomialLpStep.Pending) {
-                step = pruning.advance { point ->
-                    checkSample(formula, mapOf(0 to algebraic.rational(point[0])), 0, arithmetic, algebraic)
-                        .also { if (it == null) rejected++ }
+        val witness = PolynomialLpPruning(atoms, 1, arithmetic, work).use { pruning ->
+            var checked: QfNraAssignment? = null
+            while (checked == null) {
+                when (val step = pruning.advance(Long.MAX_VALUE)) {
+                    PolynomialLpStep.Pending -> Unit
+                    is PolynomialLpStep.Proposal -> {
+                        val accepted = check(step.point)
+                        if (accepted == null) rejected++
+                        else checked = pruning.centeredWitness(accepted, Long.MAX_VALUE, ::check)
+                    }
+                    else -> error("the feasible region should supply a proposal")
                 }
             }
-            step
+            checked
         }
 
-        val witness = assertIs<PolynomialLpStep.Witness>(result).assignment
         assertEquals(0, algebraic.compare(algebraic.rational(BigFraction.ONE), witness.realValue(0)))
         assertTrue(rejected > 0)
     }
