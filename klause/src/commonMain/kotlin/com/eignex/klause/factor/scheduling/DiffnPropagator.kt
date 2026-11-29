@@ -32,6 +32,7 @@ internal class DiffnPropagator(
 
     private val x = Axis(xs, widths, widthVars)
     private val y = Axis(ys, heights, heightVars)
+    private val coupledOrigins = if (varSize) findCoupledOrigins() else IntArray(0)
     private val hasDegenerateFixedSize = !varSize &&
         (widths.any { it < 0L || (!nonStrict && it == 0L) } || heights.any { it < 0L || (!nonStrict && it == 0L) })
 
@@ -44,19 +45,41 @@ internal class DiffnPropagator(
             min == 0L || (min < 0L && sizeVars != null && state.intDomains[sizeVars[i]].max >= 0L)
     }
 
+    private fun findCoupledOrigins(): IntArray {
+        val axes = arrayOf(x, y)
+        val origins = IntHashSet()
+        val coupled = IntHashSet()
+        for (axis in axes) {
+            for (origin in axis.origins) if (!origins.add(origin)) coupled.add(origin)
+        }
+        for (axis in axes) {
+            val sizes = axis.sizeVars ?: continue
+            for (i in sizes.indices) {
+                if (sizes[i] != axis.origins[i] && sizes[i] in origins) coupled.add(sizes[i])
+            }
+        }
+        return coupled.toIntArray()
+    }
+
     override val expensiveBake: Boolean get() = true
 
     override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars)
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
-        Region(state, atTrail, atLevel, payload[0] == 0).apply {
+        Region(state, atTrail, atLevel, payload[0] and 1 == 0, payload[0] and EXPANDED != 0).apply {
             val bound = (payload[3].toLong() shl 32) or (payload[4].toLong() and 0xFFFFFFFFL)
             moved(payload[1], lower = payload[2] == 1, bound = bound)
         }.literals()
 
     // Rectangle origins and compulsory parts as of [atTrail] along one axis ([xAxis] primary), with the literals a
     // reason over them collects.
-    private inner class Region(val state: PropagationState, val atTrail: Int, val atLevel: Int, xAxis: Boolean) {
+    private inner class Region(
+        val state: PropagationState,
+        val atTrail: Int,
+        val atLevel: Int,
+        xAxis: Boolean,
+        private val expanded: Boolean = false,
+    ) {
         private val primary = if (xAxis) x else y
         private val orthogonal = if (xAxis) y else x
         private val pos = primary.origins
@@ -80,17 +103,14 @@ internal class DiffnPropagator(
             if (nonStrict && minimum < 0L) le(v, hi(v))
         }
 
-        // Rectangle [i] can take no origin in primary columns [from]..[to]: every such placement, at every
-        // orthogonal origin it has, meets the compulsory part of another rectangle. Cite those parts that meet
-        // the region it would sweep, and [i]'s orthogonal range.
+        // The other rectangles' forbidden origin intervals cover every placement in the rejected columns.
         fun blocked(i: Int, from: Long, to: Long) {
             val width = least(primary, i)
             val height = least(orthogonal, i)
-            val pHi = lastCell(to, width)
             val oLo = lo(opos[i])
-            val oHi = lastCell(hi(opos[i]), height)
+            val oHi = hi(opos[i])
             ge(opos[i], oLo)
-            le(opos[i], hi(opos[i]))
+            le(opos[i], oHi)
             citeSize(primary, i, width)
             citeSize(orthogonal, i, height)
             for (j in 0 until n) {
@@ -99,16 +119,19 @@ internal class DiffnPropagator(
                 val w = least(primary, j)
                 val h = least(orthogonal, j)
                 if (w <= 0L || h <= 0L) continue
-                val cpLo = hi(pos[j])
-                val cpHi = lastCell(lo(pos[j]), w)
-                val coLo = hi(opos[j])
-                val coHi = lastCell(lo(opos[j]), h)
-                if (cpLo > cpHi || coLo > coHi) continue
-                if (cpHi < from || cpLo > pHi || coHi < oLo || coLo > oHi) continue
-                le(pos[j], cpLo)
-                ge(pos[j], lo(pos[j]))
-                le(opos[j], coLo)
-                ge(opos[j], lo(opos[j]))
+                val pLo = lo(pos[j])
+                val pHi = hi(pos[j])
+                val qLo = lo(opos[j])
+                val qHi = hi(opos[j])
+                val pEnd = lastCell(pLo, w)
+                val qEnd = lastCell(qLo, h)
+                if (!expanded && (pHi > pEnd || qHi > qEnd)) continue
+                if (pEnd < from || firstBlockedOrigin(pHi, width) > minOf(to, pEnd)) continue
+                if (qEnd < oLo || firstBlockedOrigin(qHi, height) > minOf(oHi, qEnd)) continue
+                le(pos[j], pHi)
+                ge(pos[j], pLo)
+                le(opos[j], qHi)
+                ge(opos[j], qLo)
                 citeSize(primary, j, w)
                 citeSize(orthogonal, j, h)
             }
@@ -168,12 +191,14 @@ internal class DiffnPropagator(
                 return false
             }
         }
-        return Sweep(state, xAxis = true).run() && Sweep(state, xAxis = false).run()
+        // A shared movable origin can turn expansion into a bound crawl before the pair check sees the conflict.
+        val expanded = varSize && coupledOrigins.all { state.intDomains[it].isFixed }
+        return Sweep(state, xAxis = true, expanded).run() && Sweep(state, xAxis = false, expanded).run()
     }
 
     // Each obstacle forbids a rectangle in the target's origin space. The orthogonal intervals
     // active at a column are constant between entries and exits of these forbidden rectangles.
-    private inner class Sweep(val state: PropagationState, val xAxis: Boolean) {
+    private inner class Sweep(val state: PropagationState, val xAxis: Boolean, private val expanded: Boolean) {
         private val primary = if (xAxis) x else y
         private val orthogonal = if (xAxis) y else x
         private val pos = primary.origins
@@ -184,7 +209,7 @@ internal class DiffnPropagator(
         private val orthogonalEnds = LongArrayList()
         private val starts = LongArrayList()
 
-        private fun now() = Region(state, state.undo.size, state.currentLevel, xAxis)
+        private fun now() = Region(state, state.undo.size, state.currentLevel, xAxis, expanded)
 
         private fun failStuck(i: Int): Boolean {
             state.propagatorFailures[this@DiffnPropagator] = now().apply { stuck(i) }.literals()
@@ -195,8 +220,8 @@ internal class DiffnPropagator(
         private fun movedReason(i: Int, lower: Boolean, bound: Long): IntArray? {
             if (state.currentLevel == 0) return null
             if (!state.undoLogging) return now().apply { moved(i, lower, bound) }.literals()
-            val payload =
-                intArrayOf(if (xAxis) 0 else 1, i, if (lower) 1 else 0, (bound ushr 32).toInt(), bound.toInt())
+            val flags = (if (xAxis) 0 else 1) or (if (expanded) EXPANDED else 0)
+            val payload = intArrayOf(flags, i, if (lower) 1 else 0, (bound ushr 32).toInt(), bound.toInt())
             return state.lazyReason(payload)
         }
 
@@ -266,14 +291,14 @@ internal class DiffnPropagator(
                 if (w <= 0L || h <= 0L) continue
                 val pc = state.intDomains[pos[j]]
                 val pEnd = lastCell(pc.min, w)
-                if (pc.max > pEnd || pEnd < p.min) continue
-                val pEntry = saturatedAdd(pc.max, 1L - width)
-                if (pEntry > p.max) continue
+                if (pEnd < p.min || (!expanded && pc.max > pEnd)) continue
+                val pEntry = firstBlockedOrigin(pc.max, width)
+                if (pEntry > minOf(p.max, pEnd)) continue
                 val oc = state.intDomains[opos[j]]
                 val oEnd = lastCell(oc.min, h)
-                if (oc.max > oEnd || oEnd < o.min) continue
-                val oEntry = saturatedAdd(oc.max, 1L - height)
-                if (oEntry > o.max) continue
+                if (oEnd < o.min || (!expanded && oc.max > oEnd)) continue
+                val oEntry = firstBlockedOrigin(oc.max, height)
+                if (oEntry > minOf(o.max, oEnd)) continue
 
                 entries.add(pEntry)
                 ends.add(pEnd)
@@ -324,4 +349,10 @@ internal class DiffnPropagator(
     }
 
     private fun lastCell(origin: Long, size: Long): Long = saturatedAdd(origin, size - 1L)
+
+    private fun firstBlockedOrigin(obstacleMax: Long, size: Long): Long = saturatedAdd(obstacleMax, 1L - size)
+
+    private companion object {
+        const val EXPANDED = 2
+    }
 }

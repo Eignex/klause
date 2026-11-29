@@ -154,6 +154,38 @@ class DiffnPropagatorTest {
     }
 
     @Test
+    fun `two variable obstacles without compulsory parts should block an origin together`() {
+        val problem = Problem(0, 8, arrayOf(
+            IntDomain(0, 4), IntDomain(0, 2), IntDomain(0, 2),
+            IntDomain(0, 3), IntDomain(0, 0), IntDomain(2, 2), IntDomain(3, 4), IntDomain(1, 2),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5), widths = longArrayOf(),
+            heights = longArrayOf(1, 2, 2), widthVars = intArrayOf(6, 7, 7),
+        )))
+
+        val implied = assertIs<PropagationResult.Implied>(problem.propagate())
+
+        assertEquals(1L, implied.intMinOrNullCompat(0))
+    }
+
+    @Test
+    fun `a blocked origin reason should entail the deduction using both variable obstacles`() {
+        val problem = Problem(0, 8, arrayOf(
+            IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3),
+            IntDomain(0, 3), IntDomain(0, 0), IntDomain(2, 2), IntDomain(2, 3), IntDomain(1, 1),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5), widths = longArrayOf(),
+            heights = longArrayOf(1, 2, 2), widthVars = intArrayOf(6, 7, 7),
+        )))
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "diffn-overlap-ranges") { state ->
+            state.tightenIntMax(1, 2) && state.tightenIntMax(2, 2) && state.tightenIntMin(6, 3)
+        }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
     fun `a variable sweep reason should cite the size minima in force at the move`() {
         val problem = Problem(
             numBoolVars = 0,
