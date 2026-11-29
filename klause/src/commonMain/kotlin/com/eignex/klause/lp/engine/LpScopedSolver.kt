@@ -84,6 +84,7 @@ internal class LpScopedSolver(
     private var pendingAppendSolveOwner: RetainedLpSolver? = null
 
     val state: LpExactState get() = trail.state
+    val componentOwnerIdentity: Any? get() = (solver as? ComponentLpSolver)?.identity
     internal val proofPolicy: LpCertificationPolicy get() = context.certificationPolicy
     internal val cancellationToken: ExecutionControl get() = cancellation
     internal val checkedResultStorageDeclined: Boolean get() = checkedResults.storageDeclined

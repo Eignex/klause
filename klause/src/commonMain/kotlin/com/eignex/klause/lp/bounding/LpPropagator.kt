@@ -124,6 +124,7 @@ internal class LpPropagator(
     private var preparedScalarStages = 0L
     private var preparedScalarCopies = 0L
     private var preparedScalarAdoptions = 0L
+    val componentOwnerIdentity: Any? get() = owner?.componentOwnerIdentity
     private var preparedRowStages = 0L
     private var preparedJoinStages = 0L
     private var solved = false

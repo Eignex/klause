@@ -22,6 +22,7 @@ internal class ComponentLpSolver(
     ResumableLpSolver,
     TableauCutSolver {
     private var reusable = arrayOfNulls<FloatLpResult>(parts.size)
+    val identity = Any()
     val rowOnlyRows: Int = parts.sumOf { if (it.cols.isEmpty()) it.rows.size else 0 }
     private class CheckedBound(val policy: LpCertificationPolicy, val bound: CertifiedLpBound)
     private var checkedBounds = arrayOfNulls<CheckedBound>(parts.size)
