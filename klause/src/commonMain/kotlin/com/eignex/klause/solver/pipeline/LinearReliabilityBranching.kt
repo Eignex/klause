@@ -5,6 +5,7 @@ import com.eignex.klause.lp.LpDirectionalSamples
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpDirectionalGain
+import com.eignex.klause.lp.engine.LpProbeDecline
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.optimization.floorSplit
 import com.eignex.klause.solver.evidence.SourceClaim
@@ -63,6 +64,7 @@ internal class LinearReliabilityBranching(
     private val history = MutableIntObjectMap<History>()
     private var stamp = 0L
     private var probeBatches = 0
+    private var coldPairAvailable = true
 
     fun beginObservation() {
         if (stamp < Long.MAX_VALUE) stamp++
@@ -173,6 +175,7 @@ internal class LinearReliabilityBranching(
         candidates: List<LinearFractionalCoordinate>,
         probe: LinearDirectionalProbe,
     ): List<LpDirectionalGain>? {
+        if (candidates.size == 2 && !coldPairAvailable) return null
         if (probeBatches >= MAX_PROBE_BATCHES || !budget.optionalOperationAvailable || cancellation()) return null
         val allocationCapacity = funding.remainingAllocation / PROBE_BYTES_PER_WORK / 8L
         val allowance = minOf(MAX_PROBE_WORK, funding.availableWork / 8L, allocationCapacity)
@@ -184,12 +187,29 @@ internal class LinearReliabilityBranching(
         observe("ProbeAllocation", allocation)
         return budget.runPairing(emptyList(), 0, cancellation) { token ->
             observe("ProbeWork", ADMISSION_WORK)
-            probe(candidates, allowance - ADMISSION_WORK, token) { metrics ->
+            val partial = ArrayList<LpDirectionalGain>(candidates.size)
+            var completed = 0
+            var decline: LpProbeDecline? = null
+            val complete = probe(candidates, allowance - ADMISSION_WORK, token) { metrics ->
                 budget.observe(preparation = metrics.preparationWork, floatWork = metrics.solveWork)
                 observe("ProbeWork", metrics.work)
                 observe("ProbeChildren", metrics.completed.toLong())
-                metrics.decline?.let { observe("ProbeDeclined" + it.name, 1L) }
+                completed += metrics.completed
+                metrics.gainSample?.let {
+                    if (it.candidate == partial.size) partial.add(it.gain)
+                }
+                metrics.decline?.let {
+                    decline = it
+                    observe("ProbeDeclined" + it.name, 1L)
+                }
             }
+            if (token()) return@runPairing null
+            if (complete != null) return@runPairing complete
+            if (decline == LpProbeDecline.ALLOWANCE && candidates.size == 2 && completed == 0) {
+                coldPairAvailable = false
+                observe("ColdPairRetired", 1L)
+            }
+            partial.takeIf { it.isNotEmpty() && (decline == LpProbeDecline.ALLOWANCE || decline == LpProbeDecline.CHILD) }
         }
     }
 

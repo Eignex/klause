@@ -302,10 +302,13 @@ fractional split and its direct child, in the original objective direction. Rece
 consistent observations predict the gains of a new split from its distances to the
 two integer alternatives. With insufficient history, a bounded probe can compare
 both sides of a candidate in private floating simplex state at the current query.
-A completed probe supplies only a ranking sample. Two distinct parent observations
-are required for a stable direction. The policy changes the split when the
-challenger’s estimated lower score exceeds the baseline’s estimated upper score. The regular traversal owns each child's
-coverage, strict source checks, and proof. Source order breaks ties and handles
+Completed pairs supply ranking samples even if a later candidate exhausts the batch.
+A two-candidate attempt that exhausts its grant before completing any child
+retires cold two-candidate probes for the invocation. Two distinct parent
+observations are required for a stable direction. The policy changes the split
+when the challenger’s estimated lower score exceeds the baseline’s estimated
+upper score. The regular traversal owns each child's coverage, strict source
+checks, and proof. Source order breaks ties and handles
 unavailable advice. The separate cut-support ordering option keeps precedence when
 explicitly enabled.
 

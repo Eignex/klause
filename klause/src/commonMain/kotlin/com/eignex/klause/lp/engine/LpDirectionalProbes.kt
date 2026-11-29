@@ -5,6 +5,8 @@ import com.eignex.klause.util.ExecutionControl
 
 internal data class LpDirectionalGain(val down: Double, val up: Double)
 
+internal class LpProbeGainSample(val candidate: Int, val gain: LpDirectionalGain)
+
 internal data class LpDirectionalValues(val down: Double, val up: Double)
 
 internal data class LpProbeSource(val model: LpModel, val basis: Basis)
@@ -61,6 +63,7 @@ internal data class LpProbeMetrics(
     val decline: LpProbeDecline? = null,
     val preflight: LpProbePreflight? = null,
     val numerical: LpProbeNumerical? = null,
+    val gainSample: LpProbeGainSample? = null,
 ) {
     val work: Long get() = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
 }
@@ -121,7 +124,7 @@ internal class LpDirectionalProbes(
         }
         return query(columns, splits, allowance, token, observe, ResultMapping(
             value = { objective -> (objective - reference).takeIf { it.isFinite() && it >= 0.0 } },
-            pair = ::LpDirectionalGain))
+            pair = ::LpDirectionalGain, gainSample = ::LpProbeGainSample))
     }
 
     fun runValues(
@@ -133,7 +136,11 @@ internal class LpDirectionalProbes(
     ): List<LpDirectionalValues>? = query(columns, splits, allowance, token, observe,
         ResultMapping(value = { objective -> objective.takeIf { it.isFinite() } }, pair = ::LpDirectionalValues))
 
-    private class ResultMapping<T>(val value: (Double) -> Double?, val pair: (Double, Double) -> T)
+    private class ResultMapping<T>(
+        val value: (Double) -> Double?,
+        val pair: (Double, Double) -> T,
+        val gainSample: ((Int, T) -> LpProbeGainSample)? = null,
+    )
 
     private fun <T> query(
         columns: IntArray,
@@ -165,8 +172,9 @@ internal class LpDirectionalProbes(
                     budget.publish(observe)
                     val up = childValue(columns[index], splits[index] + 1L, false, budget, token, mapping.value)
                         ?: return null
-                    budget.publish(observe)
-                    results.add(mapping.pair(down, up))
+                    val pair = mapping.pair(down, up)
+                    budget.publish(observe, mapping.gainSample?.invoke(index, pair))
+                    results.add(pair)
                 }
                 if (token()) {
                     budget.decline = LpProbeDecline.CANCELLED
@@ -345,9 +353,9 @@ internal class LpDirectionalProbes(
             return null
         }
 
-        fun publish(observe: (LpProbeMetrics) -> Unit) {
+        fun publish(observe: (LpProbeMetrics) -> Unit, gainSample: LpProbeGainSample? = null) {
             val metrics = LpProbeMetrics(preparation - reportedPreparation, solving - reportedSolving,
-                completed - reportedCompleted, decline, preflight, numerical)
+                completed - reportedCompleted, decline, preflight, numerical, gainSample)
             preflight = null
             numerical = null
             reportedPreparation = preparation
