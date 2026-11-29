@@ -20,6 +20,7 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
+import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.TerminationReason
@@ -385,7 +386,10 @@ class NativeSourceExecutionTest {
             emptyMap(),
             emptyMap(),
             emptyMap(),
-            objective = TranscendentalExpression.Constant(PolynomialExpression.Constant.of(bigIntOf(7))),
+            objective = TranscendentalExpression.Function(
+                TranscendentalFunction.EXP,
+                TranscendentalExpression.Constant(PolynomialExpression.Constant.of(bigIntOf(7))),
+            ),
             objectiveSense = ObjectiveSense.MAXIMIZE,
         )
         val invocation = SourceSetup.prepare(
@@ -397,11 +401,13 @@ class NativeSourceExecutionTest {
             ),
         )
 
-        val result = assertIs<SourceExecutionResult.Transcendental>(
+        val result = assertIs<SourceExecutionResult.TranscendentalOptimization>(
             SourceSetup.execute(SourceExecutionRequest(invocation)),
         )
 
-        assertEquals(TerminationReason.Unsupported, assertIs<OpenTheoryResult.Unknown>(result.result.result).reason)
+        val outcome = assertIs<OpenTheoryOptimum.Bounded>(result.result.result.result)
+        assertEquals(TerminationReason.Unsupported, outcome.reason)
+        assertNull(outcome.incumbent)
         assertEquals(ExecutionOperation.OPTIMIZE, result.invocation.operation)
         assertEquals(true, result.invocation.maximizeSourceObjective)
         assertEquals(0L, result.result.workSpent)

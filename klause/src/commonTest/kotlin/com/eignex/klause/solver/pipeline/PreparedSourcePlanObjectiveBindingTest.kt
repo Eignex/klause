@@ -180,7 +180,7 @@ class PreparedSourcePlanObjectiveBindingTest {
     }
 
     @Test
-    fun `transcendental binding should preserve satisfaction without adding an optimization surface`() {
+    fun `transcendental binding should admit traversal optimization in source coordinates`() {
         val source = TranscendentalProblem(
             TranscendentalFormula.Constant(true),
             mapOf("n" to 1),
@@ -190,6 +190,7 @@ class PreparedSourcePlanObjectiveBindingTest {
         val plan = source.prepareTranscendentalExecutionPlan()
 
         val operation = plan.withObjective(LinearObjective(intCoefficients = longArrayOf(1)), maximize = true)
+        val admission = operation.capabilities.admission(FiniteEngine.BACKTRACK, ExecutionOperation.OPTIMIZE)
 
         assertSame(source, operation.originalSource)
         assertNull(operation.model)
@@ -198,10 +199,14 @@ class PreparedSourcePlanObjectiveBindingTest {
         assertEquals(0, operation.realCoordinate(0))
         assertEquals(PreparedExecutionKind.TRANSCENDENTAL, operation.kind)
         assertTrue(operation.capabilities.admission(FiniteEngine.BACKTRACK).runnable)
+        assertTrue(admission.runnable)
         assertEquals(
-            ExecutionDeclineCause.OPERATION_SURFACE,
-            operation.capabilities.admission(FiniteEngine.BACKTRACK, ExecutionOperation.OPTIMIZE)
-                .declines.single().cause,
+            setOf(
+                ExecutionClaimAuthority.WITNESS,
+                ExecutionClaimAuthority.REFUTATION,
+                ExecutionClaimAuthority.OPTIMALITY,
+            ),
+            admission.claimAuthorities,
         )
     }
 
