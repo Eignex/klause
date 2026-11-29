@@ -209,6 +209,7 @@ class LpBoundingTest : RuntimeInitializedTest() {
             LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1, 1)),
                 LpParams(lpPlan = LpPlan(bounding = true, probe = false, rootCutHarvest = false,
                     componentReuse = reuse, componentOwnership = ownership)), sink).use { engine ->
+                if (hasIncumbent) assertFalse(engine.componentGuidanceEvidence.permitsPoint(false, true) { _, _, _ -> })
                 engine.hasComponentHintIncumbent = { hasIncumbent }
                 val outcome = engine.sparseSafePrune(assertNotNull(engine.lpRelaxer), PropagationSession(problem),
                     1000.0, sink, ExecutionControl.Never, -1, true, hints = hints)

@@ -9,6 +9,15 @@ import kotlin.test.assertTrue
 
 class LpComponentReuseTest {
     @Test
+    fun `component guidance stays withheld when early refutations match optimal points`() {
+        val evidence = LpComponentGuidanceEvidence()
+        evidence.recordRefutation(false)
+        evidence.permitsPoint(false, true) { _, _, _ -> }
+
+        assertFalse(evidence.permitsPoint(true, true) { _, _, _ -> })
+    }
+
+    @Test
     fun `owner setup must fit a quarter of the total lp funding`() {
         assertTrue(componentReuseFundingAvailable(null))
         assertTrue(componentReuseFundingAvailable(64_000_000L))

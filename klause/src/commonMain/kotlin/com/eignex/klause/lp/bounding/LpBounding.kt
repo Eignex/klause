@@ -309,7 +309,16 @@ private fun LpEngine.solveSelectedCuts(
 
 private fun LpHintSink.recordPoint(engine: LpEngine, relaxation: LpRelaxation, result: FloatLpResult) {
     if (result.blocks > 1 && !engine.params.lpPlan.componentOwnership) {
-        if (!engine.hasComponentHintIncumbent()) return
+        val permitted = engine.componentGuidanceEvidence.permitsPoint(engine.hasComponentHintIncumbent(), result.optimal) {
+                points, refutations, use ->
+            val observer = engine.sink.lp.certificationObserver(LpRoute.NODE)
+            observer.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "COMPONENT_GUIDANCE_POINTS", 0L,
+                steps = points))
+            observer.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "COMPONENT_GUIDANCE_REFUTATIONS", 0L,
+                steps = refutations))
+            engine.sink.observeDeduction(if (use) "COMPONENT_GUIDANCE_ENABLED" else "COMPONENT_GUIDANCE_WITHHELD")
+        }
+        if (!permitted) return
         engine.noteNodeOverhead(1L)
         recordComponentValues(relaxation, result.primal)
         return
@@ -450,7 +459,12 @@ internal fun LpEngine.sparseSafePrune(
         } else null
         val ray = localRay?.ray ?: simplex.infeasibleRay?.let { infeasibilityRay(model, it, sink) }
         if (ray != null) {
-            if (localRay != null) sink.observeDeduction("FARKAS_COMPONENT")
+            if (localRay != null) {
+                sink.observeDeduction("FARKAS_COMPONENT")
+                if (!params.lpPlan.componentOwnership) {
+                    componentGuidanceEvidence.recordRefutation(hasComponentHintIncumbent())
+                }
+            }
             observeCutRayUse(relaxation, ray)
             recordPruneBound(Double.POSITIVE_INFINITY)
             sink.lp.observeInfeasiblePrune()

@@ -65,3 +65,24 @@ internal fun componentReuseAdmission(shape: LpComponentShape): String = when {
     shape.componentCells > shape.monolithicCells - shape.monolithicCells / 4L -> "DOMINANT_COMPONENT"
     else -> "ADMITTED"
 }
+
+internal class LpComponentGuidanceEvidence {
+    private var points = 0
+    private var refutations = 0
+    private var enabled: Boolean? = null
+
+    fun recordRefutation(hasIncumbent: Boolean) {
+        if (!hasIncumbent && refutations < Int.MAX_VALUE) refutations++
+    }
+
+    fun permitsPoint(hasIncumbent: Boolean, optimal: Boolean, onDecision: (Int, Int, Boolean) -> Unit): Boolean {
+        if (!hasIncumbent) {
+            if (optimal && points < Int.MAX_VALUE) points++
+            return false
+        }
+        return enabled ?: (points > refutations).also { use ->
+            enabled = use
+            onDecision(points, refutations, use)
+        }
+    }
+}
