@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.localsearch.tour.recognizeAnchoredTour
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.portfolio.EngineMix
@@ -105,6 +106,7 @@ class FinitePipelinePreparation(
 ) {
     internal var sourceMapping: SourceMapping? = null
     internal var executionPlan: PreparedSourcePlan? = null
+    internal var anchoredTour: PreparedAnchoredTour? = null
 
     internal fun executableProblem(): BakedProblem = requireNotNull(problem as? BakedProblem) {
         "a nonterminal finite preparation must produce a BakedProblem"
@@ -125,6 +127,7 @@ object FinitePipeline {
     /** Apply finite-route presolve policy and return the model ready for engine construction. */
     fun prepare(request: FinitePipelineRequest): FinitePipelinePreparation {
         val start = TimeSource.Monotonic.markNow()
+        val anchoredTour = request.anchoredTour()
         val requestedConfig = if (request.engine.pureLocalSearch && !request.explicitPresolveConfig) {
             request.presolveConfig.forLocalSearch()
         } else {
@@ -274,6 +277,31 @@ object FinitePipeline {
         ).also {
             it.sourceMapping = mapping
             it.executionPlan = executionPlan
+            it.anchoredTour = anchoredTour
         }
+    }
+}
+
+private fun FinitePipelineRequest.anchoredTour(): PreparedAnchoredTour? {
+    if (engine != FiniteEngine.MIXED || problem.numRealVars != 0 || preparedPlan.maximize ||
+        !transformObjective || solutionSetSensitive
+    ) return null
+    val sourceObjective = objective ?: return null
+    val column = sourceObjective.singleIntObjective()?.takeIf { it.ascending }?.varId ?: return null
+    return presolveBudget.observePreparation(PresolvePreparationStage.SOURCE_SELECTION, PresolveLane.FINITE,
+        problem, cancellation) { token, observation ->
+        val tour = recognizeAnchoredTour(problem, column, token)
+        if (token()) observation.preparationInterrupted()
+        val projections = preparedPlan.factorProjections
+        if (tour == null || projections == null || !projections.nativePropagation) return@observePreparation null
+        for (id in problem.factors.indices) {
+            token.charge(1)
+            if (token()) {
+                observation.preparationInterrupted()
+                return@observePreparation null
+            }
+            if (!projections.hasCompleteFiniteCheck(id)) return@observePreparation null
+        }
+        PreparedAnchoredTour(problem, sourceObjective, tour)
     }
 }

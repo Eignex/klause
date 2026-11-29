@@ -164,6 +164,23 @@ rectangles. Admitted relocations reconcile scalar envelopes as Cumulative moves 
 Geometry checks establish only the Diffn's own satisfaction; complete scoring covers
 the rest.
 
+## Anchored tours with time-dependent travel
+
+Finite preparation recognizes an anchored successor and predecessor inverse with
+strictly increasing positions and an objective at the return visit. It retains
+the source tour coordinates across presolve. Mixed optimization uses a bounded
+tour search to seed the incumbent. It constructs orders from travel costs and
+repairs them by relocating one visit and completing the event times together.
+
+For a fixed tour, the timing pass considers the earliest permitted departure
+in each relevant time bucket. Waiting makes an earlier arrival dominate a
+later one, even when travel gets faster in a later bucket. Completion observes
+fixed event times, service-duration precedences and forbidden starts. The native
+working search checks a completed timing against any additional factors before
+the reconstructed point is checked against the original factors and exact
+objective. The portfolio uses accepted points as incumbents and retains
+responsibility for bounds and optimality.
+
 ## Completion, restarts and ownership
 
 A candidate needs authoritative continuous values before publication. Completion and

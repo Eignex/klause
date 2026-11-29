@@ -3,6 +3,7 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.PROPAGATION_CANCEL_FLOOR
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -43,6 +44,14 @@ internal class FinitePointCheck(private val problem: Problem, private val enforc
         cancellation: ExecutionControl,
         assumptions: Assumptions = Assumptions.None,
         onWork: (Long) -> Unit = {},
+    ): Verification<Sample, V> = check(candidate, cancellation, assumptions, null, onWork)
+
+    fun <V> check(
+        candidate: Candidate<Sample, V>,
+        cancellation: ExecutionControl,
+        assumptions: Assumptions,
+        onPropagationWork: ((() -> Long) -> Unit)?,
+        onWork: (Long) -> Unit = {},
     ): Verification<Sample, V> {
         val sample = candidate.assignment
         val unchecked = when {
@@ -65,8 +74,13 @@ internal class FinitePointCheck(private val problem: Problem, private val enforc
                 return Verification.Indeterminate("point preparation cancelled")
             }
         } else null
-        val session = if (point != null) PropagationSession.forPointCheck(projection(), point, cancellation)
-        else PropagationSession(projection(), cancellation)
+        val session = if (point != null) {
+            PropagationSession.forPointCheck(projection(), point, cancellation, onPropagationWork)
+        } else {
+            PropagationSession(projection(), cancellation,
+                propagationCancelFloor = if (onPropagationWork == null) PROPAGATION_CANCEL_FLOOR else 0,
+                onPropagationWork = onPropagationWork)
+        }
         try {
             if (session.isUnsatAtRoot) return Verification.Rejected("root propagation refutes the assignment")
             if (session.fixpointCancelled || cancellation()) return Verification.Indeterminate("propagation cancelled")
