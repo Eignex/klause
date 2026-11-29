@@ -666,8 +666,10 @@ cover value. Fixed intervals on repeated entries intersect, and variable entries
 share their bounds because each denotes the same count.
 
 Without presence literals, global cardinality trails definite and possible counts.
-A count delta walks values only when both domain versions fit the walk limit.
-A recount tests cover membership directly for domains above that limit.
+Integer-domain events select the positions to update against their trailed domain
+references. Initialization, repeated positions, aliased count variables and an
+interrupted fire require a full position scan. A changed position walks its values
+when both domain versions fit the walk limit and tests cover membership otherwise.
 
 Shared CP assertions also poll the search context's containing allowance. A cancelled
 assertion retracts to its completed parent and retains the same alternative for a
