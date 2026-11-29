@@ -5,6 +5,7 @@ import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lowering.postBooleanOrder
 import com.eignex.klause.propagation.PropagationSession
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -88,6 +89,42 @@ class FlatZincBoolConstraintsTest {
 
             assertEquals(listOf(program.boolVarsByName.getValue("a")), ordinaryChannelVars, "$symmetryFirst")
             assertEquals(3, problem.factors.count { it is ReifiedLinear }, "$symmetryFirst")
+        }
+    }
+
+    @Test
+    fun `non-strict Boolean ordering keeps the model in Boolean coordinates`() {
+        val predicates = listOf("increasing_bool", "fzn_decreasing_bool")
+        for (predicate in predicates) {
+            val source = """
+                var bool: first;
+                var bool: second;
+                constraint $predicate([first, second, first]);
+                solve satisfy;
+            """.trimIndent()
+
+            val program = parseFlatZinc(source)
+
+            assertEquals(0, program.problem.numIntVars, predicate)
+        }
+    }
+
+    @Test
+    fun `Boolean ordering propagates signed repeated inputs in both directions`() {
+        for (ascending in listOf(true, false)) {
+            val compiler = FlatZincCompiler(FlatZincParser(FlatZincLexer("solve satisfy;")).parse())
+            val first = compiler.newBool()
+            val last = compiler.newBool()
+            val positive = Lit.make(first, true)
+            val negative = Lit.negate(positive)
+            val literals = intArrayOf(positive, negative, negative, Lit.make(last, true))
+
+            compiler.postBooleanOrder(literals, ascending)
+            val problem = Problem.of(2, 0, emptyArray(), compiler.factors)
+            val result = PropagationSession(problem)
+
+            assertEquals(!ascending, result.boolValue(first), "ascending=$ascending")
+            assertEquals(ascending, result.boolValue(last), "ascending=$ascending")
         }
     }
 }

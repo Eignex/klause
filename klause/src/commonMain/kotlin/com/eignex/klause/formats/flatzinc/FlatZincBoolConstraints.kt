@@ -11,6 +11,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.channelBoolTo01
+import com.eignex.klause.lowering.postBooleanOrder
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.lowering.tseitinOr
 
@@ -146,8 +147,11 @@ internal fun FlatZincCompiler.emitMonotoneBool(c: FznConstraint, op: MonotoneOp)
     expectArity(c, 1)
     val lits = evalBoolVarArray(c.args[0])
     if (lits.size < 2) return
-    val ints = channelBoolsToInts(lits, "mono")
-    emitMonotoneChain(ints, op)
+    if (op.strict) {
+        emitMonotoneChain(channelBoolsToInts(lits, "mono"), op)
+    } else {
+        postBooleanOrder(lits, op.ascending)
+    }
 }
 
 private fun FlatZincCompiler.emitMonotoneChain(xs: IntArray, op: MonotoneOp) {

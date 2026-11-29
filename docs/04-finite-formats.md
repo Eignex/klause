@@ -275,6 +275,11 @@ Variable or negative exponents decline.
 
 ### FlatZinc Boolean channels
 
+Non-strict Boolean ordering posts an implication for each adjacent pair. An
+ascending chain implies each next literal from the previous one. A descending
+chain reverses the implication direction. Strict Boolean chains use 0/1 channels
+and an integer ordering factor.
+
 `bool_lin_eq` and `bool_lin_le` retain `PseudoBoolean` relations with signed-word
 coefficients and bounds, including negative coefficients. Repeated Boolean operands
 and constants keep their source meaning; activity sums use exact arithmetic even

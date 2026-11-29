@@ -27,6 +27,16 @@ internal fun CnfLowering.trueLit(): Int {
     return trueLitCache
 }
 
+internal fun CnfLowering.postBooleanOrder(literals: IntArray, ascending: Boolean) {
+    for (i in 1 until literals.size) {
+        val previous = literals[i - 1]
+        val current = literals[i]
+        val antecedent = if (ascending) previous else current
+        val consequent = if (ascending) current else previous
+        factors.add(Clause(intArrayOf(Lit.negate(antecedent), consequent)))
+    }
+}
+
 // G. S. Tseitin, "On the complexity of derivation in propositional calculus", 1968; reprinted in
 // Automation of Reasoning 2, Springer 1983. https://doi.org/10.1007/978-3-642-81955-1_28
 internal fun CnfLowering.tseitinAnd(lits: List<Int>): Int = tseitinAnd(lits, Lit.make(newBool(), true))
