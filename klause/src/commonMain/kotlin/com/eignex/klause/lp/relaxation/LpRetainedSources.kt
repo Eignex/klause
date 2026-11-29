@@ -205,6 +205,7 @@ internal class LpRetainedSources(
     fun retract(targetDepth: Int) {
         require(targetDepth in 0..depth)
         check(generation < Long.MAX_VALUE)
+        val bindingChanges = trail.lastOrNull()?.let { it.depth > targetDepth } == true
         while (trail.isNotEmpty() && trail.last().depth > targetDepth) {
             val change = trail.removeAt(trail.lastIndex)
             ownedStorageUnits -= (bindings[change.index]?.storageUnits ?: 0L) + 3L
@@ -216,7 +217,7 @@ internal class LpRetainedSources(
         }
         emissions.retract(targetDepth)
         generation++
-        cached = null
+        if (bindingChanges) cached = null
         compactionView = null
     }
 

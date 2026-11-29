@@ -47,14 +47,15 @@ class LpRetainedSourcesTest {
             assertTrue(owner.replaceRows(edit.retired, edit.columns, edit.rows, false, objective = edit.objective))
             edit.commit()
             var cold: CutSourceWork? = null
-            sources.relaxation(owner.state, domains) { cold = it }
+            val initial = sources.relaxation(owner.state, domains) { cold = it }
             assertTrue(owner.push())
             assertTrue(owner.pop(0))
             sources.retract(0)
             var restored: CutSourceWork? = null
 
-            sources.relaxation(owner.state, domains) { restored = it }
+            val current = sources.relaxation(owner.state, domains) { restored = it }
 
+            assertSame(initial.rowFactorIds, current.rowFactorIds)
             assertTrue(assertNotNull(restored).exact < assertNotNull(cold).exact)
             assertTrue(assertNotNull(restored).structural > 0L)
         }
