@@ -1247,7 +1247,7 @@ internal class ResumableMinimize(
         if (!startingWitness) {
             brancher.onSolution(sample)
             params.improvedSolutionSink?.invoke(sample, score.display)
-            params.onEvent?.invoke(SearchEvent.Incumbent(score.display))
+            params.onEvent?.invoke(SearchEvent.Incumbent(score.display, brancher.orientationTrail(sample)))
         }
         // A caller that stops consuming the stream holds only the last step it saw, so each incumbent carries the
         // counters as they stand.

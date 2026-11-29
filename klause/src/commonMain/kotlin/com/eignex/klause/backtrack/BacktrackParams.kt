@@ -381,6 +381,8 @@ data class BacktrackParams(
     val integerRowAdmission: Boolean = true,
     /** Allow retained rows to serve as arithmetic seeds and endpoint reasons. */
     val integerRowReuse: Boolean = true,
+    /** Native slots to observe at improving points, with Boolean indices bitwise inverted. */
+    val diagnosticTrailSlots: List<Int> = emptyList(),
 ) : SolverParams {
     init {
         require(arithmeticLearningWork >= 0L && arithmeticLearningAllocationBytes >= 0L)

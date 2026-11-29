@@ -232,6 +232,17 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         if (it < 0) pipelineConfigError("arithmetic learning allowances must be non-negative")
     }
     val propagationAttribution = p[ExecutionOption.propagationAttribution]
+    val diagnosticTrailSlots = p[ExecutionOption.diagnosticTrailSlots]?.split(',')?.map { token ->
+        val slot = token.trim()
+        val id = slot.drop(1).toIntOrNull()
+        if (id == null || id < 0 || slot.firstOrNull() !in listOf('b', 'i')) {
+            pipelineConfigError("diagnostic-trail-slots expects slots such as b1,i2")
+        }
+        if (slot.first() == 'b') id.inv() else id
+    }?.distinct()?.also {
+        if (it.size > 32) pipelineConfigError("diagnostic-trail-slots observes at most 32 slots")
+        if (it.none { slot -> slot < 0 }) pipelineConfigError("diagnostic-trail-slots requires a Boolean slot")
+    }
     val historicalTableReasons = p[ExecutionOption.historicalTableReasons]
     val costAwarePropagation = p[ExecutionOption.costAwarePropagation]
     val reasonPreflight = p[ExecutionOption.reasonPreflight]
@@ -254,7 +265,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         lpBranching, lpVariableShaving, lpPruneHulls, lpRootCuts, pbLearning,
         pbObjectiveCutoff, integerRowLearning, integerRowAdmission, integerRowReuse,
         arithmeticLearningWork, arithmeticLearningAllocationBytes,
-        propagationAttribution, historicalTableReasons, costAwarePropagation,
+        propagationAttribution, diagnosticTrailSlots, historicalTableReasons, costAwarePropagation,
         reasonPreflight,
         objectiveGuidedValues, lpDirectionalGains, lpDirectionalAdvice,
     )
@@ -321,6 +332,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         arithmeticLearningWork?.let { out = out.copy(arithmeticLearningWork = it) }
         arithmeticLearningAllocationBytes?.let { out = out.copy(arithmeticLearningAllocationBytes = it) }
         propagationAttribution?.let { out = out.copy(propagationAttribution = it) }
+        diagnosticTrailSlots?.let { out = out.copy(diagnosticTrailSlots = it) }
         historicalTableReasons?.let { out = out.copy(historicalTableReasons = it) }
         costAwarePropagation?.let { out = out.copy(costAwarePropagation = it) }
         reasonPreflight?.let { out = out.copy(reasonPreflight = it) }
