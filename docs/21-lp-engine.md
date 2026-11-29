@@ -87,7 +87,15 @@ rows with at most one eighth of the rows violated and falls back to the scan
 when the spike or violations are dense. Ties prefer the lowest row index in
 both paths. An empty index on carried values requests a fresh scan of every
 row before accepting feasibility. Entering selection uses a scaled Harris window, a ministep
-floor and a breakpoint walk. Zero-objective solves choose between `MIN_BOUND_SUPPORT`
+floor and a breakpoint walk. On an unboxed, unmasked optimization pass,
+`DualReducedCostPricing` applies the dual step over the pivotal row's support.
+It updates cached reduced costs and carries the multipliers for columns priced
+for the first time. A new pass, a factor rebuild, a bounded update interval or
+suspect arithmetic requires a fresh objective transpose solve. Bound-flip and
+no-entering decisions use fresh pricing. Before returning an optimum reached
+with carried pricing, the engine solves for current multipliers and checks
+the reduced-cost signs. Failed signs hand the current basis to primal pricing.
+Zero-objective solves choose between `MIN_BOUND_SUPPORT`
 (default) and `LARGEST_PIVOT`. Refactorization responds to backend requests, sampled
 residuals, factor fill or per-solve work growth, and a hard update cap. Unavoidable
 repeated solve work does not justify rebuilding unchanged factors.

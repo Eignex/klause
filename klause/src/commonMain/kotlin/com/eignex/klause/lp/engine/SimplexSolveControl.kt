@@ -86,6 +86,7 @@ internal class SolveProgress(
     var primalDegenerate: Int = 0,
     var restarts: Int = 0,
     var dualNumericalRecoveryTried: Boolean = false,
+    var dualCarriedPricingUsed: Boolean = false,
     var primalBlandActive: Boolean = false,
 ) {
     val iterations: Long get() = dualIterations.toLong() + primalIterations

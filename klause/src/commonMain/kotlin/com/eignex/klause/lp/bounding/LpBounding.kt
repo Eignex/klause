@@ -509,15 +509,21 @@ internal fun LpEngine.sparseSafePrune(
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     var boundRel = cutSolved.relaxation
     var boundRes = cutSolved.result
-    if (cutsAllowed && session.decisionLevel in 1..params.lpPlan.cutSearchMaxDepth &&
-        lpSeparators.isNotEmpty() && cutSeparationSupported(boundRel, cancellation, root = false)
+    val cutCancellation = if (cutsAllowed && session.decisionLevel in 1..params.lpPlan.cutSearchMaxDepth &&
+        lpSeparators.isNotEmpty()
     ) {
+        cancellation or ExecutionControl { lpWorkAllowanceSpent() }
+    } else {
+        null
+    }
+    if (cutCancellation != null && cutSeparationSupported(boundRel, cutCancellation, root = false)) {
         val localCuts = ArrayList<SourceCut>()
         var rounds = 0
-        while (rounds++ < SEARCH_CUT_ROUNDS && !cancellation.pollStop()) {
-            val ctx = CutContext(problem, boundRel, boundRes.primal, session)
+        while (rounds++ < SEARCH_CUT_ROUNDS && !cutCancellation.pollStop()) {
+            val ctx = CutContext(problem, boundRel, boundRes.primal, session, cutCancellation, ::noteNodeOverhead)
             val fresh = ArrayList<Cut>()
             for (i in lpSeparators.indices) {
+                if (cutCancellation()) break
                 if (!lpSeparatorGate.shouldRun(i)) {
                     sink.lp.cutLifecycle.event(lpSeparators[i].family, "APPLICABILITY", "GATED")
                     continue
@@ -527,7 +533,7 @@ internal fun LpEngine.sparseSafePrune(
                 fresh.addAll(produced)
             }
             sink.lp.observeCutAccounting(fresh.size, 0, 0)
-            if (fresh.isEmpty()) break
+            if (fresh.isEmpty() || cutCancellation()) break
             recordSearchCuts(fresh, boundRes.primal, boundRel, session)
             for (c in fresh) {
                 if (!c.global) {
@@ -540,7 +546,7 @@ internal fun LpEngine.sparseSafePrune(
                 cutPool.maxCuts,
             ) + localCuts.mapNotNull { source -> boundRel.sourceMap?.let { source.toCut(it).orNull() } }
             val previous = LpCutOutcome.Solved(boundRel, boundRes)
-            val outcome = solveSelectedCuts(session, previous, selectedCuts, cancellation, sink, learn)
+            val outcome = solveSelectedCuts(session, previous, selectedCuts, cutCancellation, sink, learn)
             when (outcome) {
                 is LpCutOutcome.Pruned -> {
                     hints?.recordInfeasible()

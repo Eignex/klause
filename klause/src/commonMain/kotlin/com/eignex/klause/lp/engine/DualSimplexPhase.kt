@@ -36,6 +36,7 @@ internal class DualSimplexPhase(
     private val tolerance = 1e-7
     private val feasibilityTolerance = 1e-6
     private val leavingPricing = DualLeavingPricing(basicVar, gamma, artificialBounds, observations, tolerance)
+    private val reducedPricing = DualReducedCostPricing(basis, workspace, operations, observations, work, tolerance)
     private val harrisTolerance: Double get() = 0.5 * tolerance
     private val minimumDelta: Double get() = 0.01 * tolerance
     var infeasibleRow: Int = -1
@@ -73,6 +74,7 @@ internal class DualSimplexPhase(
         rowCols: Array<IntArray>,
         rowVals: Array<DoubleArray>,
         cachedValues: Boolean,
+        zeroObjective: Boolean,
     ): DualPhaseResult {
         infeasibleRow = -1
         publishStoppedBound = false
@@ -81,6 +83,8 @@ internal class DualSimplexPhase(
         var valueUpdates = 0
         val carryValues = model.exactState != null && !artificialBounds.active
         leavingPricing.begin(carryValues)
+        reducedPricing.clear()
+        val carryPricing = !zeroObjective && enforced == null && model.m > 1
         val beta = workspace.dualBeta
         val pivotRowEntry = pivotRowEntries // ρ·A_j per nonbasic, reused by the bound-flip ratio test
         val ratioBuf = enteringRatios // |d_j / a_j| per eligible nonbasic
@@ -118,6 +122,7 @@ internal class DualSimplexPhase(
 
                 SimplexBasisRefactor.UNCHANGED -> {
                     pricingState.resetReference()
+                    reducedPricing.clear()
                     progress.dualIterations--
                     continue
                 }
@@ -136,6 +141,7 @@ internal class DualSimplexPhase(
             var worst = 0.0
             var belowLower = false
             var pivotRow: IndexedVector
+            var pivotRowNorm: Double
             while (true) {
                 r = profiled(SimplexProfilePhase.PRICING) {
                     leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
@@ -176,8 +182,8 @@ internal class DualSimplexPhase(
                 // Pivot row ρ = e_r^T B⁻¹ = B⁻ᵀ e_r, kept indexed: it is the hypersparse vector of a
                 // simplex iteration, and its true norm verifies the chosen Devex weight at no extra solve.
                 pivotRow = operations.pivotalRow(r)
-                val norm = pivotRow.nrm2()
-                val trueWeight = norm * norm
+                pivotRowNorm = pivotRow.nrm2()
+                val trueWeight = pivotRowNorm * pivotRowNorm
                 if (!(gamma[r] < DEVEX_WEIGHT_THRESHOLD * trueWeight)) break
                 pricingState.correctWeight(r, trueWeight)
                 profiled(SimplexProfilePhase.PRICING) { leavingPricing.correctWeight(r) }
@@ -193,12 +199,13 @@ internal class DualSimplexPhase(
                 }
             }
 
-            val y = operations.objectiveDuals()
+            reducedPricing.prepare(carryPricing && !artificialBounds.active)
             when (operations.refactorAtSafePoint()) {
                 null -> Unit
 
                 SimplexBasisRefactor.UNCHANGED -> {
                     pricingState.resetReference()
+                    reducedPricing.clear()
                     progress.dualIterations--
                     continue
                 }
@@ -209,7 +216,12 @@ internal class DualSimplexPhase(
             }
             epoch++
             val touchedCount = formPivotRow(epoch, pivotRow, rowCols, rowVals)
-            collectEligibleEntering(model, numerical, touchedCount, y, belowLower, enforced)
+            if (!collectEligibleEntering(model, numerical, touchedCount, belowLower, enforced)) {
+                if (!reducedPricing.carried) return DualPhaseResult.NUMERICAL_FAILURE
+                reducedPricing.clear()
+                progress.dualIterations--
+                continue
+            }
             val entering = if (elig.isEmpty()) {
                 EnteringChoice.Selected(null)
             } else {
@@ -224,6 +236,7 @@ internal class DualSimplexPhase(
                     enforced,
                     model,
                     numerical,
+                    zeroObjective,
                 )
             }
             if (entering == EnteringChoice.ResourceStopped) {
@@ -233,7 +246,8 @@ internal class DualSimplexPhase(
             }
             val choice = entering as EnteringChoice.Selected
             val q = choice.column
-            if (valueUpdates > 0 && (q == null || choice.flipCount > 0)) {
+            if ((valueUpdates > 0 || reducedPricing.carried) && (q == null || choice.flipCount > 0)) {
+                reducedPricing.clear()
                 progress.dualIterations--
                 continue
             }
@@ -260,6 +274,7 @@ internal class DualSimplexPhase(
                         SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
                     }
                     pricingState.resetReference()
+                    reducedPricing.clear()
                     progress.dualIterations-- // recovery is not a pivot and consumes no iteration allowance
                     continue
                 }
@@ -275,6 +290,7 @@ internal class DualSimplexPhase(
                         return DualPhaseResult.PRIMAL_HANDOFF
                     }
                     artificialBounds.drop(model, finiteLower, finiteUpper)
+                    reducedPricing.clear()
                     progress.dualIterations--
                     continue
                 }
@@ -282,11 +298,11 @@ internal class DualSimplexPhase(
                 return DualPhaseResult.INFEASIBLE
             }
 
-            flipPassedBreakpoints(elig, choice.flipCount)
-            if (choice.ministep) observations.lastHarrisMinistepSelections++
             val spike = operations.spike(q) // spike η = B⁻¹ A_q in the pre-pivot factorization
-            if (abs(spike[r]) < tolerance) {
-                if (valueUpdates > 0) {
+            val spikePivot = spike[r]
+            if (!spikePivot.isFinite() || abs(spikePivot) < tolerance) {
+                if (valueUpdates > 0 || reducedPricing.carried) {
+                    reducedPricing.clear()
                     progress.dualIterations--
                     continue
                 }
@@ -295,10 +311,20 @@ internal class DualSimplexPhase(
                 observations.smallPivotBails++
                 return DualPhaseResult.NUMERICAL_FAILURE
             }
+            val leaving = basicVar[r]
+            if (reducedPricing.carried) progress.dualCarriedPricingUsed = true
+            if (choice.flipCount == 0) {
+                profiled(SimplexProfilePhase.PRICING) {
+                    reducedPricing.advance(pivotRow, pivotRowNorm, epoch, touchedCount, q, leaving, spikePivot)
+                }
+            } else {
+                reducedPricing.clear()
+            }
+            flipPassedBreakpoints(elig, choice.flipCount)
+            if (choice.ministep) observations.lastHarrisMinistepSelections++
             pricingState.update(spike, r)
             progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
                 ratioBuf[q], tolerance)
-            val leaving = basicVar[r]
             val enteringSeat = if (carryValues && choice.flipCount == 0 &&
                 valueUpdates < DUAL_VALUE_REFRESH_INTERVAL - 1
             ) seat(numerical, status[q], q) else Double.NaN
@@ -324,7 +350,10 @@ internal class DualSimplexPhase(
                         valueUpdates++
                     }
                 }
-                PivotFold.REBUILT -> pricingState.resetReference()
+                PivotFold.REBUILT -> {
+                    pricingState.resetReference()
+                    reducedPricing.clear()
+                }
                 PivotFold.BASIS_CHANGED -> return DualPhaseResult.RESTART
                 PivotFold.FAILED -> return DualPhaseResult.FAILED
             }
@@ -383,6 +412,7 @@ internal class DualSimplexPhase(
             val cols = rowCols[i]
             val vals = rowVals[i]
             work.add(cols.size)
+            observations.dualPivotRowEntries += cols.size
             touchedCount = SparseSlices.scatterAxpy(
                 rhoI, cols, 0, vals, 0, cols.size,
                 pivotRowEntries, columnEpochs, epoch, touchedColumns, 0, touchedCount,
@@ -392,14 +422,14 @@ internal class DualSimplexPhase(
     }
 
     // Eligibility is the sign rule that keeps reduced costs feasible as the leaving variable moves to its bound.
+    @Suppress("ReturnCount")
     private fun collectEligibleEntering(
         model: LpModel,
         numerical: LpScalingView,
         touchedCount: Int,
-        y: DoubleArray,
         belowLower: Boolean,
         enforced: BooleanArray?,
-    ) = profiled(SimplexProfilePhase.PRICING) {
+    ): Boolean = profiled(SimplexProfilePhase.PRICING) {
         eligibleColumns.clear()
         for (t in 0 until touchedCount) {
             val j = touchedColumns[t]
@@ -408,6 +438,7 @@ internal class DualSimplexPhase(
             // reconciliation above seats it, so a nonbasic one cannot appear mid-loop).
             if (enforced != null && j >= model.n && !enforced[j - model.n]) continue
             val a = pivotRowEntries[j]
+            if (!a.isFinite()) return@profiled false
             if (abs(a) < tolerance) continue
             val atLower = status[j] == VarStatus.AT_LOWER
             val eligible = if (status[j] == VarStatus.FREE) {
@@ -419,9 +450,15 @@ internal class DualSimplexPhase(
             }
             if (!eligible) continue
             progressTrace?.let { it.pricedColumns++ }
-            enteringRatios[j] = abs((numerical.costD(j) - operations.dotColumn(y, j)) / a)
+            val reduced = reducedPricing.price(numerical, j)
+            val ratio = abs(reduced / a)
+            if (!ratio.isFinite() || (reducedPricing.carried && !status[j].allowsReducedCost(reduced, tolerance))) {
+                return@profiled false
+            }
+            enteringRatios[j] = ratio
             eligibleColumns.add(j)
         }
+        true
     }
 
     /*
@@ -446,6 +483,7 @@ internal class DualSimplexPhase(
         enforced: BooleanArray?,
         model: LpModel,
         numerical: LpScalingView,
+        zeroObjective: Boolean,
     ): EnteringChoice = profiled(SimplexProfilePhase.PRICING) {
         sortByRatio(elig, ordered, ratioBuf)
         var acc = 0.0
@@ -465,8 +503,7 @@ internal class DualSimplexPhase(
                 )
                 if (best != -1) {
                     val minimizeBoundSupport =
-                        pricing.zeroObjective == LpZeroObjectivePricing.MIN_BOUND_SUPPORT &&
-                            (0 until model.numVars).all { numerical.costD(it) == 0.0 }
+                        pricing.zeroObjective == LpZeroObjectivePricing.MIN_BOUND_SUPPORT && zeroObjective
                     val selected = if (minimizeBoundSupport) {
                         when (val theory = chooseTheoryEntering(theoryCandidates, leavingRow, enforced)) {
                             EnteringChoice.ResourceStopped -> return@profiled theory

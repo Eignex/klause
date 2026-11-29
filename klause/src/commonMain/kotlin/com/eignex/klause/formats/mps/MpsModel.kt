@@ -4,47 +4,7 @@ import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.runtime.identityHash
-
-internal class MpsSourceNumber private constructor(
-    private val rational: BigFraction?,
-    private val ieeeBits: Long?,
-    private val projectionBits: Long,
-    val literalBound: Boolean = false,
-) {
-    val fraction: BigFraction
-        get() = rational ?: requireNotNull(BigFraction.ofDouble(Double.fromBits(checkNotNull(ieeeBits))))
-    val double: Double get() = Double.fromBits(projectionBits)
-
-    fun plus(other: MpsSourceNumber): MpsSourceNumber = parsed(fraction + other.fraction, double + other.double)
-
-    fun minus(other: MpsSourceNumber): MpsSourceNumber = parsed(fraction - other.fraction, double - other.double)
-
-    fun negated(): MpsSourceNumber = parsed(fraction.negated(), -double)
-
-    fun absolute(): MpsSourceNumber = if (fraction.signum() < 0) negated() else this
-
-    companion object {
-        fun parsed(value: BigFraction, projection: Double = value.toDouble()): MpsSourceNumber =
-            MpsSourceNumber(value, null, projection.toRawBits())
-
-        fun bound(value: BigFraction): MpsSourceNumber =
-            MpsSourceNumber(value, null, value.toDouble().toRawBits(), true)
-
-        fun ieee(value: Double): MpsSourceNumber = ieee(value, false)
-
-        fun ieee(value: Double, literalBound: Boolean): MpsSourceNumber {
-            require(value.isFinite()) { "MPS source number must be finite" }
-            return MpsSourceNumber(null, value.toRawBits(), value.toRawBits(), literalBound)
-        }
-    }
-}
-
-// A parsed bound or row side whose magnitude reaches [infiniteBound] is absent; a caller-supplied literal is kept.
-internal fun MpsSourceNumber?.finiteMps(infiniteBound: BigFraction): MpsSourceNumber? = this?.takeIf {
-    it.literalBound || (it.fraction > infiniteBound.negated() && it.fraction < infiniteBound)
-}
 
 internal class MpsSourceNumbers(
     variableBounds: List<Pair<MpsSourceNumber?, MpsSourceNumber?>>,

@@ -331,13 +331,13 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
             }
         }
         val scc = reginTarjanScc(adj, total)
-        val reasons = HashMap<Int, IntArray?>()
+        val reasons = if (state.currentLevel == 0) null else HashMap<Int, IntArray?>()
         for (i in vars.indices) {
             for (k in values[i].indices) {
                 val id = values[i][k]
                 val node = n + id
                 if (matchVar[i] == id || reached[node] || scc[i] == scc[node]) continue
-                val ant = reasons.getOrPut(scc[node]) { reason(state, hall(adj, node, n), hall = true) }
+                val ant = reasons?.getOrPut(scc[node]) { reason(state, hall(adj, node, n), hall = true) }
                 if (!state.excludeIntValue(vars[i], sourceValues[i][k], ant)) return fail(state, all)
             }
         }

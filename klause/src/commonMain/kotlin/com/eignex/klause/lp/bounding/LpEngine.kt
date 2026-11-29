@@ -993,12 +993,7 @@ internal class LpEngine(
         val exact = model.exactState?.model
         for (column in 0 until model.n) {
             cancellation.charge(1L)
-            if (root) {
-                chargeWork(1L)
-                sink.lp.observeOverhead(1L)
-            } else {
-                noteNodeOverhead(1L)
-            }
+            if (root) noteRootOverhead(1L) else noteNodeOverhead(1L)
             if (model.colContinuous[column] || exact?.column(column)?.integral == false) return recordCutSupport(false)
             if ((column + 1) % CONSTRUCTION_BATCH_SIZE == 0 && cancellation()) return false
         }
@@ -1332,6 +1327,11 @@ internal class LpEngine(
     internal fun totalSolveWork(): Long = totalSolveOps
 
     internal fun pendingNodeSolveWork(): Long = pendingSolveOps
+
+    internal fun noteRootOverhead(ops: Long) {
+        chargeWork(ops)
+        sink.lp.observeOverhead(ops)
+    }
 
     // Node-LP work the simplex does not meter (assembly, solver setup, exact certification, fixing, bound
     // edits) counts like solve work, so the effort governor sees what an LP node costs.

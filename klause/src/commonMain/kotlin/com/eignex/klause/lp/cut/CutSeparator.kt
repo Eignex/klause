@@ -16,6 +16,7 @@ import com.eignex.klause.lp.statesBothBounds
 import com.eignex.klause.lp.statesLowerBound
 import com.eignex.klause.lp.statesUpperBound
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
 internal class CutContext(
@@ -23,6 +24,8 @@ internal class CutContext(
     val relaxation: LpRelaxation,
     val primal: DoubleArray,
     val session: PropagationSession,
+    val cancellation: ExecutionControl = ExecutionControl.Never,
+    val onWork: (Long) -> Unit = {},
 ) {
     fun primalOf(col: Int): Double = if (col in primal.indices) primal[col] else 0.0
 

@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.engine
 
+import kotlin.math.abs
+
 // Nonbasic variables are pinned to a finite bound, or to zero when free.
 internal enum class VarStatus {
     BASIC,
@@ -11,6 +13,13 @@ internal enum class VarStatus {
     FIXED,
 
     FREE,
+}
+
+internal fun VarStatus.allowsReducedCost(value: Double, tolerance: Double): Boolean = when (this) {
+    VarStatus.AT_LOWER -> value >= -tolerance
+    VarStatus.AT_UPPER -> value <= tolerance
+    VarStatus.FREE -> abs(value) <= tolerance
+    VarStatus.BASIC, VarStatus.FIXED -> true
 }
 
 // Branch-and-bound only tightens bounds, so a parent basis stays dual-feasible and a child re-optimizes with a few

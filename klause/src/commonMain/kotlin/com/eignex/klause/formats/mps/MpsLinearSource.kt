@@ -14,6 +14,7 @@ import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 /**
@@ -51,26 +52,41 @@ internal fun MpsModel.captureLinearSource(
     val infinite = magnitudes.infiniteBound.toBigFraction()
     val small = magnitudes.smallCoefficient.toBigFraction()
     val large = magnitudes.largeCoefficient?.toBigFraction()
+    val dropsSmall = small.signum() > 0
+    val smallBelowOne = small < BigFraction.ONE
+    val negativeSmall = small.negated()
+    val negativeLarge = large?.negated()
 
     // Null drops a coefficient the policy reads as zero; a zero threshold keeps every written term.
     fun retained(coefficient: MpsSourceNumber, column: Int, row: String): SemanticRational? {
-        val magnitude = coefficient.absolute().fraction
-        if (large != null && magnitude >= large) {
+        val fraction = coefficient.fraction
+        if (large == null && !dropsSmall) return SemanticRational.fromFraction(fraction)
+        val sign = fraction.signum()
+        val limit = if (sign < 0) negativeLarge else large
+        if (limit != null && (if (sign < 0) fraction <= limit else fraction >= limit)) {
             throw MpsLoweringException(
                 "coefficient of '${variables[column].name}' in row '$row' reaches the large coefficient threshold " +
                     "$large; raise or lift it with `largeCoefficient` " +
                     "(--source-large-coefficient <N>|none)",
             )
         }
-        return if (small.signum() > 0 && magnitude <= small) null else coefficient.toSemanticRational()
+        val drop = when {
+            !dropsSmall -> false
+            smallBelowOne && fraction.den === BIG_ONE -> sign == 0
+            sign < 0 -> fraction >= negativeSmall
+            else -> fraction <= small
+        }
+        return if (drop) null else SemanticRational.fromFraction(fraction)
     }
     val declarations = ArrayList<LinearSourceVariable>(variables.size)
     for ((index, variable) in variables.withIndex()) {
         cancellation.charge(1L)
         if (cancellation()) return null
         val (lower, upper) = bounds[index]
-        declarations += LinearSourceVariable(variable.name, variable.integer,
-            lower.finiteMps(infinite)?.toSemanticRational(), upper.finiteMps(infinite)?.toSemanticRational())
+        val lowerValue = lower.finiteMps(infinite)?.let(SemanticRational::fromFraction)
+        val upperValue = if (upper === lower) lowerValue
+        else upper.finiteMps(infinite)?.let(SemanticRational::fromFraction)
+        declarations += LinearSourceVariable(variable.name, variable.integer, lowerValue, upperValue)
     }
     val rows = ArrayList<LinearSourceRow>(constraints.size)
     for ((index, row) in constraints.withIndex()) {
@@ -85,8 +101,10 @@ internal fun MpsModel.captureLinearSource(
             terms += LinearSourceTerm(row.indices[entry], coefficient)
         }
         val (lower, upper) = numbers.constraintBounds[index]
-        rows += LinearSourceRow(terms, lower.finiteMps(infinite)?.toSemanticRational(),
-            upper.finiteMps(infinite)?.toSemanticRational(),
+        val lowerValue = lower.finiteMps(infinite)?.let(SemanticRational::fromFraction)
+        val upperValue = if (upper === lower) lowerValue
+        else upper.finiteMps(infinite)?.let(SemanticRational::fromFraction)
+        rows += LinearSourceRow(terms, lowerValue, upperValue,
             row.indicator?.let { LinearSourceIndicator(it.column, it.whenOne) })
     }
     val original = objective
@@ -96,13 +114,10 @@ internal fun MpsModel.captureLinearSource(
             cancellation.charge(1L)
             if (cancellation()) return null
             terms += LinearSourceTerm(original.indices[entry],
-                numbers.objectiveCoefficients[entry].toSemanticRational())
+                SemanticRational.fromFraction(numbers.objectiveCoefficients[entry].fraction))
         }
-        LinearSourceObjective(terms, numbers.objectiveConstant.toSemanticRational(), sense)
+        LinearSourceObjective(terms, SemanticRational.fromFraction(numbers.objectiveConstant.fraction), sense)
     }
     if (cancellation()) return null
     return LinearSourceProblem(declarations, rows, objective, policy).takeUnless { cancellation() }
 }
-
-private fun MpsSourceNumber.toSemanticRational(): SemanticRational =
-    fraction.let { SemanticRational.of(it.num, it.den) }

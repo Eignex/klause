@@ -18,9 +18,10 @@ Columns between `'MARKER'` `INTORG` and `INTEND` lines are integers. `BOUNDS` ac
 `IF <row> <column> <0|1>`: the row holds when the integer column takes that value and
 is free at every other value of a wider column. The trigger must equal zero or one as
 an exact rational, and a continuous column is malformed.
-Numbers are parsed as exact rationals; a decimal scale beyond 10^5 in magnitude is
-rejected. A coefficient must also have a finite binary64 value. A bound or row side
-may exceed binary64, since its exact value decides whether it is an
+The parser keeps decimal significands and scales beside the editable binary64
+projections. Duplicate entries and range arithmetic use exact rationals. A decimal
+scale beyond 10^5 in magnitude is rejected. A coefficient must also have a finite
+binary64 value. A bound or row side may exceed binary64, since its exact value decides whether it is an
 [infinity marker](#declared-policy). Malformed input raises `MpsFormatException`.
 
 ## Declared policy
@@ -67,9 +68,9 @@ An edited `MpsModel.copy` transfers row and column provenance from the first mat
 reference in the original lists. A retained coefficient keeps its exact value while its
 binary64 bits match the captured projection. Replacement entries use their supplied doubles.
 
-`MpsModel.toLinearSourceProblem` captures original rational declarations, row sides,
-source terms, integer indicators and the affine objective before engine
-normalization. `LinearSourceProblem.checkMpsWitness` checks points against it with the
+`MpsModel.toLinearSourceProblem` resolves overrides for each capture and builds
+original rational declarations, row sides, source terms, integer indicators and the
+affine objective before engine normalization. `LinearSourceProblem.checkMpsWitness` checks points against it with the
 shared validator, and `toleranceQualification` qualifies its tolerance. `toProblem`
 delegates to the shared linear lowerer once and builds no engine matrices itself.
 

@@ -227,7 +227,7 @@ internal class RevisedSimplex(
         override fun sample(phase: SimplexPhase, beta: DoubleArray) = traceProgress(phase, beta)
 
         override suspend fun checkpoint(progress: SolveProgress) {
-            if (activeSolve != null) pauseAtIteration(progress)
+            if (activeSolve != null) pauseNumerical(progress.iterations)
         }
     }
 
@@ -867,16 +867,21 @@ internal class RevisedSimplex(
         for (x in b) if (!x.isFinite()) throw BasisArithmeticException("nonfinite basis right-hand side")
     }
 
-    private fun btranDense(b: DoubleArray, out: DoubleArray, carrier: IndexedVector): DoubleArray {
+    private fun btranDense(
+        b: DoubleArray, out: DoubleArray, carrier: IndexedVector, objective: Boolean = false,
+    ): DoubleArray {
         requireFiniteRhs(b)
         carrier.scatter(b)
-        return btranPrepared(b, out, carrier)
+        return btranPrepared(b, out, carrier, objective)
     }
 
-    private fun btranPrepared(b: DoubleArray, out: DoubleArray, carrier: IndexedVector): DoubleArray {
+    private fun btranPrepared(
+        b: DoubleArray, out: DoubleArray, carrier: IndexedVector, objective: Boolean,
+    ): DoubleArray {
         chargeSolve(carrier, SimplexBasisOperation.DENSE_BTRAN)
         val solver = solver()
         val before = operationWork(solver)
+        if (objective) observations.objectiveTransposeSolves++
         profiled(SimplexProfilePhase.BTRAN) { solver.btran(carrier, expectedDensity = 1.0) }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
         sampleSolveQuality(solver, b, carrier, transpose = true)
@@ -960,7 +965,7 @@ internal class RevisedSimplex(
     }
 
     private fun duals(): DoubleArray {
-        val column = objectiveCostColumn ?: numerical.objectiveCostColumn().also { objectiveCostColumn = it }
+        val column = objectiveCostColumn()
         // Zero objective (the gated feasibility filter): the duals solve `Bᵀy = 0`, so the whole
         // BTRAN — a full pass over the factors, once per iteration — is a zero vector.
         if (column == NO_OBJECTIVE_COST) {
@@ -971,11 +976,14 @@ internal class RevisedSimplex(
             // The transpose call still supplies basis accounting and numerical quality checks.
             dualRhs.fill(0.0)
             dualVec.clear()
-            return btranPrepared(dualRhs, dualValues, dualVec)
+            return btranPrepared(dualRhs, dualValues, dualVec, objective = true)
         }
         for (i in 0 until m) dualRhs[i] = cost(basicVar[i])
-        return btranDense(dualRhs, dualValues, dualVec)
+        return btranDense(dualRhs, dualValues, dualVec, objective = true)
     }
+
+    private fun objectiveCostColumn(): Int =
+        objectiveCostColumn ?: numerical.objectiveCostColumn().also { objectiveCostColumn = it }
 
     private fun resetGamma() = pricingState.resetReference()
 
@@ -1017,14 +1025,14 @@ internal class RevisedSimplex(
         return true
     }
 
-    private suspend fun pauseAtIteration(progress: SolveProgress) {
+    private suspend fun pauseNumerical(iterations: Long? = null) {
         val cursor = activeSolve ?: return
         solveControl.chargeWork()
         profiledCheckpoint { cursor.checkpoint(work.ops) }
         while (solveControl.retainFundingStop && !cancellation()) {
             val stop = when {
                 solveControl.workExhausted() -> LpFloatTermination.WORK
-                progress.iterations >= solveControl.maxIterations -> LpFloatTermination.PIVOTS
+                iterations != null && iterations >= solveControl.maxIterations -> LpFloatTermination.PIVOTS
                 else -> break
             }
             observations.termination = stop
@@ -1705,8 +1713,10 @@ internal class RevisedSimplex(
         hasImportedParentValues = seeded && useCached
         return when (dualPhase.run(
             model, numerical, enforced, progress, finiteLower, finiteUpper, rowCols, rowVals, useCached,
+            objectiveCostColumn() == NO_OBJECTIVE_COST,
         )) {
-            DualPhaseResult.OPTIMAL -> optimal(beta)
+            DualPhaseResult.OPTIMAL -> if (progress.dualCarriedPricingUsed) finishCarriedDual(beta, progress)
+            else optimal(beta)
             DualPhaseResult.RESTART -> restartDual(enforced, progress)
             DualPhaseResult.PRIMAL_HANDOFF -> handArtificialBasisToPrimal(progress)
             DualPhaseResult.NUMERICAL_FAILURE -> {
@@ -1726,6 +1736,44 @@ internal class RevisedSimplex(
             DualPhaseResult.STOPPED -> stopped(
                 checkNotNull(dualPhase.termination), if (dualPhase.publishStoppedBound) boundOnly(beta) else null,
             )
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private suspend fun finishCarriedDual(beta: DoubleArray, progress: SolveProgress): FloatLpResult? {
+        terminalPricingStop()?.let { return stopped(it) }
+        val y = duals()
+        terminalPricingStop()?.let { return stopped(it) }
+        when (refactorAtQualitySafePoint()) {
+            null -> Unit
+            SimplexBasisRefactor.UNCHANGED, SimplexBasisRefactor.BASIS_CHANGED -> {
+                progress.dualIterations--
+                pauseNumerical(progress.iterations)
+                return restartDual(null, progress)
+            }
+            SimplexBasisRefactor.FAILED -> return null
+        }
+        var start = 0
+        while (start < numVars) {
+            val end = start + minOf(256, numVars - start)
+            work.add(end - start)
+            val feasible = checkDualFeasibility(y, start, end, terminalPricing = true)
+            terminalPricingStop()?.let { return stopped(it) }
+            if (!feasible) {
+                pauseNumerical(progress.iterations)
+                return solvePrimalCore(null, reuse = true, reset = false, progress = progress)
+            }
+            start = end
+        }
+        return optimal(beta, y)
+    }
+
+    private suspend fun terminalPricingStop(): LpFloatTermination? {
+        pauseNumerical()
+        return when {
+            cancellation() -> LpFloatTermination.CANCELLED
+            pricingResourceStopped() -> LpFloatTermination.WORK
+            else -> null
         }
     }
 
@@ -1828,17 +1876,15 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun dualFeasible(): Boolean {
-        val y = duals()
-        for (j in 0 until numVars) {
+    private fun dualFeasible(): Boolean = checkDualFeasibility(duals(), 0, numVars, terminalPricing = false)
+
+    private fun checkDualFeasibility(y: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
+        for (j in start until end) {
             if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
             val reduced = cost(j) - dotColumn(y, j)
-            if (!reduced.isFinite()) return recordDualFailure(j, reduced)
-            when (status[j]) {
-                VarStatus.AT_LOWER -> if (reduced < -tolerance) return recordDualFailure(j, reduced)
-                VarStatus.AT_UPPER -> if (reduced > tolerance) return recordDualFailure(j, reduced)
-                VarStatus.FREE -> if (abs(reduced) > tolerance) return recordDualFailure(j, reduced)
-                else -> Unit
+            if (terminalPricing) observations.dualTerminalColumnEntries += columnNnz(j)
+            if (!reduced.isFinite() || !status[j].allowsReducedCost(reduced, tolerance)) {
+                return recordDualFailure(j, reduced)
             }
         }
         return true
@@ -2045,7 +2091,9 @@ internal class RevisedSimplex(
 
     private fun pricingResourceStopped(): Boolean = solveControl.pricingResourceStopped()
 
-    private fun optimal(beta: DoubleArray): FloatLpResult = profiled(SimplexProfilePhase.OUTPUT) {
+    private fun optimal(beta: DoubleArray, checkedDuals: DoubleArray? = null): FloatLpResult = profiled(
+        SimplexProfilePhase.OUTPUT,
+    ) {
         basisLifecycle.kept = true
         solvedExactState = model.exactState
         basicValueCache.retain(model, numerical, status, beta)
@@ -2071,7 +2119,7 @@ internal class RevisedSimplex(
         val basis = Basis(basicVar.copyOf(), status.copyOf(), captureEligible = basisCaptureEligible)
         optimalBasis = basis
         optimalPrimal = primal
-        val scaledDuals = duals()
+        val scaledDuals = checkedDuals ?: duals()
         recordDegeneracy(scaledDuals)
         val y = DoubleArray(m) { numerical.sourceDual(it, scaledDuals[it]) }
         if (!deferUnscaledSourceDiagnostics || numerical.applied) recordSourceResiduals(beta, y)
