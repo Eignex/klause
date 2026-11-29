@@ -1,5 +1,9 @@
 package com.eignex.klause.formats.smtlib
 
+internal interface SmtSortCardinalities {
+    fun cardinality(sort: SmtSort, cap: Int): Int?
+}
+
 internal fun smtArraySelect(array: SmtValue.Array, index: SmtValue, values: SmtModelValues): SmtValue? {
     for ((key, value) in array.entries.asReversed()) {
         values.checkpoint()

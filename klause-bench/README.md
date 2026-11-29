@@ -58,17 +58,18 @@ Committed entries take precedence over cached mirror indexes; stored-form entrie
 A collection without a committed index falls back to the mirror's index.
 Concurrent planners atomically publish complete listing skeletons and reuse the winning view.
 
-The SMT catalog uses the [2025 non-incremental SMT-LIB release](https://zenodo.org/records/15493090)
-for arithmetic, bitvectors, free functions, arrays, datatypes and their quantifier-free combinations.
-Select a logic with `suite=smtlib-qfbv` (likewise `smtlib-qfuf`, `smtlib-qfdt` and the combined logics).
-`set=smt-ground-v1` selects the full 69-case ground-theory cohort. `set=smt-ground-sweep-v1`
-selects 36 of those cases across all 23 added logics; with the arithmetic themes, `set=sweep`
-contains 68 SMT and 68 MiniZinc/XCSP3 cases. Plans declare SMT logic and theme metadata from
-the pinned collection without reading source bytes; these labels describe the declared theories,
-not certified fragment membership.
-The `reference`, `reference-cvc5` and `klause-reference*` recipes include these collections;
-their reference-verdict filters apply independently. The bounded `klause-reference*` recipes
-cap SMT suites at eight cases each, giving SMT and CSP/COP comparable aggregate selection budgets.
+The SMT catalog uses the [2025 non-incremental SMT-LIB release](https://zenodo.org/records/15493090).
+Select a logic with `suite=smtlib-qfbv`. `set=smt-ground-v2` selects 51 cases across
+17 ground logics without datatypes. `set=smt-ground-sweep-v2` selects 36 of those
+cases. With the arithmetic themes, `set=sweep` contains 68 SMT and 68 MiniZinc/XCSP3
+cases. Plans derive logic and theme labels from the pinned collection's declared
+theories. The `reference`, `reference-cvc5` and `klause-reference*` recipes select
+the v2 logics. The bounded `klause-reference*` recipes cap SMT suites at eight cases
+each.
+
+`smt-ground-v1` and `smt-ground-sweep-v1` retain historical datatype selections
+and their catalog identities. The historical vendored controls are available with
+[their original cohort](https://github.com/Eignex/klause/tree/06ec98c9fd5cc790525f50051678e3ae9fec22c9/klause-bench).
 
 `lab/source-identity.json` accepts `cases` containing at most eight selected
 single-model corpus inputs and their packed hashes. It verifies each lab-fetched

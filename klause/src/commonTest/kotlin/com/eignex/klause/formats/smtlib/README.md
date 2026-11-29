@@ -1,9 +1,8 @@
 # SMT-LIB conformance fixtures
 
 This inventory covers first-order quantifier-free inputs over Core, Ints, Reals,
-Reals_Ints, FixedSizeBitVectors, ArraysEx, free sorts/functions and algebraic
-datatypes. Floating point, String/RegLan, term quantifiers and higher-order maps
-are excluded. First-order sort parameters and polymorphic declarations are
+Reals_Ints, FixedSizeBitVectors, ArraysEx and free sorts/functions. Datatypes,
+floating point, String/RegLan, term quantifiers and higher-order maps are refused. First-order sort parameters and polymorphic declarations are
 included. Admission, solving, reconstructed values and command sessions are
 separate observable behaviors; successful parsing alone establishes no solve or
 model claim. `unknown` records an inconclusive solve.
@@ -49,7 +48,7 @@ or Boolean branches whose value is already known.
 | Family | Required symbols or forms | Semantic boundaries | Focused coverage |
 | --- | --- | --- | --- |
 | Core values and connectives | `true`, `false`, `not`, `=>`, `and`, `or`, `xor` | Bool cardinality two; implication associates right; xor parity | `SmtLibTest`, `SmtLibScopeTest`, `SmtLibBooleanDefinitionsTest` |
-| Core sort-polymorphic operators | `=`, `distinct`, `ite` | Equality chains; all-pairs disequality; both branches have compatible sorts; composites use extensional/constructor meaning | `SmtLibDistinctTest`, `SmtGroundFunctionsTest`, `SmtGroundArraysTest`, `SmtGroundDatatypesTest`, C02/C04/C06/C08 |
+| Core sort-polymorphic operators | `=`, `distinct`, `ite` | Equality chains; all-pairs disequality; both branches have compatible sorts; composites use source equality | `SmtLibDistinctTest`, `SmtGroundFunctionsTest`, `SmtGroundArraysTest`, C02/C08 |
 | Integer literals and ring operations | numerals, unary/binary `-`, `+`, `*`, `abs` | Arbitrary precision; no implicit finite domain; multiplication need not be linear | `SmtLibTest`, `SmtLibPolynomialTest`, `SmtLibProductsTest` |
 | Integer division | `div`, `mod` | Nonzero divisor: Euclidean nonnegative remainder for either divisor sign; zero divisor: total underspecified functions, with evaluated-argument congruence | `SmtLibTest`, `SmtArithmeticReductionTest`, C07 |
 | Integer powers and divisibility | `**`, `(_ divisible n)` | Symbolic exponents; `0^0=1`; negative exponents follow Ints; divisor index positive and arbitrary precision | `SmtArithmeticReductionTest`, C11 |
@@ -65,12 +64,9 @@ or Boolean branches whose value is already known.
 | Bitvector overflow | `bvnego`, `bvuaddo`, `bvsaddo`, `bvumulo`, `bvsmulo`, `bvusubo`, `bvssubo`, `bvsdivo` | Detect mathematical overflow before modular truncation | `BitVectorCircuitTest`, `SmtBitVectorReductionTest` |
 | Integer/bitvector conversions | `ubv_to_int`, `sbv_to_int`, `(_ int_to_bv m)` | Unsigned/signed interpretation; negative integer input wraps modulo `2^m`; private quotients remain open | `SmtLibBitVectorTest`, `SmtBitVectorReductionTest`, C07 |
 | Free sorts | Nullary and positive-arity sort constructors; `define-sort` aliases | Applied sort identity; simultaneous local sort substitution; no recursive aliases or theory-symbol shadowing | `SmtGroundFunctionsTest` |
-| Ground functions and predicates | Nullary/n-ary declarations, nested applications, qualified identifiers | Equal evaluated arguments have equal results; all admitted parameter/result sorts; total typed defaults | `SmtGroundFunctionsTest`, `SmtSemanticEqualityTest`, C01/C02/C03/C04/C08/C10 |
+| Ground functions and predicates | Nullary/n-ary declarations, nested applications, qualified identifiers | Equal evaluated arguments have equal results; all admitted parameter/result sorts; total typed defaults | `SmtGroundFunctionsTest`, `SmtSemanticEqualityTest`, C01/C02/C08/C10 |
 | First-order polymorphism | `declare-sort-parameter`, polymorphic function ranks and assertions | Assertions cover all monomorphic instances; sort parameters are not ordinary free sorts; finite necessary instances cannot alone justify general SAT | C09; polymorphism cases in `SmtGroundFunctionsTest` |
-| Array operations | `select`, `store`, array equality/disequality and `ite` | Read-over-write; extensional witnesses; arrays allowed in both index and element sorts; no address enumeration | `SmtGroundArraysTest`, C01/C02/C03/C04/C05/C08 |
-| Datatype values | Nullary/n-ary constructors, selectors, `(_ is c)` | Constructor disjointness/injectivity/exhaustion; wrong-constructor selectors total and consistent; finite cardinalities include field sorts | `SmtGroundDatatypesTest`, C03/C04/C05/C06 |
-| Recursive datatypes | Recursive/mutual declarations, parametric instantiations | Well-founded declarations; finite constructor trees; no arbitrary depth bound; mutual recursive sort occurrences only at top of field sort | `SmtGroundDatatypesTest` |
-| Datatype matching | `match`, constructor patterns, variable and `_` catch-all patterns | Exhaustiveness; one-level patterns; field binders lexical and distinct; qualified ambiguous nullary constructors | `SmtGroundDatatypesTest` |
+| Array operations | `select`, `store`, array equality/disequality and `ite` | Read-over-write; extensional witnesses; arrays allowed in both index and element sorts; no address enumeration | `SmtGroundArraysTest`, C01/C02/C05/C08 |
 
 ## Language and source-model inventory
 
@@ -78,12 +74,12 @@ or Boolean branches whose value is already known.
 | --- | --- | --- |
 | Tokens | ASCII numeral/decimal/binary/hex grammar, semicolon comments adjacent to tokens, simple/quoted symbols, keywords, doubled-quote string escaping for commands | `SExprTest`, `SmtLibScopeTest`, `SmtLibSessionTest` |
 | Namespaces | Quoted/bare canonical identity; duplicate declarations and illegal theory-symbol shadowing fail; declared/defined names beginning `.` or `@` reserved | `SmtLibScopeTest`, `SmtLibSessionTest`, C10 |
-| Qualified/indexed identifiers | `(as identifier sort)` selects a compatible result rank; indexed operators and datatype testers remain identifiers inside qualification | `SmtGroundFunctionsTest`, `SmtGroundDatatypesTest`, `SmtBitVectorReductionTest` |
+| Qualified/indexed identifiers | `(as identifier sort)` selects a compatible result rank; indexed operators remain identifiers inside qualification | `SmtGroundFunctionsTest`, `SmtBitVectorReductionTest` |
 | Lexical binders | Parallel `let`; lexical nonrecursive definitions; capture-avoiding substitution; declaration order and unused-argument sorts checked | `SmtLibScopeTest`, `SmtGroundFunctionsTest`, `SmtLibSessionTest` |
 | Annotations | General attributes parsed; closed `:named` subterms introduce nullary definitions in left-to-right post-order, with ordinary declaration lifetime and visibility within the same command | `SmtLibSessionTest` |
 | Recursive definitions | Definitions constrain every argument, including unused functions; productive checked SAT/UNSAT controls; an unresolved definition cannot justify SAT by finite unfolding alone | `SmtLibSessionTest` |
-| Declaration policy | Semantic numeric endpoints apply only to original numeric constants; composite IDs, function values and private encoding coordinates do not inherit them | `SmtLibSemanticsTest`, `SmtLibBitVectorTest`, `SmtGroundFunctionsTest`, `SmtGroundDatatypesTest` |
-| Model reconstruction | Original declarations and source sorts; total function/default-array values; actual constructor trees; no public auxiliary IDs; exact rational/algebraic/symbolic authority retained | `SmtSourceModelTest`, `SmtSemanticEqualityTest`, C01/C03/C05/C07/C10/C32/C33 |
+| Declaration policy | Semantic numeric endpoints apply only to original numeric constants; composite IDs, function values and private encoding coordinates do not inherit them | `SmtLibSemanticsTest`, `SmtLibBitVectorTest`, `SmtGroundFunctionsTest` |
+| Model reconstruction | Original declarations and source sorts; total function/default-array values; no public auxiliary IDs; exact rational/algebraic/symbolic authority retained | `SmtSourceModelTest`, `SmtSemanticEqualityTest`, C01/C05/C07/C10/C32/C33 |
 | Model syntax | Qualified abstract values, fresh function formals, no forward references to ordinary model definitions; monomorphic get-value terms; consistent reuse of prior abstract values | `SmtSourceModelTest`, `SmtLibSessionTest` |
 | Publication | Source checks precede callbacks and final SAT/optimum publication, including finite shapes, native formulas and quadratic samples; rejection/unavailability/interruption removes unchecked terminal authority | `SourceWitnessValidationTest`, `SourceExecutionTest`, `SmtSemanticEqualityTest` |
 | Resources | Admission and current execution allowances are independent; compound closure, circuit work and exact comparisons poll/charge cancellation; attachments retain no shared execution state | `SourceWitnessValidationTest`, family cancellation tests |
@@ -102,7 +98,8 @@ CLI transcript tests own actual output and file-channel routing. The one-query
 | `declare-const`, `declare-fun` | First-order mono/polymorphic ranks, original declarations preserved, no user overloads |
 | `define-const`, `define-fun` | Lexical definitions with checked body/result rank; definition scope and declaration lifetime |
 | `define-fun-rec`, `define-funs-rec` | Simultaneous recursive rank visibility and full defining obligations |
-| `declare-datatype`, `declare-datatypes` | Constructor/selector/tester signatures, parameters, mutual declarations, well-foundedness |
+| `declare-datatype`, `declare-datatypes` | Explicit rejection in the parser and session |
+| `match` (term) | Explicit rejection in the parser and session, including inside definitions and queries |
 | `assert` | Bool formula with current signature; retain original assertion syntax for inspection |
 | `push`, `pop` | Nonnegative numeral counts, zero is a no-op, base level cannot be removed |
 | `reset-assertions` | Drop assertions/extra levels and nonglobal user declarations, including base declarations; preserve options and logic symbols |
@@ -150,30 +147,25 @@ exact authority explicitly, and rejection controls exercise publication gates.
 | --- | --- | --- |
 | C01 | `function bitvector results address reconstructed arrays` | SAT; the function maps the source value to `#b10`, whose array read is true |
 | C02 | `array stores use interpreted bitvector equality for function indexes` | UNSAT; `#b01 + #b01` is the stored index `#b10` |
-| C03 | `datatype function results retain bitvector and exact real array fields` | SAT; an explicit source constructor witness gives the actual function-result Packet `#b1` and weight `1/3` |
-| C04 | `datatype array indexes preserve function congruence` | UNSAT; the selected constructor equals the stored constructor |
-| C05 | `nested array models contain datatype values at bitvector indexes` | SAT; read `a[#b1][true]` is the green constructor |
-| C06 | `finite datatype cardinality includes bitvector fields` | UNSAT; a one-bit record has exactly two values |
+| C05 | `nested array models contain integer values at bitvector indexes` | SAT; read `a[#b1][true]` is the integer 7 |
 | C07 | `variable euclidean quotient converts into an array bitvector index` | SAT; `div(-7,3)=-3`, which becomes the two-bit index `#b01` |
 | C08 | `exact rational array indexes agree through uninterpreted functions` | UNSAT; `1/3=2/6`, so both function applications address one array cell |
 | C09 | `polymorphic distinct constants respect the boolean instance` | UNSAT; the Bool instance cannot contain three distinct values |
 | C10 | `quoted source names survive composite model reconstruction` | SAT; quoted names and the original function interpretation are retained |
-| C11 | `indexed divisibility composes with datatype bitvector array values` | SAT; a divisor index beyond machine precision remains an integer predicate beside composite terms |
+| C11 | `indexed divisibility composes with bitvector array values` | SAT; a divisor index beyond machine precision remains an integer predicate beside composite terms |
 | C12 | `mixed numeric conditionals retain real array index sorts` | SAT; the selected real branch remains `0.5` through every reduction |
-| C13 | `qualified indexed operators retain their declared result sorts` | SAT; qualified datatype testers, bitvector extraction and integer divisibility preserve their ranks |
+| C13 | `qualified indexed operators retain their declared result sorts` | SAT; qualified bitvector extraction and integer divisibility preserve their ranks |
 | C14 | `quoted builtin identities never turn quoted numeral names into literals` | SAT; quoted theory symbols resolve canonically while `\|1\|` remains a source variable |
 | C15 | `quoted grammar word helpers retain lexical function meaning` | SAT; a function named `\|let\|` is an ordinary helper |
-| C16 | `function model formals cannot shadow source constructors` | SAT; emitted model definitions remain well sorted with constructor `x0` |
 | C17 | `retained polymorphic models instantiate new array and wide word ranks coherently` | SAT; new array and 129-bit ranks obey the already selected universal interpretation |
 | C18 | `native exact array keys compare across different defining polynomials` | Native sqrt(2) keys agree extensionally despite distinct root syntax |
 | C19 | `retained division queries preserve chosen total interpretations` | SAT; observed integer division/remainder-by-zero choices remain fixed, including congruent later inputs |
-| C20 | `retained datatype selectors preserve observed and unobserved result sorts` | SAT; wrong-constructor selector choices remain fixed and correctly typed at each instantiation |
 | C21 | `direct library named terms remain visible to retained model queries` | SAT; direct-library named definitions remain queryable |
 | C22 | `rejected composite source checks withhold finite publications` | A source check which reads and rejects a reconstructed array suppresses all SAT publications |
 | C23 | `sessions preserve composite models across query only assumptions` | Actual SAT/UNSAT/SAT session with fixed bitvector array reads and transient assumptions |
 | C24 | `retained queries accept their previously returned abstract domain values` | Qualified abstract values remain valid inputs to queries on the same fixed model |
 | C25 | `retained source constants take precedence over analytic extension names` | SAT; a source constant named `pi` retains its chosen value |
-| C26 | `qualified numeric aliases retain real array index values` | SAT; qualified builtin results preserve alias-resolved Real sorts during composite reconstruction, including datatype exposure and polymorphic specialization |
+| C26 | `qualified numeric aliases retain real array index values` | SAT; qualified builtin results preserve alias-resolved Real sorts during composite reconstruction, including polymorphic specialization |
 | C27 | `retained polymorphic families construct deep array ranks without recursion` | SAT; a later rank contains 4096 array layers and a correctly typed scalar default |
 | C28 | `retained deep rank construction observes its current witness allowance` | Later model-rank construction stops under its own current witness allowance |
 | C29 | `mutual recursive definitions retain total interpretations at new arguments` | SAT; mutually defined parity functions retain their total meaning on later inputs |
@@ -182,8 +174,8 @@ exact authority explicitly, and rejection controls exercise publication gates.
 | C32 | `retained symbolic coordinates preserve native inverse identities` | A captured native exp(1) coordinate satisfies log(x)=1 and differs from its approximate placeholder zero without re-solving |
 | C33 | `symbolic query syntax cannot replace unavailable native authority` | A matching printed symbolic term without certified authority declines arithmetic evaluation |
 | C34 | `retained real division queries preserve their chosen total interpretation` | SAT; an observed real division-by-zero choice remains fixed in later queries |
-| C35 | `defined numeric ranks retain real array index values` | SAT; declared Real argument/result ranks survive definition expansion in plain, datatype and polymorphic contexts |
-| C36 | `retained defined real ranks select their fixed polymorphic interpretation` | SAT; definitions, conditionals, lets, matches and constructor fields retain Real ranks; Int/Real interpretation lookup is independent of instance order |
+| C35 | `defined numeric ranks retain real array index values` | SAT; declared Real argument/result ranks survive definition expansion in monomorphic and polymorphic contexts |
+| C36 | `retained defined real ranks select their fixed polymorphic interpretation` | SAT; definitions, conditionals and lets retain Real ranks; Int/Real interpretation lookup is independent of instance order |
 | C37 | `qualified unobserved function families retain their selected result rank` | SAT; an unused result-polymorphic family supports coherent later Real/Array ranks and rejects an invalid argument rank |
 | C38 | `specialized helpers retain the observed ranks of captured polymorphic globals` | SAT; nested helper specialization reads the already fixed Real/Bool instances of a captured global |
 
@@ -220,7 +212,6 @@ argument-list behavior are observed separately.
 | R02 | `deep applied free sorts retain source identities during typed capture` |
 | R03 | `deep structural interning observes the current remaining allowance` |
 | R04 | `sort structural keys observe borrowed argument list changes` |
-| R05 | `nested array cardinalities retain their capped finite meaning` |
 
 The P fixtures isolate command protocol behavior. Their injected snapshot solver
 is deliberately unused except in the explicit inconclusive-result lifecycle

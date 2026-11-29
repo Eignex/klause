@@ -1,3 +1,4 @@
+# Historical selection containing datatype inputs.
 # Compact ground SMT cases from SMT-LIB release 2025, record 15493090.
 # Three per logic, spread over source families where available; identities are in corpus-index.
 smtlib-qfabv/bench_ab/b216test0001

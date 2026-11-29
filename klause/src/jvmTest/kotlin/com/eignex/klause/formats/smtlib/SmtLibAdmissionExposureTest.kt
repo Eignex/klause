@@ -27,11 +27,6 @@ class SmtLibAdmissionExposureTest(private val source: String) {
             (assert (let ((a (store a0 true true))) (distinct (read a) (f a))))
             """,
             """
-            (declare-datatype Box ((box (value Bool))))
-            (define-fun read ((b Box)) Bool (value b))
-            (assert (let ((b (box true))) (not (read b))))
-            """,
-            """
             (declare-fun f (Bool) Bool)
             (define-fun read ((p Bool)) Bool (f p))
             (assert (let ((p true)) (distinct (read p) (f p))))

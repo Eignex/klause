@@ -1,3 +1,4 @@
+# Historical selection containing datatype inputs.
 # Ground SMT sweep sample: 36 cases across all 23 added logics.
 # Together with the arithmetic themes: 68 SMT cases, matching 68 MiniZinc/XCSP3 cases.
 smtlib-qfabv/bench_ab/b216test0001
