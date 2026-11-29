@@ -4,11 +4,13 @@ import kotlin.time.TimeSource
 
 internal enum class RootLpQueryPart { PROJECT, CONSTRUCT, ADOPT, LOGICAL_BASIS, NUMERICAL, CERTIFICATE }
 
-internal class RootLpQueryProbe(val detailed: Boolean) {
+internal class RootLpQueryProbe(private val visit: Int, private val depth: Int, val fine: Boolean) {
     private val started = TimeSource.Monotonic.markNow()
     private val totals = LongArray(RootLpQueryPart.entries.size)
     private val exclusive = LongArray(SimplexProfilePhase.entries.size)
     private val calls = IntArray(exclusive.size)
+    private val beforePivot = LongArray(exclusive.size)
+    private val beforeCalls = IntArray(exclusive.size)
     private val refactors = IntArray(LpRefactorReason.entries.size)
     private var nested = 0L
     private var pivotNs = -1L
@@ -23,6 +25,12 @@ internal class RootLpQueryProbe(val detailed: Boolean) {
     private var floatStop = "-"
     private var floatStartNs = -1L
     private var floatEndNs = -1L
+    private var dualStartNs = -1L
+    private var dualReadyNs = -1L
+    private var dualEndNs = -1L
+    private var dualCalls = 0
+    private var dualStop = "-"
+    private var retained = false
     var rows = 0
     var columns = 0
     var preparationWork = 0L
@@ -34,13 +42,19 @@ internal class RootLpQueryProbe(val detailed: Boolean) {
     inline fun <T> record(phase: SimplexProfilePhase, action: () -> T): T {
         val previous = nested
         nested = 0L
+        val before = pivotNs < 0L
         val mark = TimeSource.Monotonic.markNow()
         try {
             return action()
         } finally {
             val elapsed = mark.elapsedNow().inWholeNanoseconds
-            exclusive[phase.ordinal] += (elapsed - nested).coerceAtLeast(0)
+            val own = (elapsed - nested).coerceAtLeast(0)
+            exclusive[phase.ordinal] += own
             calls[phase.ordinal]++
+            if (before) {
+                beforePivot[phase.ordinal] += own
+                beforeCalls[phase.ordinal]++
+            }
             nested = previous + elapsed
         }
     }
@@ -55,6 +69,19 @@ internal class RootLpQueryProbe(val detailed: Boolean) {
 
     fun startFloat() {
         floatStartNs = started.elapsedNow().inWholeNanoseconds
+    }
+
+    fun startDual() {
+        if (dualCalls++ == 0) dualStartNs = started.elapsedNow().inWholeNanoseconds
+    }
+
+    fun readyDual() {
+        if (dualReadyNs < 0L) dualReadyNs = started.elapsedNow().inWholeNanoseconds
+    }
+
+    fun endDual(result: DualPhaseResult) {
+        dualStop = result.name
+        dualEndNs = started.elapsedNow().inWholeNanoseconds
     }
 
     fun feasible(path: String, pivots: Int) {
@@ -73,23 +100,28 @@ internal class RootLpQueryProbe(val detailed: Boolean) {
     fun floatResult(solver: LpSolver) {
         floatEndNs = started.elapsedNow().inWholeNanoseconds
         floatPivots = solver.lastPivots
-        floatWork = solver.lastMetrics.workOps
+        val metrics = solver.lastMetrics
+        floatWork = metrics.workOps
+        retained = metrics.warmHits > 0
         floatRefactors = solver.lastRefactorizations
         floatStop = solver.lastTermination?.name ?: "-"
     }
 
     fun report(result: CertifiedLpResult?) {
         val elapsed = started.elapsedNow().inWholeNanoseconds
+        println("; phase12-visit $visit $depth $retained $dualStartNs $dualReadyNs $dualEndNs $dualCalls $dualStop")
         println("; phase11-query $rows $columns $elapsed $preparationWork $floatPivots $floatWork " +
             "$floatRefactors $floatStop ${result?.verdict?.name ?: "-"} ${result?.witness != null}")
         println("; phase11-part " + RootLpQueryPart.entries.joinToString(" ") { "${it.name}=${totals[it.ordinal]}" })
-        if (!detailed) return
         println("; phase11-milestones $floatStartNs $pivotNs $feasibleNs $optimalNs $floatEndNs " +
             "$feasiblePath $feasiblePivots $optimalPivots")
         println("; phase11-refactors " + LpRefactorReason.entries.joinToString(" ") { "${it.name}=${refactors[it.ordinal]}" })
         for (phase in SimplexProfilePhase.entries) {
             val index = phase.ordinal
-            if (calls[index] > 0) println("; phase11-simplex ${phase.name} ${calls[index]} ${exclusive[index]}")
+            if (calls[index] > 0) {
+                println("; phase12-phase ${phase.name} ${calls[index]} ${exclusive[index]} " +
+                    "${beforeCalls[index]} ${beforePivot[index]}")
+            }
         }
     }
 }
