@@ -131,7 +131,13 @@ square-free decomposition and Sturm sequences isolate all distinct real roots;
 nonpoint isolating intervals contain exactly one root, and point intervals certify
 a rational root.
 
-Evaluation at a rational coordinate clears the coefficient denominators by their
+High-degree univariate polynomials store only occupied coefficient positions.
+Projection builds reducta from those positions, and rational and algebraic
+evaluation use powers across gaps. Sparse division allocates terms as they are
+reached and charges each reduction. Large rational powers charge for their
+numerator and denominator growth before forming them.
+
+Dense evaluation at a rational coordinate clears the coefficient denominators by their
 positive least common multiple. Homogeneous integer Horner evaluation retains the
 coordinate denominator power, then one normalization returns the full exact
 rational image. Preparation and evaluation use the requesting caller's work and
@@ -142,7 +148,9 @@ list, a one-based index among the distinct real roots, and exact isolating bound
 Defining polynomials need not be minimal. Comparison uses exact gcd and
 common-root tests and interval separation, and sign evaluation refines intervals
 until a nonzero sign is certified. Equal values with different defining
-polynomials compare equal; object identity is not numerical equality.
+polynomials compare equal; object identity is not numerical equality. Exact JSON
+root objects encode a high-degree definition as ascending nonzero `terms`, where
+each entry pairs an exponent with its rational coefficient.
 
 ### Binary64 values of algebraic scalars
 

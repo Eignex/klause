@@ -50,9 +50,9 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
         }
         val relation = Polynomial.of(buildList {
             for ((degree, coefficient) in reduced.withIndex()) {
-                for ((exponent, value) in coefficient.coefficients.withIndex()) {
+                coefficient.forEachCoefficient { exponent, value ->
                     arithmetic.step()
-                    add(PolynomialTerm(Monomial.of(mapOf(0 to exponent, 1 to degree)), value))
+                    if (!value.isZero) add(PolynomialTerm(Monomial.of(mapOf(0 to exponent, 1 to degree)), value))
                 }
             }
         })
@@ -62,7 +62,9 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
         })
         val resultant = arithmetic.resultant(defining, relation, 0)
         check(resultant.variables.all { it == 1 })
-        val annihilator = RationalPolynomial(arithmetic.coefficients(resultant, 1).map {
+        val annihilator = RationalPolynomial(arithmetic.coefficients(resultant, 1).mapStored(
+            BigFraction.ZERO, { it.isZero },
+        ) {
             arithmetic.step()
             it.coefficient(Monomial.ONE)
         })

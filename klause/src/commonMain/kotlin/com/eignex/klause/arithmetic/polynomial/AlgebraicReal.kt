@@ -13,8 +13,28 @@ class AlgebraicReal internal constructor(
     /** Exact rational value when the root is represented by a point interval; otherwise null. */
     val rational: BigFraction? get() = if (interval.isPoint) interval.lower else null
 
-    /** Captured exact rational coefficients in ascending exponent order, returned as an independent buffer. */
+    /** Captured exact rational coefficients in ascending exponent order. */
     val definingCoefficients: List<BigFraction> get() = definingPolynomial.coefficients
+
+    /** Render the exact rational or the selected root with its defining coefficients and one-based index. */
+    fun toExactString(): String {
+        rational?.let { return it.toString() }
+        if (definingPolynomial.degree < DENSE_COEFFICIENT_SLOTS) {
+            return "root($rootIndex;[${definingCoefficients.joinToString(",")}])"
+        }
+        return buildString {
+            append("root(").append(rootIndex).append(";{")
+            var first = true
+            definingPolynomial.forEachCoefficient { exponent, coefficient ->
+                if (!coefficient.isZero) {
+                    if (!first) append(',')
+                    first = false
+                    append(exponent).append(':').append(coefficient)
+                }
+            }
+            append("})")
+        }
+    }
 
     /** Exact lower isolating bound, excluded for a nonpoint interval. */
     val lowerBound: BigFraction get() = interval.lower
@@ -45,7 +65,9 @@ internal class AlgebraicPolynomial private constructor(
     private val captured: List<AlgebraicReal>?,
     val specialization: AlgebraicSpecialization?,
 ) {
-    constructor(coefficients: List<AlgebraicReal>) : this(coefficients.toList(), null)
+    constructor(coefficients: List<AlgebraicReal>) : this(
+        if (coefficients is SparseCoefficients<*>) coefficients else coefficients.toList(), null,
+    )
     constructor(specialization: AlgebraicSpecialization) : this(null, specialization)
 
     val degree: Int get() = captured?.lastIndex ?: checkNotNull(specialization).degree
@@ -53,7 +75,7 @@ internal class AlgebraicPolynomial private constructor(
 
     fun coefficients(arithmetic: AlgebraicArithmetic): List<AlgebraicReal> {
         arithmetic.arithmetic.step()
-        captured?.let { return it.toList() }
+        captured?.let { return if (it is SparseCoefficients<*>) it else it.toList() }
         val source = checkNotNull(specialization)
         return source.coefficients.map { arithmetic.evaluate(it, source.base) }
     }

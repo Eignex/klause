@@ -165,12 +165,23 @@ private fun polynomialRootCondition(
 ): List<PolynomialRealFormula> {
     val variable = PolynomialExpression.Variable(SourceRealId(id))
     val coefficients = value.definingCoefficients
-    var polynomial: PolynomialExpression = polynomialConstant(coefficients.last())
-    for (index in coefficients.lastIndex - 1 downTo 0) {
-        arithmetic.step()
-        polynomial = PolynomialExpression.Sum(listOf(
-            PolynomialExpression.Product(listOf(polynomial, variable)), polynomialConstant(coefficients[index]),
-        ))
+    val polynomial = if (value.definingPolynomial.sparse) {
+        PolynomialExpression.Sum(buildList {
+            value.definingPolynomial.forEachCoefficient { exponent, coefficient ->
+                arithmetic.step()
+                add(PolynomialExpression.Product(listOf(polynomialConstant(coefficient),
+                    PolynomialExpression.Power(variable, exponent))))
+            }
+        })
+    } else {
+        var dense: PolynomialExpression = polynomialConstant(coefficients.last())
+        for (index in coefficients.lastIndex - 1 downTo 0) {
+            arithmetic.step()
+            dense = PolynomialExpression.Sum(listOf(
+                PolynomialExpression.Product(listOf(dense, variable)), polynomialConstant(coefficients[index]),
+            ))
+        }
+        dense
     }
     return listOf(
         PolynomialRealFormula.Atom(polynomial, PolynomialRelation.EQ, polynomialConstant(BigFraction.ZERO)),

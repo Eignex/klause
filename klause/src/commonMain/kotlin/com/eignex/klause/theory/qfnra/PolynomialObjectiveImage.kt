@@ -257,9 +257,14 @@ internal fun algebraicFixing(
     fun atom(relation: PolynomialRelation, number: BigFraction): PolynomialRealFormula =
         PolynomialRealFormula.Atom(variable, relation, constant(number))
     value.rational?.let { return atom(PolynomialRelation.EQ, it) }
-    val polynomial = PolynomialExpression.Sum(value.definingCoefficients.mapIndexed { index, coefficient ->
-        checkpoint()
-        PolynomialExpression.Product(listOf(constant(coefficient), PolynomialExpression.Power(variable, index)))
+    val polynomial = PolynomialExpression.Sum(buildList {
+        value.definingPolynomial.forEachCoefficient { index, coefficient ->
+            checkpoint()
+            if (!coefficient.isZero) {
+                add(PolynomialExpression.Product(listOf(constant(coefficient),
+                    PolynomialExpression.Power(variable, index))))
+            }
+        }
     })
     return PolynomialRealFormula.And(listOf(
         PolynomialRealFormula.Atom(polynomial, PolynomialRelation.EQ, constant(BigFraction.ZERO)),
