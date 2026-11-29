@@ -118,18 +118,10 @@ internal fun Compiler.Builder.sumCondition(text: String): Triple<LinearOp, Long,
 
 internal fun Compiler.Builder.postCondition(coeffs: IntArray, vars: IntArray, condText: String) {
     val (opTok, operand) = splitCondition(condText)
-    if (opTok == "in") {
-        if (operand.startsWith("{")) {
-            postSetCondition(IntComb.Narrow(LinComb(linMap(coeffs, vars), 0L)), operand)
-            return
-        }
-        val dd = operand.indexOf("..")
-        if (dd >= 0) {
-            factors.add(Linear(coeffs, vars, LinearOp.GE, operand.substring(0, dd).trim().toInt()))
-            factors.add(Linear(coeffs, vars, LinearOp.LE, operand.substring(dd + 2).trim().toInt()))
-            return
-        }
-        throw UnsupportedXcsp3Exception("condition '$condText'")
+    if (opTok == "in" || opTok == "notin") {
+        val term = IntComb.Narrow(LinComb(linMap(coeffs, vars), 0L))
+        postSetCondition(term, operand, negated = opTok == "notin")
+        return
     }
     val (op, k, rhsVar) = sumCondition(condText)
     if (rhsVar == null) {
@@ -144,15 +136,8 @@ internal fun Compiler.Builder.postCondition(coeffs: IntArray, vars: IntArray, co
 
 private fun Compiler.Builder.postTermCondition(term: IntComb, text: String) {
     val (operator, rhs) = splitCondition(text)
-    if (operator == "in") {
-        if (rhs.startsWith("{")) {
-            postSetCondition(term, rhs)
-            return
-        }
-        val separator = rhs.indexOf("..")
-        if (separator < 0) throw UnsupportedXcsp3Exception("condition '$text'")
-        postTermBound(term, LinearOp.GE, rhs.substring(0, separator).trim().toInt().toLong())
-        postTermBound(term, LinearOp.LE, rhs.substring(separator + 2).trim().toInt().toLong())
+    if (operator == "in" || operator == "notin") {
+        postSetCondition(term, rhs, negated = operator == "notin")
         return
     }
     val (op, bound, rhsVar) = sumCondition(text)
@@ -164,44 +149,58 @@ private fun Compiler.Builder.postTermCondition(term: IntComb, text: String) {
     }
 }
 
+private fun termBound(term: IntComb, op: LinearOp, bound: Long): RelParts =
+    RelParts(intCombDiff(term, IntComb.Narrow(LinComb(emptyMap(), bound)), 0L), op)
+
 private fun Compiler.Builder.postTermBound(term: IntComb, op: LinearOp, bound: Long) {
-    postRel(RelParts(intCombDiff(term, IntComb.Narrow(LinComb(emptyMap(), bound)), 0L), op))
+    postRel(termBound(term, op, bound))
 }
 
-private fun Compiler.Builder.postSetCondition(term: IntComb, operand: String) {
-    val members = parseSetMembers(operand.removeSurrounding("{", "}"))
-    factors.add(Clause(setMemberLiterals(term, members).toIntArray()))
-}
+private fun Compiler.Builder.postSetCondition(term: IntComb, operand: String, negated: Boolean) {
+    val intervals = when {
+        operand.startsWith("{") && operand.endsWith("}") ->
+            normalizeSetIntervals(parseSetIntervals(operand.substring(1, operand.lastIndex)))
 
-private fun Compiler.Builder.setMemberLiterals(term: IntComb, values: List<Int>): List<Int> {
-    val domain = linearDomain(term, domains)
-    if (domain != null) {
-        val column = materializeVar(term, domain)
-        return values.map { reifyLinear(intArrayOf(1), intArrayOf(column), LinearOp.EQ, it) }
+        ".." in operand -> listOf(parseSetInterval(operand))
+        else -> throw UnsupportedXcsp3Exception("invalid set condition operand '$operand'")
     }
-    return values.map { value ->
-        val bound = IntComb.Narrow(LinComb(emptyMap(), value.toLong()))
-        reifyRelationFactor(RelParts(intCombDiff(term, bound, 0L), LinearOp.EQ))
+    if (intervals.isEmpty()) {
+        if (!negated) factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        return
     }
-}
-
-internal fun Compiler.Builder.parseSetMembers(body: String): List<Int> {
-    val members = ArrayList<Int>()
-    for (raw in body.split(',')) {
-        val tok = raw.trim()
-        if (tok.isEmpty()) continue
-        val separator = tok.indexOf("..")
-        if (separator < 0) {
-            members.add(tok.toInt())
-            continue
+    if (!negated && intervals.size == 1) {
+        val interval = intervals.single()
+        if (interval.first == interval.last) {
+            postTermBound(term, LinearOp.EQ, interval.first.toLong())
+        } else {
+            postTermBound(term, LinearOp.GE, interval.first.toLong())
+            postTermBound(term, LinearOp.LE, interval.last.toLong())
         }
-        require(tok.indexOf("..", separator + 2) < 0) { "invalid set range '$tok'" }
-        val lo = tok.substring(0, separator).trim().toInt()
-        val hi = tok.substring(separator + 2).trim().toInt()
-        require(lo <= hi) { "invalid set range '$tok'" }
-        for (v in lo..hi) members.add(v)
+        return
     }
-    return members
+    val members = setMemberLiterals(term, intervals)
+    if (negated) {
+        for (member in members) factors.add(Clause(intArrayOf(Lit.negate(member))))
+    } else {
+        factors.add(Clause(members.toIntArray()))
+    }
+}
+
+private fun Compiler.Builder.setMemberLiterals(term: IntComb, intervals: List<IntRange>): List<Int> {
+    if (intervals.isEmpty()) return emptyList()
+    val domain = linearDomain(term, domains)
+    val subject = if (domain == null) term else intVariableTerm(materializeVar(term, domain))
+    return intervals.map { interval ->
+        val lo = interval.first.toLong()
+        val hi = interval.last.toLong()
+        if (lo == hi) {
+            reifyRelationFactor(termBound(subject, LinearOp.EQ, lo))
+        } else {
+            val lower = reifyRelationFactor(termBound(subject, LinearOp.GE, lo))
+            val upper = reifyRelationFactor(termBound(subject, LinearOp.LE, hi))
+            tseitinAnd(listOf(lower, upper))
+        }
+    }
 }
 
 internal fun Compiler.Builder.linMap(coeffs: IntArray, vars: IntArray): Map<Int, Long> {
@@ -498,15 +497,25 @@ internal fun Compiler.Builder.compileBool(e: FExpr): Int = when (e) {
     }
 }
 
-internal fun Compiler.Builder.memberLit(e: FExpr.Call): Int {
-    val values = setValues(e.args[1]) ?: throw UnsupportedXcsp3Exception("in: right side is not a set")
-    return tseitinOr(setMemberLiterals(linear(e.args[0]), values))
+private fun Compiler.Builder.memberLit(e: FExpr.Call): Int {
+    require(e.args.size == 2) { "${e.fn} expects 2 operands, got ${e.args.size}" }
+    val intervals = setIntervals(e.args[1]) ?: throw UnsupportedXcsp3Exception("${e.fn}: right side is not a set")
+    val members = setMemberLiterals(linear(e.args[0]), intervals)
+    return when (members.size) {
+        0 -> Lit.negate(trueLit())
+        1 -> members.single()
+        else -> tseitinOr(members)
+    }
 }
 
 // Null for a non-constant set operand, which the caller rejects.
-internal fun Compiler.Builder.setValues(node: FExpr): List<Int>? = when {
-    node is FExpr.SetLit -> node.values
-    node is FExpr.Call && node.fn == "set" -> node.args.map { (it as? FExpr.Num)?.value ?: return null }
+private fun setIntervals(node: FExpr): List<IntRange>? = when {
+    node is FExpr.SetLit -> node.intervals
+    node is FExpr.Call && node.fn == "set" -> normalizeSetIntervals(node.args.map {
+        val value = (it as? FExpr.Num)?.value ?: return null
+        value..value
+    })
+
     else -> null
 }
 
