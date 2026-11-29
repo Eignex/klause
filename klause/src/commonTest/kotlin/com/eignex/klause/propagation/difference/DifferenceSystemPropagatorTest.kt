@@ -128,6 +128,48 @@ class DifferenceSystemPropagatorTest {
     }
 
     @Test
+    fun `a packing objective should count the larger extent twice`() {
+        val input = parseFlatZinc(
+            """
+                var 0..20: start;
+                var 0..30: finish;
+                var 2..30: width;
+                var 1..25: height;
+                var 0..30: maxWidth;
+                var 0..25: maxHeight;
+                var -25..30: delta;
+                var 0..30: gap;
+                var 0..80: score;
+                var bool: separation;
+                constraint int_lin_eq([1,1,-1], [start,width,finish], 0);
+                constraint int_lin_le_reif([1,-1], [start,finish], -7, separation);
+                constraint fzn_diffn([start,30], [0,0], [width,2], [2,2]);
+                constraint array_int_maximum(maxWidth, [width,3]);
+                constraint array_int_maximum(maxHeight, [height,1]);
+                constraint int_lin_eq([1,-1,-1], [maxWidth,maxHeight,delta], 0);
+                constraint int_abs(delta, gap);
+                constraint int_lin_eq([1,1,1,-1], [maxWidth,maxHeight,gap,score], 0);
+                solve minimize score;
+            """.trimIndent(),
+        )
+        val score = input.intVarsByName.getValue("score")
+        val width = input.intVarsByName.getValue("maxWidth")
+        val guard = input.boolVarsByName.getValue("separation")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        val root = session.intDomain(score)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(guard, true))
+
+        assertEquals(14L, session.intDomain(score).min)
+        val state = session.explanationState
+        val reason = assertNotNull(state.reasonOf(state.intMinAntecedents[score]))
+        assertEquals(listOf(Lit.make(state.atomVarGe(width, 7L), false)), reason.toList())
+        session.popLast()
+        assertEquals(root, session.intDomain(score))
+    }
+
+    @Test
     fun `a relative extent sweep should retry an interrupted head`() {
         val input = relativeExtent()
         val problem = input.problem.bake().withDifferenceSystem()

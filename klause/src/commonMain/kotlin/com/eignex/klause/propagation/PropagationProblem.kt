@@ -63,6 +63,7 @@ class PropagationProblem private constructor(
             }
             propagator
         }
+        preparation.applyEnclosureBounds(propagators).forEach { }
         Compiled(propagators, linkedDiffnBoxes)
     }
 
@@ -203,6 +204,7 @@ class PropagationProblem private constructor(
             }
             @Suppress("UNCHECKED_CAST")
             val ready = propagators as Array<Propagator>
+            for (step in preparation.applyEnclosureBounds(ready)) yield(null)
             var indexes: PropagationIndexes? = null
             for (next in PropagationIndexes.preparation(problem, ready)) {
                 if (next != null) indexes = next
