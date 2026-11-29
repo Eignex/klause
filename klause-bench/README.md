@@ -673,6 +673,10 @@ qualification. The diagnostic prehash uses 8 KiB reads; ordinary identity hashin
 uses 64 KiB reads. Both read the full plain source before the invocation timer, but
 they do not have identical IO call sizes.
 
+`lab/frozen-mps-linux.json` runs declared MPS benchmarks on Linux with the same
+CLI-only harness as `lab/bench-mps-linux.json`. Use it to compare frozen MPS sources
+without including standalone profiling classes in the adapter build identity.
+
 `scripts/source-eligibility.sh check DESCRIPTOR` applies the same descriptor rules before submission
 and checks each stored hash against the committed corpus index. `DESCRIPTOR` is a `cases` array, a bench
 request, an experiment or a stored job. Every violation names its case and the record that supplies the
