@@ -260,15 +260,22 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
                         "UNSCALED" to metrics.sourceResidualCalls - metrics.sourceResidualScaledCalls)),
             )
         }
-        if (metrics.dualLeavingRowsInspected > 0L) {
-            val key = "DUAL_LEAVING_${effectiveRoute.name}"
-            phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(
-                LpPhaseStats(outcomes = mapOf("ROWS_INSPECTED" to metrics.dualLeavingRowsInspected,
-                    "INDEXED_SELECTIONS" to metrics.dualLeavingIndexedSelections)),
-            )
-        }
+        recordDualLeavingPricing(effectiveRoute, metrics)
         val owner = if (standaloneComponent) standaloneComponents else routeMetrics[effectiveRoute.ordinal]
         owner.observe(metrics, finished)
+    }
+
+    private fun recordDualLeavingPricing(route: LpRoute, metrics: LpSolveMetrics) {
+        if (metrics.dualLeavingRowsInspected == 0L) return
+        val key = "DUAL_LEAVING_${route.name}"
+        phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(
+            LpPhaseStats(outcomes = mapOf(
+                "ROWS_INSPECTED" to metrics.dualLeavingRowsInspected,
+                "INDEXED_SELECTIONS" to metrics.dualLeavingIndexedSelections,
+                "SOLVE_PIVOTS" to metrics.pivots.toLong(),
+                "WARM_STARTS" to metrics.warmHits.toLong(),
+            )),
+        )
     }
 
     private var basisVerification = LpBasisVerificationStats()
@@ -339,6 +346,9 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
                 override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) {
                     observeCertifiedSolve(route, metrics, component, true)
                 }
+
+                override fun observeDualLeavingPricing(metrics: LpSolveMetrics) =
+                    recordDualLeavingPricing(route, metrics)
 
                 override fun observeSolveProgress(metrics: LpSolveMetrics, component: Boolean, finished: Boolean) {
                     observeCertifiedSolve(route, metrics, component, finished)
