@@ -8,6 +8,7 @@ import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.MpsObjective
 import com.eignex.klause.bench.source.SmtObjective
+import com.eignex.klause.bench.source.Xcsp3Objective
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.objective.LinearObjective
@@ -60,8 +61,12 @@ internal object InProcessRunner : Runner {
         val format = Formats[ref.format]
         require(format.inProcess) { "${ref.name}: format ${ref.format} is not in-process; use its dedicated runner" }
         val file = CorpusFetcher.resolve(src)
-        if (ref.format == Format.SMTLIB || ref.format == Format.MPS) {
-            val sense = if (ref.format == Format.MPS) MpsObjective.read(file) else SmtObjective.read(file)
+        if (ref.format == Format.SMTLIB || ref.format == Format.MPS || ref.format == Format.XCSP3) {
+            val sense = when (ref.format) {
+                Format.MPS -> MpsObjective.read(file)
+                Format.SMTLIB -> SmtObjective.read(file)
+                else -> Xcsp3Objective.read(file)
+            }
             val ingested by lazy { format.ingest(file) }
             return ResolvedProblem(ref, lazy { ingested.problem },
                 deferredObjective = lazy { ingested.objective }, optimizes = sense != null,
