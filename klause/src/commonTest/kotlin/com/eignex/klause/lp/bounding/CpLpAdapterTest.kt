@@ -53,11 +53,13 @@ import kotlin.test.assertTrue
 class CpLpAdapterTest {
     @Test
     fun `a retired row prevents fixed node layout admission`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyList())
-        LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1)),
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
+        ))
+        LpEngine(problem, LinearObjective(),
             LpParams(lpPlan = LpPlan(bounding = true)), SolveStatsSink(backend = "source-work")).use { engine ->
             val session = PropagationSession(problem)
-            assertNotNull(engine.nodeRelaxation(assertNotNull(engine.lpRelaxer), session))
+            assertNotNull(engine.cpAdapter.relaxation(assertNotNull(engine.lpRelaxer), session))
             assertTrue(engine.cpAdapter.hasFixedNodeLayout(session))
             val propagator = engine.propagator
             assertTrue(propagator.atLevel(1))
