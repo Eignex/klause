@@ -23,6 +23,7 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -34,6 +35,7 @@ class MpsLinearSourceTest {
         val parsed = Mps.parse(
             "OBJSENSE\n MAX\nROWS\n N COST\n G R\nCOLUMNS\n" +
                 " X COST 9007199254740993 R 0.2\nRHS\n RHS COST 0.7 R 0.3\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         )
 
         val source = assertNotNull(parsed.toLinearSourceProblem())
@@ -92,7 +94,8 @@ class MpsLinearSourceTest {
 
     @Test
     fun `source capture should retain coefficients after parsed array mutation`() {
-        val parsed = Mps.parse("ROWS\n N COST\n L R\nCOLUMNS\n X COST 0.1 R 0.2\nRHS\n RHS R 0.3\nENDATA")
+        val parsed = Mps.parse("ROWS\n N COST\n L R\nCOLUMNS\n X COST 0.1 R 0.2\nRHS\n RHS R 0.3\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()))
         val source = assertNotNull(parsed.toLinearSourceProblem())
 
         parsed.objective.coeffs[0] = 7.0
@@ -125,18 +128,31 @@ class MpsLinearSourceTest {
     }
 
     @Test
-    fun `exact and tolerant policies should retain the same original decimal representation`() {
-        val parsed = Mps.parse("ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.1 R 0.2\nRHS\n RHS R 0.3\nENDATA")
-        val policies = listOf(SourceTolerance(), SourceTolerance(absolute = SemanticRational.ONE))
+    fun `numeric authority should follow the effective tolerance at parse time`() {
+        val text = "ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.1 R 0.2\nRHS\n RHS R 0.3\nENDATA"
+        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+        val relative = SemanticOverrides(feasibilityTolerance = SourceTolerance(relative = SemanticRational.ONE))
 
-        val sources = policies.map { policy ->
-            assertNotNull(parsed.toLinearSourceProblem(SemanticOverrides(feasibilityTolerance = policy)))
-        }
+        val decimal = assertNotNull(Mps.parse(text, exact).toLinearSourceProblem())
+        val binary = assertNotNull(Mps.parse(text, relative).toLinearSourceProblem())
 
-        assertEquals(policies, sources.map { it.semantics.effective.feasibilityTolerance })
-        for (source in sources) {
-            assertEquals(SemanticRational.of(BIG_ONE, bigIntOf(5)), source.rows.single().terms.single().coefficient)
-            assertEquals(SemanticRational.of(bigIntOf(3), bigIntOf(10)), source.rows.single().lower)
+        assertEquals(NumericAuthority.DECIMAL_LITERALS, decimal.semantics.effective.numericAuthority)
+        assertEquals(NumericAuthority.BINARY64_LITERALS, binary.semantics.effective.numericAuthority)
+        assertEquals(SemanticRational.of(BIG_ONE, bigIntOf(5)), decimal.rows.single().terms.single().coefficient)
+        assertEquals(SemanticRational.fromFraction(assertNotNull(BigFraction.ofDouble(0.2))),
+            binary.rows.single().terms.single().coefficient)
+    }
+
+    @Test
+    fun `switching a parsed tolerance mode should require reparsing`() {
+        val text = "ROWS\n N COST\nCOLUMNS\n X COST 0.1\nENDATA"
+        val tolerant = SemanticOverrides()
+        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+
+        for ((parsedWith, captureWith) in listOf(tolerant to exact, exact to tolerant)) {
+            val model = Mps.parse(text, parsedWith).copy(name = "copy")
+
+            assertFailsWith<IllegalArgumentException> { model.toLinearSourceProblem(captureWith) }
         }
     }
 
@@ -155,29 +171,29 @@ class MpsLinearSourceTest {
 
     @Test
     fun `source tolerance should apply before decimal row normalization`() {
-        val parsed = Mps.parse(
-            "ROWS\n N COST\n G R\nCOLUMNS\n X COST 0.1 R 0.3\nRHS\n RHS COST 0.7 R 1\nENDATA",
-        )
+        val text = "ROWS\n N COST\n G R\nCOLUMNS\n X COST 0.1 R 0.3\nRHS\n RHS COST 0.7 R 1\nENDATA"
         val policy = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(5)))
-        val source = assertNotNull(parsed.toLinearSourceProblem(SemanticOverrides(feasibilityTolerance = policy)))
+        val source = assertNotNull(Mps.parse(text, SemanticOverrides(feasibilityTolerance = policy))
+            .toLinearSourceProblem())
 
         val witness = assertNotNull(source.checkMpsWitness(listOf(BigFraction.ofLong(3))))
 
         assertFalse(witness.exact)
-        assertEquals(BigFraction.of(bigIntOf(-2), bigIntOf(5)), witness.objective)
-        val exact = assertNotNull(parsed.toLinearSourceProblem(
-            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
-        ))
+        val expected = assertNotNull(BigFraction.ofDouble(0.1)) * BigFraction.ofLong(3) -
+            assertNotNull(BigFraction.ofDouble(0.7))
+        assertEquals(expected, witness.objective)
+        val exact = assertNotNull(Mps.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
+            .toLinearSourceProblem())
         assertNull(exact.checkMpsWitness(listOf(BigFraction.ofLong(3))))
     }
 
     @Test
     fun `zero tolerance should retain admitted numerical finite completion`() {
-        val parsed = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1\nBOUNDS\n UP B X 1\nENDATA")
+        val text = "ROWS\n N COST\nCOLUMNS\n X COST 1\nBOUNDS\n UP B X 1\nENDATA"
         val policies = listOf(SemanticOverrides(), SemanticOverrides(feasibilityTolerance = SourceTolerance()))
 
         for (policy in policies) {
-            val source = assertNotNull(parsed.toLinearSourceProblem(policy))
+            val source = assertNotNull(Mps.parse(text, policy).toLinearSourceProblem())
             for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH)) {
                 val invocation = SourceSetup.prepare(SourceSetupRequest(
                     SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, engine,

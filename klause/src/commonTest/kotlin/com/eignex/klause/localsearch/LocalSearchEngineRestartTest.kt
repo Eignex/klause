@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -18,9 +19,46 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LocalSearchEngineRestartTest {
+    @Test
+    fun `a pause during restart preparation should charge completed moves`() {
+        val problem = Problem(
+            32,
+            1,
+            arrayOf(IntDomain(0, 9)),
+            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10)),
+        )
+        var pause = false
+        val restart = object : RestartPolicy {
+            override fun shouldRestart(stepsSinceLastRestart: Int): Boolean = stepsSinceLastRestart == 2
+
+            override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
+                pause = true
+            }
+        }
+        val strategy = SourceDrivenStrategy(
+            sources = emptyList(),
+            perturbation = { Move.BoolFlip(0) },
+            feasibleDescent = FeasibleDescent.SelfOwned,
+        )
+        val search = LocalSearchEngine(LocalSearchModel.open(problem), strategy = strategy, restartPolicy = restart)
+        val budget = NodeBudget(16)
+        val params = LocalSearchParams(
+            nodeBudget = budget,
+            randomSeed = 3L,
+            initialAssignment = Sample(BooleanArray(32), longArrayOf(0L)),
+        )
+
+        search.resumable(LinearObjective(intCoefficients = longArrayOf(1)), params).use { handle ->
+            assertNull(handle.runSlice(ExecutionControl { pause }, Long.MAX_VALUE, -1L) {})
+
+            assertEquals(2L, budget.spent)
+        }
+    }
+
     @Test
     fun `satisfaction custom restarts should preserve the exact best anchor across pauses and policy mutation`() {
         for (sliced in listOf(false, true)) {
