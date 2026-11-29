@@ -318,6 +318,23 @@ class DiffnPropagatorTest {
     }
 
     @Test
+    fun `pair orders coupled through dimensions should not crawl the origin bounds`() {
+        val problem = Problem(0, 9, arrayOf(
+            IntDomain(1, 1), IntDomain(2, 1000), IntDomain(1, 1), IntDomain(2, 1000),
+            IntDomain(3, 4), IntDomain(0, 2), IntDomain(13, 14), IntDomain(10, 12), IntDomain(1, 1),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1, 2, 3), ys = intArrayOf(4, 5, 6, 7),
+            widths = longArrayOf(), heights = longArrayOf(1, 5, 1, 5), widthVars = intArrayOf(3, 8, 1, 8),
+        )))
+        val state = PropagationState(problem, Assumptions.None)
+
+        check(state.factorAt(0).propagate(state, 0))
+
+        assertEquals(IntDomain(2, 1000), state.intDomains[1])
+        assertEquals(IntDomain(2, 1000), state.intDomains[3])
+    }
+
+    @Test
     fun `a variable sweep should retain the last long coordinate before an obstacle`() {
         val end = Long.MAX_VALUE
         val problem = Problem(0, 5, arrayOf(

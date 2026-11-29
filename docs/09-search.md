@@ -842,9 +842,10 @@ minimum dimensions. Its bound reasons reconstruct those parts at the deduction's
 trail position and cite their origin bounds and the size minima of the moving box
 and the obstacles. The variable-size pairwise check also detects forced overlap
 without a compulsory part. If the origin bounds and size minima allow separation
-in only one direction, it tightens both origins along that direction. Strict boxes
-with a zero dimension still require pairwise separation. A zero dimension exempts
-a non-strict box from overlap.
+in only one direction, it tightens both origins along that direction. This pass
+requires a fixed value for any origin shared across axes or boxes or used as a
+different coordinate's size. Strict boxes with a zero dimension still require
+pairwise separation. A zero dimension exempts a non-strict box from overlap.
 
 Minimizing a single integer variable over scheduling globals raises its root lower
 bound by a strip-energy floor. Chains of two-variable unit-coefficient rows and

@@ -33,6 +33,7 @@ internal class DiffnPropagator(
 
     private val x = Axis(xs, widths, widthVars)
     private val y = Axis(ys, heights, heightVars)
+    private val coupledOrigins = if (varSize) findCoupledOrigins() else IntArray(0)
     private val hasDegenerateFixedSize = !varSize &&
         (widths.any { it < 0L || (!nonStrict && it == 0L) } || heights.any { it < 0L || (!nonStrict && it == 0L) })
 
@@ -43,6 +44,22 @@ internal class DiffnPropagator(
         // An interval spanning zero is enough to withhold a non-strict pair conflict.
         fun canVanish(state: PropagationState, i: Int, min: Long): Boolean =
             min == 0L || (min < 0L && sizeVars != null && state.intDomains[sizeVars[i]].max >= 0L)
+    }
+
+    private fun findCoupledOrigins(): IntArray {
+        val axes = arrayOf(x, y)
+        val origins = IntHashSet()
+        val coupled = IntHashSet()
+        for (axis in axes) {
+            for (origin in axis.origins) if (!origins.add(origin)) coupled.add(origin)
+        }
+        for (axis in axes) {
+            val sizes = axis.sizeVars ?: continue
+            for (i in sizes.indices) {
+                if (sizes[i] != axis.origins[i] && sizes[i] in origins) coupled.add(sizes[i])
+            }
+        }
+        return coupled.toIntArray()
     }
 
     override val expensiveBake: Boolean get() = true
@@ -168,7 +185,9 @@ internal class DiffnPropagator(
         if (n < 2) return true
         // Forced overlap can survive without a compulsory part. Empty strict boxes also require separation.
         if (varSize || hasDegenerateFixedSize) {
-            pairConflictReason(state, filterOrigins = varSize)?.let {
+            // Coupled movable origins can make several forced orders form a positive cycle and crawl the domains.
+            val filterOrigins = varSize && coupledOrigins.all { state.intDomains[it].isFixed }
+            pairConflictReason(state, filterOrigins)?.let {
                 state.propagatorFailures[this] = it
                 return false
             }
@@ -357,14 +376,14 @@ internal class DiffnPropagator(
         val to = if (options == 1) j else i
         val fromVar = axis.origins[from]
         val toVar = axis.origins[to]
+        if (fromVar == toVar) return true
         val sizeVar = axis.sizeVars?.get(from)
         val size = axis.minimum(state, from)
-        val rightMin = if (fromVar == toVar || sizeVar == toVar) Long.MIN_VALUE else {
+        val rightMin = if (sizeVar == toVar) Long.MIN_VALUE else {
             saturatedAdd(state.intDomains[fromVar].min, size)
         }
         val toMax = state.intDomains[toVar].max
         val leftMax = when {
-            fromVar == toVar -> if (sizeVar == fromVar) 0L else Long.MAX_VALUE
             sizeVar == toVar -> 0L
             sizeVar == fromVar -> toMax.floorDiv(2L)
             else -> saturatedSub(toMax, size)
