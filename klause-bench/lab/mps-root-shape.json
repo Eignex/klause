@@ -1,0 +1,21 @@
+{
+  "main": "com.eignex.klause.bench.lab.MpsRootShapeAdapterKt",
+  "sourceHistory": "snapshot",
+  "classpath": ["klause-bench/build/install/klause-bench/lib/*"],
+  "buildTasks": [":klause-bench:installDist"],
+  "jvmArgs": ["-Xmx2560m", "-XX:ActiveProcessorCount=1", "--enable-native-access=ALL-UNNAMED", "--add-modules=jdk.incubator.vector"],
+  "runtime": {
+    "java": 25,
+    "tools": [],
+    "environment": {},
+    "requiredTags": ["platform:linux", "arch:x86_64"]
+  },
+  "workspaceInputs": [
+    ".git",
+    "klause-bench/lab",
+    "klause-bench/sets",
+    "klause-bench/corpus-index",
+    "klause-bench/build/install",
+    "klause-mzn-lib"
+  ]
+}

@@ -237,7 +237,10 @@ internal object MpsLpAdmission {
 
     private fun shape(problem: Problem, objective: LinearObjective?, cone: Boolean,
         stop: ExecutionControl): JsonObject {
-        val relaxation = rootRelaxation(problem, objective, cone, stop)
+        return shape(rootRelaxation(problem, objective, cone, stop))
+    }
+
+    internal fun shape(relaxation: Any): JsonObject {
         val model = get(relaxation, "Model")
         val rows = get(model, "M") as Int
         val columns = get(model, "N") as Int
