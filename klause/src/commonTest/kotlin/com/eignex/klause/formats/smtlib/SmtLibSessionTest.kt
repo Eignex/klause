@@ -76,6 +76,51 @@ class SmtLibSessionTest {
     }
 
     @Test
+    fun `an objective in a parent scope prevents a second active objective`() {
+        val snapshots = ArrayList<String>()
+        val replies = ArrayList<String>()
+        val session = SmtLibSession({
+            snapshots += it
+            SmtSessionResult("sat")
+        }, replies::add)
+
+        session.execute(SExprReader("""
+            (declare-const x Int)
+            (assert (<= 0 x 2))
+            (minimize x)
+            (push 1)
+            (maximize x)
+            (check-sat)
+        """.trimIndent()))
+
+        assertEquals(listOf("(error \"multiple active objectives are unsupported\")", "sat"), replies)
+        assertEquals(listOf("(declare-const x Int)", "(assert (<= 0 x 2))", "(minimize x)", "(check-sat)"),
+            snapshots.single().lines())
+    }
+
+    @Test
+    fun `an objective removed from the assertion stack frees the slot`() {
+        val cases = listOf(
+            "(push 1) (minimize 1) (pop 1)",
+            "(set-option :global-declarations true) (minimize 1) (reset-assertions)",
+            "(minimize 1) (reset)",
+        )
+        for (clear in cases) {
+            val snapshots = ArrayList<String>()
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({
+                snapshots += it
+                SmtSessionResult("sat")
+            }, replies::add)
+
+            session.execute(SExprReader("$clear (maximize 2) (check-sat)"))
+
+            assertEquals(listOf("sat"), replies, clear)
+            assertEquals(listOf("(maximize 2)", "(check-sat)"), snapshots.single().lines(), clear)
+        }
+    }
+
+    @Test
     fun `assumptions apply to only their query`() {
         val snapshots = ArrayList<String>()
         val session = SmtLibSession({
