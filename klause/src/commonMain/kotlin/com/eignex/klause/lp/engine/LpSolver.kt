@@ -70,6 +70,7 @@ internal interface LpCertificationObserver {
     fun observeSolveProgress(metrics: LpSolveMetrics, component: Boolean, finished: Boolean) {
         observeSolve(metrics, component)
     }
+    fun observeDualLeavingPricing(metrics: LpSolveMetrics) {}
     fun observeBasisVerification(metrics: ExactBasisMetrics) {}
     fun observeContinuation(metrics: com.eignex.klause.simplex.exact.ExactContinuationMetrics) {}
     fun observePhase(metrics: LpPhaseMetrics) {}

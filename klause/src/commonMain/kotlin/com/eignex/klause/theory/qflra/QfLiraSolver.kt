@@ -1784,7 +1784,7 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun solvePrimaryLp(claim: LpClaim) =
         lp.solve(sparsePointRecovery = true, claim = claim).also {
-            primaryLpObserver?.observeSolve(lp.lastMetrics, component = false)
+            primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
