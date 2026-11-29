@@ -642,13 +642,7 @@ class ComponentLpSolverTest {
 
     @Test
     fun `a checked component refutation keeps the original row coordinates`() {
-        val builder = LpBuilder()
-        val feasible = builder.addVar(0L, 5L)
-        val infeasible = builder.addVar(0L, 5L)
-        builder.addRow(intArrayOf(feasible), longArrayOf(1L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(infeasible), longArrayOf(1L), Relation.GE, 6L)
-        builder.addRow(intArrayOf(feasible), longArrayOf(1L), Relation.LE, 4L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = componentConflictState()
         val model = assertNotNull(state.ownerWorkingModel())
         assertNotNull(componentLpSolverOrNull(model, ExecutionControl.Never) { part, token ->
             newLpSolver(part, token, componentSplit = false)
@@ -662,6 +656,32 @@ class ComponentLpSolverTest {
             assertEquals(expected.toList(), local.ray.toList())
             assertEquals(listOf(1), local.columns.toList())
         }
+    }
+
+    @Test
+    fun `an unfunded component refutation leaves its parent candidate available`() {
+        val state = componentConflictState()
+        val model = assertNotNull(state.ownerWorkingModel())
+        assertNotNull(componentLpSolverOrNull(model, ExecutionControl.Never) { part, token ->
+            newLpSolver(part, token, componentSplit = false)
+        }).use { component ->
+            assertNull(component.solve())
+
+            val local = component.numericalFarkasRay(state, LpBoundSlack.NONE, canCheck = { false })
+
+            assertNull(local)
+            assertNotNull(component.infeasibleRay)
+        }
+    }
+
+    private fun componentConflictState(): LpExactState {
+        val builder = LpBuilder()
+        val feasible = builder.addVar(0L, 5L)
+        val infeasible = builder.addVar(0L, 5L)
+        builder.addRow(intArrayOf(feasible), longArrayOf(1L), Relation.GE, 1L)
+        builder.addRow(intArrayOf(infeasible), longArrayOf(1L), Relation.GE, 6L)
+        builder.addRow(intArrayOf(feasible), longArrayOf(1L), Relation.LE, 4L)
+        return LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
     }
 
     @Test

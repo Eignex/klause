@@ -18,6 +18,17 @@ class LpComponentReuseTest {
     }
 
     @Test
+    fun `resetting the search scope clears the guidance decision`() {
+        val evidence = LpComponentGuidanceEvidence()
+        evidence.permitsPoint(false, true) { _, _, _ -> }
+        assertTrue(evidence.permitsPoint(true, true) { _, _, _ -> })
+
+        evidence.reset()
+
+        assertFalse(evidence.permitsPoint(true, true) { _, _, _ -> })
+    }
+
+    @Test
     fun `owner setup must fit a quarter of the total lp funding`() {
         assertTrue(componentReuseFundingAvailable(null))
         assertTrue(componentReuseFundingAvailable(64_000_000L))

@@ -6,6 +6,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.bigIntOf
@@ -153,6 +154,23 @@ class FloatEvidenceTest {
         assertNull(simplex.solve())
 
         assertNotNull(floatFarkasRay(model, assertNotNull(simplex.infeasibleRay)))
+    }
+
+    @Test
+    fun `a stopped numerical proof supplies no refutation`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 5L)
+            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 6L)
+        }.build(Sense.MINIMIZE)
+        val simplex = RevisedSimplex(model)
+        assertNull(simplex.solve())
+        var stopped = false
+
+        val ray = floatFarkasRay(
+            model, assertNotNull(simplex.infeasibleRay), cancellation = ExecutionControl { stopped },
+        ) { stopped = true }
+
+        assertNull(ray)
     }
 
     @Test

@@ -319,6 +319,24 @@ class LpEngineTest {
     }
 
     @Test
+    fun `value only points leave the variable ranking allowance available`() {
+        val problem = boundedLpEngineProblem()
+        val hints = LpHints(problem.numIntVars, 0)
+        LpEngine(problem, LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L }),
+            LpParams(lpPlan = LpPlan(bounding = true), solveBudgetMillis = 1L),
+            SolveStatsSink("component-value-work")).use { engine ->
+            val session = PropagationSession(problem)
+            val relaxation = assertNotNull(engine.lpRelaxer).build(session)
+            hints.recordComponentValues(relaxation, DoubleArray(relaxation.model.n))
+            engine.noteNodeOverhead(4_999L)
+
+            engine.lpBranchPick(session, hints)
+
+            assertFalse(engine.lpWorkAllowanceSpent())
+        }
+    }
+
+    @Test
     fun `admitted numerical components reuse untouched children to prune without root guidance`() {
         val problem = Problem(0, 32, Array(32) { IntDomain(0, 5) },
             (0 until 2).flatMap { block ->

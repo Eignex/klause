@@ -688,12 +688,34 @@ internal class ComponentLpSolver(
         )
     }
 
-    override fun numericalFarkasRay(state: LpExactState, slack: LpBoundSlack): LpComponentRefutation? {
-        if (state !== model.exactState || !currentAuthority()) return null
+    override fun numericalFarkasRay(
+        state: LpExactState,
+        slack: LpBoundSlack,
+        cancellation: ExecutionControl,
+        canCheck: (Long) -> Boolean,
+        onAdditionalWork: (Long) -> Unit,
+    ): LpComponentRefutation? {
+        if (state !== model.exactState || !currentAuthority() || cancellation()) return null
         val failed = failedBlock?.takeIf { it.matchingState } ?: return null
-        val local = floatFarkasRay(failed.part.model, failed.ray, slack) ?: return null
-        val lifted = if (local.isEmpty()) local else LongArray(model.m).also { ray ->
-            for (row in local.indices) ray[failed.part.rows[row]] = local[row]
+        val child = failed.part.model
+        val liftWork = model.m.toLong() + child.m
+        if (!canCheck(3L * child.farkasScanWork() + liftWork)) return null
+        var checkedWork = child.m.toLong()
+        val local = floatFarkasRay(child, failed.ray, slack, cancellation) { checkedWork += it }
+        if (local == null || cancellation()) {
+            // A refused speculative check leaves the ordinary parent route pending.
+            onAdditionalWork(checkedWork)
+            return null
+        }
+        if (local.isEmpty()) return LpComponentRefutation(local, failed.part.cols)
+        onAdditionalWork(liftWork)
+        val lifted = LongArray(model.m)
+        for (row in local.indices) {
+            if (row % 256 == 0 && cancellation()) {
+                onAdditionalWork(checkedWork)
+                return null
+            }
+            lifted[failed.part.rows[row]] = local[row]
         }
         return LpComponentRefutation(lifted, failed.part.cols)
     }

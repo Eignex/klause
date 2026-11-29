@@ -11,6 +11,10 @@ import com.eignex.klause.solver.search.VarRef
 internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?): VarRef? {
     hints ?: return null
     if (problem.numBoolVars + problem.numIntVars > LP_BRANCH_SCAN_CAP) return null
+    if (hints.hasComponentValues) {
+        hints.selected(null)
+        return null
+    }
     noteNodeOverhead((problem.numBoolVars.toLong() + problem.numIntVars) * LpNodeOverhead.GUIDANCE)
     var best: VarRef? = null
     var bestScore = LP_BRANCH_MIN_SCORE

@@ -481,6 +481,22 @@ class LpHintsTest {
 
     @Test
     fun `component values should order the selected variable through its structural column`() {
+        val hints = componentValueHints()
+
+        assertEquals(3L, hints.order(VarRef.IntVar(0), sequenceOf(0L, 1L)).first())
+        assertEquals(1L, hints.order(VarRef.Bool(0), sequenceOf(0L, 1L)).first())
+    }
+
+    @Test
+    fun `resetting the search scope discards the component value point`() {
+        val hints = componentValueHints()
+
+        hints.resetScope()
+
+        assertEquals(0L, hints.order(VarRef.IntVar(0), sequenceOf(0L, 1L)).first())
+    }
+
+    private fun componentValueHints(): LpHints {
         val builder = LpBuilder()
         builder.addVar(0, 1, cost = 1L)
         builder.addVar(0, 10, cost = 4L)
@@ -488,9 +504,7 @@ class LpHintsTest {
             booleanArrayOf(true, false), 0L, intArrayOf(1), intArrayOf(0))
         val hints = LpHints(numIntVars = 1, numBoolVars = 1)
         hints.recordComponentValues(relaxation, doubleArrayOf(1.0, 3.75))
-
-        assertEquals(3L, hints.order(VarRef.IntVar(0), sequenceOf(0L, 1L)).first())
-        assertEquals(1L, hints.order(VarRef.Bool(0), sequenceOf(0L, 1L)).first())
+        return hints
     }
 
     @Test

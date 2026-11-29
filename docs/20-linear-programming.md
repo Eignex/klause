@@ -513,7 +513,8 @@ and private rounding. Automatic retention
 uses component results for bounds, fixing and separation. Before the first accepted
 incumbent, a finite worker counts optimal composed points and checked component
 refutations. Its first guidance opportunity after that incumbent enables composed
-value ordering when optimal points outnumber refutations. A composed point supplies
+value ordering when optimal points outnumber refutations. Reseeding a repair
+fragment clears the point and evidence. A composed point supplies
 value ordering for the selected variable through the read-only structural column maps.
 Variable ranking uses the configured selector while a composed value point is active.
 Monolithic points and explicit component guidance publish the ordinary ranking and

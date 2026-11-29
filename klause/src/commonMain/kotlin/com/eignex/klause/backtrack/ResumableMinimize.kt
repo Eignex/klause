@@ -895,7 +895,7 @@ internal class ResumableMinimize(
         if (closed) return
         closed = true
         installation = null
-        lpHints?.resetHistory()
+        lpHints?.resetScope()
         resources.close()
     }
 
@@ -920,7 +920,7 @@ internal class ResumableMinimize(
         if (closed) return
         closed = true
         installation = null
-        lpHints?.resetHistory()
+        lpHints?.resetScope()
         resources.closeAfter(failure)
     }
 
@@ -939,7 +939,8 @@ internal class ResumableMinimize(
         searchSession.popTo(0)
         val seeded = session.reseedFrom(assumptions)
         lpEngine.cpAdapter.resetRoot()
-        lpHints?.resetHistory()
+        lpHints?.resetScope()
+        lpEngine.componentGuidanceEvidence.reset()
         cp.rebase()
         searchSession.resetRootFacts()
         rootIsExhausted = seeded is PropagationResult.Unsat || session.isUnsatAtRoot

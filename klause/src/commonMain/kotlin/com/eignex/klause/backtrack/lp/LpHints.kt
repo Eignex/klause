@@ -351,6 +351,7 @@ internal class LpHints(
 
     private var recorded = false
     private var componentValues: ComponentValues? = null
+    val hasComponentValues: Boolean get() = componentValues != null
 
     private class ComponentValues(val primal: DoubleArray, val integers: IntArray, val booleans: IntArray) {
         fun value(variable: VarRef): Double {
@@ -376,8 +377,7 @@ internal class LpHints(
     }
 
     override fun clear() {
-        resetHistory()
-        componentValues = null
+        resetScope()
         if (!recorded) return
         intVal.fill(Double.NaN)
         boolVal.fill(Double.NaN)
@@ -387,6 +387,11 @@ internal class LpHints(
         boolStamp.fill(-1)
         solveStamp = 0
         recorded = false
+    }
+
+    fun resetScope() {
+        componentValues = null
+        resetHistory()
     }
 
     override fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {

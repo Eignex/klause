@@ -71,6 +71,12 @@ internal class LpComponentGuidanceEvidence {
     private var refutations = 0
     private var enabled: Boolean? = null
 
+    fun reset() {
+        points = 0
+        refutations = 0
+        enabled = null
+    }
+
     fun recordRefutation(hasIncumbent: Boolean) {
         if (!hasIncumbent && refutations < Int.MAX_VALUE) refutations++
     }
