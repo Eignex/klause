@@ -124,11 +124,10 @@ internal fun FlatZincCompiler.emitArrayBoolElement(c: FznConstraint, varArray: B
     expectArity(c, 3)
     val idx = resolveIntVar(c.args[0])
     val resultLit = resolveBoolLit(c.args[2])
-    val resultInt = channelBoolsToInts(intArrayOf(resultLit), "belem_res")[0]
+    val resultInt = booleanElementView(resultLit)
     if (varArray) {
         val arrLits = evalBoolVarArray(c.args[1])
-        val arrIds = channelBoolsToInts(arrLits, "belem")
-        val arr = LongArray(arrIds.size) { arrIds[it].toLong() }
+        val arr = LongArray(arrLits.size) { booleanElementView(arrLits[it]).toLong() }
         factors.add(Element(idx = idx, result = resultInt, arr = arr, arrIsVars = true, indexOffset = 1))
     } else {
         val arrConst = evalBoolConstArray(c.args[1])

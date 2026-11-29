@@ -2,6 +2,7 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -13,9 +14,11 @@ import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.lowering.CnfLowering
 import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.lowering.FloatRepresentation
+import com.eignex.klause.lowering.channelBoolTo01
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.toSortedIntArray
 import com.eignex.util.io.CharReader
 import com.eignex.util.io.CharSource
@@ -47,6 +50,9 @@ internal class FlatZincCompiler(
     internal val unboundedIntHi = integerSemantics.upper ?: Long.MAX_VALUE
     private val openIntegerLower = IntHashSet()
     private val openIntegerUpper = IntHashSet()
+    private val elementBooleanViewFactors = MutableIntIntMap()
+    private val requiredElementBooleanViewFactors = IntHashSet()
+    private var compilingImpliedConstraint = false
 
     init {
         require(booleanZeroSumClauseLimit >= 0) { "booleanZeroSumClauseLimit must be nonnegative" }
@@ -120,14 +126,15 @@ internal class FlatZincCompiler(
         var hasSymmetryBreaking = false
         for (c in model.constraints) {
             locateConstraint(c)
-            val before = factors.size
-            processConstraint(c)
             val redundant = c.name == "redundant_constraint" || c.name == "fzn_redundant_constraint" ||
                 c.annotations.any { it.name == "klause_redundant" }
             val symmetry = c.name == "symmetry_breaking_constraint" || c.name == "fzn_symmetry_breaking_constraint" ||
                 c.annotations.any { it.name == "klause_symmetry" }
             if (symmetry) hasSymmetryBreaking = true
-            if (redundant || symmetry) for (i in before until factors.size) impliedFactorIds.add(i)
+            compilingImpliedConstraint = redundant || symmetry
+            val before = factors.size
+            processConstraint(c)
+            if (compilingImpliedConstraint) for (i in before until factors.size) impliedFactorIds.add(i)
         }
         val solveDirective = compileSolve()
         // Source references may allocate fixed literal columns before the Problem snapshot.
@@ -135,7 +142,11 @@ internal class FlatZincCompiler(
         val impliedFactorMask = if (impliedFactorIds.isEmpty()) {
             null
         } else {
-            BooleanArray(factors.size).also { mask -> impliedFactorIds.forEach { i -> mask[i] = true } }
+            BooleanArray(factors.size).also { mask ->
+                impliedFactorIds.forEach { i -> mask[i] = true }
+                // A view first emitted by an implied lookup can define an ordinary lookup.
+                requiredElementBooleanViewFactors.forEach { i -> mask[i] = false }
+            }
         }
         // Root probing from the presolve config runs later, in the presolve lane.
         val problem = Problem(
@@ -172,6 +183,19 @@ internal class FlatZincCompiler(
             semantics = sourceSemantics,
             definitionHints = definitionHints,
         )
+    }
+
+    internal fun booleanElementView(literal: Int): Int {
+        val existing = elementBooleanViewFactors.getOrDefault(literal, -1)
+        if (existing >= 0) {
+            if (!compilingImpliedConstraint) requiredElementBooleanViewFactors.add(existing)
+            return (factors[existing] as ReifiedLinear).vars[0]
+        }
+        val column = intDomains.size
+        intDomains.add(IntDomain(0L, 1L, settings.storage))
+        elementBooleanViewFactors.put(literal, factors.size)
+        channelBoolTo01(factors, Lit.variable(literal), column, whenTrue = Lit.isPositive(literal))
+        return column
     }
 
     internal fun processDecl(d: FznVarDecl) {

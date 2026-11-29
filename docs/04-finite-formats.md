@@ -245,7 +245,10 @@ refutation, unboundedness and optimum markers.
 ### Integer relations
 
 Integer min/max predicates retain `ArrayMinMax`; integer and Boolean array selection
-retain one-based `Element` relations with ordered repeated entries. Set selection
+retain one-based `Element` relations with ordered repeated entries. Within one
+FlatZinc compilation, Boolean element entries and results share a 0/1 integer
+view per signed literal. The view's defining factor is ordinary if any of its
+lookups is ordinary, independent of their order. Set selection
 shares one index across membership indicators and forbids members outside the result
 universe. An intersection forbids inputs from sharing any member outside the result
 universe. Integer set membership keeps signed-word values.
