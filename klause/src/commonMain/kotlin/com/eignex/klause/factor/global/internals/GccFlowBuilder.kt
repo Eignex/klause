@@ -6,12 +6,10 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 
 // Edges come in forward/reverse pairs: even indices are forward edges, odd ones their residual reverses.
-// Their residual capacities sum to the original capacity, and the reverse capacity is the forward flow.
+// Their residual capacities sum to the current capacity, and the reverse capacity is the forward flow.
 //
-// Two lifetimes. Rebuild (reset + addEdge) refills primitive storage per fire, for the count-var, optional and
-// first-fire paths. Persistent (freeze) copies the residual capacities onto the undo trail, so the flow
-// survives across fires and restores on backtrack: the edge set spans the root domains, and a fire only
-// blocks edges whose value left, rerouting any unit they carried.
+// Rebuilds refill primitive storage. A frozen graph spans the root domains and trails residual capacities,
+// including the zero capacity of a blocked choice and the live capacities of the count arcs.
 internal class GccFlowBuilder {
     private var adj: Array<IntArrayList> = emptyArray()
     private var edgeTo = emptyIntArray()
@@ -21,9 +19,6 @@ internal class GccFlowBuilder {
     // Non-null once frozen; capGet and capSet route through it so the flow rolls back with the trail.
     private var revCap: RevIntArray? = null
 
-    // 1 when the edge's value left the domain; a removed edge reads as capacity 0 and flow 0.
-    private var removed: RevIntArray? = null
-
     var numNodes: Int = 0
         private set
 
@@ -32,11 +27,7 @@ internal class GccFlowBuilder {
     private var level = emptyIntArray()
     private var edgeIter = emptyIntArray()
 
-    private fun isRemoved(e: Int): Boolean = (removed?.get(e) ?: 0) == 1
-
-    private fun storedCap(e: Int): Int = revCap?.get(e) ?: cap[e]
-
-    private fun capGet(e: Int): Int = if (isRemoved(e)) 0 else storedCap(e)
+    private fun capGet(e: Int): Int = revCap?.get(e) ?: cap[e]
 
     private fun capSet(e: Int, v: Int) {
         val r = revCap
@@ -57,7 +48,6 @@ internal class GccFlowBuilder {
         for (i in 0 until nodes) adj[i].clear()
         edgeCount = 0
         revCap = null
-        removed = null
         numNodes = nodes
     }
 
@@ -65,38 +55,51 @@ internal class GccFlowBuilder {
         val r = RevIntArray(state, edgeCount)
         for (e in 0 until edgeCount) r[e] = cap[e]
         revCap = r
-        removed = RevIntArray(state, edgeCount)
     }
 
     val frozen: Boolean get() = revCap != null
 
-    // Sound only for an edge carrying no flow: the caller first reroutes a carried unit with recoverEdge, or
-    // re-solves when no alternate path exists.
-    fun blockEdge(eIdx: Int) {
-        val r = removed ?: return
-        r[eIdx] = 1
-        r[eIdx xor 1] = 1
+    fun capacity(edge: Int): Int = capGet(edge) + capGet(edge xor 1)
+
+    fun growCapacity(edge: Int, capacity: Int) {
+        if (capacity > capacity(edge)) capSet(edge, capacity - capGet(edge xor 1))
+    }
+
+    fun hasResidual(edge: Int): Boolean = capGet(edge) > 0
+
+    // Move assignments already using this value from the shared drain to the value's own demand.
+    fun fillMinimum(minimum: Int, aboveMinimum: Int, remainingTotal: Int) {
+        val moved = minOf(capGet(minimum), capGet(aboveMinimum xor 1))
+        if (moved == 0) return
+        push(minimum, moved)
+        push(aboveMinimum xor 1, moved)
+        push(remainingTotal xor 1, moved)
     }
 
     fun resetFlow() {
         for (e in 0 until edgeCount step 2) {
-            capSet(e, storedCap(e) + storedCap(e + 1))
+            val carried = capGet(e + 1)
+            if (carried == 0) continue
+            capSet(e, capGet(e) + carried)
             capSet(e + 1, 0)
         }
     }
 
-    // Cancels the saturated edge tail→head's unit and reroutes it along another residual path, keeping the
-    // flow maximum. On false the unit is restored and the caller falls back to a full re-solve.
-    fun recoverEdge(e: Int, tail: Int, head: Int): Boolean {
-        capSet(e, capGet(e) + 1)
-        capSet(e xor 1, capGet(e xor 1) - 1)
-        if (bfsReroute(tail, head, e)) return true
-        capSet(e, capGet(e) - 1)
-        capSet(e xor 1, capGet(e xor 1) + 1)
-        return false
+    // Repair a displaced unit along a residual cycle. Bulk displacement uses the blocking-flow
+    // solve instead of searching the graph separately for each unit.
+    fun setCapacity(edge: Int, capacity: Int): Boolean {
+        val reverse = edge xor 1
+        var carried = capGet(reverse)
+        if (carried > capacity) {
+            if (carried - capacity > 1 || !rerouteUnit(edgeTo[reverse], edgeTo[edge], edge)) return false
+            carried = capacity
+            capSet(reverse, capacity)
+        }
+        capSet(edge, capacity - carried)
+        return true
     }
 
-    private fun bfsReroute(s: Int, t: Int, ex: Int): Boolean {
+    private fun rerouteUnit(s: Int, t: Int, ex: Int): Boolean {
         val parent = parentEdge
         parent.fill(-1, 0, numNodes)
         parent[s] = -2
@@ -125,8 +128,7 @@ internal class GccFlowBuilder {
         var cur = t
         while (cur != s) {
             val e = parent[cur]
-            capSet(e, capGet(e) - 1)
-            capSet(e xor 1, capGet(e xor 1) + 1)
+            push(e, 1)
             cur = edgeTo[e xor 1]
         }
         return true
@@ -137,21 +139,21 @@ internal class GccFlowBuilder {
         if (capGet(supply) == 0 || capGet(choice) == 0) return
         val minimum = replay.minimum[value]
         if (minimum >= 0 && capGet(minimum) > 0) {
-            pushUnit(minimum)
+            push(minimum, 1)
         } else {
             val aboveMinimum = replay.aboveMinimum[value]
             val remainingTotal = replay.remainingTotal
             if (remainingTotal < 0 || capGet(aboveMinimum) == 0 || capGet(remainingTotal) == 0) return
-            pushUnit(aboveMinimum)
-            pushUnit(remainingTotal)
+            push(aboveMinimum, 1)
+            push(remainingTotal, 1)
         }
-        pushUnit(supply)
-        pushUnit(choice)
+        push(supply, 1)
+        push(choice, 1)
     }
 
-    private fun pushUnit(edge: Int) {
-        capSet(edge, capGet(edge) - 1)
-        capSet(edge xor 1, capGet(edge xor 1) + 1)
+    private fun push(edge: Int, amount: Int) {
+        capSet(edge, capGet(edge) - amount)
+        capSet(edge xor 1, capGet(edge xor 1) + amount)
     }
 
     fun addEdge(u: Int, v: Int, c: Int): Int {

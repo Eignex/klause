@@ -62,6 +62,8 @@ internal class GlobalCardinalityPropagator(
         dup
     }
 
+    private val countsAliasScope = countVars?.any { xsIndexOf.containsKey(it) } == true
+
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
         state.propagatorFailures[this] ?: withPresencePremises(state, collectHoleAndBoundAntecedents(state, intVars))
 
@@ -507,15 +509,25 @@ internal class GlobalCardinalityPropagator(
                 hi[k] = minOf(hi[k], cd.max.toInt())
             }
         }
+        val liveCountCapacities = presents.isEmpty() && cvArr != null
+        var remaining = if (liveCountCapacities) n.toLong() else 0L
+        if (liveCountCapacities) {
+            for (k in lo.indices) {
+                if (lo[k] > hi[k]) return false
+                remaining -= lo[k].toLong()
+            }
+        }
+        if (remaining < 0L) {
+            state.propagatorFailures[this] = Reason(state).apply {
+                for (entry in requireNotNull(cvArr).indices) countBound(entry, isMin = true)
+            }.build()
+            return false
+        }
         val source = 0
         val sink = 1
         // Node ids: variable i is `2 + i`, cover value k is `2 + n + k`.
         val firstValue = 2 + n
         val flow = cache.flow
-        // The fixed-bound, no-presence path keeps a persistent network built for the root domains, with the
-        // flow on the trail. Removing a flow-free edge keeps the flow maximum; a removed flow-carrying edge is
-        // rerouted in place, or re-solved on the same structure when no alternate path exists.
-        val persistentEligible = presents.isEmpty() && countVars == null
         val xToCovEdgeIdx: IntArray
         val xToOtherEdgeIdx: IntArray
         val otherNode: Int
@@ -527,7 +539,7 @@ internal class GlobalCardinalityPropagator(
         // A reuse fire that blocks no edge leaves the flow identical to the previous fire, whose SCC prune
         // already reached fixpoint.
         var residualChanged = true
-        if (persistentEligible && cache.structBuilt && flow.frozen && cache.sN == n && cache.sM == m) {
+        if (flow.frozen) {
             xToCovEdgeIdx = cache.pXToCov
             xToOtherEdgeIdx = cache.xToOther(n)
             otherNode = -1
@@ -536,7 +548,15 @@ internal class GlobalCardinalityPropagator(
             superSink = cache.sSuperSink
             requiredSSFlow = cache.sRequiredSSFlow
             var needResolve = false
-            var touchedFlow = false
+            val replay = requireNotNull(cache.assignmentReplay)
+            val remainingTotal = remaining.toInt()
+            val countsChanged = liveCountCapacities && !replay.countCapacitiesMatch(flow, lo, hi, remainingTotal)
+            if (countsChanged) {
+                // Capacity increases can provide the residual paths needed to repair decreases.
+                replay.growCountCapacities(flow, lo, hi, remainingTotal)
+                needResolve = !replay.setCountCapacities(flow, lo, hi, remainingTotal)
+            }
+            var touchedFlow = countsChanged
 
             // Only a variable whose domain shrank can have a newly-absent edge, so scanning the dirty
             // variables is complete.
@@ -544,36 +564,32 @@ internal class GlobalCardinalityPropagator(
                 val d = state.intDomains[effectiveXs[i]]
                 for (k in 0 until m) {
                     val e = xToCovEdgeIdx[i * m + k]
-                    if (e < 0 || cover[k] in d) continue
+                    if (e < 0 || cover[k] in d || flow.capacity(e) == 0) continue
                     touchedFlow = true
-                    if (flow.flowOf(e) > 0) {
-                        if (flow.recoverEdge(e, 2 + i, 2 + n + k)) flow.blockEdge(e) else needResolve = true
-                    } else {
-                        flow.blockEdge(e)
+                    if (needResolve || !flow.setCapacity(e, 0)) needResolve = true
+                }
+            }
+            fun blockChangedChoices() {
+                if (xsHasDups || countsAliasScope) {
+                    for (i in 0 until n) blockVar(i)
+                } else {
+                    for (dv in dirty) {
+                        val i = xsIndexOf.getOrDefault(dv, -1)
+                        if (i >= 0) blockVar(i)
                     }
                 }
             }
-            if (xsHasDups) {
-                for (i in 0 until n) blockVar(i)
-            } else {
-                for (dv in dirty) {
-                    val i = xsIndexOf.getOrDefault(dv, -1)
-                    if (i >= 0) blockVar(i)
-                }
-            }
-            residualChanged = touchedFlow
+            if (!needResolve) blockChangedChoices()
             if (needResolve) {
                 flow.resetFlow()
-                for (i in 0 until n) {
-                    val d = state.intDomains[effectiveXs[i]]
-                    for (k in 0 until m) {
-                        val e = xToCovEdgeIdx[i * m + k]
-                        if (e >= 0 && cover[k] !in d) flow.blockEdge(e)
-                    }
-                }
+                if (countsChanged) check(replay.setCountCapacities(flow, lo, hi, remainingTotal))
+                needResolve = false
+                blockChangedChoices()
+                check(!needResolve)
             } else {
                 needFlowSolve = false
             }
+            residualChanged = touchedFlow
         } else {
             val hasOtherVar = BooleanArray(n)
             val anyOther = !closed && run {
@@ -604,8 +620,8 @@ internal class GlobalCardinalityPropagator(
             // Persist only the first build, which sees the root domains and so spans every later state.
             // `anyOther` is not monotone under backtracking, so a later build could miss edges a restored
             // domain needs.
-            val storePersistent = persistentEligible && !anyOther && !cache.builtOnce &&
-                (closed || state.currentLevel == 0)
+            val storePersistent = presents.isEmpty() && !anyOther && !cache.builtOnce && !state.undoLogging &&
+                state.currentLevel == 0
             cache.builtOnce = true
             xToCovEdgeIdx = if (storePersistent) IntArray(n * m) { -1 } else cache.xToCov(n, m)
             xToOtherEdgeIdx = cache.xToOther(n)
@@ -636,6 +652,7 @@ internal class GlobalCardinalityPropagator(
             flow.addEdge(sink, source, 0)
             var req = 0
             for (v in 0 until baseNodes) {
+                val isCover = v in firstValue until firstValue + m
                 when {
                     excess[v] > 0 -> {
                         val supply = flow.addEdge(superSource, v, excess[v])
@@ -643,18 +660,16 @@ internal class GlobalCardinalityPropagator(
                         req += excess[v]
                     }
 
-                    excess[v] < 0 -> {
+                    excess[v] < 0 || (storePersistent && liveCountCapacities && (v == sink || isCover)) -> {
                         val drain = flow.addEdge(v, superSink, -excess[v])
                         if (v == sink) replay?.remainingTotal = drain
-                        if (v in firstValue until firstValue + m) replay?.minimum?.set(v - firstValue, drain)
+                        if (isCover) replay?.minimum?.set(v - firstValue, drain)
                     }
                 }
             }
             requiredSSFlow = req
             if (storePersistent) {
                 cache.structBuilt = true
-                cache.sN = n
-                cache.sM = m
                 cache.sBaseNodes = baseNodes
                 cache.sSuperSource = superSource
                 cache.sSuperSink = superSink
@@ -679,7 +694,7 @@ internal class GlobalCardinalityPropagator(
                     cutReason(state, effectiveXs, reach, xToOtherEdgeIdx, flow.frozen).build()
                 return false
             }
-            if (persistentEligible && cache.structBuilt && !flow.frozen) flow.freeze(state)
+            if (cache.structBuilt && !flow.frozen) flow.freeze(state)
             cache.flowAssign?.let { assign ->
                 for (i in 0 until n) {
                     var chosen = -1
@@ -709,8 +724,7 @@ internal class GlobalCardinalityPropagator(
         for (i in 0 until n) {
             for (k in 0 until m) {
                 val eIdx = xToCovEdgeIdx[i * m + k]
-                if (eIdx < 0) continue
-                if (flow.flowOf(eIdx) > 0) continue
+                if (eIdx < 0 || !flow.hasResidual(eIdx)) continue
                 if (sccId[2 + i] == sccId[2 + n + k]) continue
                 val ant = cutFrom(2 + n + k)
                 if (!state.excludeIntValue(effectiveXs[i], cover[k], ant)) {
