@@ -74,10 +74,10 @@ internal fun PolynomialTheoryRequest.resolvedModel(): SharedPolynomialModel =
 data class PolynomialTheoryParams(
     /** Native arithmetic cap; quadratic execution includes numerical work. Null disables it; zero prevents entry. */
     val maximumWork: Long? = null,
-    /** Optional dense coefficient ceiling in addition to the caller's work allowance. */
-    val maximumDenseCoefficients: Int? = null,
-    /** Optional matrix cell ceiling in addition to the caller's work allowance. */
-    val maximumMatrixCells: Long? = null,
+    /** Maximum dense coefficient count; null disables the cap subject to checked dimensions. */
+    val maximumDenseCoefficients: Int? = 65536,
+    /** Maximum matrix cell count; null disables the cap subject to checked dimensions. */
+    val maximumMatrixCells: Long? = 262144,
     /** Wall-time token retained separately for the common termination reason. */
     val timeout: ExecutionControl = ExecutionControl.Never,
     /** External cooperative token, forwarding native charges once to its meter. */

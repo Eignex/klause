@@ -40,7 +40,7 @@ internal data class SquareFreeFactor(val polynomial: RationalPolynomial, val mul
 internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic = PolynomialArithmetic()) {
     fun add(left: RationalPolynomial, right: RationalPolynomial): RationalPolynomial = arithmetic.execution.operation {
         RationalPolynomial(
-            arithmetic.denseList(maxOf(left.degree, right.degree)) {
+            List(arithmetic.denseSize(maxOf(left.degree, right.degree))) {
                 arithmetic.step(left[it], right[it])
                 left[it] + right[it]
             },
@@ -63,7 +63,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             if (left.degree > Int.MAX_VALUE - right.degree) {
                 throw PolynomialResourceLimit(PolynomialResource.DEGREE_OVERFLOW)
             }
-            val result = arithmetic.denseList(left.degree + right.degree) { BigFraction.ZERO }
+            val result = MutableList(arithmetic.denseSize(left.degree + right.degree)) { BigFraction.ZERO }
             for (i in 0..left.degree) {
                 for (j in 0..right.degree) {
                     arithmetic.step(left[i], right[j])
@@ -110,7 +110,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         arithmetic.execution.operation {
             require(!right.isZero)
             arithmetic.step()
-            val quotient = arithmetic.denseList((left.degree - right.degree).coerceAtLeast(-1)) {
+            val quotient = MutableList(arithmetic.denseSize((left.degree - right.degree).coerceAtLeast(-1))) {
                 BigFraction.ZERO
             }
             var remainder = left

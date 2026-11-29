@@ -2,8 +2,6 @@ package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.util.numbers.BigFraction
 
-private const val OPTIONAL_ENCLOSURE_POWER = 65_536
-
 // Sums, products and polynomial images take their defining polynomial from a resultant and pick the right
 // root by refining enclosures (R. Loos, "Computing in algebraic extensions", Computer Algebra, Computing
 // Supplementum 4, 1982, https://doi.org/10.1007/978-3-7091-3406-1_12).
@@ -397,7 +395,6 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
 
     fun power(value: AlgebraicReal, exponent: Int): AlgebraicReal = arithmetic.execution.operation {
         require(exponent >= 0)
-        value.rational?.let { arithmetic.admitRationalPower(it, exponent) }
         var result = rational(BigFraction.ONE)
         var base = value
         var remaining = exponent
@@ -738,9 +735,6 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     private fun intervalPower(interval: RationalInterval, exponent: Int): RationalInterval {
         arithmetic.step()
         if (exponent == 0) return RationalInterval(BigFraction.ONE, BigFraction.ONE)
-        if (exponent >= OPTIONAL_ENCLOSURE_POWER) {
-            throw PolynomialResourceLimit(PolynomialResource.DENSE_COEFFICIENTS)
-        }
         arithmetic.denseSize(exponent)
         val lower = arithmetic.power(Polynomial.constant(interval.lower), exponent).coefficient(Monomial.ONE)
         val upper = arithmetic.power(Polynomial.constant(interval.upper), exponent).coefficient(Monomial.ONE)
