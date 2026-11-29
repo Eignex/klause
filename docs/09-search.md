@@ -727,7 +727,9 @@ turns that bound into a live minimum dimension. Other columns with an exact affi
 definition from the same endpoints share the path. Path guards explain each
 tightening, and the corresponding defining rows remain premises of conflict cores.
 Extents share the guarded edge queries. Only heads with open guards consume the
-guard-head allowance.
+guard-head allowance. Feasible potentials bound the largest possible tightening
+and suppress redundant extent queries. An unrepresentable ceiling retains the
+ordinary path query.
 
 When a linear row adds two extent maxima and their absolute difference with
 the same coefficient, the sum is twice the larger maximum. The stable

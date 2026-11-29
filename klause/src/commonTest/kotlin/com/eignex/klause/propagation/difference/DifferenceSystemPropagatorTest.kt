@@ -35,12 +35,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DifferenceSystemPropagatorTest {
-    private fun relativeExtent(widthMax: Long = 30) = parseFlatZinc(
+    private fun relativeExtent(widthMin: Long = 2, widthMax: Long = 30) = parseFlatZinc(
         """
             var 0..14: start;
             var 0..30: middle;
             var 0..30: finish;
-            var 2..$widthMax: width;
+            var $widthMin..$widthMax: width;
             var bool: first;
             var bool: second;
             constraint int_lin_eq([1,1,-1], [start,width,finish], 0);
@@ -271,6 +271,25 @@ class DifferenceSystemPropagatorTest {
 
         state.workLimit = Long.MAX_VALUE
         assertTrue(graph.propagate(state, factor))
+        assertEquals(11L, state.intDomains[width].min)
+    }
+
+    @Test
+    fun `a relative extent at its live minimum should skip the path query`() {
+        val input = relativeExtent(widthMin = 11)
+        val problem = input.problem.bake().withDifferenceSystem()
+        val projection = PropagationProblem(problem)
+        val state = PropagationState(projection, Assumptions.None)
+        val factor = systemId(problem)
+        val graph = projection.propagators[factor]
+        val width = input.intVarsByName.getValue("width")
+        assertTrue(graph.propagate(state, factor))
+        assertExtentGuards(state, input)
+        state.currentFactor = factor
+        state.workLimit = state.work + 8
+
+        assertTrue(graph.propagate(state, factor))
+
         assertEquals(11L, state.intDomains[width].min)
     }
 

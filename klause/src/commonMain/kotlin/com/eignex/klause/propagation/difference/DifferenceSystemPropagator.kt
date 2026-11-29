@@ -15,6 +15,8 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.numbers.addExactOrNull
+import com.eignex.util.numbers.subExactOrNull
 
 // Open heads per sweep, each costing at most one shortest-path search. Deferred heads stay queued; a
 // delayed refutation leaves its edge open for Boolean search, so soundness is unaffected.
@@ -80,6 +82,7 @@ internal class DifferenceSystemPropagator(
         val graph = IncrementalDifferenceGraph(numVertices, tail, head, bound, hub)
         val pending = IntArrayList()
         val pendingTails = IntArrayList()
+        val pendingExtents = ArrayList<ExtentPath>()
         var reason: IntArray? = null
 
         // Bumped only when an edge is asserted, the one way a path can shorten.
@@ -316,19 +319,34 @@ internal class DifferenceSystemPropagator(
             if (session.pending.size > 0) openHeads++
             val open = refuteViaHub(state, session, v)
             if (open == HUB_REFUTATION_FAILED) return false
-            if (open == 0 && extents.isEmpty()) continue
-            for (extent in extents) {
-                state.checkFiniteWork()
-                session.pendingTails.add(extent.origin)
-            }
-            val visits = if (extents.isEmpty()) ExecutionControl.Never else ExecutionControl {
+            collectExtents(state, session, v, extents)
+            if (open == 0 && session.pendingExtents.isEmpty()) continue
+            val visits = if (session.pendingExtents.isEmpty()) ExecutionControl.Never else ExecutionControl {
                 state.checkFiniteWork()
                 false
             }
             if (!refuteBySearch(state, session, v, visits)) return false
-            if (!tightenExtents(state, session, extents, visits)) return false
+            if (!tightenExtents(state, session, visits)) return false
         }
         return true
+    }
+
+    private fun collectExtents(state: PropagationState, session: Session, finish: Int, extents: List<ExtentPath>) {
+        session.pendingExtents.clear()
+        if (extents.isEmpty()) return
+        val graph = session.graph
+        val atFinish = graph.potentialOf(finish)
+        for (extent in extents) {
+            state.checkFiniteWork()
+            // Reduced path weights are nonnegative. The potential difference bounds how much a
+            // path from finish to origin could raise the dimension minimum.
+            val maximumFloor = addExactOrNull(extent.link.offset, atFinish)?.let {
+                subExactOrNull(it, graph.potentialOf(extent.origin))
+            }
+            if (maximumFloor != null && maximumFloor <= state.intDomains[extent.link.dimension].min) continue
+            session.pendingExtents.add(extent)
+            session.pendingTails.add(extent.origin)
+        }
     }
 
     // A path from finish to origin bounds origin - finish. Its guards and the exact linked
@@ -336,11 +354,10 @@ internal class DifferenceSystemPropagator(
     private fun tightenExtents(
         state: PropagationState,
         session: Session,
-        extents: List<ExtentPath>,
         visits: ExecutionControl,
     ): Boolean {
         val graph = session.graph
-        for (extent in extents) {
+        for (extent in session.pendingExtents) {
             state.checkFiniteWork()
             val distance = graph.distanceTo(extent.origin)
             if (distance == NO_BOUND) continue
