@@ -204,6 +204,7 @@ this is separate from heap measurements and diagnostic payload-category sums.
   deltas. `preparation=disabled|object|index|admitted` selects source-template retention
   across finite presolve and consuming LP engines independently of that intensity.
   Earned selective reuse is the default; `preparation=index` selects complete-index reuse.
+  `-scheduling-completion` disables scheduling energy cuts within cut rounds.
   Arms choose intensity below it. `--lp-pricing` selects zero-objective
   entering policy. `-e fixed` accepts only `off`, and native arithmetic routes reject
   explicit LP flags.

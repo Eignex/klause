@@ -46,6 +46,19 @@ internal sealed interface CutPremise {
     data class Fixed(val source: CutSource, val value: BigFraction) : CutPremise
     data class ObjectiveCutoff(val expression: CutExpression, val upper: BigFraction) : CutPremise
     data class Literal(val literal: Int) : CutPremise
+    class SchedulingResource(val factor: Int, tasks: IntArray) : CutPremise {
+        private val taskIds = tasks.copyOf()
+        val taskCount: Int get() = taskIds.size
+
+        fun selectsTasksIn(arity: Int): Boolean = taskCount >= 2 && taskIds.indices.all {
+            taskIds[it] in 0 until arity && (it == 0 || taskIds[it - 1] < taskIds[it])
+        }
+
+        override fun equals(other: Any?): Boolean = other is SchedulingResource && factor == other.factor &&
+            taskIds.contentEquals(other.taskIds)
+
+        override fun hashCode(): Int = 31 * factor + taskIds.contentHashCode()
+    }
     data class Row(val expression: CutExpression, val relation: Relation, val rhs: BigFraction) : CutPremise
 }
 
@@ -56,6 +69,7 @@ internal fun CutPremise.remapSources(mapping: Map<CutSource, CutSource>): CutPre
     is CutPremise.Fixed -> copy(source = mapping[source] ?: source)
     is CutPremise.ObjectiveCutoff -> copy(expression = expression.remapSources(mapping))
     is CutPremise.Literal -> this
+    is CutPremise.SchedulingResource -> this
     is CutPremise.Row -> copy(expression = expression.remapSources(mapping))
 }
 
@@ -151,6 +165,7 @@ private fun CutPremise.storageUnits(): Long = when (this) {
     is CutPremise.ObjectiveCutoff -> expression.storageUnits + 2L
     is CutPremise.Fixed, is CutPremise.Excluded -> 3L
     is CutPremise.Literal -> 1L
+    is CutPremise.SchedulingResource -> 1L + taskCount
 }
 
 internal data class CutColumnPremise(val column: Int, val lower: Long, val integral: Boolean)
