@@ -797,6 +797,13 @@ its exclusion reasons and failure record. Conditional removals cite their fixed
 edges and required participation premises and retract with them.
 Reachability and full-circuit dominator filtering inspect the remaining arcs.
 
+Rooted undirected trees traverse the possible graph from a selected vertex.
+A cut separates impossible vertices or forces the only bridge or articulation
+between two selected vertices. Cut reasons cite the excluded edges and vertices
+on the boundary. A component without a possible root can also be excluded before
+any vertex is selected. The mandatory forest forbids cycle closures and cites
+the selected path between the endpoints.
+
 General CP optimization builds its private state in retained batches before
 traversal, and assumption installation commits each fixpoint before the next;
 closing releases the cursor without exposing partial state. See

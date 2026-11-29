@@ -15,6 +15,8 @@ import com.eignex.klause.factor.scheduling.*
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.*
 import com.eignex.klause.factor.table.internals.TableGroupCache
+import com.eignex.klause.factor.tree.RootedTree
+import com.eignex.klause.factor.tree.RootedTreeInvariant
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.util.collections.IntArrayList
@@ -52,6 +54,8 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
     } else {
         CircuitInvariant(succ, n, CircuitScoring(succ, subcircuit)::computeCost)
     }
+
+    is RootedTree -> RootedTreeInvariant(this)
 
     is Clause -> ClauseInvariant.of(this)
 

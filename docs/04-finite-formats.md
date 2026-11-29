@@ -308,7 +308,7 @@ defines the composition rule.
 | Distinctness, equality, membership, sorting and counts | `AllDifferent`, `SymmetricAllDifferent`, `Sort`, `GlobalCardinality`, `NValue`, equality channels and cardinalities |
 | Selection, extrema and permutations | `Element`, `ArrayMinMax`, `Inverse` with source index offsets |
 | Ordering and precedence | `Increasing`, `LexLess`, `ValuePrecede` |
-| Geometry, scheduling and circuits | `Diffn`, `Cumulative`, `Circuit` with the declared zero-size/cycle semantics |
+| Geometry, scheduling and graphs | `Diffn`, `Cumulative`, `Circuit` with the declared zero-size/cycle semantics and `RootedTree` |
 | Tables and languages | `Table`, `Regular`, `Mdd` |
 | Packing, window sums and sets | Exact assignment/membership indicators, clauses and weighted rows |
 
@@ -330,6 +330,12 @@ keep their positions. Ordinary and strict forms agree on this positive-duration
 fragment. Zero or variable durations, smaller arrays and whole-constraint
 reification or negation keep the standard exact decompositions, including strict
 zero-task separation. Output reconstruction keeps the compiler's original mapping.
+
+Asserted undirected MiniZinc trees retain the root and the ordered node and edge
+selections in `klause_tree`. The library normalizes vertex identifiers to one-based
+positions. The selected edges must connect the selected vertices without cycles,
+and the root must name a selected vertex. The LP view keeps endpoint implications
+and the tree edge count as implied rows.
 
 Set universes and constant members require signed 32-bit values; ordering excludes
 `Int.MIN_VALUE`. Automaton indexes, inverse offsets and constant GCC occurrence

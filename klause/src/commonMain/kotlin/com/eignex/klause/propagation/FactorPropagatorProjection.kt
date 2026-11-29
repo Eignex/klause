@@ -12,6 +12,8 @@ import com.eignex.klause.factor.scheduling.*
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.symmetry.SymmetryPropagator
 import com.eignex.klause.factor.table.*
+import com.eignex.klause.factor.tree.RootedTree
+import com.eignex.klause.factor.tree.RootedTreePropagator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.RealConstants
@@ -143,6 +145,8 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is RealProduct, is ContinuousProduct -> NoPropagator
     is RealElement -> RealElementPropagator(this)
+
+    is RootedTree -> RootedTreePropagator(this)
 
     is ReifiedCardinality -> ReifiedCardinalityPropagator(auxBoolVar, literals, min, max, boolVars, intVars)
 
