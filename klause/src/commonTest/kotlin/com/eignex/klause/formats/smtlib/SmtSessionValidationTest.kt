@@ -45,7 +45,7 @@ class SmtSessionValidationTest {
             session.execute(SExprReader("(set-option :produce-models true) (check-sat) $command (get-model)"))
 
             assertEquals(3, replies.size, command)
-            assertContains(replies[1], "unsupported term 'match'", command)
+            assertContains(replies[1], "unsupported term 'match'", message = command)
             assertEquals("()", replies[2], command)
             assertEquals(1, checks, command)
         }

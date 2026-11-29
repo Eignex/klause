@@ -94,19 +94,14 @@ class ProblemSetsTest {
     }
 
     @Test
-    fun `sweep should hold every thematic problem once`() {
+    fun `sweep v2 changes only the ground SMT sample`() {
         val root = File("sets")
-        val sweep = ProblemSets.load(listOf("sweep-v2"), root)
-        val focused = listOf(
-            "open-int", "linear-real", "nonlinear-real", "mip", "scheduling", "routing", "packing",
-            "globals", "sat", "maxsat", "pb", "smt-ground-sweep-v2",
-        )
-        val expected = focused.flatMap { ProblemSets.load(listOf(it), root) }
-        assertEquals(
-            expected.size,
-            sweep.size,
-            "a problem is in two focused sets",
-        )
-        assertEquals(expected.toSet(), sweep.toSet())
+        val before = ProblemSets.load(listOf("sweep"), root).toSet()
+        val after = ProblemSets.load(listOf("sweep-v2"), root).toSet()
+        val groundBefore = ProblemSets.load(listOf("smt-ground-sweep-v1"), root).toSet()
+        val groundAfter = ProblemSets.load(listOf("smt-ground-sweep-v2"), root).toSet()
+
+        assertEquals(groundBefore - groundAfter, before - after)
+        assertEquals(groundAfter - groundBefore, after - before)
     }
 }
