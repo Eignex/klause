@@ -309,6 +309,7 @@ private fun LpEngine.solveSelectedCuts(
 
 private fun LpHintSink.recordPoint(engine: LpEngine, relaxation: LpRelaxation, result: FloatLpResult) {
     if (result.blocks > 1 && !engine.params.lpPlan.componentOwnership) {
+        if (!engine.hasComponentHintIncumbent()) return
         engine.noteNodeOverhead(1L)
         recordComponentValues(relaxation, result.primal)
         return

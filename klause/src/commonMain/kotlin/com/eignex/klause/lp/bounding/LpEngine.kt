@@ -1407,6 +1407,7 @@ internal class LpEngine(
 
     // Set by the search when LP branching is on; the engine only records into it.
     var lpHints: LpHintSink? = null
+    var hasComponentHintIncumbent: () -> Boolean = { false }
     private var lpBackjump: Learned? = null
 
     // Cutoff that reduced-cost fixing reads in place of a lower pruning cutoff, so fixings never depend on an
