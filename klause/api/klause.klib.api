@@ -19612,7 +19612,9 @@ final object com.eignex.klause.formats.json/JsonSchema { // com.eignex.klause.fo
 
 final object com.eignex.klause.formats.mps/Mps { // com.eignex.klause.formats.mps/Mps|null[0]
     final fun parse(com.eignex.util.io/CharSource): com.eignex.klause.formats.mps/MpsModel // com.eignex.klause.formats.mps/Mps.parse|parse(com.eignex.util.io.CharSource){}[0]
+    final fun parse(com.eignex.util.io/CharSource, com.eignex.klause.ir/SemanticOverrides): com.eignex.klause.formats.mps/MpsModel // com.eignex.klause.formats.mps/Mps.parse|parse(com.eignex.util.io.CharSource;com.eignex.klause.ir.SemanticOverrides){}[0]
     final fun parse(kotlin/String): com.eignex.klause.formats.mps/MpsModel // com.eignex.klause.formats.mps/Mps.parse|parse(kotlin.String){}[0]
+    final fun parse(kotlin/String, com.eignex.klause.ir/SemanticOverrides): com.eignex.klause.formats.mps/MpsModel // com.eignex.klause.formats.mps/Mps.parse|parse(kotlin.String;com.eignex.klause.ir.SemanticOverrides){}[0]
 }
 
 final object com.eignex.klause.formats.opb/Opb { // com.eignex.klause.formats.opb/Opb|null[0]

@@ -110,11 +110,11 @@ class MpsModeTest {
     }
 
     @Test
-    fun `a ray whose decimal slope violates a row should leave a numerical point without unboundedness`() {
+    fun `a ray whose binary64 coefficient slope violates a row should leave a numerical point`() {
         val source = File.createTempFile("mps-rounding-slope", ".mps").apply {
             writeText(
                 "ROWS\n N COST\n G R\n E E1\n E E2\nCOLUMNS\n X R 0.1 E1 1\n Y R 0.2 E2 1\n" +
-                    " Z COST -1 R -0.30000000000000001 E1 -1 E2 -1\nENDATA\n",
+                    " Z COST -1 R -0.30000000000000004 E1 -1 E2 -1\nENDATA\n",
             )
             deleteOnExit()
         }
@@ -426,7 +426,7 @@ class MpsModeTest {
             )
             deleteOnExit()
         }
-        assertFalse(Mps.parse(source.readText()).toProblem().sourceExact)
+        assertTrue(Mps.parse(source.readText()).toProblem().sourceExact)
         val loaded = MpsMode.newSession().load(source.absolutePath, CommonOptions().apply { exact = true })
 
         val text = captureStdout {
@@ -607,7 +607,7 @@ class MpsModeTest {
     }
 
     @Test
-    fun `complete search should report numerical decimal objective optimality`() {
+    fun `complete search should report numerical binary64 objective optimality`() {
         val mps = File.createTempFile("mpssourceobjective", ".mps").apply {
             writeText(
                 "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R -1\n" +
@@ -622,8 +622,9 @@ class MpsModeTest {
 
         assertTrue("s OPTIMUM FOUND" in text.lines(), text)
         assertTrue("optimizationStatus=tolerance-optimum" in text, text)
-        assertTrue("o 0.10000000000000000001" in text.lines(), text)
-        assertTrue("v I=0 X=0.1" in text.lines(), text)
+        val optimum = "0.1000000000000000055511151231257827021181583404541015625"
+        assertTrue("o $optimum" in text.lines(), text)
+        assertTrue("v I=0 X=$optimum" in text.lines(), text)
     }
 
     @Test
@@ -693,7 +694,7 @@ class MpsModeTest {
 
             assertTrue("s SATISFIABLE" in text.lines(), text)
             assertTrue(text.lines().any { it.startsWith("v ") }, text)
-            assertTrue("o 0.1" in text.lines(), text)
+            assertTrue("o 0.1000000000000000055511151231257827021181583404541015625" in text.lines(), text)
             assertFalse("s OPTIMUM FOUND" in text.lines(), text)
         }
     }
@@ -730,7 +731,7 @@ class MpsModeTest {
         }
 
         assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o -0.3" in text.lines(), text)
+        assertTrue("o -0.299999999999999988897769753748434595763683319091796875" in text.lines(), text)
     }
 
     @Test

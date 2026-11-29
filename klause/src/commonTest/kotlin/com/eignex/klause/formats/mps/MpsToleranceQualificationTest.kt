@@ -20,7 +20,7 @@ class MpsToleranceQualificationTest {
         val source = assertNotNull(Mps.parse(
             "ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 3.0000000000000001\nRHS\n RHS R 1\nENDATA",
         ).toLinearSourceProblem())
-        val expected = BigFraction.of(bigIntOf(9999999000000000L), bigIntOf(30000000000000001L))
+        val expected = BigFraction.of(bigIntOf(9999999L), bigIntOf(30000000L))
 
         val bound = source.toleranceQualification(ExecutionControl.Never)?.objectiveBound()
         val witness = assertNotNull(source.checkMpsWitness(listOf(expected)))
@@ -106,8 +106,8 @@ class MpsToleranceQualificationTest {
 
     @Test
     fun `zero tolerance should preserve the nominal feasible set`() {
-        val source = assertNotNull(Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA")
-            .toLinearSourceProblem(SemanticOverrides(feasibilityTolerance = SourceTolerance())))
+        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+        val source = assertNotNull(Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA", exact).toLinearSourceProblem())
 
         val qualified = source.toleranceQualification(ExecutionControl.Never)?.verify()
 
@@ -143,10 +143,10 @@ class MpsToleranceQualificationTest {
     @Test
     fun `slack reaching the next integer activity should not preserve the nominal row`() {
         val source = assertNotNull(Mps.parse(
-            "ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R 0.1\n" +
-                " J R 0.2\n M1 'MARKER' 'INTEND'\nRHS\n RHS R 0.15\nENDATA",
+            "ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R 0.125\n" +
+                " J R 0.25\n M1 'MARKER' 'INTEND'\nRHS\n RHS R 0.1875\nENDATA",
         ).toLinearSourceProblem(SemanticOverrides(feasibilityTolerance = SourceTolerance(
-            absolute = SemanticRational.of(BIG_ONE, bigIntOf(20)),
+            absolute = SemanticRational.of(BIG_ONE, bigIntOf(16)),
         ))))
 
         val qualified = source.toleranceQualification(ExecutionControl.Never)?.verify()
@@ -215,11 +215,12 @@ class MpsToleranceQualificationTest {
 
     @Test
     fun `tolerant crossed bounds should qualify only when the accepted interval stays empty`() {
-        val parsed = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 0\nBOUNDS\n LO B X 1\n UP B X 0\nENDATA")
+        val text = "ROWS\n N COST\nCOLUMNS\n X COST 0\nBOUNDS\n LO B X 1\n UP B X 0\nENDATA"
         val cases = listOf(SourceTolerance() to true, checkNotNull(mpsSemantics.feasibilityTolerance) to true,
             SourceTolerance(absolute = SemanticRational.ONE) to false)
         for ((policy, covered) in cases) {
-            val source = assertNotNull(parsed.toLinearSourceProblem(SemanticOverrides(feasibilityTolerance = policy)))
+            val parsed = Mps.parse(text, SemanticOverrides(feasibilityTolerance = policy))
+            val source = assertNotNull(parsed.toLinearSourceProblem())
 
             val qualified = source.toleranceQualification(ExecutionControl.Never)?.verify()
 
