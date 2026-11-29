@@ -302,6 +302,8 @@ fractional split and its direct child, in the original objective direction. Rece
 consistent observations predict the gains of a new split from its distances to the
 two integer alternatives. With insufficient history, a bounded probe can compare
 both sides of a candidate in private floating simplex state at the current query.
+Its cumulative grant earns credit from ordinary numerical work, and includes
+admission, preparation and the completed or interrupted child solves.
 Completed pairs supply ranking samples even if a later candidate exhausts the batch.
 A two-candidate attempt that exhausts its grant before completing any child
 retires cold two-candidate probes for the invocation. Two distinct parent

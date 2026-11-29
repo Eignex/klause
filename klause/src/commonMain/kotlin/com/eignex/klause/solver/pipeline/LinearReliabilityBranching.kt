@@ -23,7 +23,8 @@ private const val DISTANCE_TOLERANCE = 1e-6
 private const val MAX_CANDIDATES = 64
 private const val MAX_PROBE_BATCHES = 4
 private const val MAX_PROBE_WORK = 131_072L
-private const val MIN_PROBE_WORK = 8_192L
+private const val MIN_PROBE_WORK_PER_CANDIDATE = 65_536L
+private const val WORK_PER_PROBE_CREDIT = 32L
 private const val PROBE_BYTES_PER_WORK = 32L
 private const val ADMISSION_WORK = 1_024L
 
@@ -65,6 +66,8 @@ internal class LinearReliabilityBranching(
     private var stamp = 0L
     private var probeBatches = 0
     private var coldPairAvailable = true
+    private var probeWork = 0L
+    private var policyWork = 0L
 
     fun beginObservation() {
         if (stamp < Long.MAX_VALUE) stamp++
@@ -178,38 +181,47 @@ internal class LinearReliabilityBranching(
         if (candidates.size == 2 && !coldPairAvailable) return null
         if (probeBatches >= MAX_PROBE_BATCHES || !budget.optionalOperationAvailable || cancellation()) return null
         val allocationCapacity = funding.remainingAllocation / PROBE_BYTES_PER_WORK / 8L
-        val allowance = minOf(MAX_PROBE_WORK, funding.availableWork / 8L, allocationCapacity)
-        if (allowance < MIN_PROBE_WORK) return null
+        val ordinaryWork = funding.spent - probeWork - policyWork
+        val credit = ordinaryWork / WORK_PER_PROBE_CREDIT - probeWork
+        val allowance = minOf(MAX_PROBE_WORK, funding.availableWork / 8L, allocationCapacity, credit)
+        if (allowance < MIN_PROBE_WORK_PER_CANDIDATE * candidates.size) return null
         val allocation = allowance * PROBE_BYTES_PER_WORK
         if (!pay(8L, allocation)) return null
         probeBatches++
         observe("ProbeBatches", 1L)
         observe("ProbeAllocation", allocation)
-        return budget.runPairing(emptyList(), 0, cancellation) { token ->
-            observe("ProbeWork", ADMISSION_WORK)
-            val partial = ArrayList<LpDirectionalGain>(candidates.size)
-            var completed = 0
-            var decline: LpProbeDecline? = null
-            val complete = probe(candidates, allowance - ADMISSION_WORK, token) { metrics ->
-                budget.observe(preparation = metrics.preparationWork, floatWork = metrics.solveWork)
-                observe("ProbeWork", metrics.work)
-                observe("ProbeChildren", metrics.completed.toLong())
-                completed += metrics.completed
-                metrics.gainSample?.let {
-                    if (it.candidate == partial.size) partial.add(it.gain)
+        val before = funding.spent
+        try {
+            return budget.runPairing(emptyList(), 0, cancellation) { token ->
+                budget.observe(preparation = ADMISSION_WORK)
+                observe("ProbeWork", ADMISSION_WORK)
+                val partial = ArrayList<LpDirectionalGain>(candidates.size)
+                var completed = 0
+                var decline: LpProbeDecline? = null
+                val complete = probe(candidates, allowance - ADMISSION_WORK, token) { metrics ->
+                    budget.observe(preparation = metrics.preparationWork, floatWork = metrics.solveWork)
+                    observe("ProbeWork", metrics.work)
+                    observe("ProbeChildren", metrics.completed.toLong())
+                    completed += metrics.completed
+                    metrics.gainSample?.let {
+                        if (it.candidate == partial.size) partial.add(it.gain)
+                    }
+                    metrics.decline?.let {
+                        decline = it
+                        observe("ProbeDeclined" + it.name, 1L)
+                    }
                 }
-                metrics.decline?.let {
-                    decline = it
-                    observe("ProbeDeclined" + it.name, 1L)
+                if (token()) return@runPairing null
+                if (complete != null) return@runPairing complete
+                if (decline == LpProbeDecline.ALLOWANCE && candidates.size == 2 && completed == 0) {
+                    coldPairAvailable = false
+                    observe("ColdPairRetired", 1L)
                 }
+                partial.takeIf { it.isNotEmpty() &&
+                    (decline == LpProbeDecline.ALLOWANCE || decline == LpProbeDecline.CHILD) }
             }
-            if (token()) return@runPairing null
-            if (complete != null) return@runPairing complete
-            if (decline == LpProbeDecline.ALLOWANCE && candidates.size == 2 && completed == 0) {
-                coldPairAvailable = false
-                observe("ColdPairRetired", 1L)
-            }
-            partial.takeIf { it.isNotEmpty() && (decline == LpProbeDecline.ALLOWANCE || decline == LpProbeDecline.CHILD) }
+        } finally {
+            probeWork += funding.spent - before
         }
     }
 
@@ -224,6 +236,7 @@ internal class LinearReliabilityBranching(
         if (bytes > funding.remainingAllocation / 8L) return false
         if (bytes > 0L && !funding.reserveAllocation(bytes)) return false
         budget.observe(preparation = work)
+        policyWork += work
         observe("PolicyWork", work)
         return true
     }

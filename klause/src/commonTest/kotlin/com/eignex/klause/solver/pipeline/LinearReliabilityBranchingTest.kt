@@ -23,10 +23,13 @@ class LinearReliabilityBranchingTest {
     private val low = LpDirectionalGain(1.0, 1.0)
     private val high = LpDirectionalGain(3.0, 3.0)
 
-    private fun policy(): LinearReliabilityBranching {
+    private fun policy(ordinaryWork: Long = 8_000_000L): LinearReliabilityBranching {
         val scope = SourceScope(SourceRevision("branches", "exact"),
             objective = SourceObjective("cost", ObjectiveSense.MINIMIZE))
-        val funding = SourceLpFunding(10_000_000L, 100_000_000L).also { it.grant(10_000_000L) }
+        val funding = SourceLpFunding(20_000_000L, 100_000_000L).also {
+            it.charge(ordinaryWork)
+            it.grant(10_000_000L)
+        }
         return LinearReliabilityBranching(scope, SourceLpBudget(funding = funding), funding,
             ExecutionControl.Never) { _, _ -> }
     }
@@ -85,5 +88,20 @@ class LinearReliabilityBranchingTest {
         }
 
         assertEquals(1, attempts)
+    }
+
+    @Test
+    fun `a new invocation should keep source order until ordinary work can fund a probe`() {
+        val policy = policy(ordinaryWork = 0L)
+        var attempts = 0
+        val observe: LinearDirectionalProbe = { _, _, _, _ ->
+            attempts++
+            null
+        }
+
+        policy.beginObservation()
+        assertNull(policy.recommend(candidates, observe))
+
+        assertEquals(0, attempts)
     }
 }

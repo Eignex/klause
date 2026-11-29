@@ -68,8 +68,13 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val source = SourceProofContext(scope, (integers + reals).toSet(), premises,
             reals.associateWith { BigFraction.ofLong(weights[it.id]) })
         val params = TheoryParams(sourceCuts = false)
+        val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit).also {
+            it.charge(8_000_000L)
+        }
 
-        val result = LinearAuthorityInvocation(source, params, boundOrdered = true).use { it.run { _, _ -> } }
+        val result = LinearAuthorityInvocation(source, params, boundOrdered = true, funding = funding).use {
+            it.run { _, _ -> }
+        }
 
         val stages = assertNotNull(result.stats.smt.completeSearchStages)
         assertTrue(stages.getValue("numericalReliabilityCommittedChanges") > 0L)
