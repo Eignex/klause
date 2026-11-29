@@ -24,14 +24,15 @@ internal fun PropagationState.maintainGeneralCapWindow(
         learned.capWork += it
     }
     val retiredBefore = learned.retiredCount
-    try {
+    val completed = try {
         budget.visit(0L, 64L)
         learned.capRanking.advance(cap, learned.permanentClauseCount + learned.permanentArithmeticCount, budget,
             generalCapPolicy(budget, canDrop, keep))
     } catch (_: ReclamationPreparation.Deferred) {
-        learned.capPreparationDefers++
         // Completed row transactions retain their handles; each resumed row rechecks its current owners.
+        false
     }
+    if (!completed) learned.capPreparationDefers++
     return learned.retiredCount - retiredBefore
 }
 

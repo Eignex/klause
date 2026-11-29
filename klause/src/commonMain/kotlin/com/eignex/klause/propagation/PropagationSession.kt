@@ -1325,9 +1325,7 @@ class PropagationSession private constructor(
             learnedClauseCount > activeLearnedClauseCount
         ) {
             val cleanup = ReclamationPreparation(maxWork, maxScratchBytes, { cancelRequested }) { state.work += it }
-            try {
-                state.sweepRetiredLearnedMemory(cleanup)
-            } catch (_: ReclamationPreparation.Deferred) {
+            if (!state.sweepRetiredLearnedMemory(cleanup)) {
                 return LearnedReclamation(
                     if (cancelRequested) ReclamationStatus.CANCELLED else ReclamationStatus.DEFERRED,
                     work = work - start, continuationPending = cleanup.progressed && !cancelRequested)

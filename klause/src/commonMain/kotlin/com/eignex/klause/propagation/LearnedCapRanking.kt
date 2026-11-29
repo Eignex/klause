@@ -9,6 +9,7 @@ internal const val CAP_ROW_POLICY_WORK = 32L - CAP_ROW_INSPECTION_WORK
 internal interface LearnedCapPolicy {
     fun alive(index: Int): Boolean
     fun lbd(index: Int): Int
+    // A deferral leaves the current row pending without invoking its retention policy.
     fun prepare(index: Int): Boolean
     fun keep(index: Int): Boolean
     fun retire(index: Int): Boolean
@@ -70,7 +71,7 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
         sample.ownedReferences(this, 4L, protected)
     }
 
-    fun advance(cap: Int, fixedFloor: Int, budget: ReclamationPreparation, policy: LearnedCapPolicy) {
+    fun advance(cap: Int, fixedFloor: Int, budget: ReclamationPreparation, policy: LearnedCapPolicy): Boolean {
         prepared = -1
         while (true) {
             if ((stage == Stage.Collect || stage == Stage.Trim) && observedRetirementRevision != retirementRevision) {
@@ -90,8 +91,8 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
                         candidates.truncateTo(write)
                         reset()
                         passes++
-                        return
-                    } else collect(budget, policy)
+                        return true
+                    } else if (!collect(budget, policy)) return false
                 }
                 Stage.Admit -> admit(limit, budget, policy)
                 Stage.Up -> siftUp(budget, policy)
@@ -112,7 +113,7 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
         }
     }
 
-    private fun collect(budget: ReclamationPreparation, policy: LearnedCapPolicy) {
+    private fun collect(budget: ReclamationPreparation, policy: LearnedCapPolicy): Boolean {
         val index = candidates[read]
         budget.visit(CAP_ROW_INSPECTION_WORK)
         budget.visit(0L)
@@ -121,16 +122,12 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
         if (!alive) {
             read++
             policy.visited()
-            return
+            return true
         }
-        val funded = policy.prepare(index)
+        if (!policy.prepare(index)) return false
         budget.visit(0L)
-        prepared = if (funded) index else -1
-        if (!funded) {
-            candidates[write++] = index
-            floor++
-            stage = Stage.Trim
-        } else if (policy.keep(index)) {
+        prepared = index
+        if (policy.keep(index)) {
             candidates[write++] = index
             floor++
             stage = Stage.Trim
@@ -140,6 +137,7 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
         }
         read++
         policy.visited()
+        return true
     }
 
     private fun admit(limit: Int, budget: ReclamationPreparation, policy: LearnedCapPolicy) {

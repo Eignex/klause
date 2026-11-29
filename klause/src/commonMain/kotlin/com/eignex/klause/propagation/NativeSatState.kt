@@ -166,7 +166,7 @@ internal class NativeSatState(private val state: PropagationState) {
 
     private var retiredMetadataCount = 0
 
-    internal fun sweepRetiredMetadata(budget: ReclamationPreparation) {
+    internal fun sweepRetiredMetadata(budget: ReclamationPreparation): Boolean {
         if (metadata.hasEmptyReservation) {
             budget.visit(12L, 16L)
             budget.visit(0L)
@@ -174,7 +174,7 @@ internal class NativeSatState(private val state: PropagationState) {
             budget.advanced()
         }
         while (metadata.hasRetiredRows) {
-            budget.visit(20L, 16L)
+            if (!budget.tryVisit(20L, 16L)) return false
             budget.visit(0L)
             metadata.releaseRetired()
             retiredMetadataCount--
@@ -183,6 +183,7 @@ internal class NativeSatState(private val state: PropagationState) {
         metadata.sweepDirectory(budget)
         learnedPayloads.sweepDirectory(budget)
         if (retiredCount > 0) trimLearnedCandidates(capCandidates, budget)
+        return true
     }
 
     private fun enqueueRetiredMetadata(index: Int) {
@@ -692,20 +693,23 @@ internal class NativeSatState(private val state: PropagationState) {
                             }
                             if (!reserved || capRanking.hasPending) {
                                 if (capRanking.hasPending || learnedCount - retiredCount > cap) {
-                                    capRanking.advance(cap, permanentCount, budget, capPolicy(budget, canDrop, keep))
-                                    if (!capRanking.hasPending) active.trimReservations(budget)
+                                    if (advanceCapRanking(cap, budget, canDrop, keep)) active.trimReservations(budget)
                                 }
                             } else {
                                 val completion = active.usingBudget(budget) {
                                     active.advance(cap, nativePolicy, budget, capPolicy(budget, canDrop, keep, true))
                                 }
-                                if (completion == NativeCapIndex.Completion.Pass) capRanking.completedIndexedPass()
+                                when (completion) {
+                                    NativeCapIndex.Completion.Pass -> capRanking.completedIndexedPass()
+                                    NativeCapIndex.Completion.Deferred -> capPreparationDefers++
+                                    else -> Unit
+                                }
                             }
                         }
                     }
                     if (defaultCapIndex == null &&
                         (nativePolicy == null || capRanking.hasPending || learnedCount - retiredCount > cap)) {
-                        capRanking.advance(cap, permanentCount, budget, capPolicy(budget, canDrop, keep))
+                        advanceCapRanking(cap, budget, canDrop, keep)
                     }
                 }
             }
@@ -714,6 +718,17 @@ internal class NativeSatState(private val state: PropagationState) {
             // Heap steps and pending retirement keep their handles across roots.
         }
         return retiredCount - before
+    }
+
+    private fun advanceCapRanking(
+        cap: Int,
+        budget: ReclamationPreparation,
+        canDrop: (Int) -> Boolean,
+        keep: (Int) -> Boolean,
+    ): Boolean {
+        val completed = capRanking.advance(cap, permanentCount, budget, capPolicy(budget, canDrop, keep))
+        if (!completed) capPreparationDefers++
+        return completed
     }
 
     private fun capPolicy(
@@ -736,14 +751,20 @@ internal class NativeSatState(private val state: PropagationState) {
             capVisits++
         }
         override fun prepare(index: Int): Boolean {
-            protected = capProtected(index, budget, CAP_ROW_POLICY_WORK)
+            if (!budget.tryVisit(CAP_ROW_POLICY_WORK + 8L)) return false
+            budget.visit(0L)
+            protected = capProtected(index)
             prepared = index
             return true
         }
         override fun retire(index: Int): Boolean {
             if (indexed && metadata[index, NativeLearnedMetadata.STAGES] and CAP_KEEP != 0) return false
             if (!mayDrop(index)) return false
-            val pinned = if (!indexed && index == prepared) protected else capProtected(index, budget, 0L)
+            val pinned = if (!indexed && index == prepared) protected else {
+                budget.visit(8L)
+                budget.visit(0L)
+                capProtected(index)
+            }
             if (pinned) return false
             val watched = if (indexed && budget.supports(48L, 0L)) retiringWatchLiterals(index, budget) else {
                 if (indexed) defaultCapIndex?.prepareUntrackedRetirement(retiredCount + 1, budget)
@@ -781,13 +802,9 @@ internal class NativeSatState(private val state: PropagationState) {
         }
     }
 
-    private fun capProtected(index: Int, budget: ReclamationPreparation, work: Long): Boolean {
-        val length = literalCountOf(index)
-        budget.visit(work + 8L)
-        budget.visit(0L)
-        return length <= 1 || metadata[index, NativeLearnedMetadata.STAGES] and 2 != 0 ||
+    private fun capProtected(index: Int): Boolean =
+        literalCountOf(index) <= 1 || metadata[index, NativeLearnedMetadata.STAGES] and 2 != 0 ||
             metadata[index, NativeLearnedMetadata.BOOL_REASONS] > 0
-    }
 
     private fun retiringWatchLiterals(index: Int, budget: ReclamationPreparation): Long {
         budget.visit(8L)
