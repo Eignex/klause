@@ -1719,7 +1719,7 @@ class ExactLiraSearchComponent internal constructor(
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
         val probe = if (completeTraversalObserved) {
             ExactCertificationProbe(++certificationProbeVisit, context.decisionLevel, certificationProbePostBegin,
-                fine = false)
+                fine = true)
         } else null
         certificationProbe = probe
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
