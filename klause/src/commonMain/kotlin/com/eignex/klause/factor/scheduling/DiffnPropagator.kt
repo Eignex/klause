@@ -176,7 +176,10 @@ internal class DiffnPropagator(
         }
 
         fun cite(from: Long, to: Long, low: Long, high: Long, citeBox: (Int) -> Unit) {
-            val order = argsortBy(boxes.size) { a, b -> yStart[a].compareTo(yStart[b]) }
+            val order = argsortBy(boxes.size) { a, b ->
+                state.finiteWork.check()
+                yStart[a].compareTo(yStart[b])
+            }
             val selected = BooleanArray(boxes.size)
             var column = from
             while (true) {
@@ -184,7 +187,10 @@ internal class DiffnPropagator(
                 if (end >= to) break
                 column = end + 1L
             }
-            for (i in selected.indices) if (selected[i]) citeBox(boxes[i])
+            for (i in selected.indices) {
+                state.finiteWork.check()
+                if (selected[i]) citeBox(boxes[i])
+            }
         }
 
         private fun coverColumn(column: Long, low: Long, high: Long, order: IntArray, selected: BooleanArray): Long {
