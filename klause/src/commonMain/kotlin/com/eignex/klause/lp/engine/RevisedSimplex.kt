@@ -177,9 +177,14 @@ internal class RevisedSimplex(
     private val n = model.n
     private val numVars = model.numVars
     private val constructionState = model.exactState
+    private var objectiveCostColumn: Int? = null
     private var numerical = initialScaling?.also {
         require(it.source === model && (!it.applied || !allowUnscaledFallback))
     } ?: LpScalingView.create(model, scalingOptions)
+        set(value) {
+            if (!field.sharesCostsWith(value)) objectiveCostColumn = null
+            field = value
+        }
     private var continuationAvailable = false
     private var stoppedContinuationBasis: Basis? = null
 
@@ -865,6 +870,10 @@ internal class RevisedSimplex(
     private fun btranDense(b: DoubleArray, out: DoubleArray, carrier: IndexedVector): DoubleArray {
         requireFiniteRhs(b)
         carrier.scatter(b)
+        return btranPrepared(b, out, carrier)
+    }
+
+    private fun btranPrepared(b: DoubleArray, out: DoubleArray, carrier: IndexedVector): DoubleArray {
         chargeSolve(carrier, SimplexBasisOperation.DENSE_BTRAN)
         val solver = solver()
         val before = operationWork(solver)
@@ -951,17 +960,23 @@ internal class RevisedSimplex(
     }
 
     private fun duals(): DoubleArray {
+        val column = objectiveCostColumn ?: numerical.objectiveCostColumn().also { objectiveCostColumn = it }
         // Zero objective (the gated feasibility filter): the duals solve `Bᵀy = 0`, so the whole
         // BTRAN — a full pass over the factors, once per iteration — is a zero vector.
-        if (allZeroCost) {
+        if (column == NO_OBJECTIVE_COST) {
             dualValues.fill(0.0)
             return dualValues
+        }
+        if (column >= 0 && status[column] != VarStatus.BASIC) {
+            // The transpose call still supplies basis accounting and numerical quality checks.
+            dualRhs.fill(0.0)
+            dualVec.clear()
+            return btranPrepared(dualRhs, dualValues, dualVec)
         }
         for (i in 0 until m) dualRhs[i] = cost(basicVar[i])
         return btranDense(dualRhs, dualValues, dualVec)
     }
 
-    private val allZeroCost: Boolean get() = (0 until numVars).all { cost(it) == 0.0 }
     private fun resetGamma() = pricingState.resetReference()
 
     // Bound tightening keeps a parent's optimal basis dual-feasible, so a warm solve resumes in a few pivots. A
