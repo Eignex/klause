@@ -438,7 +438,7 @@ internal fun LpEngine.harvestRootCuts(
                 relaxation.sourceMap?.withCpBounds(relaxation.model, session)?.let(pool::remap)
                 pool.observe(result.primal)
                 resultObserved = true
-                val ctx = CutContext(problem, relaxation, result.primal, session, cancellation)
+                val ctx = CutContext(problem, relaxation, result.primal, session, cancellation, ::noteRootOverhead)
                 // Keep only cuts justified beyond the root box; open source sides can have invented endpoints.
                 val structural = separators.flatMap { constructCuts(it, ctx) }.mapNotNull {
                     when {

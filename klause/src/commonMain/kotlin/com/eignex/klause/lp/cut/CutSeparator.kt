@@ -25,6 +25,7 @@ internal class CutContext(
     val primal: DoubleArray,
     val session: PropagationSession,
     val cancellation: ExecutionControl = ExecutionControl.Never,
+    val onWork: (Long) -> Unit = {},
 ) {
     fun primalOf(col: Int): Double = if (col in primal.indices) primal[col] else 0.0
 
