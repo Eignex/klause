@@ -4,6 +4,7 @@ import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.scheduling.DiffnPropagator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.isClausal
 import com.eignex.klause.solver.selectedFactorProjections
@@ -187,7 +188,7 @@ class PropagationProblem private constructor(
             yield(null)
             for (fid in propagators.indices) {
                 val factor = problem.factors[fid]
-                if (factor is Diffn && factor.varSize) {
+                if ((factor is Diffn && factor.varSize) || (factor is DifferenceSystem && !factor.privateVertices)) {
                     for (step in preparation.prepareDiffnEndIndex()) yield(null)
                 }
                 val propagator = selection?.propagator(fid, preparation)
