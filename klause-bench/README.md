@@ -42,7 +42,7 @@ These manifests build `:klause-bench:installCliHarness` and run `LabAdapterKt` f
 `klause-bench/build/install/klause-bench-cli/lib/*`. That distribution contains the
 CLI driver and its shared recording helpers, without standalone profiling programs.
 Strict comparison identities cover every shipped bench class and dependency.
-Profiles and the other lab adapters use `:klause-bench:installDist`.
+Standalone profiles use `:klause-bench:installDist`.
 
 `ObjectiveSymmetryCapture` accepts exact `suite/problem` selections in a lab profile
 and records original-source identity, bounded default/protected preparation, and
@@ -672,6 +672,10 @@ for automatic SMT-LIB model requests. Request source validation with
 qualification. The diagnostic prehash uses 8 KiB reads; ordinary identity hashing
 uses 64 KiB reads. Both read the full plain source before the invocation timer, but
 they do not have identical IO call sizes.
+
+`lab/frozen-mps-linux.json` runs declared MPS benchmarks on Linux with the same
+CLI-only harness as `lab/bench-mps-linux.json`. Use it to compare frozen MPS sources
+without including standalone profiling classes in the adapter build identity.
 
 `scripts/source-eligibility.sh check DESCRIPTOR` applies the same descriptor rules before submission
 and checks each stored hash against the committed corpus index. `DESCRIPTOR` is a `cases` array, a bench

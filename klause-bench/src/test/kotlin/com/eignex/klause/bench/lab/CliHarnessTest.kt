@@ -51,7 +51,7 @@ class CliHarnessTest {
 
     @ParameterizedTest
     @ValueSource(strings = [
-        "lab.LabAdapterKt", "profile.HarnessRecording", "profile.SourcePreparationCapture",
+        "lab.LabAdapterKt", "lab.FrozenSourceAdapterKt", "profile.HarnessRecording", "profile.SourcePreparationCapture",
         "profile.SourcePreparationCapture\$PreparationEvent", "profile.SourcePreparationCapture\$span\$1",
     ])
     fun `CLI runtime loads its entry point and recording helpers`(name: String) {
@@ -63,7 +63,7 @@ class CliHarnessTest {
     @ParameterizedTest
     @ValueSource(strings = [
         "FixedWorkSatMeasurement", "OrdinaryArithmeticLearningProfile", "PreparedArithmeticLearningProfile",
-        "FinitePortfolioLpCapture",
+        "FinitePortfolioLpCapture", "MpsLpAdmission", "MpsLpQuery",
     ])
     fun `standalone profile programs remain outside the CLI runtime`(name: String) {
         val qualified = "com.eignex.klause.bench.profile.$name"
