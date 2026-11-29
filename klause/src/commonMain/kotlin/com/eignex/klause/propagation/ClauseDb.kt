@@ -186,7 +186,7 @@ internal fun PropagationState.addLearnedIntegerRow(
     work += rows.admissionWork
     rows.admit(propagator)
     if (roundedConflict) integerRoundedConflictAdmitted++
-    arithmeticLearningTrace?.stored(factor, "integer")
+    arithmeticLearningTrace?.stored(factor, "integer", roundedConflict)
 
     for (watch in propagator.initialIntEventWatches) work += intEvents.subscribeMidlife(watch, factor)
     if (row.guard != Lit.NONE) installLitWatch(row.guard xor 1, factor)

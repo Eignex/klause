@@ -161,7 +161,8 @@ internal object PortfolioArithmeticLearningCapture {
                                 captureFirstInteger = typed && kind != "pb" &&
                                     (traceMode == "first-integer" || attachment),
                                 captureFirstPb = typed && kind != "integer" && traceMode == "first-pb",
-                                captureFirstIntegerAttachment = attachment)
+                                captureFirstIntegerAttachment = attachment,
+                                captureFirstRoundedInteger = typed && traceMode == "first-rounded-integer")
                             capture.record("ordinary.session-created", sessions.size.toLong(),
                                 native.decisionLevel.toLong(), native.learnedClauseCount.toLong())
                             val entry = Observed(worker, ordered.size, native.decisionLevel,

@@ -1044,6 +1044,29 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a conflict pivot consequence should tighten a bound in a sibling branch`() {
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 4), IntDomain(0, 3), IntDomain(0, 3)), arrayOf(
+                Linear(intArrayOf(-3, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 1),
+                Linear(intArrayOf(8, 7, 7), intArrayOf(0, 1, 2), LinearOp.LE, 17),
+            ))).apply { enableIntegerRowLearning() }
+        val cp = CpSearchComponent(native)
+        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(1, 1)))
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(2, 1)))
+        val backjump = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(shared)).conflict
+        shared.popTo(backjump.decisionLevel)
+        assertIs<SearchLearnedConflictResult.Resume>(backjump.apply(shared))
+        shared.popTo(0)
+
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(2, 1)))
+
+        assertEquals(0L, native.intDomain(1).max)
+        assertTrue(native.explanationState.integerRoundedConflictLaterDeductions > 0)
+    }
+
+    @Test
     fun `integer rounding that loses conflict should retain clause fallback`() {
         val native = PropagationSession(Problem(0, 2, arrayOf(IntDomain(0, 3), IntDomain(0, 2)), arrayOf(
             Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 3),

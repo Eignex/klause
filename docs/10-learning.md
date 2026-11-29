@@ -535,6 +535,8 @@ applicability.
 Successful integer cancellation records the selected variable, source factor,
 historical deduction position and whether the reason needed mixed-integer rounding.
 These choices bind a long derivation without guessing its pivots from the final row.
+Conflict-side rounding records its pivot before cancellation. A focused capture can
+follow the first admitted row with that step through later bound deductions.
 
 ## Learned-clause retention
 
