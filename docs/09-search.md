@@ -865,6 +865,12 @@ even when neither box has a compulsory part. Strict boxes with a zero dimension
 still require pairwise separation. A zero dimension exempts a non-strict box from
 overlap.
 
+On each axis the variable-size sweep also measures the load across compulsory
+strips. Minimum rectangles crossing a strip need disjoint space on the other
+axis. If their minimum extents together with the moving rectangle exceed the
+band containing their placements, origins that cross the strip are excluded.
+The reason cites the active rectangles' origin bounds and minimum dimensions.
+
 Minimizing a single integer variable over scheduling globals raises its root lower
 bound by a strip-energy floor. Chains of two-variable unit-coefficient rows and
 maximum results prove which tasks end by the objective. Their energy from the

@@ -169,6 +169,18 @@ internal class DiffnPropagator(
             citeBox(j)
         }
 
+        fun projectedLoad(i: Int, lower: Boolean, exhausted: Boolean, obstacles: IntHashSet) {
+            if (lower || exhausted) ge(pos[i], lo(pos[i]))
+            if (!lower || exhausted) le(pos[i], hi(pos[i]))
+            ownDomain(opos[i])
+            citeSize(primary, i, least(primary, i))
+            citeSize(orthogonal, i, least(orthogonal, i))
+            for (obstacle in obstacles.toIntArray()) {
+                state.checkFiniteWork()
+                citeBox(obstacle)
+            }
+        }
+
         private fun citeBox(i: Int) {
             ownDomain(pos[i])
             ownDomain(opos[i])
@@ -198,7 +210,142 @@ internal class DiffnPropagator(
         // A shared movable origin can turn expansion into a bound crawl before the pair check sees the conflict.
         val expanded = varSize && coupledOrigins.all { state.intDomains[it].isFixed }
         return Sweep(state, factorId, xAxis = true, expanded).run() &&
-            Sweep(state, factorId, xAxis = false, expanded).run()
+            Sweep(state, factorId, xAxis = false, expanded).run() &&
+            (!expanded || n < 3 ||
+                (ProjectedLoad(state, xAxis = true).run() && ProjectedLoad(state, xAxis = false).run()))
+    }
+
+    private class LoadStrip(
+        val first: Long,
+        val last: Long,
+        val low: Long,
+        val high: Long,
+        val demand: ULong,
+        val count: Int,
+    )
+
+    // Minimum rectangles crossing one compulsory strip must fit disjointly on its other axis.
+    private inner class ProjectedLoad(private val state: PropagationState, private val xAxis: Boolean) {
+        private val primary = if (xAxis) x else y
+        private val orthogonal = if (xAxis) y else x
+        private val widths = LongArray(n)
+        private val heights = LongArray(n)
+        private val first = LongArray(n)
+        private val last = LongArray(n)
+        private val low = LongArray(n)
+        private val high = LongArray(n)
+
+        fun run(): Boolean {
+            val strips = strips()
+            if (strips.isEmpty()) return true
+            for (i in 0 until n) {
+                state.checkFiniteWork()
+                if (heights[i] > 0L && (!trim(i, strips, lower = true) || !trim(i, strips, lower = false))) {
+                    return false
+                }
+            }
+            return true
+        }
+
+        private fun strips(): List<LoadStrip> {
+            val events = LongArrayList()
+            for (i in 0 until n) {
+                state.checkFiniteWork()
+                val w = primary.minimum(state, i)
+                val h = orthogonal.minimum(state, i)
+                if (w <= 0L || h <= 0L) continue
+                val p = state.intDomains[primary.origins[i]]
+                val o = state.intDomains[orthogonal.origins[i]]
+                if (o.max > Long.MAX_VALUE - (h - 1L)) continue
+                widths[i] = w
+                heights[i] = h
+                first[i] = p.max
+                last[i] = lastCell(p.min, w)
+                low[i] = o.min
+                high[i] = lastCell(o.max, h)
+                if (first[i] > last[i]) continue
+                events.add(first[i])
+                if (last[i] < Long.MAX_VALUE) events.add(last[i] + 1L)
+            }
+            events.sort()
+            val result = ArrayList<LoadStrip>()
+            for (event in 0 until events.size) {
+                state.checkFiniteWork()
+                val from = events[event]
+                if (event + 1 < events.size && from == events[event + 1]) continue
+                val to = if (event + 1 < events.size) events[event + 1] - 1L else Long.MAX_VALUE
+                var bandLow = Long.MAX_VALUE
+                var bandHigh = Long.MIN_VALUE
+                var demand = 0uL
+                var count = 0
+                for (i in 0 until n) {
+                    state.checkFiniteWork()
+                    if (!active(i, from)) continue
+                    bandLow = minOf(bandLow, low[i])
+                    bandHigh = maxOf(bandHigh, high[i])
+                    demand = addDemand(demand, heights[i])
+                    count++
+                }
+                if (count >= 2) result.add(LoadStrip(from, to, bandLow, bandHigh, demand, count))
+            }
+            return result
+        }
+
+        private fun active(i: Int, at: Long): Boolean = heights[i] > 0L && at in first[i]..last[i]
+
+        private fun addDemand(demand: ULong, height: Long): ULong =
+            demand + minOf(ULong.MAX_VALUE - demand, height.toULong())
+
+        private fun overload(i: Int, strip: LoadStrip): Boolean {
+            val included = active(i, strip.first)
+            if (included && strip.count < 3) return false
+            val bandLow = minOf(strip.low, low[i])
+            val bandHigh = maxOf(strip.high, high[i])
+            val span = bandHigh.toULong() - bandLow.toULong()
+            val demand = if (included) strip.demand else addDemand(strip.demand, heights[i])
+            // Subtracting one from the capacity avoids wrapping on a full Long-width band.
+            return demand > 0uL && demand - 1uL > span
+        }
+
+        private fun trim(i: Int, strips: List<LoadStrip>, lower: Boolean): Boolean {
+            val origin = primary.origins[i]
+            val domain = state.intDomains[origin]
+            val old = if (lower) domain.min else domain.max
+            var next = old
+            var exhausted = false
+            var support: IntHashSet? = null
+            val order = if (lower) strips.indices else strips.indices.reversed()
+            for (k in order) {
+                state.checkFiniteWork()
+                val strip = strips[k]
+                val from = firstBlockedOrigin(strip.first, widths[i])
+                if (if (lower) from > next else strip.last < next) break
+                if (next !in from..strip.last || !overload(i, strip)) continue
+                if (state.currentLevel > 0) {
+                    val selected = support ?: IntHashSet().also { support = it }
+                    for (j in 0 until n) {
+                        state.checkFiniteWork()
+                        if (j != i && active(j, strip.first)) selected.add(j)
+                    }
+                }
+                if (if (lower) strip.last >= domain.max else from <= domain.min) {
+                    exhausted = true
+                    break
+                }
+                next = if (lower) strip.last + 1L else from - 1L
+            }
+            if (!exhausted && next == old) return true
+            val reason = support?.let {
+                Region(state, state.undo.size, state.currentLevel, xAxis).apply {
+                    projectedLoad(i, lower, exhausted, it)
+                }.literals()
+            }
+            if (exhausted) {
+                state.propagatorFailures[this@DiffnPropagator] = reason ?: IntArray(0)
+                return false
+            }
+            return if (lower) state.tightenIntMin(origin, next, reason) else state.tightenIntMax(origin, next, reason)
+        }
     }
 
     // Each obstacle forbids a rectangle in the target's origin space. The orthogonal intervals
