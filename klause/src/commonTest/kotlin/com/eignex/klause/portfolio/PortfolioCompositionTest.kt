@@ -609,6 +609,18 @@ class PortfolioCompositionTest {
     }
 
     @Test
+    fun `expanded discrete optimization should seat distinct complete recipes in extra local search slots`() {
+        val scenario = PortfolioScenario.sequential(Kind.COP, arms = 12)
+
+        val lateArms = PortfolioComposition.compose(scenario).drop(PortfolioScenario.DEFAULT_ARMS)
+
+        assertEquals(
+            listOf("selector-switch", "lp-aggressive", "linucb", "lp-lbtree", "free", "lp-conservative"),
+            lateArms.map { assertIs<BacktrackWorkerConfig>(it).label },
+        )
+    }
+
+    @Test
     fun `an injected backtrack recipe should repeat beside the curated local search`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
             .copy(btPool = listOf { BacktrackCatalog.byLabel("conflictDriven") })

@@ -700,11 +700,15 @@ ALNS arm. Optimization reads local search first and satisfaction complete search
 first. The best arm of a role is the first to declare it when the ranks are read one
 position at a time. The roster seats the best arm of each needed role, then fills the
 remaining slots by rank: the engines take turns, each seating its next unseated arm.
-Neither step reads the pool size or the core count, so among pools with more arms
-than cores a smaller roster is a prefix of a larger one. A pool with a core per arm
-reads no ALNS rank and is seated by the same rule. A rank that runs out repeats its
-recipes on fresh seeds; the annotation, the core worker and ALNS never repeat.
-Seated arms count toward the configured pool size.
+A pool with a core per arm reads no ALNS rank and is seated by the same rule. A rank
+that runs out repeats its recipes on fresh seeds; the annotation, the core worker
+and ALNS never repeat. Seated arms count toward the configured pool size.
+
+An expanded single-core mixed optimization pool over discrete columns preserves
+the default-size prefix. After seating by role and rank, it replaces rank-filled
+local-search seats beyond that prefix with eligible complete recipes absent from
+the roster, in complete rank order. Each replacement uses the seed of its seat.
+Named recipe pools keep their selected ranks.
 
 Each rank is its catalog's credit order restricted to eligible recipes. Three leads
 depend on the model: clausal satisfaction ranks its balanced clause-only recipe and

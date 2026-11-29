@@ -391,7 +391,24 @@ internal object PortfolioComposition {
         val annotated = scenario.annotationArm != null && scenario.btPool == null
         val relaxation = complete.arms.any { it.role == ArmRole.LpBounding }
         val needed = ArmRole.needed(scenario.kind, facts, annotated, relaxation)
-        return PortfolioRoster.seat(needed, ranks, scenario.arms, lead)
+        val seated = PortfolioRoster.seat(needed, ranks, scenario.arms, lead)
+        if (scenario.kind != Kind.COP || scenario.cores != 1 || facts.profile.realColumns ||
+            local.pinned || complete.pinned || seated.size <= PortfolioScenario.DEFAULT_ARMS
+        ) return seated
+
+        // Keep the first-solution pool and the seeds of its complete siblings and of the later ranked arms.
+        val usedLabels = seated.mapTo(HashSet()) { it.config.label }
+        val unusedComplete = complete.repeating.asSequence().map { it.make() }
+            .filter { usedLabels.add(it.label) }.iterator()
+        return seated.mapIndexed { index, arm ->
+            if (index >= PortfolioScenario.DEFAULT_ARMS && !arm.needed && arm.config is LocalSearchWorkerConfig &&
+                unusedComplete.hasNext()
+            ) {
+                declared(unusedComplete.next())
+            } else {
+                arm
+            }
+        }
     }
 
     private fun localRank(scenario: PortfolioScenario, facts: ProblemFacts): RosterRank {
