@@ -1,0 +1,310 @@
+@file:Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+
+package com.eignex.klause.bench.profile
+
+import com.eignex.klause.bench.catalog.Catalog
+import com.eignex.klause.bench.lab.configureLabPaths
+import com.eignex.klause.bench.metric.sha256
+import com.eignex.klause.bench.source.CorpusFetcher
+import com.eignex.klause.bench.source.CorpusFiles
+import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.formats.mps.toLinearSourceProblem
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.optimization.LinearAuthority
+import com.eignex.klause.lp.optimization.atScope
+import com.eignex.klause.lp.optimization.withLinearAuthority
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCondition
+import com.eignex.klause.solver.evidence.SourceCoordinate
+import com.eignex.klause.solver.evidence.SourceDerivation
+import com.eignex.klause.solver.evidence.SourceEvidence
+import com.eignex.klause.solver.evidence.SourceEvidenceCheck
+import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
+import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.ExecutionOptions
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
+import com.eignex.klause.solver.pipeline.IncumbentProximity
+import com.eignex.klause.solver.pipeline.LinearAuthorityInvocation
+import com.eignex.klause.solver.pipeline.OpenTheorySolveState
+import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
+import com.eignex.klause.solver.pipeline.SourceExecutionPolicy
+import com.eignex.klause.solver.pipeline.SourceExecutionRequest
+import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.incumbentCompletionCheck
+import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.io.File
+import kotlin.time.Duration.Companion.milliseconds
+
+internal object PrivateCompanionFrameReplay {
+    private const val SOURCE_SHA = "351ed046eb56e07662b3c2dba35800f5d2cee3fac18c1bd7fbc8dea4a0dcd8db"
+    private const val PIN_SHA = "764bf08c95902b0682beb86a7a92d3498072957d7a6448114df46fd36e07334e"
+    private const val CENTER = "1001001011011101111101111011110110101111101111111100111"
+    private const val ASPIRATION = "5105731590215866269/8796093022208000"
+    private val cutoff = BigFraction.of(bigIntOf(2553121107218655L), bigIntOf(4398046511104L))
+
+    @JvmStatic
+    fun main(args: Array<String>) {
+        configureLabPaths()
+        val out = File(requireNotNull(System.getenv("OUT"))).apply { mkdirs() }
+        require(args.isEmpty())
+        val reference = Catalog.uncapped("miplib3").problems.single { it.name == "egout" }
+        val bytes = CorpusFiles.open(CorpusFetcher.resolve(reference.source)).use { it.readNBytes(1_048_577) }
+        inspect(bytes, out)
+    }
+
+    internal fun inspect(bytes: ByteArray, out: File) {
+        require(sha256(bytes) == SOURCE_SHA)
+        val started = System.nanoTime()
+        val stop = ExecutionControl.after(30_000.milliseconds)
+        val source = requireNotNull(Mps.parse(bytes.decodeToString()).toLinearSourceProblem(cancellation = stop))
+        require(source.objective?.sense == ObjectiveSense.MINIMIZE)
+        val interpretation = source.semantics.effective
+        val feasibility = requireNotNull(interpretation.feasibilityTolerance)
+        val optimality = requireNotNull(interpretation.optimalityTolerance)
+        val absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000L))
+        val relativeGap = SemanticRational.of(bigIntOf(1L), bigIntOf(10_000L))
+        require(feasibility.absolute == absolute && feasibility.relative == SemanticRational.ZERO)
+        require(optimality.absolute == absolute && optimality.relative == relativeGap)
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, maximize = false, cancellation = stop))
+        val policy = SourceExecutionPolicy()
+        val request = SourceExecutionRequest(invocation, policy,
+            ExecutionOptions.parse(listOf("portfolio-progress=false")),
+            finiteRequest = { shape ->
+                policy.finiteRequest(shape, FiniteEngine.MIXED, cancellation = stop, randomSeed = 1, prepareOnly = true)
+            }, cores = 1, randomSeed = 1, timeout = stop, cancellation = stop)
+        val finite = SourceSetup.execute(request, SourceExecutionCallbacks()) as SourceExecutionResult.Finite
+        require(finite.result.outcome == FiniteSolveOutcome.PreparedOnly)
+        val prepared = finite.result.preparation
+        val model = prepared.executableProblem()
+        require(model.numBoolVars == 0 && model.numIntVars == 55 && model.numRealVars == 87)
+        val objective = requireNotNull(prepared.objective)
+        val working = JointRepairLpCapture.captureContext(model, objective, stop)
+        require(working.scope.revision.semantics == "klause-ir-exact-v1" &&
+            working.scope.objective?.sense == ObjectiveSense.MINIMIZE && working.scope.condition == SourceCondition())
+        val integers = CENTER.map { it.digitToInt().toLong() }.toLongArray()
+        val center = Sample(BooleanArray(0), integers, DoubleArray(model.numRealVars))
+        val pins = linkedMapOf<SourceCoordinate, BigFraction>()
+        for (id in CENTER.indices) {
+            if (id != 0 && id != 14) {
+                pins[SourceCoordinate(SourceCoordinate.Kind.Integer, id)] = BigFraction.ofLong(integers[id])
+            }
+        }
+        val pinCsv = pins.entries.joinToString(",") { (coord, value) -> "${coord.id}=$value" }
+        require(sha256(pinCsv.encodeToByteArray()) == PIN_SHA)
+        require(IncumbentProximity.radius(model.numIntVars) == 6)
+        val receiving = working.atScope(working.scope.copy(condition = SourceCondition(lower = pins, upper = pins)))
+        require(receiving.scope.condition.lower.entries.toList() == pins.entries.toList() &&
+            receiving.scope.condition.upper.entries.toList() == pins.entries.toList())
+        val originalCheck = requireNotNull(invocation.linearSource).incumbentCompletionCheck(prepared.sourceMapping)
+        val frame = frameText(working)
+        out.resolve("working-frame.txt").writeText(frame)
+        out.resolve("frame.json").writeText(buildJsonObject {
+            put("sourceSha256", SOURCE_SHA)
+            put("workingFrameSha256", sha256(frame.encodeToByteArray()))
+            put("workingRevision", working.scope.revision.identity)
+            put("archivedProposal", 4)
+            put("archivedQuery", 4)
+            put("pins", pinCsv)
+            put("pinSha256", PIN_SHA)
+            put("center", CENTER)
+            put("radius", 6)
+            put("cutoff", cutoff.toString())
+            put("aspiration", ASPIRATION)
+            put("direction", ObjectiveSense.MINIMIZE.name)
+            put("sourcePremises", working.premises.size)
+            put("coordinates", working.coordinates.size)
+            put("sharedPreparationNanos", System.nanoTime() - started)
+            put("archivedWarmStateAvailable", false)
+            put("externalMpsCheckerSupported", false)
+            put("feasibilityAbsoluteTolerance", "1/10000000")
+            put("feasibilityRelativeTolerance", "0")
+            put("optimalityAbsoluteTolerance", "1/10000000")
+            put("optimalityRelativeTolerance", "1/10000")
+        }.toString())
+        out.resolve("arms.jsonl").bufferedWriter().use { result ->
+            for ((repeat, order) in listOf(listOf(false, true), listOf(true, false)).withIndex()) {
+                for (cuts in order) {
+                    result.appendLine(runArm(working, receiving, center, request, stop, cuts, repeat, originalCheck,
+                        prepared.reconstruct))
+                    result.flush()
+                }
+            }
+        }
+    }
+
+    private fun runArm(
+        working: SourceProofContext,
+        receiving: SourceProofContext,
+        center: Sample,
+        request: SourceExecutionRequest,
+        containingStop: ExecutionControl,
+        cuts: Boolean,
+        repeat: Int,
+        originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
+        lift: (Sample) -> Sample,
+    ): String {
+        val started = System.nanoTime()
+        val stop = ExecutionControl.after(4_000.milliseconds) or containingStop
+        val params = request.theory.copy(randomSeed = 8, timeout = stop, cancellation = stop,
+            sourceLpWorkLimit = request.theory.sourceLpWorkLimit / 2,
+            sourceLpAllocationLimit = request.theory.sourceLpAllocationLimit / 2,
+            sourceIncumbentCompletion = false, sourceRefutationCenterStep = false)
+        val state = OpenTheorySolveState(params)
+        val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
+        val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
+            onWork = { state.smt.observeSourceLp(it) }, funding = funding)
+        funding.grant(20_000_000L)
+        val preparationCharge = 1L + receiving.scope.condition.coordinateRestrictionCount
+        budget.observe(preparation = 16L * preparationCharge)
+        funding.charge(0L, 256L * preparationCharge)
+        val query = requireNotNull(IncumbentProximity.prepare(receiving, center, cutoff, budget, stop,
+            relativeImprovement = false))
+        val objective = requireNotNull(query.scope.objective)
+        require(objective.identity.substringAfter("/proximity/") == "$CENTER/6/$ASPIRATION") {
+            "prepared scope drifted from lab 13824: ${objective.identity}"
+        }
+        require(objective.sense == ObjectiveSense.MINIMIZE &&
+            query.objective == receiving.objective && query.objectiveConstant == receiving.objectiveConstant)
+        val target = query.premises.getValue("incumbent-proximity-target").inequality
+        val radius = query.premises.getValue("incumbent-proximity-radius").inequality
+        val hamming = CENTER.withIndex().associate { (id, bit) ->
+            SourceCoordinate(SourceCoordinate.Kind.Integer, id) to BigFraction.ofLong(if (bit == '1') -1L else 1L)
+        }
+        require(target.coefficients == working.objective && target.rhs.toString() == ASPIRATION && !target.strict)
+        require(radius.coefficients == hamming &&
+            radius.rhs == BigFraction.ofLong(6L - CENTER.count { it == '1' }) && !radius.strict)
+        require(query.scope.condition == receiving.scope.condition)
+        val authority = LinearAuthority(budget, retainLp = true, aggregateCuts = params.sourceAggregateCuts)
+        val checksStarted = System.nanoTime()
+        val consultations = mutableListOf<String>()
+        val verification = SourceEvidenceVerifier(working.withLinearAuthority())
+        val search = LinearAuthorityInvocation(query, params, state = state, borrowedAuthority = authority,
+            boundOrdered = true, guidance = true, funding = funding, cuts = cuts, useSourceGap = false,
+            guideIncumbent = false, proximityCenter = center, proximityRounding = true,
+            boundProximityFloatToOffer = true, borrowedBudget = budget)
+        var workingCheck: SourceEvidenceCheck? = null
+        var originalChecked = false
+        var publicationNanos = 0L
+        var publicationWork = 0L
+        var checkedValue: BigFraction? = null
+        var liftedPoint: Sample? = null
+        var disposition = "consultation-limit"
+        try {
+            for (attempt in 1..12) {
+                if (stop()) {
+                    disposition = "time-limit"
+                    break
+                }
+                val before = search.work
+                val result = search.runSlice(ExecutionControl { search.hasIncumbent }, 10L, 64L) { _, _ -> }
+                consultations.add("$attempt:${search.work - before}:${budget.measuredPreparationWork}:" +
+                    "${budget.measuredFloatWork}:${budget.measuredBoundCertificationWork}")
+                val snapshot = result ?: search.snapshot(TerminationReason.BudgetExhausted)
+                val sample = snapshot.incumbent
+                val value = snapshot.value
+                if (sample != null && value != null) {
+                    val checkStarted = System.nanoTime()
+                    val checking = object : ExecutionControl() {
+                        override fun isCancelled(): Boolean {
+                            charge(1L)
+                            return stop() || funding.exhausted
+                        }
+
+                        override fun deadline() = stop.deadline()
+
+                        override val accounting = WorkMeter { units ->
+                            publicationWork += units
+                            budget.observe(boundCertification = units)
+                        }
+                    }
+                    val evidence = SourceEvidence(working.scope, SourceClaim.Witness(sample),
+                        SourceDerivation.SourceWitness)
+                    workingCheck = verification.verify(evidence, checking)
+                    originalChecked = workingCheck == SourceEvidenceCheck.Checked && value < cutoff &&
+                        originalCheck(sample, value, checking) && !checking()
+                    publicationNanos = System.nanoTime() - checkStarted
+                    checkedValue = value.takeIf { originalChecked }
+                    if (originalChecked) liftedPoint = lift(sample)
+                    disposition = if (originalChecked) "lifted-original-checked" else "publication-unaccepted"
+                    break
+                }
+                if (result != null) {
+                    disposition = result.reason.toString()
+                    break
+                }
+            }
+        } finally {
+            search.close()
+            authority.close()
+        }
+        val counters = search.stats.smt.completeSearchStages.orEmpty().toSortedMap()
+        return buildJsonObject {
+            put("repeat", repeat)
+            put("arm", if (cuts) "generated-rows" else "original-rows")
+            put("archivedProposal", 4)
+            put("archivedQuery", 4)
+            put("cuts", cuts)
+            put("disposition", disposition)
+            put("scopeObjective", objective.sense.name)
+            put("affineObjective", "working-source-objective")
+            put("workingCheck", workingCheck?.toString())
+            put("originalChecked", originalChecked)
+            put("liftedAcceptedWorkingObjective", checkedValue?.toString())
+            liftedPoint?.let { point ->
+                put("liftedIntegers", JsonArray(point.ints.map(::JsonPrimitive)))
+                put("liftedReals", JsonArray(requireNotNull(point.exactReals).map { JsonPrimitive(it.toString()) }))
+            }
+            put("querySetupNanos", checksStarted - started)
+            put("totalNanos", System.nanoTime() - started)
+            put("publicationNanos", publicationNanos)
+            put("publicationWork", publicationWork)
+            put("lpOperations", budget.operations)
+            put("lpActiveNanos", budget.activeNanos)
+            put("lpPreparationWork", budget.measuredPreparationWork)
+            put("lpFloatWork", budget.measuredFloatWork)
+            put("lpContinuationWork", budget.measuredContinuationWork)
+            put("lpRefinementWork", budget.measuredRefinementWork)
+            put("lpBoundCertificationWork", budget.measuredBoundCertificationWork)
+            put("lpConflictCertificationWork", budget.measuredConflictCertificationWork)
+            put("fundedWork", funding.spent)
+            put("fundedAllocation", funding.allocated)
+            put("consultations", JsonArray(consultations.map(::JsonPrimitive)))
+            put("stages", buildJsonObject { counters.forEach { (key, value) -> put(key, value) } })
+        }.toString()
+    }
+
+    private fun frameText(context: SourceProofContext): String = buildString {
+        appendLine(context.scope.revision.semantics)
+        appendLine(context.scope.objective?.sense)
+        appendLine(context.coordinates.joinToString(",") { "${it.kind.name}:${it.id}" })
+        appendLine("${context.objectiveConstant} ${coefficients(context.objective)}")
+        for ((name, premise) in context.premises) {
+            val row = premise.inequality
+            appendLine("$name ${row.strict} ${row.rhs} ${premise.guards} " +
+                "${coefficients(premise.integerPins)} ${coefficients(row.coefficients)}")
+        }
+    }
+
+    private fun coefficients(values: Map<SourceCoordinate, BigFraction>): String =
+        values.entries.joinToString(",") { (coordinate, value) -> "${coordinate.kind.name}:${coordinate.id}=$value" }
+}

@@ -62,11 +62,7 @@ internal object JointRepairLpCapture {
         val objective = requireNotNull(preparation.objective)
         require(model.numBoolVars == 0 && model.numIntVars > 0 && model.numRealVars > 0)
         require(model.numIntVars + model.numRealVars <= 4096 && model.numFactors <= 16384 && !stop())
-        val companionType = Class.forName(PIPELINE + "FiniteNumericalCompanions")
-        val companion = companionType.getField("Companion").get(null)
-        val captureContext = companion.javaClass.declaredMethods.single { it.name == "captureContext" }
-            .apply { isAccessible = true }
-        val context = requireNotNull(captureContext.invoke(companion, model, objective, stop))
+        val context = captureContext(model, objective, stop)
         val original = requireNotNull(call(invocation, "getLinearSource"))
         val checker = Class.forName(PIPELINE + "FiniteIncumbentCompletionKt").methods.single {
             it.name == "incumbentCompletionCheck" && it.parameterTypes.first().simpleName == "PreparedLinearSource"
@@ -75,7 +71,7 @@ internal object JointRepairLpCapture {
         val params = TheoryParams(timeout = active, randomSeed = seed + 9,
             sourceLpWorkLimit = 500_000_000L, sourceLpAllocationLimit = 256L * 1024 * 1024,
             sourceIncumbentCompletion = true)
-        val owner = openOwner(model, context as SourceProofContext, objective, params, active, checker)
+        val owner = openOwner(model, context, objective, params, active, checker)
         val window = ConditionWindow(limit)
         val authority = requireNotNull(field(owner, "authority"))
         val budget = requireNotNull(field(owner, "budget"))
@@ -297,6 +293,14 @@ internal object JointRepairLpCapture {
             if (index + 1 == observerComponent) observe else call(context, "component${index + 1}")
         }
         return requireNotNull(copy.invoke(context, *arguments))
+    }
+
+    internal fun captureContext(model: Problem, objective: LinearObjective, stop: ExecutionControl): SourceProofContext {
+        val companionType = Class.forName(PIPELINE + "FiniteNumericalCompanions")
+        val companion = companionType.getField("Companion").get(null)
+        val capture = companion.javaClass.declaredMethods.single { it.name == "captureContext" }
+            .apply { isAccessible = true }
+        return capture.invoke(companion, model, objective, stop) as SourceProofContext
     }
 
     internal fun openOwner(
