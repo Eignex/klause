@@ -70,8 +70,8 @@ internal fun MpsModel.effectiveVariableBounds(
             range.lower?.let { MpsSourceNumber.bound(BigFraction.of(it.numerator, it.denominator)) } to
                 range.upper?.let { MpsSourceNumber.bound(BigFraction.of(it.numerator, it.denominator)) }
         }
-        bounds += if (original.first.finiteMps(infinite)?.fraction == replacement.first?.fraction &&
-            original.second.finiteMps(infinite)?.fraction == replacement.second?.fraction
+        bounds += if (original.first.finiteMps(infinite) == replacement.first?.fraction &&
+            original.second.finiteMps(infinite) == replacement.second?.fraction
         ) original else replacement
     }
     return bounds.takeUnless { cancellation() }

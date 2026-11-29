@@ -6,13 +6,8 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.lineSequence
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_TEN
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.parseBigInt
-import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
 /** Raised when an MPS file is malformed or uses a construct outside the supported subset. */
@@ -54,14 +49,14 @@ object Mps {
 
     private class Row(val name: String, val type: RowType) {
         val coeffs = LinkedHashMap<Int, MpsSourceNumber>()
-        var rhs = MpsSourceNumber.parsed(BigFraction.ZERO)
+        var rhs = MpsSourceNumber.ZERO
         var range: MpsSourceNumber? = null
         var indicator: MpsIndicator? = null
     }
 
     private class Var(val name: String, val index: Int) {
         var integer = false
-        var lower: MpsSourceNumber? = MpsSourceNumber.parsed(BigFraction.ZERO)
+        var lower: MpsSourceNumber? = MpsSourceNumber.ZERO
         var upper: MpsSourceNumber? = null // +infinity by default
         var explicitLower = false
         var explicitUpper = false
@@ -279,7 +274,7 @@ object Mps {
         applyBound(
             v,
             type,
-            if (valueless) MpsSourceNumber.parsed(BigFraction.ZERO) else parseNum(fields.last(), "bound value", true),
+            if (valueless) MpsSourceNumber.ZERO else parseNum(fields.last(), "bound value", true),
         )
     }
 
@@ -288,7 +283,7 @@ object Mps {
             "UP" -> {
                 v.upper = value
                 v.explicitUpper = true
-                if (value.fraction.signum() < 0 && !v.explicitLower) v.lower = null
+                if (value.sign < 0 && !v.explicitLower) v.lower = null
             }
 
             "LO" -> {
@@ -322,8 +317,8 @@ object Mps {
 
             "BV" -> {
                 v.integer = true
-                v.lower = MpsSourceNumber.parsed(BigFraction.ZERO)
-                v.upper = MpsSourceNumber.parsed(BigFraction.ONE)
+                v.lower = MpsSourceNumber.ZERO
+                v.upper = MpsSourceNumber.ONE
                 v.explicitLower = true
                 v.explicitUpper = true
             }
@@ -353,7 +348,7 @@ object Mps {
     ): MpsModel {
         vars.forEach { v ->
             if (v.integer && !v.explicitLower && !v.explicitUpper) {
-                v.upper = MpsSourceNumber.parsed(BigFraction.ONE)
+                v.upper = MpsSourceNumber.ONE
             }
         }
         // The retained linear source admits integer triggers only, so a continuous one is malformed input.
@@ -366,29 +361,36 @@ object Mps {
             }
         }
         val variables = vars.map { MpsVar(it.name, it.integer, it.lower?.double, it.upper?.double) }
-        val constraints = rows.filter { it.type == RowType.LE || it.type == RowType.GE || it.type == RowType.EQ }
-            .map { row ->
-                val indices = row.coeffs.keys.toIntArray()
-                val coeffs = DoubleArray(indices.size) { row.coeffs.getValue(indices[it]).double }
-                val (lo, hi) = bounds(row)
-                MpsConstraint(row.name, indices, coeffs, lo?.double, hi?.double, row.indicator)
-            }
+        val constraints = ArrayList<MpsConstraint>()
+        val constraintCoefficients = ArrayList<List<MpsSourceNumber>>()
+        val constraintBounds = ArrayList<Pair<MpsSourceNumber?, MpsSourceNumber?>>()
+        for (row in rows) {
+            if (row.type == RowType.OBJECTIVE || row.type == RowType.FREE) continue
+            val indices = row.coeffs.keys.toIntArray()
+            val coefficients = row.coeffs.values.toList()
+            val coeffs = DoubleArray(indices.size) { coefficients[it].double }
+            val bounds = bounds(row)
+            constraints += MpsConstraint(row.name, indices, coeffs, bounds.first?.double, bounds.second?.double,
+                row.indicator)
+            constraintCoefficients += coefficients
+            constraintBounds += bounds
+        }
+        // An objective RHS `b` names a constant `-b` on the objective's value (it sits on the rhs side).
+        val objectiveConstant = objectiveRow?.rhs?.negated() ?: MpsSourceNumber.ZERO
+        val objectiveCoefficients = objectiveRow?.coeffs?.values?.toList().orEmpty()
         val objective = if (objectiveRow == null) {
             MpsObjective("", IntArray(0), DoubleArray(0), 0.0)
         } else {
             val indices = objectiveRow.coeffs.keys.toIntArray()
-            val coeffs = DoubleArray(indices.size) { objectiveRow.coeffs.getValue(indices[it]).double }
-            // An objective RHS `b` names a constant `-b` on the objective's value (it sits on the rhs side).
-            MpsObjective(objectiveRow.name, indices, coeffs, objectiveRow.rhs.negated().double)
+            val coeffs = DoubleArray(indices.size) { objectiveCoefficients[it].double }
+            MpsObjective(objectiveRow.name, indices, coeffs, objectiveConstant.double)
         }
         val source = MpsSourceNumbers(
             vars.map { it.lower to it.upper },
-            rows.filter { it.type == RowType.LE || it.type == RowType.GE || it.type == RowType.EQ }
-                .map { row -> row.coeffs.values.toList() },
-            rows.filter { it.type == RowType.LE || it.type == RowType.GE || it.type == RowType.EQ }
-                .map(::bounds),
-            objectiveRow?.coeffs?.values?.toList() ?: emptyList(),
-            objectiveRow?.rhs?.negated() ?: MpsSourceNumber.parsed(BigFraction.ZERO),
+            constraintCoefficients,
+            constraintBounds,
+            objectiveCoefficients,
+            objectiveConstant,
             explicitVariableRanges = vars.map { it.explicitLower || it.explicitUpper },
         )
         return MpsModel(name, sense, objective, variables, constraints, mpsSemantics).withSourceNumbers(source)
@@ -413,11 +415,10 @@ object Mps {
         rhs: MpsSourceNumber,
         range: MpsSourceNumber,
     ): Pair<MpsSourceNumber?, MpsSourceNumber?> {
-        val abs = range.absolute()
         return when (type) {
-            RowType.LE -> rhs.minus(abs) to rhs
-            RowType.GE -> rhs to rhs.plus(abs)
-            RowType.EQ -> if (range.fraction.signum() >= 0) rhs to rhs.plus(range) else rhs.plus(range) to rhs
+            RowType.LE -> rhs.minus(range.absolute()) to rhs
+            RowType.GE -> rhs to rhs.plus(range.absolute())
+            RowType.EQ -> if (range.sign >= 0) rhs to rhs.plus(range) else rhs.plus(range) to rhs
             else -> null to null
         }
     }
@@ -443,38 +444,23 @@ object Mps {
         if (digits.isEmpty() || digits.any { it !in '0'..'9' }) {
             invalidNumber(role, token)
         }
-        var numerator = parseBigInt(digits)
-        if (negative) numerator = -numerator
-        if (numerator == BIG_ZERO) return MpsSourceNumber.parsed(BigFraction.ZERO, projection)
+        val significand = if (dot < 0) mantissa.toLongOrNull() else digits.toLongOrNull()?.let {
+            if (negative) -it else it
+        }
+        if (significand == 0L) return MpsSourceNumber.decimal(0L, 0, projection)
         val decimalPlaces = if (dot < 0) 0L else (unsigned.length - dot - 1).toLong()
         if (exponent < Long.MIN_VALUE + decimalPlaces) invalidNumber(role, token)
         val scale = exponent - decimalPlaces
         if (scale !in -MAX_EXACT_DECIMAL_SCALE.toLong()..MAX_EXACT_DECIMAL_SCALE.toLong()) {
             invalidNumber(role, token)
         }
-        val power = decimalPower(kotlin.math.abs(scale).toInt())
-        val fraction = if (scale >= 0) {
-            BigFraction.of(numerator * power, BIG_ONE)
-        } else {
-            BigFraction.of(numerator, power)
-        }
-        return MpsSourceNumber.parsed(fraction, projection)
+        if (significand != null) return MpsSourceNumber.decimal(significand, scale.toInt(), projection)
+        val wide = parseBigInt(digits)
+        return MpsSourceNumber.decimal(if (negative) -wide else wide, scale.toInt(), projection)
     }
 
     private fun invalidNumber(role: String, token: String): Nothing =
         throw MpsFormatException("$role must be a finite number: '$token'")
-
-    private fun decimalPower(exponent: Int): BigInt {
-        var remaining = exponent
-        var factor = BIG_TEN
-        var result = BIG_ONE
-        while (remaining > 0) {
-            if (remaining and 1 == 1) result *= factor
-            remaining = remaining ushr 1
-            if (remaining > 0) factor *= factor
-        }
-        return result
-    }
 }
 
 private inline fun mpsErrorIf(condition: Boolean, message: () -> String) {

@@ -334,6 +334,17 @@ class MpsCompilerSourceTest {
     }
 
     @Test
+    fun `the tolerance check should reject a large activity rounded onto the row bound`() {
+        val source = assertNotNull(Mps.parse(
+            "ROWS\n E R\nCOLUMNS\n X R 1.00000000000000011\nRHS\n RHS R 1000000000\nENDATA",
+        ).toLinearSourceProblem())
+
+        val witness = source.checkMpsWitness(listOf(BigFraction.ofLong(1_000_000_000L)))
+
+        assertNull(witness)
+    }
+
+    @Test
     fun `the tolerance check should read a coefficient past binary64 range at its exact value`() {
         // The two entries sum to 2e308, which no binary64 holds.
         val source = assertNotNull(Mps.parse(

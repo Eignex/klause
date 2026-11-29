@@ -168,14 +168,14 @@ class MpsTest {
     @Test
     fun `unchanged copies should retain exact sums with overflowing projections`() {
         val parsed = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1e308\n X COST 1e308\nENDATA")
+        val copied = parsed.copy(name = "copy")
 
-        val source = assertNotNull(parsed.copy(name = "copy").toLinearSourceProblem(
-            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
-        ))
-
-        val witness = assertNotNull(source.checkMpsWitness(listOf(BigFraction.ONE)))
-
-        assertEquals("2" + "0".repeat(308), witness.objective.toString())
+        val policies = listOf(SemanticOverrides(), SemanticOverrides(feasibilityTolerance = SourceTolerance()))
+        for (policy in policies) {
+            val source = assertNotNull(copied.toLinearSourceProblem(policy))
+            val witness = assertNotNull(source.checkMpsWitness(listOf(BigFraction.ONE)))
+            assertEquals("2" + "0".repeat(308), witness.objective.toString())
+        }
     }
 
     @Test
