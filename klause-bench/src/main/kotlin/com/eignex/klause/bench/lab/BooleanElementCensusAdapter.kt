@@ -50,12 +50,13 @@ fun main(args: Array<String>) {
 
 internal object BooleanElementCensusSuite : BenchSuite {
     private val recordJson = Json { encodeDefaults = true }
+    private val elementPredicate = Regex("""^\s*constraint\s+(array_(?:var_)?bool_element)\s*\(""")
 
     override fun describe() = BenchDescriptor("boolean-element-census", "Boolean element entries in lowered competition sources")
 
     override fun plan(request: BenchRequest): List<BenchCase> {
         val parameters = request.parameters
-        require(parameters.keys.all { it in setOf("suite", "names", "name-prefix", "batch-size", "compile-timeout-sec") })
+        require(parameters.keys.all { it in setOf("suite", "names", "name-prefix", "batch-size", "compile-timeout-sec", "memory-mib") })
         require(CorpusFetcher.declaredInputs) { "Boolean element census requires hash-declared lab inputs" }
         val suite = parameters.getValue("suite")
         val collection = when (suite) {
@@ -79,6 +80,7 @@ internal object BooleanElementCensusSuite : BenchSuite {
             .groupBy { it.path.split('/').take(2).joinToString("/") }
         val batchSize = (parameters["batch-size"] ?: "12").toInt().also { require(it in 1..32) }
         val compileTimeout = (parameters["compile-timeout-sec"] ?: "25").toInt().also { require(it in 1..1200) }
+        val memory = (parameters["memory-mib"] ?: "4096").toInt().also { require(it in 2048..16384) }
         return refs.chunked(batchSize).mapIndexed { batch, members ->
             val inputs = linkedMapOf<String, BenchInput>()
             fun input(path: String): String = "$collection/$path".also { key ->
@@ -96,7 +98,7 @@ internal object BooleanElementCensusSuite : BenchSuite {
                 id = key,
                 parameters = mapOf("sources" to recordJson.encodeToString(cases),
                     "compile-timeout-sec" to "$compileTimeout"),
-                resources = BenchResources(1, 4096, batchSize * (compileTimeout + 10L) + 30),
+                resources = BenchResources(1, memory, batchSize * (compileTimeout + 10L) + 30),
                 inputs = inputs.values.toList(),
                 attributes = mapOf("suite" to suite, "problem" to "census/$batch", "format" to format.name,
                     "comparisonKey" to key, "pairKey" to key, "recordSchema" to "boolean-element-census-v1"),
@@ -154,6 +156,28 @@ internal object BooleanElementCensusSuite : BenchSuite {
             val fzn = compiler.compileFzn(ref, fresh = true, outputDirectory = scratch)
             try {
                 compiledHash = SolveEvidence.flatZincContentHash(fzn)
+                // A constant-array predicate emits only its result view. A file without
+                // variable-array predicates needs no declaration or constraint tree.
+                var constantLookups = 0
+                val hasVariableLookup = fzn.useLines { lines ->
+                    lines.any { line ->
+                        when (elementPredicate.find(line)?.groupValues?.get(1)) {
+                            "array_var_bool_element" -> true
+                            "array_bool_element" -> {
+                                constantLookups++
+                                false
+                            }
+
+                            else -> false
+                        }
+                    }
+                }
+                if (!hasVariableLookup) {
+                    return ElementCensusResult(
+                        source, "lowered", ElementCensusCounts(resultChannels = constantLookups),
+                        compiledHash = compiledHash,
+                    )
+                }
                 return countFlatZinc(source, fzn).copy(compiledHash = compiledHash)
             } finally {
                 compiler.outputFile(fzn).delete()
