@@ -5,7 +5,9 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
+import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -93,6 +95,22 @@ class SparseRationalBasisFactorsTest {
 
         assertEquals(0, build.stats.restarts)
         assertEquals(8, build.stats.peakFill)
+    }
+
+    @Test
+    fun `common integer row factors should not grow through the Schur complement`() {
+        val scales = List(8) { (BIG_ONE shl 170) + bigIntOf(it) }
+        val matrix = List(8) { j ->
+            val next = (j + 1) % 8
+            listOf(j to BigFraction.of(scales[j] * bigIntOf(2), BIG_ONE),
+                next to BigFraction.of(scales[next], BIG_ONE))
+        }
+
+        val built = assertIs<RationalBasisBuild.Ready>(
+            factorRationalColumns(matrix, limits = RationalBasisLimits(bits = 220)),
+        )
+
+        assertEquals(0, built.stats.restarts)
     }
 
     @Test

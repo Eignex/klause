@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.basis.RationalBasisBuild
 import com.eignex.klause.simplex.basis.RationalBasisFactors
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.RationalBasisSolve
+import com.eignex.klause.simplex.basis.denseRationalBasis
 import com.eignex.klause.simplex.basis.factorRationalColumns
 import com.eignex.util.numbers.BigFraction
 
@@ -57,7 +58,7 @@ internal class LogicalBasisLayout private constructor(
 
 // Unit basic columns make the basis block triangular after grouping logical rows and slots.
 internal class LogicalBasisCore private constructor(
-    private val layout: LogicalBasisLayout,
+    private val layout: LogicalBasisLayout?,
     private val factors: RationalBasisFactors?,
 ) {
     fun solve(
@@ -66,15 +67,18 @@ internal class LogicalBasisCore private constructor(
         transpose: Boolean,
         meter: ExactBasisMeter,
     ): List<BigFraction> {
-        if (layout.retainedRows.size == rhs.size) return solveCore(rhs, transpose, meter)
+        val reduced = layout
+        if (reduced == null || reduced.retainedRows.size == rhs.size) return solveCore(rhs, transpose, meter)
         meter.charge(rhs.size.toLong(), 64L + rhs.size * 8L)
         val result = MutableList(rhs.size) { BigFraction.ZERO }
-        if (transpose) solveTranspose(authority, rhs, result, meter) else solvePrimal(authority, rhs, result, meter)
+        if (transpose) solveTranspose(reduced, authority, rhs, result, meter)
+        else solvePrimal(reduced, authority, rhs, result, meter)
         meter.poll()
         return result
     }
 
     private fun solvePrimal(
+        layout: LogicalBasisLayout,
         authority: ExactBasisAuthority,
         rhs: List<BigFraction>,
         result: MutableList<BigFraction>,
@@ -103,6 +107,7 @@ internal class LogicalBasisCore private constructor(
     }
 
     private fun solveTranspose(
+        layout: LogicalBasisLayout,
         authority: ExactBasisAuthority,
         rhs: List<BigFraction>,
         result: MutableList<BigFraction>,
@@ -165,6 +170,7 @@ internal class LogicalBasisCore private constructor(
             meter.charge(authority.model.m.toLong() + size, 128L + authority.model.m * 4L + size * 72L)
             val localRows = IntArray(authority.model.m) { -1 }
             for (id in layout.retainedRows.indices) localRows[layout.retainedRows[id]] = id
+            var entries = 0L
             val columns = layout.structuralSlots.map { slot ->
                 val core = ArrayList<Pair<Int, BigFraction>>()
                 for ((row, value) in authority.matrix[authority.headings[slot]]) {
@@ -173,24 +179,46 @@ internal class LogicalBasisCore private constructor(
                     if (local >= 0 && !value.isZero) {
                         meter.charge(0L, 48L)
                         core += local to value
+                        entries++
                     }
                 }
                 core
             }
+            // Logical pivots in a dense rational LU can change the elimination order and its scalar growth.
+            val fullDense = !primalOnly && size in 1 until authority.model.m &&
+                denseRationalBasis(size, entries) && authority.model.m.toLong() * authority.model.m <= Int.MAX_VALUE
+            val full = if (fullDense) fullBasisMatrix(authority, meter) else null
             meter.phase = ExactBasisPhase.FACTOR
-            val projectedOrder = propose()?.let { projectOrder(it, layout, localRows, meter) }
+            val order = propose()?.let { if (fullDense) it else projectOrder(it, layout, localRows, meter) }
             val allowance = meter.factorLimits()
             meter.factoryCalls++
-            val build = factorRationalColumns(columns, projectedOrder, allowance, meter.token)
+            val build = if (full == null) factorRationalColumns(columns, order, allowance, meter.token)
+            else RationalBasisFactors.factor(full, order, allowance, meter.token)
             meter.record(build.stats)
             return when (build) {
-                is RationalBasisBuild.Ready -> LogicalBasisCore(layout, build.factors)
+                is RationalBasisBuild.Ready -> LogicalBasisCore(layout.takeUnless { fullDense }, build.factors)
                 is RationalBasisBuild.Singular -> {
-                    if (!primalOnly) meter.singularRank = build.rank + authority.model.m - size
+                    if (!primalOnly) {
+                        meter.singularRank = if (fullDense) build.rank else build.rank + authority.model.m - size
+                    }
                     meter.stop(ExactBasisDecline.SINGULAR)
                 }
                 is RationalBasisBuild.Declined -> meter.stopFactor(build.reason)
             }
+        }
+
+        private fun fullBasisMatrix(authority: ExactBasisAuthority, meter: ExactBasisMeter): List<List<BigFraction>> {
+            val size = authority.model.m
+            val cells = size.toLong() * size
+            meter.charge(cells, cells * 8L + size * 64L)
+            val matrix = List(size) { MutableList(size) { BigFraction.ZERO } }
+            for (slot in authority.headings.indices) {
+                for ((row, value) in authority.matrix[authority.headings[slot]]) {
+                    meter.charge()
+                    matrix[row][slot] = value
+                }
+            }
+            return matrix
         }
 
         private fun projectOrder(
