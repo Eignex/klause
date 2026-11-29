@@ -54,14 +54,15 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     fun `reliability advice should commit the stronger fractional split with exhaustive coverage`() {
         val other = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
         val otherReal = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
-        val half = BigFraction.ONE / BigFraction.ofLong(2)
+        val half = BigFraction.ofLong(2).reciprocal()
+        val minusHalf = BigFraction.ofLong(-2).reciprocal()
         val source = SourceProofContext(scope, setOf(integer, other, real, otherReal), mapOf(
             "x-left" to SourcePremise(SourceInequality(
-                mapOf(integer to BigFraction.MINUS_ONE, real to BigFraction.MINUS_ONE), half.negated())),
+                mapOf(integer to BigFraction.MINUS_ONE, real to BigFraction.MINUS_ONE), minusHalf)),
             "x-right" to SourcePremise(SourceInequality(
                 mapOf(integer to BigFraction.ONE, real to BigFraction.MINUS_ONE), half)),
             "y-left" to SourcePremise(SourceInequality(
-                mapOf(other to BigFraction.MINUS_ONE, otherReal to BigFraction.MINUS_ONE), half.negated())),
+                mapOf(other to BigFraction.MINUS_ONE, otherReal to BigFraction.MINUS_ONE), minusHalf)),
             "y-right" to SourcePremise(SourceInequality(
                 mapOf(other to BigFraction.ONE, otherReal to BigFraction.MINUS_ONE), half)),
         ), mapOf(real to BigFraction.ONE, otherReal to BigFraction.ofLong(10)))
