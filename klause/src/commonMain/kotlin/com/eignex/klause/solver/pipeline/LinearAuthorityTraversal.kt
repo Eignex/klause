@@ -469,7 +469,7 @@ internal class LinearAuthorityTraversal(
         if (learning != null && !current.pending && current.split == null) {
             val learned = learning.find(current.condition) { incumbent()?.second }
             if (cancellation()) return SearchNodeDisposition.Indeterminate
-            if (learned != null && acceptLearned(current, learned)) return SearchNodeDisposition.Prune
+            if (learned != null) applyLearned(learned)?.let { return it }
         }
         if (refutations != null && !current.pending && current.split == null) {
             refutations.find(current.condition, consume = true)?.let { evidence ->
@@ -628,11 +628,20 @@ internal class LinearAuthorityTraversal(
         return SearchNodeDisposition.Indeterminate
     }
 
-    private fun acceptLearned(closed: CoverageNode, match: LinearProofLearning.Match): Boolean {
-        if (cancellation()) return false
+    private fun applyLearned(match: LinearProofLearning.Match): SearchNodeDisposition? {
+        if (cancellation()) return null
         if (proofLearning == SourceProofLearning.Withheld) {
             observe("numericalProofLearningWithheld")
-            return false
+            return null
+        }
+        val missing = match.missing
+        val closed = if (missing == null) current else {
+            if (!reserveSplit(required = false)) return null
+            val threshold = if (missing.upper) missing.endpoint else missing.endpoint - BigFraction.ONE
+            val split = CoverageSplit.Integer(missing.coordinate, threshold, current.condition)
+            current.result = LinearAuthorityResult()
+            current.split = split
+            if (missing.upper) split.below else split.above
         }
         val evidence = match.evidence
         if (evidence.claim is SourceClaim.Bound) {
@@ -645,7 +654,7 @@ internal class LinearAuthorityTraversal(
         checkNotNull(learning).consumed(match)
         observe("numericalClosedLeaves")
         observe("numericalAvoidedQueries")
-        return true
+        return if (missing == null) SearchNodeDisposition.Prune else SearchNodeDisposition.Expand
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {

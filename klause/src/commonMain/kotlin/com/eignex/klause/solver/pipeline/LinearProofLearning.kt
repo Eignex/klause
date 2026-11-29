@@ -19,6 +19,7 @@ import com.eignex.klause.solver.search.LearnedLifecycle
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.MutableLongObjectMap
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal class LinearProofLearning(
@@ -29,19 +30,24 @@ internal class LinearProofLearning(
     private val observe: (String) -> Unit,
 ) {
     internal class Match internal constructor(
-        internal val kind: LearnedKind, val evidence: SourceEvidence,
+        internal val kind: LearnedKind, val evidence: SourceEvidence, val missing: Restriction?,
     )
+
+    internal class Restriction(val coordinate: SourceCoordinate, val endpoint: BigFraction, val upper: Boolean)
 
     private class Entry(
         val proof: SourceEvidence, val kind: LearnedKind, val value: BigFraction?,
-        val anchor: Long,
-    )
+        val anchors: LongArray,
+    ) {
+        var visited = 0L
+    }
 
     private val entries = ArrayDeque<Entry>()
     private val indexed = MutableLongObjectMap<MutableList<Entry>>()
     private val lifecycle = LearnedLifecycle()
     private val minimizes = source.scope.objective?.sense == ObjectiveSense.MINIMIZE
     private var spent = 0L
+    private var lookup = 0L
 
     fun observations(): Map<String, Long> = lifecycle.snapshot() +
         mapOf("numericalProofLearningWork" to spent)
@@ -64,7 +70,7 @@ internal class LinearProofLearning(
         if (!pay(entries.size * (1L + restrictionCount)) ||
             entries.any { it.proof.scope == proof.scope && it.proof.claim == proof.claim }) return
         val shape = 1L + 3L * source.coordinateCount + reduced.premiseWork
-        if (!pay(shape, 256L + 48L * shape + 64L * restrictionCount)) return
+        if (!pay(shape, 384L + 48L * shape + 64L * restrictionCount)) return
         val projection = SourceProofContext(proof.scope, source.coordinates, reduced.premises,
             source.objective.takeIf { source.affineObjectiveAvailable }, source.objectiveConstant,
             semantics = source.semantics).withLinearAuthority()
@@ -73,40 +79,70 @@ internal class LinearProofLearning(
         val checked = SourceEvidenceVerifier(projection, maximumSteps = 4_096).verify(proof,
             ExecutionControl { ++polls > maxPolls || !pay(1L) })
         if (checked != SourceEvidenceCheck.Checked || stop()) return
-        var anchor = NO_BOUND_ANCHOR
-        var bucketSize = Int.MAX_VALUE
-        condition.forEachNumericBound { coordinate, endpoint, upper ->
-            val key = side(coordinate, upper)
-            val size = indexed[key]?.size ?: 0
-            if (size < bucketSize && endpoint != source.scope.condition.boundValue(coordinate, upper)) {
-                anchor = key
-                bucketSize = size
-            }
-        }
+        val anchors = anchors(condition)
         if (entries.size == MAX_ENTRIES) evict()
-        val entry = Entry(proof, kind, ((claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value, anchor)
+        val entry = Entry(proof, kind, ((claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value, anchors)
         entries.addLast(entry)
-        val bucket = indexed[anchor] ?: arrayListOf<Entry>().also { indexed.put(anchor, it) }
-        bucket += entry
+        for (anchor in anchors) {
+            val bucket = indexed[anchor] ?: arrayListOf<Entry>().also { indexed.put(anchor, it) }
+            bucket += entry
+        }
         lifecycle.note(kind, LearnedStage.Admitted)
     }
 
+    private fun anchors(condition: SourceCondition): LongArray {
+        val root = source.scope.condition
+        var first = NO_BOUND_ANCHOR
+        var second = NO_BOUND_ANCHOR
+        var firstSize = Int.MAX_VALUE
+        var secondSize = Int.MAX_VALUE
+        condition.forEachNumericBound { coordinate, endpoint, upper ->
+            if (endpoint != root.boundValue(coordinate, upper)) {
+                val key = side(coordinate, upper)
+                val size = indexed[key]?.size ?: 0
+                if (size < firstSize) {
+                    second = first
+                    secondSize = firstSize
+                    first = key
+                    firstSize = size
+                } else if (size < secondSize) {
+                    second = key
+                    secondSize = size
+                }
+            }
+        }
+        // A one-side gap can miss one of two anchors. Single-side proofs never require an anchor.
+        return if (second == NO_BOUND_ANCHOR) longArrayOf(NO_BOUND_ANCHOR) else longArrayOf(first, second)
+    }
+
     fun find(condition: SourceCondition, incumbent: () -> BigFraction?): Match? {
-        if (entries.isEmpty() || !pay(1L + condition.coordinateRestrictionCount)) return null
+        val root = source.scope.condition
+        if (entries.isEmpty() ||
+            !pay(1L + condition.coordinateRestrictionCount + root.coordinateRestrictionCount +
+                root.integerRowStorageEntries) ||
+            !condition.implies(root)) return null
+        lookup++
         var selected: Entry? = null
+        var unit: Pair<Entry, Restriction>? = null
         fun scan(bucket: List<Entry>): Boolean {
             for (index in bucket.lastIndex downTo 0) {
                 val entry = bucket[index]
+                if (entry.visited == lookup) continue
+                entry.visited = lookup
                 val required = entry.proof.scope.condition
-                if (!pay(1L + required.coordinateRestrictionCount + required.integerRowStorageEntries)) return false
-                if (!condition.implies(required)) continue
+                if (!pay(1L + 2L * required.coordinateRestrictionCount + required.integerRowStorageEntries)) return false
                 if (entry.kind == LearnedKind.SourceCutoff) {
                     val standing = incumbent() ?: continue
                     val value = checkNotNull(entry.value)
                     if (if (minimizes) value < standing else value > standing) continue
                 }
-                selected = entry
-                return true
+                if (condition.implies(required)) {
+                    selected = entry
+                    return true
+                }
+                if (unit == null && condition.impliesBooleanAndRows(required)) {
+                    unitSide(condition, required)?.let { unit = entry to it }
+                }
             }
             return true
         }
@@ -118,22 +154,47 @@ internal class LinearProofLearning(
                 if (bucket != null && !scan(bucket)) return null
             }
         }
-        return selected?.let { match(condition, it) }
+        selected?.let { return match(condition, it, null) }
+        return unit?.let { (entry, side) -> match(condition, entry, side) }
     }
 
-    private fun match(condition: SourceCondition, entry: Entry): Match? {
-        if (!pay(1L, 192L + 64L * condition.coordinateRestrictionCount)) return null
+    private fun unitSide(condition: SourceCondition, required: SourceCondition): Restriction? {
+        var missingCoordinate: SourceCoordinate? = null
+        var missingEndpoint = BigFraction.ZERO
+        var missingUpper = false
+        required.forEachNumericBound { coordinate, endpoint, upper ->
+            val current = condition.boundValue(coordinate, upper)
+            if (current != null && (if (upper) current <= endpoint else current >= endpoint)) return@forEachNumericBound
+            if (missingCoordinate != null || coordinate.kind != SourceCoordinate.Kind.Integer || endpoint.den != BIG_ONE) {
+                return null
+            }
+            val opposite = condition.boundValue(coordinate, !upper)
+            if (opposite != null && (if (upper) opposite > endpoint else opposite < endpoint)) return null
+            missingCoordinate = coordinate
+            missingEndpoint = endpoint
+            missingUpper = upper
+        }
+        val coordinate = missingCoordinate ?: return null
+        if (!pay(1L, 128L)) return null
+        return Restriction(coordinate, missingEndpoint, missingUpper)
+    }
+
+    private fun match(condition: SourceCondition, entry: Entry, missing: Restriction?): Match? {
+        val bytes = 192L + 64L * condition.coordinateRestrictionCount + if (missing == null) 0L else 128L
+        if (!pay(1L, bytes)) return null
         val derivation = if (entry.kind == LearnedKind.SourceCutoff) SourceBoundImport(entry.proof)
         else SourceDerivation.Import(entry.proof)
-        val evidence = SourceEvidence(source.scope.copy(condition = condition), entry.proof.claim, derivation)
+        val proved = missing?.let { condition.bound(it.coordinate, it.endpoint, it.upper) } ?: condition
+        val evidence = SourceEvidence(source.scope.copy(condition = proved), entry.proof.claim, derivation)
         lifecycle.note(entry.kind, LearnedStage.Asserted)
-        return Match(entry.kind, evidence)
+        return Match(entry.kind, evidence, missing)
     }
 
     fun consumed(match: Match) {
         lifecycle.note(match.kind, LearnedStage.Consumed)
         val scope = if (match.kind == LearnedKind.SourceCutoff) "Cutoff" else "Infeasible"
-        observe("numericalProofLearning${scope}Closure")
+        val use = if (match.missing == null) "Closure" else "UnitSplit"
+        observe("numericalProofLearning$scope$use")
     }
 
     private fun pay(work: Long, bytes: Long = 0L): Boolean =
@@ -147,9 +208,11 @@ internal class LinearProofLearning(
 
     private fun evict() {
         val entry = entries.removeFirst()
-        val bucket = checkNotNull(indexed[entry.anchor])
-        bucket.removeAt(0)
-        if (bucket.isEmpty()) indexed.remove(entry.anchor)
+        for (anchor in entry.anchors) {
+            val bucket = checkNotNull(indexed[anchor])
+            bucket.removeAt(0)
+            if (bucket.isEmpty()) indexed.remove(anchor)
+        }
         lifecycle.note(entry.kind, LearnedStage.Retired)
     }
 
