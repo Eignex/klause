@@ -142,6 +142,8 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "subcircuit", "fzn_subcircuit", "klause_subcircuit" -> emitCircuit(c, sub = true)
 
+    "klause_tree" -> emitRootedTree(c)
+
     "cumulative", "fzn_cumulative" -> emitCumulative(c)
 
     "sliding_sum", "fzn_sliding_sum" -> emitSlidingSum(c)

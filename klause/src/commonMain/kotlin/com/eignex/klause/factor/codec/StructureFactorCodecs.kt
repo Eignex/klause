@@ -8,6 +8,7 @@ import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.RealElement
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.factor.tree.RootedTree
 import kotlinx.serialization.Serializable
 
 // A duration, demand or capacity that is a column is also named in [durationVars], [resourceVars] or [capacityVar].
@@ -80,6 +81,15 @@ internal class MddPayload(
     val cost: Int? = null,
 )
 
+@Serializable
+internal class RootedTreePayload(
+    val from: IntArray,
+    val to: IntArray,
+    val root: Int,
+    val nodes: IntArray,
+    val edges: IntArray,
+)
+
 // One generator: the image of every integer column and of every Boolean column.
 @Serializable
 internal class SymmetryGeneratorPayload(val ints: IntArray, val bools: IntArray)
@@ -116,6 +126,11 @@ private fun RealElementPayload.toElement(): RealElement {
 }
 
 internal fun structureFactorCodecs(): List<FactorCodec<*, *>> = listOf(
+    factorCodec<RootedTree, RootedTreePayload>(
+        "rootedTree",
+        { RootedTreePayload(it.from, it.to, it.root, it.nodes, it.edges) },
+        { RootedTree(it.from, it.to, it.root, it.nodes, it.edges) },
+    ),
     factorCodec<Cumulative, CumulativePayload>(
         "cumulative",
         {
