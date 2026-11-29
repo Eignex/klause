@@ -73,6 +73,11 @@ class SourceCondition(
     internal fun boundValue(coordinate: SourceCoordinate, upper: Boolean): BigFraction? =
         if (upper) capturedUpper[coordinate] else capturedLower[coordinate]
 
+    internal inline fun forEachNumericBound(visit: (SourceCoordinate, BigFraction, Boolean) -> Unit) {
+        for ((coordinate, value) in capturedLower) visit(coordinate, value, false)
+        for ((coordinate, value) in capturedUpper) visit(coordinate, value, true)
+    }
+
     init {
         require(capturedBools.keys.all { it >= 0 })
         require((capturedLower.keys + capturedUpper.keys).none { it.kind == SourceCoordinate.Kind.Boolean })
