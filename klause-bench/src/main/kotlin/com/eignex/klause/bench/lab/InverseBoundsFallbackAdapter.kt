@@ -24,6 +24,7 @@ private object InverseBoundsFallbackSuite : BenchSuite {
         require(request.parameters.isEmpty())
         return listOf(BenchCase(
             id = "inverse-bounds-fallback/wide-permutation",
+            parameters = emptyMap(),
             resources = BenchResources(1, 4096, 180),
             inputs = emptyList(),
             attributes = mapOf("suite" to "inverse-bounds-fallback", "problem" to "wide-permutation",
