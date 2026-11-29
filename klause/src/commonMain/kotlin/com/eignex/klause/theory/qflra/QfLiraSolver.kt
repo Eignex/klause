@@ -18,6 +18,7 @@ import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPremisedBound
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
+import com.eignex.klause.lp.bounding.LpSeparatorGate
 import com.eignex.klause.lp.closeSourceLpOwners
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpModel
@@ -190,7 +191,7 @@ class ExactLiraSearchComponent internal constructor(
     private var unassignedBooleans = model.numBoolVars
     private var completeTraversalObserved = false
     private var mixedPointCompletion = false
-    private var useGmi = false
+    private var gmiTrialGate: LpSeparatorGate? = null
     private var defaultDisjunctionHints = false
     private val boolLevels = IntArray(model.numBoolVars) { -1 }
     private val root = SearchNode()
@@ -377,8 +378,11 @@ class ExactLiraSearchComponent internal constructor(
 
     internal fun useTableauGmi() {
         check(context == null)
-        useGmi = model.numIntVars > 0 && !solveContext.numericalDeductions &&
+        if (model.numIntVars > 0 && !solveContext.numericalDeductions &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy
+        ) {
+            gmiTrialGate = LpSeparatorGate(count = 1, warmup = 1, window = 1)
+        }
     }
 
     internal fun useDefaultDisjunctionHints() {
@@ -1752,7 +1756,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         if (result == null) return ComponentResult.Indeterminate
         if (operationStop()) return ComponentResult.Indeterminate
-        if (useGmi && result.float != null) retainedGmiBasis = SmtGmiBasis.capture(result.float)
+        if (gmiTrialGate != null && result.float != null) retainedGmiBasis = SmtGmiBasis.capture(result.float)
         dirty = false
         if (projectedWitness != null) {
             assignment = projectedWitness
@@ -2033,13 +2037,20 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun completeWithGmi(context: SearchContext, point: List<BigFraction>): Boolean {
+        val trialGate = gmiTrialGate ?: return false
         val basis = retainedGmiBasis ?: return false
         if (gmiAttempted) return false
         gmiAttempted = true
         operationAccounting?.charge(model.numIntVars.toLong())
         if ((model.numRealVars until point.size).all { point[it].isInteger() }) return false
         val stop = lpStop.shorten(0.25)
-        when (val result = trySmtGmi(lp, basis, point, context, solveContext, stop, ::observeCompleteStage)) {
+        var admittedTrial = false
+        val result = trySmtGmi(
+            lp, basis, point, context, solveContext, stop,
+            admitTrial = { trialGate.shouldRun(0).also { admittedTrial = it } },
+            onStage = ::observeCompleteStage,
+        )
+        when (result) {
             is SmtGmiFeasibility.Conflict -> {
                 outcome = ComponentCheck.Infeasible(result.explanation)
                 smtStats?.observeConflict(result.explanation)
@@ -2053,6 +2064,7 @@ class ExactLiraSearchComponent internal constructor(
 
             null -> Unit
         }
+        if (admittedTrial) trialGate.record(0, productive = outcome != null)
         if (outcome == null) observeCompleteStage("GMI_FALLBACK")
         return outcome != null
     }

@@ -375,10 +375,12 @@ expression. Other nonzero free directions make the row ineligible.
 
 The cut's equation and bound premises must still be active. When the opposite
 bounds rule out enough deviation to satisfy the cut, their premises join the
-conflict. Otherwise, a cut that separates the certified fractional point enters
-a temporary LP scope. Separation, LP construction and certification share the
-probe allowance. The scope is retired before returning to search. A checked
-LP conflict cites the cut's premises and the source sides used in the refutation.
+conflict. Otherwise, the component can enter a separating cut into a temporary
+LP scope. An inconclusive trial puts later trials on deterministic exponential
+backoff. Exact separation and direct conflicts remain available. Separation,
+LP construction and certification share the probe allowance. The scope is
+retired before returning to search. A checked LP conflict cites the cut's
+premises and the source sides used in the refutation.
 A point must pass the ordinary source witness check. The reduction and exhaustive
 split stay available when the trial declines or makes no decision. Every split is
 a named source-bound atom that conflict learning can cite like any Boolean.

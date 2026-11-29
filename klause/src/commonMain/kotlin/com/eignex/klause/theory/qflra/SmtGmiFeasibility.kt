@@ -50,6 +50,7 @@ internal fun trySmtGmi(
     context: SearchContext,
     solveContext: LpSolveContext,
     stop: ExecutionControl,
+    admitTrial: () -> Boolean = { true },
     onStage: (String, Long) -> Unit,
 ): SmtGmiFeasibility? {
     val source = lp.state ?: return null
@@ -67,6 +68,10 @@ internal fun trySmtGmi(
     if (budget()) return null
     onStage("GMI_SEPARATED", 1L)
     if (cut.terms.isEmpty()) return SmtGmiFeasibility.Conflict(premises)
+    if (!admitTrial()) {
+        onStage("GMI_TRIAL_BACKOFF", 1L)
+        return null
+    }
     val trial = prepareCutTrial(source, cut, premises, budget, onStage) ?: return null
     val warm = hint.basis.extended(source.model, trial.model) ?: return null
     if (budget() || !context.consumeCheck()) return null
