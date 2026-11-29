@@ -36,6 +36,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import kotlin.time.Duration.Companion.seconds
 
 /** Materializes [scenario] over [problem] and schedules it on one lane per core, checking every result an arm
  *  claims against [problem] and reporting each arm quarantined for a refuted claim to [onFault]. */
@@ -107,6 +108,10 @@ internal fun FinitePipeline.portfolioExecutor(
         scenario.btPool == null && scenario.lsPool == null && scenario.btEdit == null
     val curatedFiniteInteger = curatedPortfolio && profile.problemClass == ProblemClass.FiniteCp &&
         problem.numBoolVars == 0 && scenario.annotationArm == null
+    val fundAnnotationContinuation = curatedPortfolio && profile.problemClass == ProblemClass.FiniteCp &&
+        scenario.annotationArm != null && scenario.nodeBudget == null && scenario.diagnosticWorkLimit == null &&
+        numericalCompanions == null && probePolicy == InitialProbePolicy.ORDINARY &&
+        cancellation.deadline()?.elapsedNow()?.let { it < -120.seconds } == true
     val supportedProbeSource = if (probePolicy == InitialProbePolicy.HEURISTIC_SECOND) {
         curatedPortfolio && profile.problemClass in setOf(ProblemClass.Sat, ProblemClass.PseudoBoolean,
             ProblemClass.FiniteCp)
@@ -235,7 +240,10 @@ internal fun FinitePipeline.portfolioExecutor(
             heuristicTargets = if (probePolicy == InitialProbePolicy.ALNS_WORK) workers.indices.filter { arm ->
                 workers[arm].family == ArmFamily.Lns && !workers[arm].auxiliaryProof
             }.toSet() else null,
-            onProgress = deferred)
+            onProgress = deferred,
+            annotationContinuationArm = if (fundAnnotationContinuation) {
+                workers.indexOfFirst { it.label == "bt/annotation" }.takeIf { it >= 0 }
+            } else null)
     }
 }
 

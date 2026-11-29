@@ -18,6 +18,27 @@ import kotlin.time.TestTimeSource
 
 class PortfolioProofCoverageTest {
     @Test
+    fun `annotation continuation should use spare time after silent sibling coverage`() {
+        val clock = TestTimeSource()
+        val elapsed = LongArray(3)
+        val workers = List(3) { arm ->
+            trackingWorker("worker$arm", arm, ScriptedSearch({ false }) {
+                elapsed[arm] += 100L
+                clock += 100.milliseconds
+            }).also { if (arm == 0) it.family = ArmFamily.LocalSearch }
+        }
+
+        Portfolio(workers, fixedBandit(3, 0), baseSliceWork = 1, maxSliceWork = 1,
+            baseSliceMillis = 100, maxSliceMillis = 100, reseedStaleThreshold = 0).also {
+            it.runTimeSource = clock
+            it.annotationContinuationArm = 1
+        }.use { it.minimize(ExecutionControl { elapsed.sum() >= 12_000L }) }
+
+        assertTrue(elapsed[1] >= 7_000L, elapsed.contentToString())
+        assertTrue(elapsed[2] >= 2_900L, elapsed.contentToString())
+    }
+
+    @Test
     fun `complete coverage should fund silent restarting sessions in elapsed and work schedules`() {
         for (share in listOf(0.5, 0.75, 1.0)) {
             for (workDriven in listOf(false, true)) {

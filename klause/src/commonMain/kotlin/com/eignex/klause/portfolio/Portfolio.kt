@@ -163,6 +163,7 @@ class Portfolio(
     internal var lastBooleanProofDecline: String? = null
         private set
     internal var incumbentProbeArms: Set<Int> = emptySet()
+    internal var annotationContinuationArm: Int? = null
     internal var initialProbeWeights: IntArray = intArrayOf()
         set(value) {
             require(value.isEmpty() || value.size == workers.size)
@@ -1080,6 +1081,7 @@ class Portfolio(
         private val initialCoreCoverage = LongArray(workers.size)
         private var proofStarted = false
         private var totalNanos = 0L
+        private var dryHeuristicNanos = 0L
         private var chargedWork = 0L
         private var segmentIndex = 0L
         private var slice = baseSliceMillis
@@ -1251,7 +1253,7 @@ class Portfolio(
 
                 revisit != null -> revisit
 
-                else -> policyPick(eligible)
+                else -> annotationContinuation(eligible) ?: policyPick(eligible)
             }
             if (arm < 0 || retired[arm] || busy[arm]) return@locked null
             val initialProbe = !dedicated && !probed[arm]
@@ -1303,6 +1305,19 @@ class Portfolio(
         private fun fundedCore(): Int? = if (lanes != 1 || diagnostics != null) null else workers.indices.firstOrNull {
             !retired[it] && workers[it].auxiliaryProof &&
                 (liveStats[it]?.coreGuided?.continuationGrants ?: 0L) > 0L
+        }
+
+        private fun annotationContinuation(eligible: List<Int>): Int? {
+            val arm = annotationContinuationArm ?: return null
+            if (feasibilityComplete || dryHeuristicNanos < (baseSliceMillis.milliseconds * 4).inWholeNanoseconds ||
+                arm !in eligible || retired[arm] || busy[arm] || handles[arm] !is ResumableSearch) return null
+            val active = eligible.filter { !retired[it] && !workers[it].auxiliaryProof }
+            val complete = active.count { workers[it].family == ArmFamily.Backtrack }
+            if (complete == 0 || complete == active.size) return null
+            // One complete-family share stays owed. The annotation can also use three quarters of
+            // the discretionary half while the observable family has stopped reducing violations.
+            val share = (1.0 / complete + 0.75) / 2.0
+            return arm.takeIf { armNanos[it] < totalNanos * share }
         }
 
         private fun isCoreCoverageWorker(arm: Int): Boolean = workers[arm].family == ArmFamily.Backtrack &&
@@ -1564,6 +1579,11 @@ class Portfolio(
                 val family = policyFamily(arm)
                 val observableSearch = family.observable && work > 0L && !claim.preparing &&
                     failure !is SearchInitializationCancelled
+                if (annotationContinuationArm != null && !feasibilityComplete && observableSearch &&
+                    !failed && claim.fault == null) {
+                    dryHeuristicNanos = if (Signal.Violation.name in credit) 0L else
+                        saturatedAdd(dryHeuristicNanos, claim.trialTime.inWholeNanoseconds)
+                }
                 val familyReward = (scopedReward as? SourceRateReward)?.familyReward
                 val familyWeight = if (familyReward == null) 1.0 else
                     (settled.nanos.coerceAtLeast(0L).toDouble() + settled.constructionNanos.coerceAtLeast(0L)) /

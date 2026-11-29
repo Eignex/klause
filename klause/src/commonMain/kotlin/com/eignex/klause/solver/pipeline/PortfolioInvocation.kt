@@ -58,6 +58,7 @@ internal class PortfolioInvocationPolicy(
     initialHeuristics: Set<Int> = emptySet(),
     heuristicTargets: Set<Int>? = null,
     val onProgress: ((PortfolioEvent) -> Unit)? = null,
+    val annotationContinuationArm: Int? = null,
 ) {
     private val minimumShares = shares.copyOf()
     private val improvingProbes = probes.toSet()
@@ -136,6 +137,7 @@ internal class PortfolioInvocation(
             it.evidenceVerification = evidence
             it.reserveBeforeIncumbentOnly = selected.reserveBeforeIncumbentOnly
             it.incumbentProbeArms = selected.probes
+            it.annotationContinuationArm = selected.annotationContinuationArm
             it.initialProbeWeights = selected.probeWeights
             it.initialProbeRanks = selected.probeRanks
             it.initialHeuristicArms = selected.initialHeuristics
