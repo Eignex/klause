@@ -71,6 +71,10 @@ committing bound flips or accepting a terminal pricing decision from carried val
 A nonfinite update falls back to a fresh RHS solve. Budget stops keep the numerical
 iterate available as a bound proposal for downstream checking.
 
+The floating LP builder coalesces repeated terms in source order and counts and
+fills primitive CSC arrays in row order. Cancelled entries occupy no slot, but
+rounding during coalescing still marks the coefficients inexact for certification.
+
 Columns with at most eight stored entries price and accumulate directly from the
 installed CSC arrays. Wider sparse columns use Koblas's validated scalar kernels
 for pricing, scatter, accumulation and basis residuals. Dual leaving

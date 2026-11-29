@@ -9,7 +9,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
-import com.eignex.util.collections.toSortedIntArray
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.compareTo
@@ -616,44 +615,21 @@ internal class LpBuilder {
             rhsD[i] = b
             if (arithmetic.rounded || (row.rhsD == null && row.rhs.roundsInBinary64())) roundedRows.add(i)
         }
-        val colRowBuckets = Array(n) { IntArrayList() }
-        val colValBuckets = Array(n) { ArrayList<Double>() }
+        val colPtr = IntArray(n + 1)
+        val sums = DoubleArray(n)
         arithmetic.reset()
-        for ((i, row) in rows.withIndex()) {
-            val flip = row.rel == Relation.GE
-            val summed = MutableIntDoubleMap(row.cols.size)
-            for (k in row.cols.indices) {
-                val j = row.cols[k]
-                val value = row.valsD?.get(k) ?: row.vals[k].toDouble()
-                val coeff = if (flip) -value else value
-                summed.put(j, arithmetic.sum(summed.getOrDefault(j, 0.0), coeff))
-            }
-            // Ascending column order keeps the CSC deterministic; i ascends ⇒ rows ascend within a column.
-            val summedCols = IntArrayList()
-            summed.forEach { j, _ -> summedCols.add(j) }
-            for (j in summedCols.toSortedIntArray()) {
-                val v = summed.getOrDefault(j, 0.0)
-                if (v != 0.0) {
-                    colRowBuckets[j].add(i)
-                    colValBuckets[j].add(v)
-                }
-            }
+        forEachDoubleEntry(sums, arithmetic) { _, column, _ -> colPtr[column + 1]++ }
+        for (j in 0 until n) colPtr[j + 1] += colPtr[j]
+
+        val rowIdx = IntArray(colPtr[n])
+        val colVal = DoubleArray(rowIdx.size)
+        val next = colPtr.copyOf()
+        forEachDoubleEntry(sums, arithmetic) { row, column, coefficient ->
+            val position = next[column]++
+            rowIdx[position] = row
+            colVal[position] = coefficient
         }
         val summedRounded = arithmetic.rounded
-        val colPtr = IntArray(n + 1)
-        for (j in 0 until n) colPtr[j + 1] = colPtr[j] + colRowBuckets[j].size
-        val rowIdx = IntArray(colPtr[n])
-        val colVal = DoubleArray(colPtr[n])
-        for (j in 0 until n) {
-            val br = colRowBuckets[j]
-            val bv = colValBuckets[j]
-            var w = colPtr[j]
-            for (k in 0 until br.size) {
-                rowIdx[w] = br[k]
-                colVal[w] = bv[k]
-                w++
-            }
-        }
         val numVars = n + m
         val costD = DoubleArray(numVars)
         val upperD = DoubleArray(numVars)
@@ -679,6 +655,29 @@ internal class LpBuilder {
             colPtr, rowIdx, colVal, rhsD, costD, upperD, hasUpperD, objConstantD, loD, roundedSource || summedRounded,
             exactShifts(roundedRows.toIntArray(), roundedColumns.toIntArray(), loD),
         )
+    }
+
+    private inline fun forEachDoubleEntry(
+        sums: DoubleArray,
+        arithmetic: ExactDoubleArithmetic,
+        emit: (Int, Int, Double) -> Unit,
+    ) {
+        for ((i, row) in rows.withIndex()) {
+            val flip = row.rel == Relation.GE
+            val realValues = row.valsD
+            for (k in row.cols.indices) {
+                val column = row.cols[k]
+                val value = if (realValues != null) realValues[k] else row.vals[k].toDouble()
+                val coefficient = if (flip) -value else value
+                sums[column] = arithmetic.sum(sums[column], coefficient)
+            }
+            for (column in row.cols) {
+                val value = sums[column]
+                // Clear even a cancelled slot so the next row starts from positive zero.
+                sums[column] = 0.0
+                if (value != 0.0) emit(i, column, value)
+            }
+        }
     }
 
     // Recomputed from the unshifted inputs when an exact reader first asks. Every shift is by the view's own [loD],

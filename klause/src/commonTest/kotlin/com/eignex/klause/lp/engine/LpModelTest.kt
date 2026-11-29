@@ -89,6 +89,40 @@ class LpModelTest {
     }
 
     @Test
+    fun `floating columns should retain row order across empty and cancelled entries`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, 2.0)
+            val empty = addRealVar(0.0, 2.0)
+            val z = addRealVar(0.0, 2.0)
+            addRealRow(intArrayOf(z, empty, x, empty, z), doubleArrayOf(0.25, 4.0, 1.5, -4.0, 0.5), Relation.GE, 0.0)
+            addRealRow(intArrayOf(), doubleArrayOf(), Relation.LE, 0.0)
+            addRealRow(intArrayOf(z, x, empty), doubleArrayOf(2.5, 3.5, -0.0), Relation.EQ, 0.0)
+        }.build(Sense.MINIMIZE)
+
+        val view = assertNotNull(model.doubleView)
+        assertContentEquals(intArrayOf(0, 2, 2, 4), view.colPtr)
+        assertContentEquals(intArrayOf(0, 2, 0, 2), view.rowIdx)
+        assertContentEquals(doubleArrayOf(-1.5, 3.5, -0.75, 2.5), view.colVal)
+        assertFalse(view.inexactCoefficients)
+    }
+
+    @Test
+    fun `a floating duplicate sum should retain rounding even when it cancels`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, 2.0)
+            val y = addRealVar(0.0, 2.0)
+            val large = 9_007_199_254_740_992.0
+            addRealRow(intArrayOf(x, y, x, y, x, y), doubleArrayOf(large, large, 1.0, -large, -large, 1.0), Relation.LE, 0.0)
+        }.build(Sense.MINIMIZE)
+
+        val view = assertNotNull(model.doubleView)
+        assertContentEquals(intArrayOf(0, 0, 1), view.colPtr)
+        assertContentEquals(intArrayOf(0), view.rowIdx)
+        assertContentEquals(doubleArrayOf(1.0), view.colVal)
+        assertTrue(view.inexactCoefficients)
+    }
+
+    @Test
     fun `integer columns should retain row order through duplicate cancellation`() {
         val model = LpBuilder().apply {
             val x = addVar(0L, 2L)
