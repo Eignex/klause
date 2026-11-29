@@ -199,17 +199,32 @@ class LpHarvestTest {
         assertSameFeasibleSet(problem, harvested, hi = 5)
     }
 
-    private fun coverSystem(): Problem = Problem(
-        0,
-        3,
-        arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
-        arrayOf<Factor>(
+    private fun coverSystem(independentRows: Int = 0): Problem {
+        val columns = if (independentRows == 0) 3 else 3 + 2 * (independentRows + 1)
+        val cover = arrayOf<Factor>(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
             Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 3),
             Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 3),
             Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
-        ),
-    )
+        )
+        val unrelated = Array<Factor>(2 * independentRows) { row ->
+            val column = 3 + row + row / independentRows
+            Linear(intArrayOf(1, 1), intArrayOf(column, column + 1), LinearOp.GE, 3)
+        }
+        return Problem(0, columns, Array(columns) { IntDomain(0, 10) }, cover + unrelated)
+    }
+
+    @Test
+    fun `a component should refute a nonconstant objective source before integer probing`() {
+        val problem = coverSystem(independentRows = 24)
+        val objective = LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L })
+        val config = PresolveConfig.parse("off,+probe-int-bounds,+lp-harvest")
+
+        val result = PresolvePipeline.run(problem, objective, config, false, presolveBudget = PresolveBudget(64_000_000))
+
+        assertTrue(result.stats.infeasible)
+        assertEquals(1L, result.stats.lpStats.phases["PRESOLVE_COMPONENT_PROOF_ROOT"]?.outcomes?.get("REFUTED"))
+    }
 
     @Test
     fun `numerical harvest should keep typed integer rows exact`() {
