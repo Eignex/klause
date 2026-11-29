@@ -59,7 +59,36 @@ class LinearProofLearningTest {
             SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence))
         assertNull(policy.find(sibling.pin(0, false)) { null })
         assertNull(policy.find(SourceCondition().bound(x, zero, upper = true).pin(0, true)) { null })
-        assertNull(policy.find(opening.pin(0, true)) { null })
+        assertNull(policy.find(opening.pin(0, true).bound(x, one, upper = false)) { null })
+    }
+
+    @Test
+    fun `a two sided proof should yield a checked unit under either known side`() {
+        val other = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
+        val local = SourceProofContext(scope, setOf(x, y, other), mapOf(
+            "sum" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE, y to BigFraction.MINUS_ONE),
+                BigFraction.MINUS_ONE)),
+        ))
+        val policy = learning(local)
+        val original = scope.condition.bound(x, zero, upper = true).bound(y, zero, upper = true)
+            .bound(other, one, upper = false)
+        val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(one, SourceDerivation.Premise("sum")),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(x, upper = true)),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(y, upper = true)),
+        )))
+        policy.retain(SourceEvidence(scope.copy(condition = original), SourceClaim.Refutation, proof))
+
+        for ((known, missing) in listOf(x to y, y to x)) {
+            val region = scope.condition.bound(known, zero, upper = true)
+            val match = assertNotNull(policy.find(region) { null })
+
+            assertEquals(missing, match.missing?.coordinate)
+            assertEquals(SourceEvidenceCheck.Checked,
+                SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence))
+            assertNull(policy.find(region, allowUnit = false) { null })
+        }
+        assertNull(policy.find(scope.condition) { null })
     }
 
     @Test

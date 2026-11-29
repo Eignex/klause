@@ -467,9 +467,9 @@ internal class LinearAuthorityTraversal(
             }
         }
         if (learning != null && !current.pending && current.split == null) {
-            val learned = learning.find(current.condition) { incumbent()?.second }
+            val learned = learning.find(current.condition, allowUnit = !current.learnedUnitSurvivor) { incumbent()?.second }
             if (cancellation()) return SearchNodeDisposition.Indeterminate
-            if (learned != null && acceptLearned(current, learned)) return SearchNodeDisposition.Prune
+            if (learned != null) applyLearned(learned)?.let { return it }
         }
         if (refutations != null && !current.pending && current.split == null) {
             refutations.find(current.condition, consume = true)?.let { evidence ->
@@ -628,11 +628,22 @@ internal class LinearAuthorityTraversal(
         return SearchNodeDisposition.Indeterminate
     }
 
-    private fun acceptLearned(closed: CoverageNode, match: LinearProofLearning.Match): Boolean {
-        if (cancellation()) return false
+    private fun applyLearned(match: LinearProofLearning.Match): SearchNodeDisposition? {
+        if (cancellation()) return null
         if (proofLearning == SourceProofLearning.Withheld) {
             observe("numericalProofLearningWithheld")
-            return false
+            return null
+        }
+        val missing = match.missing
+        val closed = if (missing == null) current else {
+            if (!reserveSplit(required = false)) return null
+            val threshold = if (missing.upper) missing.endpoint else missing.endpoint - BigFraction.ONE
+            val split = CoverageSplit.Integer(missing.coordinate, threshold, current.condition)
+            current.result = LinearAuthorityResult()
+            current.split = split
+            val survivor = if (missing.upper) split.above else split.below
+            survivor.learnedUnitSurvivor = true
+            if (missing.upper) split.below else split.above
         }
         val evidence = match.evidence
         if (evidence.claim is SourceClaim.Bound) {
@@ -644,8 +655,8 @@ internal class LinearAuthorityTraversal(
         pending--
         checkNotNull(learning).consumed(match)
         observe("numericalClosedLeaves")
-        observe("numericalAvoidedQueries")
-        return true
+        if (missing == null) observe("numericalAvoidedQueries")
+        return if (missing == null) SearchNodeDisposition.Prune else SearchNodeDisposition.Expand
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
@@ -784,6 +795,7 @@ private data class AggregateAlternative(val row: SourceInequality, val upper: Bo
 private class CoverageNode(val condition: SourceCondition) {
     var assertion: SearchDecision? = null
     var unit: RegisteredTheoryDecision? = null
+    var learnedUnitSurvivor = false
     var split: CoverageSplit? = null
     var result: LinearAuthorityResult? = null
     var coveredBound: SourceEvidence? = null

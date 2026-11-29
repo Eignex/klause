@@ -84,9 +84,12 @@ class SourceCondition(
     }
 
     internal fun implies(other: SourceCondition): Boolean =
-        other.capturedBools.all { (id, value) -> capturedBools[id] == value } &&
+        impliesBooleanAndRows(other) &&
             other.capturedLower.all { (id, value) -> capturedLower[id]?.let { it >= value } == true } &&
-            other.capturedUpper.all { (id, value) -> capturedUpper[id]?.let { it <= value } == true } &&
+            other.capturedUpper.all { (id, value) -> capturedUpper[id]?.let { it <= value } == true }
+
+    internal fun impliesBooleanAndRows(other: SourceCondition): Boolean =
+        other.capturedBools.all { (id, value) -> capturedBools[id] == value } &&
             capturedIntegerRows.containsAll(other.capturedIntegerRows)
 
     internal fun pin(id: Int, value: Boolean): SourceCondition =

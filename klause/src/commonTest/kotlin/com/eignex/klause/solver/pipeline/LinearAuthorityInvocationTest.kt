@@ -523,7 +523,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             "feasible" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE),
                 BigFraction.ofLong(-2)), mapOf(0 to false)),
         ), mapOf(real to BigFraction.ONE))
-        val params = TheoryParams(sourceCuts = false)
+        val params = TheoryParams(sourceCuts = false, sourceProofLearning = SourceProofLearning.Disabled)
 
         val baseline = LinearAuthorityInvocation(source, params).use { it.run { _, _ -> } }
         val reused = LinearAuthorityInvocation(source, params.copy(sourceRefutationPropagation = true)).use {

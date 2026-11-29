@@ -225,10 +225,15 @@ checked objective bound that reaches the incumbent. The traversal keeps the
 opening conditions, the Boolean substitution and the bound sides named by the
 proof. A proof check over the cited source premises establishes validity in the
 reduced scope before retention. An index by bound side finds candidates before
-a queued region opens a numerical query. The traversal checks complete scope
-implication and wraps the retained derivation as an import for the coverage
-tree. A learned objective bound can exclude a region only for an incumbent
-it dominates. Infeasibility can exclude a region independently of the incumbent.
+a queued region opens a numerical query. Two indexed sides keep a proof
+visible when one bound is absent. The traversal closes a region that implies
+the retained scope or partitions a region with one missing integral bound
+and closes its proved child. The surviving child can close directly on a
+matching proof. It must reach a numerical query before an additional
+learned unit split can apply. Both uses wrap the derivation as an import
+for the coverage tree. A learned objective bound can exclude a region only
+for an incumbent it dominates. Infeasibility can exclude a region
+independently of the incumbent.
 
 Opt-in numerical refutation propagation names integer alternatives with source-bound
 atoms. At a Boolean-complete prefix, one missing integral restriction in a retained
