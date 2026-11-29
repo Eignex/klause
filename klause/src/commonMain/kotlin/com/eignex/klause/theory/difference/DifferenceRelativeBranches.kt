@@ -3,6 +3,7 @@ package com.eignex.klause.theory.difference
 import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceFragment
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.solver.search.RegisteredTheoryDecision
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchBranchProposal
 import com.eignex.klause.solver.search.SearchContext
@@ -13,6 +14,7 @@ import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExactOrNull
 
@@ -28,11 +30,13 @@ internal class DifferenceRelativeBranches private constructor(
     private var graph = source
     private var closed = false
     private val sourceBounds = HashSet<SourceBoundAtom>()
+    private val decisions = MutableIntObjectMap<RegisteredTheoryDecision>()
     var numBools: Int = sourceBools
         private set
 
     val fragment: DifferenceFragment get() = graph
     fun covers(bound: SourceBoundAtom): Boolean = bound in sourceBounds
+    fun decision(literal: Int): RegisteredTheoryDecision? = decisions[literal]
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? =
         nextBranch(context, context.executionControls.cancellation)
@@ -82,6 +86,8 @@ internal class DifferenceRelativeBranches private constructor(
             if (linearAtoms) {
                 sourceBounds += atom.positive.payload as SourceBoundAtom
                 sourceBounds += atom.negative.payload as SourceBoundAtom
+                decisions.put(atom.positive.literal, atom.positive)
+                decisions.put(atom.negative.literal, atom.negative)
             }
             numBools = maxOf(numBools, Lit.variable(atom.positive.literal) + 1)
             splits[index] += Split(threshold, atom)
@@ -94,6 +100,7 @@ internal class DifferenceRelativeBranches private constructor(
         closed = true
         splits.forEach { it.clear() }
         sourceBounds.clear()
+        decisions.clear()
         graph = source
         numBools = sourceBools
     }

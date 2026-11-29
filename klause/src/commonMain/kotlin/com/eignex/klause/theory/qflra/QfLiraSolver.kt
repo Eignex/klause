@@ -839,8 +839,10 @@ class ExactLiraSearchComponent internal constructor(
         pollContextStop = solveStop != null && solveStop !== contextStop
         beginOperation()
         return try {
-            if (partialIntegerDifference) integerDifference = IntegerDifferencePropagation.prepare(model, lpStop)
-            if (!installSource() || operationStop()) {
+            if (partialIntegerDifference && solveContext.certificationPolicy === ProductionLpCertificationPolicy) {
+                integerDifference = IntegerDifferencePropagation.prepare(model, lpStop)
+            }
+            if ((integerDifference == null && !installSource()) || operationStop()) {
                 ComponentResult.Indeterminate
             } else {
                 lp.initialize(context).takeUnless { operationStop() } ?: ComponentResult.Indeterminate
@@ -857,6 +859,7 @@ class ExactLiraSearchComponent internal constructor(
                 ComponentResult.Indeterminate
             } else {
                 if (decision is SearchDecision.Theory &&
+                    !isDeferredDifferenceBranch(decision) &&
                     (!installSource() || !lp.atLevel(context.decisionLevel, lpStop))
                 ) return ComponentResult.Indeterminate
                 val result = lp.assertWithin(decision, context, operationStop)
@@ -865,6 +868,27 @@ class ExactLiraSearchComponent internal constructor(
         } finally {
             endOperation(context)
         }
+    }
+
+    private fun isDeferredDifferenceBranch(decision: SearchDecision.Theory): Boolean {
+        if (sourceInstalled) return false
+        val registered = decision.decision as? RegisteredTheoryDecision ?: return false
+        val bound = registered.payload as? SourceBoundAtom ?: return false
+        return integerDifference?.covers(bound) == true
+    }
+
+    private fun acceptDifferenceImplication(
+        literal: Int,
+        explanation: SearchExplanation,
+        context: SearchContext,
+    ): ComponentResult {
+        val decision = if (Lit.variable(literal) in bools.indices) SearchDecision.Bool(literal)
+        else integerDifference?.decision(literal) ?: return ComponentResult.Indeterminate
+        if (decision is SearchDecision.Theory && !isDeferredDifferenceBranch(decision) &&
+            (!installSource() || !lp.atLevel(context.decisionLevel, lpStop))
+        ) return ComponentResult.Indeterminate
+        val implied = context.imply(literal, explanation)
+        return if (implied is ComponentResult.Consistent) accept(decision, context) else implied
     }
     override fun propagate(context: SearchContext): ComponentResult = lp.propagate(context)
     override fun check(context: SearchContext): ComponentCheck = if (finiteIntVars.any { variable ->
@@ -1321,8 +1345,13 @@ class ExactLiraSearchComponent internal constructor(
                         (payload.payload as? SourceBoundPredicate)?.sourceBound ?: return ComponentResult.Consistent
                     }
                     if (context.atomLiteral(decision) == null) return ComponentResult.Indeterminate
-                    if (system.sourceTerms(atom) == null) return ComponentResult.Indeterminate
                     branchNames[atom] = decision
+                    if (isDeferredDifferenceBranch(decision)) {
+                        node = node.copy(sourceBranches = node.sourceBranches + atom, retainedReduction = null)
+                        nodesByLevel.put(context.decisionLevel, node)
+                        return ComponentResult.Consistent
+                    }
+                    if (system.sourceTerms(atom) == null) return ComponentResult.Indeterminate
                     val branchRows = atom.sourceRows(model.numRealVars)
                     val retained = node.retainedReduction?.takeIf { reduced ->
                         reduced.budget.run(
@@ -1591,17 +1620,38 @@ class ExactLiraSearchComponent internal constructor(
         // The implied row is not asserted yet; solving now would only be repeated once it is delivered.
         if (impliedDisjunct) return ComponentResult.Consistent
         val difference = integerDifference
-        if (difference != null && bools.any { it == UNASSIGNED } && node.sourceBranches.all(difference::covers)) {
-            difference.propagate(context, lpStop)?.let { result ->
-                if (result is ComponentResult.Consistent) {
-                    dirty = false
+        if (difference != null && node.sourceBranches.all(difference::covers)) {
+            val partial = bools.any { it == UNASSIGNED }
+            var implied = false
+            val imply: ((Int, SearchExplanation) -> ComponentResult)? = if (partial) {
+                { literal, explanation ->
+                    implied = true
+                    acceptDifferenceImplication(literal, explanation, context)
+                }
+            } else null
+            difference.propagate(context, lpStop, imply)?.let { result ->
+                if (result !is ComponentResult.Consistent) {
+                    if (result is ComponentResult.Conflict) {
+                        smtStats?.observeConflict(result.explanation)
+                        observeCompleteStage("INTEGER_DIFFERENCE_CONFLICT")
+                    }
+                    return result
+                }
+                if (partial) {
+                    dirty = implied
                     observeCompleteStage("INTEGER_DIFFERENCE_PARTIAL")
+                    return result
                 }
-                if (result is ComponentResult.Conflict) {
-                    smtStats?.observeConflict(result.explanation)
-                    observeCompleteStage("INTEGER_DIFFERENCE_CONFLICT")
+                val projected = difference.sourcePoint(model, context, lpStop)
+                val witness = checkedCompleteWitness(projected)
+                if (witness != null) {
+                    if (!context.consumeCheck() || operationStop()) return ComponentResult.Indeterminate
+                    assignment = witness
+                    outcome = ComponentCheck.Feasible
+                    dirty = false
+                    observeCompleteStage("INTEGER_DIFFERENCE_POINT_ACCEPTED")
+                    return result
                 }
-                return result
             }
         }
         if (model.numIntVars > 0 && bools.any { it == UNASSIGNED } && arithmeticRows.none {

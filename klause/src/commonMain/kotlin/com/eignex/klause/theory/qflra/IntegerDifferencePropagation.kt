@@ -14,6 +14,8 @@ import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.theory.difference.DifferenceGuardPropagation
 import com.eignex.klause.theory.difference.DifferenceRelativeBranches
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.subExactOrNull
 
 // A scoped difference check can discharge partial integer propagation before opening a numerical query.
 internal class IntegerDifferencePropagation private constructor(
@@ -29,10 +31,17 @@ internal class IntegerDifferencePropagation private constructor(
 
     fun covers(bound: SourceBoundAtom): Boolean = relative?.covers(bound) == true
 
+    fun decision(literal: Int): SearchDecision.Theory? =
+        relative?.decision(literal)?.let { SearchDecision.Theory(it) }
+
     fun nextBranch(context: SearchContext, stop: ExecutionControl): List<SearchDecision>? =
         relative?.nextBranch(context, stop)
 
-    fun propagate(context: SearchContext, stop: ExecutionControl): ComponentResult? {
+    fun propagate(
+        context: SearchContext,
+        stop: ExecutionControl,
+        imply: ((Int, SearchExplanation) -> ComponentResult)?,
+    ): ComponentResult? {
         fun stopped() = context.executionControls.exhausted || stop()
         if (relative != null && relative.fragment !== fragment) {
             val extended = relative.fragment
@@ -59,7 +68,8 @@ internal class IntegerDifferencePropagation private constructor(
         return when (result) {
             is Potentials.Found -> {
                 seed = result.values
-                guards?.propagate(fragment, result.values, context, stop) ?: ComponentResult.Consistent
+                if (imply == null) ComponentResult.Consistent
+                else guards?.propagate(fragment, result.values, context, stop, imply) ?: ComponentResult.Consistent
             }
             Potentials.Infeasible -> conflict?.let { cycle ->
                 stop.charge(cycle.size.toLong())
@@ -75,6 +85,28 @@ internal class IntegerDifferencePropagation private constructor(
         }
     }
 
+    fun sourcePoint(model: Problem, context: SearchContext, stop: ExecutionControl): List<BigFraction>? {
+        val point = seed ?: return null
+        val candidate = ArrayList<BigFraction>(model.numIntVars)
+        val zero = point[fragment.zeroNode]
+        var node = 0
+        for (variable in 0 until model.numIntVars) {
+            stop.charge(2)
+            if (stop()) return null
+            val lower = context.intLowerBound(variable)
+                ?: if (model.intBounds.hasLower(variable)) model.intBounds.lower(variable) else null
+            val upper = context.intUpperBound(variable)
+                ?: if (model.intBounds.hasUpper(variable)) model.intBounds.upper(variable) else null
+            val value = if (fragment.nodes.getOrNull(node) == variable) {
+                subExactOrNull(point[node++], zero) ?: return null
+            } else
+                lower ?: upper ?: 0L
+            if ((lower != null && value < lower) || (upper != null && value > upper)) return null
+            candidate += BigFraction.ofLong(value)
+        }
+        return candidate
+    }
+
     fun retract() {
         guards?.retract()
     }
@@ -85,12 +117,13 @@ internal class IntegerDifferencePropagation private constructor(
 
     companion object {
         fun prepare(model: Problem, stop: ExecutionControl): IntegerDifferencePropagation? {
-            if (model.numBoolVars == 0 || model.numIntVars == 0 || model.numRealVars != 0) return null
+            if (model.numIntVars == 0 || model.numRealVars != 0) return null
             val fragment = differenceFragmentOf(model.factors, model.numIntVars, model.intBounds,
                 complete = true, stop = stop) ?: return null
+            if (!fragment.carriesAPotential()) return null
             val guards = DifferenceGuardPropagation.create(fragment, model.numBoolVars, stop)
-            val relative = DifferenceRelativeBranches.create(fragment, model.numBoolVars, stop, linearAtoms = true)
-            if (guards == null && relative == null) return null
+            val relative = if (model.numBoolVars > 0)
+                DifferenceRelativeBranches.create(fragment, model.numBoolVars, stop, linearAtoms = true) else null
             stop.charge(fragment.edges.size.toLong() * 5L + fragment.numNodes)
             return if (stop()) null else IntegerDifferencePropagation(fragment, guards, relative)
         }

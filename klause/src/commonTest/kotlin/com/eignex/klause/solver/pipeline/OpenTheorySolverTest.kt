@@ -213,13 +213,15 @@ class OpenTheorySolverTest {
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(premise)))
             assertEquals(false, session.boolValue(1))
             assertEquals(setOf(Lit.negate(premise), implied), session.reasonFor(1)?.literals?.toSet())
+            val component = assertIs<ExactLiraSearchComponent>(planned.theory)
+            val first = assertIs<SearchRunEvent.Satisfied>(session.openRun(model.numBoolVars).next())
+            assertEquals(false, assertNotNull(first.model.valueOf(component.assignmentKey)).boolValue(1))
 
             session.popTo(0)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.negate(premise))))
             assertNull(session.boolValue(1))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.negate(implied))))
             val result = assertIs<SearchRunEvent.Satisfied>(session.openRun(model.numBoolVars).next())
-            val component = assertIs<ExactLiraSearchComponent>(planned.theory)
             val witness = assertNotNull(result.model.valueOf(component.assignmentKey))
             assertTrue(witness.intValue(0) > witness.intValue(2))
         }
