@@ -5,6 +5,7 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.ReconstructionLimits
+import com.eignex.klause.lp.engine.reconstructRational
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.lp.sourceLpPoint
 import com.eignex.klause.simplex.exact.ExactRationalInequality
@@ -18,6 +19,7 @@ import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.time.TimeSource.Monotonic
 
 internal class InstalledCutEndpointCensus(
@@ -160,9 +162,18 @@ internal class InstalledCutEndpointCensus(
         if (weights == null) {
             if (compactWeights != null) count("CompactLiftDeclined")
             val point = guidance?.point?.let(compact::expand)
-            if ((point != null && point.satisfiesSourceRows(strengthened, stop) && !stop()) ||
-                exactPoint(strengthened, pins) != null) count("CheckedStrengthenedFeasible")
-            else count("StrengthenedUnresolved")
+            val checked = point?.takeIf { it.satisfiesSourceRows(strengthened, stop) && !stop() }
+                ?: reconstructedPoint(point, strengthened)?.also { count("ReconstructedFeasible") }
+                ?: exactPoint(strengthened, pins, interior = true)?.also { count("InteriorFeasible") }
+            if (checked == null) count("StrengthenedUnresolved")
+            else {
+                count("CheckedStrengthenedFeasible")
+                val coordinates = query.coordinates.indices.joinToString(",") {
+                    val coordinate = query.coordinates[it]
+                    "${coordinate.kind.name}/${coordinate.id}:${checked[it]}"
+                }
+                println("FINITE_CUT_STRENGTHENED_POINT sample=$index point=$coordinates")
+            }
             return false
         }
         val proof = combine(pins, installed, weights) ?: return false
@@ -302,14 +313,70 @@ internal class InstalledCutEndpointCensus(
         }
     }
 
-    private fun exactPoint(rows: List<ExactRationalInequality>, pins: List<Pin>): List<BigFraction>? {
+    private fun reconstructedPoint(
+        candidate: List<BigFraction>?,
+        rows: List<ExactRationalInequality>,
+    ): List<BigFraction>? {
+        if (candidate == null || candidate.size != query.coordinates.size) return null
+        val reconstructed = candidate.map { value ->
+            if (stop()) return null
+            val rational = reconstructRational(value.toDouble(), onStep = { budget.observe(refinement = 1L) })
+            rational?.let { BigFraction.of(bigIntOf(it.numerator), bigIntOf(it.denominator)) } ?: value
+        }
+        budget.observe(refinement = rows.sumOf { 1L + it.columns.size })
+        return reconstructed.takeIf { !stop() && it.satisfiesSourceRows(rows, stop) && !stop() }
+    }
+
+    private fun exactPoint(
+        rows: List<ExactRationalInequality>,
+        pins: List<Pin>,
+        interior: Boolean = false,
+    ): List<BigFraction>? {
         val compact = compact(rows, pins) ?: return null
         if (compact.conflict != null) return null
-        val small = if (compact.size == 0) emptyList() else sourceLpPoint(compact.rows, compact.size, budget, stop)
-            ?: return null
+        val small = if (compact.size == 0) emptyList() else {
+            val working = if (interior) marginRows(compact.rows) ?: return null else compact.rows
+            sourceLpPoint(working, compact.size, budget, stop) ?: return null
+        }
         val point = compact.expand(small) ?: return null
         budget.observe(refinement = query.coordinates.size + rows.sumOf { 1L + it.columns.size })
         return point.takeIf { !stop() && it.satisfiesSourceRows(rows, stop) && !stop() }
+    }
+
+    private fun marginRows(rows: List<ExactRationalInequality>): List<ExactRationalInequality>? {
+        val keys = rows.map { row ->
+            val lead = row.coefficients.firstOrNull { !it.isZero }
+            if (row.strict || row.columns.size < 2 || lead == null) null else {
+                val work = row.columns.size.toLong() + 1L
+                budget.observe(preparation = work)
+                funding.charge(0L, 128L + 64L * work)
+                if (stop()) return null
+                val inverse = if (lead < BigFraction.ZERO) lead.negated().reciprocal() else lead.reciprocal()
+                MarginRow(row.columns.toList(), row.coefficients.map { it * inverse }, row.rhs * inverse)
+            }
+        }
+        val exactRows = keys.filterNotNull().toHashSet()
+        var strict = 0L
+        val result = rows.mapIndexed { index, row ->
+            if (stop()) return null
+            val key = keys[index]
+            if (key == null || key.opposite() in exactRows) row else {
+                strict++
+                ExactRationalInequality(row.columns, row.coefficients, row.rhs, strict = true)
+            }
+        }
+        observe("InteriorStrictRows", strict)
+        if (strict == 0L) return null
+        count("InteriorQueries")
+        return result
+    }
+
+    private data class MarginRow(
+        val columns: List<Int>,
+        val coefficients: List<BigFraction>,
+        val rhs: BigFraction,
+    ) {
+        fun opposite() = MarginRow(columns, coefficients.map { it.negated() }, rhs.negated())
     }
 
     private fun compact(rows: List<ExactRationalInequality>, pins: List<Pin>): CompactEndpoint? {
