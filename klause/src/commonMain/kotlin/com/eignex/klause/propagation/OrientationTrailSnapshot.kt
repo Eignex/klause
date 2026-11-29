@@ -8,7 +8,8 @@ internal fun PropagationState.snapshotOrientationTrail(
     sample: Sample,
     observed: MutableSet<List<Boolean>>,
 ): String? {
-    if (bools.any { it !in 0 until minOf(problem.numBoolVars, sample.numBoolVars) } ||
+    if (levelToDecisionVar.size == 0 ||
+        bools.any { it !in 0 until minOf(problem.numBoolVars, sample.numBoolVars) } ||
         ints.any { it !in 0 until minOf(problem.numIntVars, sample.numIntVars) }
     ) return null
     val pattern = bools.map(sample::boolValue)

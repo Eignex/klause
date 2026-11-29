@@ -1225,6 +1225,7 @@ internal class ResumableMinimize(
         sample: Sample,
         o: Double,
         startingWitness: Boolean = false,
+        traceNativeLeaf: Boolean = false,
     ): MinimizeResult.WithSample? {
         val exact = exactSourceObjective(objective, sample, params.toleranceCheck)
         if (rebindable && exact == null) {
@@ -1245,9 +1246,10 @@ internal class ResumableMinimize(
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
+            val trail = if (traceNativeLeaf && params.onEvent != null) brancher.orientationTrail(sample) else null
             brancher.onSolution(sample)
             params.improvedSolutionSink?.invoke(sample, score.display)
-            params.onEvent?.invoke(SearchEvent.Incumbent(score.display, brancher.orientationTrail(sample)))
+            params.onEvent?.invoke(SearchEvent.Incumbent(score.display, trail))
         }
         // A caller that stops consuming the stream holds only the last step it saw, so each incumbent carries the
         // counters as they stand.
@@ -1828,12 +1830,13 @@ internal class ResumableMinimize(
             model: com.eignex.klause.solver.search.AssembledSearchModel,
             context: SearchContext,
         ): SearchModelDisposition {
-            val sample = model.valueOf(completedSearchSample) ?: checkNotNull(model.valueOf(cp.assignmentKey))
+            val completed = model.valueOf(completedSearchSample)
+            val sample = completed ?: checkNotNull(model.valueOf(cp.assignmentKey))
             var unresolved = false
             var incomplete = false
             var resourceStopped = false
             val incumbent = if (problem.numRealVars == 0) {
-                recordIfImproving(sample, objective.evaluate(sample))
+                recordIfImproving(sample, objective.evaluate(sample), traceNativeLeaf = completed == null)
             } else {
                 val real = searchedLeaf(sample, if (pausable) {
                     advanceRealLeaf(sample) ?: return SearchModelDisposition.Pause
