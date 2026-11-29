@@ -6,6 +6,7 @@ import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero
@@ -42,7 +43,7 @@ internal class LinearAuthorityZeroHalfCuts(
                 val order = left.slack.compareTo(right.slack)
                 if (order == 0) left.columns.size.compareTo(right.columns.size) else order
             }
-            val pivots = HashMap<Int, ParityRow>()
+            val pivots = MutableIntObjectMap<ParityRow>(initialCapacity = 1)
             for ((id, input) in inputs.withIndex()) {
                 meter.reserve(1L, 80L)
                 var row = ParityRow(input.columns, intArrayOf(id), odd(input.rhs))
@@ -56,6 +57,7 @@ internal class LinearAuthorityZeroHalfCuts(
                         break
                     }
                     meter.reserve(1L, 48L)
+                    // Parity provenance gives each original side a weight of zero or one before half scaling.
                     row = ParityRow(xor(row.columns, earlier.columns), xor(row.inputs, earlier.inputs),
                         row.oddRhs xor earlier.oddRhs)
                     observe("ZeroHalfEliminations", 1L)

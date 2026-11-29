@@ -577,7 +577,9 @@ internal class LinearAuthority(
             point = point) else emptyList()
         if (funded()) return null
         val zeroHalfCapacity = 64 - prepared.cuts?.rows.orEmpty().size - generated.size - additionalCuts.size
-        val zeroHalf = if (generateAggregates && point != null && pointQuery != null && zeroHalfCapacity > 0) {
+        val zeroHalf = if (generateAggregates && point != null && pointQuery != null && zeroHalfCapacity > 0 &&
+            pointQuery.coordinates.all { it.kind == SourceCoordinate.Kind.Integer }
+        ) {
             discoverZeroHalf(prepared, point, pointQuery, funded, zeroHalfCapacity)
         } else emptyList()
         val baseline = if (generated.isEmpty()) additionalCuts else {

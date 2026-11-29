@@ -50,7 +50,8 @@ class LinearAuthorityZeroHalfCutsTest {
 
     @Test
     fun `zero half cut should require the oriented scoped bound it cites`() {
-        val (x, y, z, pin) = cycle
+        val (x, y, z) = cycle
+        val pin = cycle[3]
         val source = SourceProofContext(scope, setOf(x, y, z, pin), linkedMapOf(
             "first" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE, y to BigFraction.ONE,
                 pin to BigFraction.MINUS_ONE), BigFraction.ZERO)),
