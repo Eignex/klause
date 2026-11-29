@@ -65,17 +65,10 @@ internal sealed interface RationalBasisSolve {
     data class Declined(val reason: RationalBasisDecline, override val stats: RationalBasisStats) : RationalBasisSolve
 }
 
-// B(rows(i), columns(j)) = (L U)(i,j). Factors stay in source-indexed storage; permutations
-// move the completed L/U portions along with the active Schur complement without copying rows.
-internal class RationalBasisFactors private constructor(
-    private val original: Array<BigFraction>,
-    private val layout: RationalLayout,
-    private val fixed: Array<Frac128>?,
-    private val big: Array<BigFraction>?,
-) {
-    val dimension: Int get() = layout.n
+internal abstract class RationalBasisFactors {
+    abstract val dimension: Int
 
-    fun ordering(): RationalBasisOrder = RationalBasisOrder(layout.rows.copyOf(), layout.columns.copyOf())
+    abstract fun ordering(): RationalBasisOrder
 
     fun solve(
         rhs: List<BigFraction>,
@@ -87,32 +80,7 @@ internal class RationalBasisFactors private constructor(
         return try {
             meter.dimension(dimension)
             require(rhs.size == dimension) { "RHS dimension mismatch" }
-            meter.array(dimension)
-            val source = Array(dimension) { i -> meter.visit(rhs[i]) }
-            // Retained inputs and factors are subject to this solve's limits as well.
-            for (value in original) meter.visit(value)
-            val values = if (fixed != null) {
-                try {
-                    var fill = 0
-                    for (value in fixed) {
-                        meter.visit(value)
-                        if (!value.isZero) meter.fill(++fill)
-                    }
-                    solveFixed(fixed, layout, source, transpose, meter)
-                } catch (_: RationalOverflow) {
-                    meter.restarts++
-                    val rebuilt = buildBig(original, dimension, layout.order(), meter)
-                    solveBig(rebuilt.values, rebuilt.layout, source, transpose, meter)
-                }
-            } else {
-                val values = checkNotNull(big)
-                var fill = 0
-                for (value in values) {
-                    meter.visit(value)
-                    if (!value.isZero) meter.fill(++fill)
-                }
-                solveBig(values, layout, source, transpose, meter)
-            }
+            val values = solve(rhs, transpose, meter)
             meter.poll()
             RationalBasisSolve.Solved(values, meter.snapshot())
         } catch (stop: RationalStop) {
@@ -120,49 +88,107 @@ internal class RationalBasisFactors private constructor(
         }
     }
 
+    protected abstract fun solve(rhs: List<BigFraction>, transpose: Boolean, meter: RationalMeter): List<BigFraction>
+
     companion object {
         fun factor(
             matrix: List<List<BigFraction>>,
             proposed: RationalBasisOrder? = null,
             limits: RationalBasisLimits = RationalBasisLimits(),
             cancellation: ExecutionControl = ExecutionControl.Never,
-        ): RationalBasisBuild {
-            val meter = RationalMeter(limits, cancellation)
-            return try {
-                val n = matrix.size
-                meter.dimension(n)
-                for (row in matrix) {
-                    meter.step()
-                    require(row.size == n) { "basis must be square" }
-                }
-                val order = proposed?.let { copyOrder(it, n, meter) }
-                meter.array(n * n)
-                val original = Array(n * n) { i -> meter.visit(matrix[i / n][i % n]) }
-                val factors = try {
-                    val result = buildFixed(original, n, order, meter)
-                    RationalBasisFactors(original, result.layout, result.values, null)
-                } catch (_: RationalOverflow) {
-                    meter.restarts++
-                    val result = buildBig(original, n, order, meter)
-                    RationalBasisFactors(original, result.layout, null, result.values)
-                }
-                meter.poll()
-                RationalBasisBuild.Ready(factors, meter.snapshot())
-            } catch (singular: RationalRank) {
-                meter.pollResult { RationalBasisBuild.Singular(singular.rank, meter.snapshot()) }
-            } catch (stop: RationalStop) {
-                RationalBasisBuild.Declined(stop.reason, meter.snapshot())
+        ): RationalBasisBuild = factorResult(limits, cancellation) { meter ->
+            val n = matrix.size
+            meter.denseDimension(n)
+            for (row in matrix) {
+                meter.step()
+                require(row.size == n) { "basis must be square" }
             }
+            val order = proposed?.let { copyOrder(it, n, meter) }
+            meter.array(n * n)
+            val original = Array(n * n) { i -> meter.visit(matrix[i / n][i % n]) }
+            buildDenseRationalBasis(original, n, order, meter)
         }
     }
 }
 
-private class RationalStop(val reason: RationalBasisDecline) : RuntimeException()
-private class RationalOverflow : RuntimeException()
-private class RationalHintFailure : RuntimeException()
-private class RationalRank(val rank: Int) : RuntimeException()
+// The permutations move completed L/U portions along with the active Schur complement without copying rows.
+private class DenseRationalBasisFactors(
+    private val original: Array<BigFraction>,
+    private val layout: RationalLayout,
+    private val fixed: Array<Frac128>?,
+    private val big: Array<BigFraction>?,
+) : RationalBasisFactors() {
+    override val dimension: Int get() = layout.n
 
-private class RationalMeter(val limits: RationalBasisLimits, private val cancellation: ExecutionControl) {
+    override fun ordering(): RationalBasisOrder = RationalBasisOrder(layout.rows.copyOf(), layout.columns.copyOf())
+
+    override fun solve(rhs: List<BigFraction>, transpose: Boolean, meter: RationalMeter): List<BigFraction> {
+        meter.array(dimension)
+        val source = Array(dimension) { i -> meter.visit(rhs[i]) }
+        // Retained inputs and factors are subject to this solve's limits as well.
+        for (value in original) meter.visit(value)
+        return if (fixed != null) {
+            try {
+                var fill = 0
+                for (value in fixed) {
+                    meter.visit(value)
+                    if (!value.isZero) meter.fill(++fill)
+                }
+                solveFixed(fixed, layout, source, transpose, meter)
+            } catch (_: RationalOverflow) {
+                meter.restarts++
+                val rebuilt = buildBig(original, dimension, layout.order(), meter)
+                solveBig(rebuilt.values, rebuilt.layout, source, transpose, meter)
+            }
+        } else {
+            val values = checkNotNull(big)
+            var fill = 0
+            for (value in values) {
+                meter.visit(value)
+                if (!value.isZero) meter.fill(++fill)
+            }
+            solveBig(values, layout, source, transpose, meter)
+        }
+    }
+}
+
+internal fun factorResult(
+    limits: RationalBasisLimits,
+    cancellation: ExecutionControl,
+    build: (RationalMeter) -> RationalBasisFactors,
+): RationalBasisBuild {
+    val meter = RationalMeter(limits, cancellation)
+    return try {
+        val factors = build(meter)
+        meter.poll()
+        RationalBasisBuild.Ready(factors, meter.snapshot())
+    } catch (singular: RationalRank) {
+        meter.pollResult { RationalBasisBuild.Singular(singular.rank, meter.snapshot()) }
+    } catch (stop: RationalStop) {
+        RationalBasisBuild.Declined(stop.reason, meter.snapshot())
+    }
+}
+
+internal fun buildDenseRationalBasis(
+    original: Array<BigFraction>,
+    n: Int,
+    order: RationalBasisOrder?,
+    meter: RationalMeter,
+): RationalBasisFactors = try {
+    val result = buildFixed(original, n, order, meter)
+    DenseRationalBasisFactors(original, result.layout, result.values, null)
+} catch (_: RationalOverflow) {
+    meter.restarts++
+    val result = buildBig(original, n, order, meter)
+    DenseRationalBasisFactors(original, result.layout, null, result.values)
+}
+
+internal class RationalStop(val reason: RationalBasisDecline) : RuntimeException()
+private class RationalOverflow : RuntimeException()
+internal class RationalHintFailure : RuntimeException()
+internal class RationalRank(val rank: Int) : RuntimeException()
+
+internal class RationalMeter(val limits: RationalBasisLimits, private val cancellation: ExecutionControl) {
     private val start = TimeSource.Monotonic.markNow()
     private var work = 0L
     private var allocation = 0L
@@ -189,7 +215,12 @@ private class RationalMeter(val limits: RationalBasisLimits, private val cancell
 
     fun dimension(n: Int) {
         poll()
-        if (n > limits.dimension || n.toLong() * n > Int.MAX_VALUE) throw RationalStop(RationalBasisDecline.DIMENSION)
+        if (n > limits.dimension) throw RationalStop(RationalBasisDecline.DIMENSION)
+    }
+
+    fun denseDimension(n: Int) {
+        dimension(n)
+        if (n.toLong() * n > Int.MAX_VALUE) throw RationalStop(RationalBasisDecline.DIMENSION)
     }
 
     // Per-charge checks space out their clock reads; the explicit polls above stay immediate.
@@ -301,7 +332,7 @@ private fun toBig(value: Frac128, meter: RationalMeter): BigFraction {
     return meter.visit(result)
 }
 
-private fun copyOrder(order: RationalBasisOrder, n: Int, meter: RationalMeter): RationalBasisOrder {
+internal fun copyOrder(order: RationalBasisOrder, n: Int, meter: RationalMeter): RationalBasisOrder {
     require(order.rows.size == n && order.columns.size == n) { "order dimension mismatch" }
     fun copy(source: IntArray): IntArray {
         meter.array(n)
@@ -406,7 +437,7 @@ private class FixedArithmetic(private val meter: RationalMeter) {
     }
 }
 
-private class BigArithmetic(private val meter: RationalMeter) {
+internal class BigArithmetic(private val meter: RationalMeter) {
     fun times(a: BigFraction, b: BigFraction): BigFraction {
         meter.arithmetic(a.bits().toLong() + b.bits())
         return meter.visit(a * b)
