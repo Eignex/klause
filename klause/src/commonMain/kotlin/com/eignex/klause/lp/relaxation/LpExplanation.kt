@@ -12,8 +12,8 @@ import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpRowBound
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactShift
-import com.eignex.klause.lp.engine.forEachRationalColumn
 import com.eignex.klause.lp.engine.integerFarkasRay
+import com.eignex.klause.lp.engine.integerRayColumnCombination
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -200,8 +200,9 @@ internal object LpExplanation {
             }
         }
         if (!addRowPremiseLits(lits, seen, relaxation, rows, session)) return null
+        val dot = Int128()
         for (col in relaxation.colVarId.indices) {
-            val sign = rayColumnSign(model, ray, col) ?: return null
+            val sign = rayColumnSign(model, ray, col, dot) ?: return null
             if (sign == 0) continue
             val premises = boundPremiseLits(relaxation, session, col, lowerSide = sign < 0) ?: return null
             for (lit in premises) if (seen.add(lit)) lits.add(lit)
@@ -209,15 +210,11 @@ internal object LpExplanation {
         return lits.toIntArray()
     }
 
-    private fun rayColumnSign(model: LpModel, ray: LongArray, column: Int): Int? {
+    private fun rayColumnSign(model: LpModel, ray: LongArray, column: Int, dot: Int128): Int? {
         if (model.exactState != null || model.doubleView != null) {
-            var dot = BigFraction.ZERO
-            model.forEachRationalColumn(column) { row, value ->
-                if (ray[row] != 0L) dot += BigFraction.ofLong(ray[row]) * value
-            }
-            return dot.signum()
+            return model.integerRayColumnCombination(column, ray, dot).signum()
         }
-        val dot = Int128()
+        dot.clear()
         model.forEachInColumn(column) { row, value -> dot.addProduct(ray[row], value) }
         if (dot.overflow) return null
         return if (dot.hi == 0L && dot.lo == 0L) 0 else if (dot.isNonNegative()) 1 else -1
