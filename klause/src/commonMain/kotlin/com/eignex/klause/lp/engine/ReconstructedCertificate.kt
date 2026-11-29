@@ -115,7 +115,12 @@ private class FixedReconstructionVerifier(
                         activeEntries++
                         if (coefficient == BigFraction.ONE || coefficient == BigFraction.MINUS_ONE) unitEntries++
                     }
-                    slack[row] = minus(slack[row], times(from(coefficient), value))
+                    val remaining = slack[row]
+                    slack[row] = when (coefficient) {
+                        BigFraction.ONE -> minus(remaining, value)
+                        BigFraction.MINUS_ONE -> plus(remaining, value)
+                        else -> minus(remaining, times(from(coefficient), value))
+                    }
                 }
             }
             coordinates.addAll(slack)
@@ -245,7 +250,14 @@ private class BigReconstructionVerifier(
             val value = x[j]
             val entries = a.matrix[j]
             if (value.isZero) meter.step(entries.size.toLong())
-            else for ((row, coefficient) in entries) slack[row] = minus(slack[row], times(from(coefficient), value))
+            else for ((row, coefficient) in entries) {
+                val remaining = slack[row]
+                slack[row] = when (coefficient) {
+                    BigFraction.ONE -> minus(remaining, value)
+                    BigFraction.MINUS_ONE -> plus(remaining, value)
+                    else -> minus(remaining, times(from(coefficient), value))
+                }
+            }
         }
         x.addAll(slack)
         var value = from(a.constant)
