@@ -26,7 +26,7 @@ import java.util.HexFormat
 
 fun main(args: Array<String>) = BenchCli.execute(MpsSourceAllocationSuite, args)
 
-private enum class Shape { INTEGER, DECIMAL, DUPLICATE }
+private enum class Shape { INTEGER, DECIMAL, DUPLICATE, EQUALITY }
 
 private object MpsSourceAllocationSuite : BenchSuite {
     @Volatile
@@ -72,16 +72,20 @@ private object MpsSourceAllocationSuite : BenchSuite {
         val tolerant = requireNotNull(parsed.toLinearSourceProblem())
         val expected = when (shape) {
             Shape.INTEGER -> SemanticRational.ofLong(9007199254740993L)
-            Shape.DECIMAL -> SemanticRational.of(bigIntOf(123456789L), bigIntOf(100000000L))
+            Shape.DECIMAL, Shape.EQUALITY -> SemanticRational.of(bigIntOf(123456789L), bigIntOf(100000000L))
             Shape.DUPLICATE -> SemanticRational.of(parseBigInt("100000000000000011"), bigIntOf(100000000000000000L))
         }
+        val equality = shape == Shape.EQUALITY
+        val rowUpper = if (equality) SemanticRational.of(bigIntOf(201), bigIntOf(2)) else SemanticRational.ofLong(100)
+        val fixedValue = SemanticRational.of(bigIntOf(1), bigIntOf(2))
         for ((source, retainingZeros) in listOf(tolerant to false, exact to true)) {
             check(source.variables.size == size && source.rows.size == size)
             source.rows.forEachIndexed { index, row ->
-                check(row.upper == SemanticRational.ofLong(100))
+                check(row.upper == rowUpper && row.lower == rowUpper.takeIf { equality })
                 val expectedCount = if (shape == Shape.INTEGER && !retainingZeros) 7 else 8
                 check(row.terms.size == expectedCount && row.terms.single { it.column == index }.coefficient == expected)
             }
+            if (equality) check(source.variables.all { it.lower == fixedValue && it.upper == fixedValue })
             check(requireNotNull(source.objective).terms.size == size)
             check(requireNotNull(source.objective).constant == SemanticRational.of(bigIntOf(-3), bigIntOf(10)))
         }
@@ -130,11 +134,12 @@ private object MpsSourceAllocationSuite : BenchSuite {
     private fun fixture(size: Int, seed: Int, shape: Shape): String = buildString {
         val coefficients = when (shape) {
             Shape.INTEGER -> listOf("9007199254740993", "-3", "2", "17", "5", "-9", "0", "12")
-            Shape.DECIMAL -> listOf("1.23456789", "-3.5e1", "2.25", "17.001", "5.25", "-9.8d-1", "1.213e-7", "12")
+            Shape.DECIMAL, Shape.EQUALITY -> listOf("1.23456789", "-3.5e1", "2.25", "17.001", "5.25", "-9.8d-1", "1.213e-7", "12")
             Shape.DUPLICATE -> listOf("1.00000000000000001", "-3.5e1", "2.25", "17.001", "5.25", "-9.8d-1", "1.213e-7", "12")
         }
         append("ROWS\n N OBJ\n")
-        repeat(size) { append(" L R$it\n") }
+        val rowType = if (shape == Shape.EQUALITY) 'E' else 'L'
+        repeat(size) { append(" $rowType R$it\n") }
         append("COLUMNS\n")
         repeat(size) { column ->
             append(" X$column OBJ 0.125\n")
@@ -147,7 +152,12 @@ private object MpsSourceAllocationSuite : BenchSuite {
             }
         }
         append("RHS\n RHS OBJ 0.3\n")
-        repeat(size) { append(" RHS R$it 100\n") }
+        val side = if (shape == Shape.EQUALITY) "100.500000000000000000000000000000000000" else "100"
+        repeat(size) { append(" RHS R$it $side\n") }
+        if (shape == Shape.EQUALITY) {
+            append("BOUNDS\n")
+            repeat(size) { append(" FX BND X$it 0.500000000000000000000000000000000000\n") }
+        }
         append("ENDATA\n")
     }
 }
