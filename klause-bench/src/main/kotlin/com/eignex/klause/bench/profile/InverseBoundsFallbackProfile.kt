@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.propagate
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
@@ -16,6 +17,10 @@ internal object InverseBoundsFallbackProfile {
     @JvmStatic
     fun main(args: Array<String>) {
         require(args.isEmpty())
+        File(requireNotNull(System.getenv("OUT")), "bounds-fallback.json").writeText(capture().toString())
+    }
+
+    internal fun capture(): JsonObject {
         val size = DEFAULT_DOMAIN_WALK_CAP.toInt() + 1
         val f = IntArray(size) { it }
         val g = IntArray(size) { size + it }
@@ -48,14 +53,14 @@ internal object InverseBoundsFallbackProfile {
         closure.forEachIntSet { id, values -> if (id == f[0] && 3L !in values) edgeRemoved = true }
         check(edgeRemoved)
 
-        File(requireNotNull(System.getenv("OUT")), "bounds-fallback.json").writeText(buildJsonObject {
+        return buildJsonObject {
             put("arity", size)
             put("domainWalkCap", DEFAULT_DOMAIN_WALK_CAP)
             put("forwardInitialSize", domains[f[0]].valueCount)
             put("backwardInitialSize", domains[g[0]].valueCount)
             put("backwardHallLowerBoundAfterFirstFire", first.intDomains[g[3]].min)
             put("forwardEdgeRemovedAtFixpoint", edgeRemoved)
-        }.toString())
+        }
     }
 
     private fun twoValues(lo: Long, hi: Long): IntDomain {
