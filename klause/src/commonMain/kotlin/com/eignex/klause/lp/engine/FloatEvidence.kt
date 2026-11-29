@@ -792,11 +792,12 @@ private fun foldExactly(
     open: IntArray,
 ): LongArray? {
     var current = ray
+    val accumulator = Int128()
     repeat(MAX_EXACT_FOLDS) {
         var column = -1
         var combination = BigFraction.ZERO
         for (j in open) {
-            val r = exactCombination(model, current, j)
+            val r = model.integerRayColumnCombination(j, current, accumulator)
             if (r.isZero || (if (r.signum() > 0) view.upper(j) else view.lower(j)).isFinite()) continue
             column = j
             combination = r
