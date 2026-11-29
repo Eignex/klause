@@ -8,6 +8,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryStatus
+import com.eignex.klause.util.StopPolling
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 import kotlin.test.Test
@@ -20,6 +21,32 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LearnedReclamationTest {
+    @Test
+    fun `a metadata sweep should report cancellation after releasing an earlier row`() {
+        var stop = { false }
+        val control = object : ExecutionControl() {
+            override val stopPolling = StopPolling(3)
+            override fun isCancelled(): Boolean = stop()
+        }
+        val session = PropagationSession(Problem(4, 0, emptyArray(),
+            arrayOf(Clause(intArrayOf(4, 6)))), cancellation = control, nativeSat = true)
+        repeat(2) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
+        assertEquals(2, session.maintainCapWindow(0, 256L, 64L, { false }) { false })
+        assertEquals(2L, session.learnedLifecycle().getValue("learnedMetadataPendingRows"))
+        val before = session.work
+        stop = { session.work - before >= 20L }
+        control.stopPolling.reset()
+
+        val cancelled = session.reclaimLearnedMemory(0L)
+
+        assertEquals(ReclamationStatus.CANCELLED, cancelled.status)
+        assertFalse(cancelled.continuationPending)
+        assertEquals(40L, cancelled.work)
+        assertEquals(1L, session.learnedLifecycle().getValue("learnedMetadataPendingRows"))
+        stop = { false }
+        assertEquals(ReclamationStatus.RECLAIMED, session.reclaimLearnedMemory(0L).status)
+    }
+
     @Test
     fun `a native metadata release should retry after an unfunded or cancelled attempt`() {
         val session = PropagationSession(Problem(4, 0, emptyArray(),

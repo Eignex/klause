@@ -1321,25 +1321,40 @@ class PropagationSession private constructor(
     ): LearnedReclamation {
         require(softLimitBytes >= 0L && maxWork >= 0L && maxScratchBytes >= 0L)
         val start = work
+        var stopObserved = false
+        fun pollCancellation(): Boolean {
+            stopObserved = stopObserved || cancelRequested
+            return stopObserved
+        }
+
+        fun deferred(
+            beforeBytes: Long? = null,
+            protectedBytes: Long? = null,
+            progressed: Boolean = false,
+        ): LearnedReclamation {
+            val stopped = pollCancellation()
+            return LearnedReclamation(
+                if (stopped) ReclamationStatus.CANCELLED else ReclamationStatus.DEFERRED,
+                beforeBytes, protectedBytes = protectedBytes, work = work - start,
+                continuationPending = progressed && !stopped,
+            )
+        }
+
         var cleanupProgress = false
         if (!fixpointCancelled && !inprocessingRootPending && !publicationPending &&
             learnedClauseCount > activeLearnedClauseCount
         ) {
-            val cleanup = ReclamationPreparation(maxWork, maxScratchBytes, { cancelRequested }) { state.work += it }
+            val cleanup = ReclamationPreparation(maxWork, maxScratchBytes, ::pollCancellation) { state.work += it }
             if (!state.sweepRetiredLearnedMemory(cleanup)) {
-                return LearnedReclamation(
-                    if (cancelRequested) ReclamationStatus.CANCELLED else ReclamationStatus.DEFERRED,
-                    work = work - start, continuationPending = cleanup.progressed && !cancelRequested)
+                return deferred(progressed = cleanup.progressed)
             }
             cleanupProgress = cleanup.progressed
         }
         val scratchEntries = minOf(maxScratchBytes / 64L, Int.MAX_VALUE.toLong()).toInt()
-        fun sample() = sharingMemory((maxWork - (work - start)).coerceAtLeast(0L), scratchEntries)
+        fun sample() = sharingMemory((maxWork - (work - start)).coerceAtLeast(0L), scratchEntries, ::pollCancellation)
         fun bytes(values: Map<String, Long>) = values.getValue("ownedPrimitiveBytes") +
             values.getValue("ownedReferenceSlots") * Long.SIZE_BYTES
-        val before = sample().completeValues ?: return LearnedReclamation(
-            if (cancelRequested) ReclamationStatus.CANCELLED else ReclamationStatus.DEFERRED, work = work - start,
-            continuationPending = cleanupProgress && !cancelRequested)
+        val before = sample().completeValues ?: return deferred(progressed = cleanupProgress)
         val beforeBytes = bytes(before)
         val reportedBefore = beforeBytes.takeUnless { cleanupProgress }
         val floor = before.getValue("protectedPrimitiveBytes") +
@@ -1352,11 +1367,9 @@ class PropagationSession private constructor(
         val releasedBuffers = releaseBuffers()
         val count = learnedClauseCount
         val published = state.forgetLearnedClauses(
-            (maxWork - (work - start)).coerceAtLeast(0L), maxScratchBytes, { cancelRequested }, { _, _ -> false })
+            (maxWork - (work - start)).coerceAtLeast(0L), maxScratchBytes, ::pollCancellation, { _, _ -> false })
         if (learnedClauseCount != count) learnedClauseRevision++
-        if (!published) return LearnedReclamation(
-            if (cancelRequested) ReclamationStatus.CANCELLED else ReclamationStatus.DEFERRED,
-            reportedBefore, protectedBytes = floor, work = work - start)
+        if (!published) return deferred(reportedBefore, floor)
         val after = sample().completeValues
         val afterBytes = after?.let(::bytes)
         val afterFloor = after?.let {
@@ -1365,6 +1378,7 @@ class PropagationSession private constructor(
         return LearnedReclamation(
             when {
                 learnedClauseCount < count || releasedBuffers -> ReclamationStatus.RECLAIMED
+                stopObserved -> ReclamationStatus.CANCELLED
                 afterFloor != null && afterFloor > softLimitBytes -> ReclamationStatus.PROTECTED_FLOOR
                 afterBytes != null && afterBytes < beforeBytes -> ReclamationStatus.RECLAIMED
                 else -> ReclamationStatus.DEFERRED
@@ -1375,11 +1389,17 @@ class PropagationSession private constructor(
     internal fun sharingMemory(
         maxWork: Long = SharingMemoryObservation.DEFAULT_WORK,
         maxScratchEntries: Int = SharingMemoryObservation.DEFAULT_SCRATCH_ENTRIES,
+    ): SharingMemorySnapshot = sharingMemory(maxWork, maxScratchEntries) { cancelRequested }
+
+    private fun sharingMemory(
+        maxWork: Long,
+        maxScratchEntries: Int,
+        cancelled: () -> Boolean,
     ): SharingMemorySnapshot {
         if (retainedState == null) return SharingMemorySnapshot(
             com.eignex.klause.util.SharingMemoryStatus.STALE, emptyMap(), 0L, 0)
         val sample = SharingMemoryObservation(
-            maxWork, maxScratchEntries, { cancelRequested }, { chargeSharingWork(1L) },
+            maxWork, maxScratchEntries, cancelled, { chargeSharingWork(1L) },
         )
         return sample.snapshot {
             state.sharingMemory(sample)

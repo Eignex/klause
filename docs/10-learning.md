@@ -231,7 +231,9 @@ whole slices repeating a decision. An interrupted optional observation waits for
 ownership change, while direct reclamation stays retryable; retired-storage cleanup
 precedes observation and resumes while its cursor advances. Changed work, scratch or
 byte-limit settings renew the opportunity, and cancellation withholds further
-maintenance until ownership changes.
+maintenance until ownership changes. A reclamation attempt retains any cancellation
+it observes while preparing a sweep, ownership sample or compaction, so a later
+bounded poll cannot report it as a budget deferral.
 
 Consecutive clause-cap cleanup attempts share the active search worker's stop-polling
 cadence, including sessions created under a preparation token. Mutation checkpoints
