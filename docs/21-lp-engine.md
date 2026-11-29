@@ -309,6 +309,9 @@ the first tableau. This selects arithmetic without changing cumulative limits,
 import identity or current-source verification. A retained tableau keeps its
 arithmetic across requests. Owner-local exact factors require the same matrix and
 ordered basis. An off-status feasible point cannot furnish a claimed warm basis.
+A standalone feasible-completion reconstruction checks structural and logical
+coordinates and exports the structural point. Combined point and dual checks
+retain logical values for complementarity and basis-status checks.
 
 A fully imported exact feasibility tableau can retain its own basis across bound
 assertions and retraction when the source matrix, right-hand side and objective

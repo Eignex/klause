@@ -37,6 +37,23 @@ class ReconstructedCertificateTest {
     }
 
     @Test
+    fun `feasible completion should publish a checked point within its work grant`() {
+        val model = LpBuilder().apply {
+            addVar(0L, 5L, cost = 1L)
+            addRow(intArrayOf(0), longArrayOf(1L), Relation.LE, 5L)
+        }.build(Sense.MINIMIZE)
+
+        val result = reconstructCertificate(
+            model,
+            doubleArrayOf(3.0),
+            limits = ReconstructionLimits(maxWork = 145L),
+            claim = LpClaim.FEASIBLE_COMPLETION,
+        )
+
+        assertEquals(listOf(BigFraction.ofLong(3L)), result.witness?.primal)
+    }
+
+    @Test
     fun `a nonoptimal point and a weaker bound should remain independent`() {
         val model = LpBuilder().apply { addVar(0L, 5L, cost = 1L) }.build(Sense.MINIMIZE)
 

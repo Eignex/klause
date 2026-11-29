@@ -16,7 +16,7 @@ import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.toLong
 import com.eignex.util.numbers.toLongExact
 
-private class ReconstructedPoint(val witness: ExactLpWitness, val coordinates: List<BigFraction>)
+private class ReconstructedPoint(val witness: ExactLpWitness, val coordinates: List<BigFraction>?)
 private class ReconstructedDual(
     val value: BigFraction,
     val reduced: List<BigFraction>,
@@ -96,7 +96,7 @@ private class FixedReconstructionVerifier(
     }
     private fun compare(x: Frac128, y: Frac128): Int = sign(minus(x, y))
 
-    fun point(primal: List<BigFraction>): ReconstructedPoint? {
+    fun point(primal: List<BigFraction>, retainCoordinates: Boolean): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
         val x = primal.map { from(it) }.toMutableList()
         val slack = a.rhs.map { from(it) }.toMutableList()
@@ -128,11 +128,11 @@ private class FixedReconstructionVerifier(
             else value = plus(value, times(from(a.costs[j]), x[j]))
         }
         val sourceObjective = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        val coordinates = x.map { big(it) }
+        val coordinates = if (retainCoordinates) x.map { big(it) } else null
         val sourcePrimal = List(a.n) {
             if (a.origins[it].isZero) {
                 meter.step()
-                coordinates[it]
+                coordinates?.get(it) ?: primal[it]
             } else big(plus(x[it], from(a.origins[it])))
         }
         return ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
@@ -215,7 +215,7 @@ private class BigReconstructionVerifier(
     }
     private fun compare(x: BigFraction, y: BigFraction): Int = sign(minus(x, y))
 
-    fun point(primal: List<BigFraction>): ReconstructedPoint? {
+    fun point(primal: List<BigFraction>, retainCoordinates: Boolean): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
         val x = primal.map { from(it) }.toMutableList()
         val slack = a.rhs.map { from(it) }.toMutableList()
@@ -247,11 +247,11 @@ private class BigReconstructionVerifier(
             else value = plus(value, times(from(a.costs[j]), x[j]))
         }
         val sourceObjective = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        val coordinates = x.map { big(it) }
+        val coordinates = if (retainCoordinates) x.map { big(it) } else null
         val sourcePrimal = List(a.n) {
             if (a.origins[it].isZero) {
                 meter.step()
-                coordinates[it]
+                coordinates?.get(it) ?: primal[it]
             } else big(plus(x[it], from(a.origins[it])))
         }
         return ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
@@ -321,7 +321,11 @@ private fun classifyPointRejection(column: Int, structuralColumns: Int, strictEn
         if (column < structuralColumns) LpPointRejection.COLUMN_BOUND else LpPointRejection.LOGICAL_BOUND
     }
 
-private class ReconstructionRun(private val a: ReconstructionAuthority, private val meter: ReconstructionMeter) {
+private class ReconstructionRun(
+    private val a: ReconstructionAuthority,
+    private val meter: ReconstructionMeter,
+    private val retainPointCoordinates: Boolean = true,
+) {
     var pointRejection: LpPointRejection? = null
         private set
     var point: ReconstructedPoint? = null
@@ -339,13 +343,13 @@ private class ReconstructionRun(private val a: ReconstructionAuthority, private 
         meter.pointChecks++
         val checked = try {
             val verifier = FixedReconstructionVerifier(a, meter)
-            verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            verifier.point(candidate, retainPointCoordinates).also { pointRejection = verifier.pointRejection }
         } catch (_: ReconstructionOverflow) {
             meter.verificationRestarts++
             val verifier = BigReconstructionVerifier(a, meter)
-            verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            verifier.point(candidate, retainPointCoordinates).also { pointRejection = verifier.pointRejection }
         } ?: return
-        val matches = statusesMatch(checked.coordinates, basis)
+        val matches = checked.coordinates?.let { statusesMatch(it, basis) } ?: false
         meter.step()
         meter.pointSuccesses++
         if (point == null || checked.witness.objective < requireNotNull(point).witness.objective) {
@@ -399,10 +403,11 @@ private class ReconstructionRun(private val a: ReconstructionAuthority, private 
     fun attained(): Boolean {
         val x = point ?: return false
         val y = dual ?: return false
+        val coordinates = x.coordinates ?: return false
         if (x.witness.objective != y.value) return false
         for (side in y.selected) {
             val endpoint = requireNotNull(if (side.upper) a.bounds[side.column].upper else a.bounds[side.column].lower)
-            val movement = meter.fraction(x.coordinates[side.column] - endpoint.number.value)
+            val movement = meter.fraction(coordinates[side.column] - endpoint.number.value)
             if (!meter.fraction(y.reduced[side.column] * movement).isZero) return false
         }
         complementary = true
@@ -501,6 +506,7 @@ internal fun reconstructCertificate(
     goal = if (claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION) {
         ReconstructionGoal.POINT
     } else ReconstructionGoal.ATTAINMENT,
+    retainPointCoordinates = claim != LpClaim.FEASIBLE_COMPLETION || duals != null || ray != null,
     validate = { meter ->
         for (vector in listOfNotNull(primal, duals, ray)) {
             meter.step(vector.size.toLong())
@@ -567,6 +573,7 @@ private fun reconstructCandidates(
     limits: ReconstructionLimits,
     goal: ReconstructionGoal = ReconstructionGoal.ATTAINMENT,
     inputObserver: LpCertificationObserver? = null,
+    retainPointCoordinates: Boolean = true,
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
     val meter = ReconstructionMeter(limits, cancellation)
@@ -587,7 +594,7 @@ private fun reconstructCandidates(
         } finally {
             inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }
-        val current = ReconstructionRun(authority, meter)
+        val current = ReconstructionRun(authority, meter, retainPointCoordinates)
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
