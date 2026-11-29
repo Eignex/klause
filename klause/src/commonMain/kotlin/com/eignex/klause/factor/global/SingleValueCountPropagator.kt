@@ -2,8 +2,9 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.table.internals.allEventWatches
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.propagation.InterruptiblePropagator
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.RevLong
@@ -13,7 +14,7 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 
-internal class SingleValueCountPropagator(factor: GlobalCardinality) : InterruptiblePropagator {
+internal class SingleValueCountPropagator(factor: GlobalCardinality) : Propagator {
     private val value = factor.cover.single()
     private val count = factor.countVars?.single()
     private val fixedLower = factor.countLow?.single()?.toLong() ?: 0L
@@ -44,10 +45,6 @@ internal class SingleValueCountPropagator(factor: GlobalCardinality) : Interrupt
     override val initialIntEventWatches = allEventWatches(factor.intVars)
     override val consumesIntEventDelta = true
 
-    override fun interrupted(state: PropagationState, factorId: Int) {
-        (state.refPayload[factorId] as? Counts)?.park()
-    }
-
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
         state.propagatorFailures[this]
 
@@ -57,8 +54,14 @@ internal class SingleValueCountPropagator(factor: GlobalCardinality) : Interrupt
         }
         val resumed = counts.parked
         counts.discardRetractedFire()
-        counts.synchronize(state, factorId)
-        val feasible = filter(state, counts)
+        val feasible = try {
+            counts.synchronize(state, factorId)
+            filter(state, counts)
+        } catch (interrupted: FinitePropagationInterrupted) {
+            // Count scans resume at their cursors. Each integer publication completes its atom wakes atomically.
+            counts.park()
+            throw interrupted
+        }
         counts.clearFire()
         // Other factors can dispatch a new delta while this fire is parked.
         if (resumed && feasible && state.hasIntEventDirtyVars(factorId)) state.propEnq(factorId)
