@@ -15,7 +15,7 @@ internal class PolynomialResourceLimit(val resource: PolynomialResource) : Runti
 
 internal data class PolynomialLimits(
     val maxDenseCoefficients: Int? = 65536,
-    val maxMatrixCells: Long? = AUTOMATIC_MATRIX_CELLS,
+    private val maxMatrixCells: Long? = AUTOMATIC_MATRIX_CELLS,
 ) {
     init {
         require(maxDenseCoefficients == null || maxDenseCoefficients > 0)

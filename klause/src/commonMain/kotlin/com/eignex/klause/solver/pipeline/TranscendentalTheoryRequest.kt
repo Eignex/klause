@@ -65,8 +65,10 @@ data class TranscendentalTheoryParams(
         require(maximumWork == null || maximumWork >= 0)
         require(maximumBits > 0 && maximumDepth >= 0)
         require(maximumDenseCoefficients == null || maximumDenseCoefficients > 0)
-        require(maximumMatrixCells == null || maximumMatrixCells >= 0 ||
-            maximumMatrixCells == PolynomialLimits.AUTOMATIC_MATRIX_CELLS)
+        require(
+            maximumMatrixCells == null || maximumMatrixCells >= 0 ||
+                maximumMatrixCells == PolynomialLimits.AUTOMATIC_MATRIX_CELLS,
+        )
         require(strictRealLower.all { it in realLower } && strictRealUpper.all { it in realUpper })
     }
 }

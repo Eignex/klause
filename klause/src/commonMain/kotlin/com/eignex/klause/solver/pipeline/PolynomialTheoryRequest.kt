@@ -89,8 +89,10 @@ data class PolynomialTheoryParams(
     init {
         require(maximumWork == null || maximumWork >= 0)
         require(maximumDenseCoefficients == null || maximumDenseCoefficients > 0)
-        require(maximumMatrixCells == null || maximumMatrixCells >= 0 ||
-            maximumMatrixCells == PolynomialLimits.AUTOMATIC_MATRIX_CELLS)
+        require(
+            maximumMatrixCells == null || maximumMatrixCells >= 0 ||
+                maximumMatrixCells == PolynomialLimits.AUTOMATIC_MATRIX_CELLS,
+        )
     }
 }
 
