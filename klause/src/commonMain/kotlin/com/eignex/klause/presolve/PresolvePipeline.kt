@@ -242,7 +242,7 @@ object PresolvePipeline {
                     componentProofStats = stats
                     val proofToken = presolveBudget.sliceWithoutStopObservation(grant) or token
                     componentRefuted = presolveComponentProof(
-                        root, proofToken, zeroObjectivePricing, randomSeed, numericalLp, stats,
+                        root, proofToken, zeroObjectivePricing, randomSeed, stats,
                     )
                 }
             }

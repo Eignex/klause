@@ -48,7 +48,7 @@ and propagator-only symmetry does not change that eligibility; explicit
 `+lp-harvest`, nonclausal sources and optimization keep it.
 When the harvest and construction-time integer probing are both scheduled, a
 bounded proof query tests compact independent blocks of closed integer linear
-relaxations with exact or absolute feasibility policy before probing. It screens
+relaxations with exact integer-row semantics before probing. It screens
 factor incidence and available work before assembly, then verifies component
 membership on the emitted rows. Assembly, splitting, solving and lifting the
 child ray spend the same presolve allowance. Only a contradiction checked on
