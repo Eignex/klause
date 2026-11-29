@@ -31,6 +31,10 @@ internal class RootLpQueryProbe(private val visit: Int, private val depth: Int, 
     private var dualCalls = 0
     private var dualStop = "-"
     private var retained = false
+    private var objectiveRhsCalls = 0
+    private var objectiveRhsTotalSupport = 0L
+    private var objectiveRhsMaxSupport = 0
+    private var objectiveRhsEmpty = 0
     var rows = 0
     var columns = 0
     var preparationWork = 0L
@@ -84,6 +88,13 @@ internal class RootLpQueryProbe(private val visit: Int, private val depth: Int, 
         dualEndNs = started.elapsedNow().inWholeNanoseconds
     }
 
+    fun objectiveSupport(size: Int) {
+        objectiveRhsCalls++
+        objectiveRhsTotalSupport += size
+        objectiveRhsMaxSupport = maxOf(objectiveRhsMaxSupport, size)
+        if (size == 0) objectiveRhsEmpty++
+    }
+
     fun feasible(path: String, pivots: Int) {
         if (feasibleNs >= 0L) return
         feasibleNs = started.elapsedNow().inWholeNanoseconds
@@ -116,6 +127,10 @@ internal class RootLpQueryProbe(private val visit: Int, private val depth: Int, 
         println("; phase11-milestones $floatStartNs $pivotNs $feasibleNs $optimalNs $floatEndNs " +
             "$feasiblePath $feasiblePivots $optimalPivots")
         println("; phase11-refactors " + LpRefactorReason.entries.joinToString(" ") { "${it.name}=${refactors[it.ordinal]}" })
+        if (objectiveRhsCalls > 0) {
+            println("; phase12-objective-rhs $objectiveRhsCalls $objectiveRhsTotalSupport " +
+                "$objectiveRhsMaxSupport $objectiveRhsEmpty")
+        }
         for (phase in SimplexProfilePhase.entries) {
             val index = phase.ordinal
             if (calls[index] > 0) {

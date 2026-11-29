@@ -871,15 +871,16 @@ internal class RevisedSimplex(
     }
 
     private fun btranDense(b: DoubleArray, out: DoubleArray, carrier: IndexedVector): DoubleArray {
-        requireFiniteRhs(b)
-        carrier.scatter(b)
+        profiled(SimplexProfilePhase.TRANSPOSE_RHS_VALIDATE) { requireFiniteRhs(b) }
+        profiled(SimplexProfilePhase.TRANSPOSE_RHS_SCATTER) { carrier.scatter(b) }
+        if (b === dualRhs) rootQueryProbe?.objectiveSupport(carrier.count)
         chargeSolve(carrier, SimplexBasisOperation.DENSE_BTRAN)
         val solver = solver()
         val before = operationWork(solver)
         profiled(SimplexProfilePhase.BTRAN) { solver.btran(carrier, expectedDensity = 1.0) }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
-        sampleSolveQuality(solver, b, carrier, transpose = true)
-        return carrier.gather(out)
+        profiled(SimplexProfilePhase.TRANSPOSE_QUALITY) { sampleSolveQuality(solver, b, carrier, transpose = true) }
+        return profiled(SimplexProfilePhase.TRANSPOSE_VALUES_GATHER) { carrier.gather(out) }
     }
 
     // Left exactly as the solver filled it, so [foldPivot] can hand it back without another solve.
@@ -965,7 +966,9 @@ internal class RevisedSimplex(
             profiled(SimplexProfilePhase.ZERO_DUAL_CLEAR) { dualValues.fill(0.0) }
             return dualValues
         }
-        for (i in 0 until m) dualRhs[i] = cost(basicVar[i])
+        profiled(SimplexProfilePhase.OBJECTIVE_RHS_FILL) {
+            for (i in 0 until m) dualRhs[i] = cost(basicVar[i])
+        }
         return btranDense(dualRhs, dualValues, dualVec)
     }
 
