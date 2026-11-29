@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 
@@ -160,7 +161,49 @@ internal class LpComponentRows(
         sortedColumns.forEach { nonzeros += state.model.columnEntries(it).size.toLong() }
         projection.reserve(nonzeros * 8L + group.columns + group.rows,
             nonzeros * 128L + (group.columns.toLong() + group.rows) * 128L, matrix = true)
+        if (singleton != null && group.added.isNotEmpty()) {
+            extendLocal(parts[singleton], group.added)?.let { return it }
+        }
         return working.restrictTo(sortedColumns, sortedRows, null, copyCosts = true, scratch)
+    }
+
+    private fun extendLocal(part: LpNeighborhood, added: IntArray): LpNeighborhood? {
+        val before = part.model.exactState?.baseModel ?: return null
+        val source = state.model
+        val existingColumns = part.cols + IntArray(part.rows.size) { source.n + part.rows[it] }
+        if (existingColumns.indices.any { before.column(it).origin != source.column(existingColumns[it]).origin }) {
+            return null
+        }
+        val prefix = before.copy(
+            rhs = part.rows.map { source.rhs(it) },
+            columns = existingColumns.map { source.column(it) },
+            rows = part.rows.map { source.row(it) },
+            objective = ExactLpObjective(existingColumns.map { source.objective.cost(it) }),
+        )
+        val coefficients = Array(added.size) { ArrayList<Pair<Int, ExactLpNumber>>() }
+        for (local in part.cols.indices) {
+            if (local % 64 == 0) projection.poll()
+            val entries = source.columnEntries(part.cols[local])
+            for (index in entries.indices.reversed()) {
+                val entry = entries[index]
+                if (entry.row < model.m) break
+                val appended = added.binarySearchInt(entry.row)
+                if (appended >= 0) coefficients[appended].add(local to entry.number)
+            }
+        }
+        val appended = added.mapIndexed { index, row ->
+            LpScopedRow((prefix.m + index).toLong(), coefficients[index], source.rhs(row),
+                source.column(source.n + row), source.row(row), source.objective.cost(source.n + row))
+        }
+        val child = prefix.appendScopedRows(emptyList(), appended)
+        val rows = part.rows + added
+        val rowIdentities = LpScopedRows(
+            List(rows.size) { LpRowIdentity(it.toLong(), null, active = state.rows.row(rows[it]).active) },
+            rows.size - 1L,
+        )
+        val childState = LpExactState(child, rows = rowIdentities)
+        val working = childState.ownerWorkingModel() ?: return null
+        return LpNeighborhood(working, part.colMap, rows, part.cols)
     }
 
     private fun reject(reason: LpComponentEditDecline): Boolean {
