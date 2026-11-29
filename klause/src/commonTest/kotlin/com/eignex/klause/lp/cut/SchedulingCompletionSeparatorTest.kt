@@ -60,6 +60,24 @@ class SchedulingCompletionSeparatorTest {
     }
 
     @Test
+    fun `an open integer box cannot supply a saved root bound`() {
+        val domain = IntDomain(0, 1_000_000)
+        val problem = Problem(0, 5, arrayOf(domain, domain, IntDomain(0, 0), domain, domain), arrayOf(
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 10),
+            Cumulative.unary(intArrayOf(3, 4), longArrayOf(2, 2)),
+        ), openIntHi = booleanArrayOf(false, false, true, false, false))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 0, 1, 1))
+        LpEngine(problem, objective, LpParams(lpConfig = LpConfig.AGGRESSIVE),
+            SolveStatsSink("open-scheduling-root-bound")).use { engine ->
+            val relaxer = assertNotNull(engine.harvestRootRelaxation(ExecutionControl.Never))
+
+            val bound = engine.rootLpRelaxationBound(relaxer, emptyList(), ExecutionControl { true })
+
+            assertTrue(bound.isNaN())
+        }
+    }
+
+    @Test
     fun `root completion rows stay within the tableau ceiling`() {
         val settings = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = 6, lpCeilingTableauCells = 6).problemSettings()
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 1_000_000) }, listOf(
@@ -67,11 +85,13 @@ class SchedulingCompletionSeparatorTest {
             Cumulative.unary(intArrayOf(2, 3), longArrayOf(2, 2)),
         ), settings = settings)
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1, 1))
-        LpEngine(problem, objective, LpParams(lpConfig = LpConfig.AGGRESSIVE),
-            SolveStatsSink("scheduling-root-row-allowance")).use { engine ->
+        val stats = SolveStatsSink("scheduling-root-row-allowance")
+        LpEngine(problem, objective, LpParams(lpConfig = LpConfig.AGGRESSIVE), stats).use { engine ->
             val relaxer = assertNotNull(engine.harvestRootRelaxation(ExecutionControl.Never))
+            val harvestPasses = stats.snapshot().lp.rootPasses.sum
             val bound = engine.rootLpRelaxationBound(relaxer, engine.lpGlobalCuts)
 
+            assertEquals(2.0, harvestPasses)
             assertEquals(2.0, bound)
         }
     }
@@ -82,7 +102,8 @@ class SchedulingCompletionSeparatorTest {
             Cumulative.unary(intArrayOf(0, 1), longArrayOf(2, 2)),
         ))
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 0))
-        LpEngine(problem, objective, LpParams(lpConfig = LpConfig.AGGRESSIVE),
+        val plan = LpAutoConfig.resolve(problem, LpConfig.AGGRESSIVE)
+        LpEngine(problem, objective, LpParams(lpPlan = plan),
             SolveStatsSink("scheduling-admission")).use { engine ->
             assertNull(engine.harvestRootRelaxation(ExecutionControl.Never))
         }

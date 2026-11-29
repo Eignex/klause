@@ -446,6 +446,7 @@ internal fun LpEngine.harvestRootCuts(
             var result = initial ?: return emptyList()
             var resultObserved = false
             var beforeScheduling = true
+            var installedCutRows: List<String>? = null
             var round = 0
             while (round++ < CUT_POOL_ROUNDS && !cancellation.pollStop()) {
                 relaxation.sourceMap?.withCpBounds(relaxation.model, session)?.let(pool::remap)
@@ -469,8 +470,10 @@ internal fun LpEngine.harvestRootCuts(
                 val mappedTableau = (gomoryCuts + mirCuts).mapNotNull { mapGlobalCut(it, relaxation) }
                 if (beforeScheduling && structural.any { it.family == CutFamily.SCHEDULING_COMPLETION }) {
                     beforeScheduling = false
-                    val before = checkedRootBound(relaxation, result, cancellation, charged = true)
-                    if (before.isFinite()) rootBoundBeforeSchedulingCuts = relaxer to before
+                    if (!problem.intBounds.hasOpenSides) {
+                        val before = checkedRootBound(relaxation, result, cancellation, charged = true)
+                        if (before.isFinite()) rootBoundBeforeSchedulingCuts = relaxer to before
+                    }
                 }
                 val candidates = structural + mappedTableau
                 val added = candidates.count { pool.add(it, relaxation) }
@@ -485,6 +488,11 @@ internal fun LpEngine.harvestRootCuts(
                     if (pool.size == 0) break
                 }
                 val selected = pool.cuts()
+                if (!beforeScheduling) {
+                    val keys = selected.map(Cut::key)
+                    if (keys == installedCutRows) break
+                    installedCutRows = keys
+                }
                 sink.lp.cutLifecycle.families = selected.mapTo(HashSet()) { it.family }
                 relaxation = observeRootCutBuild(selected.size) {
                     sink.lp.cutLifecycle.measureShared("ASSEMBLY") { relaxer.build(session, selected, cancellation) }
