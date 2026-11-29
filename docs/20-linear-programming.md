@@ -504,12 +504,14 @@ monolithic preparation at its offered work. Admitted sparse trials keep their
 own query cadence and work accounting. Scalar trail edits preserve a structural
 admission decline. Admitted
 children retain their numerical state through ordinary node edits. Composed component
-points publish node branching hints only when the direct finite-worker `LpPlan`
+points publish variable ranking and directional hints only when the direct finite-worker `LpPlan`
 enables component ownership, which also selects root component guidance, ordering
 and private rounding. Automatic retention
-uses component results for bounds, fixing and separation without replacing branching
-advice. Earlier monolithic advice can survive a withheld point, as it can a skipped
-query; monolithic results keep their ordinary hint publication.
+uses component results for bounds, fixing and separation. A composed point supplies
+value ordering for the selected variable through the read-only structural column maps.
+Variable ranking uses the configured selector while a composed value point is active.
+Monolithic points and explicit component guidance publish the ordinary ranking and
+directional history.
 
 The ordinary integer feasibility pump can retain numerical components across
 objective changes. Admission starts from the original root assembly. The owner

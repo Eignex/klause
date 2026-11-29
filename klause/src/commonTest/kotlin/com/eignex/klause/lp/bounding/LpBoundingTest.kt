@@ -184,16 +184,20 @@ class LpBoundingTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `component point hints require explicit guidance while monolithic points remain available`() {
+    fun `automatic component points supply value ordering without publishing a ranking point`() {
         for ((reuse, ownership, expected) in listOf(Triple(true, false, 0), Triple(true, true, 1),
             Triple(false, false, 1))) {
             val problem = Problem(0, 2, Array(2) { IntDomain(0, 5) },
                 List(128) { Linear(intArrayOf(1), intArrayOf(it % 2), LinearOp.GE, 1) })
             val sink = SolveStatsSink("component-point-hints")
             var points = 0
+            var valuePoints = 0
             var objectives = 0
             val hints = object : LpHintSink {
                 override fun clear() = Unit
+                override fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {
+                    valuePoints++
+                }
                 override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
                     points++
                 }
@@ -211,6 +215,7 @@ class LpBoundingTest : RuntimeInitializedTest() {
                 assertNotNull(outcome.basis)
                 assertEquals(expected, points)
                 assertEquals(expected, objectives)
+                assertEquals(if (reuse && !ownership) 1 else 0, valuePoints)
                 if (reuse) assertTrue(checkNotNull(sink.snapshot().lp.phases["COMPONENT_LIFECYCLE_NODE"])
                     .outcomes.getValue("SOLVED") > 0L)
             }

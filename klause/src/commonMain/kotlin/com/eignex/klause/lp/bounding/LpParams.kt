@@ -59,5 +59,7 @@ internal interface LpHintSink {
 
     fun recordInfeasible() {}
 
+    fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {}
+
     fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray)
 }

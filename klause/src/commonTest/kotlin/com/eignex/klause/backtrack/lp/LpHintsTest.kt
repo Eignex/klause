@@ -480,6 +480,20 @@ class LpHintsTest {
     }
 
     @Test
+    fun `component values should order the selected variable through its structural column`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 1, cost = 1L)
+        builder.addVar(0, 10, cost = 4L)
+        val relaxation = LpRelaxation(builder.build(Sense.MINIMIZE), intArrayOf(0, 0),
+            booleanArrayOf(true, false), 0L, intArrayOf(1), intArrayOf(0))
+        val hints = LpHints(numIntVars = 1, numBoolVars = 1)
+        hints.recordComponentValues(relaxation, doubleArrayOf(1.0, 3.75))
+
+        assertEquals(3L, hints.order(VarRef.IntVar(0), sequenceOf(0L, 1L)).first())
+        assertEquals(1L, hints.order(VarRef.Bool(0), sequenceOf(0L, 1L)).first())
+    }
+
+    @Test
     fun `the branch score should weigh a real row's share of the reduced cost`() {
         // x in [0,10] sits only in the real row 0.5x <= 3; a dual of -4 on it gives x a reduced cost of 2.
         val b = LpBuilder()
