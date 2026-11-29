@@ -110,6 +110,21 @@ completion also withhold that classification when they can hide an improvement.
 ILS applies the same anchor acceptance rule to feasible stalls and completed
 descents. Neither notification grants global proof authority.
 
+## First-occurrence partition relocations
+
+CBLS recognizes symmetry-marked FlatZinc running maxima over positive labels,
+starting at zero and increasing by at most one at each position. The maxima
+and their difference bounds still enforce first-occurrence order. Each move
+relocates an equality class to an occupied group or creates a group, then
+renumbers the groups in first-occurrence order. Repeated variables and unit
+equalities move together.
+
+Domain and pin checks apply to the final labels, prefix maxima and equality
+channels. A compound sets searched outputs and lets maintained outputs follow
+their definitions. Channel truth uses both final endpoints. Feasible CBLS
+offers up to four such compounds in a pick and grades them against the full
+model and objective before accepting a move.
+
 ## NValue neighborhoods
 
 A satisfied NValue factor offers count-preserving coordinate moves and bounded

@@ -18,6 +18,7 @@ object MoveSourceCatalog {
         "ejection-chains" to { EjectionChains(DEFAULT_CHAIN_CAP, DEFAULT_CHAIN_DEPTH) },
         "stall-kick" to { StallKick(DEFAULT_KICK_VARS) },
         "pair-swap" to { PairSwap(DEFAULT_PAIR_SWAP_CAP) },
+        "partition-relocations" to { PartitionRelocations },
         "clique-swap" to { CliqueSwap(DEFAULT_CLIQUE_SWAP_CAP) },
         "flip-propagate" to { FlipAndPropagate(DEFAULT_FLIP_PROPAGATE_CAP, DEFAULT_FLIP_PROPAGATE_DEPTH) },
         "extended-structured" to { SatisfiedStructured.sampledExtended(DEFAULT_SATISFIED_SAMPLE) },

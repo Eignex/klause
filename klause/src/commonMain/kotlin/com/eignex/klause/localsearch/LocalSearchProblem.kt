@@ -23,10 +23,11 @@ class LocalSearchProblem private constructor(
     val intOccurrences: Array<IntArray>,
     /** Invariant occurrences indexed by real variable; empty for a model with no continuous column. */
     val realOccurrences: Array<IntArray>,
+    internal val partitions: List<PartitionSequence>,
 ) {
     private constructor(compiled: LocalSearchProblem) : this(
         compiled.problem, compiled.invariants, compiled.selection, compiled.boolOccurrences,
-        compiled.intOccurrences, compiled.realOccurrences,
+        compiled.intOccurrences, compiled.realOccurrences, compiled.partitions,
     )
 
     /** Compile [problem], retaining exact linear rows when sums over [domains] can leave the 64-bit range. */
@@ -103,10 +104,14 @@ class LocalSearchProblem private constructor(
                     }
                     yield(null)
                 }
+                val partitions = ArrayList<PartitionSequence>()
+                for (partition in partitionSequencePreparation(problem, domains, intOccurrences)) {
+                    if (partition == null) yield(null) else partitions.add(partition)
+                }
                 @Suppress("UNCHECKED_CAST")
                 yield(LocalSearchProblem(
                     problem, invariants as Array<Invariant>, selection,
-                    boolOccurrences, intOccurrences, realOccurrences,
+                    boolOccurrences, intOccurrences, realOccurrences, partitions,
                 ))
             }.iterator()
 
