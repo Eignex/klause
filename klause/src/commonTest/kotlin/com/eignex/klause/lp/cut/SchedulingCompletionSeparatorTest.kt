@@ -22,10 +22,10 @@ import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class SchedulingCompletionSeparatorTest {
     @Test
@@ -255,7 +255,9 @@ class SchedulingCompletionSeparatorTest {
         val relaxation = relaxer.build(session)
         val primal = DoubleArray(relaxation.model.n) { if (relaxation.colVarId[it] == 2) 1.0 else 0.0 }
 
-        val cuts = SchedulingCompletionSeparator(intArrayOf(0)).separate(CutContext(problem, relaxation, primal, session))
+        val cuts = SchedulingCompletionSeparator(intArrayOf(0)).separate(
+            CutContext(problem, relaxation, primal, session),
+        )
 
         assertTrue(cuts.isEmpty())
     }
