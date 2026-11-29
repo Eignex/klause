@@ -101,17 +101,18 @@ internal class Polynomial private constructor(
 
         fun of(terms: List<PolynomialTerm>): Polynomial {
             val merged = mutableMapOf<Monomial, BigFraction>()
-            var wideVariable: Int? = null
+            var sawWideTerm = false
             for ((monomial, coefficient) in terms) {
                 merged[monomial] = (merged[monomial] ?: BigFraction.ZERO) + coefficient
-                if (wideVariable == null && monomial.univariateDegree >= DENSE_COEFFICIENT_SLOTS) {
-                    wideVariable = monomial.univariateVariable
-                }
+                sawWideTerm = sawWideTerm || monomial.univariateDegree >= DENSE_COEFFICIENT_SLOTS
             }
             val nonzero = merged.filterValues { !it.isZero }
-            val univariate = wideVariable?.takeIf { variable ->
-                nonzero.keys.all { it.variableCount == 0 || it.univariateVariable == variable } &&
-                    nonzero.keys.any { it.univariateDegree >= DENSE_COEFFICIENT_SLOTS }
+            val univariate = if (sawWideTerm) {
+                val variable = nonzero.keys.firstOrNull { it.univariateDegree >= DENSE_COEFFICIENT_SLOTS }
+                    ?.univariateVariable
+                variable?.takeIf { axis -> nonzero.keys.all { it.variableCount == 0 || it.univariateVariable == axis } }
+            } else {
+                null
             }
             return Polynomial(nonzero, univariate)
         }

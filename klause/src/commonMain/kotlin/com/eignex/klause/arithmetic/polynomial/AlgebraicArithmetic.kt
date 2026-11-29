@@ -196,7 +196,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         arithmetic.step()
         value.rational?.let { return univariate.evaluate(polynomial, it).signum() }
         val reduceFirst = polynomial.sparse && value.definingPolynomial.sparse
-        if (!reduceFirst) {
+        if (!reduceFirst || value.interval.lower.hasUnitPower() && value.interval.upper.hasUnitPower()) {
             enclosedSign {
                 if (!polynomial.sparse) arithmetic.denseSize(polynomial.degree)
                 enclose(polynomial, value.interval)
@@ -896,12 +896,20 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         arithmetic.step()
         if (exponent == 0) return RationalInterval(BigFraction.ONE, BigFraction.ONE)
         if (exponent < DENSE_COEFFICIENT_SLOTS) arithmetic.denseSize(exponent)
-        val lower = arithmetic.power(Polynomial.constant(interval.lower), exponent).coefficient(Monomial.ONE)
-        val upper = arithmetic.power(Polynomial.constant(interval.upper), exponent).coefficient(Monomial.ONE)
+        val lower = endpointPower(interval.lower, exponent)
+        val upper = endpointPower(interval.upper, exponent)
         if (exponent and 1 != 0) return RationalInterval(lower, upper)
         val minimum = if (interval.lower.signum() <= 0 && interval.upper.signum() >= 0) BigFraction.ZERO
         else if (lower <= upper) lower else upper
         return RationalInterval(minimum, if (lower >= upper) lower else upper)
+    }
+
+    private fun BigFraction.hasUnitPower(): Boolean = isZero || this == BigFraction.ONE || this == BigFraction.MINUS_ONE
+
+    private fun endpointPower(value: BigFraction, exponent: Int): BigFraction = when {
+        value.isZero || value == BigFraction.ONE -> value
+        value == BigFraction.MINUS_ONE -> if (exponent and 1 == 0) BigFraction.ONE else value
+        else -> arithmetic.power(Polynomial.constant(value), exponent).coefficient(Monomial.ONE)
     }
 
     private fun intervalAdd(left: RationalInterval, right: RationalInterval): RationalInterval =
