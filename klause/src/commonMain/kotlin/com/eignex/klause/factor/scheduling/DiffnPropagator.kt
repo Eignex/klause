@@ -81,18 +81,19 @@ internal class DiffnPropagator(
         }
 
         // Rectangle [i] can take no origin in primary columns [from]..[to]: every such placement, at every
-        // orthogonal origin it has, meets the compulsory part of another rectangle. Cite those parts that meet
-        // the region it would sweep, and [i]'s orthogonal range.
+        // orthogonal origin it has, meets the compulsory part of another rectangle.
         fun blocked(i: Int, from: Long, to: Long) {
             val width = least(primary, i)
             val height = least(orthogonal, i)
             val pHi = lastCell(to, width)
             val oLo = lo(opos[i])
-            val oHi = lastCell(hi(opos[i]), height)
+            val oHi = hi(opos[i])
+            val oLast = lastCell(oHi, height)
             ge(opos[i], oLo)
-            le(opos[i], hi(opos[i]))
+            le(opos[i], oHi)
             citeSize(primary, i, width)
             citeSize(orthogonal, i, height)
+            val cover = if (varSize) ReasonCover(state) else null
             for (j in 0 until n) {
                 state.finiteWork.check()
                 if (j == i) continue
@@ -104,14 +105,20 @@ internal class DiffnPropagator(
                 val coLo = hi(opos[j])
                 val coHi = lastCell(lo(opos[j]), h)
                 if (cpLo > cpHi || coLo > coHi) continue
-                if (cpHi < from || cpLo > pHi || coHi < oLo || coLo > oHi) continue
-                le(pos[j], cpLo)
-                ge(pos[j], lo(pos[j]))
-                le(opos[j], coLo)
-                ge(opos[j], lo(opos[j]))
-                citeSize(primary, j, w)
-                citeSize(orthogonal, j, h)
+                if (cpHi < from || cpLo > pHi || coHi < oLo || coLo > oLast) continue
+                if (cover == null) citeObstacle(j)
+                else cover.add(j, firstBlockedOrigin(cpLo, width), cpHi, firstBlockedOrigin(coLo, height), coHi)
             }
+            cover?.cite(from, to, oLo, oHi, ::citeObstacle)
+        }
+
+        private fun citeObstacle(i: Int) {
+            le(pos[i], hi(pos[i]))
+            ge(pos[i], lo(pos[i]))
+            le(opos[i], hi(opos[i]))
+            ge(opos[i], lo(opos[i]))
+            citeSize(primary, i, least(primary, i))
+            citeSize(orthogonal, i, least(orthogonal, i))
         }
 
         // [i]'s origin moved to [bound] ([lower]) past columns it could not take.
@@ -150,6 +157,57 @@ internal class DiffnPropagator(
         }
 
         fun literals(): IntArray = out.toIntArray()
+    }
+
+    // A strip stays blocked through the earliest end of its orthogonal cover.
+    private class ReasonCover(private val state: PropagationState) {
+        private val boxes = IntArrayList()
+        private val xStart = LongArrayList()
+        private val xEnd = LongArrayList()
+        private val yStart = LongArrayList()
+        private val yEnd = LongArrayList()
+
+        fun add(box: Int, xLo: Long, xHi: Long, yLo: Long, yHi: Long) {
+            boxes.add(box)
+            xStart.add(xLo)
+            xEnd.add(xHi)
+            yStart.add(yLo)
+            yEnd.add(yHi)
+        }
+
+        fun cite(from: Long, to: Long, low: Long, high: Long, citeBox: (Int) -> Unit) {
+            val order = argsortBy(boxes.size) { a, b -> yStart[a].compareTo(yStart[b]) }
+            val selected = BooleanArray(boxes.size)
+            var column = from
+            while (true) {
+                val end = coverColumn(column, low, high, order, selected)
+                if (end >= to) break
+                column = end + 1L
+            }
+            for (i in selected.indices) if (selected[i]) citeBox(boxes[i])
+        }
+
+        private fun coverColumn(column: Long, low: Long, high: Long, order: IntArray, selected: BooleanArray): Long {
+            var row = low
+            var next = 0
+            var end = Long.MAX_VALUE
+            while (true) {
+                var best = -1
+                while (next < order.size && yStart[order[next]] <= row) {
+                    state.finiteWork.check()
+                    val candidate = order[next++]
+                    if (column !in xStart[candidate]..xEnd[candidate] || yEnd[candidate] < row) continue
+                    if (best < 0 || yEnd[candidate] > yEnd[best] ||
+                        (yEnd[candidate] == yEnd[best] && xEnd[candidate] > xEnd[best])
+                    ) best = candidate
+                }
+                check(best >= 0)
+                selected[best] = true
+                end = minOf(end, xEnd[best])
+                if (yEnd[best] >= high) return end
+                row = yEnd[best] + 1L
+            }
+        }
     }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
@@ -267,12 +325,12 @@ internal class DiffnPropagator(
                 val pc = state.intDomains[pos[j]]
                 val pEnd = lastCell(pc.min, w)
                 if (pc.max > pEnd || pEnd < p.min) continue
-                val pEntry = saturatedAdd(pc.max, 1L - width)
+                val pEntry = firstBlockedOrigin(pc.max, width)
                 if (pEntry > p.max) continue
                 val oc = state.intDomains[opos[j]]
                 val oEnd = lastCell(oc.min, h)
                 if (oc.max > oEnd || oEnd < o.min) continue
-                val oEntry = saturatedAdd(oc.max, 1L - height)
+                val oEntry = firstBlockedOrigin(oc.max, height)
                 if (oEntry > o.max) continue
 
                 entries.add(pEntry)
@@ -324,4 +382,6 @@ internal class DiffnPropagator(
     }
 
     private fun lastCell(origin: Long, size: Long): Long = saturatedAdd(origin, size - 1L)
+
+    private fun firstBlockedOrigin(firstCell: Long, size: Long): Long = saturatedAdd(firstCell, 1L - size)
 }

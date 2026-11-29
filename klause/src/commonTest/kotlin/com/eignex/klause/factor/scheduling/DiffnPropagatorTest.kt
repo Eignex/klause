@@ -154,6 +154,44 @@ class DiffnPropagatorTest {
     }
 
     @Test
+    fun `a variable sweep reason should omit a redundant obstacle`() {
+        val problem = Problem(0, 8, arrayOf(
+            IntDomain(0, 4), IntDomain(0, 0), IntDomain(0, 1),
+            IntDomain(0, 0), IntDomain(1, 1), IntDomain(0, 0), IntDomain(2, 2), IntDomain(0, 1),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5), widths = longArrayOf(),
+            heights = longArrayOf(2, 1, 1), widthVars = intArrayOf(6, 6, 7),
+        )))
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        state.currentLevel = 1
+        check(state.tightenIntMax(2, 0) && state.tightenIntMin(7, 1))
+        state.currentFactor = 0
+
+        check(state.factorAt(0).propagate(state, 0) && state.intDomains[0].min == 2L)
+        val reason = state.reasonOf(state.intMinAntecedents[0])!!
+
+        assertTrue(reason.none { state.atoms.intVar[Lit.variable(it)] in setOf(2, 7) })
+    }
+
+    @Test
+    fun `a variable sweep reason should cover consecutive blocked strips`() {
+        val problem = Problem(0, 6, arrayOf(
+            IntDomain(0, 3), IntDomain(0, 2), IntDomain(1, 2),
+            IntDomain(0, 0), IntDomain(0, 1), IntDomain(1, 1),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 3, 3), widths = longArrayOf(),
+            heights = longArrayOf(1, 1, 1), widthVars = intArrayOf(4, 5, 5), nonStrict = true,
+        )))
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "diffn-cover-strips") { state ->
+            state.tightenIntMax(1, 0) && state.tightenIntMax(2, 1) && state.tightenIntMin(4, 1)
+        }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
     fun `a variable sweep reason should cite the size minima in force at the move`() {
         val problem = Problem(
             numBoolVars = 0,
