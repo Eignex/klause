@@ -8,7 +8,9 @@ import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.portfolio.PortfolioWorker
+import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.InstructionSlicedSolve
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
@@ -27,6 +29,7 @@ import com.eignex.klause.theory.transcendental.TranscendentalTheoryService
 import com.eignex.klause.theory.transcendental.TranscendentalWitness
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.toLongExact
 
 internal class FiniteTranscendentalWorker(
     private val model: SharedTranscendentalModel,
@@ -39,31 +42,100 @@ internal class FiniteTranscendentalWorker(
     private val strategy = params.strategy
     private val finite = model.finite.bake(model.finiteProjections, cancellation)
     private val pointCheck = FinitePointCheck(finite)
-    private val finiteIntegers = model.problem.integerCoordinates.withIndex().associate { it.index to it.value }
-    private val backtrack = backtrackParams(root, strategy.backtrack, capture)
+    private val finiteIntegers = model.finiteIntegerIds.withIndex().associate { (local, source) ->
+        local to model.problem.integerCoordinates[source]
+    }
+    private val backtrack by lazy { backtrackParams(root, strategy.backtrack, capture) }
+    private val repair by lazy {
+        val controls = strategy.backtrack.withAssumptions(strategy.localSearch.assumptions)
+            .withAssumptions(strategy.assumptions)
+        val openPins = buildMap {
+            if (model.finiteMapping != null) {
+                controls.assumptions.forEachInt { id, value ->
+                    if (model.finiteIntegerId(id) == null) {
+                        put(model.problem.integerCoordinates[id], BigFraction.ofLong(value))
+                    }
+                }
+            }
+        }
+        val condition = if (openPins.isEmpty()) root else TranscendentalCondition(
+            PolynomialCondition(root.rational.bools, root.rational.lower + openPins, root.rational.upper + openPins),
+            root.lowerStrict, root.upperStrict,
+        )
+        backtrackParams(condition, controls, ::captureForHeuristic)
+    }
 
     private fun backtrackParams(
         condition: TranscendentalCondition,
         controls: BacktrackParams,
         capture: (TranscendentalWitness) -> Sample,
-    ) = controls.withAssumptions(strategy.assumptions).copy(
-        nodeBudget = params.nodeBudget ?: strategy.backtrack.nodeBudget,
-        cancellation = controls.cancellation.withAccounting(cancellation) or cancellation,
-        componentFactory = {
-            listOf(TranscendentalSearchComponent(model.problem, service, condition, params.maximumDepth,
-                finiteIntegers = finiteIntegers, capture = capture))
-        },
-    )
+    ): BacktrackParams {
+        val scoped = controls.withAssumptions(strategy.assumptions)
+        return scoped.copy(
+            assumptions = scoped.assumptions.finiteProjection(),
+            nodeBudget = params.nodeBudget ?: strategy.backtrack.nodeBudget,
+            cancellation = controls.cancellation.withAccounting(cancellation) or cancellation,
+            componentFactory = {
+                listOf(TranscendentalSearchComponent(model.problem, service, condition, params.maximumDepth,
+                    finiteIntegers = finiteIntegers, capture = capture))
+            },
+        )
+    }
 
     fun completeHandle(
         condition: TranscendentalCondition,
         controls: BacktrackParams,
         capture: (TranscendentalWitness) -> Sample,
     ): ResumableSolve = BacktrackSolver(finite).resumableSolve(backtrackParams(condition, controls, capture))
-    private val local = strategy.localSearch.withAssumptions(strategy.assumptions).copy(
-        nodeBudget = params.nodeBudget ?: strategy.localSearch.nodeBudget,
-        cancellation = strategy.localSearch.cancellation.withAccounting(cancellation) or cancellation,
-    )
+    private val local by lazy {
+        val scoped = strategy.localSearch.withAssumptions(strategy.assumptions)
+        scoped.copy(
+            assumptions = scoped.assumptions.finiteProjection(),
+            nodeBudget = params.nodeBudget ?: strategy.localSearch.nodeBudget,
+            cancellation = strategy.localSearch.cancellation.withAccounting(cancellation) or cancellation,
+        )
+    }
+
+    private fun Assumptions.finiteProjection(): Assumptions {
+        if (model.finiteMapping == null) return this
+        val pins = buildMap {
+            forEachInt { id, value -> model.finiteIntegerId(id)?.let { put(it, value) } }
+        }
+        return Assumptions(bools, pins)
+    }
+
+    private fun captureForHeuristic(witness: TranscendentalWitness): Sample {
+        val source = capture(witness)
+        if (model.finiteMapping == null) return source
+        // Native scoring and repair index the compact sample. Publication uses the checked source sample.
+        return Sample(source.bools, LongArray(model.finiteIntegerIds.size) {
+            source.exactIntValue(model.finiteIntegerIds[it]).toLongExact()
+        }).also { it.completedSourceWitness = source }
+    }
+
+    private fun SolveResult.publishSource(): SolveResult {
+        if (this !is SolveResult.Sat || model.finiteMapping == null) return this
+        return copy(assignment = checkNotNull(assignment.completedSourceWitness))
+    }
+
+    private fun InstructionSlicedSolve.publishSource(): InstructionSlicedSolve {
+        if (model.finiteMapping == null) return this
+        val run = this
+        return object : InstructionSlicedSolve by run {
+            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
+                run.runSlice(global, sliceMillis, sliceNodes)?.publishSource()
+
+            override fun runInstructionSlice(
+                global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
+            ): SolveResult? = run.runInstructionSlice(global, sliceMillis, sliceInstructions)?.publishSource()
+
+            override fun runScheduledSlice(
+                global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
+                instructionsPerWork: Double,
+            ): SolveResult? = run.runScheduledSlice(global, sliceMillis, sliceInstructions, sliceWork,
+                instructionsPerWork)?.publishSource()
+        }
+    }
     private val completion = CandidateCompletion { candidate, stop ->
         val checking = cancellation or stop
         when (pointCheck.check(Candidate(candidate, Unit), checking, local.assumptions)) {
@@ -71,7 +143,7 @@ internal class FiniteTranscendentalWorker(
             is Verification.Indeterminate -> return@CandidateCompletion Completion.Undecided(work = 1)
             is Verification.Accepted -> Unit
         }
-        val integers = model.problem.integerCoordinates.withIndex().associate { (id, coordinate) ->
+        val integers = finiteIntegers.entries.associate { (id, coordinate) ->
             coordinate to BigFraction.ofLong(candidate.intValue(id))
         }
         val scoped = TranscendentalCondition(PolynomialCondition(
@@ -79,7 +151,7 @@ internal class FiniteTranscendentalWorker(
             root.rational.lower + integers, root.rational.upper + integers,
         ), root.lowerStrict, root.upperStrict)
         when (val result = service.check(scoped, checking)) {
-            is TranscendentalCheckResult.Witness -> Completion.Witness(capture(result.value), work = 1)
+            is TranscendentalCheckResult.Witness -> Completion.Witness(captureForHeuristic(result.value), work = 1)
             TranscendentalCheckResult.Refuted -> Completion.Refuted(work = 1)
             TranscendentalCheckResult.Unknown -> Completion.Undecided(work = 1)
         }
@@ -89,7 +161,7 @@ internal class FiniteTranscendentalWorker(
 
     fun solve(engine: FiniteEngine): SolveResult = when (engine) {
         FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> BacktrackSolver(finite).solve(backtrack)
-        FiniteEngine.LOCAL_SEARCH -> heuristic(localSearch().solve(local))
+        FiniteEngine.LOCAL_SEARCH -> heuristic(localSearch().solve(local)).publishSource()
         FiniteEngine.ALNS -> alns(cancellation)
         FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
     }
@@ -97,33 +169,50 @@ internal class FiniteTranscendentalWorker(
     fun worker(arm: Int, slot: PortfolioWorkerSlot, identity: ModelIdentity): PortfolioWorker = when (arm) {
         0 -> PortfolioWorker.of("bt+finite-functions", 0, BacktrackSolver(finite).session(), backtrack, null)
             .bindEvidence(identity)
-        1 -> PortfolioWorker.of("ls+finite-functions", 1, localSearch().session(), local, null,
-            withInstructionBudget = { p, units -> p.copy(maxInstructions = minOf(units, p.maxInstructions ?: units)) })
-            .bindEvidence(identity, provesResults = false)
+        1 -> localWorker(slot).bindEvidence(identity, provesResults = false)
         2 -> {
             val inner = localSearch()
             val session = slot.own(inner.session())
             val driver = Alns(inner, session = session, backtrack = BacktrackSolver(finite),
-                backtrackParams = backtrack, repairOperators = BacktrackRepair.Defaults,
+                backtrackParams = repair, repairOperators = BacktrackRepair.Defaults,
                 maxIterations = strategy.alnsIterations,
                 rng = kotlin.random.Random(local.randomSeed ?: 0))
             PortfolioWorker.ofSolve("alns+finite-functions", 2, countsInstructions = true,
-                resumable = { PolynomialAlnsSolve(driver.resumable(objective, local)) },
+                resumable = { PolynomialAlnsSolve(driver.resumable(objective, local)).publishSource() },
             ) { stop, instructions -> alns(stop, instructions) }.bindEvidence(identity, provesResults = false)
         }
         else -> error("unknown function arm")
     }
 
+    private fun localWorker(slot: PortfolioWorkerSlot): PortfolioWorker {
+        val session = localSearch().session()
+        if (model.finiteMapping == null) {
+            return PortfolioWorker.of("ls+finite-functions", 1, session, local, null,
+                withInstructionBudget = { p, units ->
+                    p.copy(maxInstructions = minOf(units, p.maxInstructions ?: units))
+                })
+        }
+        slot.own(session)
+        return PortfolioWorker.ofSolve("ls+finite-functions", 1, countsInstructions = true,
+            resumable = { (session.resumableSolve(local) as InstructionSlicedSolve).publishSource() },
+        ) { stop, instructions ->
+            session.solve(local.withCancellation(stop).copy(
+                maxInstructions = instructions?.let { minOf(it, local.maxInstructions ?: it) }
+                    ?: local.maxInstructions,
+            )).publishSource()
+        }
+    }
+
     private fun alns(stop: ExecutionControl, instructions: Long? = null): SolveResult {
         val inner = localSearch()
         val result = inner.session().use { session ->
-            Alns(inner, session = session, backtrack = BacktrackSolver(finite), backtrackParams = backtrack,
+            Alns(inner, session = session, backtrack = BacktrackSolver(finite), backtrackParams = repair,
                 repairOperators = BacktrackRepair.Defaults, maxIterations = strategy.alnsIterations)
                 .minimize(objective, local.copy(cancellation = cancellation or stop,
                     maxInstructions = instructions?.let { minOf(it, local.maxInstructions ?: it) }
                         ?: local.maxInstructions))
         }
-        return result.assignment?.let { SolveResult.Sat(it, result.stats) }
+        return result.assignment?.let { SolveResult.Sat(it, result.stats).publishSource() }
             ?: SolveResult.Unknown((result as? MinimizeResult.Unknown)?.reason
                 ?: TerminationReason.BudgetExhausted, result.stats)
     }

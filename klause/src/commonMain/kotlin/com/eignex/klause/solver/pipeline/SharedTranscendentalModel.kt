@@ -5,10 +5,12 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.functionFormula
@@ -21,6 +23,8 @@ import com.eignex.klause.theory.EncodingAttribution
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
 
 internal class SharedTranscendentalModel(
     val source: Problem,
@@ -29,8 +33,12 @@ internal class SharedTranscendentalModel(
     val projections: PreparedFactorProjections,
     val finiteFactorIndices: List<Int>,
     val attributions: List<EncodingAttribution>,
+    val finiteIntegerIds: List<Int>,
+    val finiteMapping: VarRemap?,
 ) {
-    val finiteProjections = projections.projected(finite, finiteFactorIndices.toIntArray())
+    val finiteProjections = projections.projected(finite, finiteFactorIndices.toIntArray(), finiteMapping)
+
+    fun finiteIntegerId(sourceId: Int): Int? = (finiteMapping?.int(sourceId) ?: sourceId).takeIf { it >= 0 }
 }
 
 internal fun TranscendentalProblem.prepareFactorCompletion(
@@ -40,15 +48,18 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
     val source = requireNotNull(factorModel)
     projections.requireSource(source)
     val stop = cancellation.encodingPreparationScope()
-    val finiteIndices = source.factors.indices.filter { projections.hasFinitePeer(it) }
+    val finiteInteger = BooleanArray(source.numIntVars) { source.intBounds.hasLower(it) && source.intBounds.hasUpper(it) }
+    val finiteIntegers = finiteInteger.indices.filter { finiteInteger[it] }
+    val openIntegers = finiteInteger.indices.filter { !finiteInteger[it] }
+    val finiteIndices = source.factors.indices.filter { index ->
+        projections.hasFinitePeer(index) && source.factors[index].intVars.all { finiteInteger[it] }
+    }
     val finiteSet = finiteIndices.toSet()
     val encoded = source.factors.indices.filter { it !in finiteSet }
     var failedFactor: Int? = null
     var encodingFailure: EncoderFailure? = null
     var activeFactor: Int? = null
     var decline: PreparedPlanDecline? = when {
-        (0 until source.numIntVars).any { !source.intBounds.hasLower(it) || !source.intBounds.hasUpper(it) } ->
-            PreparedPlanDecline.OPEN_FINITE_INTEGER
         source.semantics.relaxesFeasibility || semantics.relaxesFeasibility ->
             PreparedPlanDecline.UNOWNED_SOURCE_COMPONENT
         else -> null
@@ -58,13 +69,13 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
         stop.polynomialSourceCheckpoint(1)
         if (decline == null) {
             val scope = encoded.filter { source.factors[it] !is ExactRealEquality }
+            val fixedIntegers = source.functionEncoderPins(projections, scope, stop)
             val request = projections.requestEncoders(EncodingTarget.POLYNOMIAL, scope,
-                cancellation = stop, onFailure = {
+                fixedIntegers = fixedIntegers, cancellation = stop, onFailure = {
                     encodingFailure = it
                     failedFactor = it.factorIndex
                 }, onDecline = {
-                    decline = if (it == EncoderDecline.RESOURCE) PreparedPlanDecline.RESOURCE
-                    else PreparedPlanDecline.POLYNOMIAL_ENCODING
+                    decline = source.functionEncodingDecline(projections, it, failedFactor, finiteInteger)
                 })
             val selected = request?.let { scope.zip(it.encoders).toMap() }.orEmpty()
             val lowering = PolynomialRealLowering(numericCount)
@@ -82,16 +93,18 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
                         PolynomialRelation.EQ, TranscendentalExpression.ExactValue(factor.value))
                     continue
                 }
+                val encoder = selected.getValue(index)
+                val pins = encoder.requiredIntegers.associateWith { requireNotNull(request).fixedIntegers.getValue(it) }
                 val context = PolynomialEncodingContext(index, source.factors[index], lowering,
                     requireNotNull(request).cancellation,
-                    { integerCoordinates[it] }, { realCoordinates[it] })
-                val refused = selected.getValue(index).install(source.factors[index], context)
+                    { integerCoordinates[it] }, { realCoordinates[it] }, fixedIntegers = pins)
+                val refused = encoder.install(source.factors[index], context)
                 if (refused != null || context.formulas.isEmpty()) {
                     request.reportFailure(refused ?: EncoderDecline.UNSUPPORTED, index)
                     failedFactor = index
-                    decline = if (refused == EncoderDecline.RESOURCE) {
-                        PreparedPlanDecline.RESOURCE
-                    } else PreparedPlanDecline.POLYNOMIAL_ENCODING
+                    decline = source.functionEncodingDecline(
+                        projections, refused ?: EncoderDecline.UNSUPPORTED, index, finiteInteger,
+                    )
                     break
                 }
                 formulas += context.formulas
@@ -99,6 +112,16 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
             }
             activeFactor = null
             if (decline == null) {
+                fun integerBound(id: Int, relation: PolynomialRelation, value: Long) {
+                    formulas += PolynomialRealFormula.Atom(
+                        PolynomialExpression.Variable(SourceRealId(integerCoordinates[id])), relation,
+                        PolynomialRealLowering.constant(BigFraction.ofLong(value)))
+                }
+                for (id in openIntegers) {
+                    stop.polynomialSourceCheckpoint(1)
+                    if (source.intBounds.hasLower(id)) integerBound(id, PolynomialRelation.GE, source.intBounds.lower(id))
+                    if (source.intBounds.hasUpper(id)) integerBound(id, PolynomialRelation.LE, source.intBounds.upper(id))
+                }
                 fun bound(id: Int, value: Double, relation: PolynomialRelation) {
                     require(!value.isNaN()) { "NaN real declaration bound" }
                     if (value.isFinite()) formulas += PolynomialRealFormula.Atom(
@@ -116,10 +139,17 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
                 }
                 val formula = TranscendentalFormula.And(functionFormulas +
                     lowering.formula(formulas).functionFormula(stop))
-                val finite = source.finiteFactorPeer(finiteIndices)
+                val mapping = if (openIntegers.isEmpty()) null else {
+                    val sourceToFinite = IntArray(source.numIntVars) { -1 }
+                    finiteIntegers.forEachIndexed { local, original -> sourceToFinite[original] = local }
+                    VarRemap(IntArray(source.numBoolVars) { it }, sourceToFinite)
+                }
+                val finite = if (mapping == null) source.finiteFactorPeer(finiteIndices)
+                else source.finiteFactorPeer(finiteIndices, finiteIntegers, mapping)
+                stop.polynomialSourceCheckpoint(1)
                 completion = SharedTranscendentalModel(source,
                     withFormula(formula, lowering.realCount - numericCount), finite, projections, finiteIndices,
-                    attributions.toList())
+                    attributions.toList(), finiteIntegers, mapping)
             }
         }
     } catch (_: PolynomialSourceInterrupted) {
@@ -135,15 +165,44 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
     else PreparedExecution.Transcendental(this, completion)
     val components = listOf(
         ExecutionComponentDescriptor("finite", ComponentResponsibility.FINITE, finiteIndices,
-            (0 until source.numIntVars).toList(), emptyList(), (0 until source.numBoolVars).toList(),
-            source.finiteComponentContract(finiteIndices, (0 until source.numIntVars).toList(), null,
+            finiteIntegers, emptyList(), (0 until source.numBoolVars).toList(),
+            source.finiteComponentContract(finiteIndices, finiteIntegers, null,
                 sourceCompletion = completion != null, exactNeighborhood = false, projections = projections,
                 authorities = setOf(ExecutionClaimAuthority.WITNESS, ExecutionClaimAuthority.REFUTATION))),
         ExecutionComponentDescriptor("transcendental", ComponentResponsibility.COMPLETION, encoded,
-            emptyList(), (0 until source.numRealVars).toList(), execution = support),
+            openIntegers, (0 until source.numRealVars).toList(), execution = support),
     )
     return PreparedSourcePlan(this, execution, components, boolCount, integerCoordinates.size, realCoordinates.size,
         integerCoordinates = (0 until source.numIntVars).toList(),
         realCoordinates = (0 until source.numRealVars).toList(),
         operations = transcendentalOperations, factorProjections = projections)
+}
+
+private fun Problem.functionEncoderPins(
+    projections: PreparedFactorProjections,
+    scope: List<Int>,
+    stop: ExecutionControl,
+): Map<SourceIntId, BigInt> = buildMap {
+    for (index in scope) {
+        stop.polynomialSourceCheckpoint(1)
+        for (id in projections.encoder(index, EncodingTarget.POLYNOMIAL).requiredIntegers) {
+            stop.polynomialSourceCheckpoint(1)
+            val column = id.index
+            if (column !in 0 until numIntVars || !intBounds.hasLower(column) || !intBounds.hasUpper(column)) continue
+            val lower = intBounds.lower(column)
+            if (lower == intBounds.upper(column)) put(id, bigIntOf(lower))
+        }
+    }
+}
+
+private fun Problem.functionEncodingDecline(
+    projections: PreparedFactorProjections,
+    decline: EncoderDecline,
+    factor: Int?,
+    finiteInteger: BooleanArray,
+): PreparedPlanDecline = when {
+    decline == EncoderDecline.RESOURCE -> PreparedPlanDecline.RESOURCE
+    factor != null && projections.hasFinitePeer(factor) && factors[factor].intVars.any { !finiteInteger[it] } ->
+        PreparedPlanDecline.OPEN_FINITE_INTEGER
+    else -> PreparedPlanDecline.POLYNOMIAL_ENCODING
 }

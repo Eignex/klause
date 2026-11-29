@@ -354,8 +354,9 @@ single role as a supported-model flag.
 Descriptors retain variant-specific restrictions; the table describes relation
 families. Both polynomial and function completion can keep finite globals native.
 Whole-source open-integer polynomial conversion instead needs an encoder for
-every factor. A finite function peer requires bounded integer declarations;
-unsupported factors retain their original index in the preparation decline.
+every factor. The finite function peer projects bounded integers. Factors that
+read an open integer need a complete arithmetic encoding. Unsupported factors
+retain their original index in the preparation decline.
 Finite projected operations use complete cells even under a heuristic caller
 strategy. Polynomial and function snapshots retain their own operation surfaces;
 an encoder does not install counting, enumeration or sampling. Encoder availability

@@ -707,19 +707,25 @@ encodings for the remaining real-valued relations in the function formula.
 selection coordinates belong to completion and are excluded from the witness.
 Preparation checks the full encoding scope before installing its relations.
 
-All integer declarations in this composition require finite bounds. Native global
-propagators need no arithmetic encoding. Backtracking combines them with
-`TranscendentalSearchComponent`, whose query conditions follow propagated bounds
-and retraction. A feasible leaf requires fixed native integers and Booleans.
-Local search checks the native point and pins every discrete coordinate before
-function completion; ALNS uses those same checks in finite repair and improvement.
-Each portfolio worker owns its service, with the containing native allowance shared
-across workers. Candidate refutations cannot establish a global refutation.
+Bounded integers enter the compact finite projection with their declared value sets.
+An integer with an open side stays with arithmetic, which enforces its declared
+sides and exact integrality. Native global propagators need no arithmetic
+encoding when all their coordinates belong to the finite projection. Any factor
+that reads an open coordinate needs a complete arithmetic encoding.
 
-Unsupported real factors carry their canonical factor index in the decline.
-Open finite-peer integers and resource
-interruption have separate preparation causes. Native formula execution without a
-finite peer retains its unrestricted integer semantics.
+Backtracking combines the finite propagators with `TranscendentalSearchComponent`,
+whose query conditions follow propagated bounds and retraction. A feasible leaf
+requires fixed finite integers and Booleans. Local search checks the native point
+and pins these coordinates before function completion. ALNS uses the same scope
+for finite repair and improvement. Source assumptions apply in the owning
+coordinate space, and publication restores the original declaration order.
+Each portfolio worker owns its service, with the containing native allowance shared
+across workers. An undecided required completion withholds exhaustion. Candidate
+refutations cannot establish a global refutation.
+
+Unsupported factors carry their canonical factor index in the decline. A factor
+that requires a finite domain for an open integer and resource interruption have
+separate preparation causes.
 
 #### Objective descent
 

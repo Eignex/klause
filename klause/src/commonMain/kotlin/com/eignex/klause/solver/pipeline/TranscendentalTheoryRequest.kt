@@ -99,7 +99,9 @@ fun OpenTheoryPipeline.execute(
     require(cores > 0)
     val completion = (request.preparedPlan.execution as? PreparedExecution.Transcendental)?.completion
     val admission = request.preparedPlan.capabilities.admission(engine)
-    return (if (request.problem.hasObjective || !admission.runnable || !params.supportsInvocation(engine)) {
+    return (if (request.problem.hasObjective || !admission.runnable ||
+        !params.supportsInvocation(engine, completion?.finiteMapping != null)
+    ) {
         TranscendentalTheoryExecution(
             OpenTheoryResult.Unknown(if (request.preparedPlan.decline == PreparedPlanDecline.RESOURCE) {
                 TerminationReason.BudgetExhausted
@@ -112,13 +114,19 @@ fun OpenTheoryPipeline.execute(
         .withSourceSemantics(request.problem.semantics)
 }
 
-internal fun TranscendentalTheoryParams.supportsInvocation(engine: FiniteEngine): Boolean {
+internal fun TranscendentalTheoryParams.supportsInvocation(engine: FiniteEngine, compactFinite: Boolean): Boolean {
     val complete = strategy.backtrack
     val local = strategy.localSearch
     val traversal = engine in setOf(FiniteEngine.BACKTRACK, FiniteEngine.FIXED, FiniteEngine.MIXED)
     val heuristic = engine in setOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS, FiniteEngine.MIXED)
     if (complete.componentFactory != null || complete.toleranceCheck != null) return false
     if (traversal && complete.onEvent != null) return false
+    if (compactFinite && (traversal || engine == FiniteEngine.ALNS) && (
+            complete.clauseExchange != null || complete.cutExchange != null || complete.pooledIncumbents != null ||
+                complete.globalVarBoundSink != null || complete.globalVarLowerSupplier != null ||
+                complete.globalVarUpperSupplier != null || complete.globalVarImportSink != null ||
+                complete.improvedSolutionSink != null || complete.onEvent != null)
+    ) return false
     if (heuristic && (local.onEvent != null || local.initialAssignment != null ||
             local.pooledIncumbents != null || local.lsObjective != null)) return false
     val scopes = listOf(strategy.assumptions, complete.assumptions, local.assumptions)

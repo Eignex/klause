@@ -93,10 +93,11 @@ described under [source definition materialization](12-local-search.md#source-de
 relations sharing its declaration-ordered Boolean, integer and real IDs. Attach the
 returned source with `SourceAttachment(combined, problem.settings)` and use ordinary
 source setup. `combined.prepareExecutionPlan(providers, cancellation)` inspects
-factor roles, owners and strategy admission before execution. Finite globals remain
-native and every integer needs finite bounds. Ineligible factors and interrupted
-construction supply explicit preparation declines. Published witnesses use the
-original coordinates.
+factor roles, owners and strategy admission before execution. Finite globals over
+bounded coordinates remain native. Open integers keep exact arithmetic ownership,
+and factors reading them need complete encodings. Ineligible factors and
+interrupted construction supply explicit preparation declines. Published
+witnesses use the original coordinates.
 
 `OpenTheoryPipeline.optimize(functions.pipelineRequest(), params)` runs a captured
 transcendental source objective before or after finite composition. Its incumbent

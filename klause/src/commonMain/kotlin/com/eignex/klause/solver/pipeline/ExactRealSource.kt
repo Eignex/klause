@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.ir.*
-import com.eignex.klause.solver.hasFiniteIntegerRanges
 import com.eignex.klause.theory.*
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -22,21 +21,11 @@ internal fun prepareExactRealSource(request: SourceSetupRequest,
         )
     }
     val source = request.source.problem
-    val functions = (if (source.hasFiniteIntegerRanges()) {
-        TranscendentalProblem(TranscendentalFormula.Constant(true),
-            (0 until source.numIntVars).associate { "ints.$it" to it },
-            (0 until source.numRealVars).associate { "reals.$it" to (source.numIntVars + it) },
-            (0 until source.numBoolVars).associate { "bools.$it" to it },
-            semantics = source.semantics).withFactors(source)
-    } else source.exactRealSource(request.providers, stop))
-        ?: return SourceProblemRoute.NativeFormula(
-            null,
-            if (stop()) {
-                com.eignex.klause.solver.result.TerminationReason.Cancelled
-            } else {
-                com.eignex.klause.solver.result.TerminationReason.Unsupported
-            },
-        )
+    val functions = TranscendentalProblem(TranscendentalFormula.Constant(true),
+        (0 until source.numIntVars).associate { "ints.$it" to it },
+        (0 until source.numRealVars).associate { "reals.$it" to (source.numIntVars + it) },
+        (0 until source.numBoolVars).associate { "bools.$it" to it },
+        semantics = source.semantics).withFactors(source)
     return prepareNativeSource(request, AttachedSourceFormula.Functions(functions), stop)
 }
 

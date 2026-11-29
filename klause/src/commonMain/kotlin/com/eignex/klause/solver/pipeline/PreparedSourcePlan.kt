@@ -102,13 +102,13 @@ enum class PreparedPlanDecline {
     /** The polynomial-to-finite assembler cannot materialize open integer declarations. */
     OPEN_POLYNOMIAL_INTEGER,
 
-    /** A continuous source factor has no exact polynomial encoding. */
+    /** A source factor assigned to arithmetic has no complete polynomial encoding. */
     POLYNOMIAL_ENCODING,
 
     /** An open source column or factor has no complete owner. */
     UNOWNED_SOURCE_COMPONENT,
 
-    /** A native finite peer requires proved bounds on every integer declaration. */
+    /** A factor reading an open integer requires a finite domain and lacks a complete arithmetic encoding. */
     OPEN_FINITE_INTEGER,
 }
 
@@ -303,7 +303,7 @@ class PreparedSourcePlan private constructor(
                 null -> null
             }
 
-            is PreparedExecution.Transcendental -> sourceId.takeIf { selected.completion != null }
+            is PreparedExecution.Transcendental -> selected.completion?.finiteIntegerId(id)
 
             is PreparedExecution.NonlinearInteger -> selected.projection?.finiteOwnership?.cpIntVars
                 ?.indexOf(sourceId)?.takeIf { it >= 0 }
