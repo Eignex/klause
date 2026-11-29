@@ -266,7 +266,9 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     }
 
     private fun recordDualLeavingPricing(route: LpRoute, metrics: LpSolveMetrics) {
-        if (metrics.dualLeavingRowsInspected == 0L) return
+        if (metrics.dualLeavingRowsInspected == 0L && metrics.dualLeavingIndexedSelections == 0L &&
+            metrics.pivots == 0 && metrics.warmHits == 0
+        ) return
         val key = "DUAL_LEAVING_${route.name}"
         phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(
             LpPhaseStats(outcomes = mapOf(
