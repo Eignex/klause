@@ -92,7 +92,7 @@ object IntegerAuthorityCutsProfile {
         val witness = result.incumbent
         if (witness != null) check(witnessValue(document, witness) == result.value)
         val checkNs = System.nanoTime() - checkStarted
-        val stages = result.stats.smt?.completeSearchStages.orEmpty()
+        val stages = result.stats.smt.completeSearchStages.orEmpty()
         val report = buildJsonObject {
             put("shape", shape)
             put("seed", seed)
