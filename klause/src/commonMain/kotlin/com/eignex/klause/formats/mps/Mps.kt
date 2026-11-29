@@ -414,13 +414,11 @@ object Mps {
         type: RowType,
         rhs: MpsSourceNumber,
         range: MpsSourceNumber,
-    ): Pair<MpsSourceNumber?, MpsSourceNumber?> {
-        return when (type) {
-            RowType.LE -> rhs.minus(range.absolute()) to rhs
-            RowType.GE -> rhs to rhs.plus(range.absolute())
-            RowType.EQ -> if (range.sign >= 0) rhs to rhs.plus(range) else rhs.plus(range) to rhs
-            else -> null to null
-        }
+    ): Pair<MpsSourceNumber?, MpsSourceNumber?> = when (type) {
+        RowType.LE -> rhs.minus(range.absolute()) to rhs
+        RowType.GE -> rhs to rhs.plus(range.absolute())
+        RowType.EQ -> if (range.sign >= 0) rhs to rhs.plus(range) else rhs.plus(range) to rhs
+        else -> null to null
     }
 
     // A bound or row side may exceed binary64: its exact value decides whether it is an infinity marker, and its
