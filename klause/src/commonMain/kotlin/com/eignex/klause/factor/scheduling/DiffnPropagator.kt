@@ -1,13 +1,13 @@
 package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
-import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.boundAt
 import com.eignex.klause.propagation.boundLiteral
+import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.collectLevelsForVars
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.lazyReason
@@ -354,7 +354,7 @@ internal class DiffnPropagator(
         val changed = axis.origins[box]
         if (!hasExternalOrigin(state, factor, changed)) return null
         for (other in 0 until n) {
-            state.finiteWork.check()
+            state.checkFiniteWork()
             if (other == box) continue
             val earlier = if (movedLower) other else box
             val later = if (movedLower) box else other
@@ -370,12 +370,18 @@ internal class DiffnPropagator(
 
     private fun hasExternalOrigin(state: PropagationState, factor: Int, origin: Int): Boolean =
         state.projection.intOccurrences[origin].any {
-            state.finiteWork.check()
+            state.checkFiniteWork()
             if (it == factor) false
-            else (state.factorAt(it) as? DiffnPropagator)?.hasOrigin(origin) == true
+            else (state.factorAt(it) as? DiffnPropagator)?.hasOrigin(state, origin) == true
         }
 
-    private fun hasOrigin(origin: Int): Boolean = origin in x.origins || origin in y.origins
+    private fun hasOrigin(state: PropagationState, origin: Int): Boolean =
+        hasAxisOrigin(state, x, origin) || hasAxisOrigin(state, y, origin)
+
+    private fun hasAxisOrigin(state: PropagationState, axis: Axis, origin: Int): Boolean = axis.origins.any {
+        state.checkFiniteWork()
+        it == origin
+    }
 
     private fun forcesOrder(state: PropagationState, xAxis: Boolean, earlier: Int, later: Int): Boolean {
         val primary = if (xAxis) x else y
@@ -394,11 +400,22 @@ internal class DiffnPropagator(
     private fun findOrderCycle(state: PropagationState, axis: Axis, earlier: Int, later: Int): IntArray? {
         val path = OrderPath(state, axis.origins[earlier], axis.origins[later]).find() ?: return null
         val out = IntHashSet()
-        for (lit in path.literals) out.add(lit)
-        for (lit in snapshot(state).apply { pair(earlier, later) }.literals()) out.add(lit)
+        for (lit in path.literals) {
+            state.checkFiniteWork()
+            out.add(lit)
+        }
+        for (lit in snapshot(state).apply { pair(earlier, later) }.literals()) {
+            state.checkFiniteWork()
+            out.add(lit)
+        }
         val reason = out.toIntArray()
+        val premiseVars = IntArray(reason.size) {
+            state.checkFiniteWork()
+            Lit.variable(reason[it])
+        }
+        val levels = state.collectLevelsForVars(premiseVars, IntArray(0))
         for (fid in path.factors) state.seedConflictFactor(fid)
-        state.conflictLevels = state.collectLevelsForVars(reason.litVars(), IntArray(0))
+        state.conflictLevels = levels
         return reason
     }
 
@@ -432,11 +449,11 @@ internal class DiffnPropagator(
         fun find(): OrderWitness? {
             var next = 0
             while (next < origins.size) {
-                state.finiteWork.check()
+                state.checkFiniteWork()
                 val origin = origins[next]
                 if (origin == goal) return reason(next)
                 for (fid in state.projection.intOccurrences[origin]) {
-                    state.finiteWork.check()
+                    state.checkFiniteWork()
                     val diffn = state.factorAt(fid) as? DiffnPropagator ?: continue
                     diffn.followOrders(state, origin, xAxis = true) { to, before, after ->
                         add(to, next, fid, before, after)
@@ -455,12 +472,15 @@ internal class DiffnPropagator(
             val supportFactors = IntHashSet()
             var node = end
             while (parentIndices[node] >= 0) {
-                state.finiteWork.check()
+                state.checkFiniteWork()
                 val factor = factors[node]
                 supportFactors.add(factor)
                 val diffn = state.factorAt(factor) as DiffnPropagator
                 val support = diffn.snapshot(state).apply { pair(earlier[node], later[node]) }.literals()
-                for (lit in support) literals.add(lit)
+                for (lit in support) {
+                    state.checkFiniteWork()
+                    literals.add(lit)
+                }
                 node = parentIndices[node]
             }
             return OrderWitness(literals.toIntArray(), supportFactors.toIntArray())
@@ -475,10 +495,10 @@ internal class DiffnPropagator(
     ) {
         val axis = if (xAxis) x else y
         for (before in 0 until n) {
-            state.finiteWork.check()
+            state.checkFiniteWork()
             if (axis.origins[before] != origin) continue
             for (after in 0 until n) {
-                state.finiteWork.check()
+                state.checkFiniteWork()
                 if (before != after && forcesOrder(state, xAxis, before, after)) {
                     follow(axis.origins[after], before, after)
                 }
