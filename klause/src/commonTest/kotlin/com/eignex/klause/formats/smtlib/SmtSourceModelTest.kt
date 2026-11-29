@@ -96,5 +96,4 @@ class SmtSourceModelTest {
             source.reconstructModel({ true }, { "0" }, { "0.0" }, ExecutionControl { true })
         }
     }
-
 }

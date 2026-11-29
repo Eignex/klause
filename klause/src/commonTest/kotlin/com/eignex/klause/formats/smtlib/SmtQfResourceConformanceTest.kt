@@ -68,5 +68,4 @@ class SmtQfResourceConformanceTest {
         assertEquals(expected, borrowed)
         assertEquals(expected.hashCode(), borrowed.hashCode())
     }
-
 }

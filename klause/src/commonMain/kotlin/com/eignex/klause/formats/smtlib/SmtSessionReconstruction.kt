@@ -90,10 +90,10 @@ private fun retainSmtSessionModel(
         override fun real(name: String): String = (value(name) as SmtValue.Real).term
         override fun exactReal(value: SmtValue.Real): ExactRealValue? =
             authorities[value] ?: smtRationalValue(value.term, control)
-        override fun cardinality(sort: SmtSort, cap: Int): Int? {
-            return if (sort is SmtSort.Uninterpreted &&
-                freeSorts[smtSessionSymbol(sort.name)] == sort.arguments.size) cap else null
-        }
+        override fun cardinality(sort: SmtSort, cap: Int): Int? =
+            if (sort is SmtSort.Uninterpreted && freeSorts[smtSessionSymbol(sort.name)] == sort.arguments.size) {
+                cap
+            } else null
     }
     val original = problem.originalSource?.typed?.commands ?: emptyList()
     val source = normalizeSmtSourceCommands(original, SmtLibScope(control), control)
