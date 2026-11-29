@@ -78,6 +78,7 @@ class LinearProofLearningTest {
             SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(y, upper = true)),
         )))
         policy.retain(SourceEvidence(scope.copy(condition = original), SourceClaim.Refutation, proof))
+        assertNull(policy.observations()["learningSourceRefutationAdmitted"])
 
         for ((known, missing) in listOf(x to y, y to x)) {
             val region = scope.condition.bound(known, zero, upper = true)
@@ -89,6 +90,7 @@ class LinearProofLearningTest {
             assertNull(policy.find(region, allowUnit = false) { null })
         }
         assertNull(policy.find(scope.condition) { null })
+        assertEquals(1L, policy.observations()["learningSourceRefutationAdmitted"])
     }
 
     @Test

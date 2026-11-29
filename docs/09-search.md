@@ -223,9 +223,10 @@ share the containing cumulative source LP allowances.
 Numerical integer search can learn from a checked infeasibility proof or from a
 checked objective bound that reaches the incumbent. The traversal keeps the
 opening conditions, the Boolean substitution and the bound sides named by the
-proof. A proof check over the cited source premises establishes validity in the
-reduced scope before retention. An index by bound side finds candidates before
-a queued region opens a numerical query. Two indexed sides keep a proof
+proof. An index by bound side finds candidates before a queued region opens a
+numerical query. A candidate pays for a reduced-scope check over the cited
+source premises on its first applicable lookup. A successful check is reused
+on subsequent matches. Two indexed sides keep a proof
 visible when one bound is absent. The traversal closes a region that implies
 the retained scope or partitions a region with one missing integral bound
 and closes its proved child. The surviving child can close directly on a

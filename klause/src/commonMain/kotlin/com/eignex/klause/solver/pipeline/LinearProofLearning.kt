@@ -38,8 +38,11 @@ internal class LinearProofLearning(
     private class Entry(
         val proof: SourceEvidence, val kind: LearnedKind, val value: BigFraction?,
         val anchors: LongArray,
+        var unchecked: ReducedLinearProof?,
     ) {
+        var rejected = false
         var visited = 0L
+        val checked: Boolean get() = unchecked == null && !rejected
     }
 
     private val entries = ArrayDeque<Entry>()
@@ -66,11 +69,27 @@ internal class LinearProofLearning(
         val proof = reduced.evidence
         val condition = proof.scope.condition
         val restrictionCount = condition.coordinateRestrictionCount
-        if (restrictionCount > 40L || !pay(restrictionCount + 1L)) return
+        if (restrictionCount > 40L || !pay(restrictionCount + 1L, 384L + 64L * restrictionCount)) return
         if (!pay(entries.size * (1L + restrictionCount)) ||
-            entries.any { it.proof.scope == proof.scope && it.proof.claim == proof.claim }) return
+            entries.any { !it.rejected && it.proof.scope == proof.scope && it.proof.claim == proof.claim }) return
+        val anchors = anchors(condition)
+        if (entries.size == MAX_ENTRIES) evict()
+        val value = ((claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
+        val entry = Entry(proof, kind, value, anchors, reduced)
+        entries.addLast(entry)
+        for (anchor in anchors) {
+            val bucket = indexed[anchor] ?: arrayListOf<Entry>().also { indexed.put(anchor, it) }
+            bucket += entry
+        }
+    }
+
+    private fun checkScope(entry: Entry): Boolean {
+        if (entry.rejected) return false
+        val reduced = entry.unchecked ?: return true
+        val proof = entry.proof
         val shape = 1L + 3L * source.coordinateCount + reduced.premiseWork
-        if (!pay(shape, 384L + 48L * shape + 64L * restrictionCount)) return
+        if (!pay(shape, 48L * shape)) return false
+        observe("numericalProofLearningScopeChecks")
         val projection = SourceProofContext(proof.scope, source.coordinates, reduced.premises,
             source.objective.takeIf { source.affineObjectiveAvailable }, source.objectiveConstant,
             semantics = source.semantics).withLinearAuthority()
@@ -78,16 +97,14 @@ internal class LinearProofLearning(
         var polls = 0L
         val checked = SourceEvidenceVerifier(projection, maximumSteps = 4_096).verify(proof,
             ExecutionControl { ++polls > maxPolls || !pay(1L) })
-        if (checked != SourceEvidenceCheck.Checked || stop()) return
-        val anchors = anchors(condition)
-        if (entries.size == MAX_ENTRIES) evict()
-        val entry = Entry(proof, kind, ((claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value, anchors)
-        entries.addLast(entry)
-        for (anchor in anchors) {
-            val bucket = indexed[anchor] ?: arrayListOf<Entry>().also { indexed.put(anchor, it) }
-            bucket += entry
+        if (checked is SourceEvidenceCheck.Rejected) {
+            entry.rejected = true
+            entry.unchecked = null
         }
-        lifecycle.note(kind, LearnedStage.Admitted)
+        if (checked != SourceEvidenceCheck.Checked || stop()) return false
+        entry.unchecked = null
+        lifecycle.note(entry.kind, LearnedStage.Admitted)
+        return true
     }
 
     private fun anchors(condition: SourceCondition): LongArray {
@@ -127,7 +144,7 @@ internal class LinearProofLearning(
         fun scan(bucket: List<Entry>): Boolean {
             for (index in bucket.lastIndex downTo 0) {
                 val entry = bucket[index]
-                if (entry.visited == lookup) continue
+                if (entry.visited == lookup || entry.rejected) continue
                 entry.visited = lookup
                 val required = entry.proof.scope.condition
                 if (!pay(1L + 2L * required.coordinateRestrictionCount + required.integerRowStorageEntries)) return false
@@ -181,7 +198,7 @@ internal class LinearProofLearning(
 
     private fun match(condition: SourceCondition, entry: Entry, missing: Restriction?): Match? {
         val bytes = 192L + 64L * condition.coordinateRestrictionCount + if (missing == null) 0L else 128L
-        if (!pay(1L, bytes)) return null
+        if (!checkScope(entry) || !pay(1L, bytes)) return null
         val derivation = if (entry.kind == LearnedKind.SourceCutoff) SourceBoundImport(entry.proof)
         else SourceDerivation.Import(entry.proof)
         val proved = missing?.let { condition.bound(it.coordinate, it.endpoint, it.upper) } ?: condition
@@ -213,7 +230,7 @@ internal class LinearProofLearning(
             bucket.removeAt(0)
             if (bucket.isEmpty()) indexed.remove(anchor)
         }
-        lifecycle.note(entry.kind, LearnedStage.Retired)
+        if (entry.checked) lifecycle.note(entry.kind, LearnedStage.Retired)
     }
 
     private fun side(coordinate: SourceCoordinate, upper: Boolean): Long =
