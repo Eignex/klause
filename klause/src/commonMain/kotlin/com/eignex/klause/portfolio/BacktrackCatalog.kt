@@ -8,7 +8,6 @@ import com.eignex.klause.backtrack.selector.ActivityBasedSearch
 import com.eignex.klause.backtrack.selector.ConflictOrdering
 import com.eignex.klause.backtrack.selector.DomWdeg
 import com.eignex.klause.backtrack.selector.Impact
-import com.eignex.klause.backtrack.selector.IndomainCompactDiffnEnds
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.IndomainRandom
@@ -31,7 +30,6 @@ object BacktrackCatalog {
     // The pigeonhole guard.
     private fun satOptimized() = BacktrackRecipe("satOptimized") { seed, onEvent ->
         BacktrackPresets.satOptimized(randomSeed = seed, onEvent = onEvent)
-            .copy(valueSelector = IndomainCompactDiffnEnds)
     }
 
     private fun clausal(arm: BacktrackArm, decay: Double, maxLearned: Int = 2000) =
