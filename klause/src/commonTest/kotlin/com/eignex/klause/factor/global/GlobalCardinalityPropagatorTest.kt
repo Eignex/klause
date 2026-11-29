@@ -218,6 +218,30 @@ class GlobalCardinalityPropagatorTest {
     }
 
     @Test
+    fun `a count sibling should restore supported residual choices`() {
+        val n = 18
+        val m = 3
+        val factor = GlobalCardinality(
+            IntArray(n) { it }, LongArray(m) { it + 1L }, countVars = IntArray(m) { n + it }, closed = true,
+        )
+        val domains = Array(n + m) {
+            when {
+                it == 0 -> IntDomain(1, m.toLong())
+                it < n -> IntDomain(1, 1)
+                else -> IntDomain(0, n.toLong())
+            }
+        }
+        val session = PropagationSession(Problem(0, n + m, domains, arrayOf(factor)))
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtLeast(n + m - 1, 1))
+        assertEquals(IntDomain(m.toLong(), m.toLong()), session.intDomain(0))
+
+        session.popToLevel(0)
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(n + m - 1, 0L))
+        assertEquals(IntDomain(1, m - 1L), session.intDomain(0))
+    }
+
+    @Test
     fun `wide cover exclusions should cite presence before and after atom creation`() {
         val session = PropagationSession(optionalClosedCover(longArrayOf(10, 9000)))
         val state = session.explanationState
