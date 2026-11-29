@@ -251,7 +251,7 @@ refutation, unboundedness and optimum markers.
 
 ### Integer relations
 
-Two-position integer orders in XCSP3 and FlatZinc use an exact difference row,
+Unweighted two-position integer orders in XCSP3 and FlatZinc use an exact difference row,
 with a unit gap for strict order. Longer unweighted orders retain one
 `Increasing` factor for the whole chain.
 

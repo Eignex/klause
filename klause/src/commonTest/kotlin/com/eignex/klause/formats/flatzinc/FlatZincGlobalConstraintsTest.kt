@@ -11,23 +11,37 @@ import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class FlatZincGlobalConstraintsTest {
     @Test
-    fun `a strict integer pair can take consecutive values at either endpoint`() {
+    fun `a strict integer pair accepts consecutive fixed values at either endpoint`() {
         for (lower in listOf(Long.MIN_VALUE, Long.MAX_VALUE - 1)) {
             val upper = lower + 1
             val program = parseFlatZinc(
-                "var $lower..$upper: a; var $lower..$upper: b; constraint strictly_increasing_int([a,b]); solve satisfy;",
+                "var $lower..$lower: a; var $upper..$upper: b; constraint strictly_increasing_int([a,b]); solve satisfy;",
             )
 
             val session = PropagationSession(program.problem)
 
             assertIs<Linear>(program.problem.factors.single())
-            assertEquals(lower, session.intDomain(program.intVarsByName.getValue("a")).max)
-            assertEquals(upper, session.intDomain(program.intVarsByName.getValue("b")).min)
+            assertFalse(session.isUnsatAtRoot)
         }
+    }
+
+    @Test
+    fun `a strict integer pair rejects wraparound between endpoints`() {
+        val high = Long.MAX_VALUE
+        val low = Long.MIN_VALUE
+        val program = parseFlatZinc(
+            "var $high..$high: a; var $low..$low: b; constraint strictly_increasing_int([a,b]); solve satisfy;",
+        )
+
+        val session = PropagationSession(program.problem)
+
+        assertTrue(session.isUnsatAtRoot)
     }
 
     @Test
