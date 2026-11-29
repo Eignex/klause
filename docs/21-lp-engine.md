@@ -336,6 +336,9 @@ rho^T b > sup { rho^T M x : l <= x <= u }
 or the reversed equivalent. Free columns require zero aggregate coefficient and
 one-sided columns a finite supported endpoint; equality is contradictory when a
 selected contribution is strict. Bounds and scoped rows contribute their premises.
+Direct state-ray certification checks the required sides while accumulating the
+exact box minimum. Publication resolves the checked sides against that state's
+premises and retains the same dense-candidate and verification charges.
 
 Unboundedness requires a feasible point and direction `r` with `M r = 0` and
 `c^T r < 0` for minimization, with recession signs following each column's bounded
