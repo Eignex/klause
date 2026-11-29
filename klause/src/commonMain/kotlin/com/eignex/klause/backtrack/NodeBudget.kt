@@ -24,6 +24,9 @@ class NodeBudget private constructor(internal val allowance: NodeAllowance) {
     /** Completed decision-node equivalents, including cooperative overspend. */
     val spent: Long get() = allowance.spent
 
+    /** Boundary charge observations for the single-lane fixed-grant diagnostic. */
+    val boundaryDiagnostic: String? get() = allowance.boundaryDiagnostic
+
     /** Whether completed work has consumed this allowance or a containing allowance. */
     fun exhausted(): Boolean = allowance.exhausted()
 

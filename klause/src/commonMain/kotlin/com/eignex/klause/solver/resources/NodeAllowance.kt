@@ -20,8 +20,10 @@ internal class NodeAllowance private constructor(
     private val used = WorkCounter(Concurrency.Relaxed)
     private val moves = WorkCounter(Concurrency.Relaxed)
     private var children: List<NodeAllowance>? = null
+    private val boundaryTrace = if (parent == null && limit == 4_096L) BoundaryTrace() else null
 
     val spent: Long get() = saturatedAdd(used.value, pricedInstructions(moves.value))
+    val boundaryDiagnostic: String? get() = boundaryTrace?.summary()
 
     internal fun spend() {
         record(nodes = 1L, instructions = 0L)
@@ -65,11 +67,38 @@ internal class NodeAllowance private constructor(
     private fun record(nodes: Long, instructions: Long) {
         if (nodes > 0L) used.add(nodes)
         if (instructions > 0L) moves.add(instructions)
+        boundaryTrace?.let { trace ->
+            val decisions = used.value
+            val instructionTotal = moves.value
+            val after = saturatedAdd(decisions, pricedInstructions(instructionTotal))
+            if (after >= limit) trace.record(decisions, instructionTotal, nodes, instructions, after)
+        }
         parent?.record(nodes, instructions)
     }
 
     private class Ledger {
         val lock = Mutex()
+    }
+
+    // This observer is for the single-lane diagnostic. It does not linearize concurrent snapshots.
+    private class BoundaryTrace {
+        private var count = 0
+        private var chargedDecisions = 0L
+        private var chargedInstructions = 0L
+        private val initial = ArrayList<String>(4)
+
+        fun record(decisions: Long, moves: Long, nodes: Long, instructions: Long, after: Long) {
+            count++
+            chargedDecisions += nodes
+            chargedInstructions += instructions
+            if (initial.size == 4) return
+            val before = saturatedAdd(decisions - nodes, pricedInstructions(moves - instructions))
+            val stack = Throwable().stackTraceToString().lineSequence().drop(3).take(12)
+                .joinToString("|") { it.trim().replace(';', ':') }
+            initial += "$before,$after,$decisions,$moves,$nodes,$instructions,$stack"
+        }
+
+        fun summary(): String = "$count,$chargedDecisions,$chargedInstructions~${initial.joinToString("~")}"
     }
 }
 

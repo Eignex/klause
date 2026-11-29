@@ -19,6 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -122,6 +123,20 @@ class NodeBudgetTest {
 
         assertEquals(5L, budget.spent)
         assertTrue(budget.exhausted())
+    }
+
+    @Test
+    fun `boundary diagnostic should distinguish the crossing charge from later work`() {
+        val budget = NodeBudget(4_096L)
+        budget.spendMoves(3_272L)
+
+        budget.spendMoves(8L)
+        budget.spend()
+
+        val observations = assertNotNull(budget.boundaryDiagnostic).split('~')
+        assertEquals(listOf("2,1,8", "4090,4100", "4100,4101"),
+            listOf(observations[0], observations[1].split(',').take(2).joinToString(","),
+                observations[2].split(',').take(2).joinToString(",")))
     }
 
     @Test

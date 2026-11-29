@@ -624,7 +624,7 @@ internal fun nodeBudgetStatPairs(budget: NodeBudget?): List<Pair<String, String>
         "nodeBudgetLimit" to budget.limit.toString(),
         "nodeBudgetSpent" to spent.toString(),
         "nodeBudgetRemaining" to (budget.limit - spent).coerceAtLeast(0L).toString(),
-    )
+    ) + listOfNotNull(budget.boundaryDiagnostic?.let { "nodeBudgetBoundary" to it })
 }
 
 internal fun openHintUsageStatPairs(stats: SolveStats): List<Pair<String, String>> = with(stats.openHints.usage) {
