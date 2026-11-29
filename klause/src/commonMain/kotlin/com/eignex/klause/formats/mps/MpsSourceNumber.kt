@@ -20,6 +20,7 @@ internal sealed class MpsSourceNumber(val double: Double) {
 
     // Round the sum of binary64 inputs once, even when an intermediate sum exceeds binary64.
     fun addBinaryCoefficient(other: MpsSourceNumber): MpsSourceNumber {
+        if (this is Ieee && other is Ieee) return IeeePair(double, other.double)
         val sum = fraction + other.fraction
         val projection = if (double == 0.0 && other.double == 0.0) double + other.double else sum.toDouble()
         return Rational(sum, projection)
@@ -71,6 +72,14 @@ internal sealed class MpsSourceNumber(val double: Double) {
             double > 0.0 -> 1
             else -> 0
         }
+    }
+
+    // A binary64 addition rounds two inputs correctly. Keep the operands until the row is complete
+    // in case further duplicates require recovering their sum without that rounding.
+    private class IeeePair(private val left: Double, private val right: Double) : MpsSourceNumber(left + right) {
+        override val fraction: BigFraction
+            get() = checkNotNull(BigFraction.ofDouble(left)) + checkNotNull(BigFraction.ofDouble(right))
+        override val sign: Int get() = fraction.signum()
     }
 
     companion object {
