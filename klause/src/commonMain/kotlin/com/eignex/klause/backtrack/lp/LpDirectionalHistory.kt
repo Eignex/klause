@@ -69,7 +69,7 @@ internal class LpDirectionalHistory(
     }
     internal class Parent(val objective: Double, val variable: VarRef, val value: Double)
     internal class Pending(val parent: Parent, val up: Boolean, val distance: Double, val depth: Int)
-    private class DepthFormation(
+    internal class DepthFormation(
         val variable: VarRef,
         val nextAtDepth: DepthFormation?,
         var selected: Boolean = false,
