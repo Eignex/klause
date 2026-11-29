@@ -279,9 +279,14 @@ internal class LocalSearchEngine(
         steps: Sequence<R?>,
         params: LocalSearchParams,
         checkpoint: LocalSearchCheckpoint?,
+        forcePause: () -> Boolean = { false },
         onPause: () -> Unit = {},
     ): R {
         val cursor = steps.iterator()
+        if (forcePause()) {
+            onPause()
+            yield(null)
+        }
         while (true) {
             while (checkpoint != null && params.cancellation()) {
                 onPause()
@@ -1362,9 +1367,12 @@ internal class LocalSearchEngine(
         if (checkpoint == null) {
             return greedyInit.pass(state).advance { params.cancellation() }
         }
-        val pass = preparedValue(greedyInit.preparation(state), params, checkpoint) {
-            val instructions = (checkpoint as? LocalSearchRunControl)?.instructions ?: 0L
-            val budget = params.nodeBudget
+        val budget = params.nodeBudget
+        val counted = checkpoint as? LocalSearchRunControl
+        val pass = preparedValue(greedyInit.preparation(state), params, checkpoint, forcePause = {
+            budget?.forcePreparationPause(counted?.instructions ?: 0L) == true
+        }) {
+            val instructions = counted?.instructions ?: 0L
             if (instructions > 0L) budget?.observe(GrantObservation.GreedyRestartPreparationPause, instructions)
             if (SETTLE_RESTART_PREPARATION_PAUSE) onPause()
             if (instructions > 0L) budget?.observe(GrantObservation.GreedyRestartPreparationSettlement, instructions)

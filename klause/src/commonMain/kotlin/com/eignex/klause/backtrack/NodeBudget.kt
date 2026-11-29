@@ -17,6 +17,7 @@ import com.eignex.klause.solver.resources.NodeAllowance
 class NodeBudget private constructor(internal val allowance: NodeAllowance) {
     private val window = if (allowance.limit == 4_096L) LongArray(6 * 512) else null
     private var windowSize = 0
+    private var forcedPreparationPause = false
 
     /** Create a solve allowance, including an already exhausted zero allowance. */
     constructor(limit: Long) : this(NodeAllowance(limit))
@@ -48,6 +49,13 @@ class NodeBudget private constructor(internal val allowance: NodeAllowance) {
         entries[offset + 3] = owner
         entries[offset + 4] = detail
         entries[offset + 5] = outcome
+    }
+
+    internal fun forcePreparationPause(instructions: Long): Boolean {
+        if (window == null || forcedPreparationPause || instructions <= allowance.observedInstructions) return false
+        forcedPreparationPause = true
+        observe(GrantObservation.ForcedGreedyRestartPreparationPause, instructions)
+        return true
     }
 
     /** Whether completed work has consumed this allowance or a containing allowance. */
@@ -84,6 +92,7 @@ internal enum class GrantObservation {
     LocalSearchOffer,
     GreedyRestartPreparationPause,
     GreedyRestartPreparationSettlement,
+    ForcedGreedyRestartPreparationPause,
 }
 
 internal const val LS_INSTRUCTIONS_PER_WORK: Double =
