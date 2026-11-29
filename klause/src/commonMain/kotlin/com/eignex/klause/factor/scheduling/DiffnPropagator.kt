@@ -17,6 +17,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedSub
 
 // A compulsory-part sweep over both axes using minimum dimensions
 // (after N. Beldiceanu and M. Carlsson, "Sweep as a Generic Pruning Technique Applied to the
@@ -71,8 +72,12 @@ internal class DiffnPropagator(
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
         Region(state, atTrail, atLevel, payload[0] and 1 == 0, payload[0] and EXPANDED != 0).apply {
-            val bound = (payload[3].toLong() shl 32) or (payload[4].toLong() and 0xFFFFFFFFL)
-            moved(payload[1], lower = payload[2] == 1, bound = bound)
+            if (payload[0] and SIZE_CAP != 0) {
+                pair(payload[1], payload[2])
+            } else {
+                val bound = (payload[3].toLong() shl 32) or (payload[4].toLong() and 0xFFFFFFFFL)
+                moved(payload[1], lower = payload[2] == 1, bound = bound)
+            }
         }.literals()
 
     // Rectangle origins and compulsory parts as of [atTrail] along one axis ([xAxis] primary), with the literals a
@@ -198,7 +203,48 @@ internal class DiffnPropagator(
         // A shared movable origin can turn expansion into a bound crawl before the pair check sees the conflict.
         val expanded = varSize && coupledOrigins.all { state.intDomains[it].isFixed }
         return Sweep(state, factorId, xAxis = true, expanded).run() &&
-            Sweep(state, factorId, xAxis = false, expanded).run()
+            Sweep(state, factorId, xAxis = false, expanded).run() &&
+            (!expanded || tightenLiveSizes(state, factorId, xAxis = true) &&
+                tightenLiveSizes(state, factorId, xAxis = false))
+    }
+
+    // A sole feasible separation also bounds the earlier rectangle's live size by the space between origins.
+    private fun tightenLiveSizes(state: PropagationState, factorId: Int, xAxis: Boolean): Boolean {
+        val axis = if (xAxis) x else y
+        val sizes = axis.sizeVars ?: return true
+        for (i in 0 until n) {
+            state.checkFiniteWork()
+            val size = sizes[i]
+            val domain = state.intDomains[size]
+            if (domain.isFixed || domain.min <= 0L) continue
+            val start = state.intDomains[axis.origins[i]].min
+            var ceiling = domain.max
+            var obstacle = -1
+            for (j in 0 until n) {
+                state.checkFiniteWork()
+                if (i == j) continue
+                val available = saturatedSub(state.intDomains[axis.origins[j]].max, start)
+                if (available < ceiling && forcesOrder(state, xAxis, i, j)) {
+                    ceiling = available
+                    obstacle = j
+                }
+            }
+            if (obstacle < 0 || hasOrigin(state, size) || hasExternalOrigin(state, factorId, size)) continue
+            if (!applySizeCap(state, size, i, obstacle, ceiling)) return false
+        }
+        return true
+    }
+
+    private fun applySizeCap(state: PropagationState, size: Int, before: Int, after: Int, ceiling: Long): Boolean {
+        fun reason() = snapshot(state).apply { pair(before, after) }.literals()
+        val antecedents = when {
+            state.currentLevel == 0 -> null
+            !state.undoLogging -> reason()
+            else -> state.lazyReason(intArrayOf(SIZE_CAP, before, after))
+        }
+        if (state.tightenIntMax(size, ceiling, antecedents)) return true
+        state.propagatorFailures[this] = reason()
+        return false
     }
 
     // Each obstacle forbids a rectangle in the target's origin space. The orthogonal intervals
@@ -538,5 +584,6 @@ internal class DiffnPropagator(
 
     private companion object {
         const val EXPANDED = 2
+        const val SIZE_CAP = 4
     }
 }

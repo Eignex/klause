@@ -27,6 +27,51 @@ import kotlin.test.assertTrue
 class DiffnPropagatorTest {
 
     @Test
+    fun `a sole separation should cap its variable size at root`() {
+        val problem = Problem(0, 6, arrayOf(
+            IntDomain(0, 0), IntDomain(2, 2), IntDomain(0, 0), IntDomain(0, 0), IntDomain(1, 4), IntDomain(1, 1),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1), ys = intArrayOf(2, 3), widths = longArrayOf(),
+            heights = longArrayOf(1, 1), widthVars = intArrayOf(4, 5),
+        )))
+
+        val implied = assertIs<PropagationResult.Implied>(problem.propagate())
+
+        assertEquals(2L, implied.intMaxOrNullCompat(4))
+    }
+
+    @Test
+    fun `a live size cap reason should entail the bound under the current origin maximum`() {
+        val problem = Problem(0, 6, arrayOf(
+            IntDomain(0, 0), IntDomain(2, 4), IntDomain(0, 0), IntDomain(0, 0), IntDomain(1, 4), IntDomain(1, 1),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1), ys = intArrayOf(2, 3), widths = longArrayOf(),
+            heights = longArrayOf(1, 1), widthVars = intArrayOf(4, 5),
+        )))
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "diffn-live-size-cap") { state ->
+            state.tightenIntMax(1, 2)
+        }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
+    fun `a non strict box that can vanish by height should keep its width`() {
+        val problem = Problem(0, 8, arrayOf(
+            IntDomain(0, 0), IntDomain(2, 2), IntDomain(0, 0), IntDomain(0, 0),
+            IntDomain(1, 4), IntDomain(1, 1), IntDomain(0, 1), IntDomain(1, 1),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1), ys = intArrayOf(2, 3), widths = longArrayOf(), heights = longArrayOf(),
+            widthVars = intArrayOf(4, 5), heightVars = intArrayOf(6, 7), nonStrict = true,
+        )))
+
+        val implied = assertIs<PropagationResult.Implied>(problem.propagate())
+
+        assertEquals(null, implied.intMaxOrNullCompat(4))
+    }
+
+    @Test
     fun `opposing orders across variable factors should conflict without counting the origin range`() {
         val span = 10_000_000L
         val problem = Problem(0, 8, arrayOf(

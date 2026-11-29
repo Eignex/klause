@@ -858,7 +858,9 @@ overlap for every placement of an obstacle. This expansion requires fixed values
 for origins with shared roles within a factor. Before moving an origin shared
 across factors, the sweep checks whether a forced strict order closes a cycle of
 forced orders. Such a conflict cites the bounds and minimum sizes that exclude
-the other separations. Bound reasons reconstruct the blocked ranges at the
+the other separations. A sole positive separation also caps the earlier box's
+size by the distance between its earliest origin and the other box's latest
+origin. Bound reasons reconstruct the blocked ranges at the
 deduction's trail position and cite the origin bounds and size minima of the moving
 box and its obstacles. The variable-size pairwise check detects forced overlap
 even when neither box has a compulsory part. Strict boxes with a zero dimension
