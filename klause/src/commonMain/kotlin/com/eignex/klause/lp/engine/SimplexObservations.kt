@@ -19,6 +19,8 @@ internal class SimplexObservations {
     var objectiveWarmHits = 0
     var objectiveWarmRepairs = 0
     var lastDevexWeightCorrections: Int = 0
+    var dualLeavingRowsInspected = 0L
+    var dualLeavingIndexedSelections = 0L
     var lastHarrisMinistepSelections: Int = 0
     var lastTheoryPricingAttempts: Int = 0
     var lastTheoryPricingSamples: Int = 0
@@ -79,6 +81,8 @@ internal class SimplexObservations {
         singularRefactorizations = 0
         smallPivotBails = 0
         lastDevexWeightCorrections = 0
+        dualLeavingRowsInspected = 0L
+        dualLeavingIndexedSelections = 0L
         lastHarrisMinistepSelections = 0
         lastTheoryPricingAttempts = 0
         lastTheoryPricingSamples = 0
@@ -117,5 +121,7 @@ internal class SimplexObservations {
         basisBuildDeclines = basisBuildDeclines,
         basisBuildUnmeasured = basisBuildUnmeasured,
         factorEntriesBuilt = factorEntriesBuilt,
+        dualLeavingRowsInspected = dualLeavingRowsInspected,
+        dualLeavingIndexedSelections = dualLeavingIndexedSelections,
     )
 }

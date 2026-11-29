@@ -107,6 +107,8 @@ internal data class LpSolveMetrics(
     val basisBuildDeclines: Long = 0L,
     val basisBuildUnmeasured: Long = 0L,
     val factorEntriesBuilt: Long = 0L,
+    val dualLeavingRowsInspected: Long = 0L,
+    val dualLeavingIndexedSelections: Long = 0L,
 ) {
     operator fun minus(previous: LpSolveMetrics) = LpSolveMetrics(
         pivots = pivots - previous.pivots,
@@ -138,6 +140,8 @@ internal data class LpSolveMetrics(
         basisBuildDeclines = basisBuildDeclines - previous.basisBuildDeclines,
         basisBuildUnmeasured = basisBuildUnmeasured - previous.basisBuildUnmeasured,
         factorEntriesBuilt = factorEntriesBuilt - previous.factorEntriesBuilt,
+        dualLeavingRowsInspected = dualLeavingRowsInspected - previous.dualLeavingRowsInspected,
+        dualLeavingIndexedSelections = dualLeavingIndexedSelections - previous.dualLeavingIndexedSelections,
     )
 
     operator fun plus(other: LpSolveMetrics) = LpSolveMetrics(
@@ -164,6 +168,8 @@ internal data class LpSolveMetrics(
         basisBuildDeclines + other.basisBuildDeclines,
         basisBuildUnmeasured + other.basisBuildUnmeasured,
         factorEntriesBuilt + other.factorEntriesBuilt,
+        dualLeavingRowsInspected + other.dualLeavingRowsInspected,
+        dualLeavingIndexedSelections + other.dualLeavingIndexedSelections,
     )
 }
 
