@@ -207,7 +207,7 @@ private class DualLeavingRows(rows: Int, capacity: Int) {
         for (position in 1 until size) {
             val score = scores[position]
             val bestScore = scores[best]
-            if (score > bestScore || score == bestScore && members[position] < members[best]) best = position
+            if (score > bestScore || (score == bestScore && members[position] < members[best])) best = position
         }
         return best
     }
