@@ -184,7 +184,7 @@ class LpBoundingTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `automatic component points supply value ordering without publishing a ranking point`() {
+    fun `automatic component points leave branch guidance unchanged`() {
         for ((reuse, ownership, expected) in listOf(Triple(true, false, 0), Triple(true, true, 1),
             Triple(false, false, 1))) {
             val problem = Problem(0, 2, Array(2) { IntDomain(0, 5) },
@@ -215,7 +215,7 @@ class LpBoundingTest : RuntimeInitializedTest() {
                 assertNotNull(outcome.basis)
                 assertEquals(expected, points)
                 assertEquals(expected, objectives)
-                assertEquals(if (reuse && !ownership) 1 else 0, valuePoints)
+                assertEquals(0, valuePoints)
                 if (reuse) assertTrue(checkNotNull(sink.snapshot().lp.phases["COMPONENT_LIFECYCLE_NODE"])
                     .outcomes.getValue("SOLVED") > 0L)
             }
