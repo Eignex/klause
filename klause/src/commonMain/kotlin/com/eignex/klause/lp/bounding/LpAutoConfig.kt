@@ -278,13 +278,12 @@ object LpAutoConfig {
         val cutEligible = allDifferent || globalCardinality
         val schedulingCutEligible = completionCuts && base.schedulingCompletionCuts &&
             (base.cuts || config.resolved(LpTechnique.CUTS)) && config.resolved(LpTechnique.SCHEDULING_COMPLETION) &&
-            !base.objectiveCone && !base.realResidual
+            !base.objectiveCone && !base.realResidual && !problem.intBounds.hasOpenSides
         val structApplicable =
             lpEmittable || cutEligible || pseudoBoolean || circuit || constArrayElement ||
                 table || nValue || regular || mdd || gccCount || makespanPlans > 0 || diffnPlans > 0 ||
                 arrayMinMax || product ||
-                (schedulingCutEligible && objective != null && !problem.intBounds.hasOpenSides &&
-                    hasSchedulingObjectivePair(problem, objective))
+                (schedulingCutEligible && objective != null && hasSchedulingObjectivePair(problem, objective))
         // An objective-cone request drops the big-M rows and every variable disconnected from the
         // objective, so it is treated as fitting every cap.
         val coneRequested = base.objectiveCone

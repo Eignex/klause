@@ -85,6 +85,28 @@ class SchedulingCompletionSeparatorTest {
     }
 
     @Test
+    fun `a scheduling resource keeps ordinary mixed cut admission on an open source`() {
+        val domains = Array(7) { if (it == 2) IntDomain(0, 0) else IntDomain(0, 1_000_000) }
+        val problem = Problem(0, 7, domains, arrayOf(
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 10),
+            Linear(intArrayOf(2, 1), intArrayOf(5, 6), LinearOp.GE, 3),
+            Cumulative.unary(intArrayOf(3, 4), longArrayOf(2, 2)),
+        ), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
+            openIntHi = BooleanArray(7) { it == 2 })
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 0, 1, 1, 1, 1),
+            realCoefficients = doubleArrayOf(1.0))
+        val plan = LpPlan(componentOwnership = true)
+        LpEngine(problem, objective, LpParams(lpPlan = plan, lpConfig = LpConfig.AGGRESSIVE),
+            SolveStatsSink("open-mixed-scheduling-root-bound")).use { engine ->
+            val relaxer = assertNotNull(engine.harvestRootRelaxation(ExecutionControl.Never))
+
+            val bound = engine.rootLpRelaxationBound(relaxer, engine.lpGlobalCuts)
+
+            assertEquals(1.5, bound)
+        }
+    }
+
+    @Test
     fun `root completion rows stay within the tableau ceiling`() {
         val settings = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = 6, lpCeilingTableauCells = 6).problemSettings()
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 1_000_000) }, listOf(

@@ -2063,7 +2063,7 @@ internal class LpEngine(
         structuralCutSupport = structuralCutSupport || params.lpPlan.circuit
         val schedulingResources = IntArrayList()
         val schedulingCuts = params.lpPlan.schedulingCompletionCuts && params.lpPlan.cuts && !params.lpPlan.objectiveCone &&
-            !params.lpPlan.realResidual
+            !params.lpPlan.realResidual && !problem.intBounds.hasOpenSides
         if (params.lpPlan.cuts && (!structuralCutSupport || schedulingCuts)) {
             for ((index, factor) in problem.factors.withIndex()) {
                 if (factor is AllDifferent || factor is GlobalCardinality || factor is PseudoBoolean) {
