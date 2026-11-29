@@ -1,0 +1,129 @@
+package com.eignex.klause.lp.cut
+
+import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.bounding.LpParams
+import com.eignex.klause.lp.bounding.harvestRootRelaxation
+import com.eignex.klause.lp.bounding.rootLpRelaxationBound
+import com.eignex.klause.lp.engine.CutPremise
+import com.eignex.klause.lp.relaxation.CpToLpRelaxation
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.result.SolveStatsSink
+import com.eignex.klause.util.ExecutionControl
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+class SchedulingCompletionSeparatorTest {
+    @Test
+    fun `automatic cuts raise the checked root bound without a makespan row`() {
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 1_000_000) }, listOf(
+            Cumulative.unary(intArrayOf(0, 1, 2), longArrayOf(1, 1, 1)),
+        ))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
+        LpEngine(problem, objective, LpParams(lpConfig = LpConfig.AGGRESSIVE),
+            SolveStatsSink("scheduling-completion")).use { engine ->
+            val relaxer = assertNotNull(engine.harvestRootRelaxation(ExecutionControl.Never))
+            val bound = engine.rootLpRelaxationBound(relaxer, engine.lpGlobalCuts)
+
+            assertEquals(3.0, bound)
+        }
+    }
+
+    @Test
+    fun `a later release exposes a violated strict subset`() {
+        val problem = Problem(0, 3, arrayOf(IntDomain(0, 100), IntDomain(20, 100), IntDomain(20, 100)), listOf(
+            Cumulative.unary(intArrayOf(0, 1, 2), longArrayOf(2, 2, 2)),
+        ))
+        val session = PropagationSession(problem)
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
+        val relaxation = CpToLpRelaxation(problem, objective).build(session)
+        val values = doubleArrayOf(7.5, 20.25, 20.5)
+        val primal = DoubleArray(relaxation.model.n) { values[relaxation.colVarId[it]] }
+
+        val cut = SchedulingCompletionSeparator(intArrayOf(0)).separate(
+            CutContext(problem, relaxation, primal, session),
+        ).single()
+        val mapped = assertNotNull(SharedCut.fromCut(cut, relaxation)?.toCut(relaxation))
+
+        assertEquals(42L, mapped.rhs)
+        assertEquals(setOf(1, 2), mapped.cols.map { relaxation.colVarId[it] }.toSet())
+    }
+
+    @Test
+    fun `a cumulative cut uses capacity and the minimum energy of each selected job`() {
+        val problem = Problem(0, 3, Array(3) { IntDomain(-10, 100) }, listOf(
+            Cumulative(intArrayOf(0, 1, 2), longArrayOf(2, 2, 2), longArrayOf(1, 2, 2), capacity = 3L),
+        ))
+        val session = PropagationSession(problem)
+        val relaxation = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1, 1, 1)))
+            .build(session)
+        val primal = DoubleArray(relaxation.model.n) { -9.75 }
+
+        val cut = SchedulingCompletionSeparator(intArrayOf(0)).separate(
+            CutContext(problem, relaxation, primal, session),
+        ).single()
+
+        assertEquals(mapOf(0 to 1L, 1 to 2L, 2 to 2L), cut.cols.indices.associate {
+            relaxation.colVarId[cut.cols[it]] to cut.coeffs[it]
+        })
+        assertEquals(-46L, cut.rhs)
+    }
+
+    @Test
+    fun `cut using a pinned task retracts when presence is undone`() {
+        val presence = Lit.make(0, positive = false)
+        val problem = Problem(1, 2, Array(2) { IntDomain(0, 100) }, listOf(
+            Cumulative.unary(intArrayOf(0, 1), longArrayOf(2, 2), intArrayOf(presence, presence)),
+        ))
+        val session = PropagationSession(problem)
+        val relaxer = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1, 1)))
+        val root = relaxer.build(session)
+        session.pinBool(0, false)
+        val node = relaxer.build(session)
+        val cut = SchedulingCompletionSeparator(intArrayOf(0)).separate(
+            CutContext(problem, node, DoubleArray(node.model.n), session),
+        ).single()
+
+        val source = assertNotNull(SourceCut.fromCut(cut, node).orNull())
+
+        assertFalse(cut.global)
+        assertEquals(presence, cut.provenance?.facts?.map { it.premise }?.filterIsInstance<CutPremise.Literal>()
+            ?.single()?.literal)
+        assertNotNull(source.toCut(assertNotNull(node.sourceMap).withCpBounds(node.model, session)).orNull())
+        session.popLast()
+        assertNull(source.toCut(assertNotNull(root.sourceMap)).orNull())
+    }
+
+    @Test
+    fun `variable duration end cut retracts when its capacity ceiling is undone`() {
+        val problem = Problem(0, 7, arrayOf(
+            IntDomain(0, 100), IntDomain(0, 100), IntDomain(2, 10), IntDomain(2, 10),
+            IntDomain(2, 3), IntDomain(2, 3), IntDomain(2, 4),
+        ), listOf(Cumulative(intArrayOf(0, 1), longArrayOf(10, 10), longArrayOf(3, 3), capacity = 4L,
+            durationVars = intArrayOf(2, 3), resourceVars = intArrayOf(4, 5), capacityVar = 6)))
+        val session = PropagationSession(problem)
+        val relaxer = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1, 1, 1, 1, 1, 1, 1)))
+        val root = relaxer.build(session)
+        session.pinIntAtMost(6, 3L)
+        val node = relaxer.build(session)
+        val primal = DoubleArray(node.model.n) { session.intDomain(node.colVarId[it]).min.toDouble() }
+
+        val cut = SchedulingCompletionSeparator(intArrayOf(0)).separate(CutContext(problem, node, primal, session))
+            .single()
+        val source = assertNotNull(SourceCut.fromCut(cut, node).orNull())
+
+        assertEquals(5L, cut.rhs)
+        assertEquals(setOf(0, 1, 2, 3), cut.cols.map { node.colVarId[it] }.toSet())
+        assertNotNull(source.toCut(assertNotNull(node.sourceMap).withCpBounds(node.model, session)).orNull())
+        session.popLast()
+        assertNull(source.toCut(assertNotNull(root.sourceMap)).orNull())
+    }
+}

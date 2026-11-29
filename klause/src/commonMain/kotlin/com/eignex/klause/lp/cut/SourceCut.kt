@@ -67,7 +67,7 @@ internal fun CutProvenance.retainReferencedDefinitions(additional: CutExpression
             is CutPremise.Integral -> expression(premise.expression)
             is CutPremise.ObjectiveCutoff -> expression(premise.expression)
             is CutPremise.Fixed -> if (premise.source.kind == CutSourceKind.AUXILIARY) referenced.add(premise.source)
-            is CutPremise.Literal, is CutPremise.Excluded -> Unit
+            is CutPremise.Literal, is CutPremise.Excluded, is CutPremise.SchedulingResource -> Unit
         }
     }
     for (rule in rules) for (row in rule.rows) expression(row.row.expression)
@@ -129,6 +129,11 @@ internal class CutMappingLimits(val terms: Int = 4096, val bits: Int = 4096) {
                 is CutPremise.Excluded -> premise.source.kind == CutSourceKind.INTEGER && accepts(premise.value)
 
                 is CutPremise.Literal -> true
+
+                is CutPremise.SchedulingResource -> {
+                    remaining -= premise.taskCount
+                    remaining >= 0
+                }
 
                 is CutPremise.Row -> expression(premise.expression) && accepts(premise.rhs)
 
@@ -237,7 +242,7 @@ internal class SourceCut(
             return CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT)
         }
         if (prepared is PreparedSourceCutProjection && columnBinding?.layoutFor(map) === prepared.layout) {
-            if (original.facts.any { !it.global && !map.isActive(it.premise) }) {
+            if (original.facts.any { it.requiresActiveCheck() && !map.isActive(it.premise) }) {
                 return CutMapping.Declined(CutMappingDecline.INACTIVE_GUARD)
             }
             return CutMapping.Mapped(prepared.cut(original))
@@ -249,7 +254,7 @@ internal class SourceCut(
         }
         val provenance = original.remapSources(mapping)
         val expression = this.expression.remapSources(mapping)
-        if (provenance.facts.any { !it.global && !map.isActive(it.premise) }) {
+        if (provenance.facts.any { it.requiresActiveCheck() && !map.isActive(it.premise) }) {
             return CutMapping.Declined(CutMappingDecline.INACTIVE_GUARD)
         }
         val coefficients = LinkedHashMap<Int, BigFraction>()
@@ -360,6 +365,8 @@ internal class SourceCut(
         }
     }
 }
+
+private fun CutProofFact.requiresActiveCheck(): Boolean = !global || premise is CutPremise.SchedulingResource
 
 private class CutMappingFailure(val reason: CutMappingDecline) : RuntimeException()
 

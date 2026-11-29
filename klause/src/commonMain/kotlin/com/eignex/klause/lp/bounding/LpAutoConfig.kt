@@ -55,6 +55,7 @@ internal data class LpAdmission(
     val elementIndexes: Set<Int>? = null,
     val sparseTrial: SparseLpAdmission? = null,
     val observation: LpRootAdmissionObservation? = null,
+    val schedulingCutEligible: Boolean = false,
 )
 
 /**
@@ -148,6 +149,7 @@ object LpAutoConfig {
         var globalCardinality = false
         var cumulative = false
         var scheduling = false
+        var completionCuts = false
         var energeticOps = 0L
         var pseudoBoolean = false
         var circuit = false
@@ -215,6 +217,7 @@ object LpAutoConfig {
                 is Cumulative -> {
                     cumulative = true
                     scheduling = true
+                    completionCuts = completionCuts || f.starts.size >= 2
                     // The scan skips factors above its own task cap.
                     val t = f.starts.size.toLong()
                     if (t <= CumulativeEnergeticBound.MAX_TASKS) energeticOps += t * t * t
@@ -273,8 +276,10 @@ object LpAutoConfig {
         val cells = tableauCells(rows, baseCols)
 
         val cutEligible = allDifferent || globalCardinality
+        val schedulingCutEligible = completionCuts && (base.cuts || config.resolved(LpTechnique.CUTS)) &&
+            config.resolved(LpTechnique.SCHEDULING_COMPLETION) && !base.objectiveCone && !base.realResidual
         val structApplicable =
-            lpEmittable || cutEligible || pseudoBoolean || circuit || constArrayElement ||
+            lpEmittable || cutEligible || schedulingCutEligible || pseudoBoolean || circuit || constArrayElement ||
                 table || nValue || regular || mdd || gccCount || makespanPlans > 0 || diffnPlans > 0 ||
                 arrayMinMax || product
         // An objective-cone request drops the big-M rows and every variable disconnected from the
@@ -417,7 +422,7 @@ object LpAutoConfig {
             if (base.element) null else selection.elementIndexes.toSet(), sparse,
             trace?.snapshot(config.emphasis, sparseOverride, sparsePermitted, automaticSparse,
                 rows, baseCols, cells, baseCap, ceilingCap, structApplicable, sparseTrialAllowed,
-                sparseTrialQueryWork, sparseTrialWork, plan, sparse?.metrics.orEmpty())))
+                sparseTrialQueryWork, sparseTrialWork, plan, sparse?.metrics.orEmpty()), schedulingCutEligible))
         return plan
     }
 

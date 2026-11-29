@@ -522,7 +522,7 @@ internal fun LpEngine.sparseSafePrune(
             }
             sink.lp.observeCutAccounting(fresh.size, 0, 0)
             if (fresh.isEmpty() || cutCancellation()) break
-            recordSearchCuts(fresh, boundRes.primal, boundRel, session)
+            val sources = recordSearchCuts(fresh, boundRes.primal, boundRel, session)
             for (c in fresh) {
                 if (!c.global) {
                     SourceCut.fromCut(c, boundRel).orNull()?.let(localCuts::add)
@@ -532,7 +532,7 @@ internal fun LpEngine.sparseSafePrune(
                 boundRes.primal,
                 objectiveCoefficients(boundRel.model),
                 cutPool.maxCuts,
-            ) + localCuts.mapNotNull { source -> boundRel.sourceMap?.let { source.toCut(it).orNull() } }
+            ) + localCuts.mapNotNull { source -> sources?.let { source.toCut(it).orNull() } }
             val previous = LpCutOutcome.Solved(boundRel, boundRes)
             val outcome = solveSelectedCuts(session, previous, selectedCuts, cutCancellation, sink, learn)
             when (outcome) {

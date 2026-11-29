@@ -30,6 +30,7 @@ import com.eignex.klause.lp.cut.FlowCoverSeparator
 import com.eignex.klause.lp.cut.GccSeparator
 import com.eignex.klause.lp.cut.ImpliedBoundSeparator
 import com.eignex.klause.lp.cut.KnapsackCoverSeparator
+import com.eignex.klause.lp.cut.SchedulingCompletionSeparator
 import com.eignex.klause.lp.cut.SharedCut
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
@@ -59,6 +60,7 @@ import com.eignex.klause.lp.engine.newPersistentLpSolver
 import com.eignex.klause.lp.lpHullFamily
 import com.eignex.klause.lp.lpHullGroupKey
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
+import com.eignex.klause.lp.relaxation.CutSourceMap
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpAuxiliarySources
@@ -1106,17 +1108,22 @@ internal class LpEngine(
         )
     }
 
-    fun recordSearchCuts(cuts: List<Cut>, primal: DoubleArray, relaxation: LpRelaxation, session: PropagationSession) {
+    fun recordSearchCuts(
+        cuts: List<Cut>,
+        primal: DoubleArray,
+        relaxation: LpRelaxation,
+        session: PropagationSession,
+    ): CutSourceMap? {
         val sources = relaxation.sourceMap?.withCpBounds(relaxation.model, session)
         val active = relaxation.withModel(relaxation.model, sources)
         sources?.let(cutPool::remap)
         var added = 0
         for (c in cuts) if (cutPool.add(c, active)) added++
-        if (added == 0) return
-        if (cutPool.size > cutPool.maxCuts) {
+        if (added > 0 && cutPool.size > cutPool.maxCuts) {
             cutPool.observe(primal)
             cutPool.retainMostActive()
         }
+        return sources
     }
     private var lagBound: LagrangianBound? = null
     private var knapsackLagBound: KnapsackLagrangianBound? = null
@@ -2025,6 +2032,7 @@ internal class LpEngine(
     }
 
     internal fun preparation(): Iterator<Unit> = sequence {
+        var schedulingCutEligible = true
         params.lpConfig?.let { config ->
             val queryWork = sparseAdmissionQueryWork(config)
             val admissionCancellation = params.cancellation
@@ -2037,6 +2045,7 @@ internal class LpEngine(
                     sourcePreparation = sourcePreparation, allowAutomaticSparse = true,
                     captureSparseAdmission = rootPointObservationEnabled) { admission ->
                     elementIndexes = admission.elementIndexes
+                    schedulingCutEligible = admission.schedulingCutEligible
                     admission.sparseTrial?.let { trial ->
                         sparseTrialActive = trial.admitted
                         sparseRootWork = trial.admitted
@@ -2059,11 +2068,20 @@ internal class LpEngine(
             }
         }
         structuralCutSupport = structuralCutSupport || params.lpPlan.circuit
-        if (params.lpPlan.cuts && !structuralCutSupport) {
+        val schedulingResources = IntArrayList()
+        val schedulingCuts = schedulingCutEligible && params.lpPlan.cuts && !params.lpPlan.objectiveCone &&
+            !params.lpPlan.realResidual
+        if (params.lpPlan.cuts && (!structuralCutSupport || schedulingCuts)) {
             for ((index, factor) in problem.factors.withIndex()) {
                 if (factor is AllDifferent || factor is GlobalCardinality || factor is PseudoBoolean) {
                     structuralCutSupport = true
-                    break
+                    if (!schedulingCuts) break
+                }
+                if (schedulingCuts && factor is Cumulative && factor.starts.size >= 2 &&
+                    projections?.usesBuiltInRelaxation(index) != false
+                ) {
+                    schedulingResources.add(index)
+                    structuralCutSupport = true
                 }
                 if ((index + 1) % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
             }
@@ -2074,6 +2092,9 @@ internal class LpEngine(
         lpSeparators = if (params.lpPlan.cuts || params.lpPlan.circuit) {
             buildList {
                 if (params.lpPlan.cuts) {
+                    if (schedulingResources.size > 0) {
+                        add(SchedulingCompletionSeparator(schedulingResources.toIntArray()))
+                    }
                     add(AllDifferentSeparator())
                     add(GccSeparator())
                     add(KnapsackCoverSeparator())
