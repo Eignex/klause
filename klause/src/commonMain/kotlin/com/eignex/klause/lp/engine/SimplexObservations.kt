@@ -3,6 +3,8 @@ package com.eignex.klause.lp.engine
 internal class SimplexObservations {
     var numericalMetrics = SimplexNumericalMetrics()
     var termination: LpFloatTermination? = null
+    var capturePrimalDirection = false
+    var primalDirection: DoubleArray? = null
     var pivots = 0
     var warmStarted = false
     var refactorizations = 0
@@ -48,6 +50,7 @@ internal class SimplexObservations {
     var degenerateColumns = 0
 
     fun reset(warmAttempted: Boolean) {
+        primalDirection = null
         degenerateColumns = 0
         pivots = 0
         maxLuFill = 0.0

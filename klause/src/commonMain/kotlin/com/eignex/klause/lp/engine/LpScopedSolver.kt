@@ -112,6 +112,15 @@ internal class LpScopedSolver(
 
     fun prepare(token: ExecutionControl = cancellation): Boolean = prepare(token, null)
 
+    fun enablePrimalDirectionDiagnostic(token: ExecutionControl): Boolean {
+        if (!prepare(token)) return false
+        (solver as? RevisedSimplex)?.enablePrimalDirectionDiagnostic()
+        return true
+    }
+
+    val diagnosticPrimalDirection: DoubleArray?
+        get() = (solver as? RevisedSimplex)?.diagnosticPrimalDirection
+
     fun prepare(token: ExecutionControl, workAllowance: Long?): Boolean {
         requireAvailable()
         if (closed || token() || state.model.m > maxRetainedRows) return false

@@ -18,20 +18,31 @@ internal class InstalledCutProjectedRecession(
     private val budget = SourceLpBudget(maxOperations = 3, funding = funding)
     private val stop = cancellation or ExecutionControl { funding.paused }
 
-    fun inspect(original: List<ExactRationalInequality>, target: ExactRationalInequality): Boolean {
+    fun inspect(
+        original: List<ExactRationalInequality>, target: ExactRationalInequality,
+        restrictions: List<ExactRationalInequality> = emptyList(),
+    ): Boolean {
         val started = Monotonic.markNow()
         funding.grant(Long.MAX_VALUE)
         try {
-            val direction = unitDirection(original, target) ?: coupledDirection(original, target) ?: return false
-            if (stop() || coordinates.indices.any {
-                    coordinates[it].kind != SourceCoordinate.Kind.Real && !direction[it].isZero
-                }) return false
-            for (row in original) {
-                val slope = derivative(row, direction) ?: return false
-                if (slope > BigFraction.ZERO) return false
+            fun checked(direction: List<BigFraction>): Boolean {
+                if (stop() || coordinates.indices.any {
+                        coordinates[it].kind != SourceCoordinate.Kind.Real && !direction[it].isZero
+                    }) return false
+                for (row in original) {
+                    val slope = derivative(row, direction) ?: return false
+                    if (slope > BigFraction.ZERO) return false
+                }
+                val slope = derivative(target, direction) ?: return false
+                return slope < BigFraction.ZERO && !stop()
             }
+            val direction = unitDirection(original, target)?.takeIf(::checked)
+                ?: coupledDirection(original, target)?.takeIf(::checked)
+                ?: (if (restrictions.isNotEmpty() && !stop()) {
+                    InstalledCutNativeRay(coordinates, stop, observe).recover(original + restrictions, target, ::checked)
+                } else null)
+                ?: return false
             val slope = derivative(target, direction) ?: return false
-            if (slope >= BigFraction.ZERO || stop()) return false
             observe("ProjectedRecessionChecked", 1)
             val values = direction.withIndex().filter { !it.value.isZero }.joinToString(",") {
                 "Real/${coordinates[it.index].id}:${it.value}"

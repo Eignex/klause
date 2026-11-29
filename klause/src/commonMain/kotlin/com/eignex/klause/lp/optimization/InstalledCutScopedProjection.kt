@@ -169,6 +169,8 @@ internal class InstalledCutScopedProjection(
         SourceDerivation.Assumption(variable, value == "0")
     }
 
+    fun restrictionRows(): List<ExactRationalInequality> = replayPins()?.map(::pinRow).orEmpty()
+
     private fun scope(pins: List<SourceDerivation.Assumption>): SourceScope = context.scope.copy(
         condition = pins.fold(SourceCondition()) { condition, pin ->
             condition.bound(pin.coordinate, endpoint(pin), pin.upper)

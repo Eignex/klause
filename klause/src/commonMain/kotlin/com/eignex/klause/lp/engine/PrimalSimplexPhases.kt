@@ -381,6 +381,17 @@ internal class PrimalSimplexPhases(
             }
             if (tMax >= Double.MAX_VALUE) {
                 // This basis is primal feasible; an unbounded objective does not make it dual feasible.
+                if (observations.capturePrimalDirection) observations.primalDirection = try {
+                    DoubleArray(model.n).also { candidate ->
+                        if (q < model.n) candidate[q] = numerical.sourceCoordinate(q, dir)
+                        for (i in 0 until m) {
+                            val basic = basicVar[i]
+                            if (basic < model.n) candidate[basic] = numerical.sourceCoordinate(basic, -alpha[i] * dir)
+                        }
+                    }
+                } catch (_: LpScalingArithmeticException) {
+                    null
+                }
                 return PrimalPhaseResult.UNBOUNDED
             }
             if (leaving == -1) {

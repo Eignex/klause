@@ -509,6 +509,13 @@ internal class RevisedSimplex(
     override var infeasibleRay: DoubleArray? = null
         private set
 
+    val diagnosticPrimalDirection: DoubleArray?
+        get() = observations.primalDirection.takeIf { lastTermination == LpFloatTermination.UNBOUNDED_CANDIDATE }
+
+    fun enablePrimalDirectionDiagnostic() {
+        observations.capturePrimalDirection = true
+    }
+
     /**
      * Count nonbasic columns with zero reduced cost against duals [y].
      *
