@@ -537,10 +537,15 @@ private fun LpEngine.solveRelaxation(
         val component = if (components != null && stamp != null) {
             components.solveFirst(relaxation, stamp, cancellation)
         } else null
-        when {
-            component != null -> component
-            cancellation() || lpWorkAllowanceSpent() || (components != null && rootPumpRemainingWork() == 0L) -> return null
-            else -> solvePrimalRelaxation(relaxation.model, cancellation, primal = true)
+        if (component != null) {
+            component
+        } else if (
+            cancellation() || lpWorkAllowanceSpent() ||
+            (components != null && rootPumpRemainingWork() == 0L)
+        ) {
+            return null
+        } else {
+            solvePrimalRelaxation(relaxation.model, cancellation, primal = true)
                 ?: solvePrimalRelaxation(relaxation.model, cancellation, primal = false)
         }
     } catch (_: CheckedLongOverflowException) {
