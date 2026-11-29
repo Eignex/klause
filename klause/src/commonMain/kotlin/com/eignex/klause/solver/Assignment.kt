@@ -181,6 +181,7 @@ class Sample private constructor(
     val numIntVars: Int get() = exactInts?.size ?: integerValues.size
 
     internal var witnessCertificate: EvidenceCertificate? = null
+    internal var completedSourceWitness: Sample? = null
     private var capturedSemantics: EffectiveSourceSemantics? = null
     private var capturedFrame: Any? = null
     private var publishedReals: DoubleArray? = null
