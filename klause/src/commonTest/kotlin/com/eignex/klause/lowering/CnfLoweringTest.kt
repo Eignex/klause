@@ -75,7 +75,7 @@ class CnfLoweringTest {
                     val result = OpenTheoryEngine(problem, problem.componentPlan().theoryPipeline).solve()
 
                     val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
-                    assertEquals(ProblemPipeline.DIFFERENCE_THEORY, problem.sourceRoute())
+                    assertEquals(ProblemPipeline.EXACT_LIRA, problem.sourceRoute())
                     assertEquals(expected, assignment.boolValue(Lit.variable(literal)))
                 }
             }

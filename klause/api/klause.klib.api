@@ -801,7 +801,6 @@ final enum class com.eignex.klause.solver.pipeline/PreparedPlanDecline : kotlin/
 }
 
 final enum class com.eignex.klause.solver.pipeline/ProblemPipeline : kotlin/Enum<com.eignex.klause.solver.pipeline/ProblemPipeline> { // com.eignex.klause.solver.pipeline/ProblemPipeline|null[0]
-    enum entry DIFFERENCE_THEORY // com.eignex.klause.solver.pipeline/ProblemPipeline.DIFFERENCE_THEORY|null[0]
     enum entry EXACT_LIRA // com.eignex.klause.solver.pipeline/ProblemPipeline.EXACT_LIRA|null[0]
     enum entry EXACT_LRA // com.eignex.klause.solver.pipeline/ProblemPipeline.EXACT_LRA|null[0]
     enum entry FINITE_CP // com.eignex.klause.solver.pipeline/ProblemPipeline.FINITE_CP|null[0]
@@ -18867,30 +18866,6 @@ final class com.eignex.klause.solver/SourceStrategy { // com.eignex.klause.solve
     final fun solve(com.eignex.klause.solver.pipeline/FiniteEngine, com.eignex.klause.solver.pipeline/ExecutionOptions = ..., kotlin/Int = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.backtrack/NodeBudget? = ...): com.eignex.klause.solver.pipeline/OpenTheoryResult // com.eignex.klause.solver/SourceStrategy.solve|solve(com.eignex.klause.solver.pipeline.FiniteEngine;com.eignex.klause.solver.pipeline.ExecutionOptions;kotlin.Int;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.backtrack.NodeBudget?){}[0]
     final fun solve(com.eignex.klause.solver.pipeline/PolynomialTheoryParams = ..., com.eignex.klause.solver.pipeline/TheoryParams = ...): com.eignex.klause.solver.pipeline/OpenTheoryResult // com.eignex.klause.solver/SourceStrategy.solve|solve(com.eignex.klause.solver.pipeline.PolynomialTheoryParams;com.eignex.klause.solver.pipeline.TheoryParams){}[0]
     final fun withProjectionProviders(com.eignex.klause.solver/FactorProjectionProviders): com.eignex.klause.solver/SourceStrategy // com.eignex.klause.solver/SourceStrategy.withProjectionProviders|withProjectionProviders(com.eignex.klause.solver.FactorProjectionProviders){}[0]
-}
-
-final class com.eignex.klause.theory.difference/DifferenceSearchComponent : com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.difference/DifferenceSearchComponent|null[0]
-    constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.solver/PreparedFactorProjections, kotlin/IntArray = ...) // com.eignex.klause.theory.difference/DifferenceSearchComponent.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.solver.PreparedFactorProjections;kotlin.IntArray){}[0]
-    constructor <init>(com.eignex.klause.ir/Problem, kotlin/IntArray = ...) // com.eignex.klause.theory.difference/DifferenceSearchComponent.<init>|<init>(com.eignex.klause.ir.Problem;kotlin.IntArray){}[0]
-
-    final val assignmentKey // com.eignex.klause.theory.difference/DifferenceSearchComponent.assignmentKey|{}assignmentKey[0]
-        final fun <get-assignmentKey>(): com.eignex.klause.solver.search/SearchModelKey<com.eignex.klause.solver/Sample> // com.eignex.klause.theory.difference/DifferenceSearchComponent.assignmentKey.<get-assignmentKey>|<get-assignmentKey>(){}[0]
-
-    final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.theory.difference/DifferenceSearchComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
-    final fun contributeModel(com.eignex.klause.solver.search/SearchModel, com.eignex.klause.solver.search/SearchContext) // com.eignex.klause.theory.difference/DifferenceSearchComponent.contributeModel|contributeModel(com.eignex.klause.solver.search.SearchModel;com.eignex.klause.solver.search.SearchContext){}[0]
-    final fun initialize(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.difference/DifferenceSearchComponent.initialize|initialize(com.eignex.klause.solver.search.SearchContext){}[0]
-    final fun propagate(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.difference/DifferenceSearchComponent.propagate|propagate(com.eignex.klause.solver.search.SearchContext){}[0]
-    final fun retract(kotlin/Int) // com.eignex.klause.theory.difference/DifferenceSearchComponent.retract|retract(kotlin.Int){}[0]
-}
-
-final class com.eignex.klause.theory.difference/DifferenceTheorySolver : com.eignex.klause.theory/Theory<com.eignex.klause.solver/Sample> { // com.eignex.klause.theory.difference/DifferenceTheorySolver|null[0]
-    constructor <init>(com.eignex.klause.ir/Problem) // com.eignex.klause.theory.difference/DifferenceTheorySolver.<init>|<init>(com.eignex.klause.ir.Problem){}[0]
-    constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.solver/PreparedFactorProjections) // com.eignex.klause.theory.difference/DifferenceTheorySolver.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.solver.PreparedFactorProjections){}[0]
-
-    final val model // com.eignex.klause.theory.difference/DifferenceTheorySolver.model|{}model[0]
-        final fun <get-model>(): com.eignex.klause.ir/Problem // com.eignex.klause.theory.difference/DifferenceTheorySolver.model.<get-model>|<get-model>(){}[0]
-
-    final fun check(kotlin/BooleanArray, com.eignex.klause.theory/TheoryContext): com.eignex.klause.theory/TheoryCheck<com.eignex.klause.solver/Sample> // com.eignex.klause.theory.difference/DifferenceTheorySolver.check|check(kotlin.BooleanArray;com.eignex.klause.theory.TheoryContext){}[0]
 }
 
 final class com.eignex.klause.theory.qflra/ExactLiraAssignment { // com.eignex.klause.theory.qflra/ExactLiraAssignment|null[0]
