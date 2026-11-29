@@ -112,7 +112,12 @@ class LpModelTest {
             val x = addRealVar(0.0, 2.0)
             val y = addRealVar(0.0, 2.0)
             val large = 9_007_199_254_740_992.0
-            addRealRow(intArrayOf(x, y, x, y, x, y), doubleArrayOf(large, large, 1.0, -large, -large, 1.0), Relation.LE, 0.0)
+            addRealRow(
+                intArrayOf(x, y, x, y, x, y),
+                doubleArrayOf(large, large, 1.0, -large, -large, 1.0),
+                Relation.LE,
+                0.0,
+            )
         }.build(Sense.MINIMIZE)
 
         val view = assertNotNull(model.doubleView)
