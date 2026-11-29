@@ -32,8 +32,9 @@ enforced by a selected arithmetic encoder.
 
 A source model records how its syntax must be read. `ir.SourceSemantics` describes
 numeric literal authority, float interpretation, default undeclared ranges, source
-feasibility tolerance, optimality tolerance and absent optional values. A format declares only the
-policies that apply to it, and a caller cannot introduce an absent one.
+feasibility tolerance, optimality tolerance, absent optional values and magnitude
+conventions. A format declares only the policies that apply to it, and a caller cannot
+introduce an absent one.
 
 `SemanticOverrides` replaces applicable policies before lowering. `BoundsOverride`
 replaces either default endpoint independently (`BoundOverride.Open` removes one);

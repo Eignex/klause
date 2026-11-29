@@ -19,7 +19,9 @@ Columns between `'MARKER'` `INTORG` and `INTEND` lines are integers. `BOUNDS` ac
 is free at every other value of a wider column. The trigger must equal zero or one as
 an exact rational, and a continuous column is malformed.
 Numbers are parsed as exact rationals; a decimal scale beyond 10^5 in magnitude is
-rejected. Malformed input raises `MpsFormatException`.
+rejected. A coefficient must also have a finite binary64 value. A bound or row side
+may exceed binary64, since its exact value decides whether it is an
+[infinity marker](#declared-policy). Malformed input raises `MpsFormatException`.
 
 ## Declared policy
 
@@ -33,6 +35,18 @@ any explicit `BOUNDS` record keeps its complete source range. Lowering and sourc
 validation share one captured declaration snapshot, and results under replaced
 defaults identify that effective scope rather than claiming the file's own
 defaults.
+
+MPS has no infinity token, so `SourceMagnitudes` declares the marker: a parsed bound or
+row side of magnitude 10^20 or more is absent. Bounds supplied as doubles on a
+programmatic model are kept literally. The same policy carries two constraint
+coefficient thresholds: an entry of magnitude at most `smallCoefficient` (10^-16)
+leaves its row, and one of magnitude at least `largeCoefficient` (10^100) raises
+`MpsLoweringException`. Duplicate entries are summed first, and objective
+coefficients are read as written. The CLI reports how many entries were dropped and
+names the flag that keeps them. The coefficient thresholds are numerical policy:
+a zero feasibility tolerance, including `--exact`, switches them off unless the
+caller sets its own. All three apply when the linear source is captured, so every
+execution of one source reads the same rows.
 
 MPS defaults to `SourceTolerance(absolute=1/10000000)`: an absolute slack with no
 relative component. Each component can be replaced independently. Zero in both requires

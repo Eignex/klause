@@ -320,7 +320,7 @@ class MpsCompilerSourceTest {
     fun `the tolerance check should judge a row whose binary64 terms overflow by its exact activity`() {
         val source = assertNotNull(Mps.parse(
             "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e308\n Y COST 1 R -1e308\nRHS\n RHS R 0\nENDATA",
-        ).toLinearSourceProblem())
+        ).toLinearSourceProblem(SemanticOverrides(magnitudes = mpsLiteralMagnitudes)))
 
         val points = listOf(
             doubleArrayOf(10.0, 9.0) to false,
@@ -338,7 +338,7 @@ class MpsCompilerSourceTest {
         // The two entries sum to 2e308, which no binary64 holds.
         val source = assertNotNull(Mps.parse(
             "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e308\n X R 1e308\nRHS\n RHS R 1\nENDATA",
-        ).toLinearSourceProblem())
+        ).toLinearSourceProblem(SemanticOverrides(magnitudes = mpsLiteralMagnitudes)))
 
         for ((value, admitted) in listOf(0.0 to true, 1.0 to false)) {
             assertEquals(admitted,

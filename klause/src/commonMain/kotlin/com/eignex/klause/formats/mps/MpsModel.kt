@@ -4,9 +4,7 @@ import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.parseBigInt
 
 internal class MpsSourceNumber private constructor(
     private val rational: BigFraction?,
@@ -42,10 +40,9 @@ internal class MpsSourceNumber private constructor(
     }
 }
 
-private val MPS_INFINITY_EXACT = BigFraction.of(parseBigInt("100000000000000000000"), BIG_ONE)
-
-internal fun MpsSourceNumber?.finiteMps(): MpsSourceNumber? = this?.takeIf {
-    it.literalBound || (it.fraction > MPS_INFINITY_EXACT.negated() && it.fraction < MPS_INFINITY_EXACT)
+// A parsed bound or row side whose magnitude reaches [infiniteBound] is absent; a caller-supplied literal is kept.
+internal fun MpsSourceNumber?.finiteMps(infiniteBound: BigFraction): MpsSourceNumber? = this?.takeIf {
+    it.literalBound || (it.fraction > infiniteBound.negated() && it.fraction < infiniteBound)
 }
 
 internal class MpsSourceNumbers(

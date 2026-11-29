@@ -236,7 +236,7 @@ object Mps {
             val value = fields.getOrNull(i + 1)
                 ?: throw MpsFormatException("$section entry missing value for row '$rowName'")
             val row = rowByName[rowName] ?: throw MpsFormatException("$section references unknown row '$rowName'")
-            apply(row, parseNum(value, "$section value"))
+            apply(row, parseNum(value, "$section value", marker = row.type != RowType.OBJECTIVE))
             i += 2
         }
     }
@@ -279,7 +279,7 @@ object Mps {
         applyBound(
             v,
             type,
-            if (valueless) MpsSourceNumber.parsed(BigFraction.ZERO) else parseNum(fields.last(), "bound value"),
+            if (valueless) MpsSourceNumber.parsed(BigFraction.ZERO) else parseNum(fields.last(), "bound value", true),
         )
     }
 
@@ -422,9 +422,11 @@ object Mps {
         }
     }
 
-    private fun parseNum(token: String, role: String): MpsSourceNumber {
+    // A bound or row side may exceed binary64: its exact value decides whether it is an infinity marker, and its
+    // projection is then infinite. A coefficient has no such reading, so it must project to a finite value.
+    private fun parseNum(token: String, role: String, marker: Boolean = false): MpsSourceNumber {
         val normalized = token.replace('D', 'E').replace('d', 'E')
-        val finite = normalized.toDoubleOrNull()?.takeIf { it.isFinite() }
+        val projection = normalized.toDoubleOrNull()?.takeIf { it.isFinite() || (marker && !it.isNaN()) }
             ?: invalidNumber(role, token)
         val exponentAt = normalized.indexOfFirst { it == 'e' || it == 'E' }
         val mantissa = if (exponentAt < 0) normalized else normalized.substring(0, exponentAt)
@@ -443,7 +445,7 @@ object Mps {
         }
         var numerator = parseBigInt(digits)
         if (negative) numerator = -numerator
-        if (numerator == BIG_ZERO) return MpsSourceNumber.parsed(BigFraction.ZERO, finite)
+        if (numerator == BIG_ZERO) return MpsSourceNumber.parsed(BigFraction.ZERO, projection)
         val decimalPlaces = if (dot < 0) 0L else (unsigned.length - dot - 1).toLong()
         if (exponent < Long.MIN_VALUE + decimalPlaces) invalidNumber(role, token)
         val scale = exponent - decimalPlaces
@@ -456,7 +458,7 @@ object Mps {
         } else {
             BigFraction.of(numerator, power)
         }
-        return MpsSourceNumber.parsed(fraction, finite)
+        return MpsSourceNumber.parsed(fraction, projection)
     }
 
     private fun invalidNumber(role: String, token: String): Nothing =

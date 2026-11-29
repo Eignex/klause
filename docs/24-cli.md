@@ -412,6 +412,8 @@ replaces its default independently, and explicit source bounds stay authoritativ
 | `--source-absolute-tolerance N` / `--source-relative-tolerance N` | Source feasibility slack components |
 | `--source-absolute-optimality-tolerance N` / `--source-relative-optimality-tolerance N` | Source optimality gap components |
 | `--pin-absent-optional-values true\|false` | Canonical value of absent optional coordinates |
+| `--source-infinite-bound N` | Least bound or row-side magnitude read as infinite |
+| `--source-small-coefficient N` / `--source-large-coefficient N` | Greatest constraint coefficient magnitude read as zero; least magnitude that is rejected, or `none` |
 
 `--source-tolerance-envelope true` opts an MPS source into exact LP separation and
 completion over its absolute-tolerance accepted set. It requires zero relative

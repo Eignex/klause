@@ -347,6 +347,11 @@ class MpsTest {
     }
 
     @Test
+    fun `a coefficient beyond binary64 should be rejected`() {
+        assertFailsWith<MpsFormatException> { Mps.parse("ROWS\n L C1\nCOLUMNS\n X1 C1 1e400\nENDATA") }
+    }
+
+    @Test
     fun `parse should not depend on source chunk boundaries`() {
         val text = """
             NAME          t

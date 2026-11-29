@@ -2,6 +2,7 @@ package com.eignex.klause.cli
 
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toProblem
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.SourceSetup
@@ -279,10 +280,15 @@ class MpsModeTest {
         for (flags in listOf(emptyArray(), arrayOf("--exact"))) {
             val loaded = MpsMode.newSession().load(
                 source.absolutePath,
-                CommonOptions().apply { exact = flags.isNotEmpty() },
+                CommonOptions().apply {
+                    exact = flags.isNotEmpty()
+                    sourceOptions.smallCoefficient = SemanticRational.ZERO
+                },
             )
             val text = captureStdout {
-                assertEquals(0, runCli(arrayOf("-s", "-p", "1", *flags, source.absolutePath)))
+                assertEquals(0, runCli(arrayOf(
+                    "-s", "-p", "1", "--source-small-coefficient", "0", *flags, source.absolutePath,
+                )))
             }
 
             val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
@@ -292,6 +298,24 @@ class MpsModeTest {
             assertFalse("declaredTheoryRoute=" in text, text)
             assertFalse(text.lines().any { it.startsWith("v ") }, text)
         }
+    }
+
+    @Test
+    fun `dropped small MPS coefficients should be reported with the flag that keeps them`() {
+        val source = File.createTempFile("mps-small-coefficient", ".mps").apply {
+            writeText("ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 1\n Y COST 1 R 1e-20\nRHS\n RHS R 0.1\nENDATA\n")
+            deleteOnExit()
+        }
+        val warnings = ArrayList<String>()
+        val common = CommonOptions().apply { diagnostic = { warnings += it } }
+
+        captureStdout { MpsMode.newSession().load(source.absolutePath, common) }
+
+        val warning = warnings.single()
+        assertTrue(
+            "dropped 1 MPS constraint coefficients" in warning && "--source-small-coefficient 0" in warning,
+            warning,
+        )
     }
 
     @Test
