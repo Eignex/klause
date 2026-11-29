@@ -111,6 +111,10 @@ internal class PolynomialArithmetic(
 
     fun prepareMultiply(left: Polynomial, right: Polynomial): Iterator<Polynomial?> = execution.iterator(sequence {
         step()
+        if (left.isZero || right.isZero) {
+            yield(Polynomial.ZERO)
+            return@sequence
+        }
         val leftTerms = left.terms
         val rightTerms = right.terms
         val merged = mutableMapOf<Monomial, BigFraction>()
