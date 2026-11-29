@@ -11,8 +11,10 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.undoTo
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -129,6 +131,134 @@ class DiffnPropagatorTest {
         val r = problem.propagate()
         val implied = assertIs<PropagationResult.Implied>(r)
         assertEquals(2, implied.intMinOrNullCompat(3))
+    }
+
+    @Test
+    fun `variable sizes should move the origin past a compulsory part at root`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 8,
+            intDomains = arrayOf(
+                IntDomain(0, 0), IntDomain(0, 4), IntDomain(0, 0), IntDomain(0, 0),
+                IntDomain(2, 4), IntDomain(2, 4), IntDomain(2, 4), IntDomain(2, 4),
+            ),
+            factors = arrayOf<Factor>(Diffn(
+                xs = intArrayOf(0, 1), ys = intArrayOf(2, 3), widths = longArrayOf(), heights = longArrayOf(),
+                widthVars = intArrayOf(4, 5), heightVars = intArrayOf(6, 7),
+            )),
+        )
+
+        val implied = assertIs<PropagationResult.Implied>(problem.propagate())
+
+        assertEquals(2L, implied.intMinOrNullCompat(1))
+    }
+
+    @Test
+    fun `a variable sweep reason should cite the size minima in force at the move`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 8,
+            intDomains = arrayOf(
+                IntDomain(0, 1), IntDomain(0, 4), IntDomain(1, 2), IntDomain(0, 3),
+                IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3),
+            ),
+            factors = arrayOf<Factor>(Diffn(
+                xs = intArrayOf(0, 1), ys = intArrayOf(2, 3), widths = longArrayOf(), heights = longArrayOf(),
+                widthVars = intArrayOf(4, 5), heightVars = intArrayOf(6, 7), nonStrict = true,
+            )),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        state.currentLevel = 1
+        check(state.tightenIntMax(0, 0) && state.tightenIntMax(2, 1) && state.tightenIntMax(3, 2))
+        check((4..7).all { state.tightenIntMin(it, 2) })
+        state.currentFactor = 0
+
+        check(state.factorAt(0).propagate(state, 0))
+        check(state.intDomains[1].min == 2L)
+        check((4..7).all { state.tightenIntMin(it, 3) })
+        val reason = state.reasonOf(state.intMinAntecedents[1])!!
+
+        val cited = reason.map { Lit.variable(it) }.associate { state.atoms.intVar[it] to state.atoms.threshold[it] }
+        assertEquals(mapOf(0 to 0L, 2 to 1L, 3 to 2L, 4 to 2L, 5 to 2L, 6 to 2L, 7 to 2L), cited)
+    }
+
+    @Test
+    fun `undo should restore an escape through a zero minimum on either non strict box`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 6,
+            intDomains = arrayOf(
+                IntDomain(0, 0), IntDomain(0, 4), IntDomain(0, 0), IntDomain(0, 0),
+                IntDomain(0, 2), IntDomain(0, 2),
+            ),
+            factors = arrayOf<Factor>(Diffn(
+                xs = intArrayOf(0, 1), ys = intArrayOf(2, 3), widths = longArrayOf(), heights = longArrayOf(2, 2),
+                widthVars = intArrayOf(4, 5), nonStrict = true,
+            )),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        val root = state.mark()
+        state.currentLevel = 1
+        check(state.tightenIntMin(4, 2) && state.tightenIntMin(5, 2))
+        state.currentFactor = 0
+        check(state.factorAt(0).propagate(state, 0) && state.intDomains[1].min == 2L)
+
+        for ((zeroWidth, positiveWidth) in listOf(4 to 5, 5 to 4)) {
+            state.undoTo(root)
+            state.currentLevel = 1
+            check(state.tightenIntMax(zeroWidth, 0) && state.tightenIntMin(positiveWidth, 2))
+            state.currentFactor = 0
+            check(state.factorAt(0).propagate(state, 0))
+
+            assertEquals(IntDomain(0, 4), state.intDomains[1])
+        }
+    }
+
+    @Test
+    fun `a non strict box should allow zero width above its minimum`() {
+        val problem = Problem(0, 6, arrayOf(
+            IntDomain(2, 2), IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 0),
+            IntDomain(-1, 0), IntDomain(4, 4),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1), ys = intArrayOf(2, 3), widths = longArrayOf(), heights = longArrayOf(1, 2),
+            widthVars = intArrayOf(4, 5), nonStrict = true,
+        )))
+
+        val result = problem.propagate()
+
+        assertIs<PropagationResult.Implied>(result)
+    }
+
+    @Test
+    fun `variable sizes should detect forced overlap without two dimensional compulsory parts`() {
+        val problem = Problem(0, 6, arrayOf(
+            IntDomain(0, 2), IntDomain(3, 4), IntDomain(3, 4), IntDomain(0, 2),
+            IntDomain(5, 6), IntDomain(1, 2),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1), ys = intArrayOf(2, 3), widths = longArrayOf(), heights = longArrayOf(1, 5),
+            widthVars = intArrayOf(4, 5),
+        )))
+
+        val result = problem.propagate()
+
+        assertIs<PropagationResult.Unsat>(result)
+    }
+
+    @Test
+    fun `a variable sweep should retain the last long coordinate before an obstacle`() {
+        val end = Long.MAX_VALUE
+        val problem = Problem(0, 5, arrayOf(
+            IntDomain(end, end), IntDomain(end - 1, end), IntDomain(0, 0), IntDomain(1, 2), IntDomain(1, 1),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1), ys = intArrayOf(2, 2), widths = longArrayOf(), heights = longArrayOf(1, 1),
+            widthVars = intArrayOf(3, 4),
+        )))
+
+        val result = assertIs<PropagationResult.Implied>(problem.propagate())
+
+        assertEquals(end - 1, result.intMaxOrNullCompat(1))
     }
 
     @Test

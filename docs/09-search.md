@@ -837,10 +837,12 @@ the shared literal. Only identical literals are grouped: complementary and disti
 literals are checked separately. Groups are fixed when the propagator is built, so
 a factor without a repeated literal does no extra work.
 
-Diffn's constant-size sweep filters positive-area compulsory parts. Strict boxes
-with a zero dimension also receive the pairwise separation check, so the sweep's
-empty-area shortcut cannot admit an invalid complete assignment. Non-strict boxes
-with a zero dimension impose no overlap restriction.
+Diffn sweeps both origin axes against positive-area compulsory parts at the live
+minimum dimensions. Its bound reasons reconstruct those parts at the deduction's
+trail position and cite their origin bounds and the size minima of the moving box
+and the obstacles. The variable-size pairwise check also detects forced overlap
+without a compulsory part. Strict boxes with a zero dimension still require
+pairwise separation. A zero dimension exempts a non-strict box from overlap.
 
 Minimizing a single integer variable over scheduling globals raises its root lower
 bound by a strip-energy floor. Chains of two-variable unit-coefficient rows and
