@@ -250,6 +250,7 @@ internal object PreparedArithmeticLearningProfile {
         captureFirstInteger: Boolean = false,
         captureFirstPb: Boolean = false,
         captureFirstIntegerAttachment: Boolean = false,
+        captureFirstContractedInteger: Boolean = false,
     ) {
         private val field = LivePropagationState.require(native).javaClass.getDeclaredField("arithmeticLearningTrace")
             .apply { isAccessible = true }
@@ -263,6 +264,10 @@ internal object PreparedArithmeticLearningProfile {
                 .invoke(trace, captureFirstPb)
             trace.javaClass.getMethod("setCaptureFirstIntegerAttachment", Boolean::class.javaPrimitiveType)
                 .invoke(trace, captureFirstIntegerAttachment)
+            if (captureFirstContractedInteger) {
+                trace.javaClass.getMethod("setCaptureFirstContractedInteger", Boolean::class.javaPrimitiveType)
+                    .invoke(trace, true)
+            }
             field.set(LivePropagationState.require(native), trace)
         }
 

@@ -25,6 +25,7 @@ internal class ArithmeticLearningTrace(
     var omittedPayloads = 0
         private set
     var captureFirstInteger = false
+    var captureFirstContractedInteger = false
     var captureFirstPb = false
     var captureFirstIntegerAttachment = false
     private var capturedIntegerAttachment = false
@@ -67,7 +68,7 @@ internal class ArithmeticLearningTrace(
     }
 
     fun beginConflict(factorId: Int, level: Int, trail: Int) {
-        if ((captureFirstInteger || captureFirstPb || captureFirstIntegerAttachment) &&
+        if ((captureFirstInteger || captureFirstContractedInteger || captureFirstPb || captureFirstIntegerAttachment) &&
             !capturedIntegerAttachment && focusedArithmeticId == null && events.isNotEmpty()
         ) {
             discardedWindows++
@@ -284,7 +285,8 @@ internal class ArithmeticLearningTrace(
         }
     }
 
-    fun stored(factorId: Int, kind: String) {
+    fun stored(factorId: Int, kind: String, contracted: Boolean = false) {
+        if (captureFirstContractedInteger && !contracted) return
         val attachmentRow = capturedIntegerAttachment && captureFirstInteger &&
             focusedArithmeticId == null && kind == "integer"
         if (!accepting || (!attachmentRow && omitFocusedDetails())) return
@@ -296,7 +298,7 @@ internal class ArithmeticLearningTrace(
         val id = nextId++
         storedIds[factorId] = id
         record("$kind.stored", id.toLong(), factorId.toLong())
-        if (!truncated && kind == "integer" && captureFirstInteger) {
+        if (!truncated && kind == "integer" && (captureFirstInteger || captureFirstContractedInteger)) {
             focusedIntegerId = id
             pendingPick = true
         } else if (!truncated && kind == "pb" && captureFirstPb) {

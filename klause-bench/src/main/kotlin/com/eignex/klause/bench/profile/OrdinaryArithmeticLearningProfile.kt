@@ -48,7 +48,7 @@ internal object OrdinaryArithmeticLearningProfile {
         val options = args.associate { it.substringBefore('=') to it.substringAfter('=') }
         require(options.keys.all {
             it in setOf("suite", "problem", "sha256", "timeout-ms", "nodes", "lp", "trace", "source64", "format",
-                "attribution", "learning", "route", "seed")
+                "attribution", "learning", "route", "seed", "catalog-node-limit")
         })
         val suite = requireNotNull(options["suite"])
         val name = requireNotNull(options["problem"])
@@ -56,7 +56,8 @@ internal object OrdinaryArithmeticLearningProfile {
         val timeout = (options["timeout-ms"] ?: "10000").toLong().also { require(it in 1..30_000L) }
         val nodes = (options["nodes"] ?: "4096").toLong().also { require(it in 1..100_000L) }
         val traceMode = options["trace"] ?: "first-integer"
-        require(traceMode in setOf("initial", "first-integer", "first-pb", "first-integer-attachment"))
+        require(traceMode in setOf("initial", "first-integer", "first-pb", "first-integer-attachment",
+            "first-contracted-integer"))
         val lp = options["lp"] ?: "auto"
         require(lp in setOf("auto", "off"))
         val attribution = (options["attribution"] ?: "false").toBooleanStrict()
@@ -106,13 +107,14 @@ internal object OrdinaryArithmeticLearningProfile {
             Category.CSP, Expected.Unknown)
         val route = options["route"] ?: "single"
         require(route in setOf("single", "catalog"))
-        require(traceMode != "first-integer-attachment" || (route == "catalog" && learningKind != "pb"))
+        require(traceMode !in setOf("first-integer-attachment", "first-contracted-integer") ||
+            (route == "catalog" && learningKind != "pb"))
         if (route == "catalog") {
             require(!attribution && "nodes" !in options)
             PortfolioArithmeticLearningCapture.inspect(options, ref, bytes, out, fingerprint)
             return
         }
-        require("seed" !in options)
+        require("seed" !in options && "catalog-node-limit" !in options)
         val codec = ProblemJson()
         out.resolve("ordinary-learning.jsonl").bufferedWriter().use { output ->
             for (learning in listOf(false, true)) {

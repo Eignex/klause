@@ -131,6 +131,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         if (if (lower) after < before else after > before) return null
         val historical = state.domainAt(assertion, trail)
         if (!state.inDomainAt(assertion, after, trail, historical) || alreadyRetained(candidate)) return null
+        state.arithmeticLearningTrace?.row("integer.contract-before", row, state, trail)
+        state.arithmeticLearningTrace?.record("integer.contract-endpoint", assertion.toLong(), before, after)
         state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
         return candidate
     }

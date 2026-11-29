@@ -95,6 +95,7 @@ internal object PortfolioArithmeticLearningCapture {
         val kind = options["learning"] ?: "integer"
         val traceMode = options["trace"] ?: "first-integer"
         val attachment = traceMode == "first-integer-attachment"
+        val nodeLimit = options["catalog-node-limit"]?.toLong()?.also { require(it in 1..100_000L) }
         val cpu = ManagementFactory.getOperatingSystemMXBean() as? OperatingSystemMXBean
         out.resolve("ordinary-learning.jsonl").bufferedWriter().use { records ->
             for (learning in listOf(false, true)) {
@@ -129,7 +130,8 @@ internal object PortfolioArithmeticLearningCapture {
                 val snapshotDeclines = ArrayList<String>()
                 val pairs = listOf("integer-row-learning=${typed && kind != "pb"}",
                     "pb-learning=${typed && kind != "integer"}", "portfolio-progress=false") +
-                    if (attachment) listOf("integer-row-admission=$admit") else emptyList()
+                    listOfNotNull(if (attachment) "integer-row-admission=$admit" else null,
+                        nodeLimit?.let { "node-limit=$it" })
                 val policy = if (options["lp"] == "off") {
                     SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioLpCeiling = LpConfig.OFF)
                 } else SourceExecutionPolicy()
@@ -161,7 +163,8 @@ internal object PortfolioArithmeticLearningCapture {
                                 captureFirstInteger = typed && kind != "pb" &&
                                     (traceMode == "first-integer" || attachment),
                                 captureFirstPb = typed && kind != "integer" && traceMode == "first-pb",
-                                captureFirstIntegerAttachment = attachment)
+                                captureFirstIntegerAttachment = attachment,
+                                captureFirstContractedInteger = typed && traceMode == "first-contracted-integer")
                             capture.record("ordinary.session-created", sessions.size.toLong(),
                                 native.decisionLevel.toLong(), native.learnedClauseCount.toLong())
                             val entry = Observed(worker, ordered.size, native.decisionLevel,
