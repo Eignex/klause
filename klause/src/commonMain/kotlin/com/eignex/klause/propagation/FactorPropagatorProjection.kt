@@ -72,17 +72,21 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is GaussianXor -> affineSeed?.let { AffineXorPropagator(it) } ?: GaussianXorPropagator(constraints, boolVars)
 
-    is GlobalCardinality -> GlobalCardinalityPropagator(
-        boolVars,
-        intVars,
-        xs,
-        coverGroups,
-        countVars,
-        closed,
-        presents,
-        { idx, state -> OptionalPresence.isDefinitelyPresent(presents, idx, state) },
-        { idx, state -> OptionalPresence.isDefinitelyAbsent(presents, idx, state) },
-    )
+    is GlobalCardinality -> if (!closed && presents.isEmpty() && cover.size == 1 && xs.isNotEmpty()) {
+        SingleValueCountPropagator(this)
+    } else {
+        GlobalCardinalityPropagator(
+            boolVars,
+            intVars,
+            xs,
+            coverGroups,
+            countVars,
+            closed,
+            presents,
+            { idx, state -> OptionalPresence.isDefinitelyPresent(presents, idx, state) },
+            { idx, state -> OptionalPresence.isDefinitelyAbsent(presents, idx, state) },
+        )
+    }
 
     is Increasing -> IncreasingPropagator(xs, gap)
 
