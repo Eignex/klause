@@ -1,4 +1,4 @@
-package com.eignex.klause.theory.difference
+package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceFragment
@@ -17,7 +17,7 @@ import com.eignex.util.numbers.subExactOrNull
 // Theory propagation of open guards whose edge would close a negative cycle, as in Cotton and Maler,
 // "Fast and Flexible Difference Constraint Propagation for DPLL(T)", SAT 2006, https://doi.org/10.1007/11814948_19.
 @Suppress("ReturnCount")
-internal class DifferenceGuardPropagation private constructor(
+internal class IntegerDifferenceGuards private constructor(
     private val base: DifferenceFragment,
     stop: ExecutionControl,
 ) {
@@ -57,17 +57,22 @@ internal class DifferenceGuardPropagation private constructor(
         scratch.completion = DifferencePathCompletion.Declined
     }
 
-    fun propagate(fragment: DifferenceFragment, values: LongArray, context: SearchContext): ComponentResult {
+    fun propagate(
+        fragment: DifferenceFragment,
+        values: LongArray,
+        context: SearchContext,
+        owner: ExecutionControl,
+        imply: (Int, SearchExplanation) -> ComponentResult,
+    ): ComponentResult {
         var interrupted = false
         var remaining = POLL_INTERVAL
-        fun token(): ExecutionControl = context.executionControls.cancellation
         fun nativeStop(): Boolean {
             if (!interrupted) interrupted = context.executionControls.exhausted
             return interrupted
         }
         fun forcePoll(): Boolean {
             remaining = POLL_INTERVAL
-            if (!nativeStop()) interrupted = context.cancelled() || token().isCancelled()
+            if (!nativeStop()) interrupted = context.cancelled() || owner.isCancelled()
             return nativeStop()
         }
         fun advance(units: Long): Boolean {
@@ -79,10 +84,10 @@ internal class DifferenceGuardPropagation private constructor(
         val stop = object : ExecutionControl() {
             override fun isCancelled(): Boolean = advance(1)
 
-            override fun deadline() = token().deadline()
-            override val accounting get() = token().accounting
+            override fun deadline() = owner.deadline()
+            override val accounting get() = owner.accounting
 
-            override val admission get() = admissionFrom( token())
+            override val admission get() = admissionFrom(owner)
         }
         fun finish(result: ComponentResult): ComponentResult {
             if (forcePoll() || result is ComponentResult.Indeterminate) {
@@ -125,7 +130,7 @@ internal class DifferenceGuardPropagation private constructor(
         reset = false
         // No reduced distance crosses calls: completed origins describe the original active graph only.
         scratch.completion = DifferencePathCompletion.Declined
-        val result = sweep(context, stop, ::forcePoll)
+        val result = sweep(context, stop, ::forcePoll, imply)
         if (result is ComponentResult.Indeterminate) {
             reset = true
             scratch.completion = DifferencePathCompletion.Declined
@@ -133,7 +138,12 @@ internal class DifferenceGuardPropagation private constructor(
         return result
     }
 
-    private fun sweep(context: SearchContext, stop: ExecutionControl, forcePoll: () -> Boolean): ComponentResult {
+    private fun sweep(
+        context: SearchContext,
+        stop: ExecutionControl,
+        forcePoll: () -> Boolean,
+        imply: (Int, SearchExplanation) -> ComponentResult,
+    ): ComponentResult {
         var heads = 0
         while (cursor < base.numNodes && heads < HEAD_SWEEP_BUDGET) {
             if (stop()) return ComponentResult.Indeterminate
@@ -180,7 +190,7 @@ internal class DifferenceGuardPropagation private constructor(
                 // The implied guard changes the source snapshot; let the ordinary fixpoint reconcile it first.
                 reset = true
                 scratch.completion = DifferencePathCompletion.Declined
-                return context.imply(Lit.negate(guard), reason)
+                return imply(Lit.negate(guard), reason)
             }
         }
         return if (forcePoll()) ComponentResult.Indeterminate else ComponentResult.Consistent
@@ -251,7 +261,7 @@ internal class DifferenceGuardPropagation private constructor(
             numBools: Int,
             stop: ExecutionControl,
             maxEdges: Int = MAX_EDGES,
-        ): DifferenceGuardPropagation? {
+        ): IntegerDifferenceGuards? {
             if (base.edges.size > maxEdges) return null
             var guarded = false
             val room = Long.MAX_VALUE / (8L * (base.numNodes + 1))
@@ -266,7 +276,7 @@ internal class DifferenceGuardPropagation private constructor(
             // Includes owned adjacency/group buffers, query stamps and exact heap arrays and their fills.
             stop.charge(base.edges.size * 12L + base.numNodes * 16L)
             if (stop()) return null
-            val prepared = DifferenceGuardPropagation(base, stop)
+            val prepared = IntegerDifferenceGuards(base, stop)
             return if (stop()) null else prepared
         }
     }

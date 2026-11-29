@@ -21,6 +21,7 @@ factors wholly represented by admitted exact linear forms. Source bounds,
 reification, disjunction and strictness remain authoritative. Nonconstant real
 products belong to [polynomial real arithmetic](19-nonlinear-arithmetic.md#polynomial-real-arithmetic).
 Real difference rows use the same certified LP owner as general linear rows.
+Exact linear encodings can also enforce Boolean relations with no arithmetic columns.
 
 ### Solving and composition
 
@@ -336,8 +337,7 @@ The admitted surface consists of exactly representable linear conjunctions or
 disjunctions and their Boolean structure. Nonconstant products belong to
 [nonlinear integer arithmetic](19-nonlinear-arithmetic.md). Finite globals remain in
 their finite projection, and an open integer used by a CP-only factor requires a
-valid owner or the route declines. An entirely admitted difference fragment can use
-[difference logic](17-theories.md#difference-logic) instead. Finite declarations keep their
+valid owner or the route declines. Finite declarations keep their
 domain state and choices; the theory waits for authoritative finite assignments
 before publishing a completed point.
 
@@ -363,6 +363,33 @@ the remaining integer alternatives in a fixed order:
 The theory adds no cutting planes: integrality is enforced only by these
 exhaustive splits and the reduction. Every split is a named source-bound atom, so
 conflict learning can cite it like any Boolean.
+
+#### Integer difference rows
+
+For a pure integer source with complete difference coverage, the linear component
+can derive integer-tight edges from each active inequality. An edge bound is exact
+over the integer lattice after division by the common coefficient. Reified
+inequalities carry both signed meanings. Simplex remains available for source
+shapes or exact checks the difference representation cannot complete.
+
+Scoped graph potentials support partial propagation. A checked negative cycle
+refutes its active signed premises. A path that closes a negative cycle with an
+unassigned guard explains the guard's complement. Published implications enter
+both the shared trail and the component's active source rows. Retraction clears
+path coverage and removes every scoped implication.
+
+Opposite unconditional edges can define a bounded difference between two open
+coordinates. Arithmetic search can split this interval using complementary
+integer source-bound atoms. At a complete Boolean assignment, a potential is a
+candidate exact point. The shared source check validates its declared domain,
+asserted bounds, source rows and integrality before publication. A declined
+candidate enters the ordinary LP check.
+
+When finite peers participate, unconditional source paths can publish narrower
+root bounds to the finite component. Temporary finite bounds are enforced by the
+shared LP assertion scope. Edge indexing, branching and root path queries spend
+the containing allowance. A wider interval or a declined path index leaves exact
+linear reasoning available.
 
 #### The double-bounded reduction
 

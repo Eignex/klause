@@ -12,7 +12,6 @@ import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.search.SearchModel
-import com.eignex.klause.theory.difference.DifferenceSearchComponent
 import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
@@ -58,6 +57,7 @@ internal fun ComponentPlan.theoryComponentFactory(
         return listOf(factory.open(cpIntVars, contribution).also { component ->
             opening.ownComponent(component)
             component.useSolveStop(opening.theorySolveStop)
+            if (theoryPipeline == ProblemPipeline.EXACT_LIRA) component.useIntegerDifferenceStructure()
             opening.smtStats?.let(component::observeWith)
             if (opening.openHintFlips != null) {
                 component.partialPointHints(opening.cancellation)?.let { (variables, hints) ->
@@ -71,19 +71,6 @@ internal fun ComponentPlan.theoryComponentFactory(
         })
     }
     return when (theoryPipeline) {
-        ProblemPipeline.DIFFERENCE_THEORY -> {
-            val owned = theoryIntVars
-            val finite = cpIntVars
-            val factory: (SearchComponentOpening) -> List<SearchComponent> = { opening ->
-                val component = DifferenceSearchComponent.withRootBounds(fragment, owned, finite)
-                opening.own(AutoCloseable { component.releaseSearchState() })
-                if (finite.isEmpty()) component.prepareRelativeBranches(opening.cancellation)
-                    ?.let(opening::registerBranchProposal)
-                listOf(component)
-            }
-            factory
-        }
-
         ProblemPipeline.EXACT_LRA -> { opening ->
             exact(opening) { assignment, model ->
                 assignment.reals.forEachIndexed { variable, value ->

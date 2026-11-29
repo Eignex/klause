@@ -110,7 +110,6 @@ private fun sharedExactLiraSourceWithin(
         }
     }
     charge(1)
-    if (model.numIntVars == 0 && model.numRealVars == 0) return null
     val exactForms = ArrayList<List<ExactRowForm>>()
     val terms = ExactRowTermPool()
     val preparedRows = ArrayList<PreparedSourceRow>()

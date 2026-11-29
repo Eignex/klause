@@ -25,10 +25,7 @@ enum class ProblemPipeline {
     /** Finite search and optimization route. */
     FINITE_CP,
 
-    /** Open integer sides are covered entirely by difference logic. */
-    DIFFERENCE_THEORY,
-
-    /** Open pure-real linear arithmetic, decided by the exact rational simplex under Boolean search. */
+    /** Exact linear relations without integer columns, decided under Boolean search. */
     EXACT_LRA,
 
     /** Open integer or mixed integer/real linear arithmetic, decided by exact LP and integer branching. */

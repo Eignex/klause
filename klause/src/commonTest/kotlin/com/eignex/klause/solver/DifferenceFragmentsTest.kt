@@ -1,8 +1,6 @@
 package com.eignex.klause.solver
 import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceFragment
-import com.eignex.klause.arithmetic.difference.Potentials
-import com.eignex.klause.arithmetic.difference.potentialSample
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
@@ -143,20 +141,5 @@ class DifferenceFragmentsTest {
         for ((factors, expected) in cases) {
             assertEquals(expected, hasCompleteDifferenceCoverage(factors), factors.toList().toString())
         }
-    }
-
-    @Test
-    fun `potential sample should satisfy active difference edges`() {
-        val fragment = assertNotNull(frag(listOf(diff(0, 1, LinearOp.LE, 3)), 2))
-        val sample = fragment.potentialSample(2, BooleanArray(0))
-        assertTrue(sample is Potentials.Found)
-        val values = sample.values
-        assertTrue(values[0] - values[1] <= 3L)
-    }
-
-    @Test
-    fun `potential sample should be abandoned when the budget is spent`() {
-        val fragment = assertNotNull(frag(listOf(diff(0, 1, LinearOp.LE, 3)), 2))
-        assertEquals(Potentials.Abandoned, fragment.potentialSample(2, BooleanArray(0)) { true })
     }
 }

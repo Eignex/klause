@@ -24,6 +24,7 @@ import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncodedTheoryFactor
 import com.eignex.klause.theory.Encoder
+import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget
@@ -142,12 +143,12 @@ class ComponentPlanTest {
 
             val rowIndex = if (reverse) 1 else 0
             val globalIndex = if (reverse) 0 else 1
-            assertEquals(ProblemPipeline.DIFFERENCE_THEORY, plan.theoryPipeline)
+            assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
             assertEquals(FactorOwner.CP, plan.factorOwner(globalIndex))
             assertFalse(plan.factorEncoded(globalIndex))
             assertTrue(plan.factorEncoded(rowIndex))
             assertEquals(1, installations[EncodingTarget.LINEAR])
-            assertEquals(1, installations[EncodingTarget.DIFFERENCE])
+            assertEquals(0, installations[EncodingTarget.DIFFERENCE] ?: 0)
             val relation = assertIs<EncodedTheoryFactor>(
                 assertNotNull(plan.encodedTheoryFragment(source)).factors.single(),
             )
@@ -231,7 +232,7 @@ class ComponentPlanTest {
         assertEquals(IntVariableOwner.THEORY, plan.intOwner(1))
         assertEquals(FactorOwner.CP, plan.factorOwner(0))
         assertEquals(FactorOwner.THEORY, plan.factorOwner(1))
-        assertEquals(ProblemPipeline.DIFFERENCE_THEORY, plan.theoryPipeline)
+        assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
         assertEquals(0L, spec.intBounds.lower(1))
         assertFalse(spec.intBounds.hasUpper(1))
         assertEquals(2, cp.problem.numIntVars)
@@ -259,7 +260,7 @@ class ComponentPlanTest {
 
         assertEquals(IntVariableOwner.CP, plan.intOwner(0))
         assertEquals(IntVariableOwner.THEORY, plan.intOwner(1))
-        assertEquals(ProblemPipeline.DIFFERENCE_THEORY, plan.theoryPipeline)
+        assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
         assertEquals(holey, fragment.intDomainOrNull(0))
         assertFalse(fragment.intBounds.hasUpper(1))
         assertEquals(1, fragment.numFactors)
@@ -310,6 +311,27 @@ class ComponentPlanTest {
         val plan = appended.componentPlan(preferFinite = true)
 
         assertFailsWith<IllegalArgumentException> { plan.withoutAppendedFactor(unrelated) }
+    }
+
+    @Test
+    fun `an installed difference encoder should constrain an improving cutoff`() {
+        val bounds = Bits.full(2)
+        val minimum = Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0)
+        val placeholder = Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1)
+        val source = Problem(0, IntBounds.fromModelBounds(LongArray(2), LongArray(2), bounds, bounds),
+            arrayOf(minimum, placeholder))
+        val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
+            if (factor === minimum && target == EncodingTarget.LINEAR) {
+                Encoder(EncoderSupport.EQUIVALENT) { _, _ -> EncoderDecline.UNSUPPORTED }
+            } else BuiltInEncoderProvider.select(factor, target)
+        })
+        val original = source.componentPlan(providers.prepare(source))
+        val cutoff = source.withFactors(arrayOf(minimum, Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -1)))
+        val tightened = original.forObjectiveRound(cutoff, appended = true)
+
+        tightened.search(cutoff, emptyMap()).use { planned ->
+            assertIs<ComponentResult.Conflict>(planned.session.initialize())
+        }
     }
 
     @Test
