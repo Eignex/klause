@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.factor.global.internals.InverseCache
 import com.eignex.klause.factor.global.internals.explainBoundsHall
@@ -23,6 +24,8 @@ internal class InversePropagator(
     private val fIndexOf: IntIntMap,
     private val gIndexOf: IntIntMap,
 ) : Propagator {
+
+    private val disjoint = fIndexOf.size == f.size && gIndexOf.size == g.size && f.none(gIndexOf::contains)
 
     // Channel GAC reads interior domains; the dirty-variable delta scopes the O(n²) sweep to changed rows.
     override val initialIntEventWatches: IntArray = run {
@@ -168,15 +171,24 @@ internal class InversePropagator(
                 if (!pair(i, gIdx)) return false
             }
         }
+        val singleMatching = disjoint &&
+            (f.size <= DEFAULT_DOMAIN_WALK_CAP || intVars.all {
+                state.intDomains[it].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null
+            })
         val fHall = reginFilter(state, f, NO_EXCEPT, cache.fRegin, tag = 0)
         if (fHall != null) {
             state.propagatorFailures[this] = fHall
             return false
         }
-        val gHall = reginFilter(state, g, NO_EXCEPT, cache.gRegin, tag = 1)
-        if (gHall != null) {
-            state.propagatorFailures[this] = gHall
-            return false
+        // At channel closure both arrays represent the same edges of a square bipartite graph.
+        // Its perfect matchings support both directions. Domain events revisit the channel to mirror
+        // deletions, citing the exclusion on the other side. Bounds filtering has no such guarantee.
+        if (!singleMatching) {
+            val gHall = reginFilter(state, g, NO_EXCEPT, cache.gRegin, tag = 1)
+            if (gHall != null) {
+                state.propagatorFailures[this] = gHall
+                return false
+            }
         }
         cache.initialized = true
         return true
