@@ -511,6 +511,15 @@ uses component results for bounds, fixing and separation without replacing branc
 advice. Earlier monolithic advice can survive a withheld point, as it can a skipped
 query; monolithic results keep their ordinary hint publication.
 
+The ordinary integer feasibility pump can retain numerical components across
+objective changes. Admission starts from the original root assembly. The owner
+keeps that source layout and its root domain identities together. Later pump
+objectives reuse the layout only while those identities hold and every priced
+coordinate is present. A changed source or an exhausted component allowance
+returns to ordinary assembly and solving. Component preparation and each
+optional numerical query leave work for the ordinary fallback. Every proposed
+point still passes native pinning and the pump's acceptance check.
+
 Backoff applies to optional queries for an automatically admitted owner in the
 same CP session with a persistent fixed base or domain-independent retained
 emissions. Both paths require stable row activity, no reclaimable layout storage

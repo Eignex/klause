@@ -585,7 +585,7 @@ internal class LpEngine(
         return values
     }
 
-    private fun rootGuidanceFits(additionalBytes: Long): Boolean {
+    internal fun rootGuidanceFits(additionalBytes: Long): Boolean {
         val rounding = rootRoundingWarmStart
         val targets = rootPrimalTargets
         val roundingBytes = rounding?.primal?.size?.toLong()?.times(Double.SIZE_BYTES) ?: 0L
@@ -1190,6 +1190,10 @@ internal class LpEngine(
     private val componentNodeCadence = LpComponentNodeCadence()
     private val automaticComponentReuse: Boolean
         get() = params.lpPlan.componentReuse && componentReuseFunded && !sparseTrialActive
+    internal val automaticRootPumpComponents: Boolean
+        get() = automaticComponentReuse && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual &&
+            problem.numRealVars == 0 && problem.numBoolVars == 0
+
     private fun automaticNodeComponentOwner(session: PropagationSession): Any? =
         if (automaticComponentReuse && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual &&
             cutPool.size == 0 && cpAdapter.hasFixedNodeLayout(session)
@@ -1285,13 +1289,16 @@ internal class LpEngine(
         }
     } else nodeWorkBudget()
 
-    internal fun rootPrimalWorkBudget(additionalWork: Long = 0L): Long {
+    internal fun rootPrimalWorkBudget(additionalWork: Long = 0L): Long =
+        rootPrimalRemainingWork(additionalWork)?.coerceAtLeast(1L) ?: 0L
+
+    internal fun rootPrimalRemainingWork(additionalWork: Long = 0L): Long? {
         val root = params.lpPlan.rootMaxWork.takeIf {
             it > 0L && params.lpPlan.rootBudgetFraction > 0.0
-        }?.let { (it - minOf(it, totalSolveOps) - minOf(it, additionalWork)).coerceAtLeast(1L) }
-        val remaining = lpEffortGovernor.remainingWork()?.let { (it - additionalWork).coerceAtLeast(1L) }
+        }?.let { (it - minOf(it, totalSolveOps) - minOf(it, additionalWork)).coerceAtLeast(0L) }
+        val remaining = lpEffortGovernor.remainingWork()?.let { (it - additionalWork).coerceAtLeast(0L) }
         return when {
-            root == null -> remaining ?: 0L
+            root == null -> remaining
             remaining == null -> root
             else -> minOf(root, remaining)
         }

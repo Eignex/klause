@@ -452,7 +452,9 @@ internal fun LpModel.sourceObjective(value: BigFraction): BigFraction = exactSta
     value * it.scale.value.reciprocal() + it.externalConstant.value
 } ?: value
 
-internal fun LpModel.finiteExactInput(): Boolean {
+internal fun LpModel.finiteExactInput(cancellation: ExecutionControl = ExecutionControl.Never): Boolean {
+    if (cancellation()) return false
+    val stride = if (cancellation === ExecutionControl.Never) null else PollStride()
     if (exactState != null) return exactState.model.n == n && exactState.model.m == m
     if (n < 0 || m < 0 || n > Int.MAX_VALUE - m) return false
     if (colContinuous.size != n || probeClampedLo.size != n || probeClampedHi.size != n ||
@@ -475,9 +477,11 @@ internal fun LpModel.finiteExactInput(): Boolean {
     val count = dv?.colVal?.size ?: csc.colVal.size
     if (pointers.size != n + 1 || pointers[0] != 0 || pointers[n] != count || rows.size != count) return false
     for (j in 0 until n) {
+        if (stride?.due() == true && cancellation()) return false
         if (pointers[j] > pointers[j + 1] || pointers[j] < 0 || pointers[j + 1] > count) return false
         var previous = -1
         for (entry in pointers[j] until pointers[j + 1]) {
+            if (stride?.due() == true && cancellation()) return false
             if (rows[entry] !in 0 until m || rows[entry] <= previous) return false
             previous = rows[entry]
         }

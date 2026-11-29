@@ -96,6 +96,40 @@ class LpPrimalHeuristicsTest {
     }
 
     @Test
+    fun `retained pump layout should retire when a baked root domain changes`() {
+        val groups = 4
+        val width = 16
+        val variables = groups * width
+        val factors = Array<Factor>(variables) { variable ->
+            val first = variable / width * width
+            val next = first + (variable - first + 1) % width
+            Linear(intArrayOf(1, 1), intArrayOf(variable, next), LinearOp.GE, 1)
+        }
+        val problem = Problem(0, variables, Array(variables) { IntDomain(0, 1) }, factors).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(variables) { 1L })
+        val sink = SolveStatsSink("pump-component-source")
+        var proposals = 0
+        var required = -1L
+
+        val sample = LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+            engine.lpFeasibilityPump(objective, ExecutionControl.Never) {
+                when (++proposals) {
+                    1 -> {
+                        required = 1L - it.ints[0]
+                        problem.rootIntDomainsInPlace[0] = IntDomain(required, required)
+                        null
+                    }
+                    else -> it
+                }
+            }
+        }
+
+        assertEquals(required, assertNotNull(sample).ints[0])
+        val phase = assertNotNull(sink.snapshot().lp.phases["PRIMAL_LP_COMPONENT_ROOT"])
+        assertEquals(1L, phase.outcomes["SOURCE_CHANGED"])
+    }
+
+    @Test
     fun `changed shared root domains should retire pump preparation`() {
         for (hole in listOf(false, true)) {
             val problem = Problem(0, 4, Array(4) { IntDomain(0, if (hole) 2 else 1) }, arrayOf<Factor>(
