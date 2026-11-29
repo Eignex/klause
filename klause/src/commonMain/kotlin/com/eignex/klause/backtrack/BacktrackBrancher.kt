@@ -7,6 +7,7 @@ import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.LeafColumns
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.snapshotIntegerTrail
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SearchEvent
@@ -50,6 +51,10 @@ internal class BacktrackBrancher(
     private val rng = Random(params.randomSeed ?: Random.Default.nextLong())
     private val onEvent = params.onEvent
     private val branchObserver = params.branchObserver
+    private val diagnosticIntBounds = params.diagnosticIntBounds
+    private val diagnosticChoices = if (diagnosticIntBounds.isEmpty() || onEvent == null) null
+        else HashMap<Int, Pair<Int, Boolean>>()
+    private var diagnosticPoints = 0
     private var restartCount = 0L
 
     // A replayed point leads every value order, restarts included, until a decision it led conflicts.
@@ -71,10 +76,15 @@ internal class BacktrackBrancher(
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-        val variable = branching.pick(session)
-            ?.takeIf(::isOpen)
-            ?: variables.pick(session, rng)
-            ?: return null
+        val guided = branching.pick(session)?.takeIf(::isOpen)
+        val variable = guided ?: variables.pick(session, rng) ?: return null
+        if (diagnosticChoices != null && diagnosticPoints < 2) {
+            val encoded = when (variable) {
+                is VarRef.Bool -> variable.varId
+                is VarRef.IntVar -> session.problem.numBoolVars + variable.varId
+            }
+            diagnosticChoices[context.decisionLevel + 1] = encoded to (guided != null)
+        }
         if (restart.phaseMode() != PhaseMode.UNMANAGED) phase.setManagedMode(restart.phaseMode())
         branching.onBranch(variable)
         val preferred = branching.orderValues(
@@ -170,6 +180,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onRestart(decisions: Long) {
+        diagnosticChoices?.clear()
         branching.onRestart()
         variables.onRestart()
         values.onRestart()
@@ -191,6 +202,13 @@ internal class BacktrackBrancher(
         variables.onSolution(sample)
         values.onSolution(sample)
         phase.onSolution(sample)
+    }
+
+    fun integerTrail(sample: Sample): String? {
+        val choices = diagnosticChoices ?: return null
+        if (diagnosticPoints >= 2) return null
+        diagnosticPoints++
+        return session.explanationState.snapshotIntegerTrail(diagnosticIntBounds, sample, choices)
     }
 
     fun importPooledSolution(sample: Sample, guideValues: Boolean = false, replay: Boolean = false) {

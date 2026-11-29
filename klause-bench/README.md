@@ -910,6 +910,14 @@ native verdicts separately from independent checks. A priority trial additionall
 needs periodic opportunities preventing starvation and lower total cost or improved
 checked outcomes before activation.
 
+For a bounded native trail snapshot, pass `verbose=true` and
+`param.diagnostic-int-bounds=I,J` with native integer slots. The first two
+improving events per backtrack session include up to sixteen surviving moves
+per requested slot. The CLI diagnostic stream records the observed bound
+owner and decision coordinate. A guided variable marker identifies the
+variable choice. Compare reconstructed source values separately and use
+these instrumented runs for attribution.
+
 ## LP capture and replay
 
 Ordinary open-linear controls use `param.open-linear-incremental=true|false` with

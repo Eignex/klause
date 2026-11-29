@@ -450,6 +450,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         val propagationAttribution: ExecutionOption<Boolean> =
             ExecutionOption("propagation-attribution", ValueKind.BOOLEAN)
 
+        /** Snapshot native trails for selected integer slots at the first improving points. */
+        val diagnosticIntBounds: ExecutionOption<String> = ExecutionOption("diagnostic-int-bounds", ValueKind.STRING)
+
         /** Retry bounded historical Table explanations. */
         val historicalTableReasons: ExecutionOption<Boolean> =
             ExecutionOption("historical-table-reasons", ValueKind.BOOLEAN)
@@ -665,7 +668,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 lpBranching, lpDirectionalGains, lpDirectionalAdvice,
                 lpVariableShaving, lpPruneHulls, lpRootCuts, pbLearning, integerRowLearning, integerRowAdmission,
                 integerRowReuse, arithmeticLearningWork, arithmeticLearningAllocationBytes,
-                propagationAttribution, historicalTableReasons, costAwarePropagation,
+                propagationAttribution, diagnosticIntBounds, historicalTableReasons, costAwarePropagation,
                 reasonPreflight, pbObjectiveCutoff,
                 objectiveGuidedValues, variableSelector, valueSelector, seed, dryRunSolver,
                 noise, cb, skewAlpha, initialTemp, coolingRate,

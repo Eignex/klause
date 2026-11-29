@@ -232,6 +232,12 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         if (it < 0) pipelineConfigError("arithmetic learning allowances must be non-negative")
     }
     val propagationAttribution = p[ExecutionOption.propagationAttribution]
+    val diagnosticIntBounds = p[ExecutionOption.diagnosticIntBounds]?.split(',')?.map {
+        it.trim().toIntOrNull()?.takeIf { slot -> slot >= 0 }
+            ?: pipelineConfigError("diagnostic-int-bounds expects non-negative integer slots")
+    }?.distinct()?.also {
+        if (it.size > 32) pipelineConfigError("diagnostic-int-bounds observes at most 32 slots")
+    }
     val historicalTableReasons = p[ExecutionOption.historicalTableReasons]
     val costAwarePropagation = p[ExecutionOption.costAwarePropagation]
     val reasonPreflight = p[ExecutionOption.reasonPreflight]
@@ -254,7 +260,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         lpBranching, lpVariableShaving, lpPruneHulls, lpRootCuts, pbLearning,
         pbObjectiveCutoff, integerRowLearning, integerRowAdmission, integerRowReuse,
         arithmeticLearningWork, arithmeticLearningAllocationBytes,
-        propagationAttribution, historicalTableReasons, costAwarePropagation,
+        propagationAttribution, diagnosticIntBounds, historicalTableReasons, costAwarePropagation,
         reasonPreflight,
         objectiveGuidedValues, lpDirectionalGains, lpDirectionalAdvice,
     )
@@ -321,6 +327,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         arithmeticLearningWork?.let { out = out.copy(arithmeticLearningWork = it) }
         arithmeticLearningAllocationBytes?.let { out = out.copy(arithmeticLearningAllocationBytes = it) }
         propagationAttribution?.let { out = out.copy(propagationAttribution = it) }
+        diagnosticIntBounds?.let { out = out.copy(diagnosticIntBounds = it) }
         historicalTableReasons?.let { out = out.copy(historicalTableReasons = it) }
         costAwarePropagation?.let { out = out.copy(costAwarePropagation = it) }
         reasonPreflight?.let { out = out.copy(reasonPreflight = it) }
