@@ -68,8 +68,17 @@ internal class QuadraticControl(
         execution.boundary()
         step()
         require(size >= 0)
-        if (maximumMatrixCells != null && size.toLong() * size > maximumMatrixCells) {
+        var cells = size.toLong() * size
+        if (maximumMatrixCells != null && cells > maximumMatrixCells) {
             throw QuadraticInterrupted(QuadraticStop.MATRIX_LIMIT)
+        }
+        if (cells > 262_144) {
+            while (cells > 0) {
+                val batch = minOf(cells, Int.MAX_VALUE.toLong()).toInt()
+                steps(batch)
+                cells -= batch
+            }
+            execution.boundary()
         }
     }
 }

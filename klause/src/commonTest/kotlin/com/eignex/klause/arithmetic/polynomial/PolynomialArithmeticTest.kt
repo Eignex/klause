@@ -1,5 +1,6 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -414,6 +415,49 @@ class PolynomialArithmeticTest {
         val specialized = arithmetic.substitute(polynomial, 0, Polynomial.ZERO)
 
         assertEquals(y, specialized)
+    }
+
+    @Test
+    fun `sparse substitution should avoid allocating empty coefficients`() {
+        val value = arithmetic.add(arithmetic.power(x, Int.MAX_VALUE), y)
+
+        val substituted = arithmetic.substitute(value, 0, Polynomial.ONE)
+
+        assertEquals(arithmetic.add(Polynomial.ONE, y), substituted)
+    }
+
+    @Test
+    fun `dense coefficient expansion should spend caller work beyond sixty five thousand entries`() {
+        val value = arithmetic.power(x, 65_536)
+        val budget = ArithmeticBudget(ExecutionControl.Never, 100_000)
+        val funded = PolynomialArithmetic(budget).also { budget.execution = it.execution }
+
+        val coefficients = funded.coefficients(value, 0)
+
+        assertEquals(65_537, coefficients.size)
+        assertEquals(Polynomial.ONE, coefficients.last())
+    }
+
+    @Test
+    fun `dense coefficient expansion should stop at caller exhaustion`() {
+        val value = arithmetic.power(x, 10_000_000)
+        val budget = ArithmeticBudget(ExecutionControl.Never, 32)
+        val funded = PolynomialArithmetic(budget).also { budget.execution = it.execution }
+
+        assertFailsWith<PolynomialInterrupted> { funded.coefficients(value, 0) }
+
+        assertEquals(32L, budget.spent)
+    }
+
+    @Test
+    fun `a funded Sylvester matrix should retain a resultant beyond the default dense layout`() {
+        val value = arithmetic.add(arithmetic.power(x, 512), Polynomial.ONE)
+        val budget = ArithmeticBudget(ExecutionControl.Never, 200_000)
+        val funded = PolynomialArithmetic(budget).also { budget.execution = it.execution }
+
+        val resultant = funded.resultant(value, x, 0)
+
+        assertEquals(Polynomial.ONE, resultant)
     }
 
     @Test

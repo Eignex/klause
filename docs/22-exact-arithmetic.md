@@ -209,10 +209,12 @@ and only the specialized polynomial's distinct real roots.
 ### Invocation resources
 
 Every operation checks the caller's `ExecutionControl` at bounded checkpoints and charges deterministic work;
-`PolynomialInterrupted` publishes no partial result. `PolynomialLimits` defaults to
-65,536 dense coefficients and 262,144 elimination matrix cells, and dimensions are
-checked before allocation. No cap truncates a polynomial or supplies a refutation;
-callers translate declines into an unknown resource outcome.
+`PolynomialInterrupted` publishes no partial result. Dense coefficient storage grows
+under the caller's allowance. Sparse substitution visits occupied exponents and
+large Sylvester matrices allocate entries as assembly and elimination write them.
+Dimensions are checked before allocation. An explicit `PolynomialLimits` ceiling or
+unrepresentable dimension can cause a resource decline. Exact arithmetic never
+truncates a polynomial to continue after a decline.
 
 ## Certified transcendental enclosures
 

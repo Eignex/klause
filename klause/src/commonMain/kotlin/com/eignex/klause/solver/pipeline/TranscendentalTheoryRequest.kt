@@ -39,10 +39,10 @@ data class TranscendentalTheoryParams(
     val maximumBits: Int = 65536,
     /** Maximum real/integer split depth; incomplete leaves retain UNKNOWN. */
     val maximumDepth: Int = 12,
-    /** Dense polynomial relaxation coefficient cap. */
-    val maximumDenseCoefficients: Int? = 65536,
-    /** Polynomial relaxation matrix cell cap. */
-    val maximumMatrixCells: Long? = 262144,
+    /** Optional dense coefficient ceiling for retained polynomial arithmetic. */
+    val maximumDenseCoefficients: Int? = null,
+    /** Optional matrix cell ceiling for retained polynomial arithmetic. */
+    val maximumMatrixCells: Long? = null,
     /** Whole-invocation wall-time token. */
     val timeout: ExecutionControl = ExecutionControl.Never,
     /** External cooperative token, forwarding observed native charges once. */
