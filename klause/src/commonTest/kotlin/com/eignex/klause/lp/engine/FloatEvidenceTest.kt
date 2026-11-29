@@ -234,7 +234,7 @@ class FloatEvidenceTest {
         val source = ExactLpModel(
             listOf(List(3) { ExactLpEntry(it, ExactLpNumber.of(large)) } +
                 ExactLpEntry(3, ExactLpNumber.of(half))),
-            List(4) { zero }, listOf(ExactLpColumn(ExactLpBounds())), List(4) { ExactLpRow() },
+            List(4) { zero }, List(5) { ExactLpColumn(ExactLpBounds()) }, List(4) { ExactLpRow() },
             ExactLpObjective(listOf(zero) + List(4) { zero }),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
