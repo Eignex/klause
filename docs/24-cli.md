@@ -144,8 +144,9 @@ not implement.
 
 The `source-cuts`, `source-point-cuts` and `source-aggregate-cuts` Boolean parameters
 configure [source cut selection](20-linear-programming.md#cuts) in admitted numerical
-companions of linear sources. Finite
-worker recipes do not interpret these controls; admission and lifetime are separate.
+companions of linear sources. `source-cuts` also enables checked tableau trials in
+[open integer feasibility](18-linear-arithmetic.md#linear-integer-arithmetic).
+Finite worker recipes have their own cut controls.
 
 `--param luby=N` requires a strictly positive integer. Zero and negative units
 produce a configuration error before worker execution, including when an adaptive

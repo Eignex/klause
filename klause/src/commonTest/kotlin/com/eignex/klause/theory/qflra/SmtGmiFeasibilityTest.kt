@@ -20,7 +20,9 @@ import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -33,8 +35,8 @@ class SmtGmiFeasibilityTest {
     @Test
     fun `a strict mixed trial should refute only the sibling that bounds its real deviation`() {
         val zero = ExactLpSide(ExactLpNumber.of(0L))
-        val half = BigFraction.ONE / BigFraction.ofLong(2L)
-        val quarter = BigFraction.ONE / BigFraction.ofLong(4L)
+        val half = BigFraction.of(BIG_ONE, bigIntOf(2))
+        val quarter = BigFraction.of(BIG_ONE, bigIntOf(4))
         val model = ExactLpModel(
             listOf(
                 listOf(ExactLpEntry(0, ExactLpNumber.of(2L))),
@@ -60,7 +62,7 @@ class SmtGmiFeasibilityTest {
                 Basis(intArrayOf(0, 3), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER, VarStatus.FIXED, VarStatus.BASIC)),
                 0.0, DoubleArray(2), doubleArrayOf(0.5, 0.0), exactState = state,
             )))
-            val point = listOf(quarter, BigFraction.ONE / BigFraction.ofLong(6L))
+            val point = listOf(quarter, BigFraction.of(BIG_ONE, bigIntOf(6)))
             val guard = SearchDecision.Bool(0)
             assertIs<ComponentResult.Consistent>(context.push(guard))
             assertTrue(lp.assertBound(3, false, zero, SearchAtomPremise.Asserted(guard)))
@@ -78,7 +80,7 @@ class SmtGmiFeasibilityTest {
             val witness = assertIs<SmtGmiResult.Point>(trySmtGmi(
                 lp, hint, point, context, LpSolveContext.Production, ExecutionControl.Never,
             ) { _, _ -> })
-            assertEquals(listOf(BigFraction.ZERO, BigFraction.ONE / BigFraction.ofLong(3L)), witness.values)
+            assertEquals(listOf(BigFraction.ZERO, BigFraction.of(BIG_ONE, bigIntOf(3))), witness.values)
             assertSame(sibling, lp.state)
         }
     }

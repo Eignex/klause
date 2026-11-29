@@ -80,7 +80,7 @@ internal fun checkedTableauGmi(
 
 private class TableauGmiSeparation(
     private val state: LpExactState,
-    private val authority: ExactBasisAuthority,
+    private var authority: ExactBasisAuthority,
 ) {
     private val meter = authority.meter
     private val model = state.model
@@ -95,20 +95,82 @@ private class TableauGmiSeparation(
             if (column < model.n && model.column(column).integral && !point[column].isInteger()) slots.add(slot)
         }
         if (slots.isEmpty()) return null
-        val factors = LogicalBasisCore.build(authority, primalOnly = true) { null }
+        val initial = authority
+        val factors = LogicalBasisCore.build(initial, primalOnly = true) { null }
         for (index in 0 until slots.size) {
-            val slot = slots[index]
+            authority = initial
+            separateSlot(slots[index], factors, point)?.let { return it }
+        }
+        return null
+    }
+
+    private fun separateSlot(
+        slot: Int,
+        initialFactors: LogicalBasisCore,
+        point: List<BigFraction>,
+    ): CheckedTableauGmi? {
+        var factors = initialFactors
+        while (true) {
             meter.phase = ExactBasisPhase.DUAL
             meter.charge(model.m.toLong(), 64L + model.m * 8L)
             val unit = List(model.m) { if (it == slot) BigFraction.ONE else BigFraction.ZERO }
             val inverse = factors.solve(authority, unit, transpose = true, meter)
             meter.phase = ExactBasisPhase.VERIFICATION
-            verifyRow(authority.headings[slot], inverse, point)?.let { return it }
+            var freeColumn = -1
+            verifyRow(authority.headings[slot], inverse, point) { freeColumn = it }?.let { return it }
+            if (freeColumn < 0) return null
+            val reseated = reseatFreeColumn(factors, slot, freeColumn) ?: return null
+            authority = ExactBasisAuthority(authority.model, reseated, meter)
+            factors = LogicalBasisCore.build(authority, primalOnly = true) { null }
+        }
+    }
+
+    private fun reseatFreeColumn(factors: LogicalBasisCore, targetSlot: Int, freeColumn: Int): Basis? {
+        meter.phase = ExactBasisPhase.PRIMAL
+        val headings = authority.headings
+        if (headings.indices.none { slot ->
+                meter.charge()
+                val bounds = model.column(headings[slot]).bounds
+                slot != targetSlot && (bounds.lower != null || bounds.upper != null)
+            }
+        ) return null
+        meter.charge(model.m.toLong(), 64L + model.m * 8L)
+        val column = MutableList(model.m) { BigFraction.ZERO }
+        for ((row, value) in authority.matrix[freeColumn]) column[row] = value
+        val direction = factors.solve(authority, column, transpose = false, meter)
+        val basics = factors.solve(authority, authority.primalRhs(), transpose = false, meter)
+        for (slot in headings.indices) {
+            meter.charge()
+            if (slot == targetSlot || direction[slot].isZero) continue
+            val leaving = headings[slot]
+            val seated = tightStatus(leaving, basics[slot]) ?: continue
+            // An exact nonzero pivot at a tight seat preserves the closure point and removes a free nonbasic column.
+            meter.charge(model.numVars.toLong(), 64L + model.numVars * 8L)
+            val nextHeadings = headings.copyOf().also { it[slot] = freeColumn }
+            val nextStatuses = authority.statuses.copyOf().also {
+                it[leaving] = seated
+                it[freeColumn] = VarStatus.BASIC
+            }
+            return Basis(nextHeadings, nextStatuses, captureEligible = false)
         }
         return null
     }
 
-    private fun verifyRow(basic: Int, inverse: List<BigFraction>, point: List<BigFraction>): CheckedTableauGmi? {
+    private fun tightStatus(column: Int, value: BigFraction): VarStatus? {
+        val bounds = authority.model.exactBounds(column)
+        return when {
+            bounds.lower?.number?.value == value -> if (bounds.fixed) VarStatus.FIXED else VarStatus.AT_LOWER
+            bounds.upper?.number?.value == value -> VarStatus.AT_UPPER
+            else -> null
+        }
+    }
+
+    private fun verifyRow(
+        basic: Int,
+        inverse: List<BigFraction>,
+        point: List<BigFraction>,
+        onFreeColumn: (Int) -> Unit,
+    ): CheckedTableauGmi? {
         val rows = ArrayList<Pair<Int, ExactLpRow>>()
         var rhs = BigFraction.ZERO
         for (row in inverse.indices) {
@@ -139,6 +201,7 @@ private class TableauGmiSeparation(
             if (status == VarStatus.FREE) {
                 // Integral multiples of free integers can be included in the integral pivot expression.
                 if (model.column(column).integral && coefficient.isInteger()) continue
+                onFreeColumn(column)
                 return null
             }
             val upper = status == VarStatus.AT_UPPER

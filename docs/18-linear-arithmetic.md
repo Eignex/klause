@@ -365,9 +365,10 @@ the remaining integer alternatives in a fixed order:
 For a tableau cut, the basis proposes a row in the current LP layout. Exact
 arithmetic checks its combination of active equations and nonbasic bounds. A
 retained basis can supply the proposal when the layout is shared across scope or
-bound edits. Only an integral basic
-source coordinate permits rounding. A deviation has integer steps when its
-coordinate and its seating endpoint are integral. Strict bounds can supply their
+bound edits. Inside separation, an exact degenerate pivot can exchange a free
+direction with a tight basic column. Only an integral basic source coordinate
+permits rounding. A deviation has integer steps when its coordinate and its
+seating endpoint are integral. Strict bounds can supply their
 closed sides to the derivation and remain strict in the feasibility check.
 Integral multiples of free integer coordinates can join the integral pivot
 expression. Other nonzero free directions make the row ineligible.
