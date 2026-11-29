@@ -747,6 +747,9 @@ internal object Suites {
         vendored("lia-disjunction", Category.CSP, Expected.Sat)
         vendored("lra-rational", Category.CSP, Expected.Sat)
         vendored("lia-wide-span", Category.CSP, Expected.Sat)
+        vendored("idl-relative-cycle", Category.CSP, Expected.Sat)
+        vendored("idl-relative-wheel", Category.UNSAT, Expected.Unsat)
+        vendored("idl-relative-min", Category.OPTIMIZATION, Expected.Opt(3))
         for (name in listOf("packet-array", "wide-array-function", "euclidean-negative", "mixed-floor",
             "zero-division", "wide-divisibility", "integer-powers")) {
             vendored(name, Category.CSP, Expected.Sat, license = "Apache-2.0")

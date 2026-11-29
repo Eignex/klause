@@ -21,6 +21,8 @@ import com.eignex.klause.solver.search.ClauseSearchComponent
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
+import com.eignex.klause.solver.search.SearchComponent
+import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
@@ -37,6 +39,31 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class QfLiraSolverDifferenceTest {
+    @Test
+    fun `a peer integer bound should conflict before the remaining Boolean is decided`() {
+        val model = Problem(
+            numBoolVars = 2,
+            intBounds = openBounds(1),
+            factors = arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)),
+        )
+        val trigger = SearchDecision.Bool(Lit.make(0, true))
+        val peer = object : SearchComponent {
+            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
+                if (decision == trigger) context.publish(SearchDecision.IntAtLeast(0, 1))
+                else ComponentResult.Consistent
+        }
+        ExactLiraSearchComponent(model).use { component ->
+            component.useIntegerDifferenceStructure()
+            val session = SearchSession(listOf(peer, component), atoms = SearchAtomRegistry(2))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+
+            val result = session.push(trigger)
+
+            assertIs<ComponentResult.Conflict>(result)
+            assertNull(session.boolValue(1))
+        }
+    }
+
     @Test
     fun `retained source points should repair strict guard changes across siblings`() {
         val model = Problem(3, intBounds = openBounds(0), numRealVars = 1,

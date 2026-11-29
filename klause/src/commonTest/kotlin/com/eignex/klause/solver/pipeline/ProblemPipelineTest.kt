@@ -500,7 +500,7 @@ class ProblemPipelineTest {
         assertSame(finite, finiteRoute.problem)
         assertFalse(finiteRoute.problem is BakedProblem)
         assertEquals(ProblemPipeline.FINITE_CP, finiteRoute.componentPlan.theoryPipeline)
-        assertEquals(ProblemPipeline.DIFFERENCE_THEORY, openRoute.request.componentPlan.theoryPipeline)
+        assertEquals(ProblemPipeline.EXACT_LIRA, openRoute.request.componentPlan.theoryPipeline)
         assertEquals(null, openRoute.request.model.intDomainOrNull(0))
     }
 

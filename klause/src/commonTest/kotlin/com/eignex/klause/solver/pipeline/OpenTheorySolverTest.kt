@@ -25,9 +25,10 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.pipeline.sourceRoute
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchRunEvent
-import com.eignex.klause.theory.difference.DifferenceSearchComponent
 import com.eignex.klause.theory.qflra.ExactLiraAssignment
+import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qflra.ExactLraAssignment
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.ExecutionControl
@@ -132,7 +133,7 @@ class OpenTheorySolverTest {
             emptyArray())
         val budget = NodeBudget(0)
 
-        val result = OpenTheoryEngine(model, ProblemPipeline.DIFFERENCE_THEORY)
+        val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
             .solve(TheoryParams(nodeBudget = budget))
 
         assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(result).reason)
@@ -147,7 +148,7 @@ class OpenTheorySolverTest {
             emptyArray())
         val budget = NodeBudget(1)
         val params = TheoryParams(nodeBudget = budget)
-        val engine = OpenTheoryEngine(model, ProblemPipeline.DIFFERENCE_THEORY)
+        val engine = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
 
         assertIs<OpenTheoryResult.Sat>(engine.solve(params))
         val second = engine.solve(params)
@@ -171,7 +172,7 @@ class OpenTheorySolverTest {
     private fun sourceRoute(model: Problem): ProblemPipeline = model.sourceRoute()
 
     @Test
-    fun `difference openings should keep their component owned model payload`() {
+    fun `integer difference openings should publish a shared linear witness`() {
         val open = Bits.full(2)
         val model = Problem(
             numBoolVars = 1,
@@ -187,7 +188,106 @@ class OpenTheorySolverTest {
 
             val result = assertIs<SearchRunEvent.Satisfied>(planned.session.openRun(model.numBoolVars).next())
 
-            assertNotNull(result.model.valueOf(assertIs<DifferenceSearchComponent>(planned.theory).assignmentKey))
+            assertNotNull(result.model.valueOf(assertIs<ExactLiraSearchComponent>(planned.theory).assignmentKey))
+        }
+    }
+
+    @Test
+    fun `a signed integer path reason should retract before the opposite sibling`() {
+        val open = Bits.full(3)
+        val model = Problem(
+            numBoolVars = 3,
+            intBounds = IntBounds.fromModelBounds(LongArray(3), LongArray(3), open, open),
+            factors = arrayOf(
+                ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
+                ReifiedLinear(1, intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.GE, 1),
+            ),
+        )
+
+        model.componentPlan().search(model, emptyMap()).use { planned ->
+            val session = planned.session
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            val premise = Lit.make(0, true)
+            val implied = Lit.make(1, false)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(premise)))
+            assertEquals(false, session.boolValue(1))
+            assertEquals(setOf(Lit.negate(premise), implied), session.reasonFor(1)?.literals?.toSet())
+            val component = assertIs<ExactLiraSearchComponent>(planned.theory)
+            val first = assertIs<SearchRunEvent.Satisfied>(session.openRun(model.numBoolVars).next())
+            assertEquals(false, assertNotNull(first.model.valueOf(component.assignmentKey)).boolValue(1))
+
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.negate(premise))))
+            assertNull(session.boolValue(1))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.negate(implied))))
+            val result = assertIs<SearchRunEvent.Satisfied>(session.openRun(model.numBoolVars).next())
+            val witness = assertNotNull(result.model.valueOf(component.assignmentKey))
+            assertTrue(witness.intValue(0) > witness.intValue(2))
+        }
+    }
+
+    @Test
+    fun `unconditional integer paths should fix a finite peer at root`() {
+        val upperOpen = Bits(2).also { it.set(1) }
+        val model = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(7, 0), null, upperOpen),
+            factors = arrayOf(
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 7),
+            ),
+        )
+        val plan = model.componentPlan()
+
+        plan.search(model, plan.cpSourceDomains(model)).use { planned ->
+            assertIs<ComponentResult.Consistent>(planned.session.initialize())
+            assertEquals(7L, planned.session.intLowerBound(0))
+            assertEquals(7L, planned.session.intUpperBound(0))
+        }
+    }
+
+    @Test
+    fun `a disjoint finite peer should retain root signed guard propagation`() {
+        val open = Bits(4).also { bits -> repeat(3) { bits.set(it) } }
+        val model = Problem(
+            numBoolVars = 1,
+            intBounds = IntBounds.fromModelBounds(LongArray(4), LongArray(4), open, open),
+            factors = arrayOf(
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
+                ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.GE, 1),
+            ),
+        )
+        val plan = model.componentPlan()
+
+        plan.search(model, plan.cpSourceDomains(model)).use { planned ->
+            assertIs<ComponentResult.Consistent>(planned.session.initialize())
+            assertEquals(false, planned.session.boolValue(0))
+        }
+    }
+
+    @Test
+    fun `transient integer bounds should not prevent a sibling witness`() {
+        val open = Bits.full(1)
+        val model = Problem(
+            numBoolVars = 1,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
+            factors = arrayOf(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)),
+        )
+        model.componentPlan().search(model, emptyMap()).use { planned ->
+            val session = planned.session
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.IntAtLeast(0, 1)))
+            val guard = SearchDecision.Bool(Lit.make(0, true))
+            assertIs<ComponentResult.Conflict>(session.push(guard))
+            session.popTo(0)
+
+            assertIs<ComponentResult.Consistent>(session.push(guard))
+
+            val result = assertIs<SearchRunEvent.Satisfied>(session.openRun(1).next())
+            val component = assertIs<ExactLiraSearchComponent>(planned.theory)
+            assertTrue(assertNotNull(result.model.valueOf(component.assignmentKey)).intValue(0) <= BIG_ZERO)
         }
     }
 
@@ -364,7 +464,7 @@ class OpenTheorySolverTest {
             factors = emptyArray(),
         )
 
-        val result = OpenTheoryEngine(model, ProblemPipeline.DIFFERENCE_THEORY)
+        val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
             .solve(TheoryParams(cancellation = ExecutionControl { true }))
 
         assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(result).reason)
@@ -381,7 +481,7 @@ class OpenTheorySolverTest {
             factors = emptyArray(),
         )
 
-        val result = OpenTheoryEngine(model, ProblemPipeline.DIFFERENCE_THEORY)
+        val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
             .solve(TheoryParams(maxDecisions = 0))
 
         val unknown = assertIs<OpenTheoryResult.Unknown>(result)
@@ -399,7 +499,7 @@ class OpenTheorySolverTest {
         )
         val params = TheoryParams(maxDecisions = 1)
         val state = OpenTheorySolveState(params)
-        val engine = OpenTheoryEngine(model, ProblemPipeline.DIFFERENCE_THEORY)
+        val engine = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
 
         assertIs<OpenTheoryResult.Sat>(engine.solve(params, state))
         val second = assertIs<OpenTheoryResult.Unknown>(engine.solve(params, state))
@@ -486,7 +586,7 @@ class OpenTheorySolverTest {
     }
 
     @Test
-    fun `an open pure LIA difference fragment should keep the difference route`() {
+    fun `an open integer difference fragment should use shared linear reasoning`() {
         val parsed = SmtLib.parse(
             """
                 (set-logic QF_LIA)
@@ -496,7 +596,7 @@ class OpenTheorySolverTest {
             """.trimIndent(),
         )
 
-        assertEquals(ProblemPipeline.DIFFERENCE_THEORY, sourceRoute(parsed.model))
+        assertEquals(ProblemPipeline.EXACT_LIRA, sourceRoute(parsed.model))
     }
 
     @Test

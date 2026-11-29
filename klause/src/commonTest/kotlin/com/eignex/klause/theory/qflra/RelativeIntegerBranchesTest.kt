@@ -1,4 +1,4 @@
-package com.eignex.klause.theory.difference
+package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceFragment
@@ -8,15 +8,19 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.RegisteredTheoryDecision
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponentSet
-import com.eignex.klause.solver.search.SearchExactIntValue
+import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.solver.search.SourceBoundAtom
+import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.minus
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,7 +29,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class DifferenceRelativeBranchesTest {
+class RelativeIntegerBranchesTest {
     @Test
     fun `relative splits should retain both original coordinate outcomes across retraction`() {
         val open = Bits.full(2)
@@ -37,12 +41,11 @@ class DifferenceRelativeBranchesTest {
                 Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
             ),
         )
-        val component = DifferenceSearchComponent(model)
-        val brancher = assertNotNull(component.prepareRelativeBranches(ExecutionControl.Never))
-        val session = SearchComponentSet(listOf(component), proposals = listOf(brancher))
+        val component = ExactLiraSearchComponent(model).also { it.useIntegerDifferenceStructure() }
+        val session = SearchComponentSet(listOf(component))
             .session(atoms = SearchAtomRegistry(1))
         assertIs<ComponentResult.Consistent>(session.initialize())
-        val alternatives = assertNotNull(brancher.nextBranch(session))
+        val alternatives = assertNotNull(component.nextBranch(session))
         assertEquals(2, alternatives.size)
         assertEquals(session.atomLiteral(alternatives[0])?.xor(1), session.atomLiteral(alternatives[1]))
 
@@ -50,13 +53,12 @@ class DifferenceRelativeBranchesTest {
             assertIs<ComponentResult.Consistent>(session.push(alternatives[index]))
             val result = assertIs<SearchRunEvent.Satisfied>(session.openRun(1).next())
 
-            val first = assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(0))))
-            val second = assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(1))))
-            assertEquals(difference, (first - second).toString())
+            val point = assertNotNull(result.model.valueOf(component.assignmentKey))
+            assertEquals(difference, (point.intValue(0) - point.intValue(1)).toString())
             session.popTo(0)
             assertEquals(
                 session.atomLiteral(alternatives[0]),
-                session.atomLiteral(assertNotNull(brancher.nextBranch(session))[0]),
+                session.atomLiteral(assertNotNull(component.nextBranch(session))[0]),
             )
         }
         assertEquals(false, model.intBounds.hasLower(0))
@@ -75,12 +77,11 @@ class DifferenceRelativeBranchesTest {
                 ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
             ),
         )
-        val component = DifferenceSearchComponent(model)
-        val brancher = assertNotNull(component.prepareRelativeBranches(ExecutionControl.Never))
-        val session = SearchComponentSet(listOf(component), proposals = listOf(brancher))
+        val component = ExactLiraSearchComponent(model).also { it.useIntegerDifferenceStructure() }
+        val session = SearchComponentSet(listOf(component))
             .session(atoms = SearchAtomRegistry(1))
         assertIs<ComponentResult.Consistent>(session.initialize())
-        val branch = assertNotNull(brancher.nextBranch(session))[0]
+        val branch = assertNotNull(component.nextBranch(session))[0]
 
         assertIs<ComponentResult.Consistent>(session.push(branch))
 
@@ -102,22 +103,20 @@ class DifferenceRelativeBranchesTest {
                 Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
             ),
         )
-        val component = DifferenceSearchComponent(model)
-        val brancher = assertNotNull(component.prepareRelativeBranches(ExecutionControl.Never))
-        val session = SearchComponentSet(listOf(component), proposals = listOf(brancher))
+        val component = ExactLiraSearchComponent(model).also { it.useIntegerDifferenceStructure() }
+        val session = SearchComponentSet(listOf(component))
             .session(atoms = SearchAtomRegistry(1))
         assertIs<ComponentResult.Consistent>(session.initialize())
-        val first = assertNotNull(brancher.nextBranch(session))[1]
+        val first = assertNotNull(component.nextBranch(session))[1]
         assertIs<ComponentResult.Consistent>(session.push(first))
-        assertNotNull(brancher.nextBranch(session))
+        assertNotNull(component.nextBranch(session))
         session.popTo(0)
-        assertIs<ComponentResult.Consistent>(session.push(assertNotNull(brancher.nextBranch(session))[0]))
+        assertIs<ComponentResult.Consistent>(session.push(assertNotNull(component.nextBranch(session))[0]))
 
         val result = assertIs<SearchRunEvent.Satisfied>(session.openRun(1).next())
 
-        val firstValue = assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(0))))
-        val secondValue = assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(1))))
-        assertTrue((firstValue - secondValue).toString() in setOf("2", "3"))
+        val point = assertNotNull(result.model.valueOf(component.assignmentKey))
+        assertTrue((point.intValue(0) - point.intValue(1)).toString() in setOf("2", "3"))
     }
 
     @Test
@@ -131,9 +130,8 @@ class DifferenceRelativeBranchesTest {
                 Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
             ),
         )
-        val component = DifferenceSearchComponent(model)
-        val brancher = assertNotNull(component.prepareRelativeBranches(ExecutionControl.Never))
-        val session = SearchComponentSet(listOf(component), proposals = listOf(brancher))
+        val component = ExactLiraSearchComponent(model).also { it.useIntegerDifferenceStructure() }
+        val session = SearchComponentSet(listOf(component))
             .session(atoms = SearchAtomRegistry(1, maxAtoms = 0))
         assertIs<ComponentResult.Consistent>(session.initialize())
 
@@ -149,30 +147,48 @@ class DifferenceRelativeBranchesTest {
             ),
         )
 
-        assertNull(DifferenceRelativeBranches.create(source, 1, ExecutionControl.Never))
+        assertNull(RelativeIntegerBranches.create(source, 1, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a reverse registered atom should refine the active relative side`() {
+        val source = DifferenceFragment(listOf(DifferenceEdge(0, 1, 3), DifferenceEdge(1, 0, 0)))
+        val brancher = assertNotNull(RelativeIntegerBranches.create(source, 1, ExecutionControl.Never))
+        val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(1))
+        val terms = listOf(SourceBoundTerm(SearchIntValue(0), BigFraction.ONE.negated()),
+            SourceBoundTerm(SearchIntValue(1), BigFraction.ONE))
+        val lower = assertNotNull(SourceBoundAtom.side(terms, BigFraction.ofLong(2), upper = false))
+        val upper = assertNotNull(SourceBoundAtom.side(terms, BigFraction.ONE, upper = true))
+        val named = assertNotNull(session.registerAtom(lower, upper))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Theory(named.negative)))
+
+        val branch = assertNotNull(brancher.nextBranch(session, ExecutionControl.Never)).first()
+
+        val decision = assertIs<RegisteredTheoryDecision>(assertIs<SearchDecision.Theory>(branch).decision)
+        assertEquals(BigFraction.ZERO, assertIs<SourceBoundAtom>(decision.payload).threshold)
     }
 
     @Test
     fun `containing cancellation should withhold a relative branch`() {
         var stopped = false
         val source = DifferenceFragment(listOf(DifferenceEdge(0, 1, 1), DifferenceEdge(1, 0, 0)))
-        val brancher = assertNotNull(DifferenceRelativeBranches.create(source, 1, ExecutionControl.Never))
+        val brancher = assertNotNull(RelativeIntegerBranches.create(source, 1, ExecutionControl.Never))
         val session = SearchSession(emptyList(), cancellation = ExecutionControl { stopped }, atoms =
             SearchAtomRegistry(1))
         stopped = true
 
-        assertNull(brancher.nextBranch(session))
+        assertNull(brancher.nextBranch(session, session.executionControls.cancellation))
     }
 
     @Test
     fun `closing a relative opening should release its branch proposals`() {
         val source = DifferenceFragment(listOf(DifferenceEdge(0, 1, 1), DifferenceEdge(1, 0, 0)))
-        val brancher = assertNotNull(DifferenceRelativeBranches.create(source, 1, ExecutionControl.Never))
+        val brancher = assertNotNull(RelativeIntegerBranches.create(source, 1, ExecutionControl.Never))
         val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(1))
-        assertNotNull(brancher.nextBranch(session))
+        assertNotNull(brancher.nextBranch(session, ExecutionControl.Never))
 
         brancher.close()
 
-        assertNull(brancher.nextBranch(session))
+        assertNull(brancher.nextBranch(session, ExecutionControl.Never))
     }
 }

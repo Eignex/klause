@@ -18,7 +18,7 @@ import com.eignex.klause.solver.PropagationCapability
 import com.eignex.klause.solver.encodingPreparationScope
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolvePreparationStage
-import com.eignex.klause.solver.supportsCompleteDifferenceTheory
+import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncodedTheoryFactor
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
@@ -26,6 +26,7 @@ import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.RetainedLinearEncoding
 import com.eignex.klause.theory.conditionedLinearSupported
 import com.eignex.klause.theory.linearTheoryModel
+import com.eignex.klause.theory.qflra.supportsExactBooleanRelations
 import com.eignex.klause.theory.qflra.supportsExactLira
 import com.eignex.klause.theory.qflra.supportsExactLra
 import com.eignex.klause.theory.rebindEncoding
@@ -69,6 +70,7 @@ class ComponentPlan internal constructor(
     private val installedFragment: Problem? = null,
     internal val encodingDecline: EncoderDecline? = null,
     internal val encodingFailure: EncoderFailure? = null,
+    private val installedTarget: EncodingTarget = EncodingTarget.LINEAR,
 ) {
     init {
         factorProjections.requireSource(source)
@@ -132,6 +134,7 @@ class ComponentPlan internal constructor(
                 fragment.rebindEncoding(spec, Array(kept.size) { fragment.factors[kept[it]] },
                     fragment.impliedFactorMask?.let { mask -> BooleanArray(kept.size) { mask[kept[it]] } })
             },
+            installedTarget = installedTarget,
         )
     }
 
@@ -208,7 +211,8 @@ class ComponentPlan internal constructor(
 
     private fun selectedTheoryFactorIndices(): List<Int> = factorOwners.indices.filter {
         encodingFactors[it] || (theoryPipeline != ProblemPipeline.FINITE_CP &&
-            theoryPipeline != ProblemPipeline.DIFFERENCE_THEORY && factorOwners[it] == FactorOwner.SHARED)
+            installedTarget != EncodingTarget.DIFFERENCE &&
+            factorOwners[it] == FactorOwner.SHARED)
     }
 
     internal fun encodedTheoryFragment(spec: Problem): Problem? {
@@ -250,13 +254,13 @@ class ComponentPlan internal constructor(
         var decline: EncoderDecline? = null
         var failure: EncoderFailure? = null
         val fragment = if (appended) {
-            selection.linearTheoryModel(encodingTarget(), selectedTheoryFactorIndices(), cancellation = cancellation,
+            selection.linearTheoryModel(installedTarget, selectedTheoryFactorIndices(), cancellation = cancellation,
                 onDecline = { decline = it }, completeFiniteConditions = true, onFailure = { failure = it })
         } else installedFragment?.let { it.rebindEncoding(spec, it.factors, it.impliedFactorMask) }
         return ComponentPlan(spec, intOwners, factorOwners,
             if (appended && hasTheoryComponent && fragment == null) ProblemPipeline.UNSUPPORTED_OPEN
             else theoryPipeline,
-            unplaceable, selection, encodingFactors, fragment, decline, failure)
+            unplaceable, selection, encodingFactors, fragment, decline, failure, installedTarget)
     }
 
     private fun requireSamePrefix(spec: Problem, count: Int) {
@@ -287,9 +291,6 @@ class ComponentPlan internal constructor(
         }
     }
 
-    private fun encodingTarget(): EncodingTarget =
-        if (theoryPipeline == ProblemPipeline.DIFFERENCE_THEORY) EncodingTarget.DIFFERENCE else EncodingTarget.LINEAR
-
     internal fun forLinearConditions(
         spec: Problem,
         retainEmptyTheory: Boolean = false,
@@ -301,26 +302,12 @@ class ComponentPlan internal constructor(
             installedFragment != null
         ) return this
         if (spec.numIntVars == 0 && spec.numRealVars == 0 && !retainEmptyTheory) return this
-        if (theoryPipeline == ProblemPipeline.DIFFERENCE_THEORY && installedFragment != null) {
-            val route = when {
-                installedFragment.supportsExactLra() -> ProblemPipeline.EXACT_LRA
-                installedFragment.supportsExactLira() -> ProblemPipeline.EXACT_LIRA
-                else -> null
-            }
-            if (route != null) return ComponentPlan(spec, intOwners, factorOwners, route,
-                factorProjections = factorProjections, encodingFactors = encodingFactors,
-                installedFragment = installedFragment)
-        }
         val selected = spec.componentPlan(factorProjections, cancellation = cancellation)
         if (selected.theoryPipeline == ProblemPipeline.UNSUPPORTED_OPEN) return null
         val fragment = factorProjections.linearTheoryModel(EncodingTarget.LINEAR,
             selected.selectedTheoryFactorIndices(), cancellation = cancellation,
             completeFiniteConditions = true) ?: return null
-        val route = when {
-            fragment.supportsExactLra() -> ProblemPipeline.EXACT_LRA
-            fragment.supportsExactLira() -> ProblemPipeline.EXACT_LIRA
-            else -> return null
-        }
+        val route = fragment.exactLinearRoute() ?: return null
         return ComponentPlan(spec, intOwners, selected.factorOwners, route, factorProjections = factorProjections,
             encodingFactors = selected.encodingFactors, installedFragment = fragment)
     }
@@ -338,7 +325,7 @@ class ComponentPlan internal constructor(
         if (source === mapping.source && factorProjections === projections &&
             projections.providers === FactorProjectionProviders.Default && encodingDecline == null &&
             hasTheoryComponent && installedFragment != null
-        ) RetainedLinearEncoding(mapping, encodingTarget(), installedFragment) else null
+        ) RetainedLinearEncoding(mapping, installedTarget, installedFragment) else null
 
     private fun requireBelongsTo(spec: Problem) {
         require(spec === source) {
@@ -438,27 +425,17 @@ internal fun Problem.buildComponentPlan(
         fullLinearDecline = it
         if (it == EncoderDecline.RESOURCE) initialResourceDecline = true
     }
-    val difference = if (linear?.supportsExactLra() == true) null else install(EncodingTarget.DIFFERENCE, allFactors) {
+    val customDifference = numRealVars == 0 &&
+        projections.providers.encoder !== BuiltInEncoderProvider
+    val difference = if (!customDifference || linear.exactLinearRoute() != null) null
+    else install(EncodingTarget.DIFFERENCE, allFactors) {
         fullDifferenceDecline = it
         if (it == EncoderDecline.RESOURCE) initialResourceDecline = true
     }
-    val completeTheory = when {
-        linear?.supportsExactLra() == true -> ProblemPipeline.EXACT_LRA
-        difference != null && numRealVars == 0 && supportsCompleteDifferenceTheory(
-            difference.factors, numIntVars, intBounds) -> ProblemPipeline.DIFFERENCE_THEORY
-        linear?.supportsExactLira() == true -> ProblemPipeline.EXACT_LIRA
-        else -> null
-    }
-    val requiresDifference = numRealVars == 0 && factors.indices.any { index ->
-        factors[index].intVars.any { intOwners[it] == IntVariableOwner.THEORY } &&
-            !projections.encoder(index, EncodingTarget.LINEAR).enforcesSource &&
-            projections.encoder(index, EncodingTarget.DIFFERENCE).enforcesSource
-    }
-    val target = if (completeTheory == ProblemPipeline.DIFFERENCE_THEORY || requiresDifference) {
-        EncodingTarget.DIFFERENCE
-    } else EncodingTarget.LINEAR
-    fun enforcesSource(index: Int): Boolean = projections.encoder(index, target).enforcesSource ||
-        (target == EncodingTarget.LINEAR && projections.conditionedLinearSupported(index, stop))
+    val completeTheory = linear.exactLinearRoute() ?: difference.exactLinearRoute()
+    fun enforcesSource(index: Int): Boolean =
+        projections.encoderForRequest(index, EncodingTarget.LINEAR)?.enforcesSource == true ||
+            projections.conditionedLinearSupported(index, stop)
     val factorOwners = Array(factors.size) { index ->
         val factor = factors[index]
         when {
@@ -527,7 +504,7 @@ internal fun Problem.buildComponentPlan(
             differenceDecline = EncoderDecline.RESOURCE
             null
         }
-        fragment?.supportsExactLra() == true -> null
+        !customDifference || fragment.exactLinearRoute() != null -> null
         !initialResourceDecline && difference != null && kept.size == factors.size -> {
             stop.charge(1)
             if (stop()) {
@@ -539,36 +516,39 @@ internal fun Problem.buildComponentPlan(
         else -> install(EncodingTarget.DIFFERENCE, differenceKept) { differenceDecline = it }
     }
     val needsArithmetic = intOwners.any { it == IntVariableOwner.THEORY } || encoded.any { it } || numRealVars != 0
+    val installed = fragment?.takeIf { it.exactLinearRoute() != null }
+        ?: differenceFragment?.takeIf { it.exactLinearRoute() != null }
     val route = when {
         preparationStopped || stop() -> ProblemPipeline.UNSUPPORTED_OPEN
         unownedOpenColumn != null || unownedRealFactor -> ProblemPipeline.UNSUPPORTED_OPEN
         !needsArithmetic -> ProblemPipeline.FINITE_CP
-        fragment?.supportsExactLra() == true -> ProblemPipeline.EXACT_LRA
-        differenceFragment != null && numRealVars == 0 && supportsCompleteDifferenceTheory(
-            differenceFragment.factors, numIntVars, intBounds) -> ProblemPipeline.DIFFERENCE_THEORY
-        fragment?.supportsExactLira() == true -> ProblemPipeline.EXACT_LIRA
-        else -> ProblemPipeline.UNSUPPORTED_OPEN
+        else -> installed.exactLinearRoute() ?: ProblemPipeline.UNSUPPORTED_OPEN
     }
     val culprit = factors.indices.firstOrNull { index ->
         factorOwners[index] == FactorOwner.CP && (factors[index].variables.reals.isNotEmpty() ||
             factors[index].intVars.any { intOwners[it] == IntVariableOwner.THEORY })
     }
     if (route == ProblemPipeline.UNSUPPORTED_OPEN && culprit != null && !stop() &&
-        failures[target]?.factorIndex != culprit
-    ) projections.requestEncoders(target, listOf(culprit), cancellation = stop, completeFiniteConditions = true,
-        onFailure = { failures[target] = it })
+        failures[EncodingTarget.LINEAR]?.factorIndex != culprit
+    ) projections.requestEncoders(EncodingTarget.LINEAR, listOf(culprit), cancellation = stop,
+        completeFiniteConditions = true, onFailure = { failures[EncodingTarget.LINEAR] = it })
     return ComponentPlan(this, intOwners, factorOwners, route,
         unownedOpenColumn?.let { unplaceable(it, projections, factorOwners) }, projections, encoded,
-        when {
-            preparationStopped || stop() -> null
-            route == ProblemPipeline.DIFFERENCE_THEORY -> differenceFragment
-            else -> fragment
-        },
+        installed?.takeUnless { preparationStopped || stop() },
         if (route != ProblemPipeline.UNSUPPORTED_OPEN) null
         else if (preparationStopped || stop() || linearDecline == EncoderDecline.RESOURCE ||
             differenceDecline == EncoderDecline.RESOURCE) EncoderDecline.RESOURCE
         else linearDecline ?: differenceDecline ?: fullLinearDecline ?: fullDifferenceDecline,
-        if (route == ProblemPipeline.UNSUPPORTED_OPEN) failures[target] else null)
+        if (route == ProblemPipeline.UNSUPPORTED_OPEN) failures[EncodingTarget.LINEAR] else null,
+        installedTarget = if (installed != null && installed === differenceFragment)
+            EncodingTarget.DIFFERENCE else EncodingTarget.LINEAR)
+}
+
+private fun Problem?.exactLinearRoute(): ProblemPipeline? = when {
+    this == null -> null
+    supportsExactLra() || supportsExactBooleanRelations() -> ProblemPipeline.EXACT_LRA
+    supportsExactLira() -> ProblemPipeline.EXACT_LIRA
+    else -> null
 }
 
 // The column no lane could own, and the first factor that demanded it be finite.
