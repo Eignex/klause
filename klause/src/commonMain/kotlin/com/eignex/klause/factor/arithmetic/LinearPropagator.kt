@@ -36,25 +36,33 @@ internal class LinearPropagator(
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
         explainLinearBound(state, coeffs, vars, payload, atTrail, atLevel)
 
-    // Exactly one sum extreme breaches `bound`, so citing only that side's bounds, weakened by the excess,
-    // gives a sharper nogood. NE needs both bounds of every variable.
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
-        if (op == LinearOp.NE) return collectLinearTightenAntecedents(state, vars, excludeIdx = -1, extraLit = 0)
-        val range = linearSumRange(state, coeffs, vars) // [sumLo, sumHi]
-        if (range[0] == Long.MIN_VALUE && range[1] == Long.MAX_VALUE) {
-            // Overflow hides the breaching side, so cite both sides of every variable.
-            return collectLinearTightenAntecedents(state, vars, excludeIdx = -1, extraLit = 0)
-        }
-        val useLo = when (op) {
-            LinearOp.LE -> true
-            LinearOp.GE -> false
-            else -> range[0] > bound
-        }
-        val slack = if (useLo) range[0] - bound - 1 else bound - range[1] - 1
-        return if (slack < 0) {
-            collectLinearDirAntecedents(state, coeffs, vars, excludeIdx = -1, extraLit = 0, useLo = useLo)
-        } else {
-            collectLinearLiftedAntecedents(state, coeffs, vars, useLo, slack)
-        }
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
+        linearConflictReason(state, coeffs, vars, op, bound)
+}
+
+// Exactly one sum extreme breaches the bound. Cite that side's bounds, weakened by the excess.
+internal fun linearConflictReason(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    op: LinearOp,
+    bound: Long,
+): IntArray? {
+    if (op == LinearOp.NE) return collectLinearTightenAntecedents(state, vars, excludeIdx = -1, extraLit = 0)
+    val range = linearSumRange(state, coeffs, vars)
+    if (range[0] == Long.MIN_VALUE && range[1] == Long.MAX_VALUE) {
+        // Overflow hides the breaching side.
+        return collectLinearTightenAntecedents(state, vars, excludeIdx = -1, extraLit = 0)
+    }
+    val useLo = when (op) {
+        LinearOp.LE -> true
+        LinearOp.GE -> false
+        else -> range[0] > bound
+    }
+    val slack = if (useLo) range[0] - bound - 1 else bound - range[1] - 1
+    return if (slack < 0) {
+        collectLinearDirAntecedents(state, coeffs, vars, excludeIdx = -1, extraLit = 0, useLo = useLo)
+    } else {
+        collectLinearLiftedAntecedents(state, coeffs, vars, useLo, slack)
     }
 }

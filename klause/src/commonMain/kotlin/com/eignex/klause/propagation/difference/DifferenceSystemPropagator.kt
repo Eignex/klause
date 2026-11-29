@@ -2,9 +2,14 @@ package com.eignex.klause.propagation.difference
 
 import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceFragment
+import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.CrossFactorPropagator
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.propagation.collectLevelsForVars
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayDeque
@@ -30,8 +35,10 @@ private const val HUB_REFUTATION_FAILED = -1
 // SAT 2006, LNCS 4121, https://doi.org/10.1007/11814948_19.
 internal class DifferenceSystemPropagator(
     edges: List<DifferenceEdge>,
-    private val indexGuards: Map<Int, DifferenceIndexGuard> = emptyMap(),
-) : Propagator {
+    private val indexGuards: Map<Int, DifferenceIndexGuard>,
+    intVars: IntArray,
+    extentLinks: List<DifferenceExtentLink>,
+) : CrossFactorPropagator {
 
     private val guards: IntArray
     private val tail: IntArray
@@ -49,6 +56,11 @@ internal class DifferenceSystemPropagator(
     private val bucketVertex: IntArray
     private val bucketStart: IntArray
     private val bucketEdge: IntArray
+    private class ExtentPath(val origin: Int, val link: DifferenceExtentLink)
+    private val extentsByHead: Map<Int, List<ExtentPath>>
+
+    override val premiseIntVars: IntArray
+    override val premiseFactors: IntArray
 
     // Reverse index over every edge, narrowing a sweep to the heads an assertion could have moved.
     private val revStart: IntArray
@@ -126,6 +138,25 @@ internal class DifferenceSystemPropagator(
             if (endpoint == DifferenceFragment.ZERO) zeroNode else nodes.binarySearchInt(endpoint).coerceAtLeast(-1)
         numVertices = nodes.size + 1
 
+        val paths = HashMap<Int, MutableList<ExtentPath>>()
+        val dimensions = IntHashSet()
+        val definitions = IntHashSet()
+        for (link in extentLinks) {
+            val from = nodeOf(link.finish)
+            val to = nodeOf(link.origin)
+            if (from < 0 || to < 0) continue
+            paths.getOrPut(from) { ArrayList() }.add(ExtentPath(to, link))
+            dimensions.add(link.dimension)
+            definitions.add(link.definingFactor)
+            if (link.offsetFactor >= 0) definitions.add(link.offsetFactor)
+        }
+        extentsByHead = paths
+        premiseIntVars = if (paths.isEmpty()) intVars else dimensions.run {
+            for (v in intVars) add(v)
+            toIntArray().also { it.sort() }
+        }
+        premiseFactors = definitions.toIntArray().also { it.sort() }
+
         guards = IntArray(edges.size)
         tail = IntArray(edges.size)
         head = IntArray(edges.size)
@@ -155,7 +186,9 @@ internal class DifferenceSystemPropagator(
             bucketEdge[fill[head[i]]++] = i
         }
         val vertices = IntArrayList()
-        for (v in 0..nodes.size) if (bucketStart[v] < bucketStart[v + 1]) vertices.add(v)
+        for (v in 0..nodes.size) {
+            if (bucketStart[v] < bucketStart[v + 1] || v in extentsByHead) vertices.add(v)
+        }
         bucketVertex = vertices.toIntArray()
 
         val revCounts = IntArray(numVertices + 1)
@@ -225,7 +258,14 @@ internal class DifferenceSystemPropagator(
             session.sweptVersion = session.assertVersion
         }
         session.sweptDecisions = state.numDecisions
-        return refuteOpenEdges(state, session)
+        return try {
+            refuteOpenEdges(state, session)
+        } catch (interrupted: FinitePropagationInterrupted) {
+            // A charged query may stop after dequeuing a head. Reschedule from the surviving assertions.
+            session.sweptVersion = -1
+            session.sweptDecisions = -1
+            throw interrupted
+        }
     }
 
     private fun resolveGuards(state: PropagationState): IntArray {
@@ -271,12 +311,57 @@ internal class DifferenceSystemPropagator(
         while (!session.heads.isEmpty() && openHeads < HEAD_SWEEP_BUDGET) {
             val v = session.nextHead()
             collectOpenEdges(state, session, v)
-            if (session.pending.size == 0) continue
-            openHeads++
+            val extents = if (state.incremental) emptyList() else extentsByHead[v].orEmpty()
+            if (session.pending.size == 0 && extents.isEmpty()) continue
+            if (session.pending.size > 0) openHeads++
             val open = refuteViaHub(state, session, v)
             if (open == HUB_REFUTATION_FAILED) return false
-            if (open == 0) continue
-            if (!refuteBySearch(state, session, v)) return false
+            if (open == 0 && extents.isEmpty()) continue
+            for (extent in extents) {
+                state.checkFiniteWork()
+                session.pendingTails.add(extent.origin)
+            }
+            val visits = if (extents.isEmpty()) ExecutionControl.Never else ExecutionControl {
+                state.checkFiniteWork()
+                false
+            }
+            if (!refuteBySearch(state, session, v, visits)) return false
+            if (!tightenExtents(state, session, extents, visits)) return false
+        }
+        return true
+    }
+
+    // A path from finish to origin bounds origin - finish. Its guards and the exact linked
+    // dimension equality yield a lower extent bound without fixing either endpoint.
+    private fun tightenExtents(
+        state: PropagationState,
+        session: Session,
+        extents: List<ExtentPath>,
+        visits: ExecutionControl,
+    ): Boolean {
+        val graph = session.graph
+        for (extent in extents) {
+            state.checkFiniteWork()
+            val distance = graph.distanceTo(extent.origin)
+            if (distance == NO_BOUND) continue
+            val link = extent.link
+            val lower = link.offset - distance
+            if (((link.offset xor distance) and (link.offset xor lower)) < 0L) continue
+            if (lower <= state.intDomains[link.dimension].min) continue
+            val reason = blockingClause(session, graph.pathTo(extent.origin, visits), visits)
+            if (state.tightenIntMin(link.dimension, lower, reason)) continue
+            val dimensions = intArrayOf(link.dimension)
+            val limits = collectLinearTightenAntecedents(
+                state, dimensions, excludeIdx = -1, extraLit = 0,
+            )
+            val conflict = if (limits == null) reason else reason + limits
+            val premises = IntArray(conflict.size) { i ->
+                state.checkFiniteWork()
+                Lit.variable(conflict[i])
+            }
+            session.reason = conflict
+            state.conflictLevels = state.collectLevelsForVars(premises, dimensions)
+            return false
         }
         return true
     }
@@ -312,15 +397,16 @@ internal class DifferenceSystemPropagator(
         return open
     }
 
-    private fun refuteBySearch(state: PropagationState, session: Session, v: Int): Boolean {
+    private fun refuteBySearch(state: PropagationState, session: Session, v: Int, visits: ExecutionControl): Boolean {
         val graph = session.graph
-        graph.shortestPathsFrom(v, session.pendingTails.toIntArray())
+        graph.shortestPathsFrom(v, session.pendingTails.toIntArray(), visits)
         for (k in 0 until session.pending.size) {
             val e = session.pending[k]
             if (state.litTruth(session.guards[e]) != null) continue // an earlier refutation in this sweep decided it
             val d = graph.distanceTo(tail[e])
             if (!closesNegativeCycle(d, bound[e])) continue
-            if (!refute(state, session, e, blockingClause(session, graph.pathTo(tail[e])))) return false
+            val path = graph.pathTo(tail[e], visits)
+            if (!refute(state, session, e, blockingClause(session, path, visits))) return false
         }
         return true
     }
@@ -334,14 +420,20 @@ internal class DifferenceSystemPropagator(
 
     // Negated guards of asserted edges, all currently false as conflict analysis requires. An
     // all-unconditional set yields the empty clause: the system is unsatisfiable outright.
-    private fun blockingClause(session: Session, edges: IntArray): IntArray {
-        // Edge sets are small, so a linear membership check beats a hash set and keeps the clause deterministic.
+    private fun blockingClause(
+        session: Session,
+        edges: IntArray,
+        visits: ExecutionControl = ExecutionControl.Never,
+    ): IntArray {
         val lits = IntArrayList(edges.size)
+        val seen = if (visits === ExecutionControl.Never) null else IntHashSet(edges.size)
         for (e in edges) {
+            if (seen != null) visits()
             val g = session.guards[e]
             if (g == DifferenceEdge.ALWAYS) continue
             val negated = Lit.negate(g)
-            if (!lits.contains(negated)) lits.add(negated)
+            val fresh = seen?.add(negated) ?: !lits.contains(negated)
+            if (fresh) lits.add(negated)
         }
         return if (lits.isEmpty()) emptyIntArray() else lits.toIntArray()
     }
