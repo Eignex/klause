@@ -86,9 +86,20 @@ internal class LpComponentGuidanceEvidence {
             if (optimal && points < Int.MAX_VALUE) points++
             return false
         }
-        return enabled ?: (points > refutations).also { use ->
+        return enabled ?: supportsGuidance().also { use ->
             enabled = use
             onDecision(points, refutations, use)
         }
+    }
+
+    private fun supportsGuidance(): Boolean {
+        if (points == 0) return false
+        val lead = refutations.toLong() - points
+        val observations = points.toLong() + refutations
+        return lead <= 0L || lead * lead <= REFUTATION_MARGIN * REFUTATION_MARGIN * observations
+    }
+
+    private companion object {
+        const val REFUTATION_MARGIN = 2L
     }
 }

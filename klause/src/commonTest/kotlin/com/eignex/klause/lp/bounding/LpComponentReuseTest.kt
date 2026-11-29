@@ -9,12 +9,21 @@ import kotlin.test.assertTrue
 
 class LpComponentReuseTest {
     @Test
-    fun `component guidance stays withheld when early refutations match optimal points`() {
+    fun `component guidance stays withheld when early refutations dominate optimal points`() {
         val evidence = LpComponentGuidanceEvidence()
-        evidence.recordRefutation(false)
+        repeat(9) { evidence.recordRefutation(false) }
         evidence.permitsPoint(false, true) { _, _, _ -> }
 
         assertFalse(evidence.permitsPoint(true, true) { _, _, _ -> })
+    }
+
+    @Test
+    fun `component guidance accepts a close lead in early refutations`() {
+        val evidence = LpComponentGuidanceEvidence()
+        repeat(12) { evidence.permitsPoint(false, true) { _, _, _ -> } }
+        repeat(15) { evidence.recordRefutation(false) }
+
+        assertTrue(evidence.permitsPoint(true, true) { _, _, _ -> })
     }
 
     @Test

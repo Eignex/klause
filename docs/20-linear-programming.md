@@ -512,8 +512,9 @@ enables component ownership, which also selects root component guidance, orderin
 and private rounding. Automatic retention
 uses component results for bounds, fixing and separation. Before the first accepted
 incumbent, a finite worker counts optimal composed points and checked component
-refutations. Its first guidance opportunity after that incumbent enables composed
-value ordering when optimal points outnumber refutations. Reseeding a repair
+refutations. The first guidance opportunity after that incumbent enables composed
+value ordering when it has seen an optimal point and the refutation lead is within
+twice the square root of the total observations. Reseeding a repair
 fragment clears the point and evidence. A composed point supplies
 value ordering for the selected variable through the read-only structural column maps.
 Variable ranking uses the configured selector while a composed value point is active.
