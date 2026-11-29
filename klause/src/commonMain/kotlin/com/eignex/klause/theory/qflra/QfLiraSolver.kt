@@ -236,6 +236,8 @@ class ExactLiraSearchComponent internal constructor(
     private var pointHintLevel = -1
     private var pointHintStop = ExecutionControl.Never
     private var dirty = true
+    private var partialIntegerDifference = false
+    private var integerDifference: IntegerDifferencePropagation? = null
     private var partialLinearPropagation = false
     private var incrementalLinearPropagation = false
     private var partialLinearCandidates: List<PreparedSourceRow>? = null
@@ -469,6 +471,11 @@ class ExactLiraSearchComponent internal constructor(
     internal fun useIncrementalLinearPropagation() {
         useIncrementalSourceRows()
         incrementalLinearPropagation = true
+    }
+
+    internal fun usePartialIntegerDifference() {
+        check(context == null)
+        partialIntegerDifference = finiteIntVars.isEmpty()
     }
 
     internal fun useIncrementalSourceRows() {
@@ -830,6 +837,7 @@ class ExactLiraSearchComponent internal constructor(
         pollContextStop = solveStop != null && solveStop !== contextStop
         beginOperation()
         return try {
+            if (partialIntegerDifference) integerDifference = IntegerDifferencePropagation.prepare(model, lpStop)
             if (!installSource() || operationStop()) {
                 ComponentResult.Indeterminate
             } else {
@@ -1579,6 +1587,19 @@ class ExactLiraSearchComponent internal constructor(
         if (enforced !is ComponentResult.Consistent) return enforced
         // The implied row is not asserted yet; solving now would only be repeated once it is delivered.
         if (impliedDisjunct) return ComponentResult.Consistent
+        if (node.sourceBranches.isEmpty() && bools.any { it == UNASSIGNED }) {
+            integerDifference?.propagate(context, lpStop)?.let { result ->
+                if (result is ComponentResult.Consistent) {
+                    dirty = false
+                    observeCompleteStage("INTEGER_DIFFERENCE_PARTIAL")
+                }
+                if (result is ComponentResult.Conflict) {
+                    smtStats?.observeConflict(result.explanation)
+                    observeCompleteStage("INTEGER_DIFFERENCE_CONFLICT")
+                }
+                return result
+            }
+        }
         if (model.numIntVars > 0 && bools.any { it == UNASSIGNED } && arithmeticRows.none {
                 it.truthUnder(bools) != null
             }
@@ -2019,6 +2040,7 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun retractSource(decisionLevel: Int) {
+        integerDifference?.retract()
         var invalidated = 0L
         while (!scopedSourceAssertions.isEmpty()) {
             val index = scopedSourceAssertions.last()

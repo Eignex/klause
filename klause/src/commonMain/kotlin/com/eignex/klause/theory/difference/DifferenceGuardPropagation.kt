@@ -57,17 +57,21 @@ internal class DifferenceGuardPropagation private constructor(
         scratch.completion = DifferencePathCompletion.Declined
     }
 
-    fun propagate(fragment: DifferenceFragment, values: LongArray, context: SearchContext): ComponentResult {
+    fun propagate(
+        fragment: DifferenceFragment,
+        values: LongArray,
+        context: SearchContext,
+        owner: ExecutionControl = context.executionControls.cancellation,
+    ): ComponentResult {
         var interrupted = false
         var remaining = POLL_INTERVAL
-        fun token(): ExecutionControl = context.executionControls.cancellation
         fun nativeStop(): Boolean {
             if (!interrupted) interrupted = context.executionControls.exhausted
             return interrupted
         }
         fun forcePoll(): Boolean {
             remaining = POLL_INTERVAL
-            if (!nativeStop()) interrupted = context.cancelled() || token().isCancelled()
+            if (!nativeStop()) interrupted = context.cancelled() || owner.isCancelled()
             return nativeStop()
         }
         fun advance(units: Long): Boolean {
@@ -79,10 +83,10 @@ internal class DifferenceGuardPropagation private constructor(
         val stop = object : ExecutionControl() {
             override fun isCancelled(): Boolean = advance(1)
 
-            override fun deadline() = token().deadline()
-            override val accounting get() = token().accounting
+            override fun deadline() = owner.deadline()
+            override val accounting get() = owner.accounting
 
-            override val admission get() = admissionFrom( token())
+            override val admission get() = admissionFrom(owner)
         }
         fun finish(result: ComponentResult): ComponentResult {
             if (forcePoll() || result is ComponentResult.Indeterminate) {

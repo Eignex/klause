@@ -58,6 +58,7 @@ internal fun ComponentPlan.theoryComponentFactory(
         return listOf(factory.open(cpIntVars, contribution).also { component ->
             opening.ownComponent(component)
             component.useSolveStop(opening.theorySolveStop)
+            if (theoryPipeline == ProblemPipeline.EXACT_LIRA) component.usePartialIntegerDifference()
             opening.smtStats?.let(component::observeWith)
             if (opening.openHintFlips != null) {
                 component.partialPointHints(opening.cancellation)?.let { (variables, hints) ->
