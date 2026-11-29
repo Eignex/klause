@@ -1183,8 +1183,13 @@ internal class LpEngine(
         params.componentReuseWorkHorizon, params.cancellation.deadline() != null)
     private val nodeQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
         LpEffortLadder.DEFAULT_WARMUP)
+    private val componentNodeCadence = LpComponentNodeCadence()
     private val automaticComponentReuse: Boolean
         get() = params.lpPlan.componentReuse && componentReuseFunded && !sparseTrialActive
+    private val automaticNodeComponentOwner: Any?
+        get() = if (automaticComponentReuse && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual) {
+            propagator.componentOwnerIdentity
+        } else null
     private var componentFundingDeclineObserved = false
 
     private val lpPivotBudget = LpPivotBudget(
@@ -1908,6 +1913,7 @@ internal class LpEngine(
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
                         ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
                         (usesNodeCredit && !nodeQueryFunding.available) ||
+                        !componentNodeCadence.shouldRun(automaticNodeComponentOwner, effectiveBound) ||
                         !lpLadder.shouldRun()
                     )
             ) {
@@ -1943,6 +1949,7 @@ internal class LpEngine(
             }
             lpEffortGovernor.observeSolve(pendingSolveOps, outcome.prune,
                 nodeWorkStoppedAfterProgress && outcome.basis == null)
+            componentNodeCadence.record(automaticNodeComponentOwner, effectiveBound, outcome.prune)
             pendingSolveOps = 0L
             if (lpEffortGovernor.isDemoted) sink.lp.observeDemoted()
             lpPivotBudget.observe(pruned = outcome.prune, couldPrune = effectiveBound.isFinite())
