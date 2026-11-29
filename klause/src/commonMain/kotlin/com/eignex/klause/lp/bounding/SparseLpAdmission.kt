@@ -3,10 +3,12 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.symmetry.SymmetryHandling
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactConstant
@@ -38,10 +40,50 @@ private const val MAX_DIMENSION = 65_536L
 private const val MAX_ENTRIES = 1_000_000L
 internal const val SPARSE_LP_MAX_PREPARATION_WORK = 8_000_000L
 private const val MAX_AUTOMATIC_FILL_RISK = 8_000_000L
+private const val MAX_SPARSE_PAIR_RATIO = 8L
+private const val EXACT_BINARY64_INTEGER_BITS = 53
+private const val UNSUPPORTED_SOURCE_ROW = -1
 
 internal class SparseLpAdmission(val metrics: Map<String, Long>, val sourceLayout: LpRelaxation? = null) {
     val admitted: Boolean get() = metrics["Admitted"] == 1L
     val work: Long get() = metrics["PreparationWork"] ?: 0L
+}
+
+internal fun permitsDefaultSparseShape(problem: Problem): Boolean {
+    val rows = problem.factors.size.toLong()
+    return problem.numBoolVars == 0 && problem.numRealVars == 0 && rows * rows <= SPARSE_LP_MAX_FACTOR_WORK
+}
+
+internal class SparseSourceRowOverlap {
+    private var supported = true
+    private var entries = 0L
+    private var rowPairs = 0L
+
+    val permitsDefault: Boolean
+        get() = supported && rowPairs <= MAX_SPARSE_PAIR_RATIO * entries
+
+    fun include(factor: Factor) {
+        if (!supported) return
+        val size = compactSourceRowSize(factor)
+        if (size == UNSUPPORTED_SOURCE_ROW || entries + size > MAX_ENTRIES) {
+            supported = false
+            return
+        }
+        entries += size
+        rowPairs += sourceRowPairs(size)
+    }
+}
+
+private fun sourceRowPairs(size: Int): Long = size.toLong() * maxOf(0, size - 1)
+
+private fun compactSourceRowSize(factor: Factor): Int = when (factor) {
+    is Linear -> if (factor.integerConstants != null && factor.op != LinearOp.NE) factor.vars.size
+    else UNSUPPORTED_SOURCE_ROW
+    is ExactLinear -> if (!factor.strict && factor.constants is IntegerConstants &&
+        factor.activator == LinearRow.ALWAYS && factor.relation != LinearOp.NE
+    ) factor.size else UNSUPPORTED_SOURCE_ROW
+    is SymmetryHandling -> 0
+    else -> UNSUPPORTED_SOURCE_ROW
 }
 
 // Source admission bounds assembly before allocating it. Only compact linear rows are eligible;
@@ -55,6 +97,7 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
     sourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
     automatic: Boolean = false,
     queryWorkAllowance: Long = workAllowance,
+    lowOverlapOnly: Boolean = false,
 ): SparseLpAdmission {
     val columns = problem.numIntVars.toLong() + problem.numBoolVars + problem.numRealVars
     val rows = problem.factors.size.toLong()
@@ -66,10 +109,10 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
     fun decline(reason: String) = SparseLpAdmission(mapOf("Decline$reason" to 1L,
         "PreparationWork" to maxOf(inspected, assemblyWork), "Automatic" to if (automatic) 1L else 0L,
         "SourceInspectedFillRisk" to sourceFillRisk))
-    fun unaffordableSourcePass(): SparseLpAdmission? {
+    fun unaffordableSourcePass(additionalWork: Long = 0L): SparseLpAdmission? {
         if (!automatic) return null
         val pass = sparsePassWork(rows, columns, entries, sourceFillRisk)
-        val total = 32L * (entries + rows + columns) + pass
+        val total = 32L * (entries + rows + columns) + pass + additionalWork
         if (total <= queryWorkAllowance) return null
         return SparseLpAdmission(decline("QueryWork").metrics + mapOf(
             "SourceEstimatedPassWork" to pass, "SourceEstimatedPassTotalWork" to total,
@@ -80,10 +123,11 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
         return decline("Shape")
     }
     if (cancellation()) return decline("Cancelled")
+    if (lowOverlapOnly && !permitsDefaultSparseShape(problem)) return decline("SourceOverlap")
     val cache = if (automatic && sourcePreparation == LpSourcePreparation.ADMITTED && objective != null)
         (problem as? BakedProblem)?.factorProjections?.lpPreparation else null
     if (objective != null) {
-        cache?.reusableSparseRoot(problem, objective, preparationAllowance, queryWorkAllowance)?.let {
+        cache?.reusableSparseRoot(problem, objective, preparationAllowance, queryWorkAllowance, lowOverlapOnly)?.let {
             if (cancellation()) return decline("Cancelled")
             val metrics = it.metrics + mapOf(
                 "PreparationWork" to 1L, "ReusedPreparationWork" to it.preparationWork,
@@ -106,16 +150,10 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
         if (cancellation()) return decline("Cancelled")
         inspected++
         if (factor is ExactLinear && factor.strict) return decline("StrictRow")
-        val size = when (factor) {
-            is Linear -> if (factor.integerConstants != null && factor.op != LinearOp.NE) factor.vars.size
-            else return decline("Source")
-            is ExactLinear -> if (factor.constants is IntegerConstants && factor.activator == LinearRow.ALWAYS &&
-                factor.relation != LinearOp.NE) factor.size else return decline("Source")
-            is SymmetryHandling -> 0
-            else -> return decline("Source")
-        }
+        val size = compactSourceRowSize(factor)
+        if (size == UNSUPPORTED_SOURCE_ROW) return decline("Source")
         entries += size
-        sourceFillRisk += size.toLong() * maxOf(0, size - 1)
+        sourceFillRisk += sourceRowPairs(size)
         if (automatic && sourceFillRisk > MAX_AUTOMATIC_FILL_RISK) return decline("FillRisk")
         if (entries > MAX_ENTRIES || 32L * (entries + columns + rows) > preparationAllowance) {
             return decline("PreparationWork")
@@ -129,7 +167,22 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
     val reservation = sparseLpStorage(rows, columns, entries)
     if (reservation > SPARSE_LP_MAX_ALLOCATION) return decline("Storage")
     unaffordableSourcePass()?.let { return it }
-    assemblyWork = 32L * (entries + rows + columns)
+    val sourceAssemblyWork = 32L * (entries + rows + columns)
+    val sourcePassWork = sparsePassWork(rows, columns, entries, sourceFillRisk)
+    if (lowOverlapOnly) {
+        val pairAllowance = MAX_SPARSE_PAIR_RATIO * entries - sourceFillRisk
+        if (pairAllowance < 0L) return decline("SourceOverlap")
+        val overlapWork = rows + columns + entries
+        if (sourceAssemblyWork + overlapWork > preparationAllowance) return decline("PreparationWork")
+        unaffordableSourcePass(overlapWork)?.let { return it }
+        val pairs = sourceColumnPairs(problem, cancellation) { inspected += it }
+            ?: return decline("Cancelled")
+        if (pairs > pairAllowance) {
+            return SparseLpAdmission(decline("SourceOverlap").metrics + ("SourceColumnIntersectionRisk" to pairs))
+        }
+        assemblyWork = overlapWork
+    }
+    assemblyWork += sourceAssemblyWork
     val relaxation = try {
         val relaxer = CpToLpRelaxation(problem, objective, deferred = true,
             reuseSourceTemplates = sourcePreparation != LpSourcePreparation.DISABLED,
@@ -148,18 +201,51 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
     }
     if (cancellation()) return decline("Cancelled")
     val model = relaxation.model
-    val estimate = estimateSparseLpAdmission(model, assemblyWork, cancellation, automatic, queryWorkAllowance)
+    val estimate = estimateSparseLpAdmission(model, assemblyWork, cancellation, automatic, queryWorkAllowance,
+        lowOverlapOnly)
     val reusable = estimate.admitted && problem.numRealVars == 0 && relaxation.persistentEligible &&
         !model.hasContinuous && relaxation.colVarId.all { it >= 0 } &&
         model.extent() * LpNodeOverhead.BUILD <= assemblyWork
     if (cancellation()) return decline("Cancelled")
     if (!reusable) return estimate
     if (cache != null && objective != null) {
-        val sourceWork = assemblyWork + sparsePassWork(rows, columns, entries, sourceFillRisk)
+        val sourceWork = assemblyWork + sourcePassWork
         cache.retainSparseRoot(LpSparseRootLayout(problem, objective, relaxation, estimate.metrics, assemblyWork,
-            sourceWork))
+            sourceWork, lowOverlapOnly))
     }
     return SparseLpAdmission(estimate.metrics, relaxation)
+}
+
+// The source test avoids emission when declared overlap already exceeds the default policy.
+private suspend fun SequenceScope<Unit>.sourceColumnPairs(
+    problem: Problem,
+    cancellation: ExecutionControl,
+    charge: (Long) -> Unit,
+): Long? {
+    val degree = IntArray(problem.numIntVars)
+    charge(degree.size.toLong())
+    var columnPairs = 0L
+    var termsSinceYield = 0
+    for (factor in problem.factors) {
+        if (cancellation()) {
+            charge(termsSinceYield.toLong())
+            return null
+        }
+        charge(1L)
+        val row = factor as? LinearRow ?: continue
+        for (k in 0 until row.size) {
+            val column = Term.intVar(row.ref(k))
+            columnPairs += 2L * degree[column]++
+            if (++termsSinceYield == CONSTRUCTION_BATCH_SIZE) {
+                charge(termsSinceYield.toLong())
+                termsSinceYield = 0
+                if (cancellation()) return null
+                yield(Unit)
+            }
+        }
+    }
+    charge(termsSinceYield.toLong())
+    return columnPairs
 }
 
 // Reserve capped factor storage, CSC, exact authority, temporary maps, transforms and scratch.
@@ -183,6 +269,7 @@ internal fun estimateSparseLpAdmission(
     cancellation: ExecutionControl = ExecutionControl.Never,
     automatic: Boolean = false,
     queryWorkAllowance: Long = SPARSE_LP_MAX_WORK,
+    lowOverlapOnly: Boolean = false,
 ): SparseLpAdmission {
     fun decline(reason: String) = SparseLpAdmission(mapOf("Decline$reason" to 1L,
         "PreparationWork" to preparationWork, "Automatic" to if (automatic) 1L else 0L))
@@ -213,6 +300,7 @@ internal fun estimateSparseLpAdmission(
     }
     var entries = 0L
     var scalarBits = 1
+    var columnPairs = 0L
     val integralStorage = !model.hasContinuous
     fun number(value: BigFraction) {
         scalarBits = maxOf(scalarBits, value.num.magnitudeBitLength(), value.den.magnitudeBitLength())
@@ -224,6 +312,7 @@ internal fun estimateSparseLpAdmission(
     }
     for (column in 0 until model.n) {
         if (cancellation()) return decline("Cancelled")
+        val before = entries
         if (integralStorage) {
             model.forEachInColumn(column) { row, value ->
                 scalarBits = maxOf(scalarBits, signedMagnitudeBits(value))
@@ -236,6 +325,8 @@ internal fun estimateSparseLpAdmission(
             }
         }
         if (entries > MAX_ENTRIES) return decline("Entries")
+        val degree = entries - before
+        columnPairs += degree * (degree - 1L)
     }
     if (integralStorage) {
         scalarBits = maxOf(scalarBits, integralVectorBits(model))
@@ -274,8 +365,13 @@ internal fun estimateSparseLpAdmission(
     val storage = sparseLpStorage(model.m.toLong(), model.n.toLong(), entries)
     val queryWork = sparseQueryWork(model.m.toLong(), model.n.toLong(), entries, fillRisk)
     // Sparse updates cannot connect these emitted blocks; ordering and recovery still use one owner.
-    val factorAttemptForecast = componentRowCubes + model.m.toLong() * model.m
+    val orderingWork = model.m.toLong() * model.m
+    val factorAttemptForecast = componentRowCubes + orderingWork
     val factorAttemptWork = minOf(factorAttemptForecast, SPARSE_LP_MAX_FACTOR_WORK)
+    val lowOverlap = orderingWork <= SPARSE_LP_MAX_FACTOR_WORK &&
+        integralStorage && scalarBits <= EXACT_BINARY64_INTEGER_BITS &&
+        fillRisk + columnPairs <= MAX_SPARSE_PAIR_RATIO * entries
+    val reserveSparseFactor = lowOverlapOnly && lowOverlap && factorAttemptForecast > SPARSE_LP_MAX_FACTOR_WORK
     // One funded attempt can supply a checked automatic root bound. Continuations pay their own work.
     val factorAttempts = if (automatic) 1L else 2L
     val probeWork = factorAttempts * factorAttemptWork +
@@ -285,7 +381,8 @@ internal fun estimateSparseLpAdmission(
         storage > SPARSE_LP_MAX_ALLOCATION -> "Storage"
         preparationWork > SPARSE_LP_MAX_PREPARATION_WORK -> "PreparationWork"
         automatic && fillRisk > MAX_AUTOMATIC_FILL_RISK -> "FillRisk"
-        automatic && factorAttemptForecast > SPARSE_LP_MAX_FACTOR_WORK -> "FactorForecast"
+        lowOverlapOnly && !lowOverlap -> "Overlap"
+        automatic && factorAttemptForecast > SPARSE_LP_MAX_FACTOR_WORK && !reserveSparseFactor -> "FactorForecast"
         automatic && preparationWork + probeWork > queryWorkAllowance -> "QueryWork"
         else -> null
     }
@@ -299,6 +396,8 @@ internal fun estimateSparseLpAdmission(
         put("LargestComponentColumns", largestColumns)
         put("ScalarBits", scalarBits.toLong())
         put("RowIntersectionRisk", fillRisk)
+        put("ColumnIntersectionRisk", columnPairs)
+        if (reserveSparseFactor) put("FullFactorGrantForecast", 1L)
         if (automatic) put("FillRiskLimit", MAX_AUTOMATIC_FILL_RISK)
         put("EstimatedMonolithicQueryWork", queryWork)
         put("EstimatedFactorAttemptWork", factorAttemptWork)
