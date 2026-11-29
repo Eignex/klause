@@ -628,14 +628,37 @@ class NativeSatStateTest {
         retireWhileClassifying(markPending = true)
     }
 
+    @Test
+    fun `retiring a tiered row before heap admission should fund the pending updates`() {
+        val configuration = NativeCapConfiguration(true, 2, 6)
+        val session = indexedRetirementFixture(configuration)
+        session.maintainCapWindow(63, 74L, 256L, { false }, nativePolicy = configuration) { index ->
+            if (index == 64) session.setLearnedClauseTier(index, ClauseTier.MID)
+            false
+        }
+        authorizeLastRowRetirement(session)
+
+        val short = session.advanceLearnedRetirements(92L, 96L, { false }, publicationPending = false)
+
+        assertEquals(LearnedRetirementStatus.Deferred, short.status)
+        assertTrue(session.isLearnedClause(64))
+        val funded = session.advanceLearnedRetirements(128L, 96L, { false }, publicationPending = false)
+        assertEquals(LearnedRetirementStatus.Retired, funded.status)
+        assertFalse(session.compactLearnedClauses(20L, 64L, { false }) { _, _ -> true })
+        val retired = session.maintainCapWindow(63, 4_096L, 256L, { false }, canDrop = { it != 0 },
+            nativePolicy = configuration) { index ->
+            assertTrue(session.isLearnedClause(index))
+            index == 0
+        }
+        assertEquals(0, retired)
+        assertTrue(session.isLearnedClause(0))
+        assertFalse(session.isLearnedClause(64))
+        assertFalse(session.nativeCapWindowPending)
+    }
+
     private fun retireWhileClassifying(markPending: Boolean) {
-        val session = session(4, or(2, true, 3, true))
-        val clause = Clause(or(0, true, 1, true))
         val configuration = NativeCapConfiguration(false, 2, 6)
-        session.addLearnedClause(clause, 9)
-        session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, canDrop = { false },
-            nativePolicy = configuration) { true }
-        repeat(64) { session.addLearnedClause(clause, 9, permanent = it < 63) }
+        val session = indexedRetirementFixture(configuration)
         var classified = false
         session.maintainCapWindow(63, if (markPending) 4_096L else 32L, 256L, { markPending && classified },
             nativePolicy = configuration) { index ->
@@ -643,9 +666,9 @@ class NativeSatStateTest {
             false
         }
         assertEquals(markPending, classified)
-        val request = session.queueLearnedRetirement(64, session.learnedRetirementGeneration, 256L, 256L, 1_024L) { false }
-        session.authorizeLearnedRetirement(assertNotNull(request.handle), true, 256L, 256L) { false }
-        session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
+        authorizeLastRowRetirement(session)
+        val retirement = session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
+        assertEquals(LearnedRetirementStatus.Retired, retirement.status)
         assertFalse(session.compactLearnedClauses(20L, 64L, { false }) { _, _ -> true })
 
         session.maintainCapWindow(63, 4_096L, 256L, { false }, canDrop = { it != 0 },
@@ -657,6 +680,23 @@ class NativeSatStateTest {
         assertFalse(session.isLearnedClause(64))
         assertTrue(session.isLearnedClause(0))
         assertFalse(session.nativeCapWindowPending)
+    }
+
+    private fun indexedRetirementFixture(configuration: NativeCapConfiguration): PropagationSession {
+        val session = session(4, or(2, true, 3, true))
+        val clause = Clause(or(0, true, 1, true))
+        session.addLearnedClause(clause, 9)
+        session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, canDrop = { false },
+            nativePolicy = configuration) { true }
+        repeat(64) { session.addLearnedClause(clause, 9, permanent = it < 63) }
+        return session
+    }
+
+    private fun authorizeLastRowRetirement(session: PropagationSession) {
+        val request = session.queueLearnedRetirement(
+            64, session.learnedRetirementGeneration, 256L, 256L, 1_024L,
+        ) { false }
+        session.authorizeLearnedRetirement(assertNotNull(request.handle), true, 256L, 256L) { false }
     }
 
     @Test
