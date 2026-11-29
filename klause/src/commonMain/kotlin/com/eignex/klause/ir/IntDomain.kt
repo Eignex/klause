@@ -55,7 +55,7 @@ interface IntDomain {
      * Return a domain with every value in [values] excluded, `this` if none are present
      * (idempotent), or `null` when excluding them all would empty the domain. [values] must be
      * sorted ascending and distinct; entries outside `min..max` or already absent are ignored.
-     * O(present + values), span-independent for the wide reps.
+     * O(runs + values) for run-backed domains and O(present + values) for other representations.
      */
     fun excludeValues(values: LongArray): IntDomain?
 

@@ -19,16 +19,8 @@ internal abstract class AbstractIntDomain(val storage: DomainStorageSettings) : 
 
     override fun excludeValues(values: LongArray): IntDomain? {
         if (values.isEmpty()) return this
-        // A non-enumerable (wide-span) domain must never be walked value by value: its survivor list would overflow
-        // Int indexing. Each excluded value is a span-independent run split instead, and a finite exclusion set
-        // cannot empty such a domain.
-        val span = spanOrNull()
-        if (span == null) {
-            var d: IntDomain = this
-            for (v in values) d = d.excludeValue(v)
-            return if (d === this) this else d
-        }
-        // A wide domain carved to a sparse survivor set yields a tiny result, so no count-sized preallocation.
+        if (this is ContiguousDomain || this is RunsDomain) return excludeFromRuns(values)
+        val span = requireNotNull(spanOrNull())
         val out = LongArrayList()
         var j = 0
         span.forEach { p ->
@@ -38,6 +30,43 @@ internal abstract class AbstractIntDomain(val storage: DomainStorageSettings) : 
         if (out.size == span.size) return this
         if (out.size == 0) return null
         return intDomainFromSurvivors(out.toLongArray(), storage)
+    }
+
+    private fun excludeFromRuns(values: LongArray): IntDomain? {
+        val runs = runBounds()
+        val out = LongArrayList()
+        var valueIndex = 0
+        var changed = false
+        for (run in runs.indices step 2) {
+            var lower = runs[run]
+            val upper = runs[run + 1]
+            while (valueIndex < values.size && values[valueIndex] < lower) valueIndex++
+            while (valueIndex < values.size && values[valueIndex] < upper) {
+                val hole = values[valueIndex++]
+                if (lower < hole) {
+                    out.add(lower)
+                    out.add(hole - 1)
+                }
+                lower = hole + 1
+                changed = true
+            }
+            if (valueIndex < values.size && values[valueIndex] == upper) {
+                if (lower < upper) {
+                    out.add(lower)
+                    out.add(upper - 1)
+                }
+                valueIndex++
+                changed = true
+            } else {
+                out.add(lower)
+                out.add(upper)
+            }
+        }
+        return when {
+            !changed -> this
+            out.size == 0 -> null
+            else -> intDomainFromRuns(out, storage)
+        }
     }
 
     override fun equals(other: Any?): Boolean {
