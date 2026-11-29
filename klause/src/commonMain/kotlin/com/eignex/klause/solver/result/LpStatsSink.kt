@@ -166,12 +166,15 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(delta)
     }
 
-    fun observeScopedRegionChange(family: String, oldRows: Int?, newRows: Int) {
+    fun observeScopedRegionChange(family: String, oldRows: Int?, newRows: Int, firstFactor: Boolean) {
         val key = "SCOPED_EMISSION_$family"
         val outcomes = if (oldRows == null) mapOf("FIRST" to 1L, "ADDED_ROWS" to newRows.toLong()) else {
             mapOf("REPLACED" to 1L, "RETIRED_ROWS" to oldRows.toLong(), "ADDED_ROWS" to newRows.toLong())
         }
-        phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(LpPhaseStats(calls = 1L, outcomes = outcomes))
+        val factor = if (firstFactor) "FIRST_FACTOR_TOUCH" else "REPEATED_FACTOR_TOUCH"
+        phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(
+            LpPhaseStats(calls = 1L, outcomes = outcomes + (factor to 1L)),
+        )
     }
 
     fun observeComponentAdmission(outcome: String, blocks: Int, modeledBytes: Long, basisEntries: Long = 0L) {

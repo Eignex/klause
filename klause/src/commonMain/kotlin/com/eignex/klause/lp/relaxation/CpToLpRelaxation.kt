@@ -172,11 +172,14 @@ internal class CpToLpRelaxation(
         templateStats?.observeTemplateUse(exactBounds = count)
     }
 
+    private val revisedFactors = com.eignex.util.collections.IntHashSet()
+
     internal fun observeScopedRegionChange(region: LpEmissionRegion, oldRows: Int?, newRows: Int) {
         val family = if (region.kind == LpEmissionKind.FACTOR) {
             problem.factors[region.index]::class.simpleName ?: "UNKNOWN_FACTOR"
         } else region.kind.name
-        templateStats?.observeScopedRegionChange(family, oldRows, newRows)
+        val firstFactor = region.kind != LpEmissionKind.FACTOR || revisedFactors.add(region.index)
+        templateStats?.observeScopedRegionChange(family, oldRows, newRows, firstFactor)
     }
 
     internal fun observeTemplateWork(work: Long) {
