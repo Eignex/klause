@@ -80,9 +80,14 @@ private object MiniZincPointReplay : BenchSuite {
         check(x.size == 52 && y.size == 52)
 
         val directory = context.outputDirectory.toFile()
-        val checkValid = compile(directory, "point", model, data, x, y)
+        val config = File(directory, "standard-flat.msc")
+        config.writeText("""
+            {"id":"com.eignex.ground-check","version":"1","name":"Ground source check",
+            "executable":"/bin/false","supportsFzn":true,"supportsMzn":false}
+        """.trimIndent())
+        val checkValid = compile(directory, config, "point", model, data, x, y)
         val wrongY = y.toMutableList().also { it[0] = it[1] }
-        val checkInvalid = compile(directory, "inconsistent", model, data, x, wrongY)
+        val checkInvalid = compile(directory, config, "inconsistent", model, data, x, wrongY)
         check(checkValid == "ground-satisfied") { "Original-source point: $checkValid" }
         check(checkInvalid == "inconsistent") { "Negative control: $checkInvalid" }
 
@@ -90,6 +95,7 @@ private object MiniZincPointReplay : BenchSuite {
             put("status", "valid")
             put("policy", "ground-minizinc-with-standard-library-v1")
             put("compiler", json.encodeToJsonElement(MiniZincCompatibility.compiler))
+            put("flatConfigSha256", SolveEvidence.fileHashes(mapOf("config" to config)).getValue("config"))
             put("problem", point.id)
             put("modelSha256", point.modelSha256)
             put("dataSha256", point.dataSha256)
@@ -106,6 +112,7 @@ private object MiniZincPointReplay : BenchSuite {
 
     private fun compile(
         directory: File,
+        config: File,
         label: String,
         model: File,
         data: File,
@@ -122,7 +129,7 @@ private object MiniZincPointReplay : BenchSuite {
         val fzn = File(directory, "$label.fzn")
         val log = File(directory, "$label.log")
         val proc = ProcessBuilder(
-            MiniZincCompatibility.compiler.executable, "--compile", "--solver", "org.gecode.gecode",
+            MiniZincCompatibility.compiler.executable, "--compile", "--solver", config.path,
             "--output-fzn-to-file", fzn.path, wrapper.path, data.path,
         ).redirectErrorStream(true).redirectOutput(log).start()
         if (!proc.waitFor(45, TimeUnit.SECONDS)) {
@@ -135,7 +142,7 @@ private object MiniZincPointReplay : BenchSuite {
         if ("model inconsistency" in logText.lowercase() || flat.any {
                 it.matches(Regex("""constraint\s+bool_eq\(false,\s*true\);"""))
             }) return "inconsistent"
-        if (proc.exitValue() != 0) return "compiler error ${proc.exitValue()}"
+        if (proc.exitValue() != 0) return "compiler error ${proc.exitValue()}: ${logText.take(300)}"
         val residual = flat.any { it.startsWith("constraint ") || Regex("""\bvar\b""").containsMatchIn(it) }
         return if ("solve satisfy;" in flat && !residual) "ground-satisfied" else "residual FlatZinc"
     }
