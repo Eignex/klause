@@ -3,6 +3,7 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -63,6 +64,7 @@ internal class FlatZincCompiler(
     internal val arrays = HashMap<String, FlatZincArray>()
     internal val intDomains = ArrayList<IntDomain>()
     internal val divModRelations = com.eignex.klause.lowering.DivModRelationIndex()
+    internal val booleanElementLookups = ArrayList<Element>()
     override val factors: MutableList<Factor> = ArrayList()
     internal var numBoolVars: Int = 0
 
@@ -171,6 +173,7 @@ internal class FlatZincCompiler(
             floatRepresentations = floatRepresentations,
             semantics = sourceSemantics,
             definitionHints = definitionHints,
+            booleanElementLookups = booleanElementLookups.toList(),
         )
     }
 

@@ -31,6 +31,8 @@ internal class Solvable(
     val numericalCompletion: Boolean = false,
     val sourceInvocation: PreparedSourceInvocation? = finite?.sourceInvocation,
 ) {
+    var elementPreparationDiagnostics: ((Problem, (String) -> Unit) -> Unit)? = null
+
     fun withToleranceCheck(check: (Sample) -> Boolean): Solvable = Solvable(
         finite,
         render,

@@ -31,6 +31,7 @@ internal fun solveCapturedSource(
             result.originalProblem, prepared.model, prepared.stats, result.elapsed,
             loadElapsedMs = null, constructionBakeElapsed = Duration.ZERO,
         )
+        solvable.elementPreparationDiagnostics?.invoke(prepared.model, ::printErrorLine)
         printErrorLine("  open sides closed: ${prepared.closedSides}")
         controls.presolveBudget?.let { printErrorLine("  work: ${it.spent()} of ${it.allowance}") }
         if (prepared.infeasible) printErrorLine("  preparation refuted the model")

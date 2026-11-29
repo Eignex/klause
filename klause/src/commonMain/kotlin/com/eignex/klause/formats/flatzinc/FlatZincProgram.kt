@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Problem
@@ -36,6 +37,7 @@ data class FlatZincProgram(
     val semantics: EffectiveSourceSemantics = problem.semantics,
     /** Source integer/Boolean definitions in [problem]'s coordinates; rewrites must remap these hints. */
     val definitionHints: List<DefinitionHint> = emptyList(),
+    val booleanElementLookups: List<Element> = emptyList(),
 ) {
     /** Original source declarations and metadata. */
     val sourceProgram: FlatZincProgram get() = this

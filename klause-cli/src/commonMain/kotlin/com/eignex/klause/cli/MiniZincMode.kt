@@ -114,7 +114,9 @@ internal object MiniZincMode : CliMode {
                 if (completeAssignment) withCompleteAssignment(original, text) {
                     writeFlatZincSolution(original.copy(outputItems = null), assignment, true)
                 } else text
-            }, lpStats, elapsed)
+            }, lpStats, elapsed).also { solvable ->
+                solvable.elementPreparationDiagnostics = booleanElementPreparationDiagnostics(original)
+            }
         }
 
         private fun withCompleteAssignment(
