@@ -15,6 +15,26 @@ import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
+import kotlin.time.TimeSource
+
+internal fun attributedInverseFilter(
+    state: PropagationState,
+    vars: IntArray,
+    exceptSet: LongHashSet,
+    cache: ReginCache,
+    side: Int,
+): IntArray? {
+    val attribution = state.factorAttribution ?: return reginFilter(state, vars, exceptSet, cache, tag = side)
+    val bounds = vars.size > 1 && vars.any { state.intDomains[it].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null }
+    val cached = vars.size > 1 && !bounds && cache.fixpointHolds(state, vars)
+    val edges = if (vars.size < 2 || bounds || cached) 0L else vars.sumOf { state.intDomains[it].valueCount }
+    val charged = state.work
+    val start = TimeSource.Monotonic.markNow()
+    val result = reginFilter(state, vars, exceptSet, cache, tag = side)
+    attribution.noteInverseFiltering(side, bounds, cached, edges, state.work - charged,
+        start.elapsedNow().inWholeNanoseconds)
+    return result
+}
 
 /**
  * Domain-consistency filtering for the alldifferent family (`AllDifferent` and both permutations of

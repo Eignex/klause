@@ -4,7 +4,7 @@ import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecede
 import com.eignex.klause.factor.global.internals.InverseCache
 import com.eignex.klause.factor.global.internals.explainBoundsHall
 import com.eignex.klause.factor.global.internals.hallReason
-import com.eignex.klause.factor.global.internals.reginFilter
+import com.eignex.klause.factor.global.internals.attributedInverseFilter
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
@@ -168,12 +168,12 @@ internal class InversePropagator(
                 if (!pair(i, gIdx)) return false
             }
         }
-        val fHall = reginFilter(state, f, NO_EXCEPT, cache.fRegin, tag = 0)
+        val fHall = attributedInverseFilter(state, f, NO_EXCEPT, cache.fRegin, side = 0)
         if (fHall != null) {
             state.propagatorFailures[this] = fHall
             return false
         }
-        val gHall = reginFilter(state, g, NO_EXCEPT, cache.gRegin, tag = 1)
+        val gHall = attributedInverseFilter(state, g, NO_EXCEPT, cache.gRegin, side = 1)
         if (gHall != null) {
             state.propagatorFailures[this] = gHall
             return false

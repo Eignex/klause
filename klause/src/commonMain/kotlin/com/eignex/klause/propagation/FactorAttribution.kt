@@ -32,6 +32,7 @@ internal fun Propagator.propagationFamily(): FactorFamily = when (this) {
 
 internal class FactorAttribution(private val capacity: Int = 1024) {
     private val counts = Array(FactorFamily.entries.size) { LongArray(Metric.entries.size) }
+    private val inverseFiltering = Array(2) { LongArray(6) }
     private data class RetainedReason(val families: Int, val slot: Int)
     private val reasons = HashMap<IntArray, RetainedReason>()
     private val reasonRing = arrayOfNulls<IntArray>(capacity)
@@ -154,6 +155,23 @@ internal class FactorAttribution(private val capacity: Int = 1024) {
         if (propagator is ClausePropagator) reasons.remove(propagator.literals)?.let { reasonRing[it.slot] = null }
     }
 
+    fun noteInverseFiltering(
+        side: Int,
+        bounds: Boolean,
+        cached: Boolean,
+        graphEdges: Long,
+        chargedWork: Long,
+        nanos: Long,
+    ) {
+        val row = inverseFiltering[side]
+        row[0]++
+        if (bounds) row[1]++
+        if (cached) row[2]++
+        row[3] += graphEdges
+        row[4] += chargedWork
+        row[5] += nanos
+    }
+
     fun sharingMemory(sample: SharingMemoryObservation) {
         sample.ownedReferences(reasonRing, reasonRing.size.toLong(), false)
         sample.ownedReferences(reasons, reasons.size.toLong() * 2L, false)
@@ -173,6 +191,13 @@ internal class FactorAttribution(private val capacity: Int = 1024) {
         }
         put("factorTrackedReasons", reasons.size.toLong())
         put("factorTrackedLearning", learned.size.toLong())
+        val keys = arrayOf("Calls", "Bounds", "Cached", "GraphEdges", "ChargedWork", "Nanos")
+        for (side in inverseFiltering.indices) {
+            val row = inverseFiltering[side]
+            if (row[0] == 0L) continue
+            val prefix = if (side == 0) "inverseForward" else "inverseBackward"
+            for (i in keys.indices) put(prefix + keys[i], row[i])
+        }
     }
 }
 
