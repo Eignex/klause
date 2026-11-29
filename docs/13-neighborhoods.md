@@ -145,10 +145,11 @@ moved node, the insertion node, and the moved node. On finite optimization
 models with guarded successor dependencies, the relocation can be completed in
 private propagation state. The trial fixes the whole proposed tour under the
 receiving assumptions and keeps integer coordinates owned by other factors. It
-uses bounded finite choices to activate dependent rows, then tries the resulting
-objective endpoint to tighten the envelope. The resulting compound goes through
-ordinary move scoring, with maintained definitions recomputed on application.
-Incumbent publication still checks the full witness.
+uses bounded finite choices on columns read by propagators to activate dependent
+rows, then tries the resulting objective endpoint to tighten the envelope. The
+resulting compound goes through ordinary move scoring, with maintained
+definitions recomputed on application. Incumbent publication checks the full
+witness.
 
 ## Cumulative neighborhoods
 

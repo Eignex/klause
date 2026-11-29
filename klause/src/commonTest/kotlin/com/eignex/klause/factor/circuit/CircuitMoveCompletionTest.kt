@@ -61,10 +61,22 @@ class CircuitMoveCompletionTest {
 
         assertEquals(37L, state.assignment.intValue(fixture.unrelated))
     }
+
+    @Test
+    fun `unread small domains should leave room to complete a relocation`() {
+        val fixture = Schedule(unreadColumns = 12)
+        val state = fixture.open()
+
+        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
+
+        val move = assertNotNull(state.moveSink.list.firstOrNull { state.netDelta(it) == 0L })
+        state.apply(move)
+        assertEquals(7_994_211L, state.assignment.intValue(fixture.objective))
+    }
 }
 
 // The two successor patterns from ATP Stage 2 instance 1, with common arcs fixed.
-private class Schedule {
+private class Schedule(unreadColumns: Int = 0) {
     private val duration = intArrayOf(0, 7140, 7140, 7140, 7140, 7140, 7140, 10710, 6120)
     private val quantities = arrayOf(
         IntArray(15),
@@ -90,6 +102,10 @@ private class Schedule {
     private val ints = ArrayList<Long>()
     private val bools = ArrayList<Boolean>()
     private val factors = ArrayList<Factor>()
+
+    init {
+        repeat(unreadColumns) { column(4, IntDomain(1, 9)) }
+    }
 
     private val next = IntArray(old.size) {
         val values = intArrayOf(old[it], relocated[it]).distinct().sorted().map(Int::toLong).toLongArray()
