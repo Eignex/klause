@@ -172,6 +172,13 @@ internal class CpToLpRelaxation(
         templateStats?.observeTemplateUse(exactBounds = count)
     }
 
+    internal fun observeScopedRegionChange(region: LpEmissionRegion, oldRows: Int?, newRows: Int) {
+        val family = if (region.kind == LpEmissionKind.FACTOR) {
+            problem.factors[region.index]::class.simpleName ?: "UNKNOWN_FACTOR"
+        } else region.kind.name
+        templateStats?.observeScopedRegionChange(family, oldRows, newRows)
+    }
+
     internal fun observeTemplateWork(work: Long) {
         onTemplateWork(work)
     }

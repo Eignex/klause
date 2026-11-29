@@ -390,6 +390,9 @@ internal class LpRetainedSources(
                 }
             }
             val previous = bindings[index]
+            if (state.depth > 0 && (rowIds.isNotEmpty() || previous?.rows?.isNotEmpty() == true)) {
+                relaxer.observeScopedRegionChange(emission.region, previous?.rows?.size, rowIds.size)
+            }
             previous?.let {
                 for (local in it.rows.indices) {
                     if (local !in it.emission.relaxation.realUpperRows) retired.add(it.rows[local])
