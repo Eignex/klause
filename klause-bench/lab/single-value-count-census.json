@@ -1,0 +1,12 @@
+{
+  "main": "com.eignex.klause.bench.lab.SingleValueCountCensusAdapterKt",
+  "sourceHistory": "snapshot",
+  "classpath": ["klause-bench/build/install/klause-bench/lib/*"],
+  "buildTasks": [":klause-bench:installDist", ":klause-bench:prepareLabRuntime"],
+  "jvmArgs": ["-Xmx2304m", "--enable-native-access=ALL-UNNAMED", "--add-modules=jdk.incubator.vector"],
+  "runtime": {"java": 25, "tools": [], "environment": {}, "requiredTags": ["platform:linux", "arch:x86_64"]},
+  "workspaceInputs": [
+    ".git", "klause-bench/lab", "klause-bench/build/install", "klause-bench/build/lab-runtime",
+    "klause-bench/corpus-index", "klause-mzn-lib"
+  ]
+}

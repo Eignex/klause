@@ -30,18 +30,17 @@ internal fun Compiler.Builder.count(e: XmlElement) {
         ?: throw UnsupportedXcsp3Exception("count: only constant <values> supported")
     if (values.size != 1) throw UnsupportedXcsp3Exception("count: only a single value supported")
     val condition = requireNotNull(e.child("condition")).textContent.trim()
+    val (op, operand) = splitCondition(condition)
+    val fixed = operand.toLongOrNull()
+    if (op == "eq" && fixed != null && fixed in 0L..vars.size.toLong()) {
+        val bound = intArrayOf(fixed.toInt())
+        factors.add(GlobalCardinality(xs = vars, cover = values.widenToLong(), countLow = bound, countHigh = bound))
+        return
+    }
     val target = equalityTarget(condition)?.takeIf { it !in vars }
     val cnt = target ?: newAuxVar(0L, vars.size.toLong())
-    val channels = IntArray(vars.size) { i ->
-        val x = vars[i]
-        val domain = domains[x]
-        if (values[0] == 1 && domain.min >= 0L && domain.max <= 1L) x else eqValue01(x, values[0].toLong())
-    }
-    val sumCoeffs = IntArray(channels.size + 1) { if (it < channels.size) 1 else -1 }
-    val sumVars = IntArray(channels.size + 1) { if (it < channels.size) channels[it] else cnt }
-    factors.add(Linear(sumCoeffs, sumVars, LinearOp.EQ, 0))
+    factors.add(GlobalCardinality(xs = vars, cover = values.widenToLong(), countVars = intArrayOf(cnt)))
     definedVars.add(cnt)
-    defineLinear(cnt, sumCoeffs.widenToLong(), sumVars, 0L)
     if (target == null) postCondition(intArrayOf(1), intArrayOf(cnt), condition)
 }
 
