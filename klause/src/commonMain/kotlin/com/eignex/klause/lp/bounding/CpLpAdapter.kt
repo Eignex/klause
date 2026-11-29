@@ -189,7 +189,8 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         val depth = scopeDepth(session)
         if (!core.atLevel(depth)) return null
         if (retained.depth > depth) retained.retract(depth)
-        var edit = retained.prepare(requireNotNull(core.state), domains, engine.params.cancellation) {
+        val retainWeakerRows = engine.retainWeakerNodeRows
+        var edit = retained.prepare(requireNotNull(core.state), domains, engine.params.cancellation, retainWeakerRows) {
             engine.noteNodeOverhead(it * LpNodeOverhead.BUILD)
         } ?: return null
         weakenedBoundDepth(edit)?.let { assertionDepth ->
@@ -203,7 +204,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
             retained.retract(minOf(retained.depth, target))
             cuts.retract(minOf(cuts.depth, target))
             if (!core.atLevel(depth)) return null
-            edit = retained.prepare(requireNotNull(core.state), domains, engine.params.cancellation) {
+            edit = retained.prepare(requireNotNull(core.state), domains, engine.params.cancellation, retainWeakerRows) {
                 engine.noteNodeOverhead(it * LpNodeOverhead.BUILD)
             } ?: return null
         }

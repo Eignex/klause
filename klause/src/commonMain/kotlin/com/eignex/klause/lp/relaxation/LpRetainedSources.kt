@@ -225,13 +225,14 @@ internal class LpRetainedSources(
         state: LpExactState,
         domains: RelaxationDomains,
         cancellation: ExecutionControl = ExecutionControl.Never,
+        retainWeakerRows: Boolean = false,
         onEmissionWork: ((Long) -> Unit)? = null,
     ): LpSourceEdit? {
         require(state.depth >= depth && state.model.n == columns.size)
         check(generation < Long.MAX_VALUE)
         val expectedGeneration = generation
         var charged = 0L
-        val update = emissions.prepare(domains, state.depth, cancellation) {
+        val update = emissions.prepare(domains, state.depth, cancellation, retainWeakerRows) {
             charged += it
             onEmissionWork?.invoke(it)
         }

@@ -371,6 +371,13 @@ internal class CpToLpRelaxation(
         }
     }
 
+    fun canRetainNodeEmission(emission: LpEmission): Boolean {
+        val fragment = emission.relaxation
+        val region = emission.region
+        return region.kind == LpEmissionKind.FACTOR && projections?.usesBuiltInRelaxation(region.index) != false &&
+            fragment.model.m > 0 && !fragment.model.hasContinuous && fragment.colVarId.all { it >= 0 }
+    }
+
     fun emitRegion(
         region: LpEmissionRegion,
         domains: RelaxationDomains,

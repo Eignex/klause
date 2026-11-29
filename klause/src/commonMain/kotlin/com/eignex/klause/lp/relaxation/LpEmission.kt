@@ -20,6 +20,14 @@ internal class LpEmissionDependencies(
     fun matches(domains: RelaxationDomains): Boolean = domains.honorsOpenSides == honorsOpenSides &&
         integers.all { (variable, domain) -> domains.intDomain(variable) === domain } &&
         booleans.all { (variable, value) -> domains.boolValue(variable) == value }
+
+    fun covers(domains: RelaxationDomains): Boolean = domains.honorsOpenSides == honorsOpenSides &&
+        booleans.all { (variable, value) -> value == null || domains.boolValue(variable) == value } &&
+        integers.all { (variable, previous) ->
+            val current = domains.intDomain(variable)
+            current === previous ||
+                (current.min >= previous.min && current.max <= previous.max && previous.holeCount == 0L)
+        }
 }
 
 internal class LpEmissionDomains(private val source: RelaxationDomains) : RelaxationDomains {
@@ -82,6 +90,7 @@ internal class LpEmissionCache(private val relaxer: CpToLpRelaxation) {
         domains: RelaxationDomains,
         targetDepth: Int,
         cancellation: ExecutionControl = ExecutionControl.Never,
+        retainWeakerRows: Boolean = false,
         onWork: ((Long) -> Unit)? = null,
     ): LpEmissionUpdate {
         require(targetDepth >= 0)
@@ -104,7 +113,9 @@ internal class LpEmissionCache(private val relaxer: CpToLpRelaxation) {
         for (index in next.indices) {
             if (cancellation()) throw LpAssemblyCancelled()
             val previous = next[index]
-            if (previous == null || !previous.dependencies.matches(domains)) {
+            if (previous == null || (!previous.dependencies.matches(domains) &&
+                    !(retainWeakerRows && relaxer.canRetainNodeEmission(previous) && previous.dependencies.covers(domains)))
+            ) {
                 val emitted = relaxer.emitRegion(relaxer.emissionRegions[index], domains, cancellation, onWork)
                 emittedRegions++
                 if (targetDepth > 0 && saved.add(index)) changes.add(Change(targetDepth, index, previous))

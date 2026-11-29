@@ -74,6 +74,25 @@ class LpEmissionTest {
     }
 
     @Test
+    fun `verified covered narrowing can retain the weaker Big M row`() {
+        val problem = Problem(1, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
+            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 8),
+        ))
+        var live = problem.finiteIntDomain(0)
+        val domains = object : RelaxationDomains {
+            override fun intDomain(varId: Int): IntDomain = live
+            override fun boolValue(varId: Int): Boolean? = null
+        }
+        val cache = LpEmissionCache(CpToLpRelaxation(problem, null))
+        val root = cache.refresh(domains, 0)
+        live = live.withMinAtLeast(2)
+
+        val child = cache.prepare(domains, 1, retainWeakerRows = true).also { it.commit() }
+
+        assertSame(root.emissions[1], child.emissions[1])
+    }
+
+    @Test
     fun `restored cached emissions should add no construction charge`() {
         val problem = Problem(1, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
             ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 8),
