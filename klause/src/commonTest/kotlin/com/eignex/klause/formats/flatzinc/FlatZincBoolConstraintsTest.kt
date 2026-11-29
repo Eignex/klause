@@ -1,12 +1,11 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.PropagationSession
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -52,11 +51,17 @@ class FlatZincBoolConstraintsTest {
         val negative = compiler.booleanElementView(Lit.make(bool, false))
         val problem = Problem.of(1, compiler.intDomains.size, compiler.intDomains.toTypedArray(), compiler.factors)
 
-        val solutions = BacktrackSolver(problem.bake()).enumerate().toList()
+        val session = PropagationSession(problem)
+        val bounds = listOf(false, true).map { value ->
+            session.pinBool(bool, value)
+            val domains = listOf(session.intDomain(positive), session.intDomain(negative))
+            session.popLast()
+            domains.map { it.min to it.max }
+        }
 
         assertEquals(
-            setOf(listOf(false, 0L, 1L), listOf(true, 1L, 0L)),
-            solutions.map { listOf(it.boolValue(bool), it.intValue(positive), it.intValue(negative)) }.toSet(),
+            listOf(listOf(0L to 0L, 1L to 1L), listOf(1L to 1L, 0L to 0L)),
+            bounds,
         )
     }
 
