@@ -204,10 +204,12 @@ internal class DifferenceGraph(val numVars: Int) {
         active: BooleanArray? = null,
         reversed: Boolean = false,
         cancelled: () -> Boolean = { false },
+        onWork: ((Long) -> Unit)? = null,
     ): ShortestPaths {
         require(source in 0 until numVars) { "source node $source is outside a $numVars-node graph" }
         val dist = LongArray(numVars)
         val reachable = BooleanArray(numVars)
+        onWork?.invoke(numVars * 2L)
         reachable[source] = true
         var untilPoll = POLL_INTERVAL
         repeat(numVars) {
@@ -216,7 +218,10 @@ internal class DifferenceGraph(val numVars: Int) {
             for (e in 0 until size) {
                 if (--untilPoll <= 0) {
                     untilPoll = POLL_INTERVAL
-                    if (cancelled()) return ShortestPaths.Abandoned
+                    if (cancelled()) {
+                        onWork?.invoke(e.toLong())
+                        return ShortestPaths.Abandoned
+                    }
                 }
                 if (active != null && !active[e]) continue
                 val u = if (reversed) to[e] else from[e]
@@ -229,6 +234,7 @@ internal class DifferenceGraph(val numVars: Int) {
                     changed = true
                 }
             }
+            onWork?.invoke(size.toLong())
             if (!changed) return ShortestPaths.Found(dist, reachable)
         }
         return ShortestPaths.Infeasible

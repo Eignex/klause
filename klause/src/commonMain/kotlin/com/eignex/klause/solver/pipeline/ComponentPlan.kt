@@ -69,6 +69,7 @@ class ComponentPlan internal constructor(
     private val installedFragment: Problem? = null,
     internal val encodingDecline: EncoderDecline? = null,
     internal val encodingFailure: EncoderFailure? = null,
+    private val installedTarget: EncodingTarget = EncodingTarget.LINEAR,
 ) {
     init {
         factorProjections.requireSource(source)
@@ -132,6 +133,7 @@ class ComponentPlan internal constructor(
                 fragment.rebindEncoding(spec, Array(kept.size) { fragment.factors[kept[it]] },
                     fragment.impliedFactorMask?.let { mask -> BooleanArray(kept.size) { mask[kept[it]] } })
             },
+            installedTarget = installedTarget,
         )
     }
 
@@ -208,6 +210,7 @@ class ComponentPlan internal constructor(
 
     private fun selectedTheoryFactorIndices(): List<Int> = factorOwners.indices.filter {
         encodingFactors[it] || (theoryPipeline != ProblemPipeline.FINITE_CP &&
+            installedTarget != EncodingTarget.DIFFERENCE &&
             factorOwners[it] == FactorOwner.SHARED)
     }
 
@@ -250,13 +253,13 @@ class ComponentPlan internal constructor(
         var decline: EncoderDecline? = null
         var failure: EncoderFailure? = null
         val fragment = if (appended) {
-            selection.linearTheoryModel(EncodingTarget.LINEAR, selectedTheoryFactorIndices(), cancellation = cancellation,
+            selection.linearTheoryModel(installedTarget, selectedTheoryFactorIndices(), cancellation = cancellation,
                 onDecline = { decline = it }, completeFiniteConditions = true, onFailure = { failure = it })
         } else installedFragment?.let { it.rebindEncoding(spec, it.factors, it.impliedFactorMask) }
         return ComponentPlan(spec, intOwners, factorOwners,
             if (appended && hasTheoryComponent && fragment == null) ProblemPipeline.UNSUPPORTED_OPEN
             else theoryPipeline,
-            unplaceable, selection, encodingFactors, fragment, decline, failure)
+            unplaceable, selection, encodingFactors, fragment, decline, failure, installedTarget)
     }
 
     private fun requireSamePrefix(spec: Problem, count: Int) {
@@ -325,7 +328,7 @@ class ComponentPlan internal constructor(
         if (source === mapping.source && factorProjections === projections &&
             projections.providers === FactorProjectionProviders.Default && encodingDecline == null &&
             hasTheoryComponent && installedFragment != null
-        ) RetainedLinearEncoding(mapping, EncodingTarget.LINEAR, installedFragment) else null
+        ) RetainedLinearEncoding(mapping, installedTarget, installedFragment) else null
 
     private fun requireBelongsTo(spec: Problem) {
         require(spec === source) {
@@ -539,7 +542,9 @@ internal fun Problem.buildComponentPlan(
         else if (preparationStopped || stop() || linearDecline == EncoderDecline.RESOURCE ||
             differenceDecline == EncoderDecline.RESOURCE) EncoderDecline.RESOURCE
         else linearDecline ?: differenceDecline ?: fullLinearDecline ?: fullDifferenceDecline,
-        if (route == ProblemPipeline.UNSUPPORTED_OPEN) failures[EncodingTarget.LINEAR] else null)
+        if (route == ProblemPipeline.UNSUPPORTED_OPEN) failures[EncodingTarget.LINEAR] else null,
+        installedTarget = if (installed != null && installed === differenceFragment)
+            EncodingTarget.DIFFERENCE else EncodingTarget.LINEAR)
 }
 
 private fun Problem?.exactLinearRoute(): ProblemPipeline? = when {

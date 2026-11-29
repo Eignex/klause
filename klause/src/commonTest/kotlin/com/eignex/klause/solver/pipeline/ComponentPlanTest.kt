@@ -24,6 +24,7 @@ import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncodedTheoryFactor
 import com.eignex.klause.theory.Encoder
+import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget
@@ -310,6 +311,27 @@ class ComponentPlanTest {
         val plan = appended.componentPlan(preferFinite = true)
 
         assertFailsWith<IllegalArgumentException> { plan.withoutAppendedFactor(unrelated) }
+    }
+
+    @Test
+    fun `an installed difference encoder should constrain an improving cutoff`() {
+        val bounds = Bits.full(2)
+        val minimum = Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0)
+        val placeholder = Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1)
+        val source = Problem(0, IntBounds.fromModelBounds(LongArray(2), LongArray(2), bounds, bounds),
+            arrayOf(minimum, placeholder))
+        val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
+            if (factor === minimum && target == EncodingTarget.LINEAR) {
+                Encoder(EncoderSupport.EQUIVALENT) { _, _ -> EncoderDecline.UNSUPPORTED }
+            } else BuiltInEncoderProvider.select(factor, target)
+        })
+        val original = source.componentPlan(providers.prepare(source))
+        val cutoff = source.withFactors(arrayOf(minimum, Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -1)))
+        val tightened = original.forObjectiveRound(cutoff, appended = true)
+
+        tightened.search(cutoff, emptyMap()).use { planned ->
+            assertIs<ComponentResult.Conflict>(planned.session.initialize())
+        }
     }
 
     @Test

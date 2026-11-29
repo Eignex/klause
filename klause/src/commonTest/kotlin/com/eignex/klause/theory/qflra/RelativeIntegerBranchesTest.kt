@@ -9,12 +9,18 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.RegisteredTheoryDecision
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponentSet
+import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.solver.search.SourceBoundAtom
+import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.minus
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -132,7 +138,8 @@ class RelativeIntegerBranchesTest {
         assertIs<SearchRunEvent.Satisfied>(session.openRun(1).next())
     }
 
- unsafe source bounds`() {
+    @Test
+    fun `relative preparation should decline unsafe source bounds`() {
         val source = DifferenceFragment(
             listOf(
                 DifferenceEdge(0, 1, Long.MAX_VALUE),
@@ -141,6 +148,24 @@ class RelativeIntegerBranchesTest {
         )
 
         assertNull(RelativeIntegerBranches.create(source, 1, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a reverse registered atom should refine the active relative side`() {
+        val source = DifferenceFragment(listOf(DifferenceEdge(0, 1, 3), DifferenceEdge(1, 0, 0)))
+        val brancher = assertNotNull(RelativeIntegerBranches.create(source, 1, ExecutionControl.Never))
+        val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(1))
+        val terms = listOf(SourceBoundTerm(SearchIntValue(0), BigFraction.ONE.negated()),
+            SourceBoundTerm(SearchIntValue(1), BigFraction.ONE))
+        val lower = assertNotNull(SourceBoundAtom.side(terms, BigFraction.ofLong(2), upper = false))
+        val upper = assertNotNull(SourceBoundAtom.side(terms, BigFraction.ONE, upper = true))
+        val named = assertNotNull(session.registerAtom(lower, upper))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Theory(named.negative)))
+
+        val branch = assertNotNull(brancher.nextBranch(session, ExecutionControl.Never)).first()
+
+        val decision = assertIs<RegisteredTheoryDecision>(assertIs<SearchDecision.Theory>(branch).decision)
+        assertEquals(BigFraction.ZERO, assertIs<SourceBoundAtom>(decision.payload).threshold)
     }
 
     @Test
