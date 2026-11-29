@@ -62,6 +62,7 @@ import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.util.HexFormat
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource.Monotonic
 
 internal object RootMultiplierProfile {
@@ -357,7 +358,7 @@ private class BoundConsumer(
     private val constant: Long,
     private val grant: Long,
     private val stop: ExecutionControl,
-    private val start: kotlin.time.TimeMark,
+    private val start: TimeMark,
 ) {
     private val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n]
     private val units = entries.toLong() + model.numVars + model.m
