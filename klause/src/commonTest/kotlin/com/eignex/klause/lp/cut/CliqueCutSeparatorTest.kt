@@ -2,18 +2,22 @@ package com.eignex.klause.lp.cut
 
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Cut
+import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class CliqueCutSeparatorTest {
@@ -48,5 +52,77 @@ class CliqueCutSeparatorTest {
         val cut = cuts.first { it.rel == Relation.LE }
         assertEquals(1L, cut.rhs)
         assertEquals(setOf(0, 1, 2, 3), cliqueVars(r, cut))
+    }
+
+    @Test
+    fun `separator should retain signed binary premises for an edge only cut`() {
+        val literals = IntArray(4) { Lit.make(it, positive = it % 2 == 0) }
+        val factors = buildList<Factor> {
+            for (i in literals.indices) for (j in i + 1 until literals.size) {
+                add(Clause(intArrayOf(Lit.negate(literals[i]), Lit.negate(literals[j]))))
+            }
+        }
+        val p = Problem(numBoolVars = 4, numIntVars = 0, intDomains = emptyArray(), factors = factors.toTypedArray())
+        val objective = LinearObjective(boolWeights = longArrayOf(-1, 1, -1, 1))
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, objective).build(session)
+        val solution = requireNotNull(RevisedSimplex(r.model).solve())
+
+        val cut = CliqueCutSeparator().separate(CutContext(p, r, solution.primal, session)).single()
+        val mapped = assertNotNull(SharedCut.fromCut(cut, r)?.toCut(r))
+
+        assertEquals(Relation.LE, mapped.rel)
+        assertEquals(-1L, mapped.rhs)
+        assertEquals(
+            mapOf(0 to 1L, 1 to -1L, 2 to 1L, 3 to -1L),
+            mapped.cols.indices.associate { r.colVarId[mapped.cols[it]] to mapped.coeffs[it] },
+        )
+        val facts = assertNotNull(mapped.provenance).facts
+        assertEquals(6, facts.size)
+        assertTrue(facts.all { it.global && it.premise is CutPremise.Row })
+    }
+
+    @Test
+    fun `separator should find both overlapping cliques without joining nonadjacent literals`() {
+        val p = Problem(
+            numBoolVars = 4,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf<Factor>(excl(0, 1), excl(0, 2), excl(1, 2), excl(0, 3), excl(1, 3)),
+        )
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(4))).build(session)
+
+        val cuts = CliqueCutSeparator().separate(CutContext(p, r, DoubleArray(r.model.n) { 0.5 }, session))
+
+        assertEquals(setOf(setOf(0, 1, 2), setOf(0, 1, 3)), cuts.map { cliqueVars(r, it) }.toSet())
+        assertEquals(2, cuts.size)
+    }
+
+    @Test
+    fun `separator should use lower pseudo Boolean rows as signed conflicts`() {
+        val x = Lit.make(0, true)
+        val y = Lit.make(1, true)
+        val z = Lit.make(2, true)
+        val p = Problem(
+            numBoolVars = 3,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf<Factor>(
+                PseudoBoolean(longArrayOf(-1, 1), intArrayOf(x, y), PbOp.GE, 0),
+                PseudoBoolean(longArrayOf(-1, -1), intArrayOf(x, z), PbOp.GE, -1),
+                PseudoBoolean(longArrayOf(1, -1), intArrayOf(y, z), PbOp.GE, 0),
+            ),
+        )
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(3))).build(session)
+
+        val cut = CliqueCutSeparator().separate(CutContext(p, r, DoubleArray(r.model.n) { 0.5 }, session)).single()
+
+        assertEquals(0L, cut.rhs)
+        assertEquals(
+            mapOf(0 to 1L, 1 to -1L, 2 to 1L),
+            cut.cols.indices.associate { r.colVarId[cut.cols[it]] to cut.coeffs[it] },
+        )
     }
 }
