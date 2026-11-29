@@ -98,8 +98,9 @@ term false.
 
 Schema integer `abs` and `realAbs`, FlatZinc `int_abs`, SMT-LIB integer `abs` and XCSP3
 `abs`/`dist` retain [absolute-value relations](02-model.md#absolute-value-relations).
-Wide SMT operands use `AffineAbs`; FlatZinc floats use `RealAbs`. SMT-LIB real `abs`
-is unsupported; the other file formats have no absolute-value syntax.
+Wide SMT-LIB and XCSP3 operands can use `AffineAbs`. FlatZinc floats use `RealAbs`.
+SMT-LIB real `abs` is unsupported, and the other file formats have no absolute-value
+syntax.
 
 ## Execution metadata
 
@@ -366,8 +367,10 @@ Shared `lowering` helpers on `ProblemBuilder` construct finite integer auxiliari
 affine defining equalities, Boolean-to-integer channels and native arithmetic and
 selection relations for the schema and XCSP3 frontends. Schema lifting retains its
 name-based `Affine` fold and checked 32-bit admission, converting to ID-based
-`LinComb` only at materialization. Frontends choose auxiliary domains and retain
-source names, diagnostics and definition hints.
+`LinComb` only at materialization. Shared helpers compute bounds without wrapping.
+Schema lifting reports a materialization error when a native product or absolute
+value requires a result beyond one signed-word column. Frontends retain source
+names, diagnostics and definition hints.
 
 ### Integer division
 

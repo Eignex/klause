@@ -41,11 +41,13 @@ import com.eignex.klause.schema.div
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.iff
 import com.eignex.klause.schema.le
+import com.eignex.klause.schema.ne
 import com.eignex.klause.schema.plus
 import com.eignex.klause.schema.rem
 import com.eignex.klause.schema.times
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.skema.SchemaDef
+import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -179,6 +181,31 @@ class CompilerLiftTest {
         val domain = lowering.domainOf(sum)
 
         assertEquals(IntDomain(1, 1), domain)
+    }
+
+    @Test
+    fun `schema products outside the signed word should report a materialization error`() {
+        class S : VariableSchema() {
+            val x by intVar(0L, 4294967296L)
+            val y by intVar(0L, 4294967296L)
+            val relation by constraint { (x * y) eq 1 }
+        }
+
+        val error = assertFailsWith<CheckedLongOverflowException> { S().compile() }
+
+        assertTrue(error.message.orEmpty().contains("IntMul cannot materialize"))
+    }
+
+    @Test
+    fun `schema absolute values outside the signed word should report a materialization error`() {
+        class S : VariableSchema() {
+            val x by intVar(Long.MIN_VALUE, -1L)
+            val relation by constraint { x.abs() ne 1 }
+        }
+
+        val error = assertFailsWith<IllegalArgumentException> { S().compile() }
+
+        assertTrue(error.message.orEmpty().contains("IntAbs cannot materialize"))
     }
 
     @Test
