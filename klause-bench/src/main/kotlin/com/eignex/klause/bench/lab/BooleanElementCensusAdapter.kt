@@ -98,7 +98,7 @@ internal object BooleanElementCensusSuite : BenchSuite {
                 id = key,
                 parameters = mapOf("sources" to recordJson.encodeToString(cases),
                     "compile-timeout-sec" to "$compileTimeout"),
-                resources = BenchResources(1, memory, batchSize * (compileTimeout + 10L) + 30),
+                resources = BenchResources(1, memory.toLong(), batchSize * (compileTimeout + 10L) + 30),
                 inputs = inputs.values.toList(),
                 attributes = mapOf("suite" to suite, "problem" to "census/$batch", "format" to format.name,
                     "comparisonKey" to key, "pairKey" to key, "recordSchema" to "boolean-element-census-v1"),
