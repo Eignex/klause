@@ -27,6 +27,9 @@ Solver records retain reported numerical LP authority, objective tolerance and o
 bound/gap metadata. Independent source validation remains separate from those reported claims.
 `param.source-absolute-tolerance` and `param.source-relative-tolerance` forward the CLI's
 source feasibility tolerance flags.
+`param.source-absolute-optimality-tolerance`, `param.source-relative-optimality-tolerance`,
+`param.source-infinite-bound`, `param.source-small-coefficient` and
+`param.source-large-coefficient` forward the matching CLI source policy flags.
 `param.source-tolerance-envelope=true` forwards the CLI's opt-in absolute MPS tolerance
 envelope control; its accepted-set bounds retain a separate scope from nominal bounds.
 
