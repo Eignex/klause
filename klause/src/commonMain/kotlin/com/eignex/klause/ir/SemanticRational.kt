@@ -36,9 +36,9 @@ class SemanticRational private constructor(
         fun of(numerator: BigInt, denominator: BigInt = BIG_ONE): SemanticRational =
             SemanticRational(BigFraction.of(numerator, denominator))
 
-        internal fun fromFraction(value: BigFraction): SemanticRational = when (value) {
-            BigFraction.ZERO -> ZERO
-            BigFraction.ONE -> ONE
+        internal fun fromFraction(value: BigFraction): SemanticRational = when {
+            value === BigFraction.ZERO -> ZERO
+            value === BigFraction.ONE -> ONE
             else -> SemanticRational(value)
         }
     }
