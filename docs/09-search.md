@@ -514,9 +514,10 @@ parent depth and active age, and it is replayed in chronological order.
 
 The optional `lp-depth-variable=true` mode uses formed histories to select a
 variable at the live depth. The search checks two recent, stable gains on each
-side, two observed prunes on one side and two observed opens on the other. The
-conservative prune prediction must reach the current cutoff, while the upper
-open prediction stays below it. The same parent-gap and scope checks apply.
+side and two recent completed outcomes on each side. The lower gain on the
+predicted prune side must reach the current cutoff, while the upper gain on
+the other side stays below it. Completed outcomes must agree with or tie the
+predicted prune direction. The same parent-gap and scope checks apply.
 Among admissible alternatives, the greatest conservative excess over the
 cutoff leads, unless the ordinary selected variable already qualifies.
 Pooled assignments keep precedence. The ordinary exhaustive adjacent branch

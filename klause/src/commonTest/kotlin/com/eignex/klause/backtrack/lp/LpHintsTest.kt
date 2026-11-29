@@ -143,7 +143,7 @@ class LpHintsTest : RuntimeInitializedTest() {
     @Test
     fun `formed child evidence changes the committed variable only when applied`() {
         val costs = listOf(false, true).map { apply ->
-            checkRecoveredVariable(apply, opposedOutcomes = true, expectedChoice = apply,
+            checkRecoveredVariable(apply, downPruned = false, upPruned = true, expectedChoice = apply,
                 expectedCommit = if (apply) "COMMIT_CHANGED" else "COMMIT_WITHHELD_CHANGED")
         }
 
@@ -151,13 +151,21 @@ class LpHintsTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `formed variable advice needs two opposite completed outcomes on both sides`() {
-        checkRecoveredVariable(apply = true, opposedOutcomes = false, expectedChoice = false, expectedCommit = null)
+    fun `cutoff separation can rank a variable when completed outcomes tie`() {
+        checkRecoveredVariable(apply = true, downPruned = false, upPruned = false, expectedChoice = true,
+            expectedCommit = "COMMIT_CHANGED")
+    }
+
+    @Test
+    fun `cutoff separation keeps the ordinary variable when completed outcomes disagree`() {
+        checkRecoveredVariable(apply = true, downPruned = true, upPruned = false, expectedChoice = false,
+            expectedCommit = null)
     }
 
     private fun checkRecoveredVariable(
         apply: Boolean,
-        opposedOutcomes: Boolean,
+        downPruned: Boolean,
+        upPruned: Boolean,
         expectedChoice: Boolean,
         expectedCommit: String?,
     ): Long {
@@ -183,7 +191,7 @@ class LpHintsTest : RuntimeInitializedTest() {
                 hints.beginNode(4, 10.0)
                 hints.record(relaxation, point, DoubleArray(0))
                 hints.recordObjective(relaxation, if (up) 12.0 else 1.0)
-                hints.recordOutcome(up || !opposedOutcomes, relaxation)
+                hints.recordOutcome(if (up) upPruned else downPruned, relaxation)
                 hints.finishNode(trail.state)
             }
         }

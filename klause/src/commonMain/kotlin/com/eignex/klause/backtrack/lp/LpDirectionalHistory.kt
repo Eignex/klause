@@ -340,22 +340,28 @@ internal class LpDirectionalHistory(
         if (!live() || depthFormations?.containsKey(depthContextKey(variable, depth)) != true) return Double.NaN
         val restored = depthJournal?.restore(variable, depth, node, current = ::live) ?: return Double.NaN
         if (!reliableDepth(restored, variable, value)) return Double.NaN
-        charge(16L)
+        charge(24L)
         if (!live()) return Double.NaN
-        val down = outcomeRate(restored.down)
-        val up = outcomeRate(restored.up)
-        if (!((down == 1.0 && up == 0.0) || (up == 1.0 && down == 0.0))) return Double.NaN
-        val preferUp = up == 1.0
+        if (!outcomeRate(restored.down).isFinite() || !outcomeRate(restored.up).isFinite()) return Double.NaN
         val gap = cutoff - objective
+        if (!gap.isFinite() || gap <= 0.0) return Double.NaN
         val fraction = value - floor(value)
-        val pruneSide = if (preferUp) restored.up.gain * (1.0 - fraction) else restored.down.gain * fraction
-        val open = if (preferUp) restored.down else restored.up
-        val openSide = maxOf(open.latest, open.previous) * if (preferUp) fraction else 1.0 - fraction
-        if (!gap.isFinite() || gap <= 0.0 || !pruneSide.isFinite() || !openSide.isFinite() ||
-            pruneSide < gap || openSide >= gap || !live()
-        ) return Double.NaN
+        val upDistance = 1.0 - fraction
+        val downLower = restored.down.gain * fraction
+        val upLower = restored.up.gain * upDistance
+        val downUpper = maxOf(restored.down.latest, restored.down.previous) * fraction
+        val upUpper = maxOf(restored.up.latest, restored.up.previous) * upDistance
+        if (!downLower.isFinite() || !upLower.isFinite() || !downUpper.isFinite() || !upUpper.isFinite()) {
+            return Double.NaN
+        }
+        val preferUp = when {
+            upLower >= gap && downUpper < gap -> true
+            downLower >= gap && upUpper < gap -> false
+            else -> return Double.NaN
+        }
+        if (!live()) return Double.NaN
         val preferred = preferred(restored, value, cutoff, version)
-        return if (live() && preferred == preferUp) pruneSide - gap else Double.NaN
+        return if (live() && preferred == preferUp) (if (preferUp) upLower else downLower) - gap else Double.NaN
     }
 
     internal inline fun forEachCandidate(crossinline current: () -> Boolean, crossinline visit: (VarRef) -> Unit) {
