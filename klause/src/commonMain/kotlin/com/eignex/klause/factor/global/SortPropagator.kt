@@ -229,7 +229,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
     }
 
     private fun collectSccMembers() {
-        sccOffsets.fill(0, endIndex = currentScc)
+        sccOffsets.fill(0, toIndex = currentScc)
         for (component in sccNumbers) sccOffsets[component]++
         for (c in 1 until currentScc) sccOffsets[c] += sccOffsets[c - 1]
         sccOffsets[currentScc] = n
