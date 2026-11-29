@@ -213,3 +213,10 @@ smtlib-transcendental-confirmation-v1/integer-log-sum
 smtlib-transcendental-confirmation-v1/inverse-loop-gap
 smtlib-transcendental-confirmation-v1/selected-temperature
 smtlib-transcendental-confirmation-v1/shifted-oscillator
+
+# #4654 frozen first use includes both sizes of both families and their related encodings.
+# Custody: https://github.com/Eignex/klause/issues/4695#issuecomment-7245980341
+klause-generated-4654-v1/library-coverage-18
+klause-generated-4654-v1/library-coverage-30
+klause-generated-4654-v1/crossbar-capacity-14
+klause-generated-4654-v1/crossbar-capacity-23
