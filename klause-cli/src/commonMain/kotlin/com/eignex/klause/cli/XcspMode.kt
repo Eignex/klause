@@ -3,6 +3,8 @@ package com.eignex.klause.cli
 import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.formats.xcsp3.xcsp3Semantics
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.util.io.openTextFile
@@ -20,7 +22,12 @@ internal object Xcsp3Mode : CliMode {
             val overrides = common.sourceOverrides(xcsp3Semantics)
             // Parsing only reads; the base bake runs as presolve step 0, bounded by the presolve deadline.
             val parsed = openTextFile(path).useSource { source ->
-                Xcsp3.parse(source, common.config.problemSettings(), semanticOverrides = overrides)
+                val fold = common.presolve?.let(PresolveConfig::parse)
+                    ?.overrides?.get(PresolvePass.FOLD_COMPARISON_CLAUSES) != false
+                Xcsp3.parseComparisonExperiment(
+                    source, common.config.problemSettings(), semanticOverrides = overrides,
+                    foldComparisonClauses = fold,
+                )
             }
             cliLogger(common.verbose).v {
                 "parsed ${fileName(path)}: bool=${parsed.problem.numBoolVars} int=${parsed.problem.numIntVars} " +

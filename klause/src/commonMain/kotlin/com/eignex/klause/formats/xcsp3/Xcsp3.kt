@@ -66,14 +66,26 @@ object Xcsp3 {
     ): Xcsp3Problem = parse(source, settings, semanticOverrides, ExecutionControl.Never)
 
     /** Decode and lower a streamed XCSP3 [source]; [recoveryCancellation] stops optional collective recovery. */
-    @Suppress("SwallowedException")
     fun parse(
         source: CharSource,
         settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         semanticOverrides: SemanticOverrides = SemanticOverrides(),
         recoveryCancellation: ExecutionControl,
+    ): Xcsp3Problem = parseComparisonExperiment(source, settings, semanticOverrides, recoveryCancellation)
+
+    /** Lower an XCSP3 source with an explicit comparison-clause treatment and observe candidate widths. */
+    @Suppress("SwallowedException", "LongParameterList")
+    fun parseComparisonExperiment(
+        source: CharSource,
+        settings: ProblemSettings = KlauseConfig.current.problemSettings(),
+        semanticOverrides: SemanticOverrides = SemanticOverrides(),
+        recoveryCancellation: ExecutionControl = ExecutionControl.Never,
+        foldComparisonClauses: Boolean = true,
+        comparisonCandidate: ((Int) -> Unit)? = null,
     ): Xcsp3Problem = try {
         Compiler.Builder(settings, xcsp3Semantics.resolve(semanticOverrides), recoveryCancellation).run {
+            this.foldComparisonClauses = foldComparisonClauses
+            this.comparisonCandidate = comparisonCandidate
             val reader = XmlReader(source)
             reader.openRoot()
             // Single forward pass over `<instance>`'s children keeps the container order and tolerates

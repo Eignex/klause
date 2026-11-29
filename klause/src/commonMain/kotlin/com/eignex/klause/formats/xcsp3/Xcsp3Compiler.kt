@@ -110,6 +110,8 @@ internal object Compiler {
         internal val varIds = LinkedHashMap<String, Int>() // resolved name (incl. array cells) -> int var id
         internal val arrayDims = HashMap<String, IntArray>() // array id -> declared dimension sizes
         internal val problemBuilder = ProblemBuilder(settings, semantics)
+        internal var foldComparisonClauses = true
+        internal var comparisonCandidate: ((Int) -> Unit)? = null
         internal val domains get() = problemBuilder.intDomains
         private val affineDistinctness = Xcsp3AffineDistinctness()
         private val divModOperands = HashMap<FExpr, Int>()

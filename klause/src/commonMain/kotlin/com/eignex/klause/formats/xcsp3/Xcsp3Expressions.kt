@@ -291,7 +291,16 @@ private fun Compiler.Builder.postComparisonClause(node: FExpr): Boolean {
     val ops = comparisons.ops
     val bounds = comparisons.bounds
     when {
-        vars.size >= 2 -> factors.add(ComparisonClause(vars.toIntArray(), ops.toTypedArray(), bounds.toLongArray()))
+        vars.size >= 2 -> {
+            comparisonCandidate?.invoke(vars.size)
+            if (foldComparisonClauses) {
+                factors.add(ComparisonClause(vars.toIntArray(), ops.toTypedArray(), bounds.toLongArray()))
+            } else {
+                factors.add(Clause(IntArray(vars.size) { i ->
+                    reifyLinear(longArrayOf(1L), intArrayOf(vars[i]), ops[i], bounds[i])
+                }))
+            }
+        }
         !comparisons.hasConstant -> return false
         vars.size == 1 -> factors.add(Linear(longArrayOf(1L), vars.toIntArray(), ops.single(), bounds.single()))
         else -> factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))

@@ -53,7 +53,12 @@ internal fun PresolveInvocation?.recordStructuralImpact(
     limit: Int,
     token: ExecutionControl,
 ) {
-    if (this == null || limit == 0 || (pass != "affine" && pass != "structural" && pass != "extensional")) return
+    if (this == null) return
+    if (pass == PresolvePass.FOLD_COMPARISON_CLAUSES.id) {
+        structuralImpact = mapOf("ComparisonClausesFolded" to added.size.toLong())
+        return
+    }
+    if (limit == 0 || (pass != "affine" && pass != "structural" && pass != "extensional")) return
     val view = StructuralImpactView(limit, token)
     for (id in dropped) {
         if (!view.factor("Removed", problem.factors[id], problem)) break
