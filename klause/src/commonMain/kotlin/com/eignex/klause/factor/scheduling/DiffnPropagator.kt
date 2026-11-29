@@ -152,14 +152,22 @@ internal class DiffnPropagator(
         fun literals(): IntArray = out.toIntArray()
     }
 
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this] ?: collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0)
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
+        state.propagatorFailures[this]?.let { return it }
+        if (!varSize) pairConflictReason(state)?.let { return it }
+        return collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0)
+    }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         state.propagatorFailures.remove(this)
         if (n < 2) return true
         // Forced overlap can survive without a compulsory part. Empty strict boxes also require separation.
-        if ((varSize || hasDegenerateFixedSize) && !checkPairOverlaps(state)) return false
+        if (varSize || hasDegenerateFixedSize) {
+            pairConflictReason(state)?.let {
+                state.propagatorFailures[this] = it
+                return false
+            }
+        }
         return Sweep(state, xAxis = true).run() && Sweep(state, xAxis = false).run()
     }
 
@@ -289,7 +297,7 @@ internal class DiffnPropagator(
         }
     }
 
-    private fun checkPairOverlaps(state: PropagationState): Boolean {
+    private fun pairConflictReason(state: PropagationState): IntArray? {
         for (i in 0 until n) {
             state.finiteWork.check()
             val wI = x.minimum(state, i)
@@ -301,12 +309,11 @@ internal class DiffnPropagator(
                 val hJ = y.minimum(state, j)
                 if (nonStrict && (x.canVanish(state, j, wJ) || y.canVanish(state, j, hJ))) continue
                 if (!forcedOverlap(state, x, i, j, wI, wJ) || !forcedOverlap(state, y, i, j, hI, hJ)) continue
-                state.propagatorFailures[this] = Region(state, state.undo.size, state.currentLevel, xAxis = true)
+                return Region(state, state.undo.size, state.currentLevel, xAxis = true)
                     .apply { pair(i, j) }.literals()
-                return false
             }
         }
-        return true
+        return null
     }
 
     @Suppress("LongParameterList")

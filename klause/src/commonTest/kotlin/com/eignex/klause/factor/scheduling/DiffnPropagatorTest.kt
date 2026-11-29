@@ -258,7 +258,7 @@ class DiffnPropagatorTest {
 
         val result = assertIs<PropagationResult.Implied>(problem.propagate())
 
-        assertEquals(end - 1, result.intMaxOrNullCompat(1))
+        assertEquals(end - 1, result.intValueOrNull(1))
     }
 
     @Test
