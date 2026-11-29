@@ -40,7 +40,7 @@ import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.random.Random
 
-private const val SETTLE_RESTART_PREPARATION_PAUSE = true
+private const val SETTLE_RESTART_PREPARATION_PAUSE = false
 
 // Assignments and payloads belong to each draw; strategy and restart policy belong to the engine. A resumable handle
 // owns the engine exclusively until completion, failure or close. Local search never refutes a model whose
