@@ -130,7 +130,7 @@ class DifferenceSystemPropagatorTest {
     }
 
     private fun packingObjective() = parseFlatZinc(
-            """
+        """
             var 0..20: start;
             var 0..30: finish;
             var 2..30: width;
@@ -151,7 +151,7 @@ class DifferenceSystemPropagatorTest {
             constraint int_lin_eq([1,1,1,-1], [maxWidth,maxHeight,gap,score], 0);
             solve minimize score;
         """.trimIndent(),
-)
+    )
 
     @Test
     fun `a packing objective should count the larger extent twice`() {
@@ -197,6 +197,26 @@ class DifferenceSystemPropagatorTest {
 
         assertTrue(gap in assertNotNull(source).variables)
         assertNull(sources.source(factor, forBoundReason = true, marker = derived))
+    }
+
+    @Test
+    fun `an interrupted aggregate should resume its enclosure bounds`() {
+        val input = packingObjective()
+        val score = input.intVarsByName.getValue("score")
+        val width = input.intVarsByName.getValue("maxWidth")
+        val projection = PropagationProblem(input.problem.bake().withDifferenceSystem())
+        val state = PropagationState(projection, Assumptions.None)
+        val id = projection.problem.factors.indexOfLast { it is Linear && score in it.vars }
+        val aggregate = projection.propagators[id]
+        assertTrue(state.tightenIntMin(width, 7L))
+        state.currentFactor = id
+        state.workLimit = state.work + 1L
+        assertFailsWith<FinitePropagationInterrupted> { aggregate.propagate(state, id) }
+
+        state.workLimit = state.work + 1L
+
+        assertTrue(aggregate.propagate(state, id))
+        assertEquals(14L, state.intDomains[score].min)
     }
 
     @Test

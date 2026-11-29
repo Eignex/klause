@@ -139,6 +139,7 @@ class PropagationState private constructor(
     private var propStamp: IntArray =
         prepared?.propStamp ?: (IntArray(if (usesNativeSat) 8 else problem.numFactors.coerceAtLeast(8)))
     private var propGen: Int = 0
+    internal val propagationGeneration: Int get() = propGen
     internal var propagationSchedule: PropagationSchedule? = null
 
     // Grows [propStamp] as learned clauses raise the factor count, and wraps [propGen] safely on overflow.

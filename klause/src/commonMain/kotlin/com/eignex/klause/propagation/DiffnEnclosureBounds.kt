@@ -113,6 +113,7 @@ internal class DiffnEnclosureBounds {
         val seen = HashSet<EnclosureTerms>()
         val premises = IntHashSet()
         for (absolute in absolutePositions) {
+            if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
             val coefficient = c.coefficients.at(absolute)
             if (coefficient == 0L || coefficient > Long.MAX_VALUE / 2L || coefficient < -(Long.MAX_VALUE / 2L)) {
                 continue
@@ -164,6 +165,15 @@ internal class EnclosurePropagator(
         var reverse: LongArray? = null
         var enclosureConflict = false
         var conflictReason: IntArray? = null
+        var pausedGeneration = -1
+        var pausedPropagations = 0L
+        var pausedUndoSize = 0
+        var startPropagations = 0L
+        var next = 0
+
+        fun canResume(state: PropagationState): Boolean =
+            pausedGeneration == state.propagationGeneration && pausedPropagations == state.propagations &&
+                pausedUndoSize == state.undoTop
 
         fun coefficients(source: LongArray, reversed: Boolean): LongArray = if (reversed) {
             reverse ?: LongArray(source.size) { -source[it] }.also { reverse = it }
@@ -174,17 +184,34 @@ internal class EnclosurePropagator(
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val work = (state.refPayload[factorId] as? Work) ?: Work().also { state.refPayload[factorId] = it }
+        val resumed = work.canResume(state)
+        work.pausedGeneration = -1
         work.enclosureConflict = false
         work.conflictReason = null
-        if (!original.propagate(state, factorId)) return false
-        for (terms in bounds) {
-            state.checkFiniteWork()
-            val coefficients = work.coefficients(original.coeffs, terms.reverse)
-            val bound = if (terms.reverse) -original.bound else original.bound
-            if (!propagateBound(state, work, coefficients, bound, terms, terms.a) ||
-                !propagateBound(state, work, coefficients, bound, terms, terms.b)
-            ) return false
+        if (!resumed) {
+            work.next = 0
+            work.startPropagations = state.propagations
+            if (!original.propagate(state, factorId)) return false
         }
+        try {
+            while (work.next < bounds.size) {
+                state.checkFiniteWork()
+                val terms = bounds[work.next]
+                val coefficients = work.coefficients(original.coeffs, terms.reverse)
+                val bound = if (terms.reverse) -original.bound else original.bound
+                if (!propagateBound(state, work, coefficients, bound, terms, terms.a) ||
+                    !propagateBound(state, work, coefficients, bound, terms, terms.b)
+                ) return false
+                work.next++
+            }
+        } catch (interrupted: FinitePropagationInterrupted) {
+            work.pausedGeneration = state.propagationGeneration
+            work.pausedPropagations = state.propagations
+            work.pausedUndoSize = state.undoTop
+            throw interrupted
+        }
+        // Dirty wakes from an interrupted pass may have merged into its queued continuation.
+        if (resumed && work.startPropagations != state.propagations) state.propEnq(factorId)
         return true
     }
 
