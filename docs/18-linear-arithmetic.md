@@ -305,8 +305,8 @@ both sides of a candidate in private floating simplex state at the current query
 Its cumulative grant earns credit from ordinary numerical work, and includes
 admission, preparation and the completed or interrupted child solves.
 Completed pairs supply ranking samples even if a later candidate exhausts the batch.
-A two-candidate attempt that exhausts its grant before completing any child
-retires cold two-candidate probes for the invocation. Two distinct parent
+A probe that exhausts its grant without a completed pair retires optional
+probing for the invocation. Two distinct parent
 observations are required for a stable direction. The policy changes the split
 when the challenger’s estimated lower score exceeds the baseline’s estimated
 upper score. The regular traversal owns each child's coverage, strict source

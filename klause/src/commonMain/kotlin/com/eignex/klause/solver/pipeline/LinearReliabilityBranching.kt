@@ -65,7 +65,7 @@ internal class LinearReliabilityBranching(
     private val history = MutableIntObjectMap<History>()
     private var stamp = 0L
     private var probeBatches = 0
-    private var coldPairAvailable = true
+    private var probeAvailable = true
     private var probeWork = 0L
     private var policyWork = 0L
 
@@ -178,8 +178,8 @@ internal class LinearReliabilityBranching(
         candidates: List<LinearFractionalCoordinate>,
         probe: LinearDirectionalProbe,
     ): List<LpDirectionalGain>? {
-        if (candidates.size == 2 && !coldPairAvailable) return null
-        if (probeBatches >= MAX_PROBE_BATCHES || !budget.optionalOperationAvailable || cancellation()) return null
+        if (!probeAvailable || probeBatches >= MAX_PROBE_BATCHES ||
+            !budget.optionalOperationAvailable || cancellation()) return null
         val allocationCapacity = funding.remainingAllocation / PROBE_BYTES_PER_WORK / 8L
         val ordinaryWork = funding.spent - probeWork - policyWork
         val credit = ordinaryWork / WORK_PER_PROBE_CREDIT - probeWork
@@ -196,13 +196,11 @@ internal class LinearReliabilityBranching(
                 budget.observe(preparation = ADMISSION_WORK)
                 observe("ProbeWork", ADMISSION_WORK)
                 val partial = ArrayList<LpDirectionalGain>(candidates.size)
-                var completed = 0
                 var decline: LpProbeDecline? = null
                 val complete = probe(candidates, allowance - ADMISSION_WORK, token) { metrics ->
                     budget.observe(preparation = metrics.preparationWork, floatWork = metrics.solveWork)
                     observe("ProbeWork", metrics.work)
                     observe("ProbeChildren", metrics.completed.toLong())
-                    completed += metrics.completed
                     metrics.gainSample?.let {
                         if (it.candidate == partial.size) partial.add(it.gain)
                     }
@@ -213,9 +211,9 @@ internal class LinearReliabilityBranching(
                 }
                 if (token()) return@runPairing null
                 if (complete != null) return@runPairing complete
-                if (decline == LpProbeDecline.ALLOWANCE && candidates.size == 2 && completed == 0) {
-                    coldPairAvailable = false
-                    observe("ColdPairRetired", 1L)
+                if (decline == LpProbeDecline.ALLOWANCE && partial.isEmpty()) {
+                    probeAvailable = false
+                    observe("ProbesRetired", 1L)
                 }
                 partial.takeIf { it.isNotEmpty() &&
                     (decline == LpProbeDecline.ALLOWANCE || decline == LpProbeDecline.CHILD) }

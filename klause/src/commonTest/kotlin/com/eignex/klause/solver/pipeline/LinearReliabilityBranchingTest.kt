@@ -73,12 +73,12 @@ class LinearReliabilityBranchingTest {
     }
 
     @Test
-    fun `a cold batch that cannot complete one child should keep later cold pairs on fallback`() {
+    fun `a probe without a completed gain pair should keep later proposals on fallback`() {
         val policy = policy()
         var attempts = 0
         val exhausted: LinearDirectionalProbe = { _, _, _, report ->
             attempts++
-            report(LpProbeMetrics(32L, 8_192L, 0, LpProbeDecline.ALLOWANCE))
+            report(LpProbeMetrics(32L, 8_192L, 1, LpProbeDecline.ALLOWANCE))
             null
         }
 
