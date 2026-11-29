@@ -8,6 +8,7 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.engine.LpQueryObservation
+import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
@@ -23,6 +24,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionStrategy
 import com.eignex.klause.solver.pipeline.ObjectiveCoordinateView
 import com.eignex.klause.solver.pipeline.PreparedSourceHints
+import com.eignex.klause.solver.pipeline.pipelineConfigError
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.util.concurrent.Mutex
@@ -103,6 +105,15 @@ object PortfolioBuilder {
                 eligibility.requirements.toString(), eligibility.declines))
         }
         val plan = PortfolioComposition.plan(scenario, facts)
+        if (scenario.btPool != null &&
+            plan.arms.any { it is BacktrackWorkerConfig && it.label == BacktrackArm.CoreGuided.label } &&
+            (objective == null || !CoreGuidedSearch.admits(problem, objective))
+        ) {
+            pipelineConfigError(
+                "bt-arm: core-guided requires a Boolean or integer objective on a model without real variables. " +
+                    "Integer costs require exact feasibility and closed source bounds.",
+            )
+        }
         val residuals = if (scenario.reportLsResiduals) plan.arms.map { it.withLsResiduals() } else plan.arms
         val timed = if (scenario.reportLsPhaseTimes) residuals.map { it.withLsPhaseTimes() } else residuals
         val configs = if (bufferedPublications) timed.map {

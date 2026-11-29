@@ -894,9 +894,11 @@ whose refutation needs search stay. Caller conditions stay attached to every
 augmented query.
 
 Selecting `core-guided` directly also accepts exact integer costs over columns whose
-source bounds are closed on both sides; curated pools admit it only for Boolean
-objectives. A cost `c·x` starts at its cheapest root value and becomes the gaps between
-consecutive root values crossed away from it: each gap is a threshold `[x ≥ v]`, or
+source bounds are closed on both sides when the model has exact feasibility semantics.
+Portfolio selection reports an ineligible pinned `core-guided` arm as a configuration
+error. Curated pools admit it only for Boolean objectives. A cost `c·x` starts at its
+cheapest root value and becomes the gaps between consecutive root values crossed
+away from it: each gap is a threshold `[x ≥ v]`, or
 `[x ≤ v]` when `c < 0`, weighted by `|c|` times the gap. Only the first unspent
 threshold of each column is materialized, so a wide contiguous column can still spend
 the worker's whole allowance one value at a time. Scalar proofs count the full integer
