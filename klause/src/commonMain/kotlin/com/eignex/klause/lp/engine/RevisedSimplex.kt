@@ -961,8 +961,8 @@ internal class RevisedSimplex(
     private fun duals(): DoubleArray {
         // Zero objective (the gated feasibility filter): the duals solve `Bᵀy = 0`, so the whole
         // BTRAN — a full pass over the factors, once per iteration — is a zero vector.
-        if (allZeroCost) {
-            dualValues.fill(0.0)
+        if (profiled(SimplexProfilePhase.ZERO_OBJECTIVE_CHECK) { allZeroCost }) {
+            profiled(SimplexProfilePhase.ZERO_DUAL_CLEAR) { dualValues.fill(0.0) }
             return dualValues
         }
         for (i in 0 until m) dualRhs[i] = cost(basicVar[i])

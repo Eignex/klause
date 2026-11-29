@@ -18,6 +18,8 @@ internal enum class SimplexProfilePhase(val fineClock: Boolean = false) {
     BASIC_VALUES(true),
     SAFE_POINT(true),
     OBJECTIVE_DUALS(true),
+    ZERO_OBJECTIVE_CHECK(true),
+    ZERO_DUAL_CLEAR(true),
     PIVOTAL_ROW(true),
     ENTERING_SPIKE(true),
     DEVEX(true),
