@@ -451,6 +451,9 @@ private fun LpEngine.feasibilityPump(
                     outcome = "PROPOSED"
                     accept(sample)?.let { return it }
                 }
+                if (sample == null && !session.fixpointCancelled &&
+                    components?.continueAfterFailedPinning(session, cancellation) == false
+                ) return null
             }
         } finally {
             primalPropagationWork += session.work

@@ -18,6 +18,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
@@ -37,6 +38,7 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
     private val baked = engine.problem as? BakedProblem
     private var session: Session? = null
     private var retired = false
+    private var bestFixed = -1
 
     // The first immutable layout comes from the ordinary private root session. A subsequent objective changes
     // only costs while the same problem still supplies every root domain.
@@ -156,6 +158,37 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
         val relaxation = base.withModel(revised, sources = base.sourceMap, objectiveConstant = 0L)
         engine.sink.lp.observePrimalPhase("PRIMAL_LP_COMPONENT_LAYOUT", "REUSED", 0L, work)
         return ObjectiveEdit(relaxation, exact, current)
+    }
+
+    fun continueAfterFailedPinning(pinning: PropagationSession, token: ExecutionControl): Boolean {
+        val current = session ?: return true
+        val variables = engine.problem.numIntVars
+        if (!canSpend(variables.toLong())) return true
+        val stride = PollStride()
+        var fixed = 0
+        var inspected = 0L
+        try {
+            for (variable in 0 until variables) {
+                if (stride.due() && token()) return false
+                val domain = pinning.intDomain(variable)
+                if (domain.min == domain.max) fixed++
+                inspected++
+            }
+        } finally {
+            engine.noteNodeOverhead(inspected)
+        }
+        if (token()) return false
+        // Measure the completed native fixpoint, including implied pins and excluding rolled-back probes.
+        if (fixed > bestFixed) {
+            bestFixed = fixed
+            return true
+        }
+        if (!current.source.matches(token)) {
+            decline("SOURCE_CHANGED")
+            return !token()
+        }
+        engine.sink.lp.observePrimalPhase("PRIMAL_PUMP_PROGRESS", "STALLED", 0L, inspected)
+        return false
     }
 
     fun solveRebound(edit: ObjectiveEdit, token: ExecutionControl): FloatLpResult? {

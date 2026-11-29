@@ -130,6 +130,28 @@ class LpPrimalHeuristicsTest {
     }
 
     @Test
+    fun `retained pump should stop repeating unsuccessful native pinning`() {
+        val width = 17
+        val variables = 4 * width
+        val factors = Array<Factor>(variables) { variable ->
+            val first = variable / width * width
+            val next = first + (variable - first + 1) % width
+            Linear(intArrayOf(1, 1), intArrayOf(variable, next), LinearOp.EQ, 1)
+        }
+        val problem = Problem(0, variables, Array(variables) { IntDomain(0, 1) }, factors).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(variables) { 1L })
+        val sink = SolveStatsSink("pump-component-progress")
+
+        val sample = LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+            engine.lpFeasibilityPump(objective, ExecutionControl.Never)
+        }
+
+        assertNull(sample)
+        val pinning = assertNotNull(sink.snapshot().lp.phases["PRIMAL_PUMP_ROUND_ROOT"])
+        assertEquals(2L, pinning.outcomes["PINNING_DECLINED"])
+    }
+
+    @Test
     fun `changed shared root domains should retire pump preparation`() {
         for (hole in listOf(false, true)) {
             val problem = Problem(0, 4, Array(4) { IntDomain(0, if (hole) 2 else 1) }, arrayOf<Factor>(

@@ -517,8 +517,12 @@ keeps that source layout and its root domain identities together. Later pump
 objectives reuse the layout only while those identities hold and every priced
 coordinate is present. A changed source or an exhausted component allowance
 returns to ordinary assembly and solving. Component preparation and each
-optional numerical query leave work for the ordinary fallback. Every proposed
-point still passes native pinning and the pump's acceptance check.
+optional numerical query leave work for the ordinary fallback. A funded
+inspection of a failed native pinning round counts the fixed integer domains at
+its last completed fixpoint, including propagated pins. With the same retained
+source, another failed round must increase the best count to earn another LP
+query. Every proposed point still passes native pinning and the pump's acceptance
+check.
 
 Backoff applies to optional queries for an automatically admitted owner in the
 same CP session with a persistent fixed base or domain-independent retained
