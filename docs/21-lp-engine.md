@@ -284,6 +284,17 @@ An integral objective lattice lets the bound be ceiled. Under exact certificatio
 bounding takes the tighter of the accepted safe and integer bounds. Variable bounds use the same
 argument with a single-column objective.
 
+[RestartedPdhg](../klause/src/commonMain/kotlin/com/eignex/klause/lp/engine/RestartedPdhg.kt)
+proposes multipliers from diagonally preconditioned primal-dual hybrid gradient
+iterations over an immutable LP. Each step projects structural variables onto
+their box and uses the eliminated logical interval to update the row multiplier.
+Restart points draw from the current iterate and the epoch average. The producer
+rebuilds row activities at every step and rebuilds the chosen average's
+activities before installing it. Cancellation and funding stops preserve the
+last committed iterate. Its multiplier snapshots use the unscaled model's row
+coordinates and have authority only after the source bound checker accepts
+them. A residual cost still requires its minimizing side or a verifier repair.
+
 ### Certification mechanisms
 
 When a safe bound is not enough, the dispatcher selects applicable mechanisms under

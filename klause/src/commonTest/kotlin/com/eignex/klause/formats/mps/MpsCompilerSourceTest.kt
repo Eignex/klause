@@ -8,6 +8,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -18,7 +19,8 @@ class MpsCompilerSourceTest {
     fun `a source witness check should reject a violated source row`() {
         val source = assertNotNull(Mps.parse(
             "ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 1\nBOUNDS\n LO B X 0\nENDATA",
-        ).toLinearSourceProblem(SemanticOverrides(feasibilityTolerance = SourceTolerance())))
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
+        ).toLinearSourceProblem())
 
         val witness = source.checkMpsWitness(listOf(BigFraction.ZERO))
 
@@ -113,6 +115,7 @@ class MpsCompilerSourceTest {
             "ROWS\n N COST\n E DEF\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X DEF -1\n" +
                 " M1 'MARKER' 'INTEND'\n Z COST 1 DEF 1.0000000000000001\n" +
                 "BOUNDS\n BV B X\n FR B Z\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         ).toProblem()
 
         assertEquals(1, compiled.columns.count { it.real })
@@ -123,6 +126,7 @@ class MpsCompilerSourceTest {
         val parsed = Mps.parse(
             "ROWS\n N COST\n E DEF\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X DEF -10000000000000001\n" +
                 " M1 'MARKER' 'INTEND'\n Z COST 1 DEF 1\nBOUNDS\n BV B X\n FR B Z\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         )
 
         val compiled = parsed.toProblem()
@@ -139,6 +143,7 @@ class MpsCompilerSourceTest {
         val parsed = Mps.parse(
             "ROWS\n N COST\n E DEF\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X DEF -2.0000000000000002\n" +
                 " M1 'MARKER' 'INTEND'\n Z COST 1 DEF 1.0000000000000001\nBOUNDS\n BV B X\n FR B Z\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         )
 
         val compiled = parsed.toProblem()
@@ -155,6 +160,7 @@ class MpsCompilerSourceTest {
         val parsed = Mps.parse(
             "ROWS\n N COST\n E DEF\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X DEF -3\n" +
                 " M1 'MARKER' 'INTEND'\n Z COST 10000000000000001 DEF 1\nBOUNDS\n BV B X\n FR B Z\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         )
 
         val compiled = parsed.toProblem()
@@ -205,21 +211,20 @@ class MpsCompilerSourceTest {
     }
 
     @Test
-    fun `the source check should reject a point beyond tolerance of a rounded original row`() {
+    fun `the source check should reject a point beyond tolerance of the binary64 row`() {
         val parsed = Mps.parse(
             "ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 3.0000000000000001\nRHS\n RHS R 1\nENDATA",
         )
 
         val compiled = parsed.toProblem()
 
-        assertFalse(compiled.sourceExact)
-        assertEquals("row 'R' coefficient", compiled.sourceDifference)
+        assertTrue(compiled.sourceExact)
         assertNull(assertNotNull(parsed.toLinearSourceProblem())
             .checkMpsWitness(listOf(BigFraction.ofLong(2L).reciprocal())))
     }
 
     @Test
-    fun `the source check should keep the exact objective when a decimal cost rounds`() {
+    fun `a tolerant objective should use the rounded binary64 coefficient`() {
         val parsed = Mps.parse(
             "ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.10000000000000000001 R 3\nRHS\n RHS R 1\nENDATA",
         )
@@ -228,9 +233,8 @@ class MpsCompilerSourceTest {
         val witness = assertNotNull(assertNotNull(parsed.toLinearSourceProblem())
             .checkMpsWitness(listOf(BigFraction.ofLong(3L).reciprocal())))
 
-        assertFalse(compiled.sourceExact)
-        assertEquals("objective coefficient 'X'", compiled.sourceDifference)
-        assertEquals("10000000000000000001/300000000000000000000", witness.objective.toString())
+        assertTrue(compiled.sourceExact)
+        assertEquals(assertNotNull(BigFraction.ofDouble(0.1)) * BigFraction.ofLong(3).reciprocal(), witness.objective)
     }
 
     @Test
@@ -277,6 +281,7 @@ class MpsCompilerSourceTest {
             "ROWS\n N COST\nCOLUMNS\n MARK0 'MARKER' 'INTORG'\n X COST 1\n" +
                 " MARK1 'MARKER' 'INTEND'\n Y COST 0.333333333333333\n" +
                 "BOUNDS\n UP BND X 10000\n UP BND Y 1\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         )
 
         val compiled = parsed.toProblem()
@@ -334,27 +339,21 @@ class MpsCompilerSourceTest {
     }
 
     @Test
-    fun `the tolerance check should reject a large activity rounded onto the row bound`() {
+    fun `the tolerance check should accept a large activity on the rounded row bound`() {
         val source = assertNotNull(Mps.parse(
             "ROWS\n E R\nCOLUMNS\n X R 1.00000000000000011\nRHS\n RHS R 1000000000\nENDATA",
         ).toLinearSourceProblem())
 
         val witness = source.checkMpsWitness(listOf(BigFraction.ofLong(1_000_000_000L)))
 
-        assertNull(witness)
+        assertTrue(assertNotNull(witness).exact)
     }
 
     @Test
-    fun `the tolerance check should read a coefficient past binary64 range at its exact value`() {
-        // The two entries sum to 2e308, which no binary64 holds.
-        val source = assertNotNull(Mps.parse(
-            "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e308\n X R 1e308\nRHS\n RHS R 1\nENDATA",
-        ).toLinearSourceProblem(SemanticOverrides(magnitudes = mpsLiteralMagnitudes)))
+    fun `a coefficient sum outside binary64 should fail tolerant parsing`() {
+        val text = "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e308\n X R 1e308\nRHS\n RHS R 1\nENDATA"
 
-        for ((value, admitted) in listOf(0.0 to true, 1.0 to false)) {
-            assertEquals(admitted,
-                source.checkMpsWitness(listOf(checkNotNull(BigFraction.ofDouble(value)))) != null, "$value")
-        }
+        assertFailsWith<MpsFormatException> { Mps.parse(text) }
     }
 
     @Test

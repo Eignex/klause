@@ -389,11 +389,13 @@ authority.
 ### Handles and exclusive ownership
 
 Local-search handles retain assignment, RNG, factor payloads, restart progress and
-incumbent across slices. The scheduler charges each observed instruction delta once;
-closing or reseeding discards the state. A cancelled slice stays paused and keeps
-exclusive solver ownership. Other searches throw until completion, failure or close;
-portfolio workers use separate solvers. [Sessions](06-sessions.md) define the outer
-lifetime contract.
+incumbent across slices. A pause during restart preparation settles completed
+instructions against the shared allowance before returning to the scheduler. The
+scheduler charges each observed instruction delta once. Closing or reseeding
+discards the state. A cancelled slice stays paused and keeps exclusive solver
+ownership. Other searches throw until completion, failure or close. Portfolio
+workers use separate solvers. [Sessions](06-sessions.md) define the outer lifetime
+contract.
 
 A selected extensional move retains its application cursor across slices. Partial
 payload and definition updates stay private until reconciliation finishes. An

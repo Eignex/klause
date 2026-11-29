@@ -43,8 +43,7 @@ import kotlin.test.assertTrue
 class LocalSearchEngineOptimizationCompletionTest {
     @Test
     fun `numerical completion should improve the original mixed MPS objective`() {
-        val parsed = Mps.parse(
-            """
+        val text = """
             NAME FIXEDCOST
             ROWS
              N COST
@@ -61,10 +60,10 @@ class LocalSearchEngineOptimizationCompletionTest {
              LO BND X 0
              UP BND X 1
             ENDATA
-            """.trimIndent(),
-        )
+        """.trimIndent()
         for (overrides in listOf(SemanticOverrides(), SemanticOverrides(feasibilityTolerance = SourceTolerance()))) {
-            val source = parsed.toProblem(semanticOverrides = overrides)
+            val parsed = Mps.parse(text, overrides)
+            val source = parsed.toProblem()
             val linear = assertNotNull(parsed.toLinearSourceProblem(overrides))
             val objective = checkNotNull(source.objective).toLinearObjective()
             val search = LocalSearchEngine(

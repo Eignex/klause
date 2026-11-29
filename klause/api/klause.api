@@ -2854,7 +2854,9 @@ public final class com/eignex/klause/formats/minizinc/OznParseException : com/ei
 public final class com/eignex/klause/formats/mps/Mps {
 	public static final field INSTANCE Lcom/eignex/klause/formats/mps/Mps;
 	public final fun parse (Lcom/eignex/util/io/CharSource;)Lcom/eignex/klause/formats/mps/MpsModel;
+	public final fun parse (Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/mps/MpsModel;
 	public final fun parse (Ljava/lang/String;)Lcom/eignex/klause/formats/mps/MpsModel;
+	public final fun parse (Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/mps/MpsModel;
 }
 
 public final class com/eignex/klause/formats/mps/MpsColumn {

@@ -900,9 +900,8 @@ class LinearSourceExecutionTest {
     }
 
     private fun openMpsResult(text: String): SourceExecutionResult {
-        val source = checkNotNull(Mps.parse(text).toLinearSourceProblem(
-            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
-        ))
+        val source = checkNotNull(Mps.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
+            .toLinearSourceProblem())
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
             ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
         return SourceSetup.execute(SourceExecutionRequest(invocation,
