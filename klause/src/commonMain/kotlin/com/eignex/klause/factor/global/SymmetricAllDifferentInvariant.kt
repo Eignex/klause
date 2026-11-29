@@ -7,7 +7,9 @@ import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.util.collections.IntArrayList
 
-internal class SymmetricAllDifferentInvariant(private val xs: IntArray, private val indexOffset: Int) : Invariant {
+internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOffset: Int) : Invariant {
+
+    private val indexRange = indexOffset.toLong()..(indexOffset.toLong() + xs.lastIndex)
 
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
         brokenPositions(state, ov = -1, nv = 0L) > 0
@@ -29,28 +31,23 @@ internal class SymmetricAllDifferentInvariant(private val xs: IntArray, private 
         if (!isViolated(state, factorId)) return
         for (i in xs.indices) {
             val v = state.assignment.intValue(xs[i])
-            val target = v - indexOffset
-            if (target < 0 || target >= xs.size) {
+            val want = indexRange.first + i
+            if (v !in indexRange) {
                 val di = state.rootDomains[xs[i]]
-                val pick = (i + indexOffset).toLong().takeIf { it in di } ?: continue
-                if (pick != v) sink.addChannelingIntSet(state, xs[i], pick)
+                if (want in di) sink.addChannelingIntSet(state, xs[i], want)
                 continue
             }
-            val ti = target.toInt()
-            val backVal = state.assignment.intValue(xs[ti])
-            val want = i + indexOffset
-            if (backVal != want.toLong()) {
-                if (want.toLong() in state.rootDomains[xs[ti]] && want.toLong() != backVal) {
-                    sink.addChannelingIntSet(state, xs[ti], want.toLong())
+            val target = xs[(v - indexRange.first).toInt()]
+            val backVal = state.assignment.intValue(target)
+            if (backVal != want) {
+                if (want in state.rootDomains[target]) {
+                    sink.addChannelingIntSet(state, target, want)
                 }
                 val xiDom = state.rootDomains[xs[i]]
-                val backTarget = backVal - indexOffset
-                if (backTarget >= 0 && backTarget < xs.size) {
-                    val candidate = backTarget + indexOffset
-                    if (candidate in xiDom && candidate != v) sink.addChannelingIntSet(state, xs[i], candidate)
+                if (backVal in indexRange && backVal in xiDom && backVal != v) {
+                    sink.addChannelingIntSet(state, xs[i], backVal)
                 }
-                val selfPair = (i + indexOffset).toLong()
-                if (selfPair in xiDom && selfPair != v) sink.addChannelingIntSet(state, xs[i], selfPair)
+                if (want in xiDom && want != v) sink.addChannelingIntSet(state, xs[i], want)
             }
         }
     }
@@ -60,7 +57,7 @@ internal class SymmetricAllDifferentInvariant(private val xs: IntArray, private 
         if (n < 2) return
         val fixed = IntArrayList()
         for (i in 0 until n) {
-            if (state.assignment.intValue(xs[i]) - indexOffset == i.toLong()) fixed.add(i)
+            if (state.assignment.intValue(xs[i]) == indexRange.first + i) fixed.add(i)
         }
         var emitted = 0
         var attempts = 0
@@ -70,24 +67,20 @@ internal class SymmetricAllDifferentInvariant(private val xs: IntArray, private 
                 val i = fixed[state.rng.nextInt(fixed.size)]
                 val j = fixed[state.rng.nextInt(fixed.size)]
                 if (i == j || xs[i] == xs[j]) continue
-                val vi = j + indexOffset
-                val vj = i + indexOffset
-                if (vi.toLong() !in state.rootDomains[xs[i]] ||
-                    vj.toLong() !in state.rootDomains[xs[j]]
-                ) {
-                    continue
-                }
-                sink.addCompound(listOf(Move.IntSet(xs[i], vi.toLong()), Move.IntSet(xs[j], vj.toLong())))
+                val vi = indexRange.first + j
+                val vj = indexRange.first + i
+                if (vi !in state.rootDomains[xs[i]] || vj !in state.rootDomains[xs[j]]) continue
+                sink.addCompound(listOf(Move.IntSet(xs[i], vi), Move.IntSet(xs[j], vj)))
                 emitted++
             } else {
                 val i = state.rng.nextInt(n)
-                val p = state.assignment.intValue(xs[i]) - indexOffset
-                if (p == i.toLong() || p < 0 || p >= n || xs[i] == xs[p.toInt()]) continue
-                val pi = p.toInt()
-                val vi = i + indexOffset
-                val vp = p + indexOffset
-                if (vi.toLong() !in state.rootDomains[xs[i]] || vp !in state.rootDomains[xs[pi]]) continue
-                sink.addCompound(listOf(Move.IntSet(xs[i], vi.toLong()), Move.IntSet(xs[pi], vp)))
+                val vp = state.assignment.intValue(xs[i])
+                if (vp !in indexRange) continue
+                val p = (vp - indexRange.first).toInt()
+                if (xs[i] == xs[p]) continue
+                val vi = indexRange.first + i
+                if (vi !in state.rootDomains[xs[i]] || vp !in state.rootDomains[xs[p]]) continue
+                sink.addCompound(listOf(Move.IntSet(xs[i], vi), Move.IntSet(xs[p], vp)))
                 emitted++
             }
         }
@@ -95,12 +88,12 @@ internal class SymmetricAllDifferentInvariant(private val xs: IntArray, private 
 
     override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
         for (i in xs.indices) {
-            val target = (i + indexOffset).toLong()
+            val target = indexRange.first + i
             if (target !in state.rootDomains[xs[i]]) return false
             if (state.assumptions.isFrozenInt(xs[i]) && state.assignment.intValue(xs[i]) != target) return false
         }
         for (i in xs.indices) {
-            if (!state.assumptions.isFrozenInt(xs[i])) state.assignment.setInt(xs[i], (i + indexOffset).toLong())
+            if (!state.assumptions.isFrozenInt(xs[i])) state.assignment.setInt(xs[i], indexRange.first + i)
         }
         return true
     }
@@ -109,14 +102,13 @@ internal class SymmetricAllDifferentInvariant(private val xs: IntArray, private 
         var bad = 0
         for (i in xs.indices) {
             val v = if (xs[i] == ov) nv else state.assignment.intValue(xs[i])
-            val target = v - indexOffset
-            if (target < 0 || target >= xs.size) {
+            if (v !in indexRange) {
                 bad++
                 continue
             }
-            val ti = target.toInt()
-            val backVal = if (xs[ti] == ov) nv else state.assignment.intValue(xs[ti])
-            if (backVal != (i + indexOffset).toLong()) bad++
+            val target = xs[(v - indexRange.first).toInt()]
+            val backVal = if (target == ov) nv else state.assignment.intValue(target)
+            if (backVal != indexRange.first + i) bad++
         }
         return bad
     }
