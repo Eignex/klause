@@ -469,7 +469,7 @@ internal class LpHints(
     }
 
     private companion object {
-        const val COMPONENT_VALUE_ONLY = true
+        const val COMPONENT_VALUE_ONLY = false
 
         const val RC_TOL = 1e-7
 
