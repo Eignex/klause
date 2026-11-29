@@ -322,8 +322,30 @@ direct reconstruction, basis and refinement allowances.
 Reconstruction and refinement expose their rational-basis dimension and fill
 allowances. The default small basis envelope leaves restricted dual repair
 available; callers can fund larger factors without changing the proof checks.
-Nested refinement proofs spend the remaining refinement allowance. Dense basis
-storage must fit indexed-array sizes and its allocation allowance before assembly.
+Nested refinement proofs spend the remaining refinement allowance.
+
+Unit basic columns give the basis a block triangular form. The engine assembles
+only the retained structural nonzeros. FTRAN recovers logical basics from the
+discarded row equations, and BTRAN seats the logical entries before forming the
+structural right-hand side. Exact witnesses, bounds and Farkas candidates are
+checked against the original active rows and bound sides.
+
+The basis layer clears denominators by row and applies sparse fraction-free
+elimination. An entry records the elimination step that last changed it. The
+pivot history supplies its exact scale when it is next used, so an update touches
+only the row and column supports of its pivot. A singleton pivot leaves the
+active Schur complement unchanged. The basis folds row scaling into the
+published triangular and diagonal factors, which support both solves in source
+arithmetic. The dense rational kernel
+handles small or initially dense cores and can retry after an integer bit-limit
+stop under the remaining budget. Dense storage requires indexed-array sizes and
+an allocation reservation.
+
+The same work, allocation, fill and scalar limits cover denominator clearing,
+elimination, ordering retries and triangular solves. An interrupted attempt keeps
+its charges and discards partial factors. Only complete factors can be retained
+under the owner and ordered-basis checks. A retained factor supplies a candidate
+to the current verification call.
 
 ### Farkas and recession checks
 
