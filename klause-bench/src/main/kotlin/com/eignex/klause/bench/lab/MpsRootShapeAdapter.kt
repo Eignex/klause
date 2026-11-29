@@ -89,8 +89,8 @@ internal object MpsRootShapeSuite : BenchSuite {
         val semantics = source.semantics.effective
         put("numericAuthority", semantics.numericAuthority.name)
         semantics.feasibilityTolerance?.let {
-            put("feasibilityAbsolute", it.absolute.toString())
-            put("feasibilityRelative", it.relative.toString())
+            put("feasibilityAbsolute", "${it.absolute.numerator}/${it.absolute.denominator}")
+            put("feasibilityRelative", "${it.relative.numerator}/${it.relative.denominator}")
         }
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             SourceAttachment(source, ProblemSettings()),
