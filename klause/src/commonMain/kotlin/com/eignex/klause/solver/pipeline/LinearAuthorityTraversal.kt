@@ -81,6 +81,7 @@ internal class LinearAuthorityTraversal(
     private val useSourceGap: Boolean = true,
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
+    private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val gapEnabled = gap != null ||
@@ -109,6 +110,10 @@ internal class LinearAuthorityTraversal(
         LinearActiveRows(source, budget, composeBranches = composeBooleanBranches) else null
     private val refutations = if (useRefutationReuse || propagateRefutations)
         LinearRefutationReuse(source, budget, cancellation) else null
+    private val learning = budget.funding?.takeIf {
+        proofLearning != SourceProofLearning.Disabled && borrowedAuthority == null && refutations == null &&
+            source.coordinates.any { it.kind == SourceCoordinate.Kind.Integer }
+    }?.let { LinearProofLearning(source, budget, it, cancellation, ::observe) }
 
     // A callback without an explicit request receives the full projection.
     private val feedback = if (useSupportBranching || onNumericalFeedback != null) {
@@ -131,6 +136,7 @@ internal class LinearAuthorityTraversal(
         activeRows?.close()
         feedback?.detach(authority)
         refutations?.clear()
+        learning?.clear()
         if (ownsAuthority) authority.close()
     }
     private val root = CoverageNode(source.scope.condition)
@@ -183,7 +189,7 @@ internal class LinearAuthorityTraversal(
             mapOf("numericalSupportConsultations" to it.consultations,
                 "numericalSupportSelections" to it.selections, "numericalSupportFallbacks" to it.fallbacks)
         }
-            ?: emptyMap()) + refutations?.observations().orEmpty()
+            ?: emptyMap()) + refutations?.observations().orEmpty() + learning?.observations().orEmpty()
 
     private fun observe(stage: String) {
         observations[stage] = (observations[stage] ?: 0L) + 1L
@@ -460,6 +466,17 @@ internal class LinearAuthorityTraversal(
                 else -> SearchNodeDisposition.Indeterminate
             }
         }
+        if (learning != null && !current.pending && current.split == null) {
+            val learned = learning.find(current.condition) { incumbent()?.second }
+            if (cancellation()) return SearchNodeDisposition.Indeterminate
+            if (learned != null) {
+                if (proofLearning == SourceProofLearning.Withheld) observe("numericalProofLearningWithheld")
+                else applyLearned(learned)?.let { disposition ->
+                    learning.consumed(learned)
+                    return disposition
+                }
+            }
+        }
         if (refutations != null && !current.pending && current.split == null) {
             refutations.find(current.condition, consume = true)?.let { evidence ->
                 current.result = LinearAuthorityResult(evidence = evidence)
@@ -517,7 +534,10 @@ internal class LinearAuthorityTraversal(
         val numericalFeedback = feedback?.consume(branch)?.also { onNumericalFeedback?.invoke(it) }
         val lateFeedback = feedback != null && feedback.lateCollections != lateBefore
         observe("numericalChecks")
-        result.evidence?.takeIf { it.claim == SourceClaim.Refutation }?.let { refutations?.retain(it) }
+        result.evidence?.takeIf { it.claim == SourceClaim.Refutation }?.let {
+            refutations?.retain(it)
+            learning?.retain(it)
+        }
         if (result.evidence?.claim == SourceClaim.Refutation) {
             authority.observeCutConsumption(result.cutConflictFamilies, "CONFLICT_PRUNE")
         }
@@ -536,9 +556,10 @@ internal class LinearAuthorityTraversal(
             val after = (bound.value as SourceValue.Rational).value
             val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
             val standing = incumbent()?.second
+            val reachesIncumbent = standing != null &&
+                if (minimizes) after >= standing else after <= standing
+            if (reachesIncumbent && result.evidence?.claim != SourceClaim.Refutation) learning?.retain(result.bound)
             if (result.evidence == null) {
-                val reachesIncumbent = standing != null &&
-                    if (minimizes) after >= standing else after <= standing
                 val comparison = when {
                     standing == null -> "WithoutIncumbent"
                     reachesIncumbent -> "ReachingIncumbent"
@@ -611,6 +632,29 @@ internal class LinearAuthorityTraversal(
             }
         }
         return SearchNodeDisposition.Indeterminate
+    }
+
+    private fun applyLearned(match: LinearProofLearning.Match): SearchNodeDisposition? {
+        val missing = match.missing
+        val closed = if (missing == null) current else {
+            if (!reserveSplit(required = false)) return null
+            val threshold = if (missing.upper) missing.endpoint else missing.endpoint - BigFraction.ONE
+            val split = CoverageSplit.Integer(missing.coordinate, threshold, current.condition)
+            current.result = LinearAuthorityResult()
+            current.split = split
+            if (missing.upper) split.below else split.above
+        }
+        val evidence = match.evidence
+        if (evidence.claim is SourceClaim.Bound) {
+            closed.result = LinearAuthorityResult(bound = evidence)
+            closed.coveredBound = evidence
+            if (closed === root) rootBound = evidence
+            observe("numericalIncumbentBoundClosures")
+        } else closed.result = LinearAuthorityResult(evidence = evidence)
+        pending--
+        observe("numericalClosedLeaves")
+        observe("numericalAvoidedQueries")
+        return if (missing == null) SearchNodeDisposition.Prune else SearchNodeDisposition.Expand
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {

@@ -220,6 +220,16 @@ partial points supply no model or bound, so complete queries remain required.
 Preparation, numerical work and source checking
 share the containing cumulative source LP allowances.
 
+Numerical integer search can learn from a checked infeasibility proof or from a
+checked objective bound that reaches the incumbent. The traversal keeps the
+opening conditions, the Boolean substitution and the bound sides named by the
+proof. It checks the reduced scope before retaining the derivation. Later
+applications test the queued region against those conditions and wrap the
+retained derivation as a checked import for the coverage tree. A match with one
+missing integral side can exclude that side of an exhaustive split. A learned
+objective bound can exclude a region only for an incumbent it dominates;
+infeasibility can exclude a region independently of the incumbent.
+
 Opt-in numerical refutation propagation names integer alternatives with source-bound
 atoms. At a Boolean-complete prefix, one missing integral restriction in a retained
 checked refutation can imply its adjacent complement. The shared trail retains a
