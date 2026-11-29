@@ -48,14 +48,10 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
     val source = requireNotNull(factorModel)
     projections.requireSource(source)
     val stop = cancellation.encodingPreparationScope()
-    val finiteInteger = BooleanArray(source.numIntVars) { source.intBounds.hasLower(it) && source.intBounds.hasUpper(it) }
-    val finiteIntegers = finiteInteger.indices.filter { finiteInteger[it] }
-    val openIntegers = finiteInteger.indices.filter { !finiteInteger[it] }
-    val finiteIndices = source.factors.indices.filter { index ->
-        projections.hasFinitePeer(index) && source.factors[index].intVars.all { finiteInteger[it] }
-    }
-    val finiteSet = finiteIndices.toSet()
-    val encoded = source.factors.indices.filter { it !in finiteSet }
+    val finiteIntegers = ArrayList<Int>()
+    val openIntegers = ArrayList<Int>()
+    val finiteIndices = ArrayList<Int>()
+    val encoded = ArrayList<Int>()
     var failedFactor: Int? = null
     var encodingFailure: EncoderFailure? = null
     var activeFactor: Int? = null
@@ -67,6 +63,21 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
     var completion: SharedTranscendentalModel? = null
     try {
         stop.polynomialSourceCheckpoint(1)
+        val finiteInteger = BooleanArray(source.numIntVars) { id ->
+            stop.polynomialSourceCheckpoint(1)
+            val bounded = source.intBounds.hasLower(id) && source.intBounds.hasUpper(id)
+            if (bounded) finiteIntegers += id else openIntegers += id
+            bounded
+        }
+        for (index in source.factors.indices) {
+            stop.polynomialSourceCheckpoint(1)
+            val native = projections.hasFinitePeer(index) && projections.hasCompleteFiniteCheck(index) &&
+                source.factors[index].intVars.all { id ->
+                    stop.polynomialSourceCheckpoint(1)
+                    finiteInteger[id]
+                }
+            if (native) finiteIndices += index else encoded += index
+        }
         if (decline == null) {
             val scope = encoded.filter { source.factors[it] !is ExactRealEquality }
             val fixedIntegers = source.functionEncoderPins(projections, scope, stop)
@@ -141,15 +152,27 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
                     lowering.formula(formulas).functionFormula(stop))
                 val mapping = if (openIntegers.isEmpty()) null else {
                     val sourceToFinite = IntArray(source.numIntVars) { -1 }
-                    finiteIntegers.forEachIndexed { local, original -> sourceToFinite[original] = local }
-                    VarRemap(IntArray(source.numBoolVars) { it }, sourceToFinite)
+                    finiteIntegers.forEachIndexed { local, original ->
+                        stop.polynomialSourceCheckpoint(1)
+                        sourceToFinite[original] = local
+                    }
+                    VarRemap(IntArray(source.numBoolVars) { id ->
+                        stop.polynomialSourceCheckpoint(1)
+                        id
+                    }, sourceToFinite)
                 }
                 val finite = if (mapping == null) source.finiteFactorPeer(finiteIndices)
-                else source.finiteFactorPeer(finiteIndices, finiteIntegers, mapping)
+                else source.finiteFactorPeer(finiteIndices, finiteIntegers, mapping, stop)
                 stop.polynomialSourceCheckpoint(1)
-                completion = SharedTranscendentalModel(source,
-                    withFormula(formula, lowering.realCount - numericCount), finite, projections, finiteIndices,
-                    attributions.toList(), finiteIntegers, mapping)
+                if (finite == null) {
+                    decline = PreparedPlanDecline.UNOWNED_SOURCE_COMPONENT
+                } else {
+                    val prepared = SharedTranscendentalModel(source,
+                        withFormula(formula, lowering.realCount - numericCount), finite, projections, finiteIndices,
+                        attributions.toList(), finiteIntegers, mapping)
+                    stop.polynomialSourceCheckpoint(1)
+                    completion = prepared
+                }
             }
         }
     } catch (_: PolynomialSourceInterrupted) {

@@ -72,7 +72,11 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
                 arrayOf(AllDifferent(intArrayOf(1, 2), 0, 2)), openIntHi = booleanArrayOf(true, false, false),
                 numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0)))
 
-        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params(), engine)
+        val params = params()
+        val controls = params.copy(strategy = params.strategy.copy(
+            backtrack = params.strategy.backtrack.copy(solutionPhasing = true)))
+
+        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), controls, engine)
 
         val point = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
         assertEquals("9223372036854775808", point.intValue(0))

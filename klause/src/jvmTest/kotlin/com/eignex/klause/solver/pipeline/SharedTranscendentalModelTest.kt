@@ -4,9 +4,13 @@ import com.eignex.klause.arithmetic.real.ExactRealExpression
 import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.formats.json.ProblemJson
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.PolynomialExpression
@@ -22,7 +26,12 @@ import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.NoPropagator
+import com.eignex.klause.propagation.PropagationProjection
+import com.eignex.klause.propagation.PropagationProjectionProvider
+import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.PropagationCapability
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.theory.BuiltInEncoderProvider
@@ -262,6 +271,46 @@ class SharedTranscendentalModelTest {
         val decline = plan.capabilities.admission(ExecutionStrategy.COMPLETE).declines.single()
         assertEquals(1, decline.factorIndex)
         assertEquals(PreparedPlanDecline.POLYNOMIAL_ENCODING, decline.preparation)
+    }
+
+    @Test
+    fun `a finite factor without a point check should use its complete arithmetic encoding`() {
+        val clause = Clause(intArrayOf(Lit.make(0, true)))
+        val factor = object : Factor by clause {
+            override val linearForm: LinearForm? = null
+        }
+        val source = TranscendentalProblem(TranscendentalFormula.Constant(true),
+            mapOf("u" to 0), emptyMap(), mapOf("gate" to 0))
+            .withFactors(Problem(1, 1, arrayOf(IntDomain(1, 1)), arrayOf(factor), openIntHi = booleanArrayOf(true)))
+        val providers = FactorProjectionProviders(
+            propagation = PropagationProjectionProvider {
+                PropagationProjection(PropagationCapability.INERT, AssignmentCheckCapability.SOURCE_CERTIFICATION,
+                    "The source encoding checks the point.") { NoPropagator }
+            },
+            encoder = EncoderProvider { _, target ->
+                val selected = BuiltInEncoderProvider.select(clause, target)
+                Encoder(selected.support) { _, receiver -> selected.install(clause, receiver) }
+            },
+        )
+        val request = TranscendentalTheoryRequest(source, source.prepareExecutionPlan(providers))
+
+        val result = OpenTheoryPipeline.execute(request, engine = FiniteEngine.FIXED).result
+
+        assertTrue(assertIs<OpenTheoryResult.Sat>(result).assignment.boolValue(0))
+    }
+
+    @Test
+    fun `finite projection should retain independent bounds on a declared value set`() {
+        val model = ProblemJson().decodeFromString("""
+            {"ints": [{"lower": 1, "box": [[1, 1]]}, {"lower": 0, "upper": 1, "values": [[0, 0], [2, 2]]}]}
+        """.trimIndent())
+        val source = TranscendentalProblem(TranscendentalFormula.Atom(
+            TranscendentalExpression.Variable(SourceRealId(1)), PolynomialRelation.EQ, constant(2)),
+            linkedMapOf("u" to 0, "a" to 1), emptyMap(), emptyMap()).withFactors(model)
+
+        val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.FIXED).result
+
+        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
