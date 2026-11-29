@@ -12,6 +12,8 @@ internal data class LpScalingOptions(val enabled: Boolean = true, val equilibrat
 }
 
 private const val MAX_EQUILIBRATION_PASSES = 8
+internal const val NO_OBJECTIVE_COST = -1
+private const val MULTIPLE_OBJECTIVE_COSTS = -2
 
 internal enum class LpScalingDecline {
     DISABLED,
@@ -65,8 +67,19 @@ internal class LpScalingView private constructor(
 
     fun rhsD(row: Int): Double = rhs[row]
     fun costD(column: Int): Double = cost[column]
+    fun sharesCostsWith(other: LpScalingView): Boolean = cost === other.cost
     fun lowerD(column: Int): Double = lower[column]
     fun upperD(column: Int): Double = upper[column]
+
+    fun objectiveCostColumn(): Int {
+        var column = NO_OBJECTIVE_COST
+        for (j in cost.indices) {
+            if (cost[j] == 0.0) continue
+            if (column != NO_OBJECTIVE_COST) return MULTIPLE_OBJECTIVE_COSTS
+            column = j
+        }
+        return column
+    }
 
     fun boundRangeD(column: Int): Double {
         if (!source.hasFiniteLower(column) || !source.hasFiniteUpper(column)) return Double.MAX_VALUE
