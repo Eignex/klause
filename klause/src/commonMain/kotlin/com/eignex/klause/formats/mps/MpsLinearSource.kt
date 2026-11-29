@@ -92,12 +92,12 @@ internal fun MpsModel.captureLinearSource(
     for ((index, row) in constraints.withIndex()) {
         cancellation.charge(1L)
         if (cancellation()) return null
+        val decimals = numbers?.constraintCoefficients?.get(index)
         val terms = ArrayList<LinearSourceTerm>(row.indices.size)
         for (entry in row.indices.indices) {
             cancellation.charge(1L)
             if (cancellation()) return null
-            val fraction = numbers?.constraintCoefficients?.get(index)?.get(entry)?.fraction
-                ?: row.coeffs[entry].binaryMpsFraction()
+            val fraction = if (decimals == null) row.coeffs[entry].binaryMpsFraction() else decimals[entry].fraction
             val coefficient = retained(fraction, row.indices[entry],
                 row.name) ?: continue
             terms += LinearSourceTerm(row.indices[entry], coefficient)

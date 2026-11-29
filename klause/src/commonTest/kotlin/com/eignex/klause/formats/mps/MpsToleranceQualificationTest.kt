@@ -107,7 +107,8 @@ class MpsToleranceQualificationTest {
     @Test
     fun `zero tolerance should preserve the nominal feasible set`() {
         val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-        val source = assertNotNull(Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA", exact).toLinearSourceProblem())
+        val model = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA", exact)
+        val source = assertNotNull(model.toLinearSourceProblem())
 
         val qualified = source.toleranceQualification(ExecutionControl.Never)?.verify()
 
