@@ -296,6 +296,19 @@ scale and offset when comparing the gap. Lowered linear sources carry the absolu
 gap in working objective units separately from their original source semantics.
 Exact feasibility keeps exact termination.
 
+Numerical optimization over multiple integer coordinates uses reliability branching.
+It measures directional pseudocosts from freshly checked bounds at a committed
+fractional split and its direct child, in the original objective direction. Recent
+consistent observations predict the gains of a new split from its distances to the
+two integer alternatives. With insufficient history, a bounded probe can compare
+both sides of a candidate in private floating simplex state at the current query.
+A completed probe supplies only a ranking sample. Two distinct parent observations
+are required for a stable direction. The policy changes the split when the
+challenger’s estimated lower score exceeds the baseline’s estimated upper score. The regular traversal owns each child's
+coverage, strict source checks, and proof. Source order breaks ties and handles
+unavailable advice. The separate cut-support ordering option keeps precedence when
+explicitly enabled.
+
 ### State and resources
 
 Source LP slices use the cumulative [invocation ledger](06-sessions.md#native-arithmetic-allowances).
