@@ -5,6 +5,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.runtime.identityHash
 
 internal class MpsSourceNumber private constructor(
     private val rational: BigFraction?,
@@ -95,16 +96,18 @@ internal class MpsSourceNumbers(
         } else {
             MpsSourceNumber.ieee(objective.constant)
         }
-        val nextVariables = variables.map { variable ->
-            val sourceIndex = before?.variables?.indexOfFirst { it === variable } ?: -1
+        val variableSourceIndices = variables.sourceIndicesIn(before?.variables)
+        val rowSourceIndices = constraints.sourceIndicesIn(before?.constraints)
+        val nextVariables = variables.mapIndexed { index, variable ->
+            val sourceIndex = variableSourceIndices[index]
             if (sourceIndex >= 0) {
                 variableBounds[sourceIndex]
             } else {
                 variable.lower.toVariableLowerSource() to variable.upper.toVariableUpperSource()
             }
         }
-        val nextCoefficients = constraints.map { row ->
-            val sourceIndex = before?.constraints?.indexOfFirst { it === row } ?: -1
+        val nextCoefficients = constraints.mapIndexed { index, row ->
+            val sourceIndex = rowSourceIndices[index]
             row.coeffs.indices.map { entry ->
                 if (before != null && sourceIndex >= 0 && entry < constraintCoefficients[sourceIndex].size &&
                     row.coeffs[entry].toRawBits() == before.constraintCoefficientBits[sourceIndex][entry]
@@ -115,16 +118,16 @@ internal class MpsSourceNumbers(
                 }
             }
         }
-        val nextBounds = constraints.map { row ->
-            val sourceIndex = before?.constraints?.indexOfFirst { it === row } ?: -1
+        val nextBounds = constraints.mapIndexed { index, row ->
+            val sourceIndex = rowSourceIndices[index]
             if (sourceIndex >= 0) {
                 constraintBounds[sourceIndex]
             } else {
                 row.lower.toRowBoundSource() to row.upper.toRowBoundSource()
             }
         }
-        val nextRanges = variables.map { variable ->
-            val sourceIndex = before?.variables?.indexOfFirst { it === variable } ?: -1
+        val nextRanges = variables.indices.map { index ->
+            val sourceIndex = variableSourceIndices[index]
             if (sourceIndex >= 0) explicitVariableRanges[sourceIndex] else true
         }
         return MpsSourceNumbers(nextVariables, nextCoefficients, nextBounds, nextObjective, nextConstant, nextRanges)
@@ -163,15 +166,16 @@ internal class MpsSourceSnapshot(
         ) {
             return false
         }
-        if (variables.size != this.variables.size || variables.indices.any { variables[it] !== this.variables[it] }) {
-            return false
+        if (variables.size != this.variables.size || constraints.size != this.constraints.size) return false
+        variables.forEachIndexed { index, variable ->
+            if (variable !== this.variables[index]) return false
         }
-        if (constraints.size != this.constraints.size) return false
-        return constraints.indices.all { index ->
-            val row = constraints[index]
-            row === this.constraints[index] && row.indices.contentEquals(constraintIndices[index]) &&
-                row.coeffs.rawBitsEqual(constraintCoefficientBits[index])
+        constraints.forEachIndexed { index, row ->
+            if (row !== this.constraints[index] || !row.indices.contentEquals(constraintIndices[index]) ||
+                !row.coeffs.rawBitsEqual(constraintCoefficientBits[index])
+            ) return false
         }
+        return true
     }
 
     companion object {
@@ -189,6 +193,20 @@ internal class MpsSourceSnapshot(
             constraints.map { row -> LongArray(row.coeffs.size) { row.coeffs[it].toRawBits() } },
         )
     }
+}
+
+private fun <T : Any> List<T>.sourceIndicesIn(source: List<T>?): IntArray {
+    if (source.isNullOrEmpty()) return IntArray(size) { -1 }
+    val firstIndex = HashMap<MpsEntryIdentity, Int>(source.size)
+    source.forEachIndexed { index, entry -> firstIndex.getOrPut(MpsEntryIdentity(entry)) { index } }
+    val indices = IntArray(size)
+    forEachIndexed { index, entry -> indices[index] = firstIndex[MpsEntryIdentity(entry)] ?: -1 }
+    return indices
+}
+
+private class MpsEntryIdentity(private val entry: Any) {
+    override fun equals(other: Any?): Boolean = other is MpsEntryIdentity && entry === other.entry
+    override fun hashCode(): Int = identityHash(entry)
 }
 
 private fun DoubleArray.rawBitsEqual(bits: LongArray): Boolean =
