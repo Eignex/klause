@@ -27,6 +27,7 @@ private class ReconstructedDual(
 private class FixedReconstructionVerifier(
     private val a: ReconstructionAuthority,
     private val meter: ReconstructionMeter,
+    private val witnessObserver: LpCertificationObserver? = null,
 ) {
     var pointRejection: LpPointRejection? = null
         private set
@@ -97,45 +98,66 @@ private class FixedReconstructionVerifier(
     private fun compare(x: Frac128, y: Frac128): Int = sign(minus(x, y))
 
     fun point(primal: List<BigFraction>): ReconstructedPoint? {
-        meter.storage(a.size.toLong() * 32L)
-        val x = primal.map { from(it) }.toMutableList()
-        val slack = a.rhs.map { from(it) }.toMutableList()
-        for (j in 0 until a.n) {
-            val value = x[j]
-            val entries = a.matrix[j]
-            if (value.isZero) meter.step(entries.size.toLong())
-            else for ((row, coefficient) in entries) slack[row] = minus(slack[row], times(from(coefficient), value))
-        }
-        x.addAll(slack)
-        var value = from(a.constant)
-        for (j in x.indices) {
-            val bounds = a.bounds[j]
-            bounds.lower?.let {
-                val compare = compare(x[j], from(it.number.value))
-                if (compare < 0 || (compare == 0 && it.strict)) {
-                    pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
-                    return null
+        var activeEntries = 0
+        var unitEntries = 0
+        val x = measureWitnessReconstruction(
+            witnessObserver, LpSolvePhase.WITNESS_RECONSTRUCTION_ROWS, meter, { "$unitEntries/$activeEntries" },
+        ) {
+            meter.storage(a.size.toLong() * 32L)
+            val coordinates = primal.map { from(it) }.toMutableList()
+            val slack = a.rhs.map { from(it) }.toMutableList()
+            for (j in 0 until a.n) {
+                val value = coordinates[j]
+                val entries = a.matrix[j]
+                if (value.isZero) meter.step(entries.size.toLong())
+                else for ((row, coefficient) in entries) {
+                    if (witnessObserver != null) {
+                        activeEntries++
+                        if (coefficient == BigFraction.ONE || coefficient == BigFraction.MINUS_ONE) unitEntries++
+                    }
+                    slack[row] = minus(slack[row], times(from(coefficient), value))
                 }
             }
-            bounds.upper?.let {
-                val compare = compare(x[j], from(it.number.value))
-                if (compare > 0 || (compare == 0 && it.strict)) {
-                    pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
-                    return null
+            coordinates.addAll(slack)
+            coordinates
+        }
+        val sourceObjective = measureWitnessReconstruction(
+            witnessObserver, LpSolvePhase.WITNESS_RECONSTRUCTION_BOUNDS, meter, { "CHECKED" },
+        ) {
+            var value = from(a.constant)
+            for (j in x.indices) {
+                val bounds = a.bounds[j]
+                bounds.lower?.let {
+                    val compare = compare(x[j], from(it.number.value))
+                    if (compare < 0 || (compare == 0 && it.strict)) {
+                        pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
+                        return null
+                    }
                 }
+                bounds.upper?.let {
+                    val compare = compare(x[j], from(it.number.value))
+                    if (compare > 0 || (compare == 0 && it.strict)) {
+                        pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
+                        return null
+                    }
+                }
+                if (a.costs[j].isZero) meter.step()
+                else value = plus(value, times(from(a.costs[j]), x[j]))
             }
-            if (a.costs[j].isZero) meter.step()
-            else value = plus(value, times(from(a.costs[j]), x[j]))
+            plus(times(value, reciprocal(from(a.scale))), from(a.external))
         }
-        val sourceObjective = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        val coordinates = x.map { big(it) }
-        val sourcePrimal = List(a.n) {
-            if (a.origins[it].isZero) {
-                meter.step()
-                coordinates[it]
-            } else big(plus(x[it], from(a.origins[it])))
+        return measureWitnessReconstruction(
+            witnessObserver, LpSolvePhase.WITNESS_RECONSTRUCTION_EXPORT, meter, { "EXPORTED" },
+        ) {
+            val coordinates = x.map { big(it) }
+            val sourcePrimal = List(a.n) {
+                if (a.origins[it].isZero) {
+                    meter.step()
+                    coordinates[it]
+                } else big(plus(x[it], from(a.origins[it])))
+            }
+            ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
         }
-        return ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
     }
 
     fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {
@@ -362,7 +384,7 @@ private class ReconstructionRun(
         val checked = measureWitnessReconstruction(witnessObserver, LpSolvePhase.WITNESS_RECONSTRUCTION_POINT,
             meter, { if (it == null) "REJECTED" else "CHECKED" }) {
             try {
-                val verifier = FixedReconstructionVerifier(a, meter)
+                val verifier = FixedReconstructionVerifier(a, meter, witnessObserver)
                 verifier.point(candidate).also { pointRejection = verifier.pointRejection }
             } catch (_: ReconstructionOverflow) {
                 meter.verificationRestarts++
