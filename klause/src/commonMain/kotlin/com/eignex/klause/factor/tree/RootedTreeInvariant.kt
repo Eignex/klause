@@ -47,50 +47,24 @@ internal class RootedTreeInvariant(private val tree: RootedTree) : Invariant {
 }
 
 private class TreeScore(size: Int) {
-    private val parent = IntArray(size)
+    private val present = BooleanArray(size)
+    private val components = TreeComponents(size)
 
     inline fun measure(tree: RootedTree, root: Long, selected: (Int) -> Boolean): Long {
-        var components = 0
+        var count = 0
+        components.reset()
         for (node in tree.nodes.indices) {
-            val present = selected(tree.nodes[node])
-            if (present) components++
-            parent[node] = if (present) -1 else ABSENT
+            present[node] = selected(tree.nodes[node])
+            if (present[node]) count++
         }
         var defects = 0L
         for (edge in tree.edges.indices) {
             if (!selected(tree.edges[edge])) continue
-            if (join(tree.from[edge], tree.to[edge])) components-- else defects++
+            val a = tree.from[edge]
+            val b = tree.to[edge]
+            if (present[a] && present[b] && components.join(a, b)) count-- else defects++
         }
-        val validRoot = root in 1L..parent.size.toLong() && parent[root.toInt() - 1] != ABSENT
-        return defects + (components - 1).coerceAtLeast(0) + if (validRoot) 0 else 1
-    }
-
-    private fun join(a: Int, b: Int): Boolean {
-        if (parent[a] == ABSENT || parent[b] == ABSENT) return false
-        var u = leader(a)
-        var v = leader(b)
-        if (u == v) return false
-        if (parent[u] > parent[v]) {
-            val swap = u
-            u = v
-            v = swap
-        }
-        parent[u] += parent[v]
-        parent[v] = u
-        return true
-    }
-
-    private fun leader(node: Int): Int {
-        var at = node
-        while (parent[at] >= 0) {
-            val next = parent[at]
-            if (parent[next] >= 0) parent[at] = parent[next]
-            at = next
-        }
-        return at
-    }
-
-    private companion object {
-        const val ABSENT = Int.MIN_VALUE
+        val validRoot = root in 1L..present.size.toLong() && present[root.toInt() - 1]
+        return defects + (count - 1).coerceAtLeast(0) + if (validRoot) 0 else 1
     }
 }

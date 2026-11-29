@@ -6,10 +6,8 @@ import com.eignex.klause.propagation.checkFiniteWork
 internal class TreeDfs(private val graph: TreeGraph) {
     val entry = IntArray(graph.tree.nodes.size)
     val low = IntArray(entry.size)
-    val exit = IntArray(entry.size)
     val order = IntArray(entry.size)
     val parentEdge = IntArray(entry.size)
-    val depth = IntArray(entry.size)
     private val nextArc = IntArray(entry.size)
     var visited = 0
         private set
@@ -24,17 +22,15 @@ internal class TreeDfs(private val graph: TreeGraph) {
         start: Int,
         available: (Int, Int) -> Boolean,
         discover: (Int) -> Unit,
-        backEdge: (Int, Int, Int) -> Boolean,
         finish: (Int, Int) -> Boolean,
     ): Boolean {
         var node = start
-        enter(node, -1, 0)
+        enter(node, -1)
         discover(node)
         while (true) {
             state.checkFiniteWork()
             val parent = parentEdge[node]
             if (nextArc[node] == graph.starts[node + 1]) {
-                exit[node] = visited
                 if (parent < 0) return true
                 val child = node
                 node = graph.other(parent, child)
@@ -47,22 +43,20 @@ internal class TreeDfs(private val graph: TreeGraph) {
             val other = graph.other(edge, node)
             if (!available(edge, other)) continue
             if (entry[other] < 0) {
-                enter(other, edge, depth[node] + 1)
+                enter(other, edge)
                 discover(other)
                 node = other
-            } else if (entry[other] < entry[node]) {
+            } else {
                 low[node] = minOf(low[node], entry[other])
-                if (!backEdge(edge, node, other)) return false
             }
         }
     }
 
-    private fun enter(node: Int, edge: Int, level: Int) {
+    private fun enter(node: Int, edge: Int) {
         order[visited] = node
         entry[node] = visited
         low[node] = visited++
         parentEdge[node] = edge
-        depth[node] = level
         nextArc[node] = graph.starts[node]
     }
 }

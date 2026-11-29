@@ -33,6 +33,8 @@ internal class RootedTree(
         .toInt()
 
     override val linearForm = LinearForm.Relaxation(buildList {
+        add(LinearRow.ofInts(intArrayOf(root), longArrayOf(1), LinearOp.GE, 1))
+        add(LinearRow.ofInts(intArrayOf(root), longArrayOf(1), LinearOp.LE, nodes.size.toLong()))
         add(LinearRow.ofBools(nodes + IntArray(edges.size) { Lit.negate(edges[it]) }, LinearOp.EQ, edges.size + 1L))
         for (edge in edges.indices) {
             val absent = Lit.negate(edges[edge])

@@ -4,8 +4,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.checkFiniteWork
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
+import com.eignex.klause.propagation.lazyReason
 
 internal class RootedTreePropagator(tree: RootedTree) : InterruptiblePropagator {
     private val graph = TreeGraph(tree)
@@ -14,7 +13,7 @@ internal class RootedTreePropagator(tree: RootedTree) : InterruptiblePropagator 
         state.finiteWork.begin()
         val scratch = (state.refPayload[factorId] as? TreePropagation)
             ?: TreePropagation(graph).also { state.refPayload[factorId] = it }
-        val ok = scratch.propagate(state)
+        val ok = scratch.propagate(state, factorId)
         if (!ok) scratch.failure?.let { state.propagatorFailures[this] = it }
         return ok
     }
@@ -23,6 +22,14 @@ internal class RootedTreePropagator(tree: RootedTree) : InterruptiblePropagator 
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
         state.propagatorFailures[this]
+
+    override fun explain(
+        state: PropagationState,
+        factorId: Int,
+        payload: IntArray,
+        atTrail: Int,
+        atLevel: Int,
+    ): IntArray = (state.refPayload[factorId] as TreePropagation).explain(state, payload, atTrail)
 }
 
 private class TreePropagation(private val graph: TreeGraph) {
@@ -31,13 +38,21 @@ private class TreePropagation(private val graph: TreeGraph) {
     private val excludedNode = BooleanArray(tree.nodes.size)
     private val excludedEdge = BooleanArray(tree.edges.size)
     private val terminal = IntArray(tree.nodes.size)
-    private val forestRoot = IntArray(tree.nodes.size)
+    private val forest = TreeComponents(tree.nodes.size)
+    private val explainer by lazy(LazyThreadSafetyMode.NONE) { TreeExplainer(graph) }
     var failure: IntArray? = null
         private set
 
-    fun propagate(state: PropagationState): Boolean {
+    fun propagate(state: PropagationState, factorId: Int): Boolean {
         failure = null
-        return filterEndpoints(state) && filterRoot(state) && filterConnectivity(state) && filterCycles(state)
+        return filterEndpoints(state) && filterRoot(state) &&
+            filterConnectivity(state, factorId) && filterCycles(state, factorId)
+    }
+
+    fun explain(state: PropagationState, payload: IntArray, atTrail: Int): IntArray = when (payload[0]) {
+        CUT_EDGE -> explainer.cut(state, atTrail, payload[2], payload[3], skipEdge = payload[1])
+        CUT_NODE -> explainer.cut(state, atTrail, payload[2], payload[3], skipNode = payload[1])
+        else -> explainer.cycle(state, atTrail, payload[1])
     }
 
     private fun filterEndpoints(state: PropagationState): Boolean {
@@ -63,7 +78,7 @@ private class TreePropagation(private val graph: TreeGraph) {
     }
 
     private fun filterRoot(state: PropagationState): Boolean {
-        if (!state.tightenIntMin(tree.root, 1L) || !state.tightenIntMax(tree.root, tree.nodes.size.toLong())) return false
+        if (!restrictRootBounds(state)) return false
         for (node in tree.nodes.indices) {
             state.checkFiniteWork()
             val rootValue = node + 1L
@@ -79,7 +94,20 @@ private class TreePropagation(private val graph: TreeGraph) {
             pin(state, tree.nodes[node], intArrayOf(Lit.negate(rootEquals(state, node))))
     }
 
-    private fun filterConnectivity(state: PropagationState): Boolean {
+    private fun restrictRootBounds(state: PropagationState): Boolean {
+        if (!state.tightenIntMin(tree.root, 1L, EMPTY)) {
+            failure = intArrayOf(Lit.make(state.atomVarGe(tree.root, 1L), true))
+            return false
+        }
+        val upper = tree.nodes.size.toLong()
+        if (!state.tightenIntMax(tree.root, upper, EMPTY)) {
+            failure = intArrayOf(Lit.make(state.atomVarLe(tree.root, upper), true))
+            return false
+        }
+        return true
+    }
+
+    private fun filterConnectivity(state: PropagationState, factorId: Int): Boolean {
         var anchor = -1
         for (node in tree.nodes.indices) {
             state.checkFiniteWork()
@@ -92,15 +120,14 @@ private class TreePropagation(private val graph: TreeGraph) {
             excludedEdge[edge] = state.litFalse(tree.edges[edge])
         }
         dfs.reset()
-        return if (anchor >= 0) filterFromAnchor(state, anchor) else filterWithoutAnchor(state)
+        return if (anchor >= 0) filterFromAnchor(state, factorId, anchor) else filterWithoutAnchor(state)
     }
 
-    private fun filterFromAnchor(state: PropagationState, anchor: Int): Boolean {
+    private fun filterFromAnchor(state: PropagationState, factorId: Int, anchor: Int): Boolean {
         if (!dfs.walk(
                 state, anchor, ::available,
                 discover = { node -> terminal[node] = if (state.litTrue(tree.nodes[node])) node else -1 },
-                backEdge = { _, _, _ -> true },
-                finish = { child, parent -> filterCut(state, anchor, child, parent) },
+                finish = { child, parent -> filterCut(state, factorId, anchor, child, parent) },
             )
         ) return false
         var reason: IntArray? = null
@@ -114,25 +141,16 @@ private class TreePropagation(private val graph: TreeGraph) {
         return true
     }
 
-    private fun filterCut(state: PropagationState, anchor: Int, child: Int, parent: Int): Boolean {
+    private fun filterCut(state: PropagationState, factorId: Int, anchor: Int, child: Int, parent: Int): Boolean {
         val required = terminal[child]
         if (required < 0) return true
         terminal[parent] = required
         val edge = dfs.parentEdge[child]
-        if (dfs.low[child] > dfs.entry[parent] && !state.litTrue(tree.edges[edge])) {
-            val reason = cutReason(state, dfs.entry[child], dfs.exit[child], skipEdge = edge)
-            requireTerminals(reason, anchor, required)
-            if (!pin(state, tree.edges[edge], reason.toArray())) return false
-        }
+        if (dfs.low[child] > dfs.entry[parent] && !state.litTrue(tree.edges[edge]) &&
+            !pinGraph(state, factorId, tree.edges[edge], intArrayOf(CUT_EDGE, edge, anchor, required))
+        ) return false
         if (dfs.low[child] < dfs.entry[parent] || state.litTrue(tree.nodes[parent])) return true
-        val reason = cutReason(state, dfs.entry[child], dfs.exit[child], skipNode = parent)
-        requireTerminals(reason, anchor, required)
-        return pin(state, tree.nodes[parent], reason.toArray())
-    }
-
-    private fun requireTerminals(reason: TreeReason, a: Int, b: Int) {
-        reason.add(Lit.negate(tree.nodes[a]))
-        reason.add(Lit.negate(tree.nodes[b]))
+        return pinGraph(state, factorId, tree.nodes[parent], intArrayOf(CUT_NODE, parent, anchor, required))
     }
 
     private fun filterWithoutAnchor(state: PropagationState): Boolean {
@@ -144,7 +162,6 @@ private class TreePropagation(private val graph: TreeGraph) {
             dfs.walk(
                 state, start, ::available,
                 discover = { if (it + 1L in state.intDomains[tree.root]) hasRoot = true },
-                backEdge = { _, _, _ -> true },
                 finish = { _, _ -> true },
             )
             if (!hasRoot && !pruneRootlessComponent(state, begin, dfs.visited)) return false
@@ -179,14 +196,7 @@ private class TreePropagation(private val graph: TreeGraph) {
 
     private fun available(edge: Int, other: Int): Boolean = !excludedEdge[edge] && !excludedNode[other]
 
-    // The DFS interval is closed in the possible graph after deleting the proposed bridge or articulation.
-    private fun cutReason(
-        state: PropagationState,
-        begin: Int,
-        end: Int,
-        skipEdge: Int = -1,
-        skipNode: Int = -1,
-    ): TreeReason {
+    private fun cutReason(state: PropagationState, begin: Int, end: Int): TreeReason {
         val reason = TreeReason()
         for (i in begin until end) {
             val node = dfs.order[i]
@@ -194,77 +204,58 @@ private class TreePropagation(private val graph: TreeGraph) {
                 state.checkFiniteWork()
                 val edge = graph.incident[arc]
                 val other = graph.other(edge, node)
-                if (edge == skipEdge || other == skipNode || dfs.entry[other] in begin until end) continue
+                if (dfs.entry[other] in begin until end) continue
                 reason.add(if (excludedNode[other]) tree.nodes[other] else tree.edges[edge])
             }
         }
         return reason
     }
 
-    private fun filterCycles(state: PropagationState): Boolean {
-        dfs.reset()
-        for (start in tree.nodes.indices) {
-            state.checkFiniteWork()
-            if (dfs.entry[start] >= 0) continue
-            if (!dfs.walk(
-                    state, start, available = { edge, _ -> state.litTrue(tree.edges[edge]) },
-                    discover = { forestRoot[it] = start },
-                    backEdge = { edge, a, b -> pin(state, Lit.negate(tree.edges[edge]), pathReason(state, a, b)) },
-                    finish = { _, _ -> true },
-                )
-            ) return false
-        }
+    private fun filterCycles(state: PropagationState, factorId: Int): Boolean {
+        forest.reset()
+        var selected = 0
         for (edge in tree.edges.indices) {
             state.checkFiniteWork()
-            val a = tree.from[edge]
-            val b = tree.to[edge]
             val lit = tree.edges[edge]
-            if (forestRoot[a] != forestRoot[b] || state.litFalse(lit) || state.litTrue(lit)) continue
-            if (!pin(state, Lit.negate(lit), pathReason(state, a, b))) return false
+            if (!state.litTrue(lit)) continue
+            selected++
+            if (!forest.join(tree.from[edge], tree.to[edge])) {
+                return pinGraph(state, factorId, Lit.negate(lit), intArrayOf(CYCLE, edge))
+            }
+        }
+        if (selected == 0) return true
+        for (edge in tree.edges.indices) {
+            state.checkFiniteWork()
+            val lit = tree.edges[edge]
+            if (state.litFalse(lit) || state.litTrue(lit) || !forest.connected(tree.from[edge], tree.to[edge])) continue
+            if (!pinGraph(state, factorId, Lit.negate(lit), intArrayOf(CYCLE, edge))) return false
         }
         return true
     }
 
-    private fun pathReason(state: PropagationState, a: Int, b: Int): IntArray {
-        val reason = TreeReason()
-        var u = a
-        var v = b
-        while (u != v) {
-            state.checkFiniteWork()
-            if (dfs.depth[u] < dfs.depth[v]) {
-                val swap = u
-                u = v
-                v = swap
-            }
-            val edge = dfs.parentEdge[u]
-            reason.add(Lit.negate(tree.edges[edge]))
-            u = graph.other(edge, u)
+    private fun pinGraph(state: PropagationState, factorId: Int, conclusion: Int, payload: IntArray): Boolean {
+        val premises = when {
+            state.litFalse(conclusion) -> explain(state, payload, state.undo.size)
+            state.currentLevel == 0 -> null
+            state.undoLogging -> state.lazyReason(payload, factorId)
+            else -> explain(state, payload, state.undo.size)
         }
-        return reason.toArray()
+        return pin(state, conclusion, premises)
     }
 
     private fun rootEquals(state: PropagationState, node: Int): Int =
         Lit.make(state.atomVarEq(tree.root, node + 1L), true)
 
-    private fun pin(state: PropagationState, literal: Int, premises: IntArray): Boolean {
+    private fun pin(state: PropagationState, literal: Int, premises: IntArray?): Boolean {
         if (state.pinLit(literal, premises)) return true
-        failure = premises + literal
+        failure = (premises ?: EMPTY) + literal
         return false
     }
 
     private companion object {
+        const val CUT_EDGE = 0
+        const val CUT_NODE = 1
+        const val CYCLE = 2
         val EMPTY = IntArray(0)
     }
-}
-
-private class TreeReason {
-    private val seen = IntHashSet()
-    private val literals = IntArrayList()
-
-    fun add(literal: Int): TreeReason {
-        if (seen.add(literal)) literals.add(literal)
-        return this
-    }
-
-    fun toArray(): IntArray = literals.toIntArray()
 }
