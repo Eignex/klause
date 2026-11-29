@@ -1,16 +1,19 @@
 package com.eignex.klause.factor.global.internals
 
+import com.eignex.klause.propagation.FinitePropagationWork
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+
+private const val REPAIR_POLL_INTERVAL = 1024
 
 // Edges come in forward/reverse pairs: even indices are forward edges, odd ones their residual reverses.
 // Their residual capacities sum to the current capacity, and the reverse capacity is the forward flow.
 //
 // Rebuilds refill primitive storage. A frozen graph spans the root domains and trails residual capacities,
 // including the zero capacity of a blocked choice and the live capacities of the count arcs.
-internal class GccFlowBuilder {
+internal class GccFlowBuilder(private val work: FinitePropagationWork) {
     private var adj: Array<IntArrayList> = emptyArray()
     private var edgeTo = emptyIntArray()
     private var cap = emptyIntArray()
@@ -116,17 +119,28 @@ internal class GccFlowBuilder {
 
     private fun rerouteUnit(s: Int, t: Int, ex: Int): Boolean {
         val parent = parentEdge
-        parent.fill(-1, 0, numNodes)
+        var from = 0
+        while (from < numNodes) {
+            val count = minOf(numNodes - from, REPAIR_POLL_INTERVAL)
+            work.checkNow(count)
+            parent.fill(-1, from, from + count)
+            from += count
+        }
         parent[s] = -2
         val q = bfsQueue
         var h = 0
         var tl = 0
         q[tl++] = s
         var found = false
+        var inspected = 0
         while (h < tl && !found) {
             val u = q[h++]
             val neigh = adj[u]
             for (k in 0 until neigh.size) {
+                if (++inspected == REPAIR_POLL_INTERVAL) {
+                    work.checkNow(inspected)
+                    inspected = 0
+                }
                 val e = neigh[k]
                 if (e == ex || e == (ex xor 1)) continue
                 val v = edgeTo[e]
@@ -139,7 +153,9 @@ internal class GccFlowBuilder {
                 q[tl++] = v
             }
         }
+        if (inspected > 0) work.checkNow(inspected)
         if (!found) return false
+        // The search is read-only. Applying its cycle must leave every residual pair in balance.
         var cur = t
         while (cur != s) {
             val e = parent[cur]

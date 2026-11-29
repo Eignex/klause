@@ -22,6 +22,7 @@ import com.eignex.klause.propagation.setIntAsDecision
 import com.eignex.klause.propagation.setIntMaxAsDecision
 import com.eignex.klause.propagation.setIntMinAsDecision
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,6 +33,33 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class GlobalCardinalityPropagatorTest {
+
+    @Test
+    fun `interrupted choice repair should filter the pending domains after resuming`() {
+        val problem = Problem(
+            0, 3, arrayOf(IntDomain(1, 3), IntDomain(2, 3), IntDomain(1, 3)),
+            arrayOf<Factor>(
+                GlobalCardinality(
+                    intArrayOf(0, 1, 2), longArrayOf(1, 2, 3),
+                    countLow = IntArray(3), countHigh = IntArray(3) { 1 }, closed = true,
+                ),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.beginRootFixpoint().forEach { }
+        while (state.rootFixpointPending) check(state.advanceRootFixpoint(ExecutionControl.Never) == null)
+        state.undoLogging = true
+        state.currentLevel = 1
+        check(state.setIntMinAsDecision(0, 2))
+        state.beginSeedFixpoint().forEach { }
+        var polls = 0
+
+        assertNull(state.advanceRootFixpoint(ExecutionControl { ++polls >= 2 }))
+        assertTrue(state.rootFixpointPending)
+        while (state.rootFixpointPending) assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+
+        assertEquals(IntDomain(1, 1), state.intDomains[2])
+    }
 
     @Test
     fun `an open cover should count a pinned value for both entries`() {

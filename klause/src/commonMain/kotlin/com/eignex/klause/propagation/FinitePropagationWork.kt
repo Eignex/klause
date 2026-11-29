@@ -56,9 +56,9 @@ internal class FinitePropagationWork {
         if (cancellation()) throw FinitePropagationInterrupted()
     }
 
-    fun checkNow() {
+    fun checkNow(visits: Int = 1) {
         remaining = 63
-        if (cancellation.pollStop()) throw FinitePropagationInterrupted()
+        if (cancellation.pollStop(visits)) throw FinitePropagationInterrupted()
     }
 }
 
