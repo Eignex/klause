@@ -626,9 +626,16 @@ and leaves the factor queued to rebuild it. Completed deductions and their histo
 reasons survive; an incomplete fixpoint supplies no LP rounding witness or refutation.
 
 Global cardinality stores its flow graph in paired forward and reverse edges.
-Their residual capacities sum to the initial edge capacity, and the reverse
+Their residual capacities sum to the current edge capacity, and the reverse
 capacity records the assigned flow. Rebuilt graphs reuse their edge storage.
-Persistent graphs trail their residual capacities and blocked edges together.
+Without presence or outside-cover choices, the root graph keeps choice and count
+arcs on a fixed topology. It trails each pair's residual capacities, including
+zero capacity for an excluded choice. Variable count bounds change the capacity
+for each value's minimum and surplus and the total capacity for surplus flow.
+A higher minimum can first take flow from that value's surplus. Residual paths
+repair capacity decreases that displace flow. If repair fails, the same graph
+recomputes a flow with the current capacities. Backtracking restores both the
+capacities and their flow.
 
 Global cardinality retains a previous variable-to-value flow assignment. When the
 network needs a new flow, a surviving assignment seeds one unit along its recorded
@@ -847,9 +854,17 @@ bound by a strip-energy floor. Chains of two-variable unit-coefficient rows and
 maximum results prove which tasks end by the objective. Their energy from the
 strongest left edge, divided by the capacity, bounds it: a Cumulative uses its
 declared capacity, and a constant-size Diffn projects onto either axis with the
-counted rectangles' perpendicular extent. The raise cites the live start and
-perpendicular bounds it reads; starts or coordinates the model leaves open are
-skipped.
+counted rectangles' perpendicular extent. In a unit-height projection, integer
+perpendicular coordinates are lanes. A verified offset from a start to the
+objective, less the job's duration, bounds the time between its end and the
+objective. Among jobs with the same duration `p`, count the `n` jobs that
+start at or after a given release `r` and end at least `q` units before the
+objective. Some lane must fit `ceil(n/k)` of those whole jobs, where
+`k` is the live lane count. The objective is at least
+`r + q + p * ceil(n/k)`. The scan charges distinct release and tail windows to
+the search slice and keeps the strongest completed floor alongside the area floor.
+The raise cites the live start and perpendicular bounds it reads. Starts or
+coordinates the model leaves open are skipped.
 
 ### Complete finite checks
 

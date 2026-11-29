@@ -104,6 +104,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
 import kotlin.time.ComparableTimeMark
@@ -214,6 +215,7 @@ internal class ResumableMinimize(
     // The slice allowance includes LP and propagation work, so costly nodes consume more of a slice; atomic
     // overspend remains as debt against later slices.
     private var leafSearchWork = 0L
+    private var stripEnergyWork = 0L
     private val slice = SliceBudget(
         {
             sink.search.searchWork + (clausePrimal?.work ?: 0L) +
@@ -222,7 +224,7 @@ internal class ResumableMinimize(
         { (if (::lpEngine.isInitialized) lpEngine.totalSolveWork() else 0L) + sink.lp.standaloneWork + leafSearchWork },
         {
             (if (::cp.isInitialized) session.work else preparedSession?.work ?: 0L) +
-                (if (::lpEngine.isInitialized) lpEngine.primalPropagationWork else 0L)
+                (if (::lpEngine.isInitialized) lpEngine.primalPropagationWork else 0L) + stripEnergyWork
         },
         preparationBudget,
         ownsWorkDebt = ownsWorkDebt,
@@ -1023,6 +1025,7 @@ internal class ResumableMinimize(
                 initial?.let {
                     return StepEvent.Incumbent(it.withSourceSemantics(problem.semantics))
                 }
+                if (rootIsExhausted) return terminal(terminalExhausted(rootExhausted))
                 if (rootLayoutPending) return StepEvent.Paused
             } else if (rootRoundingPending && !rootRoundingAttempted) {
                 rootPrimalWork(rootLpBudget())?.let {
@@ -1363,18 +1366,9 @@ internal class ResumableMinimize(
                 session.implyIntAtMost(sb.varId, sb.hi)
             }
         }
-        // Strip-energy floor: the tasks proven to end by the objective need room for their energy.
-        // At the root the raise is a level-0 fact; under assumptions it keeps its reason, whose bound atoms
-        // are built only then so the root search sees no extra atoms.
-        singleObj?.let { obj ->
-            lpEngine.stripEnergyFloor(session)?.let { floor ->
-                if (floor.value > session.intDomain(obj.varId).min) {
-                    if (session.decisionLevel == 0)
-                        session.implyIntAtLeast(obj.varId, floor.value)
-                    else
-                        session.implyIntAtLeastWithReason(obj.varId, floor.value, floor.reason)
-                }
-            }
+        if (singleObj?.let { applyStripEnergyFloor(it.varId) } is PropagationResult.Unsat) {
+            rootIsExhausted = true
+            return null
         }
         boundExchange.applySharedFloor()
         // Publish the root floor (post-shaving) so peers see the bound this arm proved up front.
@@ -1395,6 +1389,25 @@ internal class ResumableMinimize(
             }
         }
         return null
+    }
+
+    private fun applyStripEnergyFloor(objectiveVar: Int): PropagationResult? {
+        val workBefore = stripEnergyWork
+        val floor = lpEngine.stripEnergyFloor(session, params.cancellation) { visits ->
+            stripEnergyWork = saturatedAdd(stripEnergyWork, visits)
+        }
+        if (stripEnergyWork > workBefore) sink.search.noteNativeCount("stripWholeJobWork", stripEnergyWork - workBefore)
+        if (floor == null) return null
+        if (floor.value <= session.intDomain(objectiveVar).min) return null
+        // Only a raise under assumptions needs bound atoms.
+        if (session.decisionLevel != 0) {
+            return session.implyIntAtLeastWithReason(objectiveVar, floor.value, floor.reason)
+        }
+        val result = session.implyIntAtLeast(objectiveVar, floor.value)
+        if (floor.fromWholeJobs && result is PropagationResult.Implied && !session.fixpointCancelled) {
+            sink.search.noteNativeCount("stripWholeJobRaises", 1L)
+        }
+        return result
     }
 
     private fun rootPrimalWork(rootToken: ExecutionControl): MinimizeResult.WithSample? {

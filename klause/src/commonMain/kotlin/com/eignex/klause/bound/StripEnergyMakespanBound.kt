@@ -10,6 +10,8 @@ import com.eignex.klause.lp.relaxation.prepareMakespanLinks
 import com.eignex.klause.lp.relaxation.prepareSchedulingViews
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -18,6 +20,7 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
+import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 
 /**
@@ -43,7 +46,91 @@ internal class StripEnergyMakespanBound(
         val capacity: Long,
         val across: IntArray,
         val acrossSizes: LongArray,
+        val laneJobs: List<LaneJobs> = emptyList(),
     )
+
+    private class LaneJobs(val duration: Long, jobs: IntArray, val tails: LongArray) {
+        private val byTail = argsortBy(jobs.size) { left, right -> tails[jobs[right]].compareTo(tails[jobs[left]]) }
+            .also { order -> for (i in order.indices) order[i] = jobs[order[i]] }
+
+        fun floor(est: LongArray, lanes: Long, scan: LaneScan): Long {
+            if (lanes >= byTail.size.toLong()) return individualFloor(est, scan)
+            val releases = LongArray(byTail.size)
+            val releaseRank = IntArray(byTail.size)
+            val releaseCount = indexReleases(est, releases, releaseRank, scan)
+            if (releaseCount == 0) return Long.MIN_VALUE
+            // Widen the tail window by activating its jobs, and sweep distinct releases only.
+            val active = LongArray(releaseCount)
+            var best = Long.MIN_VALUE
+            var next = 0
+            while (next < byTail.size) {
+                val tail = tails[byTail[next]]
+                do {
+                    if (!scan.visit()) return best
+                    active[releaseRank[next++]]++
+                } while (next < byTail.size && tails[byTail[next]] == tail)
+                var count = 0L
+                var covered = 0L
+                for (rank in active.indices) {
+                    if (!scan.visit()) return best
+                    count += active[rank]
+                    // Lower releases with the same number of waves cannot improve the floor.
+                    if (count <= covered) continue
+                    val waves = (count - 1L) / lanes + 1L
+                    covered = waves * lanes
+                    best = maxOf(best, windowFloor(releases[rank], tail, duration, waves))
+                }
+            }
+            return best
+        }
+
+        private fun individualFloor(est: LongArray, scan: LaneScan): Long {
+            var best = Long.MIN_VALUE
+            for (job in byTail) {
+                if (!scan.visit()) break
+                best = maxOf(best, windowFloor(est[job], tails[job], duration, waves = 1L))
+            }
+            return best
+        }
+
+        private fun indexReleases(est: LongArray, releases: LongArray, rank: IntArray, scan: LaneScan): Int {
+            var comparisons = 0L
+            val releaseOrder = argsortBy(byTail.size) { left, right ->
+                comparisons++
+                est[byTail[right]].compareTo(est[byTail[left]])
+            }
+            if (!scan.visit(comparisons)) return 0
+            var count = 0
+            for (index in releaseOrder) {
+                if (!scan.visit()) return 0
+                val release = est[byTail[index]]
+                if (count == 0 || releases[count - 1] != release) releases[count++] = release
+                rank[index] = count - 1
+            }
+            return count
+        }
+    }
+
+    private class LaneScan(val cancellation: ExecutionControl, val charge: (Long) -> Unit) {
+        private var pendingVisits = 0L
+        var stopped = false
+            private set
+
+        fun visit(count: Long = 1L): Boolean {
+            if (stopped) return false
+            pendingVisits += count
+            if (pendingVisits >= CONSTRUCTION_BATCH_SIZE) {
+                flush()
+                stopped = cancellation()
+            }
+            return !stopped
+        }
+
+        fun flush() {
+            if (pendingVisits > 0L) charge(pendingVisits)
+            pendingVisits = 0L
+        }
+    }
 
     private var strips: List<Strip> = emptyList()
     private var visits = 0
@@ -59,30 +146,51 @@ internal class StripEnergyMakespanBound(
     val applicable: Boolean get() = strips.isNotEmpty()
 
     // The floor need not exceed the objective's current lower bound.
-    fun floor(session: PropagationSession): StripEnergyFloor? {
+    fun floor(
+        session: PropagationSession,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+        charge: (Long) -> Unit = {},
+    ): StripEnergyFloor? {
         var best: Strip? = null
         var bestValue = Long.MIN_VALUE
+        var wholeJobs = false
+        val scan = LaneScan(cancellation, charge)
         for (strip in strips) {
-            val value = try {
-                floorOf(strip, session)
-            } catch (_: CheckedLongOverflowException) {
-                null
-            } ?: continue
-            if (value > bestValue) {
+            val cap = capacityOf(strip, session) ?: continue
+            if (cap <= 0L) continue
+            val est = LongArray(strip.starts.size) { session.intDomain(strip.starts[it]).min }
+            val areaFloor = areaFloor(cap, strip, est)
+            if (areaFloor > bestValue || (areaFloor == bestValue && wholeJobs)) {
                 best = strip
-                bestValue = value
+                bestValue = areaFloor
+                wholeJobs = false
+            }
+            for (group in strip.laneJobs) {
+                if (scan.stopped) break
+                val roundedFloor = group.floor(est, cap, scan)
+                if (roundedFloor > bestValue) {
+                    best = strip
+                    bestValue = roundedFloor
+                    wholeJobs = true
+                }
             }
         }
-        return best?.let { strip -> StripEnergyFloor(bestValue) { reasonOf(strip, session) } }
+        scan.flush()
+        return best?.let { strip -> StripEnergyFloor(bestValue, wholeJobs) { reasonOf(strip, session) } }
     }
 
-    private fun floorOf(strip: Strip, session: PropagationSession): Long? {
-        val est = LongArray(strip.starts.size) { session.intDomain(strip.starts[it]).min }
-        val cap = if (strip.capacity > 0L) strip.capacity else liveExtent(strip, session)
-        if (cap <= 0L) return null
+    private fun areaFloor(cap: Long, strip: Strip, est: LongArray): Long = try {
         val rhs = energeticRhs(cap, est, strip.durations, strip.demands)
         // Truncation already rounds a negative quotient up.
-        return if (rhs % cap > 0L) rhs / cap + 1L else rhs / cap
+        if (rhs % cap > 0L) rhs / cap + 1L else rhs / cap
+    } catch (_: CheckedLongOverflowException) {
+        Long.MIN_VALUE
+    }
+
+    private fun capacityOf(strip: Strip, session: PropagationSession): Long? = try {
+        if (strip.capacity > 0L) strip.capacity else liveExtent(strip, session)
+    } catch (_: CheckedLongOverflowException) {
+        null
     }
 
     private fun liveExtent(strip: Strip, session: PropagationSession): Long {
@@ -141,8 +249,8 @@ internal class StripEnergyMakespanBound(
         return out
     }
 
-    private fun endsByObjective(offsets: MutableIntLongMap, start: Int, dur: Long): Boolean =
-        problem.intBounds.hasLower(start) && offsets.getOrDefault(start, Long.MIN_VALUE) >= dur
+    private fun objectiveOffset(offsets: MutableIntLongMap, start: Int): Long =
+        if (problem.intBounds.hasLower(start)) offsets.getOrDefault(start, Long.MIN_VALUE) else Long.MIN_VALUE
 
     private suspend fun SequenceScope<Unit>.cumulativeStrip(view: SchedulingView, offsets: MutableIntLongMap): Strip? {
         val starts = IntArrayList()
@@ -152,7 +260,7 @@ internal class StripEnergyMakespanBound(
             tick()
             val dur = view.durations[i]
             val dem = view.resources[i]
-            if (dur <= 0L || dem <= 0L || !endsByObjective(offsets, view.starts[i], dur)) continue
+            if (dur <= 0L || dem <= 0L || objectiveOffset(offsets, view.starts[i]) < dur) continue
             starts.add(view.starts[i])
             durations.add(dur)
             demands.add(dem)
@@ -173,24 +281,52 @@ internal class StripEnergyMakespanBound(
         val durations = LongArrayList()
         val demands = LongArrayList()
         val perpendicular = IntArrayList()
+        val tails = LongArrayList()
+        var unitHeight = true
         for (i in coords.indices) {
             tick()
-            if (sizes[i] <= 0L || acrossSizes[i] <= 0L || !endsByObjective(offsets, coords[i], sizes[i])) continue
+            val duration = sizes[i]
+            val offset = objectiveOffset(offsets, coords[i])
+            if (duration <= 0L || acrossSizes[i] <= 0L || offset < duration) continue
             if (!problem.intBounds.hasLower(across[i]) || !problem.intBounds.hasUpper(across[i])) continue
             starts.add(coords[i])
-            durations.add(sizes[i])
+            durations.add(duration)
             demands.add(acrossSizes[i])
             perpendicular.add(across[i])
+            tails.add(offset - duration)
+            unitHeight = unitHeight && acrossSizes[i] == 1L
         }
         if (starts.isEmpty()) return null
+        val durationArray = durations.toLongArray()
         val demandArray = demands.toLongArray()
-        return Strip(starts.toIntArray(), durations.toLongArray(), demandArray, 0L,
-            perpendicular.toIntArray(), demandArray)
+        val laneJobs = if (unitHeight) groupLaneJobs(durationArray, tails.toLongArray()) else emptyList()
+        return Strip(starts.toIntArray(), durationArray, demandArray, 0L,
+            perpendicular.toIntArray(), demandArray, laneJobs)
     }
+
+    private suspend fun SequenceScope<Unit>.groupLaneJobs(durations: LongArray, tails: LongArray): List<LaneJobs> {
+        val groups = LinkedHashMap<Long, IntArrayList>()
+        for (i in durations.indices) {
+            tick()
+            // The area bound already covers the zero-tail threshold for unit durations.
+            if (durations[i] == 1L && tails[i] == 0L) continue
+            groups.getOrPut(durations[i]) { IntArrayList() }.add(i)
+        }
+        return groups.map { (duration, jobs) ->
+            tick()
+            LaneJobs(duration, jobs.toIntArray(), tails)
+        }
+    }
+}
+
+private fun windowFloor(release: Long, tail: Long, duration: Long, waves: Long): Long = try {
+    addExact(addExact(release, mulExact(duration, waves)), tail)
+} catch (_: CheckedLongOverflowException) {
+    Long.MIN_VALUE
 }
 
 // `objective ≥ value ∨ reason` holds at every solution. The reason allocates bound atoms, so it is built on first
 // read from the bounds at that time, and a caller reads it before those bounds move.
-internal class StripEnergyFloor(val value: Long, explain: () -> IntArray) {
+internal class StripEnergyFloor(val value: Long, val fromWholeJobs: Boolean, explain: () -> IntArray) {
     val reason: IntArray by lazy(LazyThreadSafetyMode.NONE, explain)
 }

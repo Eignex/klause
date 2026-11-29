@@ -69,7 +69,7 @@ data class SearchStats(
     val clausalPrimalIncomplete: SumResult = ZERO_COUNT,
     /** Relation-count and residual-domain value guidance, separate from real search conflicts. */
     val valueOrdering: ValueOrderingStats = ValueOrderingStats(),
-    /** Learned-object lifetime and opt-in finite factor-attribution counters. */
+    /** Learned-object lifetime and native finite-search counters. */
     val learning: Map<String, Long> = emptyMap(),
 
 ) {
@@ -295,15 +295,17 @@ internal class SearchStatsSink {
         inprocessVisits += visits
     }
 
-    private val inprocessing = LinkedHashMap<String, Long>()
+    private val nativeCounts = LinkedHashMap<String, Long>()
 
-    internal fun noteInprocessing(metric: String, count: Long) {
-        inprocessing[metric] = (inprocessing[metric] ?: 0L) + count
+    internal fun noteInprocessing(metric: String, count: Long) = noteNativeCount(metric, count)
+
+    internal fun noteNativeCount(metric: String, count: Long) {
+        nativeCounts[metric] = (nativeCounts[metric] ?: 0L) + count
     }
 
     fun snapshot(): SearchStats = SearchStats(
         valueOrdering = valueOrdering(),
-        learning = learning() + inprocessing,
+        learning = learning() + nativeCounts,
         nodes = nodes.read(),
         fails = fails.read(),
         restarts = restarts.read(),

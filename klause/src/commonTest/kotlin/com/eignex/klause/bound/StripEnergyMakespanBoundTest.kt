@@ -8,10 +8,13 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -69,6 +72,62 @@ class StripEnergyMakespanBoundTest {
         StripEnergyMakespanBound(p, objective).floor(PropagationSession(p))?.value
 
     @Test
+    fun `floor should reject three time units for three length two jobs on two lanes`() {
+        for (cutoff in 3L..4L) {
+            val problem = Problem(
+                numBoolVars = 0,
+                numIntVars = 7,
+                intDomains = Array(7) { if (it in 3..5) IntDomain(1L, 2L) else IntDomain(0L, 4L) },
+                factors = arrayOf(
+                    Diffn(intArrayOf(0, 1, 2), intArrayOf(3, 4, 5), longArrayOf(2, 2, 2), longArrayOf(1, 1, 1)),
+                    Linear(longArrayOf(1, -1), intArrayOf(6, 0), LinearOp.GE, 2L),
+                    Linear(longArrayOf(1, -1), intArrayOf(6, 1), LinearOp.GE, 2L),
+                    Linear(longArrayOf(1, -1), intArrayOf(6, 2), LinearOp.GE, 2L),
+                ),
+            )
+            val session = PropagationSession(problem)
+            assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+            assertIs<PropagationResult.Implied>(session.assertObjectiveBound(6, cutoff, atMost = true))
+
+            val floor = assertNotNull(StripEnergyMakespanBound(problem, 6).floor(session))
+            val result = session.implyIntAtLeast(6, floor.value)
+
+            if (cutoff == 3L) {
+                assertIs<PropagationResult.Unsat>(result)
+            } else {
+                assertIs<PropagationResult.Implied>(result)
+                val witness = Assumptions.None.withInt(0, 0L).withInt(1, 2L).withInt(2, 0L)
+                    .withInt(3, 1L).withInt(4, 1L).withInt(5, 2L).withInt(6, 4L)
+                assertIs<PropagationResult.Implied>(session.seed(witness))
+            }
+        }
+    }
+
+    @Test
+    fun `floor should combine a later release with verified precedence tails`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 10,
+            intDomains = arrayOf(
+                IntDomain(2L, 10L), IntDomain(3L, 10L), IntDomain(2L, 10L), IntDomain(0L, 10L),
+                IntDomain(1L, 2L), IntDomain(1L, 2L), IntDomain(1L, 2L), IntDomain(1L, 2L),
+                IntDomain(0L, 10L), IntDomain(0L, 10L),
+            ),
+            factors = arrayOf(
+                Diffn(intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7),
+                    longArrayOf(2, 2, 2, 2), longArrayOf(1, 1, 1, 1)),
+                Linear(longArrayOf(1, -1), intArrayOf(8, 0), LinearOp.GE, 3L),
+                Linear(longArrayOf(1, -1), intArrayOf(8, 1), LinearOp.GE, 2L),
+                Linear(longArrayOf(1, -1), intArrayOf(8, 2), LinearOp.GE, 2L),
+                Linear(longArrayOf(1, -1), intArrayOf(9, 8), LinearOp.GE, 2L),
+                Linear(longArrayOf(1, -1), intArrayOf(9, 3), LinearOp.GE, 2L),
+            ),
+        )
+
+        assertEquals(8L, floorValue(problem, objective = 9))
+    }
+
+    @Test
     fun `floor should fill the lanes with additions linked through precedences`() {
         for ((lanes, expected) in listOf(1L to 32L, 2L to 16L, 3L to 11L)) {
             assertEquals(expected, floorValue(additions(32, lanes), objectiveOf(32)), "lanes=$lanes")
@@ -78,6 +137,23 @@ class StripEnergyMakespanBoundTest {
     @Test
     fun `floor should weigh additions by their duration`() {
         assertEquals(16L, floorValue(additions(8, lanes = 1L, duration = 2L), objectiveOf(8)))
+    }
+
+    @Test
+    fun `floor should use area for boxes of nonunit height`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 7,
+            intDomains = Array(7) { if (it in 3..5) IntDomain(0L, 2L) else IntDomain(0L, 10L) },
+            factors = arrayOf(
+                Diffn(intArrayOf(0, 1, 2), intArrayOf(3, 4, 5), longArrayOf(2, 2, 2), longArrayOf(2, 2, 2)),
+                Linear(longArrayOf(1, -1), intArrayOf(6, 0), LinearOp.GE, 4L),
+                Linear(longArrayOf(1, -1), intArrayOf(6, 1), LinearOp.GE, 4L),
+                Linear(longArrayOf(1, -1), intArrayOf(6, 2), LinearOp.GE, 4L),
+            ),
+        )
+
+        assertEquals(3L, floorValue(problem, objective = 6))
     }
 
     @Test

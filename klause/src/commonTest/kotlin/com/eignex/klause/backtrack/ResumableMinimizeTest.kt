@@ -19,6 +19,7 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.EngineConstruction
@@ -678,6 +679,31 @@ class ResumableMinimizeTest {
 
         assertEquals(6.0, published.firstOrNull())
         assertEquals(6.0, result.objectiveValue)
+    }
+
+    @Test
+    fun `optimization should exhaust a strip cutoff contradicted at the root`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 7,
+            intDomains = arrayOf(
+                IntDomain(0L, 1L), IntDomain(0L, 1L), IntDomain(0L, 1L),
+                IntDomain(1L, 2L), IntDomain(1L, 2L), IntDomain(1L, 2L), IntDomain(0L, 3L),
+            ),
+            factors = arrayOf(
+                Diffn(intArrayOf(0, 1, 2), intArrayOf(3, 4, 5), longArrayOf(2, 2, 2), longArrayOf(1, 1, 1)),
+                Linear(longArrayOf(1, -1), intArrayOf(6, 0), LinearOp.GE, 2L),
+                Linear(longArrayOf(1, -1), intArrayOf(6, 1), LinearOp.GE, 2L),
+                Linear(longArrayOf(1, -1), intArrayOf(6, 2), LinearOp.GE, 2L),
+            ),
+        )
+
+        val result = BacktrackSolver(problem.bake()).minimize(
+            LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 0, 0, 0, 1)),
+            BacktrackParams(lpConfig = LpConfig.OFF, maxDecisions = 1L),
+        )
+
+        assertEquals(0.0, assertIs<MinimizeResult.Infeasible>(result).stats.search.nodes.sum)
     }
 
     @Test

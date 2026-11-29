@@ -20,6 +20,7 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.setIntAsDecision
 import com.eignex.klause.propagation.setIntMaxAsDecision
+import com.eignex.klause.propagation.setIntMinAsDecision
 import com.eignex.klause.propagation.undoTo
 import kotlin.random.Random
 import kotlin.test.Test
@@ -98,6 +99,122 @@ class GlobalCardinalityPropagatorTest {
         assertIs<PropagationResult.Implied>(session.pinIntAtMost(2, 0))
         assertEquals(IntDomain(2, 2), session.intDomain(0))
         assertEquals(IntDomain(0, 0), session.intDomain(4))
+    }
+
+    @Test
+    fun `a raised count minimum and a sibling upper bound should explain opposite flow prunes`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 4,
+            intDomains = arrayOf(IntDomain(1, 2), IntDomain(1, 2), IntDomain(0, 2), IntDomain(0, 2)),
+            factors = arrayOf<Factor>(
+                GlobalCardinality(intArrayOf(0, 1), longArrayOf(1, 2), countVars = intArrayOf(2, 3), closed = true),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        check(state.runToFixpoint(allFactors = true) == null)
+        state.undoLogging = true
+        val root = state.mark()
+        state.currentLevel = 1
+        check(state.setIntMinAsDecision(3, 2))
+
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertEquals(IntDomain(2, 2), state.intDomains[0])
+        val raisedMinimum = Lit.make(state.atomVarGe(3, 2), false)
+        assertTrue(raisedMinimum in assertNotNull(state.reasonOf(state.intMinAntecedents[0])))
+
+        state.undoTo(root)
+        state.currentLevel = 1
+        check(state.setIntMaxAsDecision(3, 0))
+
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertEquals(IntDomain(1, 1), state.intDomains[0])
+        val loweredMaximum = Lit.make(state.atomVarLe(3, 0), false)
+        assertTrue(loweredMaximum in assertNotNull(state.reasonOf(state.intMaxAntecedents[0])))
+    }
+
+    @Test
+    fun `excess total demand should explain conflict using only count minima`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 4,
+            intDomains = arrayOf(IntDomain(1, 2), IntDomain(1, 2), IntDomain(0, 2), IntDomain(0, 2)),
+            factors = arrayOf<Factor>(
+                GlobalCardinality(intArrayOf(0, 1), longArrayOf(1, 2), countVars = intArrayOf(2, 3), closed = true),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        check(state.runToFixpoint(allFactors = true) == null)
+        state.undoLogging = true
+        state.currentLevel = 1
+        check(state.setIntMinAsDecision(2, 2) && state.setIntMinAsDecision(3, 1) && state.setIntMaxAsDecision(3, 1))
+
+        assertNotNull(state.runToFixpoint(allFactors = false))
+
+        assertEquals(
+            setOf(Lit.make(state.atomVarGe(2, 2), false), Lit.make(state.atomVarGe(3, 1), false)),
+            state.factorAt(0).conflictReason(state, 0)?.toSet(),
+        )
+    }
+
+    @Test
+    fun `a flow conflict after tightening capacity should leave the restored sibling feasible`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 8,
+            intDomains = Array(8) { i ->
+                when (i) {
+                    in 0..2 -> IntDomain(1, 2)
+                    3 -> IntDomain(3, 4)
+                    else -> IntDomain(0, 3)
+                }
+            },
+            factors = arrayOf<Factor>(
+                GlobalCardinality(
+                    intArrayOf(0, 1, 2, 3), longArrayOf(1, 2, 3, 4),
+                    countVars = intArrayOf(4, 5, 6, 7), closed = true,
+                ),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        check(state.runToFixpoint(allFactors = true) == null)
+        state.undoLogging = true
+        val root = state.mark()
+        state.currentLevel = 1
+        check(state.setIntMaxAsDecision(4, 1) && state.setIntMaxAsDecision(5, 1))
+
+        assertNotNull(state.runToFixpoint(allFactors = false))
+        ConflictReasonOracle.assertEntailed(problem, state, 0)
+
+        state.undoTo(root)
+        state.currentLevel = 1
+        check(state.setIntMaxAsDecision(4, 1) && state.setIntAsDecision(0, 1))
+
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertEquals(IntDomain(2, 2), state.intDomains[1])
+    }
+
+    @Test
+    fun `incompatible bounds shared through count aliases should conflict`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 6,
+            intDomains = Array(6) { if (it < 2) IntDomain(1, 3) else IntDomain(0, 2) },
+            factors = arrayOf<Factor>(
+                GlobalCardinality(
+                    intArrayOf(0, 1), longArrayOf(1, 1, 2, 2, 3, 3),
+                    countVars = intArrayOf(2, 3, 2, 4, 3, 5), closed = true,
+                ),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        check(state.runToFixpoint(allFactors = true) == null)
+        state.undoLogging = true
+        state.currentLevel = 1
+        check(state.setIntAsDecision(4, 0) && state.setIntAsDecision(5, 1))
+
+        assertNotNull(state.runToFixpoint(allFactors = false))
+        ConflictReasonOracle.assertEntailed(problem, state, 0)
     }
 
     @Test
