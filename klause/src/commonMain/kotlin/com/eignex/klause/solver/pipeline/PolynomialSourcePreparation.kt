@@ -31,8 +31,8 @@ import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.solver.validation.prepareAdjacentPublishedReals
 import com.eignex.klause.solver.validation.decimalValue
+import com.eignex.klause.solver.validation.prepareAdjacentPublishedReals
 import com.eignex.klause.solver.validation.withinOptimalityGap
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop

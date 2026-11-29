@@ -51,7 +51,8 @@ class NearestRealsTest {
 
     @Test
     fun `an unsettled float point should not be published for acceptance`() {
-        val published = sample(root(2)).publishedFloats(ExecutionControl { true }, PolynomialLimits())
+        val publishing = sample(root(2)).preparePublishedFloats(ExecutionControl { true }, PolynomialLimits())
+        val published = requireNotNull(publishing.next()).sample
 
         assertNull(published)
     }
