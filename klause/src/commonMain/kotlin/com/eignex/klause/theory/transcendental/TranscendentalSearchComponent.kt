@@ -117,8 +117,10 @@ internal class TranscendentalSearchComponent(
         }
         if (!context.consumeCheck() || context.cancelled()) return TranscendentalCheckResult.Unknown
         return service.check(current, ExecutionControl { context.cancelled() }).also {
-            outcome = it
-            signature = current
+            if (it != TranscendentalCheckResult.Unknown || !context.cancelled()) {
+                outcome = it
+                signature = current
+            }
         }
     }
 
@@ -160,7 +162,7 @@ internal class TranscendentalSearchComponent(
         }
         val bools = (0 until source.boolCount).mapNotNull { id -> context.boolValue(id)?.let { id to it } }.toMap()
         return TranscendentalCondition(
-            PolynomialCondition(root.rational.bools + bools, lower, upper), strictLower, strictUpper,
+            PolynomialCondition(root.rational.bools + bools, lower, upper), strictLower, strictUpper, root.objective,
         )
     }
 }

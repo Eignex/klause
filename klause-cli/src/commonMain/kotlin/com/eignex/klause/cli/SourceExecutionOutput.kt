@@ -139,6 +139,14 @@ internal fun solveCapturedSource(
             complete,
         )
 
+        is SourceExecutionResult.TranscendentalOptimization -> {
+            reportOpenTheoryOptimum(result.result.result, solvable.maximize, rendering.render, common.statistics,
+                reporting, solvable.routingLpStats, solvable.routingElapsedMs, complete, publication, budgetSpent)
+            if (common.statistics) reporting.onAllowanceStatistics(
+                transcendentalStatistics(result.result.workSpent,
+                    "RepresentationLimit".takeIf { result.result.representationDeclined }))
+        }
+
         is SourceExecutionResult.Declined -> {
             reporting.onVerdictContext(VerdictContext(terminationReason = result.reason, completePool = complete))
             reporting.onComplete(Verdict.UNKNOWN)
@@ -151,6 +159,10 @@ internal fun solveCapturedSource(
         is SourceExecutionResult.Prepared -> error("preparation diagnostics require their diagnostic renderer")
     }
 }
+
+private fun transcendentalStatistics(work: Long, resource: String?): List<Pair<String, String>> =
+    listOf("transcendentalWork" to work.toString()) +
+        resource?.let { listOf("transcendentalResource" to it) }.orEmpty()
 
 internal fun reportNativeSatisfaction(
     execution: PolynomialTheoryExecution,
@@ -185,8 +197,7 @@ internal fun reportNativeSatisfaction(
     )
     val native = execution.stats
     val pairs = if (execution.nativeWorkScope == "transcendental") {
-        listOf("transcendentalWork" to native.workSpent.toString()) +
-            execution.nativeResource?.let { listOf("transcendentalResource" to it) }.orEmpty()
+        transcendentalStatistics(native.workSpent, execution.nativeResource)
     } else {
         listOf(
             "nraWork" to native.workSpent.toString(),

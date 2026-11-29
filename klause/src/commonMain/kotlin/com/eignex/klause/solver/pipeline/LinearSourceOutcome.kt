@@ -383,7 +383,8 @@ internal fun executeLinearSource(
             }
         }
 
-        is SourceExecutionResult.Transcendental -> error("linear source selected function execution")
+        is SourceExecutionResult.Transcendental, is SourceExecutionResult.TranscendentalOptimization ->
+            error("linear source selected function execution")
     }
     val strategy = request.polynomial.strategy
     val nativeClaimsUnrestricted = finiteUnrestricted && if (result is SourceExecutionResult.Polynomial ||
@@ -453,7 +454,8 @@ internal fun executeLinearSource(
         is SourceExecutionResult.Declined -> SourceExecutionResult.Declined(invocation, result.reason, snapshot)
         is SourceExecutionResult.Polynomial -> SourceExecutionResult.Polynomial(invocation, result.result, snapshot)
         is SourceExecutionResult.Quadratic -> SourceExecutionResult.Quadratic(invocation, result.result, snapshot)
-        is SourceExecutionResult.Transcendental -> error("linear source selected function execution")
+        is SourceExecutionResult.Transcendental, is SourceExecutionResult.TranscendentalOptimization ->
+            error("linear source selected function execution")
     }.also { it.preparationStats = result.preparationStats }
 }
 

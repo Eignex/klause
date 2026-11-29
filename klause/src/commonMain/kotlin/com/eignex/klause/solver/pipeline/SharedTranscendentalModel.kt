@@ -137,12 +137,13 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
         ExecutionComponentDescriptor("finite", ComponentResponsibility.FINITE, finiteIndices,
             (0 until source.numIntVars).toList(), emptyList(), (0 until source.numBoolVars).toList(),
             source.finiteComponentContract(finiteIndices, (0 until source.numIntVars).toList(), null,
-                sourceCompletion = completion != null, exactNeighborhood = false, projections = projections)),
+                sourceCompletion = completion != null, exactNeighborhood = false, projections = projections,
+                authorities = setOf(ExecutionClaimAuthority.WITNESS, ExecutionClaimAuthority.REFUTATION))),
         ExecutionComponentDescriptor("transcendental", ComponentResponsibility.COMPLETION, encoded,
             emptyList(), (0 until source.numRealVars).toList(), execution = support),
     )
     return PreparedSourcePlan(this, execution, components, boolCount, integerCoordinates.size, realCoordinates.size,
         integerCoordinates = (0 until source.numIntVars).toList(),
         realCoordinates = (0 until source.numRealVars).toList(),
-        operations = setOf(ExecutionOperation.SATISFY), factorProjections = projections)
+        operations = transcendentalOperations, factorProjections = projections)
 }

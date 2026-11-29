@@ -286,7 +286,7 @@ class SourceExecutionRequest private constructor(
 class SourceExecutionCallbacks(
     /** Finite source samples and portfolio improvements. */
     val finite: FiniteSolveCallbacks = FiniteSolveCallbacks({}, {}),
-    /** Checked exact linear or heuristic source improvements. */
+    /** Checked source improvements with rational objective values. */
     val onLinearIncumbent: ((SourceIncumbentPublication) -> Unit)? = null,
     /** Checked exact polynomial source improvements, including algebraic values. */
     val onQuadraticIncumbent: ((QuadraticIncumbentPublication) -> Unit)? = null,
@@ -384,6 +384,13 @@ sealed class SourceExecutionResult protected constructor(
         linearSource: LinearSourceOutcome? = null,
     ) : SourceExecutionResult(invocation, linearSource)
 
+    /** Optimization with exact original-function incumbent checks. */
+    class TranscendentalOptimization internal constructor(
+        invocation: PreparedSourceInvocation,
+        /** Optimization verdict and cumulative native work diagnostics. */
+        val result: TranscendentalOptimizationExecution,
+    ) : SourceExecutionResult(invocation)
+
     /** Required preparation declined before a native worker could execute. */
     class Declined internal constructor(
         invocation: PreparedSourceInvocation,
@@ -468,6 +475,9 @@ fun SourceSetup.execute(
         observed: SourceExecutionCallbacks,
         bindScope: ((ExecutionControl, Boolean) -> Unit)?,
     ): SourceExecutionResult {
+        if (kind == SourceExecutionKind.FUNCTIONS && invocation.operation == ExecutionOperation.OPTIMIZE) {
+            return executeCapturedSource(bound, observed, bindScope, validation)
+        }
         val result = executeCapturedSource(bound, validation?.callbacks(observed) ?: observed, bindScope)
         return validation?.qualify(result) ?: result
     }
@@ -515,12 +525,13 @@ private fun executeCapturedSource(
     request: SourceExecutionRequest,
     callbacks: SourceExecutionCallbacks,
     bindScope: ((ExecutionControl, Boolean) -> Unit)? = null,
+    validation: SourceWitnessPublication? = null,
 ): SourceExecutionResult {
     val invocation = request.invocation
     val kind = SourceSetup.executionKind(invocation)
     val engine = invocation.request.engine
     return when (val route = invocation.engineRoute) {
-        is SourceProblemRoute.NativeFormula -> executeNativeSource(request, route, callbacks)
+        is SourceProblemRoute.NativeFormula -> executeNativeSource(request, route, callbacks, validation)
 
         is SourceProblemRoute.Finite -> {
             val shape = invocation.finiteShape()

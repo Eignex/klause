@@ -156,14 +156,16 @@ internal class ComponentExecutionContract(
     private val local: ComponentStrategySupport,
     private val adaptive: ComponentStrategySupport = local,
     private val optimization: ComponentStrategySupport = complete,
+    private val localOptimization: ComponentStrategySupport = local,
+    private val adaptiveOptimization: ComponentStrategySupport = adaptive,
 ) {
     fun support(
         strategy: ExecutionStrategy,
         operation: ExecutionOperation = ExecutionOperation.SATISFY,
     ): ComponentStrategySupport = when (strategy) {
         ExecutionStrategy.COMPLETE -> if (operation == ExecutionOperation.OPTIMIZE) optimization else complete
-        ExecutionStrategy.LOCAL_SEARCH -> local
-        ExecutionStrategy.ALNS -> adaptive
+        ExecutionStrategy.LOCAL_SEARCH -> if (operation == ExecutionOperation.OPTIMIZE) localOptimization else local
+        ExecutionStrategy.ALNS -> if (operation == ExecutionOperation.OPTIMIZE) adaptiveOptimization else adaptive
         ExecutionStrategy.MIXED -> error("mixed admission composes component arms")
     }
 }

@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.real.approximate
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
@@ -19,13 +20,14 @@ import com.eignex.klause.solver.result.RunStats
 import com.eignex.klause.solver.result.SearchStats
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchDecisionBudget
 import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRun
 import com.eignex.klause.solver.search.SearchRunEvent
-import com.eignex.klause.solver.search.SearchRunObserver
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.theory.qfnra.PolynomialCondition
@@ -64,8 +66,8 @@ internal class TranscendentalWorkerAdapter(
     }
     private var closedWork = 0L
     private var closedDecline = false
-    private val stop = external or ExecutionControl { service.exhausted || nodeBudget?.allowance?.exhausted() == true }
-    private val root = assumptions()
+    internal val stop = external or ExecutionControl { service.exhausted || nodeBudget?.exhausted() == true }
+    internal val root = assumptions()
     private var strategyStats = SolveStats.EMPTY
     private var decisions = 0L
     private val finiteCompletion: FiniteTranscendentalWorker? by lazy {
@@ -149,8 +151,16 @@ internal class TranscendentalWorkerAdapter(
         return worker.bindEvidence(requireNotNull(binding).model, provesResults = arm == 0)
     }
 
-    internal fun completeHandle(): ResumableSolve {
+    internal fun completeHandle(
+        condition: TranscendentalCondition = root,
+        controls: BacktrackParams = params.strategy.backtrack,
+        capture: (TranscendentalWitness) -> Sample = ::capture,
+    ): ResumableSolve {
         check(!closed) { "transcendental worker is closed" }
+        finiteCompletion?.let { return it.completeHandle(condition, controls, capture) }
+        val startingDecisions = decisions
+        val startingWork = nativeWork
+        val branchObserver = controls.branchObserver.takeIf { condition.objective != null }
         return object : ResumableSolve, ReseedGuard {
             override val canReseed: Boolean get() = false
             private var closed = false
@@ -158,30 +168,32 @@ internal class TranscendentalWorkerAdapter(
             private var global = ExecutionControl.Never
             private var deadline = ExecutionControl.Never
             private var end = Long.MAX_VALUE
-            private val lifetime = stop or params.strategy.backtrack.cancellation or ExecutionControl { global() }
+            private val lifetime = stop or controls.cancellation or ExecutionControl { global() }
             private var component: TranscendentalSearchComponent? = null
             private var session: SearchSession? = null
             private var run: SearchRun? = null
 
             private fun openTraversal(rootUnknown: Boolean = false) {
-                component = TranscendentalSearchComponent(source, service, root, params.maximumDepth, rootUnknown)
+                component = TranscendentalSearchComponent(source, service, condition, params.maximumDepth, rootUnknown)
                 session = SearchSession(listOf(requireNotNull(component)),
                     cancellation = lifetime, branchers = listOf(requireNotNull(component)))
                 run = requireNotNull(session).openRun(
                     source.boolCount,
-                    SearchSolveParams(minOf(params.strategy.backtrack.maxDecisions,
-                        params.strategy.backtrack.maxInstructions ?: Long.MAX_VALUE)),
+                    SearchSolveParams(minOf(controls.maxDecisions, controls.maxInstructions ?: Long.MAX_VALUE)),
                     decisionBudget = SearchDecisionBudget {
                         if (nodeBudget?.allowance?.exhausted() == true) false else {
                             nodeBudget?.allowance?.spend()
                             true
                         }
                     },
-                    observer = object : SearchRunObserver {
-                        override fun onCommit(
-                            decision: com.eignex.klause.solver.search.SearchDecision, decisionLevel: Int,
-                        ) {
+                    observer = object : SearchBranchAttemptObserver {
+                        override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                            branchObserver?.onAttempt(decision, context)
+                        }
+
+                        override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
                             decisions++
+                            branchObserver?.onCommit(decision, decisionLevel)
                         }
                     },
                     nodePolicy = object : SearchNodePolicy {
@@ -192,8 +204,11 @@ internal class TranscendentalWorkerAdapter(
             }
             override val isDone: Boolean get() = result != null
             override val stats: SolveStats get() = SolveStats.EMPTY.copy(
-                search = SearchStats(nodes = SumResult(decisions.toDouble())))
-            override val work: Long get() = nativeWork + minOf(decisions, Long.MAX_VALUE - nativeWork)
+                search = SearchStats(nodes = SumResult((decisions - startingDecisions).toDouble())))
+            override val work: Long get() {
+                val spent = nativeWork - startingWork
+                return spent + minOf(decisions - startingDecisions, Long.MAX_VALUE - spent)
+            }
 
             override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
                 result?.let { return it }
@@ -207,7 +222,7 @@ internal class TranscendentalWorkerAdapter(
                 return try {
                     if (run == null) {
                         if (source.boolCount == 0) {
-                            val checked = service.check(root, lifetime)
+                            val checked = service.check(condition, lifetime)
                             when (checked) {
                                 is TranscendentalCheckResult.Witness -> return finish(SolveResult.Sat(
                                     capture(checked.value), stats))
@@ -232,7 +247,7 @@ internal class TranscendentalWorkerAdapter(
                 }
             }
             private fun terminationReason(): TerminationReason =
-                if (global() && !stop() && !params.strategy.backtrack.cancellation()) {
+                if (global() && !stop() && !controls.cancellation()) {
                     TerminationReason.Cancelled
                 } else reason()
 
@@ -302,7 +317,7 @@ internal class TranscendentalWorkerAdapter(
         }
     }
 
-    private fun capture(witness: TranscendentalWitness): Sample {
+    internal fun capture(witness: TranscendentalWitness): Sample {
         val integers = witness.integers
         val reals = witness.reals
         val approximate = DoubleArray(reals.size) { id ->
@@ -361,7 +376,7 @@ internal class TranscendentalWorkerAdapter(
         return values
     }
 
-    private fun reason(): TerminationReason = when {
+    internal fun reason(): TerminationReason = when {
         params.timeout() -> TerminationReason.Timeout
         params.cancellation() -> TerminationReason.Cancelled
         (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) &&

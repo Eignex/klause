@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.relaxation.EnvelopeInterval
@@ -26,11 +27,12 @@ internal class TranscendentalLpSearch(
     private val control: ExecutionControl,
     private val remainingWork: () -> Long,
     strict: List<PolynomialRealFormula>,
+    sourceFormula: TranscendentalFormula,
 ) : AutoCloseable {
     private val arithmetic = real.transcendental
     private val model = TranscendentalRelaxationModel(source.numericCount, real)
     private val formula = polynomial.execution.operation {
-        val relaxed = polynomial.execution.handoff { model.formula(source.formula) }
+        val relaxed = polynomial.execution.handoff { model.formula(sourceFormula) }
         val conditioned = condition.rational.apply(PolynomialRealFormula.And(listOf(relaxed) + strict),
             source.boolCount, source.numericCount, polynomial::step)
         PolynomialFormula.normalize(conditioned, polynomial)

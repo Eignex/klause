@@ -553,7 +553,8 @@ arguments, and `sin` and `cos` use radians. Every atom must have defined terms, 
 negation cannot make an invalid `log` term satisfiable, and domain obligations stay
 inside their conditional branch. There is no delta or tolerance mode. Function
 constraints run through traversal, LS, ALNS and portfolios with original-source
-checks; function objectives return UNKNOWN. See the
+checks. Traversal can optimize a polynomial objective with a checked rational
+value. A function in the objective expression returns UNKNOWN. See the
 [transcendental theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
 
 ### Results and objectives

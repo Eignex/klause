@@ -112,7 +112,7 @@ fun OpenTheoryPipeline.execute(
         .withSourceSemantics(request.problem.semantics)
 }
 
-private fun TranscendentalTheoryParams.supportsInvocation(engine: FiniteEngine): Boolean {
+internal fun TranscendentalTheoryParams.supportsInvocation(engine: FiniteEngine): Boolean {
     val complete = strategy.backtrack
     val local = strategy.localSearch
     val traversal = engine in setOf(FiniteEngine.BACKTRACK, FiniteEngine.FIXED, FiniteEngine.MIXED)

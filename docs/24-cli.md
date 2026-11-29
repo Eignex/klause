@@ -245,7 +245,7 @@ has its own work currency, separate from `node-limit`:
 | Polynomial real | `nra-work-limit`, `nra-dense-coefficients`, `nra-matrix-cells` | [Polynomial completion](19-nonlinear-arithmetic.md#polynomial-real-arithmetic) |
 | Nonlinear integer | `nia-candidates`, `nia-moves`, `nia-cell-refinement`, `nia-cell-reuse`, `nia-cell-steering`, `nia-integer-roots`, plus the polynomial limits | [Integer candidates](19-nonlinear-arithmetic.md#nonlinear-integer-arithmetic) |
 | Quadratic optimization | the polynomial limits; open integers also use `nia-*` | [Quadratic execution](19-nonlinear-arithmetic.md#quadratic-strategy-execution) |
-| Transcendental | `nra-*` limits and shared exact-satisfaction controls | [Function checks](19-nonlinear-arithmetic.md#transcendental-real-arithmetic) |
+| Transcendental | `nra-*` limits and shared traversal controls | [Function checks and objective descent](19-nonlinear-arithmetic.md#transcendental-real-arithmetic) |
 
 `open-linear-incremental` defaults to true for complete open-linear traversal and
 is inactive when source preparation selects a finite route.
@@ -253,8 +253,9 @@ is inactive when source preparation selects a finite route.
 Omitted limits use each route's defaults: linear and polynomial work are unlimited,
 nonlinear integer search caps candidates at 1,024 and heuristic moves at 256, and
 transcendental work defaults to 100,000 units. Polynomial representation caps still
-apply. Exhausted candidates or work yield UNKNOWN; LS and ALNS keep checked incumbents,
-and neighborhood exhaustion supplies no global claim.
+apply. An exhausted invocation reports UNKNOWN until it has a checked incumbent.
+An unfinished transcendental objective query with a checked incumbent reports
+`best-found`. Neighborhood exhaustion supplies no global claim.
 
 ### Statistics
 
