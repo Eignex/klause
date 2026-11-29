@@ -6,6 +6,7 @@ import com.eignex.klause.lp.cut.CutSeparator
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpModel
@@ -50,6 +51,10 @@ internal fun LpEngine.rootLpRelaxationBound(
 ): Double {
     val timer = LpPhaseTimer(sink.lp.certificationObserver(LpRoute.ROOT), LpSolvePhase.ROOT_QUERY)
     val before = totalSolveWork()
+    val sourceCuts = if (problem.intBounds.hasOpenSides) globalCuts.filterNot { cut ->
+        cut.family == CutFamily.SCHEDULING_COMPLETION ||
+            cut.provenance?.facts?.any { it.premise is CutPremise.SchedulingResource } == true
+    } else globalCuts
     val route = when {
         params.lpPlan.componentOwnership -> "COMPONENT"
         retainedRootEnabled -> "SPARSE"
@@ -58,10 +63,10 @@ internal fun LpEngine.rootLpRelaxationBound(
     var stage = "ENTRY"
     val bound = try {
         if (retainedRootEnabled) {
-            retainedRootLpRelaxationBound(relaxer, globalCuts, cancellation, preparationCancellation) { stage = it }
+            retainedRootLpRelaxationBound(relaxer, sourceCuts, cancellation, preparationCancellation) { stage = it }
         } else {
             stage = "AT_SOURCE_LAYOUT"
-            standaloneRootLpRelaxationBound(relaxer, globalCuts, cancellation).also {
+            standaloneRootLpRelaxationBound(relaxer, sourceCuts, cancellation).also {
                 stage = if (it.isNaN()) "DECLINED" else "BOUND"
             }
         }
@@ -414,9 +419,12 @@ internal fun LpEngine.harvestRootCuts(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): List<Cut> {
     if (session.isUnsatAtRoot) return emptyList()
-    if (separators.isEmpty() && !gomory && !mir) return emptyList()
+    val rootSeparators = if (problem.intBounds.hasOpenSides) {
+        separators.filterNot { it.family == CutFamily.SCHEDULING_COMPLETION }
+    } else separators
+    if (rootSeparators.isEmpty() && !gomory && !mir) return emptyList()
     beginCutAttribution(LpRoute.ROOT)
-    sink.lp.cutLifecycle.families = separators.mapTo(HashSet()) { it.family }.also {
+    sink.lp.cutLifecycle.families = rootSeparators.mapTo(HashSet()) { it.family }.also {
         if (gomory) it.add(CutFamily.GOMORY)
         if (mir) it.add(CutFamily.MIR)
     }
@@ -454,7 +462,7 @@ internal fun LpEngine.harvestRootCuts(
                 resultObserved = true
                 val ctx = CutContext(problem, relaxation, result.primal, session, cancellation, ::noteRootOverhead)
                 // Keep only cuts justified beyond the root box; open source sides can have invented endpoints.
-                val structural = separators.flatMap { constructCuts(it, ctx) }.mapNotNull {
+                val structural = rootSeparators.flatMap { constructCuts(it, ctx) }.mapNotNull {
                     when {
                         it.provenance != null || it.tableau != null -> mapGlobalCut(it, relaxation)
                         it.global -> it
@@ -470,10 +478,8 @@ internal fun LpEngine.harvestRootCuts(
                 val mappedTableau = (gomoryCuts + mirCuts).mapNotNull { mapGlobalCut(it, relaxation) }
                 if (beforeScheduling && structural.any { it.family == CutFamily.SCHEDULING_COMPLETION }) {
                     beforeScheduling = false
-                    if (!problem.intBounds.hasOpenSides) {
-                        val before = checkedRootBound(relaxation, result, cancellation, charged = true)
-                        if (before.isFinite()) rootBoundBeforeSchedulingCuts = relaxer to before
-                    }
+                    val before = checkedRootBound(relaxation, result, cancellation, charged = true)
+                    if (before.isFinite()) rootBoundBeforeSchedulingCuts = relaxer to before
                 }
                 val candidates = structural + mappedTableau
                 val added = candidates.count { pool.add(it, relaxation) }
