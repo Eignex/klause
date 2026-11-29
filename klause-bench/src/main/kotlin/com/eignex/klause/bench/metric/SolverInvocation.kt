@@ -17,6 +17,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 // Runs `klause-cli` as a subprocess on the compiled `.fzn` for MiniZinc, else the original file. klause-cli renders
@@ -97,6 +98,7 @@ internal object SolverInvocation {
                     captureDirectory = settings.captureDirectory,
                     measureResources = settings.measureResources,
                     stdoutFile = settings.stdoutFile,
+                    deadlineCaptureMs = remaining.timeoutMillis.takeIf { entry.ref.format == Format.MINIZINC },
                 ).copy(compiledInputHashes = compiled, outputMapping = outputMapping)
             } catch (failure: Failure) {
                 throw Failure(failure.result.copy(compiledInputHashes = compiled), failure.message.orEmpty(), failure)
@@ -319,6 +321,7 @@ internal object SolverInvocation {
         startProcess: (List<String>) -> Process = { ProcessBuilder(it).redirectErrorStream(false).start() },
         stderrDrainWaitMs: Long = STDERR_DRAIN_WAIT_MS,
         stdoutFile: File? = captureDirectory?.resolve("cli.stdout"),
+        deadlineCaptureMs: Long? = null,
     ): Result {
         val startNanos = System.nanoTime()
         captureDirectory?.mkdirs()
@@ -336,6 +339,14 @@ internal object SolverInvocation {
         }
         captureDirectory?.resolve("cli-command.json")?.writeText(Reports.json.encodeToString(measured))
         val process = startProcess(measured)
+        val deadlineDumps = if (deadlineCaptureMs != null && captureDirectory != null) {
+            DeadlineDumps.start(process, captureDirectory, startNanos, deadlineCaptureMs)
+        } else null
+        val processReturnMs = AtomicLong(-1L)
+        fun recordProcessReturn() {
+            processReturnMs.compareAndSet(-1L, (System.nanoTime() - startNanos) / NANOS_PER_MILLI)
+        }
+        var terminalOutputMs: Long? = null
         var outputFailure: Throwable? = null
         val stdoutCapture = runCatching { stdoutFile?.bufferedWriter() }
             .onFailure { outputFailure = it }.getOrNull()
@@ -343,7 +354,9 @@ internal object SolverInvocation {
         val killed = AtomicReference<String?>(null)
         val watchdog = Thread {
             runCatching {
-                if (!process.waitFor(hardTimeoutMs, TimeUnit.MILLISECONDS) && process.isAlive) {
+                if (process.waitFor(hardTimeoutMs, TimeUnit.MILLISECONDS)) {
+                    if (deadlineDumps != null) recordProcessReturn()
+                } else if (process.isAlive) {
                     killed.compareAndSet(null, "hard-timeout")
                     process.descendants().forEach { it.destroyForcibly() }
                     process.destroyForcibly()
@@ -413,13 +426,16 @@ internal object SolverInvocation {
         val smtScanner = SmtResponseScanner(status = ::smtResponse)
         try {
             forEachOutputLine(process.inputStream.bufferedReader(), dialect) { rawLine, ending ->
+                val line = rawLine.trim()
+                if (deadlineDumps != null && line in miniZincTerminalLines && terminalOutputMs == null) {
+                    terminalOutputMs = (System.nanoTime() - startNanos) / NANOS_PER_MILLI
+                }
                 stdoutCapture?.apply {
                     append(rawLine)
                     append(ending)
                     flush()
                 }
                 raw?.append(rawLine)?.append(ending)
-                val line = rawLine.trim()
                 val smtTopLevel = smtScanner.atTopLevel
                 if (dialect == Dialect.SMT_LIB) {
                     smtScanner.feed(rawLine)
@@ -539,6 +555,12 @@ internal object SolverInvocation {
             process.destroyForcibly()
             process.waitFor(STDERR_DRAIN_WAIT_MS, TimeUnit.MILLISECONDS)
         }
+        if (deadlineDumps != null) {
+            if (!process.isAlive) recordProcessReturn()
+            stats["deadlineCaptureBudgetMs"] = requireNotNull(deadlineCaptureMs).toString()
+            processReturnMs.get().takeIf { it >= 0 }?.let { stats["deadlineObservedProcessReturnMs"] = it.toString() }
+            terminalOutputMs?.let { stats["deadlineTerminalOutputMs"] = it.toString() }
+        }
         watchdog.interrupt()
         var diagnostics = stderr.await(stderrDrainWaitMs, killed.get() != null)
         captureDirectory?.let { directory ->
@@ -551,6 +573,7 @@ internal object SolverInvocation {
             }
         }
         val elapsedMs = (System.nanoTime() - startNanos) / NANOS_PER_MILLI
+        deadlineDumps?.join()
         val exit = runCatching { process.exitValue() }.getOrNull()
         if (exit != null && exit != 0 && !anySolution && !unsat && diagnostics.refusal != null) {
             stats["unsupported"] = requireNotNull(diagnostics.refusal)
@@ -608,6 +631,8 @@ internal object SolverInvocation {
     }
 
     internal fun parsePbObjective(text: String): Double? = ExactObjective.parse(text)?.approximate()
+
+    private val miniZincTerminalLines = setOf(SEARCH_COMPLETE, UNSATISFIABLE, UNKNOWN, ERROR)
 
     private fun forEachOutputLine(reader: BufferedReader, dialect: Dialect, consume: (String, String) -> Unit) {
         if (dialect != Dialect.SMT_LIB) {
