@@ -260,9 +260,24 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
                         "UNSCALED" to metrics.sourceResidualCalls - metrics.sourceResidualScaledCalls)),
             )
         }
-        recordDualLeavingPricing(effectiveRoute, metrics)
+        recordSimplexPricing(effectiveRoute, metrics)
         val owner = if (standaloneComponent) standaloneComponents else routeMetrics[effectiveRoute.ordinal]
         owner.observe(metrics, finished)
+    }
+
+    private fun recordSimplexPricing(route: LpRoute, metrics: LpSolveMetrics) {
+        recordDualLeavingPricing(route, metrics)
+        if (metrics.objectiveTransposeSolves == 0L && metrics.dualEnteringColumnEntries == 0L &&
+            metrics.dualPivotRowEntries == 0L
+        ) return
+        val key = "SIMPLEX_PRICING_${route.name}"
+        phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(
+            LpPhaseStats(outcomes = mapOf(
+                "OBJECTIVE_TRANSPOSE_SOLVES" to metrics.objectiveTransposeSolves,
+                "DUAL_ENTERING_COLUMN_ENTRIES" to metrics.dualEnteringColumnEntries,
+                "DUAL_PIVOT_ROW_ENTRIES" to metrics.dualPivotRowEntries,
+            )),
+        )
     }
 
     private fun recordDualLeavingPricing(route: LpRoute, metrics: LpSolveMetrics) {
@@ -350,7 +365,7 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
                 }
 
                 override fun observeDualLeavingPricing(metrics: LpSolveMetrics) =
-                    recordDualLeavingPricing(route, metrics)
+                    recordSimplexPricing(route, metrics)
 
                 override fun observeSolveProgress(metrics: LpSolveMetrics, component: Boolean, finished: Boolean) {
                     observeCertifiedSolve(route, metrics, component, finished)
