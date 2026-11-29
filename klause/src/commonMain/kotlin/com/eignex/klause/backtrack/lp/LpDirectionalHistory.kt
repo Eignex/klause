@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.backtrack.lp.LpDepthTransitionTrace.Event
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
@@ -13,6 +14,7 @@ internal class LpDirectionalHistory(
     private val charge: (Long) -> Unit = {},
     private val depthRetention: Boolean = false,
     private val depthCancellation: ExecutionControl = ExecutionControl.Never,
+    private val trace: LpDepthTransitionTrace? = null,
 ) {
     internal class Direction {
         var count = 0
@@ -95,6 +97,10 @@ internal class LpDirectionalHistory(
     var depthGuardDeclined = false
         private set
 
+    fun trace(event: Event, a: Long = 0, b: Long = 0, c: Long = 0, d: Long = 0, e: Long = 0) {
+        trace?.record(event, stamp, generation, depth, a, b, c, d, e)
+    }
+
     fun beginNode(level: Int) {
         stamp++
         depth = level
@@ -125,6 +131,7 @@ internal class LpDirectionalHistory(
     fun isImmediateChild(level: Int): Boolean = level > 0 && depth == level - 1
 
     fun restart() {
+        trace(Event.RESTART)
         charge(3L)
         trimParents(0)
         pending = null
@@ -247,6 +254,13 @@ internal class LpDirectionalHistory(
         }
         fun live(): Boolean = current() && version == generation && node == stamp
         val recorded = journal.record(child, node, gain, pruned, ::live)
+        if (recorded && trace != null) {
+            val key = LpDepthTransitionTrace.key(child.parent.variable)
+            val direction = if (child.up) 1L else -1L
+            val detail = if (pruned == null) gain.toRawBits() else if (pruned) 1L else 0L
+            trace(if (pruned == null) Event.NUMERIC else Event.OUTCOME, key, direction,
+                child.parent.objective.toRawBits(), child.distance.toRawBits(), detail)
+        }
         if (recorded && pruned != null) observeDepthFormation(journal, child, node, ::live)
     }
 
@@ -280,6 +294,7 @@ internal class LpDirectionalHistory(
         if (!current()) return
         val formed = depthFormations ?: HashMap<Long, DepthFormation>().also { depthFormations = it }
         formed[key] = DepthFormation()
+        if (trace != null) trace(Event.FORMATION, LpDepthTransitionTrace.key(variable), level.toLong())
         observe("DEPTH_RETENTION_FORMATION_COMPLETE")
     }
 
@@ -520,6 +535,7 @@ internal class LpDirectionalHistory(
         val restored = journal.restore(variable, depth, node) {
             current() && version == generation && node == stamp
         } ?: return null
+        if (trace != null) traceReplay(restored, value, cutoff)
         if (restored.down.count == 0 && restored.up.count == 0 &&
             restored.down.outcomeCount == 0 && restored.up.outcomeCount == 0
         ) {
@@ -555,6 +571,20 @@ internal class LpDirectionalHistory(
             }
         }
         return preference
+    }
+
+    private fun traceReplay(history: Gains, value: Double, cutoff: Double) {
+        trace(Event.LOOKUP, LpDepthTransitionTrace.key(history.variable), value.toRawBits(),
+            objective.toRawBits(), cutoff.toRawBits())
+        traceDirection(history.down, Event.REPLAY_DOWN, Event.REPLAY_DOWN_OUTCOME)
+        traceDirection(history.up, Event.REPLAY_UP, Event.REPLAY_UP_OUTCOME)
+    }
+
+    private fun traceDirection(direction: Direction, numeric: Event, outcome: Event) {
+        trace(numeric, direction.count.toLong(), direction.previousStamp, direction.stamp,
+            direction.previous.toRawBits(), direction.latest.toRawBits())
+        trace(outcome, direction.outcomeCount.toLong(), direction.outcomePreviousStamp, direction.outcomeStamp,
+            if (direction.outcomePrevious) 1L else 0L, if (direction.outcomeLatest) 1L else 0L)
     }
 
     fun hasCompleteDepthEvidence(variable: VarRef, current: () -> Boolean): Boolean {

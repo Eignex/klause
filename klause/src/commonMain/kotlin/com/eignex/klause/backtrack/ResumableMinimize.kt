@@ -708,7 +708,8 @@ internal class ResumableMinimize(
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice && !params.lpDepthRecovery,
                 depthRetention = params.lpDepthRecovery, depthCancellation = params.cancellation,
-                applyDepthAdvice = params.lpDepthRecovery && params.lpDirectionalAdvice)
+                applyDepthAdvice = params.lpDepthRecovery && params.lpDirectionalAdvice,
+                traceDepth = params.onEvent != null)
         } else null
         lpEngine.lpHints = lpHints
         yield(Unit)
@@ -845,6 +846,7 @@ internal class ResumableMinimize(
         // where it polls, and the default cadence is tuned by elapsed time, so the pause would land on a
         // different node on a faster machine and every counter downstream would follow.
         run.fixedCancellationCadence = slice.workBounded
+        lpHints?.traceSlice(true, slice.spent(), sliceNodes, sliceMillis)
         try {
             if (rebindable) externalCutoff()
             while (true) {
@@ -870,6 +872,8 @@ internal class ResumableMinimize(
         } catch (failure: Throwable) {
             closeAfter(failure)
             throw failure
+        } finally {
+            lpHints?.traceSlice(false, slice.spent())
         }
     }
 
@@ -906,6 +910,7 @@ internal class ResumableMinimize(
         installation = null
         lpHints?.resetHistory()
         resources.close()
+        lpHints?.renderTrace()?.let { params.onEvent?.invoke(SearchEvent.FiniteLpTrace(it)) }
     }
 
     // A lazy sequence can be abandoned while suspended, so it must not carry native factors across a yield.

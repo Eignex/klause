@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.backtrack.lp.LpDepthTransitionTrace.Event
 import com.eignex.klause.lp.bounding.LpHintSink
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.LpExactState
@@ -32,10 +33,12 @@ internal class LpHints(
     private val depthRetention: Boolean = false,
     depthCancellation: ExecutionControl = ExecutionControl.Never,
     private val applyDepthAdvice: Boolean = false,
+    traceDepth: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
+    private val trace = if (traceDepth && collect && depthRetention) LpDepthTransitionTrace() else null
     private val history = LpDirectionalHistory(observe, charge = charge, depthRetention = depthRetention,
-        depthCancellation = depthCancellation)
+        depthCancellation = depthCancellation, trace = trace)
     private var depthValues: LpPassiveValueChoice? = null
     private var depthNominationOrigin: DepthOrigin? = null
     private var depthChecksRemaining = 128
@@ -60,6 +63,12 @@ internal class LpHints(
     private var pruningOutcome: Boolean? = null
     private var pruningScope: LpRelaxation? = null
 
+    fun traceSlice(begin: Boolean, work: Long, limit: Long = 0L, millis: Long = 0L) {
+        if (trace != null) history.trace(if (begin) Event.SLICE else Event.SLICE_END, work, limit, millis)
+    }
+
+    fun renderTrace(): String? = trace?.render()
+
     fun beginNode(depth: Int, bound: Double) {
         nodeStamp++
         val version = nodeStamp
@@ -68,6 +77,7 @@ internal class LpHints(
         clearPassivePoint()
         if (scopeModel != null) charge(1L)
         if (version != nodeStamp) return
+        val previousCutoff = cutoff
         cutoff = bound
         freshRecord = false
         objectiveRecorded = false
@@ -80,6 +90,9 @@ internal class LpHints(
             }
             history.beginNode(depth)
         } else if (scopeModel != null) resetHistory()
+        if (trace != null && previousCutoff.toRawBits() != bound.toRawBits()) {
+            history.trace(Event.CUTOFF, previousCutoff.toRawBits(), bound.toRawBits(), nodeStamp)
+        }
     }
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
@@ -97,6 +110,8 @@ internal class LpHints(
         charge(5L)
         val difference = scopeDifference(relaxation, state)
         if (difference != null) {
+            if (trace != null && scopeModel == null) history.trace(Event.RESET_MODEL,
+                scopeCutoff.toRawBits(), cutoff.toRawBits(), nodeStamp, solveStamp.toLong())
             if (scopeModel != null) reportScopeDifference(difference)
             history.clear(report = scopeModel != null)
             scopeModel = state.baseModel
@@ -111,6 +126,8 @@ internal class LpHints(
         objectiveRecorded = objective.isFinite()
         if (collect && passivePoint === relaxation) passiveState = state
         history.record(objective)
+        if (trace != null) history.trace(Event.POINT, solveStamp.toLong(), objective.toRawBits(), cutoff.toRawBits(),
+            scopeConstant, if (passivePointCurrent()) 1L else 0L)
     }
 
     private fun scopeDifference(relaxation: LpRelaxation, state: LpExactState): String? = when {
@@ -124,6 +141,18 @@ internal class LpHints(
     }
 
     private fun reportScopeDifference(difference: String) {
+        if (trace != null) {
+            val event = when (difference) {
+                "INCOMPATIBLE_MODEL" -> Event.RESET_MODEL
+                "INCOMPATIBLE_ROWS" -> Event.RESET_ROWS
+                "INCOMPATIBLE_OBJECTIVE_CONSTANT" -> Event.RESET_CONSTANT
+                "INCOMPATIBLE_CUTOFF" -> Event.RESET_CUTOFF
+                "INCOMPATIBLE_VARIABLE_MAPPING" -> Event.RESET_MAPPING
+                "INCOMPATIBLE_VARIABLE_KIND" -> Event.RESET_KIND
+                else -> Event.RESET_MISSING
+            }
+            history.trace(event, scopeCutoff.toRawBits(), cutoff.toRawBits(), nodeStamp, solveStamp.toLong())
+        }
         charge(1L)
         observe("INCOMPATIBLE")
         observe(difference)
@@ -246,6 +275,10 @@ internal class LpHints(
         passiveVariable?.commit(decision) { !cancelled() && passivePointCurrent() }
         passiveValues?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
         passiveCollection?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
+        if (trace != null && depthValues?.hasNomination == true) {
+            history.trace(Event.COMMIT, LpDepthTransitionTrace.decisionKind(decision),
+                LpDepthTransitionTrace.decisionValue(decision), depth.toLong(), solveStamp.toLong())
+        }
         depthValues?.commit(decision, solveStamp) {
             history.isImmediateChild(depth) && !cancelled() && passivePointCurrent()
         }
@@ -424,6 +457,12 @@ internal class LpHints(
             history.clearDepthLookup()
         }
         val ordered = orderProductionAlternatives(variable, alternatives, cancelled)
+        if (trace != null && cutoff.isFinite()) {
+            val first = ordered.firstOrNull()
+            history.trace(Event.BRANCH, LpDepthTransitionTrace.key(variable), value(variable).toRawBits(),
+                LpDepthTransitionTrace.decisionKind(first), LpDepthTransitionTrace.decisionValue(first),
+                if (passivePointCurrent()) solveStamp.toLong() else -1L)
+        }
         if (!depthRetention || ordered.size != 2 || depthChecksRemaining <= 0 ||
             !history.hasDepthHistory || passiveValues?.hasNomination == true || !cutoff.isFinite() ||
             !passivePointCurrent() || cancelled()
@@ -474,6 +513,12 @@ internal class LpHints(
                     "PASSIVE_VALUE_COMMIT_CHANGED" -> "COMMIT_CHANGED"
                     else -> null
                 }
+                if (trace != null) when (event) {
+                    "PASSIVE_VALUE_COMMIT_CHANGED", "PASSIVE_VALUE_COMMIT_WITHHELD_CHANGED" ->
+                        history.trace(Event.ACCEPT_CHANGED)
+                    "PASSIVE_VALUE_COMMITTED", "PASSIVE_VALUE_COMMIT_WITHHELD" ->
+                        history.trace(Event.ACCEPT)
+                }
                 if (change != null) {
                     when (attribution) {
                         DepthOrigin.EARLIER -> observe("PASSIVE_DEPTH_RETENTION_EARLY_$change")
@@ -489,7 +534,15 @@ internal class LpHints(
             shadow.clear()
             return ordered
         }
-        if (shadow.hasNomination) depthNominationOrigin = origin
+        if (shadow.hasNomination) {
+            depthNominationOrigin = origin
+            if (trace != null) {
+                val first = ordered.first()
+                history.trace(Event.PROPOSAL, LpDepthTransitionTrace.key(variable), if (preference) 1L else -1L,
+                    LpDepthTransitionTrace.decisionKind(first), LpDepthTransitionTrace.decisionValue(first),
+                    origin.ordinal.toLong())
+            }
+        }
         return recovered
     }
 
@@ -578,6 +631,7 @@ internal class LpHints(
         pruningScope = null
         clearPassivePoint()
         if (scopeModel != null) {
+            if (trace != null) history.trace(Event.RESET, scopeCutoff.toRawBits(), cutoff.toRawBits(), nodeStamp)
             charge(2L)
             history.clear()
         }
