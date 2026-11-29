@@ -29,6 +29,15 @@ class ExactRealJsonTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `sparse algebraic roots should retain exact terms through JSON`() {
+        val text = """{"root":{"terms":[[0,"-2"],[65536,"1"]],"index":2}}"""
+
+        val encoded = ExactRealJson.encodeToJsonElement(ExactRealJson.decodeFromString(text))
+
+        assertEquals(Json.parseToJsonElement(text), encoded)
+    }
+
+    @Test
     fun `malformed exact values should fail without an approximation fallback`() {
         for (text in listOf(
             "null", "1.4", "\"1/0\"", "\"sqrt(2)\"", "{}", """{"log":"0"}""", """{"log":"-1"}""",

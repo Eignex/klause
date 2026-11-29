@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
+import com.eignex.klause.arithmetic.polynomial.forEachStored
 import com.eignex.klause.arithmetic.real.ExactRealExpression
 import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.solver.Sample
@@ -48,19 +49,22 @@ fun smtRootTerm(
 ): String {
     require(rootIndex > 0)
     var denominator = BIG_ONE
-    for (coefficient in coefficients) {
+    coefficients.forEachStored { _, coefficient ->
         cancellation.smtValueCheckpoint()
         denominator = denominator / denominator.gcd(coefficient.den) * coefficient.den
     }
-    val terms = coefficients.mapIndexedNotNull { exponent, coefficient ->
-        cancellation.smtValueCheckpoint()
-        if (coefficient.isZero) return@mapIndexedNotNull null
-        val integer = coefficient.num * (denominator / coefficient.den)
-        val number = smtSignedInteger(integer.toString())
-        when (exponent) {
-            0 -> number
-            1 -> "(* $number x)"
-            else -> "(* $number (^ x $exponent))"
+    val terms = buildList {
+        coefficients.forEachStored { exponent, coefficient ->
+            cancellation.smtValueCheckpoint()
+            if (!coefficient.isZero) {
+                val integer = coefficient.num * (denominator / coefficient.den)
+                val number = smtSignedInteger(integer.toString())
+                add(when (exponent) {
+                    0 -> number
+                    1 -> "(* $number x)"
+                    else -> "(* $number (^ x $exponent))"
+                })
+            }
         }
     }
     require(terms.isNotEmpty())

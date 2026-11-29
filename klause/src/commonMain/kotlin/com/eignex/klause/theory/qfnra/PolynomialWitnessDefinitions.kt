@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qfnra
 
+import com.eignex.klause.arithmetic.polynomial.mapStored
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
@@ -116,12 +117,13 @@ internal class PolynomialWitnessDefinitions(
         fun axis(polynomial: Polynomial, variable: Int): RationalPolynomial? {
             arithmetic.step()
             if (variable !in seed || variable in protectedVariables) return null
-            val coefficients = ArrayList<BigFraction>()
-            for (coefficient in arithmetic.coefficients(polynomial, variable)) {
+            val coefficients = arithmetic.coefficients(polynomial, variable).mapStored(
+                BigFraction.ZERO, { it.isZero },
+            ) {
                 arithmetic.step()
-                coefficients.add(evaluate(coefficient, seed) ?: return null)
+                evaluate(it, seed) ?: return null
             }
-            repeat(coefficients.size + 1) { arithmetic.step() }
+            arithmetic.step()
             return RationalPolynomial(coefficients)
         }
 

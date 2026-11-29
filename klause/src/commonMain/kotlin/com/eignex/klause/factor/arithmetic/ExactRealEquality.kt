@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.arithmetic.polynomial.DENSE_COEFFICIENT_SLOTS
 import com.eignex.klause.arithmetic.real.ExactRealExpression
 import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.ir.Factor
@@ -38,8 +39,20 @@ private fun StructuralKeyBuilder.expression(node: ExactRealExpression) {
                 text(rational.toString())
             } else {
                 int(node.value.rootIndex)
-                int(node.value.definingCoefficients.size)
-                node.value.definingCoefficients.forEach { text(it.toString()) }
+                val polynomial = node.value.definingPolynomial
+                if (polynomial.degree < DENSE_COEFFICIENT_SLOTS) {
+                    int(polynomial.degree + 1)
+                    for (degree in 0..polynomial.degree) text(polynomial[degree].toString())
+                } else {
+                    int(-1)
+                    polynomial.forEachCoefficient { exponent, coefficient ->
+                        if (!coefficient.isZero) {
+                            int(exponent)
+                            text(coefficient.toString())
+                        }
+                    }
+                    int(-1)
+                }
             }
         }
 

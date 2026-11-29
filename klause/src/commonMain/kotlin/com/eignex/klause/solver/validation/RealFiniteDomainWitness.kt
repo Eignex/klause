@@ -1,5 +1,10 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.arithmetic.polynomial.RationalPolynomialArithmetic
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.Sample
@@ -47,8 +52,7 @@ private fun finiteDomainCoordinates(
             val value = requireNotNull(BigFraction.ofDouble(factor.valueAt(index)))
             val matches = if (exact != null) exact == value else {
                 val root = requireNotNull(algebraic)
-                root.rational?.let { it == value } ?: isolatedRationalRoot(root.definingCoefficients,
-                    root.lowerBound, root.upperBound, value, cancellation)
+                root.rational?.let { it == value } ?: isolatedRationalRoot(root, value, cancellation)
                     ?: return Verification.Indeterminate("finite real membership check cancelled")
             }
             if (matches) {
@@ -66,19 +70,27 @@ private fun finiteDomainCoordinates(
 }
 
 private fun isolatedRationalRoot(
-    coefficients: List<BigFraction>,
-    lower: BigFraction,
-    upper: BigFraction,
+    root: AlgebraicReal,
     value: BigFraction,
     cancellation: ExecutionControl,
 ): Boolean? {
     if (cancellation()) return null
-    if (value <= lower || value >= upper) return false
+    if (value <= root.lowerBound || value >= root.upperBound) return false
+    val defining = root.definingPolynomial
+    if (defining.sparse) {
+        return try {
+            RationalPolynomialArithmetic(PolynomialArithmetic(cancellation)).evaluate(defining, value).isZero
+        } catch (_: PolynomialInterrupted) {
+            null
+        } catch (_: PolynomialResourceLimit) {
+            null
+        }
+    }
     var residual = BigFraction.ZERO
-    for (index in coefficients.indices.reversed()) {
+    for (index in defining.degree downTo 0) {
         cancellation.charge(1)
         if (cancellation()) return null
-        residual = residual * value + coefficients[index]
+        residual = residual * value + defining[index]
     }
     return if (cancellation()) null else residual.isZero
 }

@@ -16,6 +16,27 @@ class PolynomialArithmeticTest {
     private val y = Polynomial.variable(1)
 
     @Test
+    fun `sparse high degree substitution should charge only stored terms and powers`() {
+        val work = ArithmeticBudget(ExecutionControl.Never, 1_000)
+        val funded = PolynomialArithmetic(work)
+        val high = funded.add(funded.power(x, 100_000_000), y)
+
+        val substituted = funded.substitute(high, 0, Polynomial.ONE)
+
+        assertEquals(arithmetic.add(y, Polynomial.ONE), substituted)
+    }
+
+    @Test
+    fun `a sparse power should exhaust caller work before growing a large coefficient`() {
+        val work = ArithmeticBudget(ExecutionControl.Never, 200)
+        val funded = PolynomialArithmetic(work)
+
+        assertFailsWith<PolynomialInterrupted> {
+            funded.power(Polynomial.constant(BigFraction.ofLong(2)), 1_000_000)
+        }
+    }
+
+    @Test
     fun `constant monomial multiplication should preserve sparse extreme exponents`() {
         val value = Monomial.of(mapOf(0 to Int.MAX_VALUE, Int.MAX_VALUE to 1))
         for (powers in listOf(emptyMap(), mapOf(9 to 0))) {

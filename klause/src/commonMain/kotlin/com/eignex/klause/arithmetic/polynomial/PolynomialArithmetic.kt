@@ -172,13 +172,7 @@ internal class PolynomialArithmetic(
     fun power(value: Polynomial, exponent: Int): Polynomial = execution.operation {
         require(exponent >= 0)
         step()
-        if (value.variables.isEmpty()) {
-            val coefficient = value.coefficient(Monomial.ONE)
-            val minimumBits = maxOf(coefficient.num.magnitudeBitLength(), coefficient.den.magnitudeBitLength()) - 1L
-            if (minimumBits * exponent + 1 > Int.MAX_VALUE) {
-                throw PolynomialResourceLimit(PolynomialResource.DEGREE_OVERFLOW)
-            }
-        }
+        if (value.termCount == 1) admitRationalPower(value.terms.single().coefficient, exponent)
         var result = Polynomial.ONE
         var base = value
         var remaining = exponent
@@ -189,6 +183,13 @@ internal class PolynomialArithmetic(
             if (remaining != 0) base = multiply(base, base)
         }
         return@operation result
+    }
+
+    fun admitRationalPower(coefficient: BigFraction, exponent: Int) {
+        val minimumBits = maxOf(coefficient.num.magnitudeBitLength(), coefficient.den.magnitudeBitLength()) - 1L
+        val resultBits = minimumBits * exponent + 1
+        if (resultBits > Int.MAX_VALUE) throw PolynomialResourceLimit(PolynomialResource.DEGREE_OVERFLOW)
+        if (resultBits > 4096) execution.advance((resultBits / Long.SIZE_BITS).toInt()) {}
     }
 
     fun derivative(value: Polynomial, variable: Int): Polynomial = execution.operation {
@@ -206,7 +207,12 @@ internal class PolynomialArithmetic(
 
     fun coefficients(value: Polynomial, variable: Int): List<Polynomial> = execution.operation {
         step()
-        val groups = List(denseSize(value.degree(variable))) {
+        val degree = value.degree(variable)
+        if (degree >= DENSE_COEFFICIENT_SLOTS) {
+            if (degree == Int.MAX_VALUE) throw PolynomialResourceLimit(PolynomialResource.DENSE_COEFFICIENTS)
+            return@operation sparseCoefficients(value, variable, degree + 1)
+        }
+        val groups = List(denseSize(degree)) {
             step()
             mutableListOf<PolynomialTerm>()
         }
@@ -217,9 +223,37 @@ internal class PolynomialArithmetic(
         return@operation groups.map { Polynomial.of(it) }
     }
 
+    private fun sparseCoefficients(value: Polynomial, variable: Int, slots: Int): List<Polynomial> {
+        val groups = MutableIntObjectMap<MutableList<PolynomialTerm>>()
+        for ((monomial, coefficient) in value.terms) {
+            step()
+            val degree = monomial.exponent(variable)
+            val terms = groups[degree] ?: ArrayList<PolynomialTerm>().also { groups.put(degree, it) }
+            terms.add(PolynomialTerm(monomial.without(variable), coefficient))
+        }
+        val coefficients = MutableIntObjectMap<Polynomial>()
+        groups.forEach { degree, terms ->
+            step()
+            coefficients.put(degree, Polynomial.of(terms))
+        }
+        return SparseCoefficients(slots, Polynomial.ZERO, coefficients)
+    }
+
     fun substitute(value: Polynomial, variable: Int, replacement: Polynomial): Polynomial = execution.operation {
+        val coefficients = coefficients(value, variable)
+        if (coefficients is SparseCoefficients<*>) {
+            if (replacement.isZero) return@operation coefficients[0]
+            var degree = coefficients.lastIndex
+            var result = coefficients[degree]
+            for (index in coefficients.storedCount - 2 downTo 0) {
+                val next = coefficients.degreeAt(index)
+                result = add(multiply(result, power(replacement, degree - next)), coefficients[next])
+                degree = next
+            }
+            return@operation if (degree == 0) result else multiply(result, power(replacement, degree))
+        }
         var result = Polynomial.ZERO
-        for (coefficient in coefficients(value, variable).asReversed()) {
+        for (coefficient in coefficients.asReversed()) {
             result = add(multiply(result, replacement), coefficient)
         }
         return@operation result
@@ -471,6 +505,13 @@ private class SylvesterEntries(
     fun copyRow(row: Int, target: Array<Polynomial>, step: () -> Unit) {
         val coefficients = if (row < leftRows) left else right
         val shift = if (row < leftRows) row else row - leftRows
+        if (coefficients is SparseCoefficients<*>) {
+            for (column in 0 until minOf(coefficients.size, target.size - shift)) {
+                step()
+                target[shift + column] = coefficients[coefficients.lastIndex - column]
+            }
+            return
+        }
         for (column in coefficients.indices) {
             step()
             if (column < target.size - shift) target[shift + column] = coefficients[coefficients.lastIndex - column]
@@ -542,5 +583,6 @@ private class PolynomialEliminationMatrix(
     }
 }
 
+internal const val DENSE_COEFFICIENT_SLOTS = 65_536
 private const val DENSE_MATRIX_SIDE = 128
 private const val PREPARATION_BATCH = 256

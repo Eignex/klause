@@ -543,7 +543,8 @@ zero tolerance requires the exact defining relation and bound together.
 Exact coordinates are emitted as `% klause-exact:` comments beside
 MiniZinc-compatible decimal assignments. Rational coordinates retain their fraction;
 irrational coordinates use `root(index;[c0,c1,...])`, naming the selected real root
-of the rational polynomial in ascending coefficient order. Under a positive feasibility
+of the rational polynomial in ascending coefficient order. High-degree definitions
+use `root(index;{degree:coefficient,...})` with nonzero terms. Under a positive feasibility
 tolerance, decimal assignments are checked jointly against all source real declarations
 and relations, both as binary64 values and as exact decimal text. If nearest rounding
 fails, the writer tries adjacent binary64 values within a bounded publication allowance;

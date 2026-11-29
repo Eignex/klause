@@ -12,6 +12,21 @@ class RationalPolynomialTest {
     private val arithmetic = RationalPolynomialArithmetic()
 
     @Test
+    fun `root isolation should finish above the dense coefficient ceiling`() {
+        val polynomial = Polynomial.of(listOf(
+            PolynomialTerm(Monomial.ONE, BigFraction.MINUS_ONE),
+            PolynomialTerm(Monomial.of(mapOf(0 to 65_536)), BigFraction.ONE),
+        ))
+        val algebraic = AlgebraicArithmetic()
+
+        val roots = algebraic.roots(algebraic.specialize(polynomial, 0, emptyMap()))
+
+        assertEquals(2, roots.size)
+        assertEquals(0, algebraic.compare(roots[0], algebraic.rational(BigFraction.MINUS_ONE)))
+        assertEquals(0, algebraic.compare(roots[1], algebraic.rational(BigFraction.ONE)))
+    }
+
+    @Test
     fun `rational polynomial images should retain exact signed fractional values`() {
         val half = BigFraction.ofLong(2).reciprocal()
         val polynomial = RationalPolynomial(listOf(half, BigFraction.ofLong(3).reciprocal(),
