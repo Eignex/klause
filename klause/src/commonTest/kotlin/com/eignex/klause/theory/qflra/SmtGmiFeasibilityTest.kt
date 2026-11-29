@@ -68,7 +68,7 @@ class SmtGmiFeasibilityTest {
             assertTrue(lp.assertBound(3, false, zero, SearchAtomPremise.Asserted(guard)))
             val guarded = lp.state
 
-            val conflict = assertIs<SmtGmiResult.Conflict>(trySmtGmi(
+            val conflict = assertIs<SmtGmiFeasibility.Conflict>(trySmtGmi(
                 lp, hint, point, context, LpSolveContext.Production, ExecutionControl.Never,
             ) { _, _ -> })
             assertContentEquals(intArrayOf(1), conflict.explanation.literals)
@@ -77,7 +77,7 @@ class SmtGmiFeasibilityTest {
             context.popTo(0)
             assertIs<ComponentResult.Consistent>(context.push(SearchDecision.Bool(1)))
             val sibling = lp.state
-            val witness = assertIs<SmtGmiResult.Point>(trySmtGmi(
+            val witness = assertIs<SmtGmiFeasibility.Point>(trySmtGmi(
                 lp, hint, point, context, LpSolveContext.Production, ExecutionControl.Never,
             ) { _, _ -> })
             assertEquals(listOf(BigFraction.ZERO, BigFraction.of(BIG_ONE, bigIntOf(3))), witness.values)

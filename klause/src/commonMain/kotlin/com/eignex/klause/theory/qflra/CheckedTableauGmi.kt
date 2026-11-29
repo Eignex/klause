@@ -242,8 +242,9 @@ private class TableauGmiSeparation(
         val weights = MutableList(model.numVars) { BigFraction.ZERO }
         val threshold = meter.subtractProduct(BigFraction.ZERO, fraction.negated(), complement)
         var bound = threshold.negated()
-        for ((column, seat, upper, coefficient) in deviations) {
-            val weight = gmiWeight(model.column(column), seat, coefficient, fraction, complement)
+        for (deviation in deviations) {
+            val (column, seat, upper) = deviation
+            val weight = gmiWeight(model.column(column), seat, deviation.coefficient, fraction, complement)
             if (weight.isZero) continue
             val signed = if (upper) weight.negated() else weight
             weights[column] = signed.negated()

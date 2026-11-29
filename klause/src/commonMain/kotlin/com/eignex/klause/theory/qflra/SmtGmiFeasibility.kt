@@ -38,9 +38,9 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 
-internal sealed interface SmtGmiResult {
-    data class Point(val values: List<BigFraction>) : SmtGmiResult
-    data class Conflict(val explanation: SearchExplanation) : SmtGmiResult
+internal sealed interface SmtGmiFeasibility {
+    data class Point(val values: List<BigFraction>) : SmtGmiFeasibility
+    data class Conflict(val explanation: SearchExplanation) : SmtGmiFeasibility
 }
 
 internal fun trySmtGmi(
@@ -51,7 +51,7 @@ internal fun trySmtGmi(
     solveContext: LpSolveContext,
     stop: ExecutionControl,
     onStage: (String, Long) -> Unit,
-): SmtGmiResult? {
+): SmtGmiFeasibility? {
     val source = lp.state ?: return null
     if (!hint.addresses(source) || source.depth != context.decisionLevel || stop()) return null
     onStage("GMI_ATTEMPT", 1L)
@@ -66,7 +66,7 @@ internal fun trySmtGmi(
     val premises = lp.explainConflict(cut.support, context) ?: return null
     if (budget()) return null
     onStage("GMI_SEPARATED", 1L)
-    if (cut.terms.isEmpty()) return SmtGmiResult.Conflict(premises)
+    if (cut.terms.isEmpty()) return SmtGmiFeasibility.Conflict(premises)
     val trial = prepareCutTrial(source, cut, premises, budget, onStage) ?: return null
     val warm = hint.basis.extended(source.model, trial.model) ?: return null
     if (budget() || !context.consumeCheck()) return null
@@ -80,9 +80,9 @@ internal fun trySmtGmi(
             (cut.support.rows + support.rows.filter { it.first != source.model.m }).distinct(),
             (cut.support.sides + support.sides.filter { it.column != source.model.numVars }).distinct(),
         )
-        return lp.explainConflict(lifted, context)?.let { SmtGmiResult.Conflict(it) }
+        return lp.explainConflict(lifted, context)?.let { SmtGmiFeasibility.Conflict(it) }
     }
-    return result.exactPrimal?.let { SmtGmiResult.Point(it) }
+    return result.exactPrimal?.let { SmtGmiFeasibility.Point(it) }
 }
 
 private fun prepareCutTrial(

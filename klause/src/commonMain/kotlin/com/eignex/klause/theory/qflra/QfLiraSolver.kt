@@ -2040,13 +2040,13 @@ class ExactLiraSearchComponent internal constructor(
         if ((model.numRealVars until point.size).all { point[it].isInteger() }) return false
         val stop = lpStop.shorten(0.25)
         when (val result = trySmtGmi(lp, basis, point, context, solveContext, stop, ::observeCompleteStage)) {
-            is SmtGmiResult.Conflict -> {
+            is SmtGmiFeasibility.Conflict -> {
                 outcome = ComponentCheck.Infeasible(result.explanation)
                 smtStats?.observeConflict(result.explanation)
                 observeCompleteStage("GMI_REFUTATION")
             }
 
-            is SmtGmiResult.Point -> {
+            is SmtGmiFeasibility.Point -> {
                 captureCompleteWitness(result.values)
                 if (outcome == ComponentCheck.Feasible) observeCompleteStage("GMI_WITNESS")
             }
