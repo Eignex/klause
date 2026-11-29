@@ -30,6 +30,7 @@ import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -221,14 +222,16 @@ class LpHarvestTest {
         return Problem(0, columns, Array(columns) { IntDomain(0, 10) }, cover + unrelated)
     }
 
+    private fun Problem.withExactRows(denominator: Long = 1L): Problem = withFactors(factors.map { factor ->
+        val row = factor as Linear
+        val divisor = bigIntOf(denominator)
+        val coefficients = List(row.size) { BigFraction.of(bigIntOf(row.coeff(it)), divisor) }
+        ExactLinear.of(IntArray(row.size, row::ref), coefficients, row.op, BigFraction.of(bigIntOf(row.bound), divisor))
+    })
+
     @Test
     fun `a component should refute a nonconstant objective source before integer probing`() {
-        val cover = coverSystem(independentRows = 24)
-        val problem = cover.withFactors(cover.factors.map { factor ->
-            val row = factor as Linear
-            ExactLinear.of(IntArray(row.size, row::ref), List(row.size) { BigFraction.ofLong(row.coeff(it)) },
-                row.op, BigFraction.ofLong(row.bound))
-        })
+        val problem = coverSystem(independentRows = 24).withExactRows()
         val objective = LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L })
         val config = PresolveConfig.parse("off,+probe-int-bounds,+lp-harvest")
         val budget = PresolveBudget(64_000_000)
@@ -240,38 +243,24 @@ class LpHarvestTest {
     }
 
     @Test
-    fun `a component query should keep a parent admitted by source slack`() {
-        val problem = coverSystem(independentRows = 24).withSourceSemantics(SourceSemantics(
-            SourceFormat.MPS, feasibilityTolerance = SourceTolerance(SemanticRational.ONE),
-        ).resolve()).bake()
-        val stats = LpStatsSink(LpRoute.ROOT)
-        val token = PresolveBudget(4_000_000).orSpent(ExecutionControl.Never)
-        val pricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT
-
-        val refuted = presolveComponentProof(problem, token, pricing, null, true, stats)
-
-        assertFalse(refuted)
-        assertEquals(1L, stats.snapshot().phases["PRESOLVE_COMPONENT_PROOF_ROOT"]?.outcomes?.get("INCONCLUSIVE"))
-    }
-
-    @Test
     fun `a component query should decline unaffordable parent assembly`() {
         val problem = coverSystem(independentRows = 24).bake()
         val stats = LpStatsSink(LpRoute.ROOT)
         val budget = PresolveBudget(1_500L)
         val pricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT
 
-        presolveComponentProof(problem, budget.orSpent(ExecutionControl.Never), pricing, null, false, stats)
+        presolveComponentProof(problem, budget.orSpent(ExecutionControl.Never), pricing, null, stats)
 
         assertTrue(budget.remaining() > 0L)
         assertEquals(1L, stats.snapshot().phases["PRESOLVE_COMPONENT_PROOF_ROOT"]?.outcomes?.get("SOURCE_DECLINED"))
     }
 
     @Test
-    fun `component proof admission should decline relative source slack`() {
-        val problem = coverSystem(independentRows = 24).withSourceSemantics(SourceSemantics(
-            SourceFormat.MPS, feasibilityTolerance = SourceTolerance(relative = SemanticRational.ONE),
-        ).resolve()).bake()
+    fun `component proof admission should decline tolerance on scaled integer rows`() {
+        val tolerance = SourceTolerance(absolute = SemanticRational.of(bigIntOf(1), bigIntOf(10)))
+        val semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve()
+        val problem = coverSystem(independentRows = 24).withExactRows(denominator = 10L)
+            .withSourceSemantics(semantics).bake()
 
         assertFalse(problem.admitsPresolveComponentProof())
     }

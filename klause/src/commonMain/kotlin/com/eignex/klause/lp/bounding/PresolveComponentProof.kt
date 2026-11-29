@@ -10,10 +10,8 @@ import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseTimer
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpScalingView
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
-import com.eignex.klause.lp.engine.floatFarkasRay
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.restrictTo
@@ -24,7 +22,6 @@ import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.LpStatsSink
-import com.eignex.klause.solver.validation.readingSourceSlack
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
@@ -38,8 +35,8 @@ internal fun BakedProblem.admitsPresolveComponentProof(): Boolean {
     if (numRealVars != 0 || numBoolVars != 0 || intBounds.hasOpenSides ||
         factorProjections?.builtInRelaxation == false
     ) return false
-    val tolerance = semantics.effective.feasibilityTolerance
-    if (semantics.relaxesRows(0) && tolerance?.relative?.numerator?.signum() == 1) return false
+    // Compact normalized rows carry no conversion for absolute slack in original source units.
+    if (semantics.relaxesRows(0)) return false
     val columns = numIntVars.toLong()
     val rows = numFactors.toLong()
     return rows <= 4L * columns && rows * (columns + rows + 1L) >= MIN_PARENT_CELLS
@@ -50,7 +47,6 @@ internal fun presolveComponentProof(
     token: ExecutionControl,
     zeroObjectivePricing: LpZeroObjectivePricing,
     randomSeed: Long?,
-    numerical: Boolean,
     stats: LpStatsSink,
 ): Boolean {
     val observer = stats.certificationObserver(LpRoute.ROOT)
@@ -67,7 +63,6 @@ internal fun presolveComponentProof(
         val blocks = parent.compactProofBlocks(token)
         if (blocks.isEmpty() || !token.reserveProofWork(parent.m.toLong())) return false
         val rowMap = IntArray(parent.m) { -1 }
-        val context = LpSolveContext.finite(numerical).readingSourceSlack(problem)
         val pricing = LpPricingOptions(zeroObjectivePricing, randomSeed ?: 0L)
         for (block in blocks) {
             val copyWork = 8L * block.entries + block.dimension + 1L
@@ -88,7 +83,7 @@ internal fun presolveComponentProof(
                     pivots += metrics.pivots
                 }
             }
-            if (ray != null && parent.provesContradiction(part.model, part.rows, ray, context, token)) {
+            if (ray != null && parent.provesContradiction(part.model, part.rows, ray, token)) {
                 refuted = true
                 return true
             }
@@ -214,22 +209,14 @@ private fun LpModel.provesContradiction(
     child: LpModel,
     rows: IntArray,
     ray: DoubleArray,
-    context: LpSolveContext,
     token: ExecutionControl,
 ): Boolean {
     val scan = csc.colPtr[n].toLong() + numVars + m
     if (!token.reserveProofWork(16L * scan)) return false
-    val checked = if (context.numericalDeductions) {
-        val lifted = DoubleArray(m)
-        for (i in rows.indices) lifted[rows[i]] = ray[i]
-        floatFarkasRay(this, lifted, context.refutationSlack) != null
-    } else {
-        val childRay = integerFarkasRay(child, ray, cancellation = token) ?: return false
-        val lifted = LongArray(m)
-        for (i in rows.indices) lifted[rows[i]] = childRay[i]
-        sourceFarkasValid(this, lifted)
-    }
-    return checked && !token()
+    val childRay = integerFarkasRay(child, ray, cancellation = token) ?: return false
+    val lifted = LongArray(m)
+    for (i in rows.indices) lifted[rows[i]] = childRay[i]
+    return sourceFarkasValid(this, lifted) && !token()
 }
 
 private fun ExecutionControl.proofWorkRemaining(): Long = admission?.quotaRemaining ?: 0L
