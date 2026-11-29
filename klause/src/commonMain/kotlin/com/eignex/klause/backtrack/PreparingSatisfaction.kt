@@ -19,7 +19,7 @@ import kotlin.time.TimeSource
 internal class PreparingSatisfaction(
     private val solver: BacktrackSolver,
     private val params: BacktrackParams,
-    private val projectAssumptionCore: Boolean = false,
+    private val coreProjection: ExecutionControl? = null,
     private val containingSlice: ExecutionControl = ExecutionControl.Never,
     retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
     private val onCompletedQuery: ((PropagationSession, Boolean) -> Unit)? = null,
@@ -94,7 +94,7 @@ internal class PreparingSatisfaction(
             }
             val handle = ResumableSatisfaction(
                 solver, params.copy(cancellation = propagationToken.withLifetime(lifetime)),
-                ownsWorkDebt = false, projectAssumptionCore = projectAssumptionCore,
+                ownsWorkDebt = false, coreProjection = coreProjection,
                 preparedSession = live, preparedSeed = seed,
                 containingSlice = containingSlice,
                 onCompletedQuery = onCompletedQuery,

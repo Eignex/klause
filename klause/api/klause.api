@@ -7012,6 +7012,7 @@ public final class com/eignex/klause/lp/relaxation/LpSourcePreparation : java/la
 }
 
 public final class com/eignex/klause/meta/coreguided/CoreRefinementMode : java/lang/Enum {
+	public static final field AUTO Lcom/eignex/klause/meta/coreguided/CoreRefinementMode;
 	public static final field DELETION Lcom/eignex/klause/meta/coreguided/CoreRefinementMode;
 	public static final field NONE Lcom/eignex/klause/meta/coreguided/CoreRefinementMode;
 	public static final field REASONS Lcom/eignex/klause/meta/coreguided/CoreRefinementMode;

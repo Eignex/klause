@@ -1,7 +1,10 @@
 package com.eignex.klause.meta.coreguided
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
@@ -13,6 +16,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class CoreRefinementTest {
     @Test
@@ -54,13 +58,40 @@ class CoreRefinementTest {
     fun `interruption retains the certified input core`() {
         val literals = IntArray(3) { Lit.make(it, true) }
         val problem = Problem(3, 0, emptyArray(), arrayOf(Clause(literals.copyOfRange(1, 3)))).bake()
-        var cancelled = false
+        var probes = 0
 
-        val refined = CoreRefinement.refine(problem, literals, Assumptions.None, ExecutionControl { cancelled }) {
-            cancelled = true
-        }
+        val refined = CoreRefinement.refine(problem, literals, Assumptions.None, ExecutionControl { probes >= 2 },
+            onProbe = { probes++ }) {}
 
         assertContentEquals(literals, refined)
+    }
+
+    @Test
+    fun `refinement charges only the scan when construction cannot be funded`() {
+        val literals = IntArray(3) { Lit.make(it, true) }
+        val problem = Problem(3, 0, emptyArray(), arrayOf(Clause(literals.copyOfRange(1, 3)))).bake()
+        var work = 0L
+
+        CoreRefinement.refine(problem, literals, Assumptions.None, ExecutionControl.Never, workLimit = 7L) {
+            work += it
+        }
+
+        assertEquals(1L, work)
+    }
+
+    @Test
+    fun `oll probes a seed refuted by a caller integer pin`() {
+        val problem = Problem(3, 1, arrayOf(IntDomain(0, 2)), arrayOf(
+            ReifiedLinear(2, longArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+        )).bake()
+        val params = BacktrackParams(assumptions = Assumptions(ints = mapOf(0 to 1L)))
+        val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)), params)
+
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        assertEquals(100.0, assertIs<MinimizeResult.Optimal>(result).objective)
+        assertEquals(1, search.stats.coreGuided.largestCore)
+        assertEquals(2L, search.stats.search.learning["corePropagationPremisesRemoved"])
     }
 
     @Test
@@ -69,7 +100,7 @@ class CoreRefinementTest {
             Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
         )).bake()
         val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)),
-            BacktrackParams(), coreRefinement = CoreRefinementMode.REASONS)
+            BacktrackParams())
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -79,18 +110,46 @@ class CoreRefinementTest {
     }
 
     @Test
-    fun `tree refutations retain their certified core`() {
-        val problem = Problem(5, 0, emptyArray(), Array(4) { signs ->
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true),
-                Lit.make(3, signs and 1 == 0), Lit.make(4, signs and 2 == 0)))
+    fun `oll consumes a smaller uniform seed core after propagation conflicts`() {
+        val problem = Problem(4, 0, emptyArray(), Array(2) { sign ->
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(3, sign == 0)))
         }).bake()
-        val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)),
-            BacktrackParams(), coreRefinement = CoreRefinementMode.REASONS)
+        val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(7, 7, 7)), BacktrackParams())
+
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        assertEquals(7.0, assertIs<MinimizeResult.Optimal>(result).objective)
+        assertEquals(2, search.stats.coreGuided.largestCore)
+        assertEquals(1L, search.stats.search.learning["coreSeedPremisesRemoved"])
+    }
+
+    @Test
+    fun `oll consumes a smaller core from a tree refutation`() {
+        val problem = treeConflict().bake()
+        val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)), BacktrackParams())
+
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        assertEquals(100.0, assertIs<MinimizeResult.Optimal>(result).objective)
+        assertEquals(2, search.stats.coreGuided.largestCore)
+        assertTrue(search.stats.search.nodes.sum > 0)
+        assertEquals(1L, search.stats.search.learning["coreTreePremisesRemoved"])
+    }
+
+    @Test
+    fun `disabled refinement consumes the full certified tree core`() {
+        val search = CoreGuidedSearch(treeConflict().bake(), LinearObjective(longArrayOf(1, 100, 100)),
+            BacktrackParams(), coreRefinement = CoreRefinementMode.NONE)
 
         search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
         assertEquals(3, search.stats.coreGuided.largestCore)
     }
+
+    private fun treeConflict(): Problem = Problem(5, 0, emptyArray(), Array(4) { signs ->
+        Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true),
+            Lit.make(3, signs and 1 == 0), Lit.make(4, signs and 2 == 0)))
+    })
 
     @Test
     fun `caller pins remain attached to projected cores`() {

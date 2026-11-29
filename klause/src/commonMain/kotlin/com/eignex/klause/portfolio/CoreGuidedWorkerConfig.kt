@@ -19,7 +19,7 @@ internal class CoreGuidedWorkerConfig(
     private val nodeBudget: NodeBudget? = null,
     private val maximumWork: Long? = null,
     private val maximumMillis: Long? = null,
-    private val coreRefinement: CoreRefinementMode = CoreRefinementMode.NONE,
+    private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     private val continueProductive: Boolean = false,
     private val edit: ((BacktrackParams) -> BacktrackParams)? = null,
 ) : WorkerConfig {

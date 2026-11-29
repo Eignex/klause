@@ -70,7 +70,7 @@ internal class CoreGuidedSearch(
     private val maximumWork: Long? = null,
     private val maximumMillis: Long? = null,
     private val timeSource: TimeSource = TimeSource.Monotonic,
-    private val coreRefinement: CoreRefinementMode = CoreRefinementMode.NONE,
+    private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     continueProductive: Boolean = false,
     retainQueryLearning: Boolean = true,
 ) : ResumableSearch,
@@ -114,6 +114,10 @@ internal class CoreGuidedSearch(
     private var queryPreparation: Iterator<Unit>? = null
     private var transitionPreparation: Iterator<Unit>? = null
     private var preparationToken: ExecutionControl = ExecutionControl.Never
+    private val coreProjection = if ((coreRefinement == CoreRefinementMode.AUTO ||
+            coreRefinement == CoreRefinementMode.REASONS) && params.componentFactory == null &&
+        params.lpConfig == null && params.lpPlan.hasDefaultNumericalSettings()
+    ) ExecutionControl { preparationToken() } else null
 
     // The delegate meters slice work; reading outer work constructs a live query-statistics snapshot.
     private var querySegment: ExecutionControl = ExecutionControl.Never
@@ -141,6 +145,10 @@ internal class CoreGuidedSearch(
     private var coreLiterals = IntArray(0)
     private var completedCores = 0L
     private var largestCore = 0
+    private var installedPremises = 0L
+    private var refinementProbes = 0L
+    private var refinementRemoved = 0L
+    private var refinementWork = 0L
 
     private sealed interface Tail
 
@@ -161,7 +169,10 @@ internal class CoreGuidedSearch(
         val current = completedStats.mergedWith(query?.stats ?: SolveStats.EMPTY)
         return current.copy(
             search = current.search.copy(learning = current.search.learning +
-                mapOf("coreQueryPreparationWork" to preparationVisits, "coreQueryCount" to queryCount) +
+                mapOf("coreQueryPreparationWork" to preparationVisits, "coreQueryCount" to queryCount,
+                    "coreInstalledPremises" to installedPremises,
+                    "corePropagationProbes" to refinementProbes, "corePropagationPremisesRemoved" to refinementRemoved,
+                    "corePropagationProbeWork" to refinementWork) +
                 (queryLearning?.statistics() ?: emptyMap())),
             coreGuided = CoreGuidedStats(completedCores, largestCore, lower, maximumWork, activeMillisLimit,
                 continuation?.grants ?: 0L),
@@ -335,7 +346,8 @@ internal class CoreGuidedSearch(
                 (result.reason == TerminationReason.Cancelled || result.reason == TerminationReason.BudgetExhausted) &&
                 segment() && !token() && !quotaExhausted
             val refutationModel = if (result is SolveResult.Unsat &&
-                coreRefinement == CoreRefinementMode.DELETION
+                (coreRefinement == CoreRefinementMode.DELETION ||
+                    (coreRefinement == CoreRefinementMode.AUTO && result.stats.search.nodes.sum == 0.0))
             ) queryModel else null
             finishQuery(keepModel = paused)
             if (paused) {
@@ -392,9 +404,23 @@ internal class CoreGuidedSearch(
         }
         recordPreparation(projected.size.toLong())
         val original = projected.toIntArray()
-        val selected = model?.let {
-            CoreRefinement.refine(it, original, params.assumptions, preparationToken, ::recordPreparation)
-        } ?: original
+        val selected = when {
+            model == null || preparationToken() -> original
+            coreRefinement == CoreRefinementMode.DELETION -> CoreRefinement.refine(
+                model, original, params.assumptions, preparationToken,
+                onProbe = { refinementProbes++ }, charge = ::recordRefinement,
+            )
+            original.size in 3..16 -> {
+                // Removing a cheaper member can increase the exact payment for this core.
+                recordPreparation(original.size.toLong())
+                val candidates = original.sortedBy { requireNotNull(weights[it]) }.take(2).toIntArray()
+                CoreRefinement.refine(
+                    model, original, params.assumptions, preparationToken, candidates, workLimit = 2_048L,
+                    onProbe = { refinementProbes++ }, charge = ::recordRefinement,
+                )
+            }
+            else -> original
+        }
         yield(Unit)
         if (selected.isEmpty()) {
             finish(MinimizeResult.Infeasible(stats = stats))
@@ -412,9 +438,11 @@ internal class CoreGuidedSearch(
         core = selected
         coreLiterals = selected.copyOf()
         factors.add(Clause(coreLiterals))
+        refinementRemoved += original.size - selected.size
         queryLearning?.retireCore(coreLiterals, ::recordPreparation)
         lower += coreWeight
         completedCores++
+        installedPremises = saturatedAdd(installedPremises, selected.size.toLong())
         largestCore = maxOf(largestCore, selected.size)
         publishLowerBound()
         fundContinuation()
@@ -573,7 +601,6 @@ internal class CoreGuidedSearch(
                 cutExchange = null,
                 objectiveBoundSupplier = if (continuation == null) params.objectiveBoundSupplier else null,
             )
-            val projected = coreRefinement == CoreRefinementMode.REASONS
             val solver = BacktrackSolver(baked)
             val retained = queryLearning?.clauses.orEmpty()
             val capture = queryLearning?.let { learning ->
@@ -582,10 +609,10 @@ internal class CoreGuidedSearch(
                 }
             }
             if (!resumableOpening && params.nativeSat != false && baked.isClausal()) {
-                ResumableSatisfaction(solver, queryParams, ownsWorkDebt = false, projectAssumptionCore = projected,
+                ResumableSatisfaction(solver, queryParams, ownsWorkDebt = false, coreProjection = coreProjection,
                     containingSlice = querySlice, retainedRootClauses = retained, onCompletedQuery = capture)
             } else {
-                PreparingSatisfaction(solver, queryParams.copy(nativeSat = false), projectAssumptionCore = projected,
+                PreparingSatisfaction(solver, queryParams.copy(nativeSat = false), coreProjection = coreProjection,
                     containingSlice = querySlice, retainedRootClauses = retained, onCompletedQuery = capture)
             }.also { queryCount = saturatedAdd(queryCount, 1L) }
         } catch (failure: SearchInitializationCancelled) {
@@ -606,6 +633,11 @@ internal class CoreGuidedSearch(
 
     private fun recordPreparation(units: Long) {
         preparationVisits = saturatedAdd(preparationVisits, units)
+    }
+
+    private fun recordRefinement(units: Long) {
+        recordPreparation(units)
+        refinementWork = saturatedAdd(refinementWork, units)
     }
 
     private fun publishLowerBound() {

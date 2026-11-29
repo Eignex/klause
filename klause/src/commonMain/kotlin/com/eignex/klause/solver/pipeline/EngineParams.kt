@@ -702,7 +702,7 @@ internal fun buildPortfolioScenario(
     val companionActiveMillis = p[ExecutionOption.companionActiveMillis] ?: 4_000L
     val portfolioProgress = p[ExecutionOption.portfolioProgress] ?: false
     if (companionActiveMillis !in 1..60_000) pipelineConfigError("companion-active-ms must be in [1, 60000]")
-    val coreRefinement = p[ExecutionOption.coreRefinement] ?: CoreRefinementMode.NONE
+    val coreRefinement = p[ExecutionOption.coreRefinement] ?: CoreRefinementMode.AUTO
     if (diagnosticWorkLimit != null && (diagnosticWorkLimit <= 0L || cores != 1)) {
         pipelineConfigError("portfolio-work requires one core and a positive work limit")
     }

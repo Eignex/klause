@@ -17,7 +17,7 @@ internal class CoreGuidedSolver(
     override val problem: BakedProblem,
     private val maximumWork: Long? = null,
     private val maximumMillis: Long? = null,
-    private val coreRefinement: CoreRefinementMode = CoreRefinementMode.NONE,
+    private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     private val continueProductive: Boolean = false,
 ) :
     Solver<BacktrackParams> by BacktrackSolver(problem),

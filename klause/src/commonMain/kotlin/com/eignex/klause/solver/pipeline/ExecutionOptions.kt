@@ -595,7 +595,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** Stream physical phase and lifecycle progress independently of deterministic work diagnostics. */
         val portfolioProgress: ExecutionOption<Boolean> = ExecutionOption("portfolio-progress", ValueKind.BOOLEAN)
 
-        /** Select bounded private objective-core refinement. Default [CoreRefinementMode.NONE]. */
+        /** Select bounded private objective-core refinement. Default [CoreRefinementMode.AUTO]. */
         val coreRefinement: ExecutionOption<CoreRefinementMode> =
             ExecutionOption("core-refinement", ValueKind.CORE_REFINEMENT)
 

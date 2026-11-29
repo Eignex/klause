@@ -122,7 +122,7 @@ data class PortfolioScenario(
     /** Trial the bounded curated core before heuristic probes after ordinary complete-worker coverage. */
     val earlyCoreAdmission: Boolean = false,
     /** Bounded private objective-core refinement. */
-    val coreRefinement: CoreRefinementMode = CoreRefinementMode.NONE,
+    val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     /** Trial bounded general-integer/continuous companions; preserves explicit finite recipes. */
     val companionIntegers: Boolean = false,
     /** Defer numerical companion queries until a source incumbent exists, without changing admission. */
