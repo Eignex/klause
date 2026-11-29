@@ -22,7 +22,7 @@ class SmtLibScopeTest {
 
         val error = assertFailsWith<UnsupportedSmtException> { SmtLib.parse(source) }
 
-        assertEquals("multiple active objectives are unsupported", error.message)
+        assertContains(error.message.orEmpty(), "multiple active objectives are unsupported")
     }
 
     @Test

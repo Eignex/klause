@@ -93,7 +93,7 @@ class SmtLibSessionTest {
             (check-sat)
         """.trimIndent()))
 
-        assertEquals(listOf("(error \"multiple active objectives are unsupported\")", "sat"), replies)
+        assertEquals(listOf("(error \"klause SMT-LIB: multiple active objectives are unsupported\")", "sat"), replies)
         assertEquals(listOf("(declare-const x Int)", "(assert (<= 0 x 2))", "(minimize x)", "(check-sat)"),
             snapshots.single().lines())
     }
