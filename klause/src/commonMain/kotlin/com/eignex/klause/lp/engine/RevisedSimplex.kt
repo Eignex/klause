@@ -867,16 +867,19 @@ internal class RevisedSimplex(
         for (x in b) if (!x.isFinite()) throw BasisArithmeticException("nonfinite basis right-hand side")
     }
 
-    private fun btranDense(b: DoubleArray, out: DoubleArray, carrier: IndexedVector): DoubleArray {
+    private fun btranDense(
+        b: DoubleArray, out: DoubleArray, carrier: IndexedVector, objective: Boolean = false,
+    ): DoubleArray {
         requireFiniteRhs(b)
         carrier.scatter(b)
-        return btranPrepared(b, out, carrier)
+        return btranPrepared(b, out, carrier, objective)
     }
 
-    private fun btranPrepared(b: DoubleArray, out: DoubleArray, carrier: IndexedVector): DoubleArray {
+    private fun btranPrepared(b: DoubleArray, out: DoubleArray, carrier: IndexedVector, objective: Boolean): DoubleArray {
         chargeSolve(carrier, SimplexBasisOperation.DENSE_BTRAN)
         val solver = solver()
         val before = operationWork(solver)
+        if (objective) observations.objectiveTransposeSolves++
         profiled(SimplexProfilePhase.BTRAN) { solver.btran(carrier, expectedDensity = 1.0) }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
         sampleSolveQuality(solver, b, carrier, transpose = true)
@@ -967,15 +970,14 @@ internal class RevisedSimplex(
             dualValues.fill(0.0)
             return dualValues
         }
-        observations.objectiveTransposeSolves++
         if (column >= 0 && status[column] != VarStatus.BASIC) {
             // The transpose call still supplies basis accounting and numerical quality checks.
             dualRhs.fill(0.0)
             dualVec.clear()
-            return btranPrepared(dualRhs, dualValues, dualVec)
+            return btranPrepared(dualRhs, dualValues, dualVec, objective = true)
         }
         for (i in 0 until m) dualRhs[i] = cost(basicVar[i])
-        return btranDense(dualRhs, dualValues, dualVec)
+        return btranDense(dualRhs, dualValues, dualVec, objective = true)
     }
 
     private fun resetGamma() = pricingState.resetReference()

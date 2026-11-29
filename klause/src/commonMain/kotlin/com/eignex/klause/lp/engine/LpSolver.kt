@@ -112,6 +112,7 @@ internal data class LpSolveMetrics(
     val dualLeavingIndexedSelections: Long = 0L,
     val objectiveTransposeSolves: Long = 0L,
     val dualEnteringColumnEntries: Long = 0L,
+    val dualTerminalColumnEntries: Long = 0L,
     val dualPivotRowEntries: Long = 0L,
 ) {
     operator fun minus(previous: LpSolveMetrics) = LpSolveMetrics(
@@ -148,6 +149,7 @@ internal data class LpSolveMetrics(
         dualLeavingIndexedSelections = dualLeavingIndexedSelections - previous.dualLeavingIndexedSelections,
         objectiveTransposeSolves = objectiveTransposeSolves - previous.objectiveTransposeSolves,
         dualEnteringColumnEntries = dualEnteringColumnEntries - previous.dualEnteringColumnEntries,
+        dualTerminalColumnEntries = dualTerminalColumnEntries - previous.dualTerminalColumnEntries,
         dualPivotRowEntries = dualPivotRowEntries - previous.dualPivotRowEntries,
     )
 
@@ -179,6 +181,7 @@ internal data class LpSolveMetrics(
         dualLeavingIndexedSelections + other.dualLeavingIndexedSelections,
         objectiveTransposeSolves + other.objectiveTransposeSolves,
         dualEnteringColumnEntries + other.dualEnteringColumnEntries,
+        dualTerminalColumnEntries + other.dualTerminalColumnEntries,
         dualPivotRowEntries + other.dualPivotRowEntries,
     )
 }

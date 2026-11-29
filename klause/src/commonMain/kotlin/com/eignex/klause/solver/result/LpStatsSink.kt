@@ -268,13 +268,14 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     private fun recordSimplexPricing(route: LpRoute, metrics: LpSolveMetrics) {
         recordDualLeavingPricing(route, metrics)
         if (metrics.objectiveTransposeSolves == 0L && metrics.dualEnteringColumnEntries == 0L &&
-            metrics.dualPivotRowEntries == 0L
+            metrics.dualTerminalColumnEntries == 0L && metrics.dualPivotRowEntries == 0L
         ) return
         val key = "SIMPLEX_PRICING_${route.name}"
         phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(
             LpPhaseStats(outcomes = mapOf(
                 "OBJECTIVE_TRANSPOSE_SOLVES" to metrics.objectiveTransposeSolves,
                 "DUAL_ENTERING_COLUMN_ENTRIES" to metrics.dualEnteringColumnEntries,
+                "DUAL_TERMINAL_COLUMN_ENTRIES" to metrics.dualTerminalColumnEntries,
                 "DUAL_PIVOT_ROW_ENTRIES" to metrics.dualPivotRowEntries,
             )),
         )

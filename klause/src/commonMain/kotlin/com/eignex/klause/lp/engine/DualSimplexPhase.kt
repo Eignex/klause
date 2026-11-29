@@ -420,8 +420,8 @@ internal class DualSimplexPhase(
             }
             if (!eligible) continue
             progressTrace?.let { it.pricedColumns++ }
-            observations.dualEnteringColumnEntries += operations.columnNnz(j)
             enteringRatios[j] = abs((numerical.costD(j) - operations.dotColumn(y, j)) / a)
+            observations.dualEnteringColumnEntries += operations.columnNnz(j)
             eligibleColumns.add(j)
         }
     }
