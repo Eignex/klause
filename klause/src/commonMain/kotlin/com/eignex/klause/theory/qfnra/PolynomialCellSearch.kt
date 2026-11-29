@@ -15,6 +15,7 @@ import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.numbers.BigFraction
 
 internal class PolynomialSampleCheck(val assignment: QfNraAssignment?)
+internal class PolynomialCellSearchResult(val point: Map<Int, AlgebraicReal>?)
 
 // Depth-first lifting over cylindrical algebraic decomposition cells: per coordinate, the projection
 // polynomials' roots split the line into sections and sectors, each sampled once. Collins, "Quantifier
@@ -24,7 +25,6 @@ internal fun prepareCellSearch(
     formula: PolynomialFormula,
     region: PolynomialBooleanRegion,
     projection: PolynomialProjection,
-    boolCount: Int,
     arithmetic: PolynomialArithmetic,
     algebraic: AlgebraicArithmetic,
     work: QfNraWork,
@@ -34,10 +34,10 @@ internal fun prepareCellSearch(
     snapshot: Long = 0,
     refinement: PolynomialCellRefinement.PolynomialCellRegion? = null,
     feedback: ((PolynomialAtom, Map<Int, AlgebraicReal>) -> Boolean)? = null,
-): Iterator<PolynomialSampleCheck?> = sequence {
+): Iterator<PolynomialCellSearchResult?> = sequence {
     val coordinates = HashMap<Int, AlgebraicReal>()
     if (projection.variableCount == 0) {
-        yieldAll(prepareSampleCheck(formula, coordinates, boolCount, arithmetic, algebraic, region))
+        yield(PolynomialCellSearchResult(coordinates))
         return@sequence
     }
     val independent = if (family == null) emptySet()
@@ -90,11 +90,11 @@ internal fun prepareCellSearch(
         if (frame.level + 1 < projection.variableCount) {
             frames.addLast(liftFrame(projection, frame.level + 1, coordinates, arithmetic, algebraic, fixed))
         } else {
-            yieldAll(prepareSampleCheck(formula, coordinates, boolCount, arithmetic, algebraic, region))
+            yield(PolynomialCellSearchResult(coordinates))
             return@sequence
         }
     }
-    yield(PolynomialSampleCheck(null))
+    yield(PolynomialCellSearchResult(null))
 }.iterator()
 
 private fun independentRegionAtoms(

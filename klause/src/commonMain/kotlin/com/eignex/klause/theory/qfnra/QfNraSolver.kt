@@ -576,14 +576,14 @@ internal class QfNraQuery(
                             selected,
                             completeFamily = complete,
                         )
-                        val lifting = prepareCellSearch(activeFormula, activeRegion, projection, boolCount,
+                        val lifting = prepareCellSearch(activeFormula, activeRegion, projection,
                             arithmetic, algebraic, work, fixed, if (complete) null else family,
                             failureCapture, progress.searchSnapshot, cellRegion, numericFeedback)
-                        val assignment = resume(lifting).assignment
-                        if (assignment != null) {
-                            val checked = if (!reduction.changed && !formulaReduction.requiresOriginalCheck) {
-                                assignment
-                            } else acceptWitness {
+                        val candidate = resume(lifting).point
+                        if (candidate != null) {
+                            val checked = acceptWitness {
+                                val assignment = checkNotNull(resume(prepareSampleCheck(activeFormula, candidate,
+                                    boolCount, arithmetic, algebraic, activeRegion)).assignment)
                                 val regionChecked = if (!reduction.changed) assignment else {
                                     val point = resume(reduction.prepareReconstruction(assignment, arithmetic,
                                         algebraic))

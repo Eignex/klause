@@ -35,6 +35,7 @@ import com.eignex.klause.solver.validation.prepareAdjacentPublishedReals
 import com.eignex.klause.solver.validation.decimalValue
 import com.eignex.klause.solver.validation.withinOptimalityGap
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
@@ -296,8 +297,9 @@ internal fun PolynomialTheoryRequest.prepareSourceReconstruction(
     }
     var rejected: VarList? = null
     val adjusted = if (tolerance.acceptsPublished(published, verification) { rejected = it }) null else {
-        val candidates = prepareAdjacentPublishedReals(published.reals, verification) { reals ->
-            tolerance.acceptsPublished(published.copy(reals = reals), verification, null)
+        val checking = verification.includingStop(publicationNarrowing())
+        val candidates = prepareAdjacentPublishedReals(published.reals, checking) { reals ->
+            tolerance.acceptsPublished(published.copy(reals = reals), checking, null)
         }
         var candidate = candidates.next()
         while (candidate == null) {

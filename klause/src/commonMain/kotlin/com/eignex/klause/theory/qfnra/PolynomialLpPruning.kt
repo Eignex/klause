@@ -39,7 +39,7 @@ internal class PolynomialLpPruning(
         return try {
             work.envelope(allowance) {
                 val centered = relaxation.center(point) { work.envelopeQueries++ }
-                if (centered === point) accepted else witnessCheck(centered) ?: accepted
+                witnessCheck(centered) ?: accepted
             } ?: accepted
         } finally {
             close()

@@ -473,6 +473,8 @@ point and authority for an objective bound are checked separately.
 Original-source publication retains reconstructed coordinates, completed rounding
 splits and the current neighboring-point traversal between advances. Checks of
 binary64 and decimal coordinates use the same work allowance as reconstruction.
+The optional neighboring-point search has a local stop so recovery can seek a
+different exact point. Its attempts still debit the containing allowance.
 
 ### Implementation
 
