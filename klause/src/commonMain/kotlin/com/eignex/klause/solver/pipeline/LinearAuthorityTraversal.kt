@@ -765,7 +765,7 @@ internal class LinearAuthorityTraversal(
     }
 }
 
-private const val APPLY_PAID_BASE_BRANCH = false
+private const val APPLY_PAID_BASE_BRANCH = true
 private const val MAX_RETAINED_COVERAGE_BYTES = 512L * 1024L * 1024L
 
 private fun diagnosticScope(condition: SourceCondition): String {
