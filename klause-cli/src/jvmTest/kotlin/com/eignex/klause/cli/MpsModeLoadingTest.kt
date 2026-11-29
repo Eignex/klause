@@ -202,7 +202,7 @@ class MpsModeLoadingTest {
         }
 
         assertNull(original.checkMpsWitness(listOf(BigFraction.ofLong(3) * BigFraction.ofLong(2).reciprocal())))
-        assertTrue("o 0.3" in text.lines(), text)
+        assertTrue("o 0.3000000000000000166533453693773481063544750213623046875" in text.lines(), text)
         assertTrue("s SATISFIABLE" in text.lines(), text)
         assertTrue("MPS source tolerance witness" in text, text)
     }
@@ -406,8 +406,7 @@ class MpsModeLoadingTest {
 
         val point = source.checkMpsWitness(listOf(value))
 
-        assertEquals(SemanticRational.of(bigIntOf(30000000000000001L), bigIntOf(10000000000000000L)),
-            source.rows.single().terms.single().coefficient)
+        assertEquals(SemanticRational.ofLong(3), source.rows.single().terms.single().coefficient)
         assertNull(point)
     }
 
@@ -469,7 +468,7 @@ class MpsModeLoadingTest {
     }
 
     @Test
-    fun `default open decimal incumbents should report their original objective`() {
+    fun `default open incumbents should report their binary64 objective`() {
         val mps = File.createTempFile("mpsopentolerance", ".mps").apply {
             writeText(
                 "NAME T\nROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
@@ -491,7 +490,7 @@ class MpsModeLoadingTest {
             output.onComplete(Verdict.BEST_FOUND)
         }
 
-        assertTrue("o 1.0000000000000000001" in text.lines(), text)
+        assertTrue("o 1" in text.lines(), text)
         assertTrue("s SATISFIABLE" in text.lines(), text)
         assertFalse("s OPTIMUM FOUND" in text.lines(), text)
         assertEquals(1, text.lines().count { it.startsWith("v ") })
@@ -559,7 +558,7 @@ class MpsModeLoadingTest {
             output.onComplete(Verdict.BEST_FOUND)
         }
 
-        assertTrue("o 1.0000000000000000001" in text.lines(), text)
+        assertTrue("o 1" in text.lines(), text)
         assertFalse("o 2" in text.lines(), text)
     }
 }

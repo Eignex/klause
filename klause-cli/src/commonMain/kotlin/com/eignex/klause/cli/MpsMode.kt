@@ -47,13 +47,14 @@ internal object MpsMode : CliMode {
             val start = TimeSource.Monotonic.markNow()
             outputState = MpsOutputState()
             val overrides = common.sourceOverrides(mpsSemantics)
-            val parsed = openTextFile(path).useSource { Mps.parse(it) }
+            val parsed = openTextFile(path).useSource { Mps.parse(it, overrides) }
             return common.routingPreparationCancellation().use { scope ->
                 val stop = scope.control
-                val source = parsed.toLinearSourceProblem(overrides, stop) ?: return interruptedSolvable(
+                val source = parsed.toLinearSourceProblem(cancellation = stop) ?: return interruptedSolvable(
                     if (stop()) TerminationReason.Timeout else TerminationReason.Cancelled,
                     start.elapsedNow().inWholeMilliseconds,
                 )
+                common.sourceSemantics = source.semantics
                 warnDroppedCoefficients(parsed, source, common.diagnostic)
                 println("c numericalSemantics=${mpsNumericalSemantics(source.semantics)}")
                 println("c optimalityTolerance=${mpsOptimalityTolerance(source.semantics)}")

@@ -23,10 +23,10 @@ internal fun libraryCaller(options: Map<String, String>) {
     val seed = options.getValue("seed").toLong()
     val started = Monotonic.markNow()
     val stop = ExecutionControl.after(timeout.milliseconds)
-    val parsed = Mps.parse(Base64.decode(options.getValue("source64")).decodeToString())
     val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-    val compiled = parsed.toProblem(semanticOverrides = exact)
-    val source = requireNotNull(parsed.toLinearSourceProblem(exact, stop))
+    val parsed = Mps.parse(Base64.decode(options.getValue("source64")).decodeToString(), exact)
+    val compiled = parsed.toProblem()
+    val source = requireNotNull(parsed.toLinearSourceProblem(cancellation = stop))
     require(compiled.sourceExact) { "Library caller requires an exact original-source working view" }
     val sourceObjective = requireNotNull(compiled.objective).toLinearObjective()
     val objective = if (compiled.maximize) sourceObjective.negated() else sourceObjective

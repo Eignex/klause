@@ -649,14 +649,15 @@ class ResumableMinimizeRealLeafTest {
     fun `mixed tree probes should preserve original MPS coordinates objective and sense`() {
         for (sense in listOf("MIN", "MAX")) {
             for (exact in listOf(false, true)) {
+                val overrides =
+                    if (exact) SemanticOverrides(feasibilityTolerance = SourceTolerance()) else SemanticOverrides()
                 val source = Mps.parse(
                     "NAME TREE\nOBJSENSE\n $sense\nROWS\n N COST\n E R\nCOLUMNS\n" +
                         " M0 'MARKER' 'INTORG'\n I COST 1 R 1\n M1 'MARKER' 'INTEND'\n" +
                         " X COST 10 R 2\nRHS\n RHS R 2 COST -3\nBOUNDS\n" +
                         " BV B I\n LO B X 0.25\n UP B X 1.25\nENDATA",
+                    overrides,
                 )
-                val overrides =
-                    if (exact) SemanticOverrides(feasibilityTolerance = SourceTolerance()) else SemanticOverrides()
                 val compiled = source.toProblem(semanticOverrides = overrides)
                 val linear = assertNotNull(source.toLinearSourceProblem(overrides))
                 val sourceObjective = assertNotNull(compiled.objective).toLinearObjective()

@@ -92,6 +92,7 @@ class BacktrackSolverRepairTest {
                     " M0 'MARKER' 'INTORG'\n I COST 0.1 R 1\n M1 'MARKER' 'INTEND'\n" +
                     " X R 3\nRHS\n RHS R 1 COST -0.2\nBOUNDS\n" +
                     " BV B I\n LO B X 0\n UP B X 1\nENDATA",
+                SemanticOverrides(feasibilityTolerance = SourceTolerance()),
             )
             val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
             val compiled = parsed.toProblem(semanticOverrides = exact)

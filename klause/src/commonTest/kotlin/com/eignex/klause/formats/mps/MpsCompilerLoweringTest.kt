@@ -62,6 +62,7 @@ class MpsCompilerLoweringTest {
         val compiled = Mps.parse(
             "ROWS\n E C\nCOLUMNS\n X C 0.9\n M0 'MARKER' 'INTORG'\n Y C 1\n" +
                 " M1 'MARKER' 'INTEND'\nRHS\n R C 54\nBOUNDS\n UP B X 100\n UI B Y 10\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         ).toProblem()
         val row = compiled.model.factors.flatMap { it.linearRows }.single { it.size == 2 }
 
@@ -89,6 +90,7 @@ class MpsCompilerLoweringTest {
         val compiled = Mps.parse(
             "ROWS\n N COST\n L R\nCOLUMNS\n M1 'MARKER' 'INTORG'\n X R 1\n Y R 0.12345678901234567\n" +
                 " M2 'MARKER' 'INTEND'\nRHS\n RHS R 1\nBOUNDS\n UP BND X 1\n UP BND Y 1\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         ).toProblem()
 
         val row = compiled.model.factors.flatMap { it.linearRows }.single { it.size == 2 }
@@ -104,6 +106,7 @@ class MpsCompilerLoweringTest {
         val compiled = Mps.parse(
             "ROWS\n N COST\n L R\nCOLUMNS\n M1 'MARKER' 'INTORG'\n X R 1e18\n Y R 0.001\n M2 'MARKER' 'INTEND'\n" +
                 "RHS\n RHS R 1e18\nBOUNDS\n UP BND X 1\n UP BND Y 1\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         ).toProblem()
 
         val row = compiled.model.factors.flatMap { it.linearRows }.single { it.size == 2 }
@@ -131,9 +134,9 @@ class MpsCompilerLoweringTest {
             "RHS\n RHS C1 9999999999999999999\nBOUNDS\n LO B X 1\n" +
             " UP B X 1.000000000000000055511151231257827021181583404541015625\n" +
             " UP B Y 9999999999999999999\nENDATA"
-        val source = Mps.parse(text)
+        val source = Mps.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
 
-        val compiled = source.toProblem(semanticOverrides = SemanticOverrides(feasibilityTolerance = SourceTolerance()))
+        val compiled = source.toProblem()
 
         val rows = compiled.model.factors.flatMap { it.linearRows }
         val row = rows.single { it.size == 2 }
@@ -144,7 +147,7 @@ class MpsCompilerLoweringTest {
         assertEquals(listOf("9007199254740992", "9007199254740993"), coefficients.map { it.toString() })
         assertEquals(coefficients[0].toDouble(), coefficients[1].toDouble())
         assertEquals("9999999999999999999", constants.exactBound.toString())
-        val bounds = source.sourceNumbers().variableBounds
+        val bounds = assertNotNull(source.sourceNumbers()).variableBounds
         assertEquals(BigFraction.of(BIG_ONE, parseBigInt("18014398509481984")),
             checkNotNull(bounds[0].second).fraction - checkNotNull(bounds[0].first).fraction)
         assertEquals("9999999999999999999", bounds[1].second?.fraction.toString())
@@ -161,11 +164,11 @@ class MpsCompilerLoweringTest {
         val source = Mps.parse(
             "ROWS\n L C1\nCOLUMNS\n X C1 1\n Y C1 0\nRHS\n RHS C1 99999999999999999999\n" +
                 "BOUNDS\n UP B X 99999999999999999999\n UP B Y 100000000000000000000\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         )
         val edge = BigFraction.of(parseBigInt("99999999999999999999"), BIG_ONE)
-        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-        val compiled = source.toProblem(semanticOverrides = exact)
-        val linear = assertNotNull(source.toLinearSourceProblem(exact))
+        val compiled = source.toProblem()
+        val linear = assertNotNull(source.toLinearSourceProblem())
 
         assertNotNull(linear.checkMpsWitness(listOf(edge, edge + BigFraction.ofLong(2))))
 
@@ -188,8 +191,8 @@ class MpsCompilerLoweringTest {
         val compiled = source.toProblem()
 
         assertEquals((-0.0).toRawBits(),
-            source.sourceNumbers().variableBounds.single().second?.double?.toRawBits())
-        assertEquals((-0.0).toRawBits(), source.sourceNumbers().objectiveConstant.double.toRawBits())
+            source.variables.single().upper?.toRawBits())
+        assertEquals((-0.0).toRawBits(), source.objective.constant.toRawBits())
         assertEquals((-0.0).toRawBits(), compiled.model.realUpper[compiled.columns.single().id].toRawBits())
         val linear = assertNotNull(source.toLinearSourceProblem())
         assertEquals(BigFraction.ZERO, assertNotNull(linear.checkMpsWitness(listOf(BigFraction.ZERO))).objective)
@@ -274,17 +277,16 @@ class MpsCompilerLoweringTest {
                 " X COST 9007199254740993 C1 1\n Y C2 1\n" +
                 "RHS\n RHS C1 9007199254740993 C2 3\n" +
                 "BOUNDS\n UP B X 9007199254740993\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         )
         parsed.objective.indices[0] = 1
         val source = parsed.copy(
             variables = parsed.variables.reversed(), constraints = parsed.constraints.reversed(),
         )
 
-        val linear = assertNotNull(source.toLinearSourceProblem(
-            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
-        ))
+        val linear = assertNotNull(source.toLinearSourceProblem())
 
-        val numbers = source.sourceNumbers()
+        val numbers = assertNotNull(source.sourceNumbers())
         assertEquals("9007199254740993", numbers.variableBounds[1].second?.fraction.toString())
         assertEquals(BigFraction.ofLong(3), numbers.constraintBounds[0].second?.fraction)
         assertEquals("9007199254740993", numbers.constraintBounds[1].second?.fraction.toString())

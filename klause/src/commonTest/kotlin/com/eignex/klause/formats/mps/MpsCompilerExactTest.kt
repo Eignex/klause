@@ -29,16 +29,18 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MpsCompilerExactTest {
+    private val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+
     @Test
     fun `decimal cancellation should admit the original source witness`() {
         val source = Mps.parse(
             "ROWS\n N COST\n E ROW\nCOLUMNS\n X ROW 0.1\n X ROW 0.2\n" +
                 " Y ROW -0.3\nRHS\n R ROW 0\nBOUNDS\n FR B X\n FR B Y\nENDATA",
+            exact,
         )
-        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-        val compiled = source.toProblem(semanticOverrides = exact)
+        val compiled = source.toProblem()
 
-        val witness = assertNotNull(assertNotNull(source.toLinearSourceProblem(exact))
+        val witness = assertNotNull(assertNotNull(source.toLinearSourceProblem())
             .checkMpsWitness(listOf(BigFraction.ONE, BigFraction.ONE)))
 
         assertEquals(listOf(BigFraction.ONE, BigFraction.ONE), witness.values)
@@ -52,29 +54,26 @@ class MpsCompilerExactTest {
 
     @Test
     fun `exact source checking should reject a tolerance only witness`() {
-        val source = Mps.parse(
-            "ROWS\n N COST\n E ROW\nCOLUMNS\n X ROW 0.1\nRHS\n R ROW 0.3\n" +
-                "BOUNDS\n LO B X 0.1\nENDATA",
-        )
+        val text = "ROWS\n N COST\n E ROW\nCOLUMNS\n X ROW 0.1\nRHS\n R ROW 0.3\n" +
+            "BOUNDS\n LO B X 0.1\nENDATA"
+        val source = Mps.parse(text)
         val value = BigFraction.of(bigIntOf(30000001), bigIntOf(10000000))
         val tolerance = assertNotNull(source.toLinearSourceProblem())
-        val exact = assertNotNull(source.toLinearSourceProblem(
-            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
-        ))
+        val exactSource = assertNotNull(Mps.parse(text, exact).toLinearSourceProblem())
 
         assertTrue(source.toProblem().sourceExact)
         assertFalse(assertNotNull(tolerance.checkMpsWitness(listOf(value))).exact)
-        assertNull(exact.checkMpsWitness(listOf(value)))
+        assertNull(exactSource.checkMpsWitness(listOf(value)))
     }
 
     @Test
     fun `decimal real bounds should remain exact source rows`() {
         val source = Mps.parse(
             "ROWS\n N COST\nCOLUMNS\n X COST 0\nBOUNDS\n LO B X 0.1\n UP B X 0.2\nENDATA",
+            exact,
         )
-        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-        val compiled = source.toProblem(semanticOverrides = exact)
-        val linear = assertNotNull(source.toLinearSourceProblem(exact))
+        val compiled = source.toProblem()
+        val linear = assertNotNull(source.toLinearSourceProblem())
         val tenth = BigFraction.of(BIG_ONE, bigIntOf(10))
 
         assertNotNull(linear.checkMpsWitness(listOf(tenth)))
@@ -89,10 +88,10 @@ class MpsCompilerExactTest {
         val source = Mps.parse(
             "ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 0\n" +
                 " M1 'MARKER' 'INTEND'\nBOUNDS\n LO B X 9223372036854775809\nENDATA",
+            exact,
         )
-        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-        val compiled = source.toProblem(semanticOverrides = exact)
-        val linear = assertNotNull(source.toLinearSourceProblem(exact))
+        val compiled = source.toProblem()
+        val linear = assertNotNull(source.toLinearSourceProblem())
         val value = BigFraction.of(parseBigInt("9223372036854775809"), BIG_ONE)
 
         assertNotNull(linear.checkMpsWitness(listOf(value)))
@@ -106,12 +105,12 @@ class MpsCompilerExactTest {
         val source = Mps.parse(
             "ROWS\n N COST\nCOLUMNS\n X COST 0.1\n Y COST 0.2\n" +
                 "RHS\n R COST -0.3\nBOUNDS\n FR B X\n FR B Y\nENDATA",
+            exact,
         )
-        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-        val compiled = source.toProblem(semanticOverrides = exact)
+        val compiled = source.toProblem()
         val values = listOf(BigFraction.ONE, BigFraction.ofLong(2))
 
-        val witness = assertNotNull(assertNotNull(source.toLinearSourceProblem(exact)).checkMpsWitness(values))
+        val witness = assertNotNull(assertNotNull(source.toLinearSourceProblem()).checkMpsWitness(values))
 
         val objective = assertNotNull(witness.objective)
         assertEquals(BigFraction.of(bigIntOf(8), bigIntOf(10)), objective)
@@ -131,11 +130,11 @@ class MpsCompilerExactTest {
             val source = Mps.parse(
                 "ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST $coefficient\n" +
                     " M1 'MARKER' 'INTEND'\nBOUNDS\n FX B I 1\nENDATA",
+                exact,
             )
-            val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-            val compiled = source.toProblem(semanticOverrides = exact)
+            val compiled = source.toProblem()
 
-            val witness = assertNotNull(assertNotNull(source.toLinearSourceProblem(exact))
+            val witness = assertNotNull(assertNotNull(source.toLinearSourceProblem())
                 .checkMpsWitness(listOf(BigFraction.ONE)))
             val retained = checkNotNull(compiled.objective)
             val workingValue = BigFraction.ofLong(retained.intCoefficients.single() + retained.constant)
@@ -148,10 +147,8 @@ class MpsCompilerExactTest {
 
     @Test
     fun `exact source capture should survive mutations of parser arrays`() {
-        val source = Mps.parse("ROWS\n N COST\n E ROW\nCOLUMNS\n X ROW 0.1\nRHS\n R ROW 0.3\nENDATA")
-        val linear = assertNotNull(source.toLinearSourceProblem(
-            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
-        ))
+        val source = Mps.parse("ROWS\n N COST\n E ROW\nCOLUMNS\n X ROW 0.1\nRHS\n R ROW 0.3\nENDATA", exact)
+        val linear = assertNotNull(source.toLinearSourceProblem())
         source.constraints.single().coeffs[0] = 1.0
 
         val witness = assertNotNull(linear.checkMpsWitness(listOf(BigFraction.ofLong(3))))
@@ -164,9 +161,8 @@ class MpsCompilerExactTest {
         val text = "ROWS\n E R\nCOLUMNS\n" +
             (0 until 100).joinToString("\n") { " X$it R 0.0000000000000000001" } +
             "\nRHS\n RHS R 0.00000000000000001\nENDATA"
-        val source = Mps.parse(text)
-        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-        val compiled = source.toProblem(semanticOverrides = exact)
+        val source = Mps.parse(text, exact)
+        val compiled = source.toProblem()
 
         val execution = OpenTheoryPipeline.execute(
             OpenTheoryRequest(compiled.model),
@@ -176,7 +172,7 @@ class MpsCompilerExactTest {
         val sat = assertIs<OpenTheoryResult.Sat>(
             assertIs<OpenTheoryExecution.Satisfy>(execution).result,
         )
-        assertNotNull(assertNotNull(source.toLinearSourceProblem(exact)).checkMpsWitness(
+        assertNotNull(assertNotNull(source.toLinearSourceProblem()).checkMpsWitness(
             compiled.columns.map { column ->
                 val parts = sat.assignment.realValue(column.id).split('/')
                 BigFraction.of(parseBigInt(parts[0]), parts.getOrNull(1)?.let(::parseBigInt) ?: BIG_ONE)
@@ -190,7 +186,8 @@ class MpsCompilerExactTest {
             val source = Mps.parse(
                 "ROWS\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 0.1\n" +
                     " M1 'MARKER' 'INTEND'\nRHS\n RHS R 0.15\nBOUNDS\n FR B I\nENDATA",
-            ).toProblem(semanticOverrides = SemanticOverrides(feasibilityTolerance = SourceTolerance()))
+                exact,
+            ).toProblem()
 
             val execution = OpenTheoryPipeline.execute(
                 OpenTheoryRequest(source.model),
@@ -208,7 +205,8 @@ class MpsCompilerExactTest {
             val source = Mps.parse(
                 "ROWS\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 0.1\n" +
                     " M1 'MARKER' 'INTEND'\nRHS\n RHS R 0.15\nBOUNDS\n FR B I\nENDATA",
-            ).toProblem(semanticOverrides = SemanticOverrides(feasibilityTolerance = SourceTolerance()))
+                exact,
+            ).toProblem()
 
             val execution = OpenTheoryPipeline.execute(
                 OpenTheoryRequest(source.model),
@@ -228,9 +226,9 @@ class MpsCompilerExactTest {
                 "ROWS\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 0.1\n" +
                     " M1 'MARKER' 'INTEND'\n X R 0.2\nRHS\n RHS R 0.3\n" +
                     "BOUNDS\n FR B I\n FR B X\nENDATA",
+                exact,
             )
-            val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-            val source = parsed.toProblem(semanticOverrides = exact)
+            val source = parsed.toProblem()
 
             val execution = OpenTheoryPipeline.execute(
                 OpenTheoryRequest(source.model),
@@ -244,15 +242,15 @@ class MpsCompilerExactTest {
                 val parts = text.split('/')
                 BigFraction.of(parseBigInt(parts[0]), parts.getOrNull(1)?.let(::parseBigInt) ?: BIG_ONE)
             }
-            assertNotNull(assertNotNull(parsed.toLinearSourceProblem(exact)).checkMpsWitness(values), "$engine")
+            assertNotNull(assertNotNull(parsed.toLinearSourceProblem()).checkMpsWitness(values), "$engine")
         }
     }
 
     @Test
     fun `cancelled exact source searches should publish no terminal proof`() {
         for (engine in FiniteEngine.entries) {
-            val source = Mps.parse("ROWS\n E R\nCOLUMNS\n X R 0.1\nRHS\n RHS R 0.3\nENDATA")
-                .toProblem(semanticOverrides = SemanticOverrides(feasibilityTolerance = SourceTolerance()))
+            val source = Mps.parse("ROWS\n E R\nCOLUMNS\n X R 0.1\nRHS\n RHS R 0.3\nENDATA", exact)
+                .toProblem()
 
             val execution = OpenTheoryPipeline.execute(
                 OpenTheoryRequest(source.model),
@@ -270,9 +268,9 @@ class MpsCompilerExactTest {
         val parsed = Mps.parse(
             "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST -1 R -0.1\n" +
                 " M1 'MARKER' 'INTEND'\n X R 1\nBOUNDS\n LI B I 0\nENDATA",
+            exact,
         )
-        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-        val source = parsed.toProblem(semanticOverrides = exact)
+        val source = parsed.toProblem()
 
         val execution = OpenTheoryPipeline.execute(
             OpenTheoryRequest(
@@ -293,7 +291,7 @@ class MpsCompilerExactTest {
             BigFraction.of(parseBigInt(parts[0]), parts.getOrNull(1)?.let(::parseBigInt) ?: BIG_ONE)
         }
         assertEquals(
-            assertNotNull(assertNotNull(parsed.toLinearSourceProblem(exact)).checkMpsWitness(values)).objective,
+            assertNotNull(assertNotNull(parsed.toLinearSourceProblem()).checkMpsWitness(values)).objective,
             unbounded.value,
         )
     }
@@ -302,9 +300,9 @@ class MpsCompilerExactTest {
     fun `a declared constant source objective should retain its optimum`() {
         val parsed = Mps.parse(
             "ROWS\n N COST\n E R\nCOLUMNS\n X R 0.1\nRHS\n RHS R 0.3 COST 3\nENDATA",
+            exact,
         )
-        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-        val source = parsed.toProblem(semanticOverrides = exact)
+        val source = parsed.toProblem()
 
         val execution = OpenTheoryPipeline.execute(
             OpenTheoryRequest(
@@ -316,7 +314,7 @@ class MpsCompilerExactTest {
 
         val optimal = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
         assertEquals(
-            assertNotNull(assertNotNull(parsed.toLinearSourceProblem(exact))
+            assertNotNull(assertNotNull(parsed.toLinearSourceProblem())
                 .checkMpsWitness(listOf(BigFraction.ofLong(3)))).objective,
             optimal.value,
         )

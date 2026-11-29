@@ -18,15 +18,16 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 /**
- * Capture original MPS numbers and effective declarations before constructing an engine view.
+ * Capture MPS numbers and effective declarations before constructing an engine view.
+ * A parsed model defaults to its parse overrides. Changing between zero and positive tolerance requires reparsing.
  * Returns null when [cancellation] interrupts the capture; no partial source escapes.
  */
 fun MpsModel.toLinearSourceProblem(
-    semanticOverrides: SemanticOverrides = SemanticOverrides(),
+    semanticOverrides: SemanticOverrides = captureOverrides,
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): LinearSourceProblem? {
     if (cancellation()) return null
-    return captureLinearSource(semantics.resolve(semanticOverrides), cancellation)
+    return captureLinearSource(resolveCapture(semanticOverrides), cancellation)
 }
 
 /**
@@ -58,8 +59,7 @@ internal fun MpsModel.captureLinearSource(
     val negativeLarge = large?.negated()
 
     // Null drops a coefficient the policy reads as zero; a zero threshold keeps every written term.
-    fun retained(coefficient: MpsSourceNumber, column: Int, row: String): SemanticRational? {
-        val fraction = coefficient.fraction
+    fun retained(fraction: BigFraction, column: Int, row: String): SemanticRational? {
         if (large == null && !dropsSmall) return SemanticRational.fromFraction(fraction)
         val sign = fraction.signum()
         val limit = if (sign < 0) negativeLarge else large
@@ -96,11 +96,14 @@ internal fun MpsModel.captureLinearSource(
         for (entry in row.indices.indices) {
             cancellation.charge(1L)
             if (cancellation()) return null
-            val coefficient = retained(numbers.constraintCoefficients[index][entry], row.indices[entry],
+            val fraction = numbers?.constraintCoefficients?.get(index)?.get(entry)?.fraction
+                ?: row.coeffs[entry].binaryMpsFraction()
+            val coefficient = retained(fraction, row.indices[entry],
                 row.name) ?: continue
             terms += LinearSourceTerm(row.indices[entry], coefficient)
         }
-        val (lower, upper) = numbers.constraintBounds[index]
+        val (lower, upper) = numbers?.constraintBounds?.get(index)
+            ?: (row.lower.toRowBoundSource() to row.upper.toRowBoundSource())
         val lowerValue = lower.finiteMps(infinite)?.let(SemanticRational::fromFraction)
         val upperValue = if (upper === lower) lowerValue
         else upper.finiteMps(infinite)?.let(SemanticRational::fromFraction)
@@ -113,11 +116,17 @@ internal fun MpsModel.captureLinearSource(
         for (entry in original.indices.indices) {
             cancellation.charge(1L)
             if (cancellation()) return null
-            terms += LinearSourceTerm(original.indices[entry],
-                SemanticRational.fromFraction(numbers.objectiveCoefficients[entry].fraction))
+            val fraction = numbers?.objectiveCoefficients?.get(entry)?.fraction
+                ?: original.coeffs[entry].binaryMpsFraction()
+            terms += LinearSourceTerm(original.indices[entry], SemanticRational.fromFraction(fraction))
         }
-        LinearSourceObjective(terms, SemanticRational.fromFraction(numbers.objectiveConstant.fraction), sense)
+        val constant = numbers?.objectiveConstant?.fraction ?: original.constant.binaryMpsFraction()
+        LinearSourceObjective(terms, SemanticRational.fromFraction(constant), sense)
     }
     if (cancellation()) return null
     return LinearSourceProblem(declarations, rows, objective, policy).takeUnless { cancellation() }
+}
+
+private fun Double.binaryMpsFraction(): BigFraction = requireNotNull(BigFraction.ofDouble(this)) {
+    "MPS source number must be finite"
 }

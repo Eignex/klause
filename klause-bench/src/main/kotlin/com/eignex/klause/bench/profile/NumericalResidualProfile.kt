@@ -88,7 +88,7 @@ internal object NumericalResidualProfile {
             SemanticOverrides(feasibilityTolerance = SourceTolerance())
         } else SemanticOverrides()
         val compiled = if (entry == null) {
-            Mps.parse(bytes.decodeToString()).toProblem(semanticOverrides = overrides)
+            Mps.parse(bytes.decodeToString(), overrides).toProblem()
         } else null
         val problem = entry?.problem ?: requireNotNull(compiled).model
         val sourceObjective = entry?.objective ?: compiled?.objective?.toLinearObjective()?.let {

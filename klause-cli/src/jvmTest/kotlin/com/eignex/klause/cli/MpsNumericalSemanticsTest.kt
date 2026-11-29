@@ -37,7 +37,7 @@ class MpsNumericalSemanticsTest {
 
     @Test
     fun `default MPS policy should export exactly the versioned policy keys`() {
-        val policy = "{\"numericAuthority\":\"DECIMAL_LITERALS\"," +
+        val policy = "{\"numericAuthority\":\"BINARY64_LITERALS\"," +
             "\"feasibilityTolerance\":{\"absolute\":\"1/10000000\",\"relative\":\"0/1\"}," +
             "\"undeclaredIntegers\":{\"lower\":\"0\",\"upper\":\"1\"}," +
             "\"undeclaredReals\":{\"lower\":\"0/1\",\"upper\":null}," +
