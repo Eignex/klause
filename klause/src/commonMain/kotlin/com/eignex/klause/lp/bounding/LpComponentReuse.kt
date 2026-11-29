@@ -9,7 +9,7 @@ private const val MIN_COMPONENT_CELLS = 4096L
 private const val MAX_COMPONENT_BYTES = 16L * 1024 * 1024
 private const val MAX_COMPONENTS = 1024
 private const val MAX_COMPONENT_PREPARATION_WORK = 16_000_000L
-internal const val COMPONENT_REPAIR_STARTING_WORK = 8_000_000L
+internal const val COMPONENT_REPAIR_STARTING_WORK = 16_000_000L
 
 internal class LpComponentRepairFunding {
     private var spent = 0L
