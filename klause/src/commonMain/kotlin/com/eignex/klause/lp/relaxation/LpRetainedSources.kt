@@ -200,7 +200,8 @@ internal class LpRetainedSources(
     private var sourceLayout: SourceLayout? = null
     val depth: Int get() = emissions.depth
     val emittedRegions: Long get() = emissions.emittedRegions
-    val domainIndependent: Boolean get() = emissions.domainIndependent
+    val hasFixedLayout: Boolean
+        get() = emissions.domainIndependent && unusedColumns == 0 && auxiliarySources.size == 0
 
     fun retract(targetDepth: Int) {
         require(targetDepth in 0..depth)
