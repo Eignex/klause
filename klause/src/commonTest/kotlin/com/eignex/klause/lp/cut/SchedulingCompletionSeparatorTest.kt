@@ -11,6 +11,7 @@ import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
+import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.harvestRootRelaxation
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.engine.CutPremise
@@ -60,20 +61,26 @@ class SchedulingCompletionSeparatorTest {
     }
 
     @Test
-    fun `an open integer box cannot supply a saved root bound`() {
+    fun `an open source root query keeps its source bounds when given a scheduling cut`() {
         val domain = IntDomain(0, 1_000_000)
         val problem = Problem(0, 5, arrayOf(domain, domain, IntDomain(0, 0), domain, domain), arrayOf(
             Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 10),
             Cumulative.unary(intArrayOf(3, 4), longArrayOf(2, 2)),
         ), openIntHi = booleanArrayOf(false, false, true, false, false))
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 0, 1, 1))
-        LpEngine(problem, objective, LpParams(lpConfig = LpConfig.AGGRESSIVE),
+        val plan = LpPlan(bounding = true, cuts = true, componentOwnership = true, gomory = false, mir = false)
+        LpEngine(problem, objective, LpParams(lpPlan = plan),
             SolveStatsSink("open-scheduling-root-bound")).use { engine ->
             val relaxer = assertNotNull(engine.harvestRootRelaxation(ExecutionControl.Never))
+            val session = PropagationSession(problem)
+            val box = relaxer.build(session)
+            val point = DoubleArray(box.model.n) { session.intDomain(box.colVarId[it]).min.toDouble() }
+            val cut = SchedulingCompletionSeparator(intArrayOf(1)).separate(CutContext(problem, box, point, session))
+                .single()
 
-            val bound = engine.rootLpRelaxationBound(relaxer, emptyList(), ExecutionControl { true })
+            val bound = engine.rootLpRelaxationBound(relaxer, listOf(cut))
 
-            assertTrue(bound.isNaN())
+            assertEquals(0.0, bound)
         }
     }
 
