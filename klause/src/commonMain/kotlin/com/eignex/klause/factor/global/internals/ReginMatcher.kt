@@ -16,6 +16,10 @@ import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
 
+internal fun interface ReginDeletionMirror {
+    fun remove(row: Int, value: Long, reason: IntArray?): Boolean
+}
+
 /**
  * Domain-consistency filtering for the alldifferent family (`AllDifferent` and both permutations of
  * `Inverse`). Returns null after pruning, or the Hall-violator variable ids on infeasibility.
@@ -40,6 +44,7 @@ internal fun reginFilter(
     cache: ReginCache? = null,
     premises: IntArray = emptyIntArray(),
     tag: Int = 0,
+    mirror: ReginDeletionMirror? = null,
 ): IntArray? {
     val n = filteredVars.size
     if (n < 2) return null
@@ -55,7 +60,7 @@ internal fun reginFilter(
     // restores a different IntDomain, never falsely match, so they need no snapshot.
     if (cache != null && cache.fixpointHolds(state, filteredVars)) return null
 
-    if (cache != null && exceptSet.isEmpty()) return reginIncremental(state, filteredVars, cache, premises)
+    if (cache != null && exceptSet.isEmpty()) return reginIncremental(state, filteredVars, cache, premises, mirror)
 
     return reginFallbackFilter(state, filteredVars, exceptSet, cache, premises, n)
 }
