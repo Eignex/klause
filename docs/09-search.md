@@ -853,11 +853,14 @@ literals are checked separately. Groups are fixed when the propagator is built, 
 a factor without a repeated literal does no extra work.
 
 Diffn sweeps both origin axes against positive-area compulsory parts at the live
-minimum dimensions. Its bound reasons reconstruct those parts at the deduction's
-trail position and cite their origin bounds and the size minima of the moving box
-and the obstacles. The variable-size pairwise check also detects forced overlap
-without a compulsory part. Strict boxes with a zero dimension still require
-pairwise separation. A zero dimension exempts a non-strict box from overlap.
+minimum dimensions. The variable-size sweep also uses origin ranges that force
+overlap for every placement of an obstacle. This expansion requires fixed values
+for origins with shared roles. Bound reasons reconstruct the blocked ranges at
+the deduction's trail position and cite the origin bounds and size minima of the
+moving box and its obstacles. The variable-size pairwise check detects forced
+overlap even when neither box has a compulsory part. Strict boxes with a zero
+dimension still require pairwise separation. A zero dimension exempts a
+non-strict box from overlap.
 
 Minimizing a single integer variable over scheduling globals raises its root lower
 bound by a strip-energy floor. Chains of two-variable unit-coefficient rows and
