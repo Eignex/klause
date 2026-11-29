@@ -31,7 +31,7 @@ class FixedWorkSatAdapterTest {
     @ParameterizedTest
     @ValueSource(strings = ["limit=0", "deadline-seconds=901", "unit=nodes", "warmups=1", "measurement=hot",
         "sources=ABC:x.cnf", "sources=$SHA:../x.cnf", "sources=$SHA:x.cnf,$OTHER_SHA:x.cnf", "seeds=1,1",
-        "seed=1", "trace-rows=2000000", "heap-mib=8192", "colour=red"])
+        "seed=1", "trace-rows=2000000", "heap-mib=8192", "learned-memory-work=-1", "colour=red"])
     fun `planning rejects controls outside the bounded contract`(override: String) {
         val (key, value) = override.split('=', limit = 2)
 
