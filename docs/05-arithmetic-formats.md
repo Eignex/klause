@@ -63,6 +63,10 @@ rendered objectives stay in source units when working rows are scaled.
 
 ## Source correspondence
 
+An edited `MpsModel.copy` transfers row and column provenance from the first matching
+reference in the original lists. A retained coefficient keeps its exact value while its
+binary64 bits match the captured projection. Replacement entries use their supplied doubles.
+
 `MpsModel.toLinearSourceProblem` captures original rational declarations, row sides,
 source terms, integer indicators and the affine objective before engine
 normalization. `LinearSourceProblem.checkMpsWitness` checks points against it with the
