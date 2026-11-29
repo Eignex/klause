@@ -61,15 +61,15 @@ Concurrent planners atomically publish complete listing skeletons and reuse the 
 The SMT catalog uses the [2025 non-incremental SMT-LIB release](https://zenodo.org/records/15493090).
 Select a logic with `suite=smtlib-qfbv`. `set=smt-ground-v2` selects 51 cases across
 17 ground logics without datatypes. `set=smt-ground-sweep-v2` selects 36 of those
-cases. With the arithmetic themes, `set=sweep` contains 68 SMT and 68 MiniZinc/XCSP3
+cases. With the arithmetic themes, `set=sweep-v2` contains 68 SMT and 68 MiniZinc/XCSP3
 cases. Plans derive logic and theme labels from the pinned collection's declared
 theories. The `reference`, `reference-cvc5` and `klause-reference*` recipes select
 the v2 logics. The bounded `klause-reference*` recipes cap SMT suites at eight cases
 each.
 
-`smt-ground-v1` and `smt-ground-sweep-v1` retain historical datatype selections
-and their catalog identities. The historical vendored controls are available with
-[their original cohort](https://github.com/Eignex/klause/tree/06ec98c9fd5cc790525f50051678e3ae9fec22c9/klause-bench).
+`sweep`, `smt-ground-v1` and `smt-ground-sweep-v1` retain historical datatype
+selections and their catalog identities. The historical vendored controls are available
+with [their original cohort](https://github.com/Eignex/klause/blob/06ec98c9fd5cc790525f50051678e3ae9fec22c9/klause-bench/sets/smt-qf-witness-v1.txt).
 
 `lab/source-identity.json` accepts `cases` containing at most eight selected
 single-model corpus inputs and their packed hashes. It verifies each lab-fetched
@@ -1425,14 +1425,13 @@ across seeds before counting them as independent samples.
 
 ## Comparable sweep controls
 
-The status-sweep recipe uses [lab/bench-linux.json](lab/bench-linux.json) and pins
+The status-sweep recipe selects `sweep-v2` with [lab/bench-linux.json](lab/bench-linux.json) and pins
 solver/compiler seed 1, one processor, a 10s CLI
 budget, 60s compiler ceiling, 4096 MiB case memory, 2560 MiB heap, default GC,
 debug statistics, uninstrumented measurement and default tolerance. The
-`sdk-linux-v1` comparison series requires Linux x86 and retains complete assignments
-for supported independent witness checks. It starts a separate series from
-historical Mac and legacy-harness sweeps. Preserve their records and fingerprints;
-a seed, compiler, harness, platform or deadline migration needs a bounded bridge
+`sdk-linux-v2` comparison series requires Linux x86 and retains complete assignments
+for supported independent witness checks. Earlier sweep cohorts retain their separate
+series. A seed, compiler, harness, platform or deadline migration needs a bounded bridge
 with identical source and matched seed/repeat blocks before attributing a revision
 regression. A changed seed is not recovered performance.
 

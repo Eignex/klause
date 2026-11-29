@@ -33,7 +33,7 @@ class ProblemSetsTest {
             }
 
             val sets = workspace.resolve("klause-bench/sets")
-            assertTrue(expected.getValue("sweep").isNotEmpty())
+            assertTrue(expected.getValue("sweep-v2").isNotEmpty())
             assertEquals(expected.keys.toList(), ProblemSets.names(sets))
             assertEquals(expected, expected.keys.associateWith { ProblemSets.load(listOf(it), sets) })
         } finally {
@@ -82,7 +82,7 @@ class ProblemSetsTest {
 
     @Test
     fun `sweep balances SMT with CSP and COP while retaining every ground logic`() {
-        val sweep = ProblemSets.load(listOf("sweep"), File("sets"))
+        val sweep = ProblemSets.load(listOf("sweep-v2"), File("sets"))
         val ground = ProblemSets.load(listOf("smt-ground-v2"), File("sets"))
         val smt = sweep.filter { it.suite.startsWith("smtlib-") }
         val cp = sweep.filter { it.suite in setOf("hakank", "mzn-bench", "xcsp3-cop", "xcsp3-csp") }
@@ -96,7 +96,7 @@ class ProblemSetsTest {
     @Test
     fun `sweep should hold every thematic problem once`() {
         val root = File("sets")
-        val sweep = ProblemSets.load(listOf("sweep"), root)
+        val sweep = ProblemSets.load(listOf("sweep-v2"), root)
         val focused = listOf(
             "open-int", "linear-real", "nonlinear-real", "mip", "scheduling", "routing", "packing",
             "globals", "sat", "maxsat", "pb", "smt-ground-sweep-v2",
