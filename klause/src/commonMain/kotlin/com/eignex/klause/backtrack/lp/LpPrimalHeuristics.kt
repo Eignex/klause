@@ -891,7 +891,7 @@ private fun LpEngine.distanceObjective(
     return if (any) LinearObjective(boolWeights = boolCoef, intCoefficients = intCoef) else null
 }
 
-private const val PUMP_ROUNDS = 20
+private const val PUMP_ROUNDS = 1
 
 private const val PUMP_MAX_RESTARTS = 8
 

@@ -22,6 +22,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.util.numbers.CheckedLongOverflowException
+import kotlin.time.TimeSource
 
 internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable {
     internal class Source(val declared: Array<IntDomain>, val baked: Array<IntDomain>?)
@@ -93,7 +94,7 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
         )
         var published = false
         try {
-            val ready = reportPreparation(solver) {
+            val ready = reportPreparation(solver, "INITIAL") {
                 solver.prepare(token, (allowance - inputWork).coerceAtMost(preparationAllowance())) &&
                     solver.componentOwnerIdentity != null
             }
@@ -110,6 +111,7 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
 
     fun rebind(objective: LinearObjective, token: ExecutionControl): ObjectiveEdit? {
         val current = session ?: return null
+        val started = TimeSource.Monotonic.markNow()
         if (!current.source.matches(token)) {
             decline("SOURCE_CHANGED")
             return null
@@ -154,7 +156,7 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
             sense = revised.sense,
         )
         val relaxation = base.withModel(revised, sources = base.sourceMap, objectiveConstant = 0L)
-        engine.sink.lp.observePrimalPhase("PRIMAL_LP_COMPONENT_LAYOUT", "REUSED", 0L, work)
+        engine.sink.lp.observePrimalPhase("PRIMAL_LP_COMPONENT_LAYOUT", "REUSED", started.elapsedNow().inWholeNanoseconds, work)
         return ObjectiveEdit(relaxation, exact, current)
     }
 
@@ -163,7 +165,7 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
         if (edit.ownerIdentity !== current || token()) return decline("OBJECTIVE_SOURCE")
         val work = preparationAllowance()
         if (work <= 1L) return decline("OBJECTIVE_FUNDING")
-        val ready = reportPreparation(current.solver) {
+        val ready = reportPreparation(current.solver, "OBJECTIVE") {
             // Cumulative preparation is also bounded by the work the root can offer this edit.
             current.solver.restrictPreparation(LpCertificationGrant(work, STORAGE_BYTES))
             current.solver.replaceObjective(edit.objective, token) && current.solver.componentOwnerIdentity != null
@@ -176,6 +178,7 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
         // Keep an equal share available for the ordinary query if the optional component query declines.
         val offer = engine.rootPumpRemainingWork()?.div(2)
         if (token() || engine.lpWorkAllowanceSpent() || offer == 0L) return null
+        val started = TimeSource.Monotonic.markNow()
         engine.beginRootPointQuery(model)
         val result = try {
             solver.solveFloat(token = token, allowance = LpFloatAllowance(offer ?: 0L, 0))?.second
@@ -184,16 +187,21 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
         }
         engine.endRootPointQuery(model, result)
         engine.sink.lp.observePrimalPhase("PRIMAL_LP_COMPONENT",
-            if (result?.optimal == true) "OPTIMAL" else solver.lastFloatTermination?.name ?: "DECLINED", 0L)
+            if (result?.optimal == true) "OPTIMAL" else solver.lastFloatTermination?.name ?: "DECLINED",
+            started.elapsedNow().inWholeNanoseconds)
         return result?.takeIf { it.optimal && !token() }
     }
 
-    private inline fun <T> reportPreparation(solver: LpScopedSolver, action: () -> T): T {
+    private inline fun <T> reportPreparation(solver: LpScopedSolver, phase: String, action: () -> T): T {
+        val started = TimeSource.Monotonic.markNow()
         val before = solver.metrics.measuredPreparationWork
         return try {
             action()
         } finally {
-            engine.noteNodeOverhead((solver.metrics.measuredPreparationWork - before).coerceAtLeast(0L))
+            val work = (solver.metrics.measuredPreparationWork - before).coerceAtLeast(0L)
+            engine.noteNodeOverhead(work)
+            engine.sink.lp.observePrimalPhase("PRIMAL_LP_COMPONENT_PREPARATION", phase,
+                started.elapsedNow().inWholeNanoseconds, work)
         }
     }
 
