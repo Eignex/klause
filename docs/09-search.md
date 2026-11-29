@@ -626,9 +626,16 @@ and leaves the factor queued to rebuild it. Completed deductions and their histo
 reasons survive; an incomplete fixpoint supplies no LP rounding witness or refutation.
 
 Global cardinality stores its flow graph in paired forward and reverse edges.
-Their residual capacities sum to the initial edge capacity, and the reverse
+Their residual capacities sum to the current edge capacity, and the reverse
 capacity records the assigned flow. Rebuilt graphs reuse their edge storage.
-Persistent graphs trail their residual capacities and blocked edges together.
+Without presence or outside-cover choices, the root graph keeps choice and count
+arcs on a fixed topology. It trails each pair's residual capacities, including
+zero capacity for an excluded choice. Variable count bounds change the capacity
+for each value's minimum and surplus and the total capacity for surplus flow.
+A higher minimum can first take flow from that value's surplus. Residual paths
+repair capacity decreases that displace flow. If repair fails, the same graph
+recomputes a flow with the current capacities. Backtracking restores both the
+capacities and their flow.
 
 Global cardinality retains a previous variable-to-value flow assignment. When the
 network needs a new flow, a surviving assignment seeds one unit along its recorded

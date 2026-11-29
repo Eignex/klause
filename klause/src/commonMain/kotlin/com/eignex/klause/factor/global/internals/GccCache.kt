@@ -37,7 +37,7 @@ internal class GccPropCache(val cachedDoms: Array<IntDomain?>) {
 
     var inc: GccIncrementalState? = null
 
-    // Persistent flow-network structure for the fixed-bound, no-other, plain path, built over the first-fire
+    // Persistent flow-network structure for the no-other, plain path, built over the first-fire
     // root domains. Later domains are subsets, so no edge is ever missing; a fire blocks edges whose value
     // left. Spanning the root domains, it needs no reversibility; the flow itself lives on the trail.
     var structBuilt = false
@@ -45,8 +45,6 @@ internal class GccPropCache(val cachedDoms: Array<IntDomain?>) {
     // The structure may only be frozen on the first build, which sees the root domains: a later build runs
     // on narrowed domains and freezing then would miss edges a backtrack restores.
     var builtOnce = false
-    var sN = 0
-    var sM = 0
     var sBaseNodes = 0
     var sSuperSource = 0
     var sSuperSink = 0
@@ -95,5 +93,30 @@ internal class GccAssignmentReplay(variableCount: Int, valueCount: Int) {
     fun reset() {
         minimum.fill(-1)
         remainingTotal = -1
+    }
+
+    fun growCountCapacities(flow: GccFlowBuilder, lo: IntArray, hi: IntArray, remaining: Int) {
+        for (k in lo.indices) {
+            flow.growCapacity(minimum[k], lo[k])
+            flow.growCapacity(aboveMinimum[k], hi[k] - lo[k])
+        }
+        flow.growCapacity(remainingTotal, remaining)
+        for (k in lo.indices) flow.fillMinimum(minimum[k], aboveMinimum[k], remainingTotal)
+    }
+
+    fun setCountCapacities(flow: GccFlowBuilder, lo: IntArray, hi: IntArray, remaining: Int): Boolean {
+        for (k in lo.indices) {
+            if (!flow.setCapacity(minimum[k], lo[k]) ||
+                !flow.setCapacity(aboveMinimum[k], hi[k] - lo[k])
+            ) return false
+        }
+        return flow.setCapacity(remainingTotal, remaining)
+    }
+
+    fun countCapacitiesMatch(flow: GccFlowBuilder, lo: IntArray, hi: IntArray, remaining: Int): Boolean {
+        for (k in lo.indices) {
+            if (flow.capacity(minimum[k]) != lo[k] || flow.capacity(aboveMinimum[k]) != hi[k] - lo[k]) return false
+        }
+        return flow.capacity(remainingTotal) == remaining
     }
 }
