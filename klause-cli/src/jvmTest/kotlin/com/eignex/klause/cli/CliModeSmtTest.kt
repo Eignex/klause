@@ -4,6 +4,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.util.numbers.BigFraction
 import java.io.File
 import java.util.zip.GZIPOutputStream
+import org.junit.BeforeClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -11,6 +12,28 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CliModeSmtTest {
+    companion object {
+        @BeforeClass
+        @JvmStatic
+        fun initializeFunctionRuntime() {
+            functionDescentOutput()
+        }
+
+        private fun functionDescentOutput(): String {
+            val source = File.createTempFile("function-descent", ".smt2").apply {
+                writeText("(set-option :produce-models true) (declare-const x Real) " +
+                    "(assert (>= (exp x) 2)) (minimize x) (check-sat) (get-model)")
+            }
+            return try {
+                captureStdout {
+                    assertEquals(0, runCli(arrayOf("-s", "--param", "nra-work-limit=2500", source.absolutePath)))
+                }
+            } finally {
+                source.delete()
+            }
+        }
+    }
+
     @Test
     fun `SMT integer residue exclusions should report a checked surviving branch`() {
         val source = File.createTempFile("nia-residue-guards", ".smt2").apply {
@@ -178,18 +201,7 @@ class CliModeSmtTest {
 
     @Test
     fun `SMT transcendental descent reports an unfinished objective as best found`() {
-        val source = File.createTempFile("function-descent", ".smt2").apply {
-            writeText("(set-option :produce-models true) (declare-const x Real) " +
-                "(assert (>= (exp x) 2)) (minimize x) (check-sat) (get-model)")
-        }
-
-        val output = try {
-            captureStdout {
-                assertEquals(0, runCli(arrayOf("-s", "--param", "nra-work-limit=2500", source.absolutePath)))
-            }
-        } finally {
-            source.delete()
-        }
+        val output = functionDescentOutput()
 
         assertTrue("; optimizationStatus=best-found" in output.lines(), output)
         assertTrue(output.lines().count { it.startsWith("; objective=") } >= 2, output)
