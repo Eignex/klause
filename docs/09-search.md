@@ -799,8 +799,9 @@ Reachability and full-circuit dominator filtering inspect the remaining arcs.
 
 Rooted undirected trees traverse the possible graph from a selected vertex.
 A cut separates impossible vertices or forces the only bridge or articulation
-between two selected vertices. Cut reasons cite the excluded edges and vertices
-on the boundary. A component without a possible root can also be excluded before
+between two selected vertices. Cut reasons are reconstructed at the deduction
+trail position and cite the excluded edges and vertices on the boundary.
+A component without a possible root can also be excluded before
 any vertex is selected. The mandatory forest forbids cycle closures and cites
 the selected path between the endpoints.
 

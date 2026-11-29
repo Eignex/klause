@@ -19,3 +19,35 @@ internal class TreeGraph(val tree: RootedTree) {
 
     fun other(edge: Int, vertex: Int): Int = tree.from[edge] xor tree.to[edge] xor vertex
 }
+
+internal class TreeComponents(size: Int) {
+    private val parent = IntArray(size)
+
+    fun reset() = parent.fill(-1)
+
+    fun connected(a: Int, b: Int): Boolean = leader(a) == leader(b)
+
+    fun join(a: Int, b: Int): Boolean {
+        var u = leader(a)
+        var v = leader(b)
+        if (u == v) return false
+        if (parent[u] > parent[v]) {
+            val swap = u
+            u = v
+            v = swap
+        }
+        parent[u] += parent[v]
+        parent[v] = u
+        return true
+    }
+
+    private fun leader(node: Int): Int {
+        var at = node
+        while (parent[at] >= 0) {
+            val next = parent[at]
+            if (parent[next] >= 0) parent[at] = parent[next]
+            at = next
+        }
+        return at
+    }
+}
