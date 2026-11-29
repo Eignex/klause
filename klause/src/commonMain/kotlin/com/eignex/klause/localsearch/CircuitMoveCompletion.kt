@@ -210,7 +210,7 @@ private class SuccessorGuardSearch(
     }
 
     private fun guardedPredicate(variable: Int, row: ReifiedLinear): Boolean {
-        if (row.op != LinearOp.EQ && row.op != LinearOp.NE || !spend(row.vars.size)) return false
+        if ((row.op != LinearOp.EQ && row.op != LinearOp.NE) || !spend(row.vars.size)) return false
         if (row.vars.any { it != variable && !state.rootDomains[it].isFixed }) return false
         for (id in state.projection.boolOccurrences[row.auxBoolVar]) {
             if (!spend(1)) return false

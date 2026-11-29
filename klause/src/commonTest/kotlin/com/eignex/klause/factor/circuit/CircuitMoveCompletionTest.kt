@@ -158,7 +158,7 @@ private class Schedule {
     }
 
     private fun guardJob(job: Int, to: Int) {
-        val guard = predicate(intArrayOf(selectors[job]), LinearOp.EQ, to)
+        val guard = if (old[job] == relocated[job]) null else predicate(intArrayOf(selectors[job]), LinearOp.EQ, to)
         guarded(guard, start[to], ends[job].takeUnless { job == 0 }, LinearOp.EQ, setup(job, to))
         for (p in quantities[to].indices) {
             guarded(guard, totals[to][p], totals[job][p].takeUnless { job == 0 }, LinearOp.EQ, quantities[to][p])
@@ -188,8 +188,13 @@ private class Schedule {
         factors += ReifiedLinear(it, coeffs, vars, op, bound)
     }
 
-    private fun guarded(guard: Int, result: Int, input: Int?, op: LinearOp, bound: Int) {
+    private fun guarded(guard: Int?, result: Int, input: Int?, op: LinearOp, bound: Int) {
         val vars = if (input == null) intArrayOf(result) else intArrayOf(result, input)
+        if (guard == null) {
+            val coeffs = if (vars.size == 1) intArrayOf(1) else intArrayOf(1, -1)
+            factors += Linear(coeffs, vars, op, bound)
+            return
+        }
         val body = predicate(vars, op, bound)
         factors += Clause(intArrayOf(Lit.make(guard, false), Lit.make(body, true)))
     }
@@ -209,7 +214,8 @@ private class Schedule {
         ).also { state ->
             for ((v, value) in ints.withIndex()) state.assignment.setInt(v, value)
             for ((v, value) in bools.withIndex()) state.assignment.setBool(v, value)
-            state.circuitCompletion = CircuitMoveCompletion.create(state, SingleIntObjective(objective, ascending = true))
+            state.circuitCompletion =
+                CircuitMoveCompletion.create(state, SingleIntObjective(objective, ascending = true))
             state.recompute()
             check(state.cost == 0L)
         }
