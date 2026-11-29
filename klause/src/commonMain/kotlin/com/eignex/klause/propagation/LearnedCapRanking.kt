@@ -9,6 +9,7 @@ internal const val CAP_ROW_POLICY_WORK = 32L - CAP_ROW_INSPECTION_WORK
 internal interface LearnedCapPolicy {
     fun alive(index: Int): Boolean
     fun lbd(index: Int): Int
+
     // A deferral leaves the current row pending without invoking its retention policy.
     fun prepare(index: Int): Boolean
     fun keep(index: Int): Boolean
