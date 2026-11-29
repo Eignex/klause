@@ -66,6 +66,7 @@ internal class SmtLibScope(private val cancellation: ExecutionControl,
         }
     }
 
+    private var objectiveSeen = false
     private var querySeen = false
     private var exited = false
 
@@ -160,12 +161,17 @@ internal class SmtLibScope(private val cancellation: ExecutionControl,
             }
             "assert", "minimize", "maximize" -> {
                 command.polynomialSize(2)
+                if (head != "assert" && objectiveSeen) smtUnsupported("multiple active objectives are unsupported")
                 val result = sort(command.items[1], null) ?: return false
                 sourceObligations += head to result
                 if (head == "assert") {
                     assertionNodes += result
                     nodes[result].sort == SmtSort.Bool
-                } else numeric(nodes[result].sort)
+                } else {
+                    if (!numeric(nodes[result].sort)) return false
+                    objectiveSeen = true
+                    true
+                }
             }
             "set-logic" -> {
                 command.polynomialSize(2)

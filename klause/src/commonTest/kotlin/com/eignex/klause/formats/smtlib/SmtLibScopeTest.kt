@@ -17,6 +17,15 @@ import kotlin.test.assertIs
 
 class SmtLibScopeTest {
     @Test
+    fun `a bounded integer source rejects a second objective`() {
+        val source = "(declare-const x Int) (assert (<= 0 x 2)) (minimize x) (maximize x) (check-sat)"
+
+        val error = assertFailsWith<UnsupportedSmtException> { SmtLib.parse(source) }
+
+        assertEquals("multiple active objectives are unsupported", error.message)
+    }
+
+    @Test
     fun `datatype declaration commands are rejected by name`() {
         for ((command, arguments) in listOf(
             "declare-datatype" to "D ((a))",

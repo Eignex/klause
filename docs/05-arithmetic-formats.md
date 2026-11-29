@@ -239,10 +239,11 @@ admitted arithmetic fragment. The real-function extension provides unary
 accompany an arithmetic objective. An objective containing a transcendental
 function returns `unknown`. See [Results and objectives](#results-and-objectives).
 
-`SmtLib.parse` accepts at most one `check-sat` or `check-sat-assuming` command.
-Boolean assumptions become assertions for that single source. The parser
-accepts `get-model` and `get-objectives` request markers. Interactive requests
-and repeated checks use [command sessions](#command-sessions).
+`SmtLib.parse` accepts at most one `check-sat` or `check-sat-assuming` command and
+one arithmetic objective (`minimize` or `maximize`). Boolean assumptions become
+assertions for that single source. The parser accepts `get-model` and
+`get-objectives` request markers. Interactive requests and repeated checks use
+[command sessions](#command-sessions).
 
 The frontend also has ground encodings for free sorts, uninterpreted functions
 and extensional arrays, including nested arrays and arrays used as indexes or
@@ -322,8 +323,10 @@ restores the initial state, including options. `:print-success` defaults to fals
 and model production must be enabled in start mode. `get-model` and `get-value`
 read the same checked interpretation until the context changes. `get-assertions`
 and `get-assignment` require their respective production options. Assignments
-give the values of Boolean named terms. The session accepts arithmetic objective
-commands and responds `unsupported` to `get-objectives`. Enabling optional proof,
+give the values of Boolean named terms. One arithmetic objective may be active
+across the entire stack. `pop` removes an objective declared at a removed level,
+and `reset-assertions` and `reset` clear the objective. The session responds
+`unsupported` to `get-objectives`. Enabling optional proof,
 core or unsat-assumption production also responds `unsupported`. Querying disabled
 production is a protocol error. Unsupported standard options retain their specified
 default in `get-option`.
