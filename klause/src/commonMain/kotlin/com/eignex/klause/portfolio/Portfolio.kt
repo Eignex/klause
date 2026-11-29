@@ -1317,7 +1317,8 @@ class Portfolio(
             // One complete-family share stays owed. The annotation can also use three quarters of
             // the discretionary half while the observable family has stopped reducing violations.
             val share = (1.0 / complete + 0.75) / 2.0
-            return arm.takeIf { armNanos[it] < totalNanos * share }
+            val activeNanos = active.sumOf { armNanos[it].toDouble() }
+            return arm.takeIf { armNanos[it] < activeNanos * share }
         }
 
         private fun isCoreCoverageWorker(arm: Int): Boolean = workers[arm].family == ArmFamily.Backtrack &&
@@ -1579,10 +1580,12 @@ class Portfolio(
                 val family = policyFamily(arm)
                 val observableSearch = family.observable && work > 0L && !claim.preparing &&
                     failure !is SearchInitializationCancelled
-                if (annotationContinuationArm != null && !feasibilityComplete && observableSearch &&
-                    !failed && claim.fault == null) {
-                    dryHeuristicNanos = if (Signal.Violation.name in credit) 0L else
-                        saturatedAdd(dryHeuristicNanos, claim.trialTime.inWholeNanoseconds)
+                if (annotationContinuationArm != null && !feasibilityComplete && !failed && claim.fault == null) {
+                    if (Signal.Violation.name in credit) {
+                        dryHeuristicNanos = 0L
+                    } else if (observableSearch && stats?.ls?.incumbentViolation?.isFinite() == true) {
+                        dryHeuristicNanos = saturatedAdd(dryHeuristicNanos, claim.trialTime.inWholeNanoseconds)
+                    }
                 }
                 val familyReward = (scopedReward as? SourceRateReward)?.familyReward
                 val familyWeight = if (familyReward == null) 1.0 else

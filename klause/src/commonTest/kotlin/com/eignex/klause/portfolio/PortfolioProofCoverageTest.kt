@@ -3,6 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.result.LocalSearchStats
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SearchStats
 import com.eignex.klause.solver.result.SolveStats
@@ -22,10 +23,14 @@ class PortfolioProofCoverageTest {
         val clock = TestTimeSource()
         val elapsed = LongArray(3)
         val workers = List(3) { arm ->
-            trackingWorker("worker$arm", arm, ScriptedSearch({ false }) {
+            val search = ScriptedSearch({ false }) {
                 elapsed[arm] += 100L
                 clock += 100.milliseconds
-            }).also { if (arm == 0) it.family = ArmFamily.LocalSearch }
+            }
+            val observed = if (arm == 0) object : ResumableSearch by search {
+                override val stats: SolveStats get() = SolveStats(ls = LocalSearchStats(incumbentViolation = 1.0))
+            } else search
+            trackingWorker("worker$arm", arm, observed).also { if (arm == 0) it.family = ArmFamily.LocalSearch }
         }
 
         Portfolio(workers, fixedBandit(3, 0), baseSliceWork = 1, maxSliceWork = 1,

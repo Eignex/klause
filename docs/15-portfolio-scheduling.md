@@ -162,8 +162,8 @@ A curated one-lane finite integer optimization with a source annotation and more
 than two minutes left at portfolio construction can fund annotation continuation.
 After initial probes, preparation revisits and owed complete-worker coverage, the
 annotation can use three quarters of the discretionary family share. This funding
-requires four base time allowances of heuristic search since the last pooled
-violation improvement. It stops at the first accepted witness and uses ordinary
+requires four base time allowances of heuristic search with observed violations
+since the last pooled improvement. It stops at the first accepted witness and uses ordinary
 slice limits. Node-limited and diagnostic solves use their ordinary schedule.
 
 ### Retained proof coverage
