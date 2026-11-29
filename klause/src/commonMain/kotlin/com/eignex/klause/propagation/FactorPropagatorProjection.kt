@@ -66,7 +66,9 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is DifferenceSystem -> DifferenceSystemPropagator(edges, indexGuards)
 
-    is Diffn -> DiffnPropagator(intVars, xs, ys, widths, heights, widthVars, heightVars, nonStrict, n, varSize)
+    is Diffn -> DiffnPropagator(
+        intVars, xs, ys, widths, heights, widthVars, heightVars, nonStrict, n, varSize, preparation?.diffnEnds(this),
+    )
 
     is Element -> ElementPropagator(boolVars, intVars, idx, result, arr, arrIsVars, indexOffset)
 

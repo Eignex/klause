@@ -109,3 +109,9 @@ class Diffn(
     /** Index of the rectangle that owns [varId] (as an x, y, width, or height variable), or `-1`. */
     fun varToRectOf(varId: Int): Int = varToRect[varId]
 }
+
+// Compare with an exclusive end in the mathematical integers, including when it lies outside Long.
+internal fun beforeDiffnEnd(value: Long, origin: Long, size: Long): Boolean {
+    val end = origin + size
+    return if ((origin xor end) and (size xor end) < 0L) size > 0L else value < end
+}
