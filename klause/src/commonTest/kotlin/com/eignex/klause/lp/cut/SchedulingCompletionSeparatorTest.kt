@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
@@ -42,7 +43,7 @@ class SchedulingCompletionSeparatorTest {
     }
 
     @Test
-    fun `an interrupted cut query retains the checked bound before separation`() {
+    fun `an interrupted root query without retained cuts keeps the checked pre-cut bound`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(10, 1_000_000) }, listOf(
             Cumulative.unary(intArrayOf(0, 1), longArrayOf(2, 2)),
         ))
@@ -52,9 +53,38 @@ class SchedulingCompletionSeparatorTest {
             val relaxer = assertNotNull(engine.harvestRootRelaxation(ExecutionControl.Never))
             val cancelled = ExecutionControl { true }
 
-            val bound = engine.rootLpRelaxationBound(relaxer, engine.lpGlobalCuts, cancelled)
+            val bound = engine.rootLpRelaxationBound(relaxer, emptyList(), cancelled)
 
             assertEquals(20.0, bound)
+        }
+    }
+
+    @Test
+    fun `root completion rows stay within the tableau ceiling`() {
+        val settings = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = 6, lpCeilingTableauCells = 6).problemSettings()
+        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1_000_000) }, listOf(
+            Cumulative.unary(intArrayOf(0, 1), longArrayOf(2, 2)),
+            Cumulative.unary(intArrayOf(2, 3), longArrayOf(2, 2)),
+        ), settings = settings)
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1, 1))
+        LpEngine(problem, objective, LpParams(lpConfig = LpConfig.AGGRESSIVE),
+            SolveStatsSink("scheduling-root-row-allowance")).use { engine ->
+            val relaxer = assertNotNull(engine.harvestRootRelaxation(ExecutionControl.Never))
+            val bound = engine.rootLpRelaxationBound(relaxer, engine.lpGlobalCuts)
+
+            assertEquals(2.0, bound)
+        }
+    }
+
+    @Test
+    fun `an isolated scheduling resource needs two carried starts to open the LP`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1_000_000) }, listOf(
+            Cumulative.unary(intArrayOf(0, 1), longArrayOf(2, 2)),
+        ))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 0))
+        LpEngine(problem, objective, LpParams(lpConfig = LpConfig.AGGRESSIVE),
+            SolveStatsSink("scheduling-admission")).use { engine ->
+            assertNull(engine.harvestRootRelaxation(ExecutionControl.Never))
         }
     }
 

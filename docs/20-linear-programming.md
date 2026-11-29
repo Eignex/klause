@@ -526,8 +526,9 @@ row keeps the resource factor and the bounds used for release, duration, demand
 and capacity. Root harvest uses declared facts and mandatory tasks. Shallow
 search can use tighter bounds and pinned presence literals, keeping those rows
 local to the active premises. The node pool ranks these cuts with its ordinary
-efficacy check. Root harvest keeps a checked objective bound from before the
-first scheduling cut so a weaker certificate after separation cannot lower it.
+efficacy check. Root harvest limits retained rows to the pool and tableau
+allowances and keeps the checked objective bound from before the first
+scheduling cut so a weaker certificate after separation cannot lower it.
 Separation uses task counts and distinct releases, independent of the time horizon.
 [Queyranne, *Structure of a simple scheduling polyhedron*](https://doi.org/10.1007/BF01581271).
 

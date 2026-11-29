@@ -316,6 +316,15 @@ class LpAutoConfigTest {
     }
 
     @Test
+    fun `LP off preserves default numerical settings after resolution`() {
+        val p = problem(Cumulative(intArrayOf(0, 1, 2), longArrayOf(3, 3, 3), longArrayOf(1, 1, 1), capacity = 1L))
+
+        val plan = LpAutoConfig.resolve(p, LpConfig.OFF)
+
+        assertTrue(plan.hasDefaultNumericalSettings())
+    }
+
+    @Test
     fun `the size guard should shed an over-budget hull but keep the base LP`() {
         // 32 x 32 NValue cells fit its own cap, but ~2048 columns + ~1089 rows blow a 2^20 relaxation budget.
         val config = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = 1L shl 20)

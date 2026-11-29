@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutExpression
@@ -100,22 +101,13 @@ private class CompletionCutSearch(
     }
 
     private fun endpoint(variable: Int, upper: Boolean): Long? {
-        val stated = declaredEndpoint(variable, upper)
+        val stated = ctx.problem.intBounds.schedulingEndpoint(variable, upper)
         if (!declaredOnly) {
             val domain = ctx.session.intDomain(variable)
             return if (upper) minOf(domain.max, stated ?: Long.MAX_VALUE)
             else maxOf(domain.min, stated ?: Long.MIN_VALUE)
         }
         return stated
-    }
-
-    private fun declaredEndpoint(variable: Int, upper: Boolean): Long? {
-        val bounds = ctx.problem.intBounds
-        return when {
-            upper && bounds.hasUpper(variable) -> bounds.upper(variable)
-            !upper && bounds.hasLower(variable) -> bounds.lower(variable)
-            else -> null
-        }
     }
 
     private fun sourceColumn(variable: Int): Int? {
@@ -233,7 +225,7 @@ private class CompletionCutSearch(
         if (variable < 0) return
         val expr = CutExpression(mapOf(CutSource(CutSourceKind.INTEGER, variable) to BigFraction.ONE))
         val premise = CutPremise.Bound(expr, upper, BigFraction.ofLong(bound))
-        val declared = declaredEndpoint(variable, upper)
+        val declared = ctx.problem.intBounds.schedulingEndpoint(variable, upper)
         val global = declared != null && if (upper) declared <= bound else declared >= bound
         facts.add(CutProofFact(premise, global))
     }
@@ -276,3 +268,9 @@ private class CompletionTask(
 private class CompletionPrefix(val release: Long, val last: Int)
 
 private class CompletionSeparationStopped : RuntimeException()
+
+internal fun IntBounds.schedulingEndpoint(variable: Int, upper: Boolean = false): Long? = when {
+    upper && hasUpper(variable) -> this.upper(variable)
+    !upper && hasLower(variable) -> lower(variable)
+    else -> null
+}
