@@ -127,6 +127,8 @@ class PropagationState private constructor(
         prepared?.dirtyBools ?: (IntArrayDeque(initialCapacity = problem.numBoolVars.coerceAtLeast(8)))
     internal val dirtyInts: IntArrayDeque =
         prepared?.dirtyInts ?: (IntArrayDeque(initialCapacity = problem.numIntVars.coerceAtLeast(8)))
+    internal var intBoundsVersion: Long = 0L
+        private set
 
     internal val intEvents: IntEventMachinery = prepared?.intEvents ?: (IntEventMachinery(projection, incremental))
 
@@ -1202,6 +1204,7 @@ class PropagationState private constructor(
 
     // [IntEvent.FIXED_BIT] is added for a singleton result, so a mutator passes only the kind it caused.
     internal fun markIntDirty(v: Int, kindMask: Int) {
+        if (kindMask and (IntEvent.LB_RAISED_BIT or IntEvent.UB_LOWERED_BIT) != 0) intBoundsVersion++
         dirtyInts.addLast(v)
         if (intEvents.dirtyKinds.isEmpty()) return
         val d = intDomains[v]
