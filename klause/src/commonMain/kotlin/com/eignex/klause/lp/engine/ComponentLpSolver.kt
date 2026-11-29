@@ -327,7 +327,9 @@ internal class ComponentLpSolver(
                 if (scalarAncestor != null && adoptScalars != null) {
                     val staging = LpComponentStaging(if (workLimit > 0L) workLimit - metrics.workOps else 0L, token)
                     val adoption = try {
-                        adoptScalars(solvers[scalarAncestor], parts[scalarAncestor].model, nextPart.model, token, staging)
+                        adoptScalars(
+                            solvers[scalarAncestor], parts[scalarAncestor].model, nextPart.model, token, staging,
+                        )
                     } catch (_: LpProjectionStop) {
                         lastLocalEditDecline = if (token() || token.admission?.exhausted == true) {
                             LpComponentEditDecline.STOPPED
