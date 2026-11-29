@@ -2065,7 +2065,11 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun completeWithGmiTrial(trial: SmtGmiFeasibility.Trial?, context: SearchContext): Boolean {
-        if (trial == null || operationStop()) return false
+        if (trial == null) return false
+        if (operationStop() || !context.executionControls.canCommitDecision()) {
+            outcome = ComponentCheck.Indeterminate
+            return true
+        }
         val gate = checkNotNull(gmiTrialGate)
         if (gate.shouldRun(0)) {
             trial.solve()?.let(::acceptGmiDecision)
