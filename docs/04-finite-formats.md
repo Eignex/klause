@@ -82,8 +82,9 @@ with exact integers; only the final coefficients and constant must fit signed
 `Xcsp3.parse` streams the XML instance in one forward pass, materializing only one
 variable, constraint or objective subtree at a time. Variables are integer `var`
 and `array` declarations; arrays declare one variable per cell, named `x[i][j]`,
-and may give different cells different domains. Domains are integer values and
-ranges and lower to finite `IntDomain`s with holes. Only the first objective is
+and may give different cells different domains. The frontend sorts and merges
+declared integer values and ranges into runs, then builds each `IntDomain` under
+the configured storage policy without enumerating gaps. Only the first objective is
 used: `minimize` or `maximize` over a `sum` (with optional coefficients), a
 `minimum`/`maximum` through an `ArrayMinMax` auxiliary, or an `nValues` count.
 Any other variable kind, constraint or objective type is rejected with
@@ -127,6 +128,14 @@ shared `lowering` helpers on `ProblemBuilder`. Syntax recognition, signed-word
 admission, source index offsets, constraint classes and definition hints belong to
 the frontend.
 
+Auxiliary bounds use exact affine sums and corner products. When a nested product
+exceeds a signed word, exact defining rows split its operands into signed digit
+representations. Native products multiply the digits, and the weighted sum stays
+affine for subsequent arithmetic or comparison. Wide absolute values use that
+same digit representation with an `AffineAbs` relation when the operand can take
+both signs. A native operation that requires one column reports an unsupported
+materialization if its operand still needs a wider range.
+
 Integer conditionals retain a native `Element` over their else and then values
 with a 0/1 condition channel. Constant and variable matrix selection retain native
 `Element` factors with row-major index equalities and per-axis bounds, so an
@@ -155,6 +164,16 @@ which local search materializes without the factor-shape guards that bare
 references need. Source factors remain the authority for every constraint.
 
 ### Arithmetic relations
+
+Comparison disjunctions normalize unit coefficients and strictness over exact
+integers. Comparisons that hold for every signed-word value satisfy the
+disjunction, and comparisons that hold for none drop out of it.
+
+Constant set conditions and intension membership normalize their sets into
+disjoint inclusive intervals, merging overlaps and adjacent members. Membership
+is a disjunction of singleton equalities and pairs of bounds. Reified bounds and
+Boolean connectives keep both directions of this relation for negation and nested
+expressions. The encoding grows with the number of intervals.
 
 Top-level `ne(dist(x,y),k)` with a constant integer `k` posts exact linear
 disequalities for the two signed differences, without materializing the distance.
@@ -233,7 +252,10 @@ refutation, unboundedness and optimum markers.
 ### Integer relations
 
 Integer min/max predicates retain `ArrayMinMax`; integer and Boolean array selection
-retain one-based `Element` relations with ordered repeated entries. Set selection
+retain one-based `Element` relations with ordered repeated entries. Within one
+FlatZinc compilation, Boolean element entries and results share a 0/1 integer
+view per signed literal. The view's defining factor is ordinary if any of its
+lookups is ordinary, independent of their order. Set selection
 shares one index across membership indicators and forbids members outside the result
 universe. An intersection forbids inputs from sharing any member outside the result
 universe. Integer set membership keeps signed-word values.
@@ -308,7 +330,7 @@ defines the composition rule.
 | Distinctness, equality, membership, sorting and counts | `AllDifferent`, `SymmetricAllDifferent`, `Sort`, `GlobalCardinality`, `NValue`, equality channels and cardinalities |
 | Selection, extrema and permutations | `Element`, `ArrayMinMax`, `Inverse` with source index offsets |
 | Ordering and precedence | `Increasing`, `LexLess`, `ValuePrecede` |
-| Geometry, scheduling and circuits | `Diffn`, `Cumulative`, `Circuit` with the declared zero-size/cycle semantics |
+| Geometry, scheduling and graphs | `Diffn`, `Cumulative`, `Circuit` with the declared zero-size/cycle semantics and `RootedTree` |
 | Tables and languages | `Table`, `Regular`, `Mdd` |
 | Packing, window sums and sets | Exact assignment/membership indicators, clauses and weighted rows |
 
@@ -330,6 +352,12 @@ keep their positions. Ordinary and strict forms agree on this positive-duration
 fragment. Zero or variable durations, smaller arrays and whole-constraint
 reification or negation keep the standard exact decompositions, including strict
 zero-task separation. Output reconstruction keeps the compiler's original mapping.
+
+Asserted undirected MiniZinc trees retain the root and the ordered node and edge
+selections in `klause_tree`. The library normalizes vertex identifiers to one-based
+positions. The selected edges must connect the selected vertices without cycles,
+and the root must name a selected vertex. The LP view keeps endpoint implications
+and the tree edge count as implied rows.
 
 Set universes and constant members require signed 32-bit values; ordering excludes
 `Int.MIN_VALUE`. Automaton indexes, inverse offsets and constant GCC occurrence

@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.simplex.basis.RationalBasisDecline
 import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.basis.RationalBasisStats
 import com.eignex.klause.util.ExecutionControl
@@ -30,6 +31,7 @@ internal class ExactBasisMeter(val limits: ExactBasisLimits, private val cancell
     var orderAttempts = 0
     var orderFallbacks = 0
     var orderDecline: ExactBasisOrderDecline? = null
+    var singularRank: Int? = null
 
     val token = if (limits.factor.time.isInfinite()) {
         cancellation
@@ -122,6 +124,11 @@ internal class ExactBasisMeter(val limits: ExactBasisLimits, private val cancell
 
     fun stop(reason: ExactBasisDecline): Nothing = throw ExactBasisStop(reason)
 
+    fun stopFactor(reason: RationalBasisDecline): Nothing {
+        if (reason == RationalBasisDecline.CANCELLED) poll()
+        stop(ExactBasisDecline.valueOf(reason.name))
+    }
+
     fun stop(reason: ReconstructionDecline): Nothing {
         if (reason == ReconstructionDecline.CANCELLED) poll()
         throw ExactBasisStop(
@@ -201,19 +208,6 @@ internal class ExactBasisAuthority(val model: LpModel, basis: Basis, val meter: 
         costs = List(model.m) { meter.fraction(model.exactCost(headings[it])) }
         origins = List(model.n) { meter.fraction(model.exactShift(it)) }
         meter.eligible = true
-    }
-
-    fun basisMatrix(): List<List<BigFraction>> {
-        if (model.m.toLong() * model.m > Int.MAX_VALUE) meter.stop(ExactBasisDecline.DIMENSION)
-        meter.charge(model.m.toLong() * model.m, model.m.toLong() * model.m * 8L + model.m * 64L)
-        val result = List(model.m) { MutableList(model.m) { BigFraction.ZERO } }
-        for (slot in headings.indices) {
-            for ((row, value) in matrix[headings[slot]]) {
-                meter.charge()
-                result[row][slot] = value
-            }
-        }
-        return result
     }
 
     fun primalRhs(): List<BigFraction> {

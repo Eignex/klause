@@ -10,14 +10,13 @@ import com.eignex.klause.formats.xcsp3.Compiler.Builder.Companion.REL
 import com.eignex.klause.formats.xcsp3.Compiler.Builder.RelParts
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.values
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.constRelationHolds
 import com.eignex.klause.lowering.intCombDiff
-import com.eignex.klause.lowering.newIntProduct
-import com.eignex.klause.lowering.productBounds
+import com.eignex.klause.lowering.intVariableTerm
+import com.eignex.klause.lowering.linearDomain
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.scaleIntComb
 import com.eignex.klause.lowering.sumIntCombs
@@ -27,6 +26,11 @@ import com.eignex.klause.lowering.tseitinIff
 import com.eignex.klause.lowering.tseitinOr
 import com.eignex.klause.lowering.wideConstHolds
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.signum
+import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.unaryMinus
 
 internal fun Compiler.Builder.sum(e: XmlElement) {
     // Terms may be plain variables or expressions (e.g. `ne(x,0)` counting occurrences);
@@ -43,14 +47,19 @@ internal fun Compiler.Builder.sum(e: XmlElement) {
         postCondition(constCoeffs, termVars, condText)
         return
     }
-    // constCoeffs is null only when <coeffs> is present but not constant; each product gets a Product factor.
+    // A variable coefficient is multiplied by its matching term before the condition reads the sum.
     val coeffVars = requireNotNull(coeffsText).splitWs()
         .flatMap { tok -> expandNames(tok).map { termVar(it) } }.toIntArray()
     require(coeffVars.size == termVars.size) { "sum: <coeffs> length != term count" }
-    val products = IntArray(termVars.size) { i ->
-        problemBuilder.newIntProduct(coeffVars[i], termVars[i], productBounds(coeffVars[i], termVars[i]))
+    val products = termVars.indices.map { i ->
+        productTerm(intVariableTerm(coeffVars[i]), intVariableTerm(termVars[i]))
     }
-    postCondition(IntArray(products.size) { 1 }, products, condText)
+    if (products.all { it is IntComb.Narrow }) {
+        val columns = products.map { (it as IntComb.Narrow).lin.coeffs.keys.single() }.toIntArray()
+        postCondition(IntArray(columns.size) { 1 }, columns, condText)
+    } else {
+        postTermCondition(sumIntCombs(products), condText)
+    }
 }
 
 // With [shareIndicators], a unit equality reads the shared eqValue01 indicator of its pair; callers that keep
@@ -90,8 +99,7 @@ internal fun Compiler.Builder.termVar(tok: String, shareIndicators: Boolean = fa
         else -> {
             val lin = linear(node)
             val narrow = (lin as? IntComb.Narrow)?.lin
-                ?: throw UnsupportedXcsp3Exception("cannot use an over-64-bit term as a variable")
-            if (narrow.coeffs.isEmpty()) {
+            if (narrow != null && narrow.coeffs.isEmpty()) {
                 newAuxVar(narrow.constant, narrow.constant)
             } else {
                 materializeVar(lin)
@@ -109,26 +117,10 @@ internal fun Compiler.Builder.sumCondition(text: String): Triple<LinearOp, Long,
 
 internal fun Compiler.Builder.postCondition(coeffs: IntArray, vars: IntArray, condText: String) {
     val (opTok, operand) = splitCondition(condText)
-    if (opTok == "in") {
-        if (operand.startsWith("{")) {
-            val m = if (coeffs.size == 1 && coeffs[0] == 1) {
-                vars[0]
-            } else {
-                materializeVar(IntComb.Narrow(LinComb(linMap(coeffs, vars), 0L)))
-            }
-            val members = parseSetMembers(operand.removeSurrounding("{", "}"))
-            factors.add(
-                Clause(members.map { reifyLinear(intArrayOf(1), intArrayOf(m), LinearOp.EQ, it) }.toIntArray()),
-            )
-            return
-        }
-        val dd = operand.indexOf("..")
-        if (dd >= 0) {
-            factors.add(Linear(coeffs, vars, LinearOp.GE, operand.substring(0, dd).trim().toInt()))
-            factors.add(Linear(coeffs, vars, LinearOp.LE, operand.substring(dd + 2).trim().toInt()))
-            return
-        }
-        throw UnsupportedXcsp3Exception("condition '$condText'")
+    if (opTok == "in" || opTok == "notin") {
+        val term = IntComb.Narrow(LinComb(linMap(coeffs, vars), 0L))
+        postSetCondition(term, operand, negated = opTok == "notin")
+        return
     }
     val (op, k, rhsVar) = sumCondition(condText)
     if (rhsVar == null) {
@@ -141,23 +133,73 @@ internal fun Compiler.Builder.postCondition(coeffs: IntArray, vars: IntArray, co
     }
 }
 
-internal fun Compiler.Builder.parseSetMembers(body: String): List<Int> {
-    val members = ArrayList<Int>()
-    for (raw in body.split(',')) {
-        val tok = raw.trim()
-        if (tok.isEmpty()) continue
-        val separator = tok.indexOf("..")
-        if (separator < 0) {
-            members.add(tok.toInt())
-            continue
-        }
-        require(tok.indexOf("..", separator + 2) < 0) { "invalid set range '$tok'" }
-        val lo = tok.substring(0, separator).trim().toInt()
-        val hi = tok.substring(separator + 2).trim().toInt()
-        require(lo <= hi) { "invalid set range '$tok'" }
-        for (v in lo..hi) members.add(v)
+private fun Compiler.Builder.postTermCondition(term: IntComb, text: String) {
+    val (operator, rhs) = splitCondition(text)
+    if (operator == "in" || operator == "notin") {
+        postSetCondition(term, rhs, negated = operator == "notin")
+        return
     }
-    return members
+    val (op, bound, rhsVar) = sumCondition(text)
+    if (rhsVar == null) {
+        postTermBound(term, op, bound)
+    } else {
+        postRel(RelParts(intCombDiff(term, intVariableTerm(rhsVar), bound), op))
+        if (op == LinearOp.EQ) definedVars.add(rhsVar)
+    }
+}
+
+private fun termBound(term: IntComb, op: LinearOp, bound: Long): RelParts =
+    RelParts(intCombDiff(term, IntComb.Narrow(LinComb(emptyMap(), bound)), 0L), op)
+
+private fun Compiler.Builder.postTermBound(term: IntComb, op: LinearOp, bound: Long) {
+    postRel(termBound(term, op, bound))
+}
+
+private fun Compiler.Builder.postSetCondition(term: IntComb, operand: String, negated: Boolean) {
+    val intervals = when {
+        operand.startsWith("{") && operand.endsWith("}") ->
+            normalizeSetIntervals(parseSetIntervals(operand.substring(1, operand.lastIndex)))
+
+        ".." in operand -> listOf(parseSetInterval(operand))
+        else -> throw UnsupportedXcsp3Exception("invalid set condition operand '$operand'")
+    }
+    if (intervals.isEmpty()) {
+        if (!negated) factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        return
+    }
+    if (!negated && intervals.size == 1) {
+        val interval = intervals.single()
+        if (interval.first == interval.last) {
+            postTermBound(term, LinearOp.EQ, interval.first.toLong())
+        } else {
+            postTermBound(term, LinearOp.GE, interval.first.toLong())
+            postTermBound(term, LinearOp.LE, interval.last.toLong())
+        }
+        return
+    }
+    val members = setMemberLiterals(term, intervals)
+    if (negated) {
+        for (member in members) factors.add(Clause(intArrayOf(Lit.negate(member))))
+    } else {
+        factors.add(Clause(members.toIntArray()))
+    }
+}
+
+private fun Compiler.Builder.setMemberLiterals(term: IntComb, intervals: List<IntRange>): List<Int> {
+    if (intervals.isEmpty()) return emptyList()
+    val domain = linearDomain(term, domains)
+    val subject = if (domain == null) term else intVariableTerm(materializeVar(term, domain))
+    return intervals.map { interval ->
+        val lo = interval.first.toLong()
+        val hi = interval.last.toLong()
+        if (lo == hi) {
+            reifyRelationFactor(termBound(subject, LinearOp.EQ, lo))
+        } else {
+            val lower = reifyRelationFactor(termBound(subject, LinearOp.GE, lo))
+            val upper = reifyRelationFactor(termBound(subject, LinearOp.LE, hi))
+            tseitinAnd(listOf(lower, upper))
+        }
+    }
 }
 
 internal fun Compiler.Builder.linMap(coeffs: IntArray, vars: IntArray): Map<Int, Long> {
@@ -200,8 +242,7 @@ internal fun Compiler.Builder.intension(node: FExpr) {
     } else {
         // A disjunction of single-variable comparisons lowers directly to a ComparisonClause, avoiding a reifying
         // indicator and reified row per comparison.
-        val cc = tryComparisonClause(node)
-        if (cc != null) factors.add(cc) else factors.add(Clause(intArrayOf(compileBool(node))))
+        if (!postComparisonClause(node)) factors.add(Clause(intArrayOf(compileBool(node))))
     }
 }
 
@@ -242,59 +283,136 @@ private fun Compiler.Builder.reifyRelationFactor(r: RelParts): Int = when (val r
     is LinRelation.WideRel -> reifyLinear(rel.coeffs, rel.vars, r.op, rel.bound)
 }
 
-// Needs at least two comparisons: a single one stays on the cheaper Linear path.
-private fun Compiler.Builder.tryComparisonClause(node: FExpr): ComparisonClause? {
-    val vars = IntArrayList()
-    val ops = ArrayList<LinearOp>()
-    val consts = ArrayList<Long>()
-    if (!collectClauseLiterals(node, negated = false, vars, ops, consts)) return null
-    if (vars.size < 2) return null
-    return ComparisonClause(vars.toIntArray(), ops.toTypedArray(), consts.toLongArray())
+private fun Compiler.Builder.postComparisonClause(node: FExpr): Boolean {
+    val comparisons = ClauseComparisons()
+    if (!collectClauseLiterals(node, negated = false, comparisons)) return false
+    if (comparisons.satisfied) return true
+    val vars = comparisons.vars
+    val ops = comparisons.ops
+    val bounds = comparisons.bounds
+    when {
+        vars.size >= 2 -> factors.add(ComparisonClause(vars.toIntArray(), ops.toTypedArray(), bounds.toLongArray()))
+        !comparisons.hasConstant -> return false
+        vars.size == 1 -> factors.add(Linear(longArrayOf(1L), vars.toIntArray(), ops.single(), bounds.single()))
+        else -> factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+    }
+    return true
 }
 
 private fun Compiler.Builder.collectClauseLiterals(
     node: FExpr,
     negated: Boolean,
-    vars: IntArrayList,
-    ops: MutableList<LinearOp>,
-    consts: MutableList<Long>,
+    comparisons: ClauseComparisons,
 ): Boolean {
     if (node !is FExpr.Call) return false
     when (node.fn) {
-        "not" -> return node.args.size == 1 && collectClauseLiterals(node.args[0], !negated, vars, ops, consts)
+        "not" -> return node.args.size == 1 && collectClauseLiterals(node.args[0], !negated, comparisons)
 
         // ¬(a ∨ b) is a conjunction, not a clause.
-        "or" -> return !negated && node.args.all { collectClauseLiterals(it, false, vars, ops, consts) }
+        "or" -> return !negated && node.args.all { collectClauseLiterals(it, false, comparisons) }
 
         // a ⇒ b ≡ ¬a ∨ b; ¬(a ⇒ b) is a conjunction.
         "imp" ->
             return !negated && node.args.size == 2 &&
-                collectClauseLiterals(node.args[0], true, vars, ops, consts) &&
-                collectClauseLiterals(node.args[1], false, vars, ops, consts)
+                collectClauseLiterals(node.args[0], true, comparisons) &&
+                collectClauseLiterals(node.args[1], false, comparisons)
 
         in REL -> {
             if (node.args.size != 2) return false
-            val lit = singleVarComparison(node) ?: return false
-            val (v, op, c) = if (negated) negateComparison(lit) else lit
-            vars.add(v)
-            ops.add(op)
-            consts.add(c)
-            return true
+            return comparisons.add(relationParts(node), negated)
         }
 
         else -> return false
     }
 }
 
-// A `-1` coefficient is folded by flipping the operator and negating the bound.
-private fun Compiler.Builder.singleVarComparison(node: FExpr.Call): Triple<Int, LinearOp, Long>? {
-    val r = relationParts(node)
-    val rel = r.rel as? LinRelation.LongRel ?: return null
-    if (rel.vars.size != 1) return null
-    return when (rel.coeffs[0]) {
-        1L -> Triple(rel.vars[0], r.op, rel.bound)
-        -1L -> Triple(rel.vars[0], r.op.flipSign(), -rel.bound)
-        else -> null
+private class ClauseComparisons {
+    val vars = IntArrayList()
+    val ops = ArrayList<LinearOp>()
+    val bounds = ArrayList<Long>()
+
+    var hasConstant = false
+        private set
+    var satisfied = false
+        private set
+
+    fun add(parts: RelParts, negated: Boolean): Boolean {
+        val op = parts.op
+        when (val relation = parts.rel) {
+            is LinRelation.LongRel -> {
+                if (relation.vars.size != 1) return false
+                val variable = relation.vars[0]
+                val bound = relation.bound
+                when (relation.coeffs[0]) {
+                    1L -> add(variable, op, bound, negated)
+                    -1L -> if (bound == Long.MIN_VALUE) {
+                        addOutsideRange(op.flipSign(), above = true, negated = negated)
+                    } else {
+                        add(variable, op.flipSign(), -bound, negated)
+                    }
+                    else -> return false
+                }
+            }
+            is LinRelation.WideRel -> {
+                if (relation.vars.size != 1) return false
+                val reverse = when (relation.coeffs[0]) {
+                    BIG_ONE -> false
+                    -BIG_ONE -> true
+                    else -> return false
+                }
+                val bound = if (reverse) -relation.bound else relation.bound
+                val direction = if (reverse) op.flipSign() else op
+                if (bound.fitsLong()) add(relation.vars[0], direction, bound.toLongExact(), negated)
+                else addOutsideRange(direction, above = bound.signum() > 0, negated = negated)
+            }
+        }
+        return true
+    }
+
+    private fun add(variable: Int, op: LinearOp, bound: Long, negated: Boolean) {
+        if ((op == LinearOp.LE && bound == Long.MAX_VALUE) || (op == LinearOp.GE && bound == Long.MIN_VALUE)) {
+            addConstant(!negated)
+            return
+        }
+        vars.add(variable)
+        if (!negated) {
+            ops.add(op)
+            bounds.add(bound)
+            return
+        }
+        when (op) {
+            LinearOp.LE -> {
+                ops.add(LinearOp.GE)
+                bounds.add(bound + 1L)
+            }
+            LinearOp.GE -> {
+                ops.add(LinearOp.LE)
+                bounds.add(bound - 1L)
+            }
+            LinearOp.EQ -> {
+                ops.add(LinearOp.NE)
+                bounds.add(bound)
+            }
+            LinearOp.NE -> {
+                ops.add(LinearOp.EQ)
+                bounds.add(bound)
+            }
+        }
+    }
+
+    private fun addOutsideRange(op: LinearOp, above: Boolean, negated: Boolean) {
+        val holds = when (op) {
+            LinearOp.LE -> above
+            LinearOp.GE -> !above
+            LinearOp.EQ -> false
+            LinearOp.NE -> true
+        }
+        addConstant(holds != negated)
+    }
+
+    private fun addConstant(holds: Boolean) {
+        hasConstant = true
+        satisfied = satisfied || holds
     }
 }
 
@@ -303,16 +421,6 @@ private fun LinearOp.flipSign(): LinearOp = when (this) {
     LinearOp.GE -> LinearOp.LE
     LinearOp.EQ -> LinearOp.EQ
     LinearOp.NE -> LinearOp.NE
-}
-
-private fun Compiler.Builder.negateComparison(lit: Triple<Int, LinearOp, Long>): Triple<Int, LinearOp, Long> {
-    val (v, op, c) = lit
-    return when (op) {
-        LinearOp.LE -> Triple(v, LinearOp.GE, c + 1)
-        LinearOp.GE -> Triple(v, LinearOp.LE, c - 1)
-        LinearOp.EQ -> Triple(v, LinearOp.NE, c)
-        LinearOp.NE -> Triple(v, LinearOp.EQ, c)
-    }
 }
 
 private fun Compiler.Builder.plainVar(e: FExpr): Int? = if (e is FExpr.Ref) ref(e.name) else null
@@ -388,16 +496,25 @@ internal fun Compiler.Builder.compileBool(e: FExpr): Int = when (e) {
     }
 }
 
-internal fun Compiler.Builder.memberLit(e: FExpr.Call): Int {
-    val values = setValues(e.args[1]) ?: throw UnsupportedXcsp3Exception("in: right side is not a set")
-    val m = materializeVar(linear(e.args[0]))
-    return tseitinOr(values.map { reifyLinear(intArrayOf(1), intArrayOf(m), LinearOp.EQ, it) })
+private fun Compiler.Builder.memberLit(e: FExpr.Call): Int {
+    require(e.args.size == 2) { "${e.fn} expects 2 operands, got ${e.args.size}" }
+    val intervals = setIntervals(e.args[1]) ?: throw UnsupportedXcsp3Exception("${e.fn}: right side is not a set")
+    val members = setMemberLiterals(linear(e.args[0]), intervals)
+    return when (members.size) {
+        0 -> Lit.negate(trueLit())
+        1 -> members.single()
+        else -> tseitinOr(members)
+    }
 }
 
 // Null for a non-constant set operand, which the caller rejects.
-internal fun Compiler.Builder.setValues(node: FExpr): List<Int>? = when {
-    node is FExpr.SetLit -> node.values
-    node is FExpr.Call && node.fn == "set" -> node.args.map { (it as? FExpr.Num)?.value ?: return null }
+private fun setIntervals(node: FExpr): List<IntRange>? = when {
+    node is FExpr.SetLit -> node.intervals
+    node is FExpr.Call && node.fn == "set" -> normalizeSetIntervals(node.args.map {
+        val value = (it as? FExpr.Num)?.value ?: return null
+        value..value
+    })
+
     else -> null
 }
 

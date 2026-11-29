@@ -19,6 +19,9 @@ internal class GccFlowBuilder {
     // Non-null once frozen; capGet and capSet route through it so the flow rolls back with the trail.
     private var revCap: RevIntArray? = null
 
+    var coverResidual: GccCoverResidual? = null
+        private set
+
     var numNodes: Int = 0
         private set
 
@@ -31,7 +34,13 @@ internal class GccFlowBuilder {
 
     private fun capSet(e: Int, v: Int) {
         val r = revCap
-        if (r != null) r[e] = v else cap[e] = v
+        if (r != null) {
+            r[e] = v
+            val cover = coverResidual
+            if (cover != null && cover.observes(e)) cover.recordChoiceFlow(edgeTo[e xor 1], edgeTo[e], v)
+        } else {
+            cap[e] = v
+        }
     }
 
     fun reset(nodes: Int) {
@@ -48,13 +57,19 @@ internal class GccFlowBuilder {
         for (i in 0 until nodes) adj[i].clear()
         edgeCount = 0
         revCap = null
+        coverResidual = null
         numNodes = nodes
     }
 
-    fun freeze(state: PropagationState) {
+    fun freeze(state: PropagationState, choices: IntArray, replay: GccAssignmentReplay, variableCounts: Boolean) {
         val r = RevIntArray(state, edgeCount)
         for (e in 0 until edgeCount) r[e] = cap[e]
         revCap = r
+        if (variableCounts) {
+            coverResidual =
+                GccCoverResidual.create(state, replay.supply.size, replay.minimum.size, replay.aboveMinimum[0])
+                    ?.also { it.initialize(this, choices) }
+        }
     }
 
     val frozen: Boolean get() = revCap != null

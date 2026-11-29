@@ -9,21 +9,43 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.addExactOrNull
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.maxOf
+import com.eignex.util.numbers.minOf
+import com.eignex.util.numbers.mulExactOrNull
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.unaryMinus
 
 internal inline fun ProblemBuilder.newIntExpression(
-    expression: LinComb,
+    expression: IntComb,
     domain: IntDomain,
     freshInt: (IntDomain) -> Int = { newInt(it) },
     define: (Int, LongArray, IntArray, Long) -> Unit = { _, _, _, _ -> },
 ): Int {
     val result = freshInt(domain)
-    val operands = expression.coeffs.keys.toList()
-    val coefficients = LongArray(operands.size + 1) {
-        if (it < operands.size) -expression.coeffs.getValue(operands[it]) else 1L
+    val narrow = (expression as? IntComb.Narrow)?.lin
+    if (narrow == null || Long.MIN_VALUE in narrow.coeffs.values) {
+        val wide = expression.toWide()
+        val operands = wide.coeffs.keys.toIntArray()
+        val coefficients = Array(operands.size + 1) {
+            if (it < operands.size) -wide.coeffs.getValue(operands[it]) else BIG_ONE
+        }
+        factors += Linear(operands + result, coefficients, LinearOp.EQ, wide.constant)
+    } else {
+        val operands = narrow.coeffs.keys.toIntArray()
+        val coefficients = LongArray(operands.size + 1) {
+            if (it < operands.size) -narrow.coeffs.getValue(operands[it]) else 1L
+        }
+        val variables = operands + result
+        factors += Linear(coefficients, variables, LinearOp.EQ, narrow.constant)
+        define(result, coefficients, variables, narrow.constant)
     }
-    val variables = IntArray(operands.size + 1) { if (it < operands.size) operands[it] else result }
-    factors += Linear(coefficients, variables, LinearOp.EQ, expression.constant)
-    define(result, coefficients, variables, expression.constant)
     return result
 }
 
@@ -83,46 +105,55 @@ internal fun extremeBounds(entries: IntArray, domains: List<IntDomain>, max: Boo
     IntDomain(entries.minOf { domains[it].min }, entries.minOf { domains[it].max })
 }
 
-internal fun absUpperBound(domain: IntDomain): Long = if (domain.min == Long.MIN_VALUE) {
-    Long.MAX_VALUE
-} else {
-    maxOf(kotlin.math.abs(domain.min), kotlin.math.abs(domain.max))
-}
-
-internal fun absBounds(domain: IntDomain): IntDomain {
+internal fun absBounds(domain: IntDomain): IntDomain? {
+    if (domain.min == Long.MIN_VALUE) return null
     val lower = when {
         domain.min <= 0L && domain.max >= 0L -> 0L
         domain.min > 0L -> domain.min
-        domain.max == Long.MIN_VALUE -> Long.MAX_VALUE
         else -> -domain.max
     }
-    return IntDomain(lower, absUpperBound(domain))
+    return IntDomain(lower, maxOf(kotlin.math.abs(domain.min), kotlin.math.abs(domain.max)))
 }
 
-internal fun linearBounds(expression: LinComb, domains: List<IntDomain>): IntDomain {
+internal fun linearDomain(expression: IntComb, domains: List<IntDomain>): IntDomain? {
+    if (expression is IntComb.Narrow) {
+        expression.lin.asSimpleVar()?.let { return domains[it] }
+        narrowLinearDomain(expression.lin, domains)?.let { return it }
+    }
+    val (lower, upper) = exactLinearBounds(expression.toWide(), domains)
+    return if (lower.fitsLong() && upper.fitsLong()) IntDomain(lower.toLongExact(), upper.toLongExact()) else null
+}
+
+private fun narrowLinearDomain(expression: LinComb, domains: List<IntDomain>): IntDomain? {
     var lower = expression.constant
     var upper = expression.constant
     for ((variable, coefficient) in expression.coeffs) {
         val domain = domains[variable]
-        if (coefficient >= 0) {
-            lower += coefficient * domain.min
-            upper += coefficient * domain.max
-        } else {
-            lower += coefficient * domain.max
-            upper += coefficient * domain.min
-        }
+        val first = mulExactOrNull(coefficient, domain.min) ?: return null
+        val last = mulExactOrNull(coefficient, domain.max) ?: return null
+        lower = addExactOrNull(lower, minOf(first, last)) ?: return null
+        upper = addExactOrNull(upper, maxOf(first, last)) ?: return null
     }
     return IntDomain(lower, upper)
 }
 
-internal inline fun productBounds(
-    left: IntDomain,
-    right: IntDomain,
-    multiply: (Long, Long) -> Long,
-): IntDomain {
-    val ll = multiply(left.min, right.min)
-    val lu = multiply(left.min, right.max)
-    val ul = multiply(left.max, right.min)
-    val uu = multiply(left.max, right.max)
+internal fun exactLinearBounds(expression: WideLinComb, domains: List<IntDomain>): Pair<BigInt, BigInt> {
+    var lower = expression.constant
+    var upper = expression.constant
+    for ((variable, coefficient) in expression.coeffs) {
+        val domain = domains[variable]
+        val first = coefficient * bigIntOf(domain.min)
+        val last = coefficient * bigIntOf(domain.max)
+        lower += minOf(first, last)
+        upper += maxOf(first, last)
+    }
+    return lower to upper
+}
+
+internal fun productBounds(left: IntDomain, right: IntDomain): IntDomain? {
+    val ll = mulExactOrNull(left.min, right.min) ?: return null
+    val lu = mulExactOrNull(left.min, right.max) ?: return null
+    val ul = mulExactOrNull(left.max, right.min) ?: return null
+    val uu = mulExactOrNull(left.max, right.max) ?: return null
     return IntDomain(minOf(minOf(ll, lu), minOf(ul, uu)), maxOf(maxOf(ll, lu), maxOf(ul, uu)))
 }

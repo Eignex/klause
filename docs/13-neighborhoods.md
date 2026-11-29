@@ -110,6 +110,21 @@ completion also withhold that classification when they can hide an improvement.
 ILS applies the same anchor acceptance rule to feasible stalls and completed
 descents. Neither notification grants global proof authority.
 
+## First-occurrence partition relocations
+
+CBLS recognizes symmetry-marked FlatZinc running maxima over positive labels,
+starting at zero and increasing by at most one at each position. The maxima
+and their difference bounds still enforce first-occurrence order. Each move
+relocates an equality class to an occupied group or creates a group, then
+renumbers the groups in first-occurrence order. Repeated variables and unit
+equalities move together.
+
+Domain and pin checks apply to the final labels, prefix maxima and equality
+channels. A compound sets searched outputs and lets maintained outputs follow
+their definitions. Channel truth uses both final endpoints. Feasible CBLS
+offers up to four such compounds in a pick and grades them against the full
+model and objective before accepting a move.
+
 ## NValue neighborhoods
 
 A satisfied NValue factor offers count-preserving coordinate moves and bounded
@@ -122,6 +137,19 @@ eliminations of at most 32 coordinates. An elimination usually breaks surroundin
 constraints, so sampled eliminations are reconciled on a scratch assignment by
 bounded repairs of clauses, parity, Element cells and channels, and only a complete
 zero-violation proposal is offered.
+
+## Circuit relocations
+
+A full circuit proposes a relocation by reconnecting the predecessor of the
+moved node, the insertion node, and the moved node. On finite optimization
+models with guarded successor dependencies, the relocation can be completed in
+private propagation state. The trial fixes the whole proposed tour under the
+receiving assumptions and keeps integer coordinates owned by other factors. It
+uses bounded finite choices on columns read by propagators to activate dependent
+rows, then tries the resulting objective endpoint to tighten the envelope. The
+resulting compound goes through ordinary move scoring, with maintained
+definitions recomputed on application. Incumbent publication checks the full
+witness.
 
 ## Cumulative neighborhoods
 
@@ -163,6 +191,23 @@ sizes at their final values and declining moves that affect more than eight
 rectangles. Admitted relocations reconcile scalar envelopes as Cumulative moves do.
 Geometry checks establish only the Diffn's own satisfaction; complete scoring covers
 the rest.
+
+## Anchored tours with time-dependent travel
+
+Finite preparation recognizes an anchored successor and predecessor inverse with
+strictly increasing positions and an objective at the return visit. It retains
+the source tour coordinates across presolve. Mixed optimization uses a bounded
+tour search to seed the incumbent. It constructs orders from travel costs and
+repairs them by relocating one visit and completing the event times together.
+
+For a fixed tour, the timing pass considers the earliest permitted departure
+in each relevant time bucket. Waiting makes an earlier arrival dominate a
+later one, even when travel gets faster in a later bucket. Completion observes
+fixed event times, service-duration precedences and forbidden starts. The native
+working search checks a completed timing against any additional factors before
+the reconstructed point is checked against the original factors and exact
+objective. The portfolio uses accepted points as incumbents and retains
+responsibility for bounds and optimality.
 
 ## Completion, restarts and ownership
 

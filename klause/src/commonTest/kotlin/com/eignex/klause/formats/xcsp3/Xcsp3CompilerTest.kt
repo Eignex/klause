@@ -29,7 +29,61 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
+private const val SIGNED_MIN = "mul(-2147483648,-2147483648,-2)"
+private const val SIGNED_MAX = "sub(neg($SIGNED_MIN),1)"
+
 class Xcsp3CompilerTest {
+    @Test
+    fun `negated endpoint comparisons should preserve the other disjunct`() {
+        for (comparison in listOf("not(ge(x,$SIGNED_MIN))", "not(le(x,$SIGNED_MAX))",
+            "lt(x,$SIGNED_MIN)", "gt(x,$SIGNED_MAX)")) {
+            val parsed = endpointDisjunction(comparison)
+
+            val witnesses = BruteForceSolver(parsed.problem.bake())
+                .enumerate(BruteForceParams(randomSeed = 0L)).map { it.ints.take(2) }.toSet()
+
+            assertEquals(setOf(listOf(0L, 1L), listOf(1L, 1L)), witnesses, comparison)
+        }
+    }
+
+    @Test
+    fun `sign flipped comparisons should preserve out of range bounds`() {
+        for ((comparison, alwaysTrue) in listOf(
+            "ne(neg(x),$SIGNED_MIN)" to true,
+            "eq(neg(x),$SIGNED_MIN)" to false,
+            "ge(neg(x),$SIGNED_MIN)" to true,
+            "le(neg(x),$SIGNED_MIN)" to false,
+            "not(ge(neg(x),$SIGNED_MIN))" to false,
+        )) {
+            val parsed = endpointDisjunction(comparison)
+
+            val witnesses = BruteForceSolver(parsed.problem.bake())
+                .enumerate(BruteForceParams(randomSeed = 0L)).map { it.ints.take(2) }.toSet()
+
+            val expected = (0L..1L).flatMap { x ->
+                (0L..1L).filter { y -> alwaysTrue || y == 1L }.map { y -> listOf(x, y) }
+            }.toSet()
+            assertEquals(expected, witnesses, comparison)
+        }
+    }
+
+    @Test
+    fun `wide bounds should retain a signed endpoint after sign reversal`() {
+        val comparison = "ge(neg(x),neg($SIGNED_MIN))"
+        val parsed = endpointDisjunction(comparison, "${Long.MIN_VALUE}..${Long.MIN_VALUE + 1}")
+
+        val witnesses = BruteForceSolver(parsed.problem.bake())
+            .enumerate(BruteForceParams(randomSeed = 0L)).map { it.ints.take(2) }.toSet()
+
+        assertEquals(setOf(listOf(Long.MIN_VALUE, 0L), listOf(Long.MIN_VALUE, 1L),
+            listOf(Long.MIN_VALUE + 1, 1L)), witnesses)
+    }
+
+    private fun endpointDisjunction(comparison: String, domain: String = "0..1"): Xcsp3Problem = Xcsp3.parse(
+        """<instance><variables><var id="x">$domain</var><var id="y">0..1</var></variables>
+            <constraints><intension>or($comparison,eq(y,1))</intension></constraints></instance>""",
+    )
+
     @Test
     fun `constant distance disequalities should preserve every source pair`() {
         for (constant in listOf(-1, 0, 1, 2)) {

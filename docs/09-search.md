@@ -637,6 +637,14 @@ repair capacity decreases that displace flow. If repair fails, the same graph
 recomputes a flow with the current capacities. Backtracking restores both the
 capacities and their flow.
 
+For dense variable-count graphs, the residual support check computes components
+on the cover values and the sink. Every variable has one incoming residual choice,
+from its assigned value. A two-edge path through a variable becomes an arc from
+the assigned value to an alternative. Value reachability is unchanged, so an
+alternative is supported when it can return to the assigned value. The full
+residual graph supplies the cut explanations. The choice sets and assignments
+used in the projection are trailed with the flow.
+
 Global cardinality retains a previous variable-to-value flow assignment. When the
 network needs a new flow, a surviving assignment seeds one unit along its recorded
 residual edges if the value minimum or the remaining total capacity can receive it.
@@ -795,6 +803,13 @@ selectors isolate solves that share a projection.
 Each fresh finite selector receives its native-session attachment before search
 and LP branch proposals; the attachment can precede root initialization.
 
+Sort computes strongly connected components of the matching intersection graph on
+each fire. Component offsets delimit slices of one member array. The lower-bound
+pass reads each slice in ascending position order and the upper-bound pass reads
+it in reverse. The member and offset arrays use linear space per propagation state.
+The separate intersection graph uses a quadratic adjacency matrix. A fire rebuilds
+the slices from current bounds, including after retraction.
+
 Circuit propagation removes targets claimed by fixed incoming edges and premature
 chain closures throughout successor domains, including interior values. Full
 circuits also exclude self-loops; optional cycles treat an absent self-loop as
@@ -803,6 +818,14 @@ competing incoming edges through a shared traversal, with each propagator owning
 its exclusion reasons and failure record. Conditional removals cite their fixed
 edges and required participation premises and retract with them.
 Reachability and full-circuit dominator filtering inspect the remaining arcs.
+
+Rooted undirected trees traverse the possible graph from a selected vertex.
+A cut separates impossible vertices or forces the only bridge or articulation
+between two selected vertices. Cut reasons are reconstructed at the deduction
+trail position and cite the excluded edges and vertices on the boundary.
+A component without a possible root can also be excluded before
+any vertex is selected. The mandatory forest forbids cycle closures and cites
+the selected path between the endpoints.
 
 General CP optimization builds its private state in retained batches before
 traversal, and assumption installation commits each fixpoint before the next;

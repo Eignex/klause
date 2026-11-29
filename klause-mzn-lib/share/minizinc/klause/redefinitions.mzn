@@ -180,6 +180,8 @@ predicate set_partition_into(array[int] of var set of int: a, var set of int: u)
 % Native scheduling and disjunctive predicates.
 predicate circuit(array[int] of var int: x);
 predicate subcircuit(array[int] of var int: x);
+predicate klause_tree(array[int] of int: from, array[int] of int: to, var int: root,
+                      array[int] of var bool: nodes, array[int] of var bool: edges);
 predicate cumulative(array[int] of var int: starts, array[int] of int: durations,
                      array[int] of int: resources, int: capacity);
 predicate disjunctive(array[int] of var int: starts, array[int] of int: durations);

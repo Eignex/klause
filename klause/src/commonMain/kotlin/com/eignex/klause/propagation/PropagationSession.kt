@@ -476,9 +476,11 @@ class PropagationSession private constructor(
         // Point pins belong to a disposable verification root over a shareable projection, never a search root.
         fun forPointCheck(
             projection: PropagationProblem, point: Assumptions, cancellation: ExecutionControl,
+            onPropagationWork: ((() -> Long) -> Unit)? = null,
         ): PropagationSession = PropagationSession(
-            projection.problem, cancellation, PROPAGATION_CANCEL_FLOOR, true, false, projection,
-            initialAssumptions = point,
+            projection.problem, cancellation,
+            if (onPropagationWork == null) PROPAGATION_CANCEL_FLOOR else 0, true, false, projection,
+            initialAssumptions = point, onPropagationWork = onPropagationWork,
         )
 
         fun preparation(

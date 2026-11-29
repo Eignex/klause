@@ -14,6 +14,39 @@ import kotlin.time.Duration
 
 class ExactBasisVerifyTest {
     @Test
+    fun `a sparse rational core should certify primal and transpose within the same allowance`() {
+        val n = 96
+        val zero = ExactLpNumber.of(0L)
+        val third = ExactLpNumber.of(BigFraction.ofLong(3L).reciprocal())
+        val twoFifths = BigFraction.ofLong(2L) * BigFraction.ofLong(5L).reciprocal()
+        val fixed = ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)))
+        val source = ExactLpModel(
+            List(n) { j ->
+                listOf(ExactLpEntry(j, third)) + if (j == 0) listOf(ExactLpEntry(n, ExactLpNumber.of(twoFifths)))
+                else emptyList()
+            },
+            List(n) { third } + ExactLpNumber.of(BigFraction.ONE + twoFifths),
+            List(n) { ExactLpColumn(ExactLpBounds()) } + List(n) { fixed } +
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
+            List(n + 1) { ExactLpRow() },
+            ExactLpObjective(List(n) { ExactLpNumber.of(1L) } + List(n) { zero } + ExactLpNumber.of(5L)),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val basis = Basis(
+            intArrayOf(2 * n) + IntArray(n) { n - 1 - it },
+            Array(2 * n + 1) { if (it in n until 2 * n) VarStatus.FIXED else VarStatus.BASIC },
+        )
+        val limits = ExactBasisLimits(RationalBasisLimits(work = 50_000L, allocationBytes = 4L shl 20))
+
+        val checked = verifyExactBasis(model, basis, limits = limits)
+
+        assertEquals(List(n) { BigFraction.ONE }, checked.witness?.primal)
+        assertEquals(BigFraction.ofLong(101L), checked.bound?.value)
+        assertEquals(BigFraction.ofLong(-3L), checked.bound?.dualMultipliers?.first())
+        assertTrue(checked.complementary)
+    }
+
+    @Test
     fun `primal verification should recover reordered logical seats under a bounded allowance`() {
         val model = LpBuilder().apply {
             addVar(0L, 10L)
@@ -327,6 +360,31 @@ class ExactBasisVerifyTest {
         val cancelled = verifyExactBasis(model, basis, cancellation = ExecutionControl { true })
         assertEquals(ExactBasisDecline.CANCELLED, cancelled.metrics.decline)
         assertNull(cancelled.witness)
+    }
+
+    @Test
+    fun `cancellation at publication should retain work and withhold checked claims`() {
+        val model = LpBuilder().apply {
+            addVar(0L, 1L, cost = 1L)
+            addRow(intArrayOf(0), longArrayOf(1L), Relation.EQ, 1L)
+        }.build(Sense.MINIMIZE)
+        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
+        var polls = 0
+        val countPoll = ExecutionControl {
+            polls++
+            false
+        }
+        val completed = verifyExactBasis(model, basis, cancellation = countPoll)
+        var remaining = polls
+
+        val stopped = verifyExactBasis(model, basis, cancellation = ExecutionControl { --remaining == 0 })
+
+        assertTrue(completed.complementary)
+        assertEquals(ExactBasisDecline.CANCELLED, stopped.metrics.decline)
+        assertEquals(completed.metrics.work, stopped.metrics.work)
+        assertNull(stopped.witness)
+        assertNull(stopped.bound)
+        assertFalse(stopped.complementary)
     }
 
     @Test

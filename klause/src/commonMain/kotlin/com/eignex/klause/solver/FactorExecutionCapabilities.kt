@@ -8,6 +8,7 @@ import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.factor.scheduling.*
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.*
+import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.impliedLinearRows
@@ -137,6 +138,7 @@ internal fun Factor.builtInExecutionCapabilities(): FactorExecutionCapabilities?
 
 private fun Factor.generalExecutionCapabilities(): FactorExecutionCapabilities? = when (this) {
     is Table -> if (hi == null) domainRelaxation else finiteDomains
+    is RootedTree -> domainRelaxation
     is Element, is Mdd, is Regular, is GlobalCardinality, is NValue, is SymmetricAllDifferent -> domainRelaxation
     is AllDifferent -> if (boundsConsistent && presents.isEmpty() && exceptSet.isEmpty()) {
         boundRelaxation

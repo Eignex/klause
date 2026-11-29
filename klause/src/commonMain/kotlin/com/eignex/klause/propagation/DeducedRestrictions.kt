@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -77,6 +78,15 @@ class DeducedRestrictions internal constructor(
     fun intMaxOrNull(id: Int): Long? {
         val idx = intMaxKeys.binarySearchInt(id)
         return if (idx >= 0) intMaxValues[idx] else null
+    }
+
+    internal fun admitsInt(id: Int, value: Long): Boolean {
+        if (value < (intMinOrNull(id) ?: Long.MIN_VALUE) || value > (intMaxOrNull(id) ?: Long.MAX_VALUE)) {
+            return false
+        }
+        if (holeIndex(id, value) >= 0) return false
+        val set = intSetKeys.binarySearchInt(id)
+        return set < 0 || intSetValues.binarySearchLong(value, intSetOffsets[set], intSetOffsets[set + 1]) >= 0
     }
 
     private fun copy(
@@ -179,6 +189,21 @@ class DeducedRestrictions internal constructor(
 
     /** `id ≠ value` punched in as an interior hole. Idempotent if already present. */
     fun withIntHole(id: Int, value: Long): DeducedRestrictions {
+        val index = holeIndex(id, value)
+        if (index >= 0) return this
+        val insert = -(index + 1)
+        val nk = IntArray(intHoleVarIds.size + 1)
+        val nv = LongArray(intHoleValues.size + 1)
+        intHoleVarIds.copyInto(nk, 0, 0, insert)
+        intHoleValues.copyInto(nv, 0, 0, insert)
+        nk[insert] = id
+        nv[insert] = value
+        intHoleVarIds.copyInto(nk, insert + 1, insert)
+        intHoleValues.copyInto(nv, insert + 1, insert)
+        return copy(intHoleVarIds = nk, intHoleValues = nv)
+    }
+
+    private fun holeIndex(id: Int, value: Long): Int {
         var lo = 0
         var hi = intHoleVarIds.size
         while (lo < hi) {
@@ -189,19 +214,10 @@ class DeducedRestrictions internal constructor(
             when {
                 cmp < 0 -> lo = mid + 1
                 cmp > 0 -> hi = mid
-                else -> return this // already present
+                else -> return mid
             }
         }
-        val insert = lo
-        val nk = IntArray(intHoleVarIds.size + 1)
-        val nv = LongArray(intHoleValues.size + 1)
-        intHoleVarIds.copyInto(nk, 0, 0, insert)
-        intHoleValues.copyInto(nv, 0, 0, insert)
-        nk[insert] = id
-        nv[insert] = value
-        intHoleVarIds.copyInto(nk, insert + 1, insert)
-        intHoleValues.copyInto(nv, insert + 1, insert)
-        return copy(intHoleVarIds = nk, intHoleValues = nv)
+        return -lo - 1
     }
 
     // Mins take the max, maxes the min, holes union, set-restrictions take [other] on overlap; deductions on a

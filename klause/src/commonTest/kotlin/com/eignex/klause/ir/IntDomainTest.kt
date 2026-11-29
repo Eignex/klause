@@ -15,6 +15,20 @@ import kotlin.test.assertTrue
 class IntDomainTest {
 
     @Test
+    fun `excludeValues should split an indexable wide run without copying its survivors`() {
+        val upper = Int.MAX_VALUE.toLong() - 1L
+        val domain = IntDomain(0L, upper)
+
+        val remaining = assertNotNull(domain.excludeValues(longArrayOf(1L, upper - 1L)))
+
+        assertEquals(upper - 1L, remaining.valueCount)
+        assertEquals(0L, remaining.min)
+        assertEquals(upper, remaining.max)
+        assertFalse(1L in remaining)
+        assertFalse(upper - 1L in remaining)
+    }
+
+    @Test
     fun `excludeValues should carve a wide span down to sparse survivors`() {
         val survivors = intArrayOf(3, 7, 100_000, 1_999_998, 2_000_000)
         val toExclude = LongArrayList()

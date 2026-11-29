@@ -12,6 +12,9 @@ immutable assignments. A view alone authorizes no result.
 the propagation session; a declaration assigns no engine ownership. Domain tables
 record whether their endpoint storage is stable or shares a live array. Views
 carrying a shared table retain that distinction even when their model type changes.
+Run-backed integer domains subtract sorted exclusions by splitting their present
+runs. The work depends on the runs and exclusions, even when the represented
+values would fit an indexed span.
 
 A `Problem` owns its structural arrays. `Problem.of` captures the factor array,
 implied mask and real bounds once; the list form of `withFactors` captures its factor

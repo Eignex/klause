@@ -108,6 +108,7 @@ objects for primitives. Each declares a **phase** and a **pool**:
 | `frontier` | Adjacent-value steps and flips on variables of factors neighbouring a violated factor |
 | `argmin` | Jumps of hot-spot variables to their weighted-violation argmin |
 | `pair-swap` | Random Boolean or integer pair exchanges for feasible objective descent; score-only |
+| `partition-relocations` | Relocations within a first-occurrence partition, with canonical relabeling; score-only |
 | `stall-swaps` | Value exchanges between same-shaped integer variables during the feasibility fight; score-only |
 | `ejection-chains` | Directed repair chains grown from a violated factor into the factors each step breaks; score-only |
 | `flip-propagate` | A Boolean flip plus the literals it forces through the binary implication graph; score-only |

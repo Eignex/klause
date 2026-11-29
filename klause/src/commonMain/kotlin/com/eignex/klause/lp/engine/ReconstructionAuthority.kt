@@ -112,7 +112,7 @@ internal class ReconstructionLayoutStop(val reason: LogicalBasisLayoutDecline) :
 
 internal class ReconstructionMeter(
     val limits: ReconstructionLimits = ReconstructionLimits(),
-    private val cancellation: ExecutionControl = ExecutionControl.Never,
+    val cancellation: ExecutionControl = ExecutionControl.Never,
 ) {
     var phase = ReconstructionPhase.INPUT
     var attempts = 0
@@ -233,8 +233,10 @@ internal class ReconstructionMeter(
     )
 
     fun recordBasis(stats: RationalBasisStats) {
-        step(stats.work)
-        storage(stats.allocationBytes)
+        // The nested grant already reserved this spend. Record it even if the stop predicate fired there.
+        check(stats.work <= workLimit - work && stats.allocationBytes <= limits.maxAllocation - allocation)
+        work += stats.work
+        allocation += stats.allocationBytes
         maxBits = maxOf(maxBits, stats.maxBits)
     }
 }

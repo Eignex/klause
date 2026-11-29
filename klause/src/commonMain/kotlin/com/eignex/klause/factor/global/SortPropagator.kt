@@ -45,7 +45,7 @@ internal class SortPropagator(
     }
 }
 
-// Scratch is reset at the top of each pass, so nothing survives between fires and nothing is trailed.
+// Each fire rebuilds its scratch from current bounds, so the scratch needs no trailing.
 internal class SortWork(private val xs: IntArray, private val ys: IntArray, private val intVars: IntArray) {
 
     private val n = xs.size
@@ -53,10 +53,10 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
     private val f = IntArray(n)
     private val fPrime = IntArray(n)
     private val xyGraph = Array(n) { IntArray(n) }
-    private val sccSequences = Array(n) { IntArray(n) }
+    private val sccMembers = IntArray(n)
+    private val sccOffsets = IntArray(n + 1)
     private val dfsNodes = IntArray(n)
     private val sccNumbers = IntArray(n)
-    private val tmpArray = IntArray(n)
     private val pq = MinHeap(n)
     private val s1 = IntStack(n)
     private val s2 = Stack2(n)
@@ -165,10 +165,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         this.state = state
         failure = null
 
-        for (i in 0 until n) {
-            xyGraph[i].fill(-1)
-            sccSequences[i].fill(-1)
-        }
+        for (row in xyGraph) row.fill(-1)
 
         // (a) Normalize ys into a non-decreasing bound chain.
         for (i in 1 until n) {
@@ -227,45 +224,53 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
             }
         }
         dfs()
+        collectSccMembers()
+        return tightenSccLowerBounds() && tightenSccUpperBounds()
+    }
 
-        tmpArray.fill(0)
-        for (i in 0 until n) {
-            sccSequences[sccNumbers[i]][tmpArray[sccNumbers[i]]] = i
-            tmpArray[sccNumbers[i]]++
-        }
-        var c = 0
-        while (c < n && sccSequences[c][0] != -1) {
-            var j = 0
-            while (j < n && sccSequences[c][j] != -1) {
-                val jprime = f[sccSequences[c][j]]
-                var k = 0
-                while (k < n && sccSequences[c][k] != -1 && xlb(jprime) > yub(sccSequences[c][k])) k++
-                if (k >= n || sccSequences[c][k] == -1) return false
-                val b = ylb(sccSequences[c][k])
-                if (!tightenMin(xs[jprime], b) { xAtLeast(jprime, b) }) return false
-                j++
-            }
-            c++
-        }
+    private fun collectSccMembers() {
+        sccOffsets.fill(0, toIndex = currentScc)
+        for (component in sccNumbers) sccOffsets[component]++
+        for (c in 1 until currentScc) sccOffsets[c] += sccOffsets[c - 1]
+        sccOffsets[currentScc] = n
 
-        tmpArray.fill(0)
+        // Fill each slice from its end to preserve ascending member order and recover its start offset.
         for (i in n - 1 downTo 0) {
-            sccSequences[sccNumbers[i]][tmpArray[sccNumbers[i]]] = i
-            tmpArray[sccNumbers[i]]++
+            val component = sccNumbers[i]
+            val memberIndex = sccOffsets[component] - 1
+            sccMembers[memberIndex] = i
+            sccOffsets[component] = memberIndex
         }
-        c = 0
-        while (c < n && sccSequences[c][0] != -1) {
-            var j = 0
-            while (j < n && sccSequences[c][j] != -1) {
-                val jprime = f[sccSequences[c][j]]
-                var k = 0
-                while (k < n && sccSequences[c][k] != -1 && xub(jprime) < ylb(sccSequences[c][k])) k++
-                if (k >= n || sccSequences[c][k] == -1) return false
-                val b = yub(sccSequences[c][k])
-                if (!tightenMax(xs[jprime], b) { xAtMost(jprime, b) }) return false
-                j++
+    }
+
+    private fun tightenSccLowerBounds(): Boolean {
+        for (c in 0 until currentScc) {
+            val start = sccOffsets[c]
+            val end = sccOffsets[c + 1]
+            for (j in start until end) {
+                val jprime = f[sccMembers[j]]
+                var k = start
+                while (k < end && xlb(jprime) > yub(sccMembers[k])) k++
+                if (k == end) return false
+                val b = ylb(sccMembers[k])
+                if (!tightenMin(xs[jprime], b) { xAtLeast(jprime, b) }) return false
             }
-            c++
+        }
+        return true
+    }
+
+    private fun tightenSccUpperBounds(): Boolean {
+        for (c in 0 until currentScc) {
+            val start = sccOffsets[c]
+            val last = sccOffsets[c + 1] - 1
+            for (j in last downTo start) {
+                val jprime = f[sccMembers[j]]
+                var k = last
+                while (k >= start && xub(jprime) < ylb(sccMembers[k])) k--
+                if (k < start) return false
+                val b = yub(sccMembers[k])
+                if (!tightenMax(xs[jprime], b) { xAtMost(jprime, b) }) return false
+            }
         }
         return true
     }

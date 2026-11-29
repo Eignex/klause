@@ -12,6 +12,7 @@ import com.eignex.klause.localsearch.movesource.FlipAndPropagate
 import com.eignex.klause.localsearch.movesource.Frontier
 import com.eignex.klause.localsearch.movesource.ObjectiveSeed
 import com.eignex.klause.localsearch.movesource.PairSwap
+import com.eignex.klause.localsearch.movesource.PartitionRelocations
 import com.eignex.klause.localsearch.movesource.Phase
 import com.eignex.klause.localsearch.movesource.SatisfiedStructured
 import com.eignex.klause.localsearch.movesource.StallKick
@@ -122,6 +123,7 @@ fun Cbls(
             add(ConfiguredSource(SatisfiedStructured.elected(implicitStructuredCap), phase = Phase.Infeasible))
         }
         add(ConfiguredSource(ObjectiveSeed()))
+        add(ConfiguredSource(PartitionRelocations))
         // ScoreOnly, so a pair swap is taken only when it out-scores every single-move candidate.
         if (pairSwapCap > 0) add(ConfiguredSource(PairSwap(cap = pairSwapCap)))
         if (stallSwapCap > 0) add(ConfiguredSource(StallSwaps(stallSwapCap), stallGated = true))

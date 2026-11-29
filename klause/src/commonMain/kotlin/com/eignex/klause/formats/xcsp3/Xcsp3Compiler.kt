@@ -12,6 +12,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.intdomain.intDomainFromRuns
 import com.eignex.klause.ir.values
 import com.eignex.klause.lowering.CnfLowering
 import com.eignex.klause.lowering.IntComb
@@ -21,23 +22,30 @@ import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.absBounds
 import com.eignex.klause.lowering.constProduct
 import com.eignex.klause.lowering.constRelationHolds
+import com.eignex.klause.lowering.exactLinearBounds
 import com.eignex.klause.lowering.intAbs
+import com.eignex.klause.lowering.intVariableTerm
 import com.eignex.klause.lowering.isConstant
-import com.eignex.klause.lowering.linearBounds
+import com.eignex.klause.lowering.linearDomain
 import com.eignex.klause.lowering.newBooleanInt
 import com.eignex.klause.lowering.newIntExpression
 import com.eignex.klause.lowering.newIntExtreme
-import com.eignex.klause.lowering.newIntProduct
-import com.eignex.klause.lowering.productBounds
+import com.eignex.klause.lowering.newIntProductTerm
+import com.eignex.klause.lowering.newWideIntAbs
 import com.eignex.klause.lowering.scaleByConst
 import com.eignex.klause.lowering.scaleIntComb
 import com.eignex.klause.lowering.selectionBounds
 import com.eignex.klause.lowering.sumIntCombs
+import com.eignex.klause.lowering.toWide
 import com.eignex.klause.lowering.trueLit
 import com.eignex.klause.lowering.wideConstHolds
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.numbers.maxOf
+import com.eignex.util.numbers.signum
+import com.eignex.util.numbers.unaryMinus
 
 // Allocates no matcher state per call.
 internal fun String.splitWs(): List<String> {
@@ -247,9 +255,7 @@ internal object Compiler {
         }
 
         internal fun parseDomain(text: String): IntDomain {
-            // Built from the gaps between intervals: enumerating a range's interior is O(span) and a wide domain
-            // would exhaust the heap.
-            val intervals = ArrayList<LongArray>()
+            val intervals = ArrayList<LongRange>()
             for (tok in text.splitWs()) {
                 val separator = tok.indexOf("..")
                 val a: Long
@@ -263,32 +269,25 @@ internal object Compiler {
                     b = tok.substring(separator + 2).toLong()
                 }
                 require(a <= b) { "invalid domain range '$tok'" }
-                intervals.add(longArrayOf(a, b))
+                intervals.add(a..b)
             }
             if (intervals.isEmpty()) throw UnsupportedXcsp3Exception("empty domain")
-            // XCSP3 lists domain tokens ascending, but sort defensively so the gap walk is correct.
-            intervals.sortBy { it[0] }
-            val lo = intervals.first()[0]
-            var hi = intervals.first()[1]
-            var prevEnd = hi
-            val holes = ArrayList<Long>()
+            intervals.sortBy { it.first }
+            val runs = LongArrayList()
+            var lo = intervals.first().first
+            var hi = intervals.first().last
             for (k in 1 until intervals.size) {
-                val a = intervals[k][0]
-                val b = intervals[k][1]
-                if (prevEnd != Long.MAX_VALUE && a > prevEnd + 1) {
-                    for (v in prevEnd + 1 until a) holes.add(v)
+                val interval = intervals[k]
+                if (hi != Long.MAX_VALUE && interval.first > hi + 1) {
+                    runs.add(lo)
+                    runs.add(hi)
+                    lo = interval.first
                 }
-                if (b > prevEnd) prevEnd = b
-                if (b > hi) hi = b
+                hi = maxOf(hi, interval.last)
             }
-            val dom = IntDomain(lo, hi, settings.storage)
-            return if (holes.isEmpty()) {
-                dom
-            } else {
-                dom.excludeValues(
-                    holes.toLongArray(),
-                ) ?: throw UnsupportedXcsp3Exception("empty domain")
-            }
+            runs.add(lo)
+            runs.add(hi)
+            return intDomainFromRuns(runs, settings.storage)
         }
 
         fun constraint(e: XmlElement) {
@@ -398,12 +397,11 @@ internal object Compiler {
 
         internal fun linear(e: FExpr): IntComb = linearFold(e)
 
-        // Folds promote to IntComb.Wide on Long overflow, and an over-Int64 comparison lowers to a wide Linear. A
-        // wide value can only be a relation coefficient or bound: a Long-domain variable cannot hold it.
+        // Exact affine forms carry wide arithmetic without allocating a column that stores a wide value.
         private fun linearFold(e: FExpr): IntComb = when (e) {
             is FExpr.Num -> IntComb.Narrow(LinComb(emptyMap(), e.value.toLong()))
 
-            is FExpr.Ref -> IntComb.Narrow(LinComb(mapOf(ref(e.name) to 1L), 0L))
+            is FExpr.Ref -> intVariableTerm(ref(e.name))
 
             is FExpr.SetLit -> throw UnsupportedXcsp3Exception("set literal used arithmetically")
 
@@ -441,15 +439,7 @@ internal object Compiler {
 
                         nonConst.size == 1 -> scaleByConst(nonConst[0], k)
 
-                        else -> {
-                            var acc = materializeVar(nonConst[0])
-                            for (idx in 1 until nonConst.size) {
-                                val next = materializeVar(nonConst[idx])
-                                val p = problemBuilder.newIntProduct(acc, next, productBounds(acc, next))
-                                acc = p
-                            }
-                            scaleByConst(IntComb.Narrow(LinComb(mapOf(acc to 1L), 0L)), k)
-                        }
+                        else -> scaleByConst(nonConst.reduce(::productTerm), k)
                     }
                 }
 
@@ -518,26 +508,38 @@ internal object Compiler {
         }
 
         internal fun absOf(lin: IntComb): IntComb {
-            val v = materializeVar(lin)
-            val domain = absBounds(domains[v])
-            val a = problemBuilder.newInt(domain)
-            problemBuilder.intAbs(v, a)
-            return IntComb.Narrow(LinComb(mapOf(a to 1L), 0L))
+            val domain = linearDomain(lin, domains)
+            val absolute = domain?.let(::absBounds)
+            if (absolute != null) {
+                val operand = materializeVar(lin, domain)
+                val result = problemBuilder.newInt(absolute)
+                problemBuilder.intAbs(operand, result)
+                return intVariableTerm(result)
+            }
+            val affine = lin.toWide()
+            val (lower, upper) = exactLinearBounds(affine, domains)
+            return when {
+                lower.signum() >= 0 -> lin
+                upper.signum() <= 0 -> scaleIntComb(lin, -1L)
+                else -> problemBuilder.newWideIntAbs(affine, maxOf(-lower, upper))
+            }
         }
 
-        // A wide expression is rejected: a Long-domain variable cannot hold its value.
-        internal fun materializeVar(lin: IntComb): Int {
-            val narrow = (lin as? IntComb.Narrow)?.lin
-                ?: throw UnsupportedXcsp3Exception("cannot materialise an over-64-bit expression into a variable")
-            narrow.asSimpleVar()?.let { return it }
-            return problemBuilder.newIntExpression(narrow, linearBounds(narrow, domains),
+        internal fun materializeVar(lin: IntComb, knownDomain: IntDomain? = null): Int {
+            (lin as? IntComb.Narrow)?.lin?.asSimpleVar()?.let { return it }
+            val domain = knownDomain ?: linearDomain(lin, domains)
+                ?: throw UnsupportedXcsp3Exception(
+                    "cannot materialise an integer expression outside the signed 64-bit range into one variable",
+                )
+            return problemBuilder.newIntExpression(lin, domain,
                 define = { output, coefficients, variables, bound ->
                     definedVars.add(output)
                     defineLinear(output, coefficients, variables, bound)
                 })
         }
 
-        internal fun productBounds(a: Int, b: Int): IntDomain = productBounds(domains[a], domains[b]) { x, y -> x * y }
+        internal fun productTerm(left: IntComb, right: IntComb): IntComb =
+            problemBuilder.newIntProductTerm(left, right, ::materializeVar)
 
         internal fun singleTermVar(text: String): Int {
             val t = text.trim()

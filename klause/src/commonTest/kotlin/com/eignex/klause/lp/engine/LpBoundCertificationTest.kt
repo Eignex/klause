@@ -4,11 +4,39 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpBoundCertificationTest {
+    @Test
+    fun `cancelling coupled dual repair should retain the work spent inside its factors`() {
+        val n = 8
+        val model = LpBuilder().apply {
+            repeat(n) { addVar(0L, 10L) }
+            repeat(n) { row ->
+                addRow(intArrayOf(row, (row + 1) % n), longArrayOf(2L, 1L), Relation.EQ, 1L)
+            }
+        }.build(Sense.MINIMIZE)
+        val basis = Basis(IntArray(n) { it }, Array(2 * n) { if (it < n) VarStatus.BASIC else VarStatus.FIXED })
+        var pollsLeft = Int.MAX_VALUE
+        val meter = ReconstructionMeter(cancellation = ExecutionControl { --pollsLeft <= 0 })
+        val authority = ReconstructionAuthority(model, meter)
+        val layout = LogicalBasisLayout.prepare(n, n, basis.basicVars, { authority.matrix[it] },
+            { work, _ -> meter.step(work) }, { error(it.name) })
+        pollsLeft = 6
+
+        val stopped = assertFailsWith<ReconstructionStop> {
+            reconstructBasisDual(authority, basis, layout, List(n) { BigFraction.ZERO }, meter)
+        }
+
+        assertEquals(ReconstructionDecline.CANCELLED, stopped.reason)
+        val repair = assertNotNull(meter.basisRepair)
+        assertTrue(repair.factorWork > 0L)
+        assertEquals("CANCELLED", repair.decline)
+    }
+
     @Test
     fun `dual reconstruction should honor the caller basis envelope`() {
         val zero = ExactLpNumber.of(0L)

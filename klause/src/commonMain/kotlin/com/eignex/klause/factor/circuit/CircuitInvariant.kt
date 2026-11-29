@@ -5,7 +5,9 @@ import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongHashSet
 
 internal class CircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearchState, Int, Long) -> Int) :
     SuccessorCycleInvariant(succ, n, computeCost) {
@@ -32,7 +34,15 @@ internal class CircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearc
         proposeMergeSwaps(state, sink)
     }
 
-    override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
+    override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) =
+        proposeRelocations(state, factorId, sink, ExecutionControl.Never)
+
+    internal fun proposeRelocations(
+        state: LocalSearchState,
+        factorId: Int,
+        sink: MoveSink,
+        cancellation: ExecutionControl,
+    ) {
         if (n < 3) return
         val nextOf = IntArray(n) { nodeOf(state.assignment.intValue(succ[it])) }
         val predOf = IntArray(n) { -1 }
@@ -40,28 +50,30 @@ internal class CircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearc
             val s = nextOf[i]
             if (s in 0 until n) predOf[s] = i else return
         }
+        val completion = state.circuitCompletion?.takeIf {
+            state.cost == 0L && it.admits(factorId, succ, cancellation)
+        }
+        val sampled = completion?.let { LongHashSet() }
         var emitted = 0
         var attempts = 0
         while (emitted < MAX_SWAP_CANDIDATES && attempts < MAX_SWAP_CANDIDATES * STRUCTURED_ATTEMPT_STRIDE) {
+            if (completion != null && cancellation()) return
             attempts++
             val v = state.rng.nextInt(n)
             val p = predOf[v]
-            val nv = nextOf[v]
             if (p < 0) continue
             val a = state.rng.nextInt(n)
-            if (a == v || a == p) continue
-            val b = nextOf[a]
-            if (b == v) continue
-            if (nv.toLong() !in state.rootDomains[succ[p]]) continue
-            if (v.toLong() !in state.rootDomains[succ[a]]) continue
-            if (b.toLong() !in state.rootDomains[succ[v]]) continue
-            sink.addCompound(
-                listOf(
-                    Move.IntSet(succ[p], nv.toLong()),
-                    Move.IntSet(succ[a], v.toLong()),
-                    Move.IntSet(succ[v], b.toLong()),
-                ),
-            )
+            val relocation = SuccessorRelocation.inCycle(nextOf, v, p, a) ?: continue
+            if (sampled?.add(v.toLong() * n + a) == false) continue
+            val parts = ArrayList<Move.IntSet>(3)
+            relocation.forEachArc { node, successor ->
+                val variable = succ[node]
+                val value = successor.toLong()
+                if (value in state.rootDomains[variable]) parts.add(Move.IntSet(variable, value))
+            }
+            if (parts.size != 3) continue
+            sink.addCompound(parts)
+            completion?.propose(factorId, sink, succ, nextOf, relocation, cancellation)
             emitted++
         }
     }

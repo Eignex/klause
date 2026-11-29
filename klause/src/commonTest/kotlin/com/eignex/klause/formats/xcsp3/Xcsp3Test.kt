@@ -19,6 +19,8 @@ import com.eignex.util.io.StringCharSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -77,17 +79,106 @@ class Xcsp3Test {
     }
 
     @Test
-    fun `an over-Int64 value that must be materialised should be declined`() {
-        // abs() materialises its operand into a variable, which cannot hold an over-Int64 value.
-        val xml = """
-            <instance format="XCSP3" type="CSP">
-              <variables><var id="x"> 0..3 </var></variables>
-              <constraints>
-                <intension> le(abs(mul(2000000000,2000000000,2000000000,x)), 5) </intension>
-              </constraints>
-            </instance>
-        """.trimIndent()
-        assertFailsWith<UnsupportedXcsp3Exception> { Xcsp3.parse(xml) }
+    fun `a product bound beyond Long should preserve a small witness`() {
+        val parsed = Xcsp3.parse(
+            """<instance><variables><var id="x">0..4294967296</var><var id="y">0..4294967296</var>
+                </variables><constraints><intension>eq(add(mul(x,y),1),2)</intension></constraints></instance>""",
+        )
+
+        val witness = assertIs<SolveResult.Sat>(
+            BacktrackSolver(parsed.problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100)),
+        ).assignment
+
+        assertEquals(listOf(1L, 1L), witness.ints.take(2))
+    }
+
+    @Test
+    fun `a wide signed product should remain exact inside another product`() {
+        val parsed = Xcsp3.parse(
+            """<instance><variables><var id="x">-4294967296</var><var id="y">4294967296</var>
+                <var id="z">0..1</var></variables><constraints>
+                <intension>eq(mul(x,y,z),mul(-65536,65536,65536,65536))</intension>
+                </constraints></instance>""",
+        )
+
+        val witness = assertIs<SolveResult.Sat>(
+            BacktrackSolver(parsed.problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100)),
+        ).assignment
+
+        assertEquals(listOf(-4294967296L, 4294967296L, 1L), witness.ints.take(3))
+    }
+
+    @Test
+    fun `a weighted sum should preserve cancellation between wide products`() {
+        val parsed = Xcsp3.parse(
+            """<instance><variables><var id="x">4294967296</var><var id="y">-4294967296</var>
+                <var id="w">1..4294967296</var></variables><constraints>
+                <sum><list>x y</list><coeffs>w x</coeffs><condition>(eq,0)</condition></sum>
+                </constraints></instance>""",
+        )
+
+        val witness = assertIs<SolveResult.Sat>(
+            BacktrackSolver(parsed.problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100)),
+        ).assignment
+
+        assertEquals(4294967296L, witness.ints[2])
+    }
+
+    @Test
+    fun `absolute value should preserve witnesses with wide affine operand bounds`() {
+        val parsed = Xcsp3.parse(
+            """<instance><variables><var id="x">0..9223372036854775806</var>
+                </variables><constraints><intension>eq(abs(mul(2,x)),2)</intension></constraints></instance>""",
+        )
+
+        val witness = assertIs<SolveResult.Sat>(
+            BacktrackSolver(parsed.problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100)),
+        ).assignment
+
+        assertEquals(1L, witness.ints[0])
+    }
+
+    @Test
+    fun `absolute value should retain the magnitude of the minimum signed word`() {
+        val parsed = Xcsp3.parse(
+            """<instance><variables><var id="x">-9223372036854775808..1</var>
+                </variables><constraints><intension>eq(abs(x),mul(-2147483648,-2147483648,2))</intension>
+                </constraints></instance>""",
+        )
+
+        val witness = assertIs<SolveResult.Sat>(
+            BacktrackSolver(parsed.problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100)),
+        ).assignment
+
+        assertEquals(Long.MIN_VALUE, witness.ints[0])
+    }
+
+    @Test
+    fun `materializing a signed word image should preserve a minimum word coefficient`() {
+        val minimum = "mul(-2147483648,-2147483648,-2)"
+        val parsed = Xcsp3.parse(
+            """<instance><variables><var id="x">0..1</var>
+                </variables><constraints><intension>eq(max(mul($minimum,x),$minimum),$minimum)</intension>
+                </constraints></instance>""",
+        )
+
+        val witness = assertIs<SolveResult.Sat>(
+            BacktrackSolver(parsed.problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100)),
+        ).assignment
+
+        assertEquals(1L, witness.ints[0])
+    }
+
+    @Test
+    fun `a wide term required as a single power base should report a materialization error`() {
+        val error = assertFailsWith<UnsupportedXcsp3Exception> {
+            Xcsp3.parse(
+                """<instance><variables><var id="x">4611686018427387904..4611686018427387905</var>
+                    </variables><constraints><intension>eq(pow(mul(2,x),2),4)</intension></constraints></instance>""",
+            )
+        }
+
+        assertTrue(error.message.orEmpty().contains("cannot materialise an integer expression"))
     }
 
     @Test
@@ -194,6 +285,36 @@ class Xcsp3Test {
             </instance>
         """.trimIndent()
         assertEquals(999999999, sat(xml)[Xcsp3.parse(xml).intVarNames.getValue("a")])
+    }
+
+    @Test
+    fun `widely separated domain values should be retained in order`() {
+        for ((declaration, expected) in listOf(
+            "0 1000000000" to listOf(0L, 1000000000L),
+            "-9223372036854775808 -1 1" to listOf(Long.MIN_VALUE, -1L, 1L),
+        )) {
+            val parsed = Xcsp3.parse(
+                """<instance><variables><var id="x">$declaration</var></variables></instance>""",
+            )
+
+            val domain = assertNotNull(parsed.problem.intDomainOrNull(parsed.intVarNames.getValue("x")))
+            val span = assertNotNull(domain.spanOrNull(expected.size.toLong()))
+            assertEquals(expected, List(span.size, span::valueAt))
+        }
+    }
+
+    @Test
+    fun `unordered domain ranges should preserve their exact union at the upper endpoint`() {
+        val max = Long.MAX_VALUE
+        val parsed = Xcsp3.parse(
+            """<instance><variables><var id="x">
+                ${max - 1}..$max ${max - 6}..${max - 5} ${max - 5}..${max - 4} ${max - 2} $max
+               </var></variables></instance>""",
+        )
+
+        val domain = assertNotNull(parsed.problem.intDomainOrNull(parsed.intVarNames.getValue("x")))
+        val span = assertNotNull(domain.spanOrNull(6))
+        assertEquals(listOf(max - 6, max - 5, max - 4, max - 2, max - 1, max), List(span.size, span::valueAt))
     }
 
     @Test
