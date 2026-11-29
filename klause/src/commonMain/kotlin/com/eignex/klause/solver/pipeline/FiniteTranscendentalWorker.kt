@@ -88,7 +88,8 @@ internal class FiniteTranscendentalWorker(
         condition: TranscendentalCondition,
         controls: BacktrackParams,
         capture: (TranscendentalWitness) -> Sample,
-    ): ResumableSolve = BacktrackSolver(finite).resumableSolve(backtrackParams(condition, controls, capture)).publishSource()
+    ): ResumableSolve =
+        BacktrackSolver(finite).resumableSolve(backtrackParams(condition, controls, capture)).publishSource()
 
     private val local by lazy {
         val scoped = strategy.localSearch.withAssumptions(strategy.assumptions)
@@ -185,8 +186,9 @@ internal class FiniteTranscendentalWorker(
     }
 
     fun worker(arm: Int, slot: PortfolioWorkerSlot, identity: ModelIdentity): PortfolioWorker = when (arm) {
-        0 -> PortfolioWorker.of("bt+finite-functions", 0, BacktrackSolver(finite).session().publishingSource(), backtrack)
-            .bindEvidence(identity)
+        0 -> PortfolioWorker.of(
+            "bt+finite-functions", 0, BacktrackSolver(finite).session().publishingSource(), backtrack,
+        ).bindEvidence(identity)
         1 -> PortfolioWorker.of("ls+finite-functions", 1, localSearch().session().publishingSource(), local,
             withInstructionBudget = { p, units -> p.copy(maxInstructions = minOf(units, p.maxInstructions ?: units)) })
             .bindEvidence(identity, provesResults = false)

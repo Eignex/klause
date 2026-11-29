@@ -130,8 +130,12 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
                 }
                 for (id in openIntegers) {
                     stop.polynomialSourceCheckpoint(1)
-                    if (source.intBounds.hasLower(id)) integerBound(id, PolynomialRelation.GE, source.intBounds.lower(id))
-                    if (source.intBounds.hasUpper(id)) integerBound(id, PolynomialRelation.LE, source.intBounds.upper(id))
+                    if (source.intBounds.hasLower(id)) {
+                        integerBound(id, PolynomialRelation.GE, source.intBounds.lower(id))
+                    }
+                    if (source.intBounds.hasUpper(id)) {
+                        integerBound(id, PolynomialRelation.LE, source.intBounds.upper(id))
+                    }
                 }
                 fun bound(id: Int, value: Double, relation: PolynomialRelation) {
                     require(!value.isNaN()) { "NaN real declaration bound" }
