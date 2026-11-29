@@ -196,7 +196,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         arithmetic.step()
         value.rational?.let { return univariate.evaluate(polynomial, it).signum() }
         val reduceFirst = polynomial.sparse && value.definingPolynomial.sparse
-        if (!reduceFirst || value.interval.lower.hasUnitPower() && value.interval.upper.hasUnitPower()) {
+        if (!reduceFirst || (value.interval.lower.hasUnitPower() && value.interval.upper.hasUnitPower())) {
             enclosedSign {
                 if (!polynomial.sparse) arithmetic.denseSize(polynomial.degree)
                 enclose(polynomial, value.interval)
