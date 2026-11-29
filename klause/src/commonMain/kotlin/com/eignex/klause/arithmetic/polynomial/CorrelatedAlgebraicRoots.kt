@@ -14,66 +14,81 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
     private val arithmetic = algebraic.arithmetic
     private val rational = RationalPolynomialArithmetic(arithmetic)
 
-    fun roots(specialization: AlgebraicSpecialization): List<AlgebraicReal> {
-        val coefficients = specialization.coefficients
-        arithmetic.denseSize(coefficients.lastIndex)
-        arithmetic.denseSize(specialization.base.definingPolynomial.degree)
-        var modulus = rational.squareFree(specialization.base.definingPolynomial)
-        var common = modulus
-        for (coefficient in coefficients) {
-            arithmetic.step()
-            arithmetic.denseSize(coefficient.degree)
-            common = rational.gcd(common, coefficient)
-        }
-        // A null polynomial at an unselected conjugate makes the resultant identically zero.
-        if (common.degree > 0) modulus = rational.divideExact(modulus, common)
-        val reduced = coefficients.map {
-            arithmetic.step()
-            rational.divide(it, modulus).second
-        }
-        if (reduced.all {
+    fun prepareRoots(specialization: AlgebraicSpecialization): Iterator<List<AlgebraicReal>?> =
+        arithmetic.execution.iterator(sequence {
+            val coefficients = specialization.coefficients
+            arithmetic.denseSize(coefficients.lastIndex)
+            arithmetic.denseSize(specialization.base.definingPolynomial.degree)
+            var modulus = rational.squareFree(specialization.base.definingPolynomial)
+            var common = modulus
+            for (coefficient in coefficients) {
                 arithmetic.step()
-                it.degree <= 0
-            }) {
-            return algebraic.roots(RationalPolynomial(reduced.map {
-                arithmetic.step()
-                it[0]
-            }))
-        }
-        if (reduced.size == 2) {
-            try {
-                val expression = RootField(specialization.base, modulus).linearRoot(reduced[0], reduced[1])
-                return listOf(algebraic.evaluate(expression, specialization.base))
-            } catch (_: PolynomialResourceLimit) {
-                // The image's matrix can be larger than the joint linear resultant's matrix.
+                arithmetic.denseSize(coefficient.degree)
+                common = rational.gcd(common, coefficient)
             }
-        }
-        val relation = Polynomial.of(buildList {
-            for ((degree, coefficient) in reduced.withIndex()) {
-                coefficient.forEachCoefficient { exponent, value ->
+            // A null polynomial at an unselected conjugate makes the resultant identically zero.
+            if (common.degree > 0) modulus = rational.divideExact(modulus, common)
+            val reduced = coefficients.map {
+                arithmetic.step()
+                rational.divide(it, modulus).second
+            }
+            if (reduced.all {
                     arithmetic.step()
-                    if (!value.isZero) add(PolynomialTerm(Monomial.of(mapOf(0 to exponent, 1 to degree)), value))
+                    it.degree <= 0
+                }) {
+                yield(algebraic.roots(RationalPolynomial(reduced.map {
+                    arithmetic.step()
+                    it[0]
+                })))
+                return@sequence
+            }
+            if (reduced.size == 2) {
+                try {
+                    val expression = RootField(specialization.base, modulus).linearRoot(reduced[0], reduced[1])
+                    yield(listOf(algebraic.evaluate(expression, specialization.base)))
+                    return@sequence
+                } catch (_: PolynomialResourceLimit) {
+                    // The image's matrix can be larger than the joint linear resultant's matrix.
                 }
             }
-        })
-        val defining = Polynomial.of(modulus.coefficients.mapIndexed { exponent, coefficient ->
-            arithmetic.step()
-            PolynomialTerm(Monomial.of(mapOf(0 to exponent)), coefficient)
-        })
-        val resultant = arithmetic.resultant(defining, relation, 0)
-        check(resultant.variables.all { it == 1 })
-        val annihilator = RationalPolynomial(arithmetic.coefficients(resultant, 1).mapStored(
-            BigFraction.ZERO, { it.isZero },
-        ) {
-            arithmetic.step()
-            it.coefficient(Monomial.ONE)
-        })
-        val field = RootField(specialization.base, modulus)
-        val sequence = field.sturm(reduced)
-        return algebraic.roots(annihilator).filter { candidate ->
-            arithmetic.step()
-            candidate.rational?.let { field.sign(field.evaluate(reduced, it)) == 0 }
-                ?: (field.countOpen(sequence, candidate.interval) == 1)
+            val relation = Polynomial.of(buildList {
+                for ((degree, coefficient) in reduced.withIndex()) {
+                    coefficient.forEachCoefficient { exponent, value ->
+                        arithmetic.step()
+                        if (!value.isZero) add(PolynomialTerm(Monomial.of(mapOf(0 to exponent, 1 to degree)), value))
+                    }
+                }
+            })
+            val defining = Polynomial.of(modulus.coefficients.mapIndexed { exponent, coefficient ->
+                arithmetic.step()
+                PolynomialTerm(Monomial.of(mapOf(0 to exponent)), coefficient)
+            })
+            val resultant = resumeRoots(arithmetic.prepareResultant(defining, relation, 0))
+            check(resultant.variables.all { it == 1 })
+            val annihilator = RationalPolynomial(arithmetic.coefficients(resultant, 1).mapStored(
+                BigFraction.ZERO, { it.isZero },
+            ) {
+                arithmetic.step()
+                it.coefficient(Monomial.ONE)
+            })
+            val field = RootField(specialization.base, modulus)
+            val sequence = field.sturm(reduced)
+            val candidates = resumeRoots(algebraic.prepareRoots(annihilator))
+            val checked = ArrayList<AlgebraicReal>()
+            for ((index, candidate) in candidates.withIndex()) {
+                arithmetic.step()
+                val matches = candidate.rational?.let { field.sign(field.evaluate(reduced, it)) == 0 }
+                    ?: (field.countOpen(sequence, candidate.interval) == 1)
+                if (matches) checked.add(candidate)
+                if ((index + 1) % 32 == 0) yield(null)
+            }
+            yield(checked)
+        }.iterator())
+
+    private suspend fun <T : Any> SequenceScope<List<AlgebraicReal>?>.resumeRoots(cursor: Iterator<T?>): T {
+        while (true) {
+            cursor.next()?.let { return it }
+            yield(null)
         }
     }
 

@@ -22,13 +22,32 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     }
 
     fun roots(polynomial: RationalPolynomial): List<AlgebraicReal> = arithmetic.execution.operation {
+        if (polynomial.sparse) return@operation prepareRoots(polynomial).completeRoots()
         val defining = univariate.squareFree(polynomial)
         val intervals = univariate.isolate(defining)
+        return@operation captureRoots(defining, intervals)
+    }
+
+    fun prepareRoots(polynomial: RationalPolynomial): Iterator<List<AlgebraicReal>?> =
+        arithmetic.execution.iterator(sequence {
+            if (!polynomial.sparse) {
+                yield(roots(polynomial))
+                return@sequence
+            }
+            val defining = resumeRoots(univariate.prepareSquareFree(polynomial))
+            val intervals = if (defining.degree <= 1) univariate.isolate(defining) else {
+                val chain = resumeRoots(univariate.prepareSquareFreeSturm(defining))
+                resumeRoots(univariate.prepareIsolation(defining, chain))
+            }
+            yield(captureRoots(defining, intervals))
+        }.iterator())
+
+    private fun captureRoots(defining: RationalPolynomial, intervals: List<RationalInterval>): List<AlgebraicReal> {
         if (intervals.any {
                 arithmetic.step()
                 !it.isPoint
             }) rememberRootCount(defining, intervals.size)
-        return@operation intervals.mapIndexed { index, interval ->
+        return intervals.mapIndexed { index, interval ->
             AlgebraicReal(defining, index + 1, interval)
         }
     }
@@ -683,40 +702,69 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
             } ?: sign(evaluate(polynomial, value))
         }
 
-    fun roots(polynomial: AlgebraicPolynomial): List<AlgebraicReal> = arithmetic.execution.operation {
-        arithmetic.step()
-        require(!polynomial.isZero) { "zero polynomial has no finite root list" }
-        if (polynomial.degree == 0) return@operation emptyList()
-        polynomial.specialization?.let { return@operation CorrelatedAlgebraicRoots(this).roots(it) }
-        // Independent coefficient conjugates give a superset of roots. The leading coefficient's
-        // annihilator excludes zero, ensuring every conjugate polynomial retains positive degree.
-        val coefficients = polynomial.coefficients(this)
-        rationalCoefficients(coefficients)?.let {
-            if (!it.sparse) arithmetic.denseSize(polynomial.degree)
-            return@operation roots(it)
-        }
-        val variable = coefficients.size
-        val terms = buildList {
-            coefficients.forEachStored { index, coefficient ->
-                arithmetic.step()
-                val scalar = coefficient.rational
-                if (scalar?.isZero != true) {
-                    val powers = if (scalar == null) mapOf(index to 1, variable to index) else mapOf(variable to index)
-                    add(PolynomialTerm(Monomial.of(powers), scalar ?: BigFraction.ONE))
+    fun roots(polynomial: AlgebraicPolynomial): List<AlgebraicReal> =
+        arithmetic.execution.operation { prepareRoots(polynomial).completeRoots() }
+
+    fun prepareRoots(polynomial: AlgebraicPolynomial): Iterator<List<AlgebraicReal>?> =
+        arithmetic.execution.iterator(sequence {
+            arithmetic.step()
+            require(!polynomial.isZero) { "zero polynomial has no finite root list" }
+            if (polynomial.degree == 0) {
+                yield(emptyList())
+                return@sequence
+            }
+            polynomial.specialization?.let {
+                yield(resumeRoots(CorrelatedAlgebraicRoots(this@AlgebraicArithmetic).prepareRoots(it)))
+                return@sequence
+            }
+            // Independent coefficient conjugates give a superset of roots. The leading coefficient's
+            // annihilator excludes zero, ensuring every conjugate polynomial retains positive degree.
+            val coefficients = polynomial.coefficients(this@AlgebraicArithmetic)
+            rationalCoefficients(coefficients)?.let {
+                if (!it.sparse) arithmetic.denseSize(polynomial.degree)
+                yield(resumeRoots(prepareRoots(it)))
+                return@sequence
+            }
+            val variable = coefficients.size
+            val terms = buildList {
+                coefficients.forEachStored { index, coefficient ->
+                    arithmetic.step()
+                    val scalar = coefficient.rational
+                    if (scalar?.isZero != true) {
+                        val powers =
+                            if (scalar == null) mapOf(index to 1, variable to index) else mapOf(variable to index)
+                        add(PolynomialTerm(Monomial.of(powers), scalar ?: BigFraction.ONE))
+                    }
                 }
             }
-        }
-        var relation = Polynomial.of(terms)
-        coefficients.forEachStored { index, coefficient ->
-            if (coefficient.rational != null) return@forEachStored
-            var defining = coefficient.definingPolynomial
-            if (index == polynomial.degree && defining[0].isZero) {
-                defining = univariate.divideExact(defining, RationalPolynomial.X)
+            var relation = Polynomial.of(terms)
+            coefficients.forEachStored { index, coefficient ->
+                if (coefficient.rational != null) return@forEachStored
+                var defining = coefficient.definingPolynomial
+                if (index == polynomial.degree && defining[0].isZero) {
+                    defining = univariate.divideExact(defining, RationalPolynomial.X)
+                }
+                relation = resumeRoots(arithmetic.prepareResultant(lift(defining, index), relation, index))
             }
-            relation = arithmetic.resultant(lift(defining, index), relation, index)
+            val annihilator = extract(relation, variable)
+            val candidates = resumeRoots(prepareRoots(annihilator))
+            val checked = ArrayList<AlgebraicReal>()
+            for ((index, candidate) in candidates.withIndex()) {
+                if (signAt(polynomial, candidate) == 0) checked.add(candidate)
+                if ((index + 1) % 32 == 0) yield(null)
+            }
+            yield(checked)
+        }.iterator())
+
+    private suspend fun <T : Any> SequenceScope<List<AlgebraicReal>?>.resumeRoots(cursor: Iterator<T?>): T {
+        while (true) {
+            cursor.next()?.let { return it }
+            yield(null)
         }
-        val annihilator = extract(relation, variable)
-        return@operation roots(annihilator).filter { signAt(polynomial, it) == 0 }
+    }
+
+    private fun Iterator<List<AlgebraicReal>?>.completeRoots(): List<AlgebraicReal> {
+        while (true) next()?.let { return it }
     }
 
     private fun rationalCoefficients(coefficients: List<AlgebraicReal>): RationalPolynomial? {

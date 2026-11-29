@@ -137,6 +137,10 @@ evaluation use powers across gaps. Sparse division allocates terms as they are
 reached and charges each reduction. Large rational powers charge for their
 numerator and denominator growth before forming them.
 
+Prepared root isolation retains the active elimination, square-free reduction,
+Sturm chain and interval stack between advances. Isolation returns only complete
+root lists to a lifting frame or objective image.
+
 Dense evaluation at a rational coordinate clears the coefficient denominators by their
 positive least common multiple. Homogeneous integer Horner evaluation retains the
 coordinate denominator power, then one normalization returns the full exact

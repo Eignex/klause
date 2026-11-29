@@ -226,7 +226,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         arithmetic.execution.operation {
             require(!right.isZero)
             arithmetic.step()
-            if (left.sparse || right.sparse) return@operation divideSparse(left, right)
+            if (left.sparse || right.sparse) return@operation prepareSparseDivision(left, right).complete()
             val quotient = MutableList(arithmetic.denseSize((left.degree - right.degree).coerceAtLeast(-1))) {
                 BigFraction.ZERO
             }
@@ -278,14 +278,21 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         return RationalPolynomial(SparseCoefficients(degree + 1, BigFraction.ZERO, terms))
     }
 
-    private fun divideSparse(left: RationalPolynomial, right: RationalPolynomial):
-        Pair<RationalPolynomial, RationalPolynomial> {
-        if (left.degree < right.degree) return RationalPolynomial.ZERO to left
-        if (right.degree == 0) return scale(left, right[0].reciprocal()) to RationalPolynomial.ZERO
+    private fun prepareSparseDivision(left: RationalPolynomial, right: RationalPolynomial):
+        Iterator<Pair<RationalPolynomial, RationalPolynomial>?> = arithmetic.execution.iterator(sequence {
+        if (left.degree < right.degree) {
+            yield(RationalPolynomial.ZERO to left)
+            return@sequence
+        }
+        if (right.degree == 0) {
+            yield(scale(left, right[0].reciprocal()) to RationalPolynomial.ZERO)
+            return@sequence
+        }
         val remaining = copyTerms(left)
         val quotient = MutableIntObjectMap<BigFraction>()
         val inverse = right[right.degree].reciprocal()
         var lead = left.degree
+        var reductions = 0
         while (lead >= right.degree) {
             arithmetic.step()
             val coefficient = checkNotNull(remaining[lead]) * inverse
@@ -296,8 +303,22 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
                 accumulate(remaining, shift + degree, (coefficient * value).negated())
             }
             lead = degree(remaining)
+            if (++reductions == ROOT_PREPARATION_BATCH) {
+                reductions = 0
+                yield(null)
+            }
         }
-        return fromTerms(quotient) to fromTerms(remaining)
+        yield(fromTerms(quotient) to fromTerms(remaining))
+    }.iterator())
+
+    private suspend fun <T : Any> SequenceScope<T?>.remainder(
+        dividend: RationalPolynomial,
+        divisor: RationalPolynomial,
+    ): RationalPolynomial {
+        if (!dividend.sparse && !divisor.sparse) return divide(dividend, divisor).second
+        arithmetic.step()
+        val division = prepareSparseDivision(dividend, divisor)
+        return resume(division).second
     }
 
     private fun evaluateSparse(coefficients: List<BigFraction>, at: BigFraction): BigFraction {
@@ -393,6 +414,43 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         return@operation result
     }
 
+    fun prepareSquareFree(value: RationalPolynomial): Iterator<RationalPolynomial?> =
+        arithmetic.execution.iterator(sequence {
+            if (value.degree <= 0 || !value.sparse) {
+                yield(squareFree(value))
+                return@sequence
+            }
+            var dividend = value
+            var divisor = derivative(value)
+            arithmetic.step()
+            while (!divisor.isZero) {
+                arithmetic.step()
+                val remainder = remainder(dividend, divisor)
+                dividend = divisor
+                divisor = remainder
+                yield(null)
+            }
+            val common = monic(dividend)
+            arithmetic.step()
+            val (quotient, remainder) = resume(prepareSparseDivision(value, common))
+            require(remainder.isZero) { "nonexact square-free polynomial division" }
+            yield(monic(quotient))
+        }.iterator())
+
+    fun prepareSquareFreeSturm(value: RationalPolynomial): Iterator<List<RationalPolynomial>?> =
+        arithmetic.execution.iterator(sequence {
+            require(value.degree > 0)
+            val result = mutableListOf(value, derivative(value))
+            while (true) {
+                arithmetic.step()
+                val remainder = remainder(result[result.lastIndex - 1], result.last())
+                if (remainder.isZero) break
+                result.add(scale(remainder, BigFraction.MINUS_ONE))
+                yield(null)
+            }
+            yield(result)
+        }.iterator())
+
     private fun variations(sequence: List<RationalPolynomial>, at: BigFraction): Int {
         var previous = 0
         var result = 0
@@ -424,7 +482,13 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             val root = polynomial[0].negated() * polynomial[1].reciprocal()
             return@operation listOf(RationalInterval(root, root))
         }
-        val sequence = sturm(polynomial)
+        return@operation prepareIsolation(polynomial, sturm(polynomial)).complete()
+    }
+
+    fun prepareIsolation(
+        polynomial: RationalPolynomial,
+        sequence: List<RationalPolynomial>,
+    ): Iterator<List<RationalInterval>?> = arithmetic.execution.iterator(sequence {
         var bound = BigFraction.ONE
         val leading = polynomial[polynomial.degree].reciprocal()
         polynomial.forEachCoefficient { degree, coefficient ->
@@ -438,7 +502,12 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         }
         val pending = mutableListOf(RationalInterval(bound.negated(), bound))
         val roots = mutableListOf<RationalInterval>()
+        var intervals = 0
         while (pending.isNotEmpty()) {
+            if (++intervals == ROOT_PREPARATION_BATCH) {
+                intervals = 0
+                yield(null)
+            }
             arithmetic.step()
             val interval = pending.removeAt(pending.lastIndex)
             val count = countOpen(sequence, interval)
@@ -454,7 +523,22 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             pending.add(RationalInterval(midpoint, interval.upper))
             pending.add(RationalInterval(interval.lower, midpoint))
         }
-        return@operation roots.sortedWith { left, right -> left.lower.compareTo(right.lower) }
+        yield(roots.sortedWith { left, right -> left.lower.compareTo(right.lower) })
+    }.iterator())
+
+    private suspend fun <T : Any, R : Any> SequenceScope<R?>.resume(cursor: Iterator<T?>): T {
+        while (true) {
+            cursor.next()?.let { return it }
+            yield(null)
+        }
+    }
+
+    private fun <T : Any> Iterator<T?>.complete(): T {
+        while (true) next()?.let { return it }
+    }
+
+    private companion object {
+        const val ROOT_PREPARATION_BATCH = 32
     }
 
     fun refine(polynomial: RationalPolynomial, interval: RationalInterval): RationalInterval =

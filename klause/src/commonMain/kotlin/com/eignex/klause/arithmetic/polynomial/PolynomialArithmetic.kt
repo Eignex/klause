@@ -291,6 +291,27 @@ internal class PolynomialArithmetic(
         return@operation determinant(matrix(a, b, 0))
     }
 
+    fun prepareResultant(left: Polynomial, right: Polynomial, variable: Int): Iterator<Polynomial?> =
+        execution.iterator(sequence {
+            step()
+            if (left.isZero || right.isZero) {
+                yield(Polynomial.ZERO)
+                return@sequence
+            }
+            val a = coefficients(left, variable)
+            val b = coefficients(right, variable)
+            if (a.lastIndex == 0 || b.lastIndex == 0) {
+                yield(if (a.lastIndex == 0) power(a[0], b.lastIndex) else power(b[0], a.lastIndex))
+                return@sequence
+            }
+            val determinant = prepareDeterminant(matrix(a, b, 0))
+            while (true) {
+                val stage = determinant.next()
+                yield(stage)
+                if (stage != null) return@sequence
+            }
+        }.iterator())
+
     fun principalSubresultants(left: Polynomial, right: Polynomial, variable: Int): List<Polynomial> =
         execution.operation {
             subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, null) } }
