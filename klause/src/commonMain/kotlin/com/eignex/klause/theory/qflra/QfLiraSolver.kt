@@ -40,6 +40,7 @@ import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.differenceFragmentOf
+import com.eignex.klause.solver.result.HintIndexOutcome
 import com.eignex.klause.solver.result.SmtStatsSink
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentCheck
@@ -417,6 +418,7 @@ class ExactLiraSearchComponent internal constructor(
         pointHintCacheable = rows.none { it.form.hasBooleanTerms }
         pointHintStop = stop
         return variables.toIntArray() to SearchCandidateHints { variable ->
+            if (pointHintRows == null) return@SearchCandidateHints null
             observeCompleteStage("POINT_HINT_CONSULTED")
             if (!partialPointHintAvailable()) {
                 observeCompleteStage("POINT_HINT_UNAVAILABLE")
@@ -848,6 +850,10 @@ class ExactLiraSearchComponent internal constructor(
             } else null
             integerDifference = differenceFragment?.let {
                 IntegerDifferencePropagation.prepare(it, model.numBoolVars, finiteIntVars.isEmpty(), lpStop)
+            }
+            if (integerDifference != null && pointHintRows != null) {
+                releasePartialPointHints()
+                smtStats?.hintUsage?.index(HintIndexOutcome.NO_PROVIDER)
             }
             val needsLp = integerDifference == null || finiteIntVars.isNotEmpty()
             if ((needsLp && !installSource()) || operationStop()) {
