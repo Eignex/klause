@@ -63,6 +63,7 @@ internal fun exactBasisReplayProbe(
         return result
     }
     probe("tight", 45_000L)
+    probe("medium", 400_000L)
     val generous = probe("full", 10_000_000L)
     val duplicate = opposite.first()
     if (model.n == 32 && maxDenominator <= 20 && duplicate >= 0 && !selected[duplicate]) {
