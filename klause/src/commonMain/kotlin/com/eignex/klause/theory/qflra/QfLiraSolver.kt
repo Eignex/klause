@@ -1664,6 +1664,10 @@ class ExactLiraSearchComponent internal constructor(
                 return ComponentResult.Consistent
             }
         }
+        // Grounded Boolean rows already expose bound conflicts through the propagator.
+        if (model.numRealVars == 0 && model.numIntVars == 0 && bools.any { it == UNASSIGNED }) {
+            return ComponentResult.Consistent
+        }
         if (!context.consumeCheck()) return ComponentResult.Indeterminate
         val retained = retainedLpPoint
         if (retained != null && (model.numIntVars == 0 || model.numRealVars > 0) &&
