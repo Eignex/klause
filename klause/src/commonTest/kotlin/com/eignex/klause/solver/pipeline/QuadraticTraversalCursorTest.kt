@@ -95,7 +95,10 @@ class QuadraticTraversalCursorTest {
                 }.iterator()
             }
         }
-        val publish: (QuadraticBranchResult) -> Boolean = { completed++; true }
+        val publish: (QuadraticBranchResult) -> Boolean = {
+            completed++
+            true
+        }
         cursor.use {
             assertNull(cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, 1, publish))
             assertEquals(0, completed)
