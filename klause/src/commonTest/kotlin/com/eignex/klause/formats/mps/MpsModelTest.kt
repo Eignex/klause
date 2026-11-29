@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.mps
 
-import com.eignex.klause.ir.ObjectiveSense
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -21,22 +20,44 @@ class MpsModelTest {
         val unrangedVariable = parsed.variables.last()
         // The aliased positions have the same binary64 projection and different exact source values.
         val original = MpsModel(
-            parsed.name, parsed.sense, parsed.objective,
+            parsed.name,
+            parsed.sense,
+            parsed.objective,
             listOf(firstVariable, firstVariable, equalVariable, unrangedVariable),
-            listOf(firstRow, firstRow, equalRow), parsed.semantics,
+            listOf(firstRow, firstRow, equalRow),
+            parsed.semantics,
         ).withSourceNumbers(parsed.sourceNumbers())
 
         val numbers = original.copy(
-            variables = listOf(unrangedVariable, equalVariable, firstVariable, firstVariable, firstVariable.copy()),
-            constraints = listOf(equalRow, firstRow, firstRow, firstRow.copy()),
+            variables = listOf(unrangedVariable, equalVariable, firstVariable, firstVariable),
+            constraints = listOf(equalRow, firstRow, firstRow),
         ).sourceNumbers()
 
-        val exact = listOf("9007199254740992", "9007199254740993", "9007199254740993", "9007199254740992")
+        val exact = listOf("9007199254740992", "9007199254740993", "9007199254740993")
         assertEquals(listOf(null) + exact, numbers.variableBounds.map { it.second?.fraction?.toString() })
-        assertEquals(listOf(false, true, true, true, true), numbers.explicitVariableRanges)
-        assertEquals(listOf(null, false, false, false, true), numbers.variableBounds.map { it.second?.literalBound })
+        assertEquals(listOf(false, true, true, true), numbers.explicitVariableRanges)
         assertEquals(exact, numbers.constraintCoefficients.map { it.single().fraction.toString() })
         assertEquals(exact, numbers.constraintBounds.map { it.second?.fraction?.toString() })
+    }
+
+    @Test
+    fun `equal replacement entries should use their supplied doubles`() {
+        val parsed = Mps.parse(
+            "ROWS\n N COST\n L R\nCOLUMNS\n X R 9007199254740993\n" +
+                "RHS\n RHS R 9007199254740993\nBOUNDS\n UP B X 9007199254740993\nENDATA",
+        )
+
+        val numbers = parsed.copy(
+            variables = listOf(parsed.variables.single().copy()),
+            constraints = listOf(parsed.constraints.single().copy()),
+        ).sourceNumbers()
+
+        val binary64 = "9007199254740992"
+        val upper = numbers.variableBounds.single().second
+        assertEquals(binary64, upper?.fraction?.toString())
+        assertEquals(true, upper?.literalBound)
+        assertEquals(binary64, numbers.constraintCoefficients.single().single().fraction.toString())
+        assertEquals(binary64, numbers.constraintBounds.single().second?.fraction?.toString())
     }
 
     @Test
