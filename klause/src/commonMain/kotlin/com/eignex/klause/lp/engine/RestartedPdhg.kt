@@ -26,7 +26,7 @@ internal class RestartedPdhg private constructor(private val model: LpModel) {
     private var average = Iterate(model.n, model.m)
     private var nextAverage = Iterate(model.n, model.m)
     private val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
-    private val stepWork = 2L * entries + 2L * model.n + 3L * model.m
+    private val stepWork = 1L + 2L * entries + 2L * model.n + 3L * model.m
     private val averageWork = model.n.toLong() + 2L * model.m
     private var epochLength = 0L
     private var iterations = 0L
@@ -45,6 +45,7 @@ internal class RestartedPdhg private constructor(private val model: LpModel) {
             rowCost[row] = checked(model.costD(slack))
             val lower = view.lower(slack)
             val upper = view.upper(slack)
+            checkInterval(lower, upper)
             val side = 0.0.coerceIn(lower, upper)
             rhsMagnitude = maxOf(rhsMagnitude, abs(checked(rhs[row] - side)))
         }
@@ -53,6 +54,7 @@ internal class RestartedPdhg private constructor(private val model: LpModel) {
             budget.poll()
             val lower = view.lower(column)
             val upper = view.upper(column)
+            checkInterval(lower, upper)
             columnLower[column] = lower
             columnUpper[column] = upper
             val initial = if (warm == null) 0.0 else checked(warm.primal[column] - model.loShiftD(column))
@@ -204,7 +206,8 @@ internal class RestartedPdhg private constructor(private val model: LpModel) {
         val merit = pendingRestart ?: return
         val refreshWork = entries + model.n + 2L * model.m
         budget.requireWork(stepWork + refreshWork)
-        if (takeStep(average, next, budget) < merit) {
+        val useAverage = takeStep(average, next, budget) < merit
+        if (useAverage) {
             budget.start(refreshWork)
             // The average activity is used for selection only. A restart restores A x directly.
             for (row in 0 until model.m) {
@@ -222,7 +225,9 @@ internal class RestartedPdhg private constructor(private val model: LpModel) {
                 budget.poll()
                 checked(nextAverage.activity[row])
             }
-            budget.check()
+        }
+        budget.check()
+        if (useAverage) {
             average.activity = nextAverage.activity.also { nextAverage.activity = average.activity }
             current = average.also { average = current }
         }
@@ -279,6 +284,12 @@ private fun diagonalStep(magnitude: Double, numerator: Double): Double {
 }
 
 private fun scaledSide(side: Double, step: Double): Double = if (side.isFinite()) checked(side * step) else side
+
+private fun checkInterval(lower: Double, upper: Double) {
+    if (!(lower <= upper) || lower == Double.POSITIVE_INFINITY || upper == Double.NEGATIVE_INFINITY) {
+        throw PdhgInterrupted(PdhgStop.NUMERICAL)
+    }
+}
 
 private fun relativeChange(a: Double, b: Double): Double {
     val scale = maxOf(1.0, abs(a), abs(b))

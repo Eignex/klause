@@ -2,6 +2,8 @@ package com.eignex.klause.bench.profile
 
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
@@ -9,6 +11,8 @@ import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.formats.opb.Opb
 import com.eignex.klause.formats.opb.toProblem
 import com.eignex.klause.formats.xcsp3.Xcsp3
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
@@ -17,6 +21,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatEvidenceModel
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -36,9 +41,9 @@ import com.eignex.klause.lp.engine.ceilLong
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.certifyLpIntegerBoundOnly
 import com.eignex.klause.lp.engine.hasIntegralObjective
-import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -49,6 +54,7 @@ import com.eignex.klause.util.PollStride
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.toLongExact
 import java.io.DataOutputStream
 import java.io.File
 import java.io.OutputStream
@@ -89,40 +95,60 @@ internal object RootMultiplierProfile {
         val query = containing or ExecutionControl.after(options.getValue("root-ms").toLong().milliseconds)
         val work = options.getValue("producer-work").toLong()
         val warmWork = options.getValue("warm-work").toLong()
-        val simplex = if (warmWork > 0L || options.getValue("producer") == "simplex") {
-            RevisedSimplex(model, query, pricing = LpPricingOptions(basisWorkLimit = maxOf(work, warmWork)))
+        val useSimplex = options.getValue("producer") == "simplex"
+        val warm = if (warmWork > 0L) prepareWarm(model, warmWork, query) else null
+        val simplex = warm?.simplex ?: if (useSimplex) {
+            RevisedSimplex(model, query, pricing = LpPricingOptions(basisWorkLimit = work))
         } else null
         val prepWork = simplex?.takePendingPreparationWork() ?: 0L
-        val warm = if (warmWork > prepWork) {
-            requireNotNull(simplex).withFloatAllowance(LpFloatAllowance(warmWork - prepWork, Int.MAX_VALUE)) {
-                simplex.solve()
-            }
-        } else null
-        val warmNs = queryStarted.elapsedNow().inWholeNanoseconds
-        val warmSpent = if (warmWork > 0L) prepWork + (simplex?.lastWorkOps ?: 0L) else 0L
         val consumer = BoundConsumer(model, input.slack, relaxation.objectiveConstant,
             options.getValue("check-work").toLong(), query, queryStarted)
-        consumer.check(DoubleArray(model.m), baseline = true)
+        consumer.check(baseline = true) { DoubleArray(model.m) }
         try {
-            val setup = if (warmWork == 0L) prepWork else 0L
-            if (options.getValue("producer") == "simplex") {
-                runSimplex(requireNotNull(simplex), work, setup, query, consumer)
+            if (useSimplex) {
+                runSimplex(requireNotNull(simplex), work, prepWork, query, consumer)
             } else {
                 simplex?.close()
-                runPdhg(model, warm, work, query, consumer)
+                runPdhg(model, warm?.result, work, query, consumer)
             }
         } finally {
             simplex?.close()
         }
         println("c warmRequested=${warmWork > 0L}")
-        println("c warmUsable=${warm != null}")
-        println("c warmNs=${if (warmWork > 0L) warmNs else 0L}")
-        println("c warmWork=$warmSpent")
+        println("c warmUsable=${warm?.result != null}")
+        println("c warmBasisAdopted=${warm?.simplex != null}")
+        println("c warmNs=${warm?.nanos ?: 0L}")
+        println("c warmWork=${warm?.work ?: 0L}")
         consumer.report()
         val searchStart = Monotonic.markNow()
         runSearch(input, consumer, options.getValue("seed").toLong(), options.getValue("nodes").toLong(), containing)
         println("c searchNs=${searchStart.elapsedNow().inWholeNanoseconds}")
         println("c profileElapsedNs=${started.elapsedNow().inWholeNanoseconds}")
+    }
+
+    private fun prepareWarm(model: LpModel, grant: Long, stop: ExecutionControl): WarmStart {
+        val start = Monotonic.markNow()
+        val target = requireNotNull(model.exactState)
+        val original = target.model.objective
+        val changed = (0 until model.n).firstOrNull { model.costD(it) != 0.0 }
+        val costs = List(model.numVars) { if (it == changed) ExactLpNumber.of(0L) else original.cost(it) }
+        val edit = LpExactState(target.baseModel.withObjective(original.withCosts(costs)), rows = target.rows)
+        val meter = LpProjectionMeter(workLimit = grant, cancellation = stop)
+        val previousModel = edit.toWorkingModel(meter) ?: return WarmStart(null, null, meter.work,
+            start.elapsedNow().inWholeNanoseconds)
+        val solver = RevisedSimplex(previousModel, stop)
+        var work = meter.work + solver.takePendingPreparationWork()
+        val solved = if (work < grant && !stop()) {
+            solver.withFloatAllowance(LpFloatAllowance(grant - work, Int.MAX_VALUE)) { solver.solve() }
+        } else null
+        work += solver.lastWorkOps + solver.lastMetrics.preparationOps
+        if (!solver.adopt(target, stop)) {
+            work += solver.takePendingPreparationWork()
+            solver.close()
+            return WarmStart(null, solved, work, start.elapsedNow().inWholeNanoseconds)
+        }
+        work += solver.takePendingPreparationWork()
+        return WarmStart(solver, solved, work, start.elapsedNow().inWholeNanoseconds)
     }
 
     private fun runSimplex(
@@ -143,12 +169,12 @@ internal object RootMultiplierProfile {
             for (step in 1..CHECKPOINTS) {
                 if (stop()) break
                 val target = checkpoint(allowance, step)
-                if (target <= simplex.currentWork) continue
-                when (val next = cursor.advance(target - simplex.currentWork)) {
-                    LpSolveStep.Paused -> consumer.check(simplex.pausedDualProposal(stop))
+                if (target <= cursor.work) continue
+                when (val next = cursor.advance(target - cursor.work)) {
+                    LpSolveStep.Paused -> consumer.check { simplex.pausedDualProposal(stop) }
                     is LpSolveStep.Completed -> {
                         result = next.value
-                        consumer.check(result?.duals)
+                        consumer.check { result?.duals }
                         break
                     }
                 }
@@ -157,7 +183,9 @@ internal object RootMultiplierProfile {
         println("c producerStop=${simplex.lastTermination ?: if (stop()) "CANCELLED" else "WORK"}")
         println("c producerWork=${simplex.currentWork + preparation + simplex.lastMetrics.preparationOps}")
         println("c simplexPivots=${simplex.lastPivots}")
+        println("c simplexFactorEntries=${simplex.lastMetrics.factorEntriesBuilt}")
         println("c simplexOptimalCandidate=${result?.optimal == true}")
+        println("c simplexWarmStarted=${result?.warmStarted == true}")
         println("c simplexLuMaxFill=${result?.luMaxFill}")
     }
 
@@ -175,6 +203,7 @@ internal object RootMultiplierProfile {
         var restarts = 0L
         var termination = opening.stop
         if (producer != null) {
+            if (warm != null) consumer.check { producer.multipliers(stop) }
             for (step in 1..CHECKPOINTS) {
                 if (stop()) break
                 val target = checkpoint(grant, step)
@@ -185,8 +214,8 @@ internal object RootMultiplierProfile {
                 restarts += progress.restarts
                 termination = progress.stop
                 if (progress.iterations > 0 || progress.restarts > 0) {
-                    consumer.check(producer.multipliers(stop))
-                    consumer.check(producer.multipliers(stop, averaged = true))
+                    consumer.check { producer.multipliers(stop) }
+                    consumer.check { producer.multipliers(stop, averaged = true) }
                 }
                 if (termination == PdhgStop.CANCELLED || termination == PdhgStop.NUMERICAL) break
             }
@@ -211,27 +240,26 @@ internal object RootMultiplierProfile {
             println("s UNKNOWN")
             return
         }
-        var floorReads = 0L
-        val baked = input.problem.bake(stop)
+        val floor = finiteObjectiveFloor(input, consumer.bound)
+        if (floor != null) consumer.consumeFloor()
+        val baked = (floor ?: input.problem).bake(stop)
         val result = BacktrackSolver(baked).minimize(input.objective,
             BacktrackPresets.satOptimized(randomSeed = seed, cancellation = stop).copy(
                 maxInstructions = nodes,
                 lpConfig = null,
                 lpPlan = LpPlan(),
-                objectiveLowerBoundSupplier = {
-                    floorReads++
-                    consumer.bound?.lowerBoundDouble() ?: Double.NEGATIVE_INFINITY
-                },
             ),
         )
         println("c nativeResult=${result::class.simpleName}")
+        println("c nativeStrictWorkingModel=${input.slack != null}")
         println("c searchNodes=${result.stats.search.nodes.sum}")
-        println("c sourceFloorReads=$floorReads")
+        println("c sourceFloorApplied=${floor != null && consumer.bound != null}")
         val candidate = result.assignment?.let(input.witness)
         println("c witnessRejected=${result.assignment != null && candidate == null}")
         val minimizedObjective = candidate?.objective?.let { if (input.maximize) it.negated() else it }?.let {
             it * BigFraction.ofLong(input.objectiveScale)
         }
+        if (minimizedObjective != null) consumer.consumeFloor()
         val rootCloses = minimizedObjective != null && consumer.bound?.let { it >= minimizedObjective } == true
         val contradiction = minimizedObjective != null && consumer.bound?.let { it > minimizedObjective } == true
         println("c undercutsCheckedRoot=$contradiction")
@@ -242,15 +270,57 @@ internal object RootMultiplierProfile {
         }
         val verdict = when {
             candidate == null && result.assignment != null -> "UNKNOWN"
-            result is MinimizeResult.Optimal -> "OPTIMUM FOUND"
-            result is MinimizeResult.Infeasible -> "UNSATISFIABLE"
+            result is MinimizeResult.Optimal && input.slack == null -> "OPTIMUM FOUND"
+            result is MinimizeResult.Infeasible && input.slack == null -> "UNSATISFIABLE"
             candidate != null -> "SATISFIABLE"
             else -> "UNKNOWN"
         }
         println("s $verdict")
+        println("c firstSearchConsumptionNs=${consumer.firstSearchConsumptionNs}")
     }
 
     private const val CHECKPOINTS = 12
+}
+
+private data class WarmStart(val simplex: RevisedSimplex?, val result: FloatLpResult?, val work: Long, val nanos: Long)
+
+// The root LP is already sealed. Both finite search controls receive the same redundant objective row.
+private fun finiteObjectiveFloor(input: Input, checked: BigFraction?): Problem? {
+    val objective = input.objective
+    val problem = input.problem
+    if (input.slack != null || problem.numRealVars != 0 || problem.intBounds.hasOpenSides) return null
+    val booleans = objective.boolWeights
+    val integers = objective.intCoefficients
+    val boolIds = booleans.indices.filter { booleans[it] != 0L }
+    val intIds = integers.indices.filter { integers[it] != 0L }
+    if (boolIds.isEmpty() == intIds.isEmpty()) return null
+    val box = if (intIds.isEmpty()) {
+        boolIds.fold(BigFraction.ZERO) { value, id -> value + BigFraction.ofLong(minOf(booleans[id], 0L)) }
+    } else {
+        intIds.fold(BigFraction.ZERO) { value, id ->
+            val coefficient = integers[id]
+            val endpoint = if (coefficient > 0L) problem.intBounds.lower(id) else problem.intBounds.upper(id)
+            value + BigFraction.ofLong(coefficient) * BigFraction.ofLong(endpoint)
+        }
+    }
+    val offset = BigFraction.ofLong(objective.constant)
+    val projected = checked?.minus(offset)?.takeIf { it > box } ?: box
+    val lower = projected.ceilInteger()
+    val row = if (intIds.isEmpty()) {
+        PseudoBoolean(Array(boolIds.size) { bigIntOf(booleans[boolIds[it]]) },
+            IntArray(boolIds.size) { Lit.make(boolIds[it], true) }, PbOp.GE, lower)
+    } else {
+        val ids = intIds.toIntArray()
+        if (lower >= bigIntOf(Long.MIN_VALUE) && lower <= bigIntOf(Long.MAX_VALUE)) {
+            Linear(LongArray(ids.size) { integers[ids[it]] }, ids, LinearOp.GE, lower.toLongExact())
+        } else {
+            Linear(ids, Array(ids.size) { bigIntOf(integers[ids[it]]) }, LinearOp.GE, lower)
+        }
+    }
+    val factors = problem.factors + row
+    val mask = (problem.impliedFactorMask ?: BooleanArray(problem.numFactors)).copyOf(factors.size)
+    mask[mask.lastIndex] = true
+    return problem.withFactors(factors, mask)
 }
 
 private class BoundConsumer(
@@ -263,12 +333,14 @@ private class BoundConsumer(
 ) {
     private val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n]
     private val units = entries.toLong() + model.numVars + model.m
+    private val integral = slack == null && model.hasIntegralObjective()
     private val limits = ReconstructionLimits(maxCoordinates = model.numVars, maxEntries = entries + model.m,
         maxAllocation = 256L * 1024L * 1024L)
     private var work = 0L
     private var nanos = 0L
     private var attempts = 0
     private var duplicates = 0
+    private var snapshotDeclines = 0
     private var accepted = 0
     private var openDeclines = 0
     private var last: DoubleArray? = null
@@ -276,22 +348,23 @@ private class BoundConsumer(
     private var firstAcceptedNs: Long? = null
     private var firstImprovingNs: Long? = null
     private val trajectory = ArrayList<String>()
+    var firstSearchConsumptionNs: Long? = null
+        private set
     var bound: BigFraction? = null
         private set
 
-    fun check(duals: DoubleArray?, baseline: Boolean = false) {
-        if (duals == null || stop() || work >= grant) return
-        if (model.m > grant - work) return
+    fun check(baseline: Boolean = false, proposal: () -> DoubleArray?) {
+        val scan = 2L * model.m
+        if (stop() || work >= grant || scan > grant - work) return
         val before = Monotonic.markNow()
-        work += model.m.toLong()
+        work += scan
         if (!baseline) attempts++
-        if (last?.contentEquals(duals) == true) {
-            duplicates++
-            nanos += before.elapsedNow().inWholeNanoseconds
-            return
+        val duals = proposal()
+        val acceptedBound = when {
+            duals == null -> null.also { snapshotDeclines++ }
+            last?.contentEquals(duals) == true -> null.also { duplicates++ }
+            else -> checked(duals).also { last = duals }
         }
-        last = duals
-        val acceptedBound = checked(duals)
         nanos += before.elapsedNow().inWholeNanoseconds
         if (acceptedBound == null || stop()) return
         val candidate = acceptedBound + BigFraction.ofLong(constant)
@@ -322,7 +395,7 @@ private class BoundConsumer(
             if (result.bound == null && result.metrics.dualRejection != null) openDeclines++
             result.bound?.value
         } ?: return null
-        return if (model.hasIntegralObjective()) exact.ceilLong()?.let(BigFraction::ofLong) ?: exact else exact
+        return if (integral) exact.ceilLong()?.let(BigFraction::ofLong) ?: exact else exact
     }
 
     fun report() {
@@ -333,11 +406,18 @@ private class BoundConsumer(
         println("c checkedTrajectory=${trajectory.joinToString(",")}")
         println("c checkAttempts=$attempts")
         println("c checkDuplicate=$duplicates")
+        println("c snapshotDeclines=$snapshotDeclines")
         println("c checkAccepted=$accepted")
         println("c openSideDeclines=$openDeclines")
         println("c checkWork=$work")
         println("c checkNs=$nanos")
         println("c rootElapsedNs=${start.elapsedNow().inWholeNanoseconds}")
+    }
+
+    fun consumeFloor() {
+        if (bound != null && firstSearchConsumptionNs == null) {
+            firstSearchConsumptionNs = start.elapsedNow().inWholeNanoseconds
+        }
     }
 }
 
@@ -406,9 +486,10 @@ private fun parseMps(source: String, policy: String): Input {
             else BigFraction.of(sample.exactIntValue(column.id), BIG_ONE)
         }
         original.checkMpsWitness(values)?.let { witness ->
-            Witness(requireNotNull(witness.objective), compiled.columns.zip(witness.values).joinToString(" ", prefix = "v ") {
-                (column, value) -> "${column.name}=$value"
-            })
+            val point = compiled.columns.zip(witness.values).joinToString(" ", prefix = "v ") { (column, value) ->
+                "${column.name}=$value"
+            }
+            Witness(requireNotNull(witness.objective), point)
         }
     }
 }

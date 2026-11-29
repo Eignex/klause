@@ -56,9 +56,14 @@ internal object RootMultiplierAdapter : BenchSuite {
         val format = Format.valueOf(case.attributes.getValue("format"))
         val budget = Budget(parameters.getValue("timeout-ms").toLong())
         val input = LabInputs.path(case.inputs.single(), context).toFile()
-        val profile = CorpusFetcher.workspaceRoot().resolve("klause/build/lp-profile/jvm")
+        val root = CorpusFetcher.workspaceRoot()
+        val profile = root.resolve("klause/build/lp-profile/jvm")
         val libraries = requireNotNull(profile.resolve("lib").listFiles()).filter { it.isFile && it.extension == "jar" }
             .sortedBy { it.name }
+        val installed = root.resolve("klause-bench/build/install/klause-bench/lib")
+        val solver = requireNotNull(installed.listFiles()).single {
+            it.isFile && it.name.startsWith("klause-jvm-") && it.extension == "jar"
+        }
         val classes = profile.resolve("classes")
         val javaHome = File(System.getProperty("java.home"))
         val javaOptions = listOf("-Xmx${parameters.getValue("heap-mib")}m", "-XX:ActiveProcessorCount=1",
@@ -66,7 +71,7 @@ internal object RootMultiplierAdapter : BenchSuite {
         val environment = System.getenv() + ("KLAUSE_DEBUG" to "false")
         val identities = ComparisonProvenance.capture(classes, libraries)
         val provenance = BuildProvenance(
-            NativeCliBuild.treeIdentity(profile).filterKeys { it.startsWith("lib/") },
+            SolveEvidence.fileHashes((listOf(solver) + libraries).associateBy { "lib/${it.name}" }),
             NativeCliBuild.treeIdentity(javaHome),
             runtimeOptions(environment) + ("javaOptions" to javaOptions.joinToString(" ")),
             System.getProperty("os.name"), System.getProperty("os.arch"), identities.retained,
@@ -84,7 +89,7 @@ internal object RootMultiplierAdapter : BenchSuite {
             "mps-policy" to (parameters["param.multiplier-mps-policy"] ?: "exact"),
         )
         val baseCommand = listOf(javaHome.resolve("bin/java").absolutePath) + javaOptions + listOf(
-            "-cp", (listOf(classes) + libraries).joinToString(File.pathSeparator) { it.absolutePath },
+            "-cp", (listOf(solver, classes) + libraries).joinToString(File.pathSeparator) { it.absolutePath },
             "com.eignex.klause.bench.profile.RootMultiplierProfile",
         )
         val invocation = invoke(input, budget, case, report.toFile(), environment, baseCommand, settings)
@@ -95,29 +100,33 @@ internal object RootMultiplierAdapter : BenchSuite {
             "libraryFingerprint" to identities.libraryFingerprint,
         ) + settings.filterKeys { it != "producer" }
         val reportedHash = invocation.stats["sourceSha256"]
+        val resources = LabRuntime.resourceMetrics(report)
         val record = SolveRecord(
             case.attributes.getValue("problem"), "klause", "root-multipliers", case.resources.cpus,
             parameters.getValue("seed").toLong(), budget.timeoutMillis, "optimize",
             invocation.stats["maximize"] == "true", invocation.feasible, invocation.objective,
-            invocation.timeToBestMs, invocation.timeToFirstFeasibleMs, invocation.proven,
-            stats = invocation.stats + ("producer" to producer),
+            timeToBestMs = null, proven = invocation.proven,
+            stats = invocation.stats + ("producer" to producer) + resources.associate { it.name to it.value.toString() },
             gitSha = revision, timestamp = timestamp, command = invocation.command, buildProvenance = provenance,
             buildFingerprint = provenance.fingerprint, elapsedMs = invocation.elapsedMs,
             sourceHashes = reportedHash?.let { mapOf("model" to it) }.orEmpty(),
-            finalWitness = SolveEvidence.finalWitness(format, invocation.stdout), exactObjective = invocation.exactObjective,
+            finalWitness = SolveEvidence.finalWitness(format, invocation.stdout),
+            exactObjective = invocation.exactObjective,
             comparisonControls = controls, stderr = invocation.stderr, stderrComplete = invocation.stderrComplete,
             stderrCapture = invocation.stderrCapture,
         )
         val failure = KlauseLabSuite.failure(record) ?: when {
             reportedHash == null -> "Root profile did not report a source identity"
-            invocation.stats["witnessRejected"] == "true" -> "Native source witness checking declined the assignment"
-            invocation.stats["undercutsCheckedRoot"] == "true" -> "Source point is better than the checked root bound"
+            invocation.stats["witnessRejected"] == "true" -> "Native source checking declined the point"
+            invocation.stats["undercutsCheckedRoot"] == "true" -> "Source point is better than the checked bound"
             else -> null
         }
-        Files.writeString(report.resolve("solve-record.json"), Reports.json.encodeToString(SolveRecord.serializer(), record))
+        Files.writeString(report.resolve("solve-record.json"),
+            Reports.json.encodeToString(SolveRecord.serializer(), record))
         return BenchResult(case.id, if (failure == null) BenchStatus.SUCCESS else BenchStatus.FAILED,
-            metrics = KlauseLabSuite.metrics(record) + LabRuntime.resourceMetrics(report), artifacts = context.artifacts(),
-            details = Reports.json.encodeToJsonElement(SolveRecord.serializer(), record) as JsonObject, message = failure)
+            metrics = KlauseLabSuite.metrics(record) + resources, artifacts = context.artifacts(),
+            details = Reports.json.encodeToJsonElement(SolveRecord.serializer(), record) as JsonObject,
+            message = failure)
     }
 
     private fun integerParameter(case: BenchCase, name: String, default: Long, minimum: Long): String =

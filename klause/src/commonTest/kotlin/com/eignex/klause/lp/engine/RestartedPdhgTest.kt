@@ -82,4 +82,19 @@ class RestartedPdhgTest {
         assertEquals(total.restarts, part.restarts + remainder.restarts)
         assertContentEquals(first.multipliers(ExecutionControl.Never), second.multipliers(ExecutionControl.Never))
     }
+
+    @Test
+    fun `a stopped restart keeps its pending decision`() {
+        val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE)
+        val producer = assertNotNull(RestartedPdhg.open(model, ExecutionControl.Never, 1000L).producer)
+        producer.advance(ExecutionControl.Never, 1000L, 15)
+        var polls = 0
+
+        val interrupted = producer.advance(ExecutionControl { ++polls >= 8 }, 1000L, 1)
+        val resumed = producer.advance(ExecutionControl.Never, 1000L, 1)
+
+        assertEquals(PdhgStop.CANCELLED, interrupted.stop)
+        assertEquals(0, interrupted.restarts)
+        assertEquals(1, resumed.restarts)
+    }
 }
