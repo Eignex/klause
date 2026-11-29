@@ -28,7 +28,8 @@ class PortfolioProofCoverageTest {
                 clock += 100.milliseconds
             }
             val observed = if (arm == 0) object : ResumableSearch by search {
-                override val stats: SolveStats get() = SolveStats(ls = LocalSearchStats(incumbentViolation = 1.0))
+                override val stats: SolveStats get() = SolveStats(ls = LocalSearchStats(
+                    moves = SumResult(search.work.toDouble()), incumbentViolation = 1.0))
             } else search
             trackingWorker("worker$arm", arm, observed).also { if (arm == 0) it.family = ArmFamily.LocalSearch }
         }
