@@ -13,7 +13,9 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.InstructionSlicedSolve
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.Session
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.SolverParams
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
@@ -62,7 +64,7 @@ internal class FiniteTranscendentalWorker(
             PolynomialCondition(root.rational.bools, root.rational.lower + openPins, root.rational.upper + openPins),
             root.lowerStrict, root.upperStrict,
         )
-        backtrackParams(condition, controls, ::captureForHeuristic)
+        backtrackParams(condition, controls, capture)
     }
 
     private fun backtrackParams(
@@ -77,7 +79,7 @@ internal class FiniteTranscendentalWorker(
             cancellation = controls.cancellation.withAccounting(cancellation) or cancellation,
             componentFactory = {
                 listOf(TranscendentalSearchComponent(model.problem, service, condition, params.maximumDepth,
-                    finiteIntegers = finiteIntegers, capture = capture))
+                    finiteIntegers = finiteIntegers, capture = { finiteSample(capture(it)) }))
             },
         )
     }
@@ -86,7 +88,8 @@ internal class FiniteTranscendentalWorker(
         condition: TranscendentalCondition,
         controls: BacktrackParams,
         capture: (TranscendentalWitness) -> Sample,
-    ): ResumableSolve = BacktrackSolver(finite).resumableSolve(backtrackParams(condition, controls, capture))
+    ): ResumableSolve = BacktrackSolver(finite).resumableSolve(backtrackParams(condition, controls, capture)).publishSource()
+
     private val local by lazy {
         val scoped = strategy.localSearch.withAssumptions(strategy.assumptions)
         scoped.copy(
@@ -104,10 +107,9 @@ internal class FiniteTranscendentalWorker(
         return Assumptions(bools, pins)
     }
 
-    private fun captureForHeuristic(witness: TranscendentalWitness): Sample {
-        val source = capture(witness)
+    private fun finiteSample(source: Sample): Sample {
         if (model.finiteMapping == null) return source
-        // Native scoring and repair index the compact sample. Publication uses the checked source sample.
+        // Branch guidance, scoring and repair all index the compact sample.
         return Sample(source.bools, LongArray(model.finiteIntegerIds.size) {
             source.exactIntValue(model.finiteIntegerIds[it]).toLongExact()
         }).also { it.completedSourceWitness = source }
@@ -118,9 +120,15 @@ internal class FiniteTranscendentalWorker(
         return copy(assignment = checkNotNull(assignment.completedSourceWitness))
     }
 
-    private fun InstructionSlicedSolve.publishSource(): InstructionSlicedSolve {
+    private fun ResumableSolve.publishSource(): ResumableSolve {
         if (model.finiteMapping == null) return this
         val run = this
+        if (run !is InstructionSlicedSolve) {
+            return object : ResumableSolve by run {
+                override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
+                    run.runSlice(global, sliceMillis, sliceNodes)?.publishSource()
+            }
+        }
         return object : InstructionSlicedSolve by run {
             override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
                 run.runSlice(global, sliceMillis, sliceNodes)?.publishSource()
@@ -134,6 +142,16 @@ internal class FiniteTranscendentalWorker(
                 instructionsPerWork: Double,
             ): SolveResult? = run.runScheduledSlice(global, sliceMillis, sliceInstructions, sliceWork,
                 instructionsPerWork)?.publishSource()
+        }
+    }
+
+    private fun <P : SolverParams> Session<P>.publishingSource(): Session<P> {
+        if (model.finiteMapping == null) return this
+        val session = this
+        return object : Session<P> by session {
+            override fun solve(params: P): SolveResult = session.solve(params).publishSource()
+
+            override fun resumableSolve(params: P): ResumableSolve? = session.resumableSolve(params)?.publishSource()
         }
     }
     private val completion = CandidateCompletion { candidate, stop ->
@@ -151,7 +169,7 @@ internal class FiniteTranscendentalWorker(
             root.rational.lower + integers, root.rational.upper + integers,
         ), root.lowerStrict, root.upperStrict)
         when (val result = service.check(scoped, checking)) {
-            is TranscendentalCheckResult.Witness -> Completion.Witness(captureForHeuristic(result.value), work = 1)
+            is TranscendentalCheckResult.Witness -> Completion.Witness(finiteSample(capture(result.value)), work = 1)
             TranscendentalCheckResult.Refuted -> Completion.Refuted(work = 1)
             TranscendentalCheckResult.Unknown -> Completion.Undecided(work = 1)
         }
@@ -160,16 +178,18 @@ internal class FiniteTranscendentalWorker(
     private val objective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
 
     fun solve(engine: FiniteEngine): SolveResult = when (engine) {
-        FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> BacktrackSolver(finite).solve(backtrack)
+        FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> BacktrackSolver(finite).solve(backtrack).publishSource()
         FiniteEngine.LOCAL_SEARCH -> heuristic(localSearch().solve(local)).publishSource()
         FiniteEngine.ALNS -> alns(cancellation)
         FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
     }
 
     fun worker(arm: Int, slot: PortfolioWorkerSlot, identity: ModelIdentity): PortfolioWorker = when (arm) {
-        0 -> PortfolioWorker.of("bt+finite-functions", 0, BacktrackSolver(finite).session(), backtrack, null)
+        0 -> PortfolioWorker.of("bt+finite-functions", 0, BacktrackSolver(finite).session().publishingSource(), backtrack)
             .bindEvidence(identity)
-        1 -> localWorker(slot).bindEvidence(identity, provesResults = false)
+        1 -> PortfolioWorker.of("ls+finite-functions", 1, localSearch().session().publishingSource(), local,
+            withInstructionBudget = { p, units -> p.copy(maxInstructions = minOf(units, p.maxInstructions ?: units)) })
+            .bindEvidence(identity, provesResults = false)
         2 -> {
             val inner = localSearch()
             val session = slot.own(inner.session())
@@ -182,25 +202,6 @@ internal class FiniteTranscendentalWorker(
             ) { stop, instructions -> alns(stop, instructions) }.bindEvidence(identity, provesResults = false)
         }
         else -> error("unknown function arm")
-    }
-
-    private fun localWorker(slot: PortfolioWorkerSlot): PortfolioWorker {
-        val session = localSearch().session()
-        if (model.finiteMapping == null) {
-            return PortfolioWorker.of("ls+finite-functions", 1, session, local, null,
-                withInstructionBudget = { p, units ->
-                    p.copy(maxInstructions = minOf(units, p.maxInstructions ?: units))
-                })
-        }
-        slot.own(session)
-        return PortfolioWorker.ofSolve("ls+finite-functions", 1, countsInstructions = true,
-            resumable = { (session.resumableSolve(local) as InstructionSlicedSolve).publishSource() },
-        ) { stop, instructions ->
-            session.solve(local.withCancellation(stop).copy(
-                maxInstructions = instructions?.let { minOf(it, local.maxInstructions ?: it) }
-                    ?: local.maxInstructions,
-            )).publishSource()
-        }
     }
 
     private fun alns(stop: ExecutionControl, instructions: Long? = null): SolveResult {

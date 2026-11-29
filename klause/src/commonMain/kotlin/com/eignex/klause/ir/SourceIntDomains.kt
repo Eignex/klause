@@ -44,6 +44,12 @@ class SourceIntDomains internal constructor(
         IntDomain(bounds.lower(v), bounds.upper(v))
     }
 
+    internal fun boundedFiniteDomain(v: Int): IntDomain? {
+        require(isClosed(v))
+        if (bounds.lower(v) > bounds.upper(v)) return null
+        return narrowed(finiteDomain(v), v, bounds)
+    }
+
     /** Every column's finite domain, materialized where no box was supplied. */
     fun finiteDomains(): Array<IntDomain> = stated?.copyOf() ?: Array(size, ::finiteDomain)
 
