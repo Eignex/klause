@@ -34,6 +34,11 @@ fun main(args: Array<String>) {
 private object MiniZincPointReplay : BenchSuite {
     private val json = Json { encodeDefaults = true }
     private val array = Regex("""(?m)^([xy])\s*=\s*\[([0-9,\s]+)]\s*;\s*$""")
+    private val flatArray = Regex("""array \[1\.\.(\d+)] of int: (\w+) = \[([\d, -]+)];""")
+    private val flatIndex = Regex("""var (\d+)\.\.(\d+): (\w+) ::var_is_introduced\s*;""")
+    private val flatOutput = Regex("""array \[1\.\.52] of var int: x:: output_array\(\[1\.\.52]\) = \[([\d, -]+)];""")
+    private val flatElement = Regex("""constraint array_int_element\((\w+),\s*(\w+),\s*(-?\d+)\);""")
+    private val flatSolve = Regex("""solve\s*(?::: int_search\(x,input_order,indomain_min,complete\))?\s+satisfy;""")
     private const val collection = "mzn-challenge"
 
     override fun describe() = BenchDescriptor("minizinc-point-replay", "Ground source check of Black Hole points")
@@ -93,7 +98,7 @@ private object MiniZincPointReplay : BenchSuite {
 
         val receipt = buildJsonObject {
             put("status", "valid")
-            put("policy", "ground-minizinc-with-standard-library-v1")
+            put("policy", "ground-minizinc-standard-element-check-v1")
             put("compiler", json.encodeToJsonElement(MiniZincCompatibility.compiler))
             put("flatConfigSha256", SolveEvidence.fileHashes(mapOf("config" to config)).getValue("config"))
             put("problem", point.id)
@@ -102,7 +107,8 @@ private object MiniZincPointReplay : BenchSuite {
             put("witnessSha256", point.witnessSha256)
             put("fixedVariables", 104)
             put("negativeControl", checkInvalid)
-            put("originalSourceGround", true)
+            put("originalVariablesFixed", true)
+            put("residualFragment", "constant-array-elements-with-ground-results")
         }
         val artifact = File(directory, "witness-check.json")
         artifact.writeText(receipt.toString())
@@ -143,8 +149,54 @@ private object MiniZincPointReplay : BenchSuite {
                 it.matches(Regex("""constraint\s+bool_eq\(false,\s*true\);"""))
             }) return "inconsistent"
         if (proc.exitValue() != 0) return "compiler error ${proc.exitValue()}: ${logText.take(300)}"
-        val residual = flat.any { it.startsWith("constraint ") || Regex("""\bvar\b""").containsMatchIn(it) }
-        return if ("solve satisfy;" in flat && !residual) "ground-satisfied" else "residual FlatZinc"
+        return if (checkResidualElements(flat, x)) "ground-satisfied" else "unsupported or false residual FlatZinc"
+    }
+
+    private data class Element(val array: String, val value: Int)
+
+    private fun checkResidualElements(flat: List<String>, fixedOutput: List<Int>): Boolean {
+        val arrays = HashMap<String, List<Int>>()
+        val indices = HashMap<String, IntRange>()
+        val constraints = HashMap<String, MutableList<Element>>()
+        var output = false
+        var solve = false
+        for (line in flat) {
+            val declaration = flatArray.matchEntire(line)
+            val index = flatIndex.matchEntire(line)
+            val element = flatElement.matchEntire(line)
+            val result = flatOutput.matchEntire(line)
+            when {
+                declaration != null -> {
+                    val (size, name, values) = declaration.destructured
+                    val integers = values.split(',').map { it.trim().toInt() }
+                    if (size.toInt() != integers.size || arrays.put(name, integers) != null) return false
+                }
+                index != null -> {
+                    val (lo, hi, name) = index.destructured
+                    if (indices.put(name, lo.toInt()..hi.toInt()) != null) return false
+                }
+                element != null -> {
+                    val (name, table, value) = element.destructured
+                    constraints.getOrPut(name) { ArrayList() }.add(Element(table, value.toInt()))
+                }
+                result != null -> {
+                    val values = result.groupValues[1].split(',').map { it.trim().toInt() }
+                    if (output || values != fixedOutput) return false
+                    output = true
+                }
+                flatSolve.matches(line) -> {
+                    if (solve) return false
+                    solve = true
+                }
+                else -> return false
+            }
+        }
+        if (!output || !solve || indices.keys != constraints.keys) return false
+        return constraints.all { (name, requirements) ->
+            indices.getValue(name).any { position ->
+                requirements.all { request -> arrays[request.array]?.getOrNull(position - 1) == request.value }
+            }
+        }
     }
 }
 
