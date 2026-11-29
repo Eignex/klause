@@ -6,6 +6,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.mark
+import com.eignex.klause.propagation.pinBoolAsDecision
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
 import kotlin.test.Test
@@ -20,8 +21,7 @@ class RootedTreePropagatorTest {
         assertNull(state.runToFixpoint(allFactors = true))
         state.undoLogging = true
         val mark = state.mark()
-        state.currentLevel = 1
-        check(state.pinBool(2, true) && state.pinBool(5, false))
+        check(state.pinBoolAsDecision(2, true) && state.pinBoolAsDecision(5, false))
 
         assertNull(state.runToFixpoint(allFactors = false))
 
@@ -32,6 +32,22 @@ class RootedTreePropagatorTest {
         )
         state.undoTo(mark)
         assertNull(state.boolValues[3])
+    }
+
+    @Test
+    fun `a bridge reason should exclude a vertex pinned after the deduction`() {
+        val state = PropagationState(triangle(IntDomain(1, 1)), Assumptions.None)
+        assertNull(state.runToFixpoint(allFactors = true))
+        state.undoLogging = true
+        check(state.pinBoolAsDecision(1, true) && state.pinBoolAsDecision(4, false))
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertEquals(true, state.boolValues[3])
+        check(state.pinBoolAsDecision(2, false))
+        assertNull(state.runToFixpoint(allFactors = false))
+
+        val reason = state.reasonOf(state.boolAntecedents[3])
+
+        assertEquals(setOf(Lit.make(0, false), Lit.make(1, false), Lit.make(4, true)), reason?.toSet())
     }
 
     @Test
@@ -48,8 +64,7 @@ class RootedTreePropagatorTest {
     fun `a closing edge should cite the selected path`() {
         val state = PropagationState(triangle(IntDomain(1, 1)), Assumptions.None)
         state.undoLogging = true
-        state.currentLevel = 1
-        check(state.pinBool(3, true) && state.pinBool(4, true))
+        check(state.pinBoolAsDecision(3, true) && state.pinBoolAsDecision(4, true))
 
         assertNull(state.runToFixpoint(allFactors = true))
 
