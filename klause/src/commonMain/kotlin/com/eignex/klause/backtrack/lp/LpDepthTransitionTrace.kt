@@ -46,7 +46,7 @@ internal class LpDepthTransitionTrace {
 
     companion object {
         private const val WIDTH = 9
-        private const val LIMIT = 4096
+        private const val LIMIT = 24_576
 
         fun key(variable: VarRef): Long = variable.varId.toLong() * 2L + if (variable is VarRef.Bool) 1L else 0L
 
