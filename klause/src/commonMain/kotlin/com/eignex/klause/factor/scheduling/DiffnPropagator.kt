@@ -17,6 +17,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedSub
 
 // A compulsory-part sweep over both axes using minimum dimensions
 // (after N. Beldiceanu and M. Carlsson, "Sweep as a Generic Pruning Technique Applied to the
@@ -132,10 +133,18 @@ internal class DiffnPropagator(
                 if (!expanded && (pHi > pEnd || qHi > qEnd)) continue
                 if (pEnd < from || firstBlockedOrigin(pHi, width) > minOf(to, pEnd)) continue
                 if (qEnd < oLo || firstBlockedOrigin(qHi, height) > minOf(oHi, qEnd)) continue
-                le(pos[j], pHi)
-                ge(pos[j], pLo)
-                le(opos[j], qHi)
-                ge(opos[j], qLo)
+                if (expanded && n == 2) {
+                    // A single blocking rectangle must cover the entire rejected strip.
+                    le(pos[j], lastCell(from, width))
+                    ge(pos[j], saturatedSub(to, w - 1L))
+                    le(opos[j], lastCell(oLo, height))
+                    ge(opos[j], saturatedSub(oHi, h - 1L))
+                } else {
+                    le(pos[j], pHi)
+                    ge(pos[j], pLo)
+                    le(opos[j], qHi)
+                    ge(opos[j], qLo)
+                }
                 citeSize(primary, j, w)
                 citeSize(orthogonal, j, h)
             }

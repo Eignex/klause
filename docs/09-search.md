@@ -860,8 +860,10 @@ tighten a shared origin using a bound established by Diffn, the sweep checks
 for a cycle of forced orders. Such a conflict cites the bounds and minimum sizes
 that exclude the other separations. Bound reasons reconstruct the blocked ranges at the
 deduction's trail position and cite the origin bounds and size minima of the moving
-box and its obstacles. The variable-size pairwise check detects forced overlap
-even when neither box has a compulsory part. Strict boxes with a zero dimension
+box and its obstacles. When the variable-size expansion has a single obstacle,
+its origin bounds need only guarantee coverage of the excluded strip. The
+variable-size pairwise check detects forced overlap even when neither box has a
+compulsory part. Strict boxes with a zero dimension
 still require pairwise separation. A zero dimension exempts a non-strict box from
 overlap.
 
