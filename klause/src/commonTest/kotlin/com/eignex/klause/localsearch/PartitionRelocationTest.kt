@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.localsearch.strategy.Cbls
 import com.eignex.klause.propagation.Assumptions
@@ -11,7 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-class PartitionRelocationTest {
+class PartitionRelocationTest : RuntimeInitializedTest() {
     @Test
     fun `feasible descent should relocate and relabel while updating equality channels`() {
         val result = pickRelocation()
