@@ -78,10 +78,11 @@ private class TourTrial(
         state.undoLogging = true
         // Fix the discrete selectors before shrinking the objective envelope. A loose selector may
         // keep a guarded lower bound inactive even when the route determines every visit's value.
+        val occurrences = state.projection.intOccurrences
         for (v in state.intDomains.indices) {
             if (cancelled()) return null
             val domain = state.intDomains[v]
-            if (v == objective.varId || domain.valueCount !in 2..SELECTOR_VALUES) continue
+            if (v == objective.varId || occurrences[v].isEmpty() || domain.valueCount !in 2..SELECTOR_VALUES) continue
             val value = bestChoice(v, center.intValue(v)) ?: return null
             if (!state.setIntAsDecision(v, value) || !propagate()) return null
         }
