@@ -412,7 +412,7 @@ internal class LpPropagator(
             }
             val assertions = edit.boundAssertions(nextWitness, cancellation) ?: return@withOwner false
             if (edit.retired.isEmpty() && edit.columns.isEmpty() && edit.rows.isEmpty() && edit.objective == null &&
-                assertions.isEmpty()
+                assertions.isEmpty() && edit.guardActivity.isEmpty()
             ) {
                 edit.commit()
                 return@withOwner true
@@ -422,6 +422,7 @@ internal class LpPropagator(
             if (!current.replaceRows(
                     edit.retired, edit.columns, edit.rows, before.depth > 0,
                     permanentRows = edit.permanentRows, objective = edit.objective, assertions = assertions,
+                    guardedRows = edit.guardedRows, guardActivity = edit.guardActivity,
                 )
             ) {
                 return@withOwner false

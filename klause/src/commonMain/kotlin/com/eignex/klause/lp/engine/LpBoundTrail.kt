@@ -166,7 +166,8 @@ internal class LpBoundTrail(initial: LpExactState) {
     fun replaceObjective(objective: ExactLpObjective, token: ExecutionControl = ExecutionControl.Never): Boolean {
         if (token() || objective.size != state.model.numVars || state.objectiveRevision == Long.MAX_VALUE) return false
         val pricesInactiveRow = (0 until state.model.m).any {
-            !state.rows.row(it).active && !objective.cost(state.model.n + it).value.isZero
+            val row = state.rows.row(it)
+            (!row.active || row.guardHistory != null) && !objective.cost(state.model.n + it).value.isZero
         }
         if (pricesInactiveRow) return false
         val next = snapshot(
@@ -243,9 +244,10 @@ internal class LpBoundTrail(initial: LpExactState) {
         scoped: Boolean,
         token: ExecutionControl = ExecutionControl.Never,
         permanentRows: Set<Long> = emptySet(),
+        guardedRows: Set<Long> = emptySet(),
     ): Boolean {
         if (token()) return false
-        if (columns.isEmpty() && rows.isEmpty()) return permanentRows.isEmpty()
+        if (columns.isEmpty() && rows.isEmpty()) return permanentRows.isEmpty() && guardedRows.isEmpty()
         val newN = state.model.n.toLong() + columns.size
         val newM = state.model.m.toLong() + rows.size
         if (newN + newM >= Int.MAX_VALUE || !structuralRevisionAvailable() ||
@@ -259,10 +261,16 @@ internal class LpBoundTrail(initial: LpExactState) {
         ) {
             return false
         }
+        if (guardedRows.isNotEmpty() && (guardedRows.any { it in permanentRows } ||
+                !rows.map { it.id }.containsAll(guardedRows) || rows.any {
+                    it.id in guardedRows &&
+                        (it.metadata.global || it.metadata.strict || it.metadata.premises == null || !it.cost.value.isZero)
+                })
+        ) return false
         val nnz = (0 until state.model.n).sumOf { state.model.columnEntries(it).size.toLong() } +
             rows.sumOf { it.coefficientCount.toLong() }
         if (nnz + newM > Int.MAX_VALUE || token()) return false
-        val identities = state.rows.append(rows.map { it.id }, if (scoped) state.depth else null, permanentRows)
+        val identities = state.rows.append(rows.map { it.id }, if (scoped) state.depth else null, permanentRows, guardedRows)
         val assertions = if (columns.isEmpty()) {
             state.assertionView
         } else {
@@ -297,11 +305,14 @@ internal class LpBoundTrail(initial: LpExactState) {
         permanentRows: Set<Long> = emptySet(),
         objective: ExactLpObjective? = null,
         assertions: List<LpBoundAssertion> = emptyList(),
+        guardedRows: Set<Long> = emptySet(),
+        guardActivity: Map<Long, Boolean> = emptyMap(),
     ): Boolean {
         val staged = LpBoundTrail(state)
         val hidden = if (retired.isEmpty()) true else if (scoped) staged.suspend(retired, token)
         else staged.deactivate(retired, token)
-        if (!hidden || !staged.append(columns, rows, scoped, token, permanentRows) ||
+        if (!hidden || !staged.append(columns, rows, scoped, token, permanentRows, guardedRows) ||
+            !staged.changeGuards(guardActivity, token) ||
             (objective != null && !staged.replaceObjective(objective, token)) ||
             staged.assertBounds(assertions, token) is LpBoundBatchResult.Declined || token()
         ) {
@@ -349,11 +360,33 @@ internal class LpBoundTrail(initial: LpExactState) {
         )
     }
 
+    private fun changeGuards(activity: Map<Long, Boolean>, token: ExecutionControl): Boolean {
+        if (activity.isEmpty()) return true
+        if (token() || state.boundRevision == Long.MAX_VALUE || state.rowRevision == Long.MAX_VALUE) return false
+        val updates = HashMap<Int, Boolean>()
+        for ((id, enabled) in activity) {
+            val index = state.rows.index(id)
+            if (index < 0 || state.rows.row(index).guardHistory == null || token()) return false
+            if (state.rows.row(index).active != enabled) updates[index] = enabled
+        }
+        if (updates.isEmpty()) return true
+        if (!canDeactivate(updates.filterValues { !it }.keys, state.assertionView)) return false
+        return commit(
+            snapshot(
+                rows = state.rows.changeGuards(updates, state.depth),
+                boundRevision = state.boundRevision + 1L,
+                rowRevision = state.rowRevision + 1L,
+                changedColumns = updates.keys.map { state.model.n + it }.sorted(),
+            ),
+            token,
+        )
+    }
+
     private fun rowIndices(ids: Set<Long>): Set<Int>? {
         if (ids.isEmpty()) return emptySet()
         val indices = HashSet<Int>()
         for (index in 0 until state.rows.size) if (state.rows.row(index).id in ids) indices.add(index)
-        return indices.takeIf { it.size == ids.size }
+        return indices.takeIf { it.size == ids.size && it.none { index -> state.rows.row(index).guardHistory != null } }
     }
 
     fun compact(token: ExecutionControl = ExecutionControl.Never): Boolean =

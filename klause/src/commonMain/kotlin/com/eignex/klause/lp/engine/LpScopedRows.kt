@@ -1,24 +1,30 @@
 package com.eignex.klause.lp.engine
 
+internal data class LpGuardActivity(val depth: Int, val active: Boolean)
+
 internal data class LpRowIdentity(
     val id: Long,
     val depth: Int?,
     val active: Boolean = true,
     val suspendedAt: Int? = null,
-)
+    val guardHistory: List<LpGuardActivity>? = null,
+) {
+    val retained: Boolean get() = active || suspendedAt != null || guardHistory != null
+}
 
 internal class LpScopedRows(entries: List<LpRowIdentity>, val lastId: Long) {
     private val identities = entries.toList()
     private val indices by lazy { identities.withIndex().associate { it.value.id to it.index } }
     private val deepestRetraction = identities.maxOfOrNull { row ->
-        if (row.active) row.depth ?: 0 else row.suspendedAt ?: 0
+        row.guardHistory?.lastOrNull()?.depth ?: if (row.active) row.depth ?: 0 else row.suspendedAt ?: 0
     } ?: 0
     private var weightedStorage: LpLayoutStorage? = null
     private var layoutWeight: LpLayoutWeight? = null
     val size: Int get() = identities.size
     val activeCount: Int = identities.count { it.active }
-    val retainedCount: Int = identities.count { it.active || it.suspendedAt != null }
+    val retainedCount: Int = identities.count { it.retained }
     val retiredCount: Int get() = size - retainedCount
+    val guardTrailUnits: Long = identities.sumOf { 2L * (it.guardHistory?.size ?: 0) }
     fun hasStableActivityAt(depth: Int): Boolean = retiredCount == 0 && deepestRetraction <= depth
 
     init {
@@ -30,6 +36,12 @@ internal class LpScopedRows(entries: List<LpRowIdentity>, val lastId: Long) {
                     (!it.active && it.suspendedAt > 0 && it.suspendedAt >= (it.depth ?: 0))
             },
         )
+        require(identities.all { row ->
+            val history = row.guardHistory
+            history == null || (row.depth == null && row.suspendedAt == null &&
+                row.active == (history.lastOrNull()?.active ?: false) &&
+                history.all { it.depth >= 0 } && history.zipWithNext().all { (a, b) -> a.depth < b.depth })
+        })
         require(identities.zipWithNext().all { (a, b) -> a.id < b.id })
     }
 
@@ -53,11 +65,33 @@ internal class LpScopedRows(entries: List<LpRowIdentity>, val lastId: Long) {
 
     fun append(id: Long, depth: Int?): LpScopedRows = append(listOf(id), depth)
 
-    fun append(ids: List<Long>, depth: Int?, permanent: Set<Long> = emptySet()): LpScopedRows = if (ids.isEmpty()) {
+    fun append(
+        ids: List<Long>,
+        depth: Int?,
+        permanent: Set<Long> = emptySet(),
+        guarded: Set<Long> = emptySet(),
+    ): LpScopedRows = if (ids.isEmpty()) {
         this
     } else {
-        LpScopedRows(identities + ids.map { id -> LpRowIdentity(id, if (id in permanent) null else depth) }, ids.last())
+        LpScopedRows(identities + ids.map { id ->
+            if (id in guarded) LpRowIdentity(id, null, guardHistory = listOf(LpGuardActivity(depth ?: 0, true)))
+            else LpRowIdentity(id, if (id in permanent) null else depth)
+        }, ids.last())
     }
+
+    fun changeGuards(updates: Map<Int, Boolean>, depth: Int): LpScopedRows = LpScopedRows(
+        identities.mapIndexed { index, row ->
+            val desired = updates[index]
+            if (desired == null || desired == row.active) row else {
+                val history = requireNotNull(row.guardHistory)
+                val inherited = if (history.lastOrNull()?.depth == depth) history.dropLast(1) else history
+                val next = if (desired == (inherited.lastOrNull()?.active ?: false)) inherited
+                else inherited + LpGuardActivity(depth, desired)
+                row.copy(active = desired, guardHistory = next)
+            }
+        },
+        lastId,
+    )
 
     fun deactivate(indices: Set<Int>): LpScopedRows = LpScopedRows(
         identities.mapIndexed { index, row ->
@@ -81,7 +115,12 @@ internal class LpScopedRows(entries: List<LpRowIdentity>, val lastId: Long) {
     fun popped(targetDepth: Int): LpScopedRows {
         if (targetDepth >= deepestRetraction) return this
         val next = identities.map { row ->
+            val guard = row.guardHistory
             when {
+                guard != null && (guard.lastOrNull()?.depth ?: 0) > targetDepth -> {
+                    val history = guard.takeWhile { it.depth <= targetDepth }
+                    row.copy(active = history.lastOrNull()?.active ?: false, guardHistory = history)
+                }
                 row.depth != null && row.depth > targetDepth -> row.copy(active = false, suspendedAt = null)
                 row.suspendedAt != null && row.suspendedAt > targetDepth -> row.copy(active = true, suspendedAt = null)
                 else -> row
@@ -90,7 +129,7 @@ internal class LpScopedRows(entries: List<LpRowIdentity>, val lastId: Long) {
         return if (next == identities) this else LpScopedRows(next, lastId)
     }
 
-    fun compact(): LpScopedRows = LpScopedRows(identities.filter { it.active || it.suspendedAt != null }, lastId)
+    fun compact(): LpScopedRows = LpScopedRows(identities.filter { it.retained }, lastId)
 
     companion object {
         fun initial(size: Int): LpScopedRows = LpScopedRows(List(size) { LpRowIdentity(it.toLong(), null) }, size - 1L)
@@ -127,7 +166,7 @@ internal class LpLayoutRemap(
     private val rowMap = IntArray(rows.size) { -1 }
     private val columnMap = IntArray(n + rows.size) { -1 }
     val retainedColumns: List<Int> = retainedColumns.toList()
-    val retainedRows: List<Int> = (0 until rows.size).filter { rows.row(it).active || rows.row(it).suspendedAt != null }
+    val retainedRows: List<Int> = (0 until rows.size).filter { rows.row(it).retained }
     val unchanged: Boolean get() = retainedColumns.size == n && retainedRows.size == rows.size
 
     init {

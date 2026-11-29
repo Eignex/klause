@@ -371,6 +371,10 @@ internal class CpToLpRelaxation(
         }
     }
 
+    fun isRetainableIndicator(region: LpEmissionRegion): Boolean =
+        region.kind == LpEmissionKind.FACTOR && projections?.usesBuiltInRelaxation(region.index) != false &&
+            (problem.factors[region.index] as? LinearIndicator)?.variables?.reals?.isEmpty() == true
+
     fun emitRegion(
         region: LpEmissionRegion,
         domains: RelaxationDomains,

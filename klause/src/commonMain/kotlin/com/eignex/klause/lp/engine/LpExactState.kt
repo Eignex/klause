@@ -182,7 +182,7 @@ internal class LpExactState internal constructor(
         val firstConflict: Int
         if (source == null) {
             changedBounds = emptySet()
-            trailStorageUnits = activeAssertions.sumOf { it.storageUnits() } + scopeMarks.size
+            trailStorageUnits = activeAssertions.sumOf { it.storageUnits() } + scopeMarks.size + rows.guardTrailUnits
             validateRows()
             validateAssertions(0)
             lower = arrayOfNulls(baseModel.numVars)
@@ -252,7 +252,9 @@ internal class LpExactState internal constructor(
 
     private fun validateRows() {
         require(rows.entries().all { !it.active || it.depth == null || it.depth <= depth })
-        require(rows.entries().all { it.suspendedAt == null || it.suspendedAt <= depth })
+        require(rows.entries().all {
+            (it.suspendedAt == null || it.suspendedAt <= depth) && (it.guardHistory?.lastOrNull()?.depth ?: 0) <= depth
+        })
         validateRowCosts()
     }
 

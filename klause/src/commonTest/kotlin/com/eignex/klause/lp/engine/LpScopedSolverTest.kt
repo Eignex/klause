@@ -713,6 +713,33 @@ class LpScopedSolverTest {
     }
 
     @Test
+    fun `a guarded row should keep its identity and apply only in active scopes`() {
+        val model = LpBuilder().apply { addVar(0L, 3L, cost = 1L) }.build(Sense.MINIMIZE)
+        val zero = ExactLpNumber.of(0L)
+        val row = LpScopedRow(
+            1L,
+            listOf(0 to ExactLpNumber.of(-1L)),
+            ExactLpNumber.of(-2L),
+            ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
+            ExactLpRow(false, premises = ExactLpPremises(emptyList(), listOf(41))),
+        )
+        LpScopedSolver(LpExactState(assertNotNull(model.authoritativeModel()))).use { owner ->
+            assertTrue(owner.push())
+            assertTrue(owner.replaceRows(emptySet(), emptyList(), listOf(row), true, guardedRows = setOf(row.id)))
+            assertEquals(BigFraction.ofLong(2L), assertNotNull(owner.solve()).lowerBound)
+
+            assertTrue(owner.pop(0))
+            assertTrue(owner.compact())
+
+            assertEquals(row.id, owner.state.rows.row(0).id)
+            assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
+            assertTrue(owner.push())
+            assertTrue(owner.replaceRows(emptySet(), emptyList(), emptyList(), true, guardActivity = mapOf(row.id to true)))
+            assertEquals(BigFraction.ofLong(2L), assertNotNull(owner.solve()).lowerBound)
+        }
+    }
+
+    @Test
     fun `failed adoption should not reuse a prior work stop`() {
         val state = LpExactState(scopedLowerBoundModel())
         var reject = false

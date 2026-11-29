@@ -184,7 +184,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
             reset()
             native = session
             sourceRelaxer = relaxer
-            sources = LpRetainedSources(session.problem, relaxer)
+            sources = LpRetainedSources(session.problem, relaxer, retainIndicatorRows = engine.retainIndicatorRows)
             if (!core.install(requireNotNull(sources), LpRetainedSources.emptyModel())) return null
         }
         val retained = requireNotNull(sources)

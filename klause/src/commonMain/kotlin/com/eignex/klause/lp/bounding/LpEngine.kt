@@ -1194,6 +1194,9 @@ internal class LpEngine(
         if (automaticComponentReuse && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual &&
             cutPool.size == 0 && cpAdapter.hasFixedNodeLayout(session)
         ) propagator.componentOwnerIdentity else null
+    internal val retainIndicatorRows: Boolean
+        get() = automaticComponentReuse && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual &&
+            problem.numRealVars == 0
     private var componentFundingDeclineObserved = false
 
     private val lpPivotBudget = LpPivotBudget(

@@ -248,9 +248,11 @@ internal class LpScopedSolver(
         permanentRows: Set<Long> = emptySet(),
         objective: ExactLpObjective? = null,
         assertions: List<LpBoundAssertion> = emptyList(),
+        guardedRows: Set<Long> = emptySet(),
+        guardActivity: Map<Long, Boolean> = emptyMap(),
     ): Boolean = edit(token, rows.isNotEmpty() || columns.isNotEmpty()) {
         if (rows.size > maxRetainedRows - state.model.m) return@edit false
-        it.replaceRows(retired, columns, rows, scoped, token, permanentRows, objective, assertions)
+        it.replaceRows(retired, columns, rows, scoped, token, permanentRows, objective, assertions, guardedRows, guardActivity)
     }
 
     fun compact(token: ExecutionControl = cancellation): Boolean = compact(LpLayoutRemap(state.model.n,
