@@ -166,13 +166,13 @@ internal class EnclosurePropagator(
         var enclosureConflict = false
         var conflictReason: IntArray? = null
         var pausedGeneration = -1
-        var pausedPropagations = 0L
+        var pausedBoundsVersion = 0L
         var pausedUndoSize = 0
-        var startPropagations = 0L
+        var startBoundsVersion = 0L
         var next = 0
 
         fun canResume(state: PropagationState): Boolean =
-            pausedGeneration == state.propagationGeneration && pausedPropagations == state.propagations &&
+            pausedGeneration == state.propagationGeneration && pausedBoundsVersion == state.intBoundsVersion &&
                 pausedUndoSize == state.undoTop
 
         fun coefficients(source: LongArray, reversed: Boolean): LongArray = if (reversed) {
@@ -190,7 +190,7 @@ internal class EnclosurePropagator(
         work.conflictReason = null
         if (!resumed) {
             work.next = 0
-            work.startPropagations = state.propagations
+            work.startBoundsVersion = state.intBoundsVersion
             if (!original.propagate(state, factorId)) return false
         }
         try {
@@ -206,12 +206,12 @@ internal class EnclosurePropagator(
             }
         } catch (interrupted: FinitePropagationInterrupted) {
             work.pausedGeneration = state.propagationGeneration
-            work.pausedPropagations = state.propagations
+            work.pausedBoundsVersion = state.intBoundsVersion
             work.pausedUndoSize = state.undoTop
             throw interrupted
         }
         // Dirty wakes from an interrupted pass may have merged into its queued continuation.
-        if (resumed && work.startPropagations != state.propagations) state.propEnq(factorId)
+        if (resumed && work.startBoundsVersion != state.intBoundsVersion) state.propEnq(factorId)
         return true
     }
 

@@ -21,6 +21,7 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.extractConflictFactors
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.klause.propagation.seedConflictFactor
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solver.differenceFragmentOf
@@ -129,29 +130,37 @@ class DifferenceSystemPropagatorTest {
         assertEquals(previousLongest, session.intDomain(longest))
     }
 
-    private fun packingObjective() = parseFlatZinc(
-        """
-            var 0..20: start;
-            var 0..30: finish;
-            var 2..30: width;
-            var 1..25: height;
-            var 0..30: maxWidth;
-            var 0..25: maxHeight;
-            var -25..30: delta;
-            var 0..30: gap;
-            var 0..80: score;
-            var bool: separation;
-            constraint int_lin_eq([1,1,-1], [start,width,finish], 0);
-            constraint int_lin_le_reif([1,-1], [start,finish], -7, separation);
-            constraint fzn_diffn([start,30], [0,0], [width,2], [2,2]);
-            constraint array_int_maximum(maxWidth, [width,3]);
-            constraint array_int_maximum(maxHeight, [height,1]);
-            constraint int_lin_eq([1,-1,-1], [maxWidth,maxHeight,delta], 0);
-            constraint int_abs(delta, gap);
-            constraint int_lin_eq([1,1,1,-1], [maxWidth,maxHeight,gap,score], 0);
-            solve minimize score;
-        """.trimIndent(),
-    )
+    private fun packingObjective(twoGaps: Boolean = false): FlatZincProgram {
+        val secondGap = if (twoGaps) "var 3..30: secondGap;" else ""
+        val secondAbs = if (twoGaps) "constraint int_abs(delta, secondGap);" else ""
+        val coefficients = if (twoGaps) "1,1,1,1,-1" else "1,1,1,-1"
+        val scoreTerms = if (twoGaps) "maxWidth,maxHeight,gap,secondGap,score" else "maxWidth,maxHeight,gap,score"
+        return parseFlatZinc(
+            """
+                var 0..20: start;
+                var 0..30: finish;
+                var 2..30: width;
+                var 1..25: height;
+                var 0..30: maxWidth;
+                var 0..25: maxHeight;
+                var -25..30: delta;
+                var 0..30: gap;
+                var 0..80: score;
+                var bool: separation;
+                $secondGap
+                constraint int_lin_eq([1,1,-1], [start,width,finish], 0);
+                constraint int_lin_le_reif([1,-1], [start,finish], -7, separation);
+                constraint fzn_diffn([start,30], [0,0], [width,2], [2,2]);
+                constraint array_int_maximum(maxWidth, [width,3]);
+                constraint array_int_maximum(maxHeight, [height,1]);
+                constraint int_lin_eq([1,-1,-1], [maxWidth,maxHeight,delta], 0);
+                constraint int_abs(delta, gap);
+                $secondAbs
+                constraint int_lin_eq([$coefficients], [$scoreTerms], 0);
+                solve minimize score;
+            """.trimIndent(),
+        )
+    }
 
     @Test
     fun `a packing objective should count the larger extent twice`() {
@@ -217,6 +226,28 @@ class DifferenceSystemPropagatorTest {
 
         assertTrue(aggregate.propagate(state, id))
         assertEquals(14L, state.intDomains[score].min)
+    }
+
+    @Test
+    fun `a survivor restriction should wake enclosure bounds already visited in a paused pass`() {
+        val input = packingObjective(twoGaps = true)
+        val score = input.intVarsByName.getValue("score")
+        val width = input.intVarsByName.getValue("maxWidth")
+        val projection = PropagationProblem(input.problem.bake().withDifferenceSystem())
+        val state = PropagationState(projection, Assumptions.None)
+        val id = projection.problem.factors.indexOfLast { it is Linear && score in it.vars }
+        val aggregate = projection.propagators[id]
+        state.currentFactor = id
+        repeat(2) {
+            state.workLimit = state.work + 1L
+            assertFailsWith<FinitePropagationInterrupted> { aggregate.propagate(state, id) }
+        }
+
+        assertTrue(state.restrictIntToSurvivors(width, longArrayOf(7L, 8L)))
+        state.workLimit = Long.MAX_VALUE
+        assertTrue(aggregate.propagate(state, id))
+
+        assertEquals(17L, state.intDomains[score].min)
     }
 
     @Test
