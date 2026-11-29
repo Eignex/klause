@@ -16,6 +16,7 @@ import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpComponentRefutation
 import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseMetrics
@@ -446,7 +447,7 @@ internal fun LpEngine.sparseSafePrune(
         val localRay = if (numericalDeductions && simplex is ComponentLpSolverCapability) {
             model.exactState?.let { simplex.numericalFarkasRay(it, solveContext.refutationSlack) }
         } else null
-        val ray = localRay ?: simplex.infeasibleRay?.let { infeasibilityRay(model, it, sink) }
+        val ray = localRay?.ray ?: simplex.infeasibleRay?.let { infeasibilityRay(model, it, sink) }
         if (ray != null) {
             if (localRay != null) sink.observeDeduction("FARKAS_COMPONENT")
             observeCutRayUse(relaxation, ray)
@@ -455,7 +456,7 @@ internal fun LpEngine.sparseSafePrune(
             LpClaim.CONTRADICTION.consumed(sink.lp.certificationObserver(LpRoute.NODE))
             hints?.recordInfeasible()
             // A ray citing an auxiliary column or unbacked non-global row prunes reason-less.
-            val clause = if (learn) learnedClause(relaxation, ray, session, sink) else null
+            val clause = if (learn) learnedClause(relaxation, ray, session, sink, localRay) else null
             return LpNodeOutcome(true, null, clause)
         }
         return LpNodeOutcome(false, null)
@@ -922,8 +923,12 @@ private fun learnedClause(
     ray: LongArray,
     session: PropagationSession,
     sink: SolveStatsSink,
-): IntArray? = LpExplanation.infeasibilityClause(relaxation, ray, session).also {
-    sink.observeDeduction(if (it != null) "FARKAS_CITABLE" else "FARKAS_CLAUSELESS")
+    component: LpComponentRefutation? = null,
+): IntArray? {
+    val clause = if (component != null) LpExplanation.infeasibilityClause(relaxation, component, session)
+    else LpExplanation.infeasibilityClause(relaxation, ray, session)
+    sink.observeDeduction(if (clause != null) "FARKAS_CITABLE" else "FARKAS_CLAUSELESS")
+    return clause
 }
 
 internal fun LpEngine.noteSourceWork(work: CutSourceWork) {

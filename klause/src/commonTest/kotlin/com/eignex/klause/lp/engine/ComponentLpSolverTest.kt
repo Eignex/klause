@@ -658,7 +658,9 @@ class ComponentLpSolverTest {
             val slack = LpBoundSlack.NONE
             val expected = assertNotNull(floatFarkasRay(model, assertNotNull(component.infeasibleRay), slack))
             assertTrue(expected[1] != 0L)
-            assertEquals(expected.toList(), component.numericalFarkasRay(state, slack)?.toList())
+            val local = assertNotNull(component.numericalFarkasRay(state, slack))
+            assertEquals(expected.toList(), local.ray.toList())
+            assertEquals(listOf(1), local.columns.toList())
         }
     }
 

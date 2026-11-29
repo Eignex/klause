@@ -331,7 +331,8 @@ explanations cite the selected bound witnesses and all contributing row premises
 every learned literal is false at the conflict and implied by the cited antecedents.
 One integer or disjunction leaf cannot refute its sibling branches.
 A numerical node refutation can check the failed component on the same source state
-and lift its checked row weights into the parent relaxation for learning.
+and lift its checked row weights into the parent relaxation for learning. The
+clause reads parent row premises and the component's structural bound witnesses.
 
 The bounding callback passes the final node relaxation's primal and dual point to
 finite search hints after cut re-solves. Only an optimal result supplies an

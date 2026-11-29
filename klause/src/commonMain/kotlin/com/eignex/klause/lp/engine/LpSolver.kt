@@ -271,11 +271,13 @@ internal interface LpSolver : AutoCloseable {
 
 internal class LpPrimalGuidance(val coordinates: DoubleArray, val known: BooleanArray)
 
+internal class LpComponentRefutation(val ray: LongArray, val columns: IntArray)
+
 // Component results certify without one monolithic exact problem. Factories return this capability explicitly so a
 // decorator around a component engine cannot hide the certification routes.
 internal interface ComponentLpSolverCapability : LpSolver {
-    // A checked numerical refutation in the parent state's row order.
-    fun numericalFarkasRay(state: LpExactState, slack: LpBoundSlack): LongArray? = null
+    // A checked numerical refutation and its structural scope in parent coordinates.
+    fun numericalFarkasRay(state: LpExactState, slack: LpBoundSlack): LpComponentRefutation? = null
 
     fun partialBoundDuals(cancellation: ExecutionControl = ExecutionControl.Never): DoubleArray? = null
 

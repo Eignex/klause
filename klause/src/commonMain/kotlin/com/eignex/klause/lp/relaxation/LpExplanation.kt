@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.LpCertificationObserver
+import com.eignex.klause.lp.engine.LpComponentRefutation
 import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpRowBound
@@ -186,7 +187,24 @@ internal object LpExplanation {
      * upper bound, those with `ρ·A_j < 0` their lower bound, plus the recorded premises of ray-weighted
      * non-global rows. Together they contradict the rows, so `⋁ ¬(premise)` follows from the problem alone.
      */
-    fun infeasibilityClause(relaxation: LpRelaxation, ray: LongArray, session: PropagationSession): IntArray? {
+    fun infeasibilityClause(
+        relaxation: LpRelaxation,
+        ray: LongArray,
+        session: PropagationSession,
+    ): IntArray? = infeasibilityClause(relaxation, ray, session, null)
+
+    fun infeasibilityClause(
+        relaxation: LpRelaxation,
+        refutation: LpComponentRefutation,
+        session: PropagationSession,
+    ): IntArray? = infeasibilityClause(relaxation, refutation.ray, session, refutation.columns)
+
+    private fun infeasibilityClause(
+        relaxation: LpRelaxation,
+        ray: LongArray,
+        session: PropagationSession,
+        componentColumns: IntArray?,
+    ): IntArray? {
         val model = relaxation.model
         if (ray.size != model.m) return null
         val lits = IntArrayList()
@@ -201,7 +219,9 @@ internal object LpExplanation {
         }
         if (!addRowPremiseLits(lits, seen, relaxation, rows, session)) return null
         val dot = Int128()
-        for (col in relaxation.colVarId.indices) {
+        // A checked component ray has zero combination on every structural column outside its block.
+        for (index in 0 until (componentColumns?.size ?: relaxation.colVarId.size)) {
+            val col = componentColumns?.get(index) ?: index
             val sign = rayColumnSign(model, ray, col, dot) ?: return null
             if (sign == 0) continue
             val premises = boundPremiseLits(relaxation, session, col, lowerSide = sign < 0) ?: return null
