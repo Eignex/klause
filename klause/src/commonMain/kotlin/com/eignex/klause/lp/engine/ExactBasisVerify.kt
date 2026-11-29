@@ -1,10 +1,7 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.simplex.basis.RationalBasisBuild
-import com.eignex.klause.simplex.basis.RationalBasisFactors
 import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.basis.RationalBasisOrder
-import com.eignex.klause.simplex.basis.RationalBasisSolve
 import com.eignex.klause.simplex.exact.BigRationalConflict
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -92,7 +89,7 @@ private class CachedExactBasis(
     val state: LpExactState?,
     val matrix: List<List<Pair<Int, BigFraction>>>,
     val headings: IntArray,
-    val factors: RationalBasisFactors,
+    val factors: LogicalBasisCore,
 )
 
 // A cache belongs to one numerical owner. Failed builds spend only their enclosing invocation budget.
@@ -103,7 +100,7 @@ internal class ExactBasisCache(private val propose: ((ExactBasisAuthority) -> Ra
         cached = null
     }
 
-    fun proposedOrder(current: ExactBasisAuthority): RationalBasisOrder? {
+    private fun proposedOrder(current: ExactBasisAuthority): RationalBasisOrder? {
         val previousPhase = current.meter.phase
         val order = readProposedOrder(current)
         current.meter.phase = previousPhase
@@ -138,7 +135,7 @@ internal class ExactBasisCache(private val propose: ((ExactBasisAuthority) -> Ra
         return RationalBasisOrder(rows, columns)
     }
 
-    fun find(current: ExactBasisAuthority): RationalBasisFactors? {
+    fun find(current: ExactBasisAuthority): LogicalBasisCore? {
         val previous = cached ?: return null
         current.meter.charge(current.model.numVars.toLong() + current.matrix.sumOf { it.size.toLong() })
         val oldState = previous.state
@@ -153,7 +150,7 @@ internal class ExactBasisCache(private val propose: ((ExactBasisAuthority) -> Ra
         return previous.factors
     }
 
-    fun install(current: ExactBasisAuthority, completed: RationalBasisFactors) {
+    private fun install(current: ExactBasisAuthority, completed: LogicalBasisCore) {
         current.meter.charge(bytes = 64L + current.headings.size * 4L)
         cached = CachedExactBasis(
             current.model.n,
@@ -163,6 +160,14 @@ internal class ExactBasisCache(private val propose: ((ExactBasisAuthority) -> Ra
             current.headings.copyOf(),
             completed,
         )
+    }
+
+    fun build(current: ExactBasisAuthority, primalOnly: Boolean = false): LogicalBasisCore {
+        val completed = LogicalBasisCore.build(current, primalOnly) {
+            if (primalOnly) null else proposedOrder(current)
+        }
+        if (!primalOnly) install(current, completed)
+        return completed
     }
 }
 
@@ -219,41 +224,18 @@ internal fun verifyExactBasis(
     var support: LpExactSupport? = null
     var integerRay: LongArray? = null
     var complementary = false
-    var singularRank: Int? = null
     var decline: ExactBasisDecline? = null
     try {
         val authority = ExactBasisAuthority(model, basis, meter)
         if (rayRow != null && rayRow !in 0 until model.m) meter.stop(ExactBasisDecline.INVALID_BASIS)
         val cached = if (primalOnly) null else cache.find(authority)
         if (cached != null) meter.reuse++
-        val factors = if (primalOnly) null else cached ?: run {
-            val matrix = authority.basisMatrix()
-            meter.phase = ExactBasisPhase.FACTOR
-            val proposed = cache.proposedOrder(authority)
-            val allowance = meter.factorLimits()
-            meter.factoryCalls++
-            val build = RationalBasisFactors.factor(matrix, proposed, allowance, meter.token)
-            meter.record(build.stats)
-            when (build) {
-                is RationalBasisBuild.Ready -> build.factors.also { cache.install(authority, it) }
-
-                is RationalBasisBuild.Singular -> {
-                    singularRank = build.rank
-                    meter.stop(ExactBasisDecline.SINGULAR)
-                }
-
-                is RationalBasisBuild.Declined -> {
-                    if (build.reason.name == "CANCELLED") meter.poll()
-                    meter.stop(ExactBasisDecline.valueOf(build.reason.name))
-                }
-            }
-        }
+        val factors = cached ?: cache.build(authority, primalOnly)
         if (rayRow == null) {
             meter.phase = ExactBasisPhase.ASSEMBLY
             val rhs = authority.primalRhs()
             meter.phase = ExactBasisPhase.PRIMAL
-            val basics = if (primalOnly) solveLogicalReducedPrimal(authority, rhs, meter)
-            else solveExactBasis(checkNotNull(factors), rhs, false, meter)
+            val basics = factors.solve(authority, rhs, false, meter)
             val primal = authority.sourcePrimal(basics)
             // Publish this complete independent witness before BTRAN can exhaust the remaining budget.
             val point = verifyBasisCandidates(model, authority, primal, null, null, meter)
@@ -262,7 +244,7 @@ internal fun verifyExactBasis(
                 ?.let { meter.stop(it) }
             if (!primalOnly) {
                 meter.phase = ExactBasisPhase.DUAL
-                val dual = solveExactBasis(checkNotNull(factors), authority.costs, true, meter)
+                val dual = factors.solve(authority, authority.costs, true, meter)
                 val checked = verifyBasisCandidates(model, authority, primal, dual, null, meter)
                 witness = checked.witness ?: witness
                 bound = checked.bound
@@ -273,7 +255,7 @@ internal fun verifyExactBasis(
             meter.phase = ExactBasisPhase.RAY
             meter.charge(model.m.toLong(), model.m * 32L)
             val rhs = List(model.m) { if (it == rayRow) BigFraction.ONE else BigFraction.ZERO }
-            val ray = solveExactBasis(checkNotNull(factors), rhs, true, meter)
+            val ray = factors.solve(authority, rhs, true, meter)
             val checked = verifyBasisCandidates(model, authority, null, null, ray, meter)
             conflict = checked.conflict
             support = checked.conflictSupport
@@ -283,6 +265,15 @@ internal fun verifyExactBasis(
         meter.poll()
     } catch (stop: ExactBasisStop) {
         decline = stop.reason
+        if (decline == ExactBasisDecline.CANCELLED) {
+            witness = null
+            bound = null
+            conflict = null
+            support = null
+            integerRay = null
+            complementary = false
+            meter.singularRank = null
+        }
     }
     val result = ExactBasisVerification(
         witness,
@@ -291,7 +282,7 @@ internal fun verifyExactBasis(
         support,
         integerRay,
         complementary,
-        singularRank,
+        meter.singularRank,
         meter.snapshot(decline),
     )
     observeBasisVerification(result, rayRow, observer)
@@ -319,71 +310,6 @@ private fun orderPermutation(order: IntArray): Boolean {
         seen[value] = true
     }
     return true
-}
-
-// Logical basic columns are unit columns. Their rows recover after the structural core without fill.
-private fun solveLogicalReducedPrimal(
-    authority: ExactBasisAuthority,
-    rhs: List<BigFraction>,
-    meter: ExactBasisMeter,
-): List<BigFraction> {
-    val dimension = authority.model.m
-    val core = LogicalBasisCore.prepare(authority, meter)
-    val logical = core.logicalSlots
-    val structural = core.structuralSlots
-    val retained = core.retainedRows
-    val size = retained.size
-    val basics = MutableList(dimension) { BigFraction.ZERO }
-    if (size > 0) {
-        meter.phase = ExactBasisPhase.FACTOR
-        meter.factoryCalls++
-        val build = RationalBasisFactors.factor(core.matrix, null, meter.factorLimits(), meter.token)
-        meter.record(build.stats)
-        val factors = when (build) {
-            is RationalBasisBuild.Ready -> build.factors
-            is RationalBasisBuild.Singular -> meter.stop(ExactBasisDecline.SINGULAR)
-            is RationalBasisBuild.Declined -> {
-                if (build.reason.name == "CANCELLED") meter.poll()
-                meter.stop(ExactBasisDecline.valueOf(build.reason.name))
-            }
-        }
-        meter.phase = ExactBasisPhase.PRIMAL
-        val values = solveExactBasis(factors, retained.map { rhs[it] }, false, meter)
-        for (id in structural.indices) basics[structural[id]] = values[id]
-    }
-    meter.phase = ExactBasisPhase.PRIMAL
-    val residual = rhs.toMutableList()
-    for (slot in structural) {
-        for ((row, value) in authority.matrix[authority.headings[slot]]) {
-            meter.charge()
-            if (logical[row] >= 0) residual[row] = meter.subtractProduct(residual[row], value, basics[slot])
-        }
-    }
-    for (row in logical.indices) {
-        meter.charge()
-        if (logical[row] >= 0) basics[logical[row]] = residual[row]
-    }
-    return basics
-}
-
-private fun solveExactBasis(
-    factors: RationalBasisFactors,
-    rhs: List<BigFraction>,
-    transpose: Boolean,
-    meter: ExactBasisMeter,
-): List<BigFraction> {
-    val allowance = meter.factorLimits()
-    meter.solves++
-    val result = factors.solve(rhs, transpose, allowance, meter.token)
-    meter.record(result.stats)
-    return when (result) {
-        is RationalBasisSolve.Solved -> result.values
-
-        is RationalBasisSolve.Declined -> {
-            if (result.reason.name == "CANCELLED") meter.poll()
-            throw ExactBasisStop(ExactBasisDecline.valueOf(result.reason.name))
-        }
-    }
 }
 
 private fun verifyBasisCandidates(

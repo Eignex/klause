@@ -1,10 +1,10 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.RationalBasisBuild
-import com.eignex.klause.simplex.basis.RationalBasisFactors
+import com.eignex.klause.simplex.basis.RationalBasisDecline
 import com.eignex.klause.simplex.basis.RationalBasisSolve
 import com.eignex.klause.simplex.basis.RationalBasisStats
-import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.simplex.basis.factorRationalColumns
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.magnitudeBitLength
@@ -56,10 +56,6 @@ private class BasisDualRun(
     private var decline: String? = null
     private var factorWorkLeft = 0L
     private var factorAllocationLeft = 0L
-    private val token = ExecutionControl {
-        meter.poll()
-        false
-    }
 
     init {
         meter.phase = ReconstructionPhase.BASIS
@@ -382,24 +378,29 @@ private class BasisDualRun(
         group: List<Int>, selected: List<Int>, local: IntArray, restricted: Boolean = false,
     ): Boolean {
         val size = group.size
-        if (size.toLong() * size > Int.MAX_VALUE) throw BasisDualStop("DIMENSION")
-        meter.step(size.toLong() * size)
-        meter.storage(size.toLong() * size * 16L + size * 80L)
+        meter.step(size.toLong())
+        meter.storage(128L + size * 80L)
         for (id in group.indices) local[group[id]] = id
-        val matrix = List(size) { MutableList(size) { BigFraction.ZERO } }
         val target = selected.map { rhs[it] }.toMutableList()
-        for (id in selected.indices) {
+        val columns = List(size) { id ->
+            val column = ArrayList<Pair<Int, BigFraction>>()
             for ((row, value) in equations[selected[id]]) {
                 meter.step()
                 if (!activeRow[row]) continue
-                if (local[row] >= 0) matrix[id][local[row]] = value else {
+                if (local[row] >= 0) {
+                    if (!value.isZero) {
+                        meter.storage(48L)
+                        column += local[row] to value
+                    }
+                } else {
                     check(restricted)
                     target[id] = subtract(target[id], value, y[row])
                 }
             }
+            column
         }
         val factorAllowance = allowance()
-        val build = RationalBasisFactors.factor(matrix, limits = factorAllowance, cancellation = token)
+        val build = factorRationalColumns(columns, limits = factorAllowance, cancellation = meter.cancellation)
         record(build.stats)
         val factors = when (build) {
             is RationalBasisBuild.Ready -> build.factors
@@ -408,25 +409,25 @@ private class BasisDualRun(
                 decline = "OPEN_SINGULAR"
                 return false
             }
-            is RationalBasisBuild.Declined -> {
-                decline = build.reason.name
-                return false
-            }
+            is RationalBasisBuild.Declined -> return declineFactor(build.reason)
         }
-        val result = factors.solve(target, limits = allowance(), cancellation = token)
+        val result = factors.solve(target, transpose = true, limits = allowance(), cancellation = meter.cancellation)
         record(result.stats)
         when (result) {
             is RationalBasisSolve.Solved -> {
                 for (id in group.indices) y[group[id]] = meter.fraction(result.values[id])
                 if (!restricted) solved++
             }
-            is RationalBasisSolve.Declined -> {
-                decline = result.reason.name
-                return false
-            }
+            is RationalBasisSolve.Declined -> return declineFactor(result.reason)
         }
         for (row in group) local[row] = -1
         return true
+    }
+
+    private fun declineFactor(reason: RationalBasisDecline): Boolean {
+        decline = reason.name
+        if (reason == RationalBasisDecline.CANCELLED) throw ReconstructionStop(ReconstructionDecline.CANCELLED)
+        return false
     }
 
     private fun record(stats: RationalBasisStats) {
