@@ -567,6 +567,7 @@ private fun certifyLpResultWithin(
     var witness = remembered?.witness ?: earlyWitness
     var ray: LongArray? = null
     var conflict: BigRationalConflict? = null
+    var checkedStateFarkas: CheckedStateFarkas? = null
     var reconstruction: ReconstructedCertificate? = null
     var exactBasis: ExactBasisVerification? = null
     var continued: LpContinuationVerification? = earlyContinuation
@@ -764,10 +765,10 @@ private fun certifyLpResultWithin(
     if (!meteredProofs && result == null && numericalWitness == null) {
         if (state != null) {
             val scans = LpScanCount(model)
-            conflict = solver.infeasibleRay?.let { exactStateConflict(model, it, scans) }
-            observer?.observe(LpCertifier.EXACT_FARKAS, conflict != null, scans.cost())
-            numericalConflict = conflict
-            conflict = policy.acceptNullable(LpCertifier.EXACT_FARKAS, conflict)
+            checkedStateFarkas = solver.infeasibleRay?.let { exactStateConflict(model, it, scans) }
+            numericalConflict = checkedStateFarkas?.conflict
+            observer?.observe(LpCertifier.EXACT_FARKAS, numericalConflict != null, scans.cost())
+            conflict = policy.acceptNullable(LpCertifier.EXACT_FARKAS, numericalConflict)
         } else {
             ray = solver.infeasibleRay?.let {
                 policy.acceptNullable(
@@ -945,6 +946,7 @@ private fun certifyLpResultWithin(
             ?: continued?.support?.takeIf { conflict === continued.conflict }
             ?: exactBasis?.conflictSupport?.takeIf { conflict === exactBasis.conflict }
             ?: reconstruction?.conflictSupport?.takeIf { conflict === reconstruction.conflict }
+            ?: checkedStateFarkas?.takeIf { conflict === it.conflict }?.support()
             ?: conflict?.let(model::exactConflictSupport),
     )
 }
