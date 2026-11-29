@@ -595,7 +595,7 @@ internal class GlobalCardinalityPropagator(
             for (j in 0 until displaced.size) {
                 val slot = displaced[j]
                 val e = xToCovEdgeIdx[slot]
-                if (single && cache.repairResidual { flow.setCapacity(e, 0) }) {
+                if (single && cache.repairResidual { flow.repairChoice(replay, slot / m, slot % m, e) }) {
                     flow.coverResidual?.exclude(slot / m, slot % m)
                 } else {
                     flow.withdrawChoice(replay, slot / m, slot % m, e)

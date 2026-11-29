@@ -70,8 +70,8 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
         revCap = r
         if (variableCounts) {
             coverResidual =
-                GccCoverResidual.create(state, replay.supply.size, replay.minimum.size, replay.aboveMinimum[0])
-                    ?.also { it.initialize(this, choices) }
+                GccCoverResidual.create(state, replay.supply.size, replay.minimum.size, replay.aboveMinimum[0], choices)
+                    ?.also { it.initialize(this) }
         }
     }
 
@@ -117,16 +117,31 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
         return true
     }
 
-    private fun rerouteUnit(s: Int, t: Int, ex: Int): Boolean {
-        val parent = parentEdge
+    private fun prepareRepair(source: Int) {
         var from = 0
         while (from < numNodes) {
             val count = minOf(numNodes - from, REPAIR_POLL_INTERVAL)
             work.checkNow(count)
-            parent.fill(-1, from, from + count)
+            parentEdge.fill(-1, from, from + count)
             from += count
         }
-        parent[s] = -2
+        parentEdge[source] = -2
+    }
+
+    fun repairChoice(replay: GccAssignmentReplay, variable: Int, value: Int, choice: Int): Boolean {
+        val cover = coverResidual ?: return setCapacity(choice, 0)
+        val source = edgeTo[choice xor 1]
+        prepareRepair(source)
+        if (!cover.findChoiceRepair(this, replay.aboveMinimum, variable, value, parentEdge, bfsQueue, work)) return false
+        pushRepairPath(source, edgeTo[choice])
+        capSet(choice xor 1, 0)
+        capSet(choice, 0)
+        return true
+    }
+
+    private fun rerouteUnit(s: Int, t: Int, ex: Int): Boolean {
+        prepareRepair(s)
+        val parent = parentEdge
         val q = bfsQueue
         var h = 0
         var tl = 0
@@ -155,14 +170,18 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
         }
         if (inspected > 0) work.checkNow(inspected)
         if (!found) return false
+        pushRepairPath(s, t)
+        return true
+    }
+
+    private fun pushRepairPath(source: Int, target: Int) {
         // The search is read-only. Applying its cycle must leave every residual pair in balance.
-        var cur = t
-        while (cur != s) {
-            val e = parent[cur]
+        var cur = target
+        while (cur != source) {
+            val e = parentEdge[cur]
             push(e, 1)
             cur = edgeTo[e xor 1]
         }
-        return true
     }
 
     fun seedAssignment(replay: GccAssignmentReplay, variable: Int, value: Int, choice: Int) {
