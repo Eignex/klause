@@ -184,7 +184,43 @@ class MpsModeTest {
         assertTrue("c optimizationStatus=attained-optimum" in text.lines(), text)
     }
 
+    @Test
+    fun `a pinned core worker should report unsupported numerical integer costs as a configuration error`() {
+        val arguments = finiteOptimumArguments(
+            "--presolve", "off", "--param", "arms=1",
+            "--param", "bt-arm=core-guided", "--source-absolute-tolerance", "0.0000001",
+            "--source-relative-tolerance", "0.000000001",
+        )
+        var code = -1
+        var output = ""
+        val error = captureStderr { output = captureStdout { code = runCli(arguments) } }
+
+        assertEquals(2, code, error)
+        assertTrue("core-guided" in error && "exact feasibility" in error, error)
+        assertFalse(output.lineSequence().any { it.startsWith("s ") }, output)
+    }
+
+    @Test
+    fun `a pinned core worker should solve exact integer costs with closed bounds`() {
+        val arguments = finiteOptimumArguments(
+            "--presolve", "off", "--exact", "-s", "--param", "arms=1", "--param", "bt-arm=core-guided",
+        )
+
+        val text = captureStdout { assertEquals(0, runCli(arguments)) }
+
+        assertTrue("o 2" in text.lines(), text)
+        assertTrue(text.lines().any { it.startsWith("c arm.bt/core-guided=") }, text)
+    }
+
     private fun finiteOptimum(vararg flags: String): String {
+        val arguments = finiteOptimumArguments(*flags)
+        val text = captureStdout { assertEquals(0, runCli(arguments)) }
+        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
+        assertTrue("o 2" in text.lines(), text)
+        return text
+    }
+
+    private fun finiteOptimumArguments(vararg flags: String): Array<String> {
         val source = File.createTempFile("mps-finite-optimum-certificate", ".mps").apply {
             writeText(
                 "OBJSENSE\n MAX\nROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
@@ -192,11 +228,7 @@ class MpsModeTest {
             )
             deleteOnExit()
         }
-        val arguments = arrayOf("-e", "cp", "-p", "1", "--param", "node-limit=100", *flags, source.absolutePath)
-        val text = captureStdout { assertEquals(0, runCli(arguments)) }
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o 2" in text.lines(), text)
-        return text
+        return arrayOf("-e", "cp", "-p", "1", "--param", "node-limit=100", *flags, source.absolutePath)
     }
 
     @Test
