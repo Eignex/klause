@@ -82,8 +82,9 @@ with exact integers; only the final coefficients and constant must fit signed
 `Xcsp3.parse` streams the XML instance in one forward pass, materializing only one
 variable, constraint or objective subtree at a time. Variables are integer `var`
 and `array` declarations; arrays declare one variable per cell, named `x[i][j]`,
-and may give different cells different domains. Domains are integer values and
-ranges and lower to finite `IntDomain`s with holes. Only the first objective is
+and may give different cells different domains. The frontend sorts and merges
+declared integer values and ranges into runs, then builds each `IntDomain` under
+the configured storage policy without enumerating gaps. Only the first objective is
 used: `minimize` or `maximize` over a `sum` (with optional coefficients), a
 `minimum`/`maximum` through an `ArrayMinMax` auxiliary, or an `nValues` count.
 Any other variable kind, constraint or objective type is rejected with
