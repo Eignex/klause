@@ -466,6 +466,7 @@ internal fun FinitePipeline.solve(
         ).also {
             it.sourceMapping = previous.sourceMapping
             it.executionPlan = previous.executionPlan
+            it.anchoredTour = previous.anchoredTour
         }
         view
     } else null
@@ -550,6 +551,7 @@ internal fun FinitePipeline.solve(
             },
             sourceInvocation = request.shape.sourceInvocation,
             sourceMapping = preparation.sourceMapping,
+            anchoredTour = preparation.anchoredTour,
             sourceControls = request.sourceControls,
             numericalCompanionParams = numericalCompanions,
             objectiveCoordinates = objectiveCoordinates,

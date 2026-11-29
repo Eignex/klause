@@ -47,6 +47,7 @@ import com.eignex.klause.solver.result.terminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
+import kotlin.time.Duration
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -82,6 +83,7 @@ internal class FiniteExecutionRequest(
     val toleranceCheck: ((Sample) -> Boolean)? = null,
     val sourceInvocation: PreparedSourceInvocation? = null,
     val sourceMapping: SourceMapping? = null,
+    val anchoredTour: PreparedAnchoredTour? = null,
     val sourceControls: SourceFiniteControls? = null,
     val numericalCompanionParams: TheoryParams? = null,
     val objectiveCoordinates: ObjectiveCoordinateView? = null,
@@ -604,6 +606,11 @@ private fun executePortfolio(
             admitted = true, requirements = "bounded early trial with historical-reason refinement",
             declines = emptyList(), selected = true))
     }
+    val tourSeed = if (request.optimize && scenario.engine == EngineMix.MIXED && !scenario.explicitArms &&
+        scenario.btPool == null && scenario.lsPool == null && scenario.btEdit == null &&
+        scenario.diagnosticWorkLimit == null && request.numericalCompanionParams == null &&
+        probePolicy == InitialProbePolicy.ORDINARY && !deferLpProbes && !bufferedPublications
+    ) request.seedAnchoredTour(callbacks) else null
     val executor = FinitePipeline.portfolioExecutor(
         request.problem,
         scenario,
@@ -650,12 +657,14 @@ private fun executePortfolio(
     val start = TimeSource.Monotonic.markNow()
     executor.use {
         val completed = if (request.optimize) {
-            var streamed = 0L
-            val result = it.minimize(request.cancellation) { improvement ->
-                callbacks.onImprovement(improvement.toFiniteImprovement())
+            var streamed = tourSeed?.publications ?: 0L
+            val onImprovement: (AttributedImprovement) -> Unit = { improvement ->
+                callbacks.onImprovement(improvement.toFiniteImprovement(tourSeed?.elapsed ?: Duration.ZERO))
                 streamed++
             }
-            executePortfolioOptimize(result, streamed, callbacks, start)
+            val result = if (tourSeed == null) it.minimize(request.cancellation, onImprovement)
+                else it.minimize(request.cancellation, onImprovement, tourSeed.incumbents)
+            executePortfolioOptimize(result, streamed, callbacks, start, tourSeed)
         } else {
             executePortfolioSatisfy(it.solve(request.cancellation), callbacks, start)
         }
@@ -702,12 +711,13 @@ private fun executePortfolioOptimize(
     streamed: Long,
     callbacks: FiniteExecutionCallbacks,
     start: TimeMark,
+    tourSeed: AnchoredTourSeed?,
 ): FiniteExecutionResult.Completed {
     val sample = (result as? MinimizeResult.WithSample)?.sample
     if (streamed == 0L && sample != null) callbacks.onSample(sample)
     return FiniteExecutionResult.Completed(
         verdict = result.finitePortfolioVerdict(),
-        stats = result.stats,
+        stats = tourSeed?.stats?.mergedWith(result.stats) ?: result.stats,
         solutions = if (streamed > 0L) {
             streamed
         } else if (sample == null) {
@@ -716,7 +726,7 @@ private fun executePortfolioOptimize(
             1
         },
         bestSample = sample,
-        elapsedMs = start.elapsedNow().inWholeMilliseconds,
+        elapsedMs = (start.elapsedNow() + (tourSeed?.elapsed ?: Duration.ZERO)).inWholeMilliseconds,
         unboundedDirection = (result as? MinimizeResult.Unbounded)?.direction,
         terminationReason = result.incompleteReason(),
         gapBound = (result as? MinimizeResult.Optimal)?.gapBound,
@@ -778,7 +788,8 @@ private fun backtrackDryRun(
     )
 }
 
-private fun AttributedImprovement.toFiniteImprovement(): FiniteImprovement {
+private fun AttributedImprovement.toFiniteImprovement(preamble: Duration): FiniteImprovement {
     val improvement = result as MinimizeResult.WithSample
-    return FiniteImprovement(improvement.sample, workerLabel, elapsed.inWholeMilliseconds, improvement.objective)
+    return FiniteImprovement(improvement.sample, workerLabel, (elapsed + preamble).inWholeMilliseconds,
+        improvement.objective)
 }
