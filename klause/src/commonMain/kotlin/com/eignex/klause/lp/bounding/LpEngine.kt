@@ -1192,7 +1192,11 @@ internal class LpEngine(
         warmupSolves = LpEffortLadder.DEFAULT_WARMUP,
     )
 
-    internal fun nodePivotBudget(): Int = lpPivotBudget.pivots()
+    internal fun nodePivotBudget(): Int = if (comparisonProbe) requestedPlan.boundMaxPivots else lpPivotBudget.pivots()
+
+    // Diagnostic branch only. A positive CLI pivot limit selects the matched-resource experiment.
+    private val comparisonProbe: Boolean get() = requestedPlan.boundMaxPivots > 0
+    private val fixedQueryCadence: Boolean get() = comparisonProbe && requestedPlan.boundEvery > 1
 
     private val lpWorkBudget = LpWorkBudget(
         minOps = MIN_NODE_WORK_OPS,
@@ -1239,6 +1243,7 @@ internal class LpEngine(
     internal fun nodeWorkBudget(): Long {
         if (sparseRootWork) return retainedRootRemainingWork().coerceAtLeast(1L)
         val budget = when {
+            comparisonProbe -> 4_000_000L
             !adaptiveWork -> 0L
             lpEffortGovernor.isDemoted -> MIN_NODE_WORK_OPS
             else -> lpWorkBudget.ops()
@@ -1352,7 +1357,7 @@ internal class LpEngine(
         requestedPlan.componentOwnership || rootQueryPolicy != LpRootQueryPolicy.SHARED_WORK
 
     private val separateNodePreparation: Boolean get() =
-        (requestedPlan.componentReuse && componentReuseFunded) || ordinarySeparateNodePreparation
+        comparisonProbe || (requestedPlan.componentReuse && componentReuseFunded) || ordinarySeparateNodePreparation
 
     internal val measuresRootQueries: Boolean get() = sparseTrialActive ||
         rootQueryPolicy == LpRootQueryPolicy.INTERRUPTED_WORK ||
@@ -1435,7 +1440,7 @@ internal class LpEngine(
                     ordinaryNodePreparationWorkBudget() else null,
             )
         },
-        solveContext = solveContext,
+        solveContext = if (comparisonProbe) solveContext.copy(onAttribution = sink.lp::observeAttribution) else solveContext,
         cancellation = params.cancellation,
         queryWorkAllowance = {
             nodeQueryWorkBudget() ?: nodeWorkBudget().takeIf { separateNodePreparation }
@@ -1899,14 +1904,14 @@ internal class LpEngine(
             if (rootBoundHandedOff && session.decisionLevel == 0) return false
             if (sparseTrialActive && session.decisionLevel == 0 && retainedRootCumulativeWork() <= 0L) return false
             lpEffortGovernor.observeNode()
-            val usesNodeCredit = !params.lpPlan.realResidual && !sparseTrialActive
+            val usesNodeCredit = !params.lpPlan.realResidual && !sparseTrialActive && !fixedQueryCadence
             if (usesNodeCredit) {
                 nodeQueryFunding.observeWork(totalSolveWork())
                 nodeQueryFunding.observeNode()
             }
             if (!params.lpPlan.realResidual && (
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
-                        ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
+                        (lpCheckCounter++ + if (fixedQueryCadence) 0 else 1) % params.lpPlan.boundEvery != 0 ||
                         (usesNodeCredit && !nodeQueryFunding.available) ||
                         !lpLadder.shouldRun()
                     )

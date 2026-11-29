@@ -409,6 +409,8 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** The `lp-bound-max-pivots` execution setting. */
         val lpBoundMaxPivots: ExecutionOption<Int> = ExecutionOption("lp-bound-max-pivots", ValueKind.INT)
 
+        internal val lpAttributionCadence: ExecutionOption<Int> = ExecutionOption("lp-attribution-cadence", ValueKind.INT)
+
         /** The `lp-adaptive-work` execution setting. */
         val lpAdaptiveWork: ExecutionOption<Boolean> = ExecutionOption("lp-adaptive-work", ValueKind.BOOLEAN)
 
@@ -665,7 +667,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 inprocessingSubsumeWork, inprocessingVivifyWork, inprocessingInterval, inprocessingGrowth,
                 inprocessingCooldown, inprocessingWarmupWork, lpObjectiveCone, lpAutoOffReprobe,
                 lpKnapsackLagrangian, lpComponentSplit, lpComponentReuse,
-                lpBoundMaxPivots, lpAdaptiveWork,
+                lpBoundMaxPivots, lpAdaptiveWork, lpAttributionCadence,
                 lpBranching, lpDirectionalGains, lpDirectionalAdvice,
                 lpVariableShaving, lpPruneHulls, lpRootCuts, pbLearning, integerRowLearning, integerRowAdmission,
                 integerRowReuse, arithmeticLearningWork, arithmeticLearningAllocationBytes,
