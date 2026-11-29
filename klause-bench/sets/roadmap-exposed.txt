@@ -245,3 +245,8 @@ smtlib-qfufdt/20210312-Bouvier/vlsat3_e80
 smtlib-qfufdtlia/20230314-Jaroslav-Bendik-Certora/65782_cd31513fdcd15701933b_6_QF_UFDTLIA
 smtlib-qfufdtlira/20200306-Kanig/spark2014bench/KC20-032__succ_pred__p.adb_41_38_overflow_check___00
 smtlib-qfufdtnia/20230314-Jaroslav-Bendik-Certora/72658_63104dadde9c6026353f_70_QF_UFDTNIA
+
+# #4657 ordered first use covers both constructive primaries and their related encodings.
+# Custody: https://github.com/Eignex/klause/issues/4695#issuecomment-7258371351
+klause-generated-4657-v2/ridge-multicover
+klause-generated-4657-v2/metered-blending
