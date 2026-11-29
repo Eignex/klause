@@ -1030,12 +1030,13 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
 
     @Test
     fun `an asserting row should contract through a supported bound reason`() {
-        val native = PropagationSession(Problem(0, 3,
-            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
-                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+        val native = PropagationSession(Problem(0, 4,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24), IntDomain(0, 2)), arrayOf(
+                Linear(intArrayOf(2, 1, -1, -1), intArrayOf(0, 1, 2, 3), LinearOp.LE, 0),
                 Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                Linear(intArrayOf(-1, 1), intArrayOf(0, 2), LinearOp.LE, 4),
+                Linear(intArrayOf(-1, 1, 1), intArrayOf(0, 2, 3), LinearOp.LE, 4),
             ))).apply { enableIntegerRowLearning() }
+        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(3, 2))
 
         val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 3))
 
