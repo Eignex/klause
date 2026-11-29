@@ -451,7 +451,7 @@ internal class JointLinearRepair(
         refinementWork = budget.measuredRefinementWork - (before?.refinementWork ?: 0L),
         boundCertificationWork = budget.measuredBoundCertificationWork - (before?.boundCertificationWork ?: 0L),
         conflictCertificationWork =
-            budget.measuredConflictCertificationWork - (before?.conflictCertificationWork ?: 0L),
+        budget.measuredConflictCertificationWork - (before?.conflictCertificationWork ?: 0L),
     )
 
     fun search(
