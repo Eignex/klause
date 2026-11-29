@@ -3,8 +3,9 @@ package com.eignex.klause.compile
 import com.eignex.klause.factor.IntFunctionLowering
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
-import com.eignex.klause.lowering.absUpperBound
+import com.eignex.klause.lowering.absBounds
 import com.eignex.klause.lowering.intAbs
 import com.eignex.klause.lowering.newIntExpression
 import com.eignex.klause.lowering.newIntProduct
@@ -25,6 +26,7 @@ import com.eignex.klause.model.IntScale
 import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.SetCard
 import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.plus
@@ -79,7 +81,9 @@ internal fun Lowering.liftMul(left: IntExpr, right: IntExpr): IntExpr {
     val bRef = materializeIntVar(r)
     val aDom = intDomains[intVarOf(aRef.name)]
     val bDom = intDomains[intVarOf(bRef.name)]
-    val productDomain = productBounds(aDom, bDom) { a, b -> mulExact(a, b) }
+    val productDomain = productBounds(aDom, bDom) ?: throw CheckedLongOverflowException(
+        "IntMul cannot materialize a product outside the signed 64-bit range: $aDom * $bDom",
+    )
     require(productDomain.min >= Int.MIN_VALUE && productDomain.max <= Int.MAX_VALUE) {
         "IntMul product domain overflows Int: $aDom * $bDom = [${productDomain.min}, ${productDomain.max}]"
     }
@@ -98,7 +102,7 @@ internal fun Lowering.materializeIntVar(expr: IntExpr): IntRef = when (expr) {
         val negative = subtract(Affine(emptyMap(), 0), affine(expr))
         val coefficients = HashMap<Int, Long>(negative.coeffs.size)
         for ((name, coefficient) in negative.coeffs) coefficients[intVarOf(name)] = -coefficient.toLong()
-        val expression = LinComb(coefficients, -negative.constant.toLong())
+        val expression = IntComb.Narrow(LinComb(coefficients, -negative.constant.toLong()))
         val result = problemBuilder.newIntExpression(expression, d, freshInt = { intVarOf(newAuxIntVar(it)) })
         IntRef(idToIntName.getValue(result))
     }
@@ -107,8 +111,10 @@ internal fun Lowering.materializeIntVar(expr: IntExpr): IntRef = when (expr) {
 internal fun Lowering.liftAbs(child: IntExpr): IntExpr {
     val lifted = lift(child)
     val d = domainOf(lifted)
-    val absMax = absUpperBound(d)
-    val auxName = newAuxIntVar(IntDomain(0L, absMax))
+    val absolute = requireNotNull(absBounds(d)) {
+        "IntAbs cannot materialize an absolute value outside the signed 64-bit range: $d"
+    }
+    val auxName = newAuxIntVar(IntDomain(0L, absolute.max))
     val operandId = intVarOf(materializeIntVar(lifted).name)
     problemBuilder.intAbs(operandId, intVarOf(auxName))
     return IntRef(auxName)

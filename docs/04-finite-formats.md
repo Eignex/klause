@@ -127,6 +127,14 @@ shared `lowering` helpers on `ProblemBuilder`. Syntax recognition, signed-word
 admission, source index offsets, constraint classes and definition hints belong to
 the frontend.
 
+Auxiliary bounds use exact affine sums and corner products. When a nested product
+exceeds a signed word, exact defining rows split its operands into signed digit
+representations. Native products multiply the digits, and the weighted sum stays
+affine for subsequent arithmetic or comparison. Wide absolute values use that
+same digit representation with an `AffineAbs` relation when the operand can take
+both signs. A native operation that requires one column reports an unsupported
+materialization if its operand still needs a wider range.
+
 Integer conditionals retain a native `Element` over their else and then values
 with a 0/1 condition channel. Constant and variable matrix selection retain native
 `Element` factors with row-major index equalities and per-axis bounds, so an

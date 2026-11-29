@@ -21,23 +21,29 @@ import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.absBounds
 import com.eignex.klause.lowering.constProduct
 import com.eignex.klause.lowering.constRelationHolds
+import com.eignex.klause.lowering.exactLinearBounds
 import com.eignex.klause.lowering.intAbs
+import com.eignex.klause.lowering.intVariableTerm
 import com.eignex.klause.lowering.isConstant
-import com.eignex.klause.lowering.linearBounds
+import com.eignex.klause.lowering.linearDomain
 import com.eignex.klause.lowering.newBooleanInt
 import com.eignex.klause.lowering.newIntExpression
 import com.eignex.klause.lowering.newIntExtreme
-import com.eignex.klause.lowering.newIntProduct
-import com.eignex.klause.lowering.productBounds
+import com.eignex.klause.lowering.newIntProductTerm
+import com.eignex.klause.lowering.newWideIntAbs
 import com.eignex.klause.lowering.scaleByConst
 import com.eignex.klause.lowering.scaleIntComb
 import com.eignex.klause.lowering.selectionBounds
 import com.eignex.klause.lowering.sumIntCombs
+import com.eignex.klause.lowering.toWide
 import com.eignex.klause.lowering.trueLit
 import com.eignex.klause.lowering.wideConstHolds
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.numbers.maxOf
+import com.eignex.util.numbers.signum
+import com.eignex.util.numbers.unaryMinus
 
 // Allocates no matcher state per call.
 internal fun String.splitWs(): List<String> {
@@ -398,12 +404,11 @@ internal object Compiler {
 
         internal fun linear(e: FExpr): IntComb = linearFold(e)
 
-        // Folds promote to IntComb.Wide on Long overflow, and an over-Int64 comparison lowers to a wide Linear. A
-        // wide value can only be a relation coefficient or bound: a Long-domain variable cannot hold it.
+        // Exact affine forms carry wide arithmetic without allocating a column that stores a wide value.
         private fun linearFold(e: FExpr): IntComb = when (e) {
             is FExpr.Num -> IntComb.Narrow(LinComb(emptyMap(), e.value.toLong()))
 
-            is FExpr.Ref -> IntComb.Narrow(LinComb(mapOf(ref(e.name) to 1L), 0L))
+            is FExpr.Ref -> intVariableTerm(ref(e.name))
 
             is FExpr.SetLit -> throw UnsupportedXcsp3Exception("set literal used arithmetically")
 
@@ -441,15 +446,7 @@ internal object Compiler {
 
                         nonConst.size == 1 -> scaleByConst(nonConst[0], k)
 
-                        else -> {
-                            var acc = materializeVar(nonConst[0])
-                            for (idx in 1 until nonConst.size) {
-                                val next = materializeVar(nonConst[idx])
-                                val p = problemBuilder.newIntProduct(acc, next, productBounds(acc, next))
-                                acc = p
-                            }
-                            scaleByConst(IntComb.Narrow(LinComb(mapOf(acc to 1L), 0L)), k)
-                        }
+                        else -> scaleByConst(nonConst.reduce(::productTerm), k)
                     }
                 }
 
@@ -518,26 +515,36 @@ internal object Compiler {
         }
 
         internal fun absOf(lin: IntComb): IntComb {
-            val v = materializeVar(lin)
-            val domain = absBounds(domains[v])
-            val a = problemBuilder.newInt(domain)
-            problemBuilder.intAbs(v, a)
-            return IntComb.Narrow(LinComb(mapOf(a to 1L), 0L))
+            val domain = linearDomain(lin, domains)
+            val absolute = domain?.let(::absBounds)
+            if (absolute != null) {
+                val operand = materializeVar(lin, domain)
+                val result = problemBuilder.newInt(absolute)
+                problemBuilder.intAbs(operand, result)
+                return intVariableTerm(result)
+            }
+            val affine = lin.toWide()
+            val (lower, upper) = exactLinearBounds(affine, domains)
+            return when {
+                lower.signum() >= 0 -> lin
+                upper.signum() <= 0 -> scaleIntComb(lin, -1L)
+                else -> problemBuilder.newWideIntAbs(affine, maxOf(-lower, upper))
+            }
         }
 
-        // A wide expression is rejected: a Long-domain variable cannot hold its value.
-        internal fun materializeVar(lin: IntComb): Int {
-            val narrow = (lin as? IntComb.Narrow)?.lin
-                ?: throw UnsupportedXcsp3Exception("cannot materialise an over-64-bit expression into a variable")
-            narrow.asSimpleVar()?.let { return it }
-            return problemBuilder.newIntExpression(narrow, linearBounds(narrow, domains),
+        internal fun materializeVar(lin: IntComb, knownDomain: IntDomain? = null): Int {
+            (lin as? IntComb.Narrow)?.lin?.asSimpleVar()?.let { return it }
+            val domain = knownDomain ?: linearDomain(lin, domains)
+                ?: throw UnsupportedXcsp3Exception("cannot materialise an integer expression outside the signed 64-bit range into one variable")
+            return problemBuilder.newIntExpression(lin, domain,
                 define = { output, coefficients, variables, bound ->
                     definedVars.add(output)
                     defineLinear(output, coefficients, variables, bound)
                 })
         }
 
-        internal fun productBounds(a: Int, b: Int): IntDomain = productBounds(domains[a], domains[b]) { x, y -> x * y }
+        internal fun productTerm(left: IntComb, right: IntComb): IntComb =
+            problemBuilder.newIntProductTerm(left, right, ::materializeVar)
 
         internal fun singleTermVar(text: String): Int {
             val t = text.trim()

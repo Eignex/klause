@@ -16,8 +16,8 @@ import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.constRelationHolds
 import com.eignex.klause.lowering.intCombDiff
-import com.eignex.klause.lowering.newIntProduct
-import com.eignex.klause.lowering.productBounds
+import com.eignex.klause.lowering.intVariableTerm
+import com.eignex.klause.lowering.linearDomain
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.scaleIntComb
 import com.eignex.klause.lowering.sumIntCombs
@@ -48,14 +48,19 @@ internal fun Compiler.Builder.sum(e: XmlElement) {
         postCondition(constCoeffs, termVars, condText)
         return
     }
-    // constCoeffs is null only when <coeffs> is present but not constant; each product gets a Product factor.
+    // A variable coefficient is multiplied by its matching term before the condition reads the sum.
     val coeffVars = requireNotNull(coeffsText).splitWs()
         .flatMap { tok -> expandNames(tok).map { termVar(it) } }.toIntArray()
     require(coeffVars.size == termVars.size) { "sum: <coeffs> length != term count" }
-    val products = IntArray(termVars.size) { i ->
-        problemBuilder.newIntProduct(coeffVars[i], termVars[i], productBounds(coeffVars[i], termVars[i]))
+    val products = termVars.indices.map { i ->
+        productTerm(intVariableTerm(coeffVars[i]), intVariableTerm(termVars[i]))
     }
-    postCondition(IntArray(products.size) { 1 }, products, condText)
+    if (products.all { it is IntComb.Narrow }) {
+        val columns = products.map { (it as IntComb.Narrow).lin.coeffs.keys.single() }.toIntArray()
+        postCondition(IntArray(columns.size) { 1 }, columns, condText)
+    } else {
+        postTermCondition(sumIntCombs(products), condText)
+    }
 }
 
 // With [shareIndicators], a unit equality reads the shared eqValue01 indicator of its pair; callers that keep
@@ -95,8 +100,7 @@ internal fun Compiler.Builder.termVar(tok: String, shareIndicators: Boolean = fa
         else -> {
             val lin = linear(node)
             val narrow = (lin as? IntComb.Narrow)?.lin
-                ?: throw UnsupportedXcsp3Exception("cannot use an over-64-bit term as a variable")
-            if (narrow.coeffs.isEmpty()) {
+            if (narrow != null && narrow.coeffs.isEmpty()) {
                 newAuxVar(narrow.constant, narrow.constant)
             } else {
                 materializeVar(lin)
@@ -116,15 +120,7 @@ internal fun Compiler.Builder.postCondition(coeffs: IntArray, vars: IntArray, co
     val (opTok, operand) = splitCondition(condText)
     if (opTok == "in") {
         if (operand.startsWith("{")) {
-            val m = if (coeffs.size == 1 && coeffs[0] == 1) {
-                vars[0]
-            } else {
-                materializeVar(IntComb.Narrow(LinComb(linMap(coeffs, vars), 0L)))
-            }
-            val members = parseSetMembers(operand.removeSurrounding("{", "}"))
-            factors.add(
-                Clause(members.map { reifyLinear(intArrayOf(1), intArrayOf(m), LinearOp.EQ, it) }.toIntArray()),
-            )
+            postSetCondition(IntComb.Narrow(LinComb(linMap(coeffs, vars), 0L)), operand)
             return
         }
         val dd = operand.indexOf("..")
@@ -143,6 +139,49 @@ internal fun Compiler.Builder.postCondition(coeffs: IntArray, vars: IntArray, co
             vars + rhsVar, op, k))
         // Orienting a bare equality could pick a decision var as the output, so the definition is recorded here.
         if (op == LinearOp.EQ) definedVars.add(rhsVar)
+    }
+}
+
+private fun Compiler.Builder.postTermCondition(term: IntComb, text: String) {
+    val (operator, rhs) = splitCondition(text)
+    if (operator == "in") {
+        if (rhs.startsWith("{")) {
+            postSetCondition(term, rhs)
+            return
+        }
+        val separator = rhs.indexOf("..")
+        if (separator < 0) throw UnsupportedXcsp3Exception("condition '$text'")
+        postTermBound(term, LinearOp.GE, rhs.substring(0, separator).trim().toInt().toLong())
+        postTermBound(term, LinearOp.LE, rhs.substring(separator + 2).trim().toInt().toLong())
+        return
+    }
+    val (op, bound, rhsVar) = sumCondition(text)
+    if (rhsVar == null) {
+        postTermBound(term, op, bound)
+    } else {
+        postRel(RelParts(intCombDiff(term, intVariableTerm(rhsVar), bound), op))
+        if (op == LinearOp.EQ) definedVars.add(rhsVar)
+    }
+}
+
+private fun Compiler.Builder.postTermBound(term: IntComb, op: LinearOp, bound: Long) {
+    postRel(RelParts(intCombDiff(term, IntComb.Narrow(LinComb(emptyMap(), bound)), 0L), op))
+}
+
+private fun Compiler.Builder.postSetCondition(term: IntComb, operand: String) {
+    val members = parseSetMembers(operand.removeSurrounding("{", "}"))
+    factors.add(Clause(setMemberLiterals(term, members).toIntArray()))
+}
+
+private fun Compiler.Builder.setMemberLiterals(term: IntComb, values: List<Int>): List<Int> {
+    val domain = linearDomain(term, domains)
+    if (domain != null) {
+        val column = materializeVar(term, domain)
+        return values.map { reifyLinear(intArrayOf(1), intArrayOf(column), LinearOp.EQ, it) }
+    }
+    return values.map { value ->
+        val bound = IntComb.Narrow(LinComb(emptyMap(), value.toLong()))
+        reifyRelationFactor(RelParts(intCombDiff(term, bound, 0L), LinearOp.EQ))
     }
 }
 
@@ -461,8 +500,7 @@ internal fun Compiler.Builder.compileBool(e: FExpr): Int = when (e) {
 
 internal fun Compiler.Builder.memberLit(e: FExpr.Call): Int {
     val values = setValues(e.args[1]) ?: throw UnsupportedXcsp3Exception("in: right side is not a set")
-    val m = materializeVar(linear(e.args[0]))
-    return tseitinOr(values.map { reifyLinear(intArrayOf(1), intArrayOf(m), LinearOp.EQ, it) })
+    return tseitinOr(setMemberLiterals(linear(e.args[0]), values))
 }
 
 // Null for a non-constant set operand, which the caller rejects.
