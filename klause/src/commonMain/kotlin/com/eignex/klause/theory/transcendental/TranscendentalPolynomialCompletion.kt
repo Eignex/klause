@@ -4,11 +4,15 @@ import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.qfnra.QfNraQuery
 import com.eignex.klause.theory.qfnra.QfNraResult
 
-internal class TranscendentalPolynomialCompletion(
-    private val query: QfNraQuery,
-    private val certify: (QfNraAssignment) -> TranscendentalWitness?,
-) : AutoCloseable {
-    fun advance(): TranscendentalCheckResult? = when (val exact = query.next()) {
+internal interface TranscendentalPolynomialCompletion : AutoCloseable {
+    fun advance(): TranscendentalCheckResult?
+}
+
+internal fun polynomialCompletion(
+    query: QfNraQuery,
+    certify: (QfNraAssignment) -> TranscendentalWitness?,
+): TranscendentalPolynomialCompletion = object : TranscendentalPolynomialCompletion {
+    override fun advance(): TranscendentalCheckResult? = when (val exact = query.next()) {
         null -> null
         is QfNraResult.Unsatisfiable -> TranscendentalCheckResult.Refuted
         is QfNraResult.Unknown -> TranscendentalCheckResult.Unknown

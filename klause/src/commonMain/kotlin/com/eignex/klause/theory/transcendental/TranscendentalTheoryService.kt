@@ -232,7 +232,7 @@ internal class TranscendentalTheoryService(
         val formula = polynomialRegion(atoms, source.numericCount, transcendental) ?: return null
         val query = QfNraQuery(PolynomialRealFormula.And(listOf(formula) + strict), source.boolCount,
             source.numericCount, QfNraParams(stop, polynomialLimits = polynomialLimits), condition.rational)
-        return TranscendentalPolynomialCompletion(query) { assignment ->
+        return polynomialCompletion(query) { assignment ->
             val point = List(source.numericCount) { arithmetic.scalar(assignment.realValue(it)) }
             certify(point, bools, condition)
         }
