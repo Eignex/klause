@@ -230,8 +230,9 @@ class LpHarvestTest {
         })
         val objective = LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L })
         val config = PresolveConfig.parse("off,+probe-int-bounds,+lp-harvest")
+        val budget = PresolveBudget(64_000_000)
 
-        val result = PresolvePipeline.run(problem, objective, config, false, presolveBudget = PresolveBudget(64_000_000))
+        val result = PresolvePipeline.run(problem, objective, config, false, presolveBudget = budget)
 
         assertTrue(result.stats.infeasible)
         assertEquals(1L, result.stats.lpStats.phases["PRESOLVE_COMPONENT_PROOF_ROOT"]?.outcomes?.get("REFUTED"))
@@ -244,8 +245,9 @@ class LpHarvestTest {
         ).resolve()).bake()
         val stats = LpStatsSink(LpRoute.ROOT)
         val token = PresolveBudget(4_000_000).orSpent(ExecutionControl.Never)
+        val pricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT
 
-        val refuted = presolveComponentProof(problem, token, LpZeroObjectivePricing.MIN_BOUND_SUPPORT, null, true, stats)
+        val refuted = presolveComponentProof(problem, token, pricing, null, true, stats)
 
         assertFalse(refuted)
         assertEquals(1L, stats.snapshot().phases["PRESOLVE_COMPONENT_PROOF_ROOT"]?.outcomes?.get("INCONCLUSIVE"))
