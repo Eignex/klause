@@ -580,8 +580,8 @@ class CpSearchComponent(
     ): ConflictAnalyzer.AnalysisResult.LearnedConstraint? = when {
         session.problem.numIntVars > 0 && learned is ConflictAnalyzer.AnalysisResult.LearnedPb &&
             !usableMixedPb(learned) -> learned.fallbackClause
-        learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> mappedIntegerRow(learned) ?:
-            learned.fallbackClause
+        learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow ->
+            mappedIntegerRow(learned) ?: learned.fallbackClause
         else -> learned
     }
 
