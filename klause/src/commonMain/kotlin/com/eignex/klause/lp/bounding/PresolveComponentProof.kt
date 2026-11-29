@@ -1,6 +1,10 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.lp.compactRelaxationSupported
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseTimer
 import com.eignex.klause.lp.engine.LpPricingOptions
@@ -53,8 +57,7 @@ internal fun presolveComponentProof(
     var pivots = 0
     var refuted = false
     try {
-        if (!token.reserveProofWork(problem.numFactors.toLong())) return false
-        for (factor in problem.factors) if (token() || factor !is Linear) return false
+        if (!problem.hasCompactProofRows(token)) return false
         val parent = prepareProofParent(problem, token)
         val blocks = parent.compactProofBlocks(token)
         if (blocks.isEmpty() || !token.reserveProofWork(parent.m.toLong())) return false
@@ -99,6 +102,22 @@ internal fun presolveComponentProof(
         }
         timer.finish(outcome, grant - token.proofWorkRemaining(), pivots, attempts)
     }
+}
+
+private fun BakedProblem.hasCompactProofRows(token: ExecutionControl): Boolean {
+    if (!token.reserveProofWork(numFactors.toLong())) return false
+    for (factor in factors) {
+        if (token()) return false
+        when (factor) {
+            is Linear -> if (factor.integerConstants == null || factor.op == LinearOp.NE) return false
+            is ExactLinear -> if (factor.strict || factor.activator != LinearRow.ALWAYS ||
+                factor.relation == LinearOp.NE || !token.reserveProofWork(factor.size.toLong()) ||
+                !factor.compactRelaxationSupported()
+            ) return false
+            else -> return false
+        }
+    }
+    return true
 }
 
 private fun prepareProofParent(problem: BakedProblem, token: ExecutionControl): LpModel {

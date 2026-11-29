@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
@@ -13,6 +14,8 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.presolveComponentProof
+import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.propagation.PropagationResult
@@ -21,8 +24,11 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.result.LpRoute
+import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -216,7 +222,12 @@ class LpHarvestTest {
 
     @Test
     fun `a component should refute a nonconstant objective source before integer probing`() {
-        val problem = coverSystem(independentRows = 24)
+        val cover = coverSystem(independentRows = 24)
+        val problem = cover.withFactors(cover.factors.map { factor ->
+            val row = factor as Linear
+            ExactLinear.of(IntArray(row.size, row::ref), List(row.size) { BigFraction.ofLong(row.coeff(it)) },
+                row.op, BigFraction.ofLong(row.bound))
+        })
         val objective = LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L })
         val config = PresolveConfig.parse("off,+probe-int-bounds,+lp-harvest")
 
@@ -224,6 +235,20 @@ class LpHarvestTest {
 
         assertTrue(result.stats.infeasible)
         assertEquals(1L, result.stats.lpStats.phases["PRESOLVE_COMPONENT_PROOF_ROOT"]?.outcomes?.get("REFUTED"))
+    }
+
+    @Test
+    fun `a component query should keep a parent admitted by source slack`() {
+        val problem = coverSystem(independentRows = 24).withSourceSemantics(SourceSemantics(
+            SourceFormat.MPS, feasibilityTolerance = SourceTolerance(SemanticRational.ONE),
+        ).resolve()).bake()
+        val stats = LpStatsSink(LpRoute.ROOT)
+        val token = PresolveBudget(4_000_000).orSpent(ExecutionControl.Never)
+
+        val refuted = presolveComponentProof(problem, token, LpZeroObjectivePricing.MIN_BOUND_SUPPORT, null, true, stats)
+
+        assertFalse(refuted)
+        assertEquals(1L, stats.snapshot().phases["PRESOLVE_COMPONENT_PROOF_ROOT"]?.outcomes?.get("INCONCLUSIVE"))
     }
 
     @Test
