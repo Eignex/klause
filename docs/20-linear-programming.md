@@ -509,11 +509,12 @@ decides when the aggressive LP emphasis is seated.
 The clique separator builds a signed conflict graph from binary clauses, at-most-one
 cardinalities and unit-weight pseudo-Boolean rows with an at-most-one side. Source
 row incidence supplies the justification for each conflict without expanding wide
-rows into pair lists. At the LP point, a binary edge or a whole at-most-one group
-can seed a clique. The separator considers higher-valued literals first and
-checks every new pair against its source rows. A violated clique that crosses
-rows produces a global cut with those premises. Complemented literals contribute
-`1 − x`; when both polarities occur, their combined contribution is one.
+rows into pair lists. At the LP point, a shared literal, a binary edge or an
+at-most-one group can seed a clique. The separator considers higher-valued
+literals first and checks every new pair against its source rows. Growth respects
+the cut mapper's proof allowance. A violated clique that crosses rows produces a
+global cut with those premises. Complemented literals contribute `1 − x`;
+when both polarities occur, their combined contribution is one.
 
 Source maps capture caller collections; derivatives share unchanged private definitions,
 capture changed facts and parent rows, and expose independent collection copies.

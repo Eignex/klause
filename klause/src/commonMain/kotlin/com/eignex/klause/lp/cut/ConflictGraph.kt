@@ -3,170 +3,48 @@ package com.eignex.klause.lp.cut
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 
-// An edge is witnessed by a source row containing both literals. Incidence keeps wide at-most-ones
-// linear in storage. The full source row is retained even when only part of it has positive LP weight.
-internal class ConflictGraph(
-    problem: Problem,
-    private val work: CliqueSeparationWork,
-    hasWeight: (Int) -> Boolean,
-) {
-    internal class Group(val source: IntArray, val members: IntArray)
+// Edges come from binary clauses `¬a ∨ ¬b` and at-most-one factors over positive literals; baseCliques lists
+// those factors' members. Every edge is implied by an original factor, so the graph is global.
+internal class ConflictGraph(val adjacency: MutableIntObjectMap<IntHashSet>, val baseCliques: List<IntArray>)
 
-    private class Incidence {
-        val groups = IntArrayList(1)
-        var visits = 0L
+internal fun conflictGraph(problem: Problem): ConflictGraph {
+    val adj = MutableIntObjectMap<IntHashSet>()
+    fun edge(a: Int, b: Int) {
+        if (a == b) return
+        adj.getOrPut(a) { IntHashSet() }.add(b)
+        adj.getOrPut(b) { IntHashSet() }.add(a)
     }
 
-    private val incidence = MutableIntObjectMap<Incidence>()
-    private val groups = ArrayList<Group>()
-    val groupCount: Int get() = groups.size
-
-    init {
-        for (factor in problem.factors) {
-            work.visit()
-            when (factor) {
-                is Clause -> if (factor.literals.size == 2) {
-                    add(IntArray(2) { Lit.negate(factor.literals[it]) }, hasWeight)
-                }
-
-                is Cardinality -> if (factor.max == 1) add(factor.literals, hasWeight)
-
-                is PseudoBoolean -> {
-                    if (factor.op != PbOp.GE) unitAtMostOne(factor, upper = true)?.let { add(it, hasWeight) }
-                    if (factor.op != PbOp.LE) unitAtMostOne(factor, upper = false)?.let { add(it, hasWeight) }
-                }
+    val baseCliques = ArrayList<IntArray>()
+    fun atMostOne(literals: IntArray) {
+        if (literals.size < 2 || literals.any { !Lit.isPositive(it) }) return
+        val vars = IntArray(literals.size) { Lit.variable(literals[it]) }
+        for (i in vars.indices) for (j in i + 1 until vars.size) edge(vars[i], vars[j])
+        baseCliques.add(vars)
+    }
+    for (factor in problem.factors) {
+        when (factor) {
+            is Clause -> if (factor.literals.size == 2 && factor.literals.none { Lit.isPositive(it) }) {
+                edge(Lit.variable(factor.literals[0]), Lit.variable(factor.literals[1]))
             }
-        }
-    }
 
-    fun group(id: Int): Group = groups[id]
+            is Cardinality -> if (factor.max == 1) atMostOne(factor.literals)
 
-    fun candidates(seed: Int): IntArray {
-        val base = groups[seed].members
-        val pivot = leastIncident(base)
-        val incident = incidence[pivot] ?: return IntArray(0)
-        if (incident.groups.size == 1) return IntArray(0)
-        val candidates = IntHashSet()
-        for (i in 0 until incident.groups.size) {
-            work.visit()
-            val group = incident.groups[i]
-            if (group == seed) continue
-            for (literal in groups[group].members) {
-                work.visit()
-                candidates.add(literal)
-            }
-        }
-        for (literal in base) {
-            work.visit()
-            candidates.remove(literal)
-        }
-        return candidates.toIntArray()
-    }
-
-    // Both incidence lists are in source order. Search from the shorter one so an edge at a hub
-    // does not have to walk the hub's entire list to find its witness.
-    fun edgeSource(a: Int, b: Int): Int {
-        val left = checkNotNull(incidence[a]).groups
-        val right = checkNotNull(incidence[b]).groups
-        val shorter = if (left.size <= right.size) left else right
-        val longer = if (shorter === left) right else left
-        for (i in 0 until shorter.size) {
-            work.visit(searchCost(longer.size))
-            val group = shorter[i]
-            if (containsGroup(longer, group)) return group
-        }
-        return NO_EDGE
-    }
-
-    fun containsClique(members: IntArray): Boolean {
-        val incident = checkNotNull(incidence[leastIncident(members)]).groups
-        for (i in 0 until incident.size) {
-            val group = incident[i]
-            if (groups[group].members.size < members.size) continue
-            if (members.all { literal ->
-                    val list = checkNotNull(incidence[literal]).groups
-                    work.visit(searchCost(list.size))
-                    containsGroup(list, group)
-                }
+            is PseudoBoolean -> if (permitsLongPseudoBoolean(factor.constants) && factor.op == PbOp.LE &&
+                factor.bound == 1L && factor.weights.all { it == 1L }
             ) {
-                return true
+                atMostOne(factor.literals)
             }
-        }
-        return false
-    }
 
-    private fun leastIncident(members: IntArray): Int {
-        var pivot = members.first()
-        var visits = Long.MAX_VALUE
-        for (literal in members) {
-            work.visit()
-            val incidenceVisits = checkNotNull(incidence[literal]).visits
-            if (incidenceVisits < visits) {
-                pivot = literal
-                visits = incidenceVisits
-            }
-        }
-        return pivot
-    }
-
-    private fun add(source: IntArray, hasWeight: (Int) -> Boolean) {
-        if (source.size < 2) return
-        val seen = IntHashSet()
-        val active = IntArrayList()
-        for (literal in source) {
-            work.visit()
-            if (hasWeight(literal) && seen.add(literal)) active.add(literal)
-        }
-        if (active.size < 2) return
-        val id = groups.size
-        for (i in 0 until active.size) {
-            work.visit()
-            val literal = active[i]
-            val entry = incidence.getOrPut(literal) { Incidence() }
-            entry.groups.add(id)
-            entry.visits += active.size
-        }
-        groups.add(Group(source, active.toIntArray()))
-    }
-
-    private fun unitAtMostOne(factor: PseudoBoolean, upper: Boolean): IntArray? {
-        val constants = factor.integerConstants ?: return null
-        val expected = if (upper) 1L else -1L
-        var complemented = 0
-        for (i in factor.literals.indices) {
-            work.visit()
-            when (constants.coeff(i)) {
-                expected -> Unit
-                -expected -> complemented++
-                else -> return null
-            }
-        }
-        // Negating a unit term adds its complemented literal and subtracts one from the activity.
-        val bound = (1L - complemented) * expected
-        if (constants.bound != bound) return null
-        if (complemented == 0) return factor.literals
-        work.visit(factor.literals.size)
-        return IntArray(factor.literals.size) {
-            val literal = factor.literals[it]
-            if (constants.coeff(it) == expected) literal else Lit.negate(literal)
+            else -> Unit
         }
     }
-
-    private fun containsGroup(list: IntArrayList, group: Int): Boolean {
-        val index = list.lowerBound(group)
-        return index < list.size && list[index] == group
-    }
-
-    companion object {
-        const val NO_EDGE = -1
-    }
+    return ConflictGraph(adj, baseCliques)
 }
-
-internal fun searchCost(size: Int): Int = Int.SIZE_BITS - size.countLeadingZeroBits() + 1

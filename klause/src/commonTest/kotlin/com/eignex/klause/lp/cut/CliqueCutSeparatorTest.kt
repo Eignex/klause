@@ -15,6 +15,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -97,6 +98,65 @@ class CliqueCutSeparatorTest {
 
         assertEquals(setOf(setOf(0, 1, 2), setOf(0, 1, 3)), cuts.map { cliqueVars(r, it) }.toSet())
         assertEquals(2, cuts.size)
+    }
+
+    @Test
+    fun `separator should find a violated clique across maximal at-most-one rows`() {
+        val p = Problem(
+            numBoolVars = 6,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf<Factor>(
+                Cardinality(intArrayOf(0, 1, 3).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 1),
+                Cardinality(intArrayOf(0, 2, 4).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 1),
+                Cardinality(intArrayOf(1, 2, 5).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 1),
+            ),
+        )
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(6))).build(session)
+        val primal = DoubleArray(r.model.n) { if (r.colVarId[it] < 3) 0.4 else 0.2 }
+
+        val cut = CliqueCutSeparator().separate(CutContext(p, r, primal, session)).single()
+
+        assertEquals(setOf(0, 1, 2), cliqueVars(r, cut))
+    }
+
+    @Test
+    fun `separator should keep a violated subset within the portable proof allowance`() {
+        val p = Problem(
+            numBoolVars = 4,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf<Factor>(excl(0, 1), excl(0, 2), excl(0, 3), excl(1, 2), excl(1, 3), excl(2, 3)),
+        )
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(4))).build(session)
+        val limits = CutMappingLimits(terms = 16)
+
+        val cuts = CliqueCutSeparator(limits.terms).separate(CutContext(p, r, DoubleArray(r.model.n) { 0.5 }, session))
+
+        assertTrue(cuts.isNotEmpty())
+        assertTrue(cuts.all { it.cols.size == 3 && SourceCut.fromCut(it, r, limits).orNull() != null })
+    }
+
+    @Test
+    fun `separator should stop when charged work exhausts the containing allowance`() {
+        val p = Problem(
+            numBoolVars = 3,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf<Factor>(excl(0, 1), excl(0, 2), excl(1, 2)),
+        )
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(3))).build(session)
+        var charged = 0L
+        val context = CutContext(p, r, DoubleArray(r.model.n) { 0.5 }, session,
+            ExecutionControl { charged > 0L }) { charged += it }
+
+        val cuts = CliqueCutSeparator().separate(context)
+
+        assertTrue(charged > 0L)
+        assertTrue(cuts.isEmpty())
     }
 
     @Test
