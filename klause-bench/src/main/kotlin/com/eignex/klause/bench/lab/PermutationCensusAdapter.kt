@@ -52,6 +52,7 @@ fun main(args: Array<String>) {
 
 internal object PermutationCensusSuite : BenchSuite {
     private val recordJson = Json { encodeDefaults = true }
+    private val permutationPredicate = Regex("\\b(?:(?:fzn|klause)_)?(?:inverse(?:_offsets)?|symmetric_all_different)\\b")
 
     override fun describe() = BenchDescriptor("permutation-census", "Self-inverse factors in lowered sources")
 
@@ -80,7 +81,7 @@ internal object PermutationCensusSuite : BenchSuite {
         val includes = index.files.filter { names.isNotEmpty() || it.path.endsWith(".mzn") }
             .groupBy { it.path.split('/').take(2).joinToString("/") }
         val batchSize = (parameters["batch-size"] ?: "12").toInt().also { require(it in 1..32) }
-        val compileTimeout = (parameters["compile-timeout-sec"] ?: "25").toInt().also { require(it in 1..180) }
+        val compileTimeout = (parameters["compile-timeout-sec"] ?: "25").toInt().also { require(it in 1..600) }
         return refs.chunked(batchSize).mapIndexed { batch, members ->
             val inputs = linkedMapOf<String, BenchInput>()
             fun input(path: String): String = "$collection/$path".also { key ->
@@ -156,6 +157,10 @@ internal object PermutationCensusSuite : BenchSuite {
             val fzn = compiler.compileFzn(ref, fresh = true, outputDirectory = scratch)
             try {
                 compiledHash = SolveEvidence.flatZincContentHash(fzn)
+                // Only these identifiers can lower to either permutation factor; extra hits still undergo lowering.
+                if (!fzn.useLines { lines -> lines.any(permutationPredicate::containsMatchIn) }) {
+                    return CensusResult(source, "no-native-permutation", Counts(), compiledHash = compiledHash)
+                }
                 return count(source, openTextFile(fzn.path).use { parseFlatZinc(it).sourceProgram.problem })
                     .copy(compiledHash = compiledHash)
             } finally {
