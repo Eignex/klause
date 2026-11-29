@@ -131,7 +131,7 @@ class DifferenceSystemPropagatorTest {
     }
 
     private fun packingObjective(twoGaps: Boolean = false): FlatZincProgram {
-        val secondGap = if (twoGaps) "var 3..30: secondGap;" else ""
+        val secondGap = if (twoGaps) "var 0..30: secondGap;" else ""
         val secondAbs = if (twoGaps) "constraint int_abs(delta, secondGap);" else ""
         val coefficients = if (twoGaps) "1,1,1,1,-1" else "1,1,1,-1"
         val scoreTerms = if (twoGaps) "maxWidth,maxHeight,gap,secondGap,score" else "maxWidth,maxHeight,gap,score"
@@ -233,10 +233,12 @@ class DifferenceSystemPropagatorTest {
         val input = packingObjective(twoGaps = true)
         val score = input.intVarsByName.getValue("score")
         val width = input.intVarsByName.getValue("maxWidth")
+        val secondGap = input.intVarsByName.getValue("secondGap")
         val projection = PropagationProblem(input.problem.bake().withDifferenceSystem())
         val state = PropagationState(projection, Assumptions.None)
         val id = projection.problem.factors.indexOfLast { it is Linear && score in it.vars }
         val aggregate = projection.propagators[id]
+        assertTrue(state.tightenIntMin(secondGap, 3L))
         state.currentFactor = id
         repeat(2) {
             state.workLimit = state.work + 1L
