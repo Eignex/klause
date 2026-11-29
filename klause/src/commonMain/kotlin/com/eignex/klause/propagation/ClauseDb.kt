@@ -259,8 +259,8 @@ internal fun PropagationState.forgetLearnedClauses(
     keep: (learnedIndex: Int, lbd: Int) -> Boolean,
 ): Boolean {
     val budget = ReclamationPreparation(maxWork, maxScratchBytes, cancelled) { work += it }
+    if (!sweepRetiredLearnedMemory(budget)) return false
     val retained = try {
-        sweepRetiredLearnedMemory(budget)
         prepareReclamation(budget, keep)
     } catch (_: ReclamationPreparation.Deferred) {
         return false

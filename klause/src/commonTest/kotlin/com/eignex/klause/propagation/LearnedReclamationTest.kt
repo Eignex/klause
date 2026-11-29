@@ -21,6 +21,27 @@ import kotlin.test.assertTrue
 
 class LearnedReclamationTest {
     @Test
+    fun `a native metadata release should retry after an unfunded or cancelled attempt`() {
+        val session = PropagationSession(Problem(4, 0, emptyArray(),
+            arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = true)
+        session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
+        assertEquals(1, session.maintainCapWindow(0, 256L, 64L, { false }) { false })
+        val before = session.work
+
+        assertFalse(session.compactLearnedClauses(19L, 64L, { false }) { _, _ -> true })
+        assertEquals(before, session.work)
+        assertEquals(1L, session.learnedLifecycle().getValue("learnedMetadataPendingRows"))
+
+        assertFalse(session.compactLearnedClauses(20L, 64L, { session.work > before }) { _, _ -> true })
+        assertEquals(before + 20L, session.work)
+        assertEquals(1L, session.learnedLifecycle().getValue("learnedMetadataPendingRows"))
+
+        assertFalse(session.compactLearnedClauses(20L, 64L, { false }) { _, _ -> true })
+        assertEquals(before + 40L, session.work)
+        assertEquals(0L, session.learnedLifecycle().getValue("learnedMetadataPendingRows"))
+    }
+
+    @Test
     fun `a funded native compaction should retry cancellation with its root reason intact`() {
         val session = PropagationSession(Problem(6, 0, emptyArray(),
             arrayOf(Clause(intArrayOf(8, 10)), Clause(intArrayOf(1)))), nativeSat = true)

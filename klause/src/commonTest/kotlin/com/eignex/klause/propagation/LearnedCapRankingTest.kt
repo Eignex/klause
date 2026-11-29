@@ -5,9 +5,43 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class LearnedCapRankingTest {
+    @Test
+    fun `an unfunded row should retry classification before it can retire`() {
+        val candidates = IntArrayList().apply { add(0) }
+        val ranking = LearnedCapRanking(candidates)
+        var budget = ReclamationPreparation(31L, 64L, { false }, {})
+        var classified = 0
+        var alive = true
+        val policy = object : LearnedCapPolicy {
+            override fun alive(index: Int): Boolean = alive
+            override fun lbd(index: Int): Int = 9
+            override fun prepare(index: Int): Boolean = budget.tryVisit(CAP_ROW_POLICY_WORK)
+            override fun keep(index: Int): Boolean {
+                classified++
+                return false
+            }
+            override fun retire(index: Int): Boolean {
+                alive = false
+                return true
+            }
+            override fun visited() = Unit
+        }
+
+        assertFalse(ranking.advance(0, 0, budget, policy))
+        assertEquals(CAP_ROW_INSPECTION_WORK, budget.work)
+        assertEquals(0, classified)
+        assertTrue(alive)
+
+        budget = ReclamationPreparation(64L, 64L, { false }, {})
+        assertTrue(ranking.advance(0, 0, budget, policy))
+        assertEquals(1, classified)
+        assertFalse(alive)
+    }
+
     @Test
     fun `a deferred admission comparison should preserve completed row policy`() {
         val candidates = IntArrayList().apply { repeat(3) { add(it) } }

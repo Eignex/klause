@@ -264,18 +264,14 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
                 }
                 Stage.Classify -> {
                     budget.visit(0L)
-                    if (!policy.prepare(pending)) {
-                        pendingKeep = true
-                        rescanNext = true
-                    } else {
-                        callback = true
-                        pendingKeep = try {
-                            policy.keep(pending)
-                        } finally {
-                            callback = false
-                        }
-                        classifications++
+                    if (!policy.prepare(pending)) return Completion.Deferred
+                    callback = true
+                    pendingKeep = try {
+                        policy.keep(pending)
+                    } finally {
+                        callback = false
                     }
+                    classifications++
                     stage = Stage.Mark
                     changed()
                 }
@@ -599,7 +595,7 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
         serial = if (serial == Long.MAX_VALUE) 0L else serial + 1L
     }
 
-    enum class Completion { None, Pass, Cleaned, Aborted }
+    enum class Completion { None, Pass, Cleaned, Aborted, Deferred }
     private enum class Stage {
         Idle,
         Reserve,

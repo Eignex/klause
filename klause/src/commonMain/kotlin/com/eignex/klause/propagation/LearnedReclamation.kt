@@ -43,10 +43,15 @@ internal class ReclamationPreparation(
         actualWork < maxWork && units <= (maxWork - actualWork - 1L) / ATOMIC_PRICE && scratchBytes <= maxScratchBytes
 
     fun visit(units: Long = 1L, scratchBytes: Long = 0L) {
-        if (cancelled() || units > maxWork - work || scratchBytes > maxScratchBytes - scratch) throw Deferred()
+        if (!tryVisit(units, scratchBytes)) throw Deferred()
+    }
+
+    fun tryVisit(units: Long, scratchBytes: Long = 0L): Boolean {
+        if (cancelled() || units > maxWork - work || scratchBytes > maxScratchBytes - scratch) return false
         charge(units)
         work += units
         scratch += scratchBytes
+        return true
     }
 
     fun atomic(units: Long, scratchBytes: Long = 0L) {
@@ -99,14 +104,19 @@ internal fun <T> PropagationState.withLearnedOwnershipBudget(budget: Reclamation
     return operation()
 }
 
-internal fun PropagationState.sweepRetiredLearnedMemory(budget: ReclamationPreparation) {
-    nativeEngine?.sweepRetiredMetadata(budget)
-    nativeEngine?.sweepRetiredWatches(budget)
-    sweepRetiredGeneralIntegerRows(budget)
-    sweepRetiredGeneralMetadata(budget)
-    if (nativeEngine == null && learned.retiredCount > 0) trimLearnedCandidates(learned.capCandidates, budget)
-    if (!incremental && nativeEngine == null) initializedWatches?.pos?.releaseReservations(budget)
-    sweepRetiredGeneralWatches(budget)
+internal fun PropagationState.sweepRetiredLearnedMemory(budget: ReclamationPreparation): Boolean {
+    return try {
+        if (nativeEngine?.sweepRetiredMetadata(budget) == false) return false
+        nativeEngine?.sweepRetiredWatches(budget)
+        sweepRetiredGeneralIntegerRows(budget)
+        sweepRetiredGeneralMetadata(budget)
+        if (nativeEngine == null && learned.retiredCount > 0) trimLearnedCandidates(learned.capCandidates, budget)
+        if (!incremental && nativeEngine == null) initializedWatches?.pos?.releaseReservations(budget)
+        sweepRetiredGeneralWatches(budget)
+        true
+    } catch (_: ReclamationPreparation.Deferred) {
+        false
+    }
 }
 
 internal fun PropagationState.prepareReclamation(
