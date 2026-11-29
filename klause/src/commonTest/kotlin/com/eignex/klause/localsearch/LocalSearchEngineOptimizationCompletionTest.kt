@@ -60,7 +60,7 @@ class LocalSearchEngineOptimizationCompletionTest {
              LO BND X 0
              UP BND X 1
             ENDATA
-            """.trimIndent()
+        """.trimIndent()
         for (overrides in listOf(SemanticOverrides(), SemanticOverrides(feasibilityTolerance = SourceTolerance()))) {
             val parsed = Mps.parse(text, overrides)
             val source = parsed.toProblem()
