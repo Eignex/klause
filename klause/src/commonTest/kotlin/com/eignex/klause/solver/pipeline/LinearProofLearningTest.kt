@@ -95,6 +95,21 @@ class LinearProofLearningTest {
         assertNotNull(policy.find(scope.condition) { one })
     }
 
+    @Test
+    fun `a learned cutoff proof should establish a weaker final objective bound`() {
+        val local = SourceProofContext(scope, setOf(x, y), emptyMap(), mapOf(x to one))
+        val policy = learning(local)
+        val condition = scope.condition.bound(x, one, upper = false).bound(y, zero, upper = true)
+        policy.retain(SourceEvidence(scope.copy(condition = condition), SourceClaim.Bound(SourceValue.Rational(one)),
+            LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))))
+        val match = assertNotNull(policy.find(scope.condition) { zero })
+        val weaker = match.evidence.copy(claim = SourceClaim.Bound(SourceValue.Rational(zero), strict = true))
+
+        val checked = SourceEvidenceVerifier(local.withLinearAuthority().atScope(weaker.scope)).verify(weaker)
+
+        assertEquals(SourceEvidenceCheck.Checked, checked)
+    }
+
     private fun learning(local: SourceProofContext, stop: ExecutionControl = ExecutionControl.Never): LinearProofLearning {
         val funding = SourceLpFunding(1_000_000L, 1_000_000L).also { it.grant(1_000_000L) }
         return LinearProofLearning(local, SourceLpBudget(funding = funding), funding, stop) {}

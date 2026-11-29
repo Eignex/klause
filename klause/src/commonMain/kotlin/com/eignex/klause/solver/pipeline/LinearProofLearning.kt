@@ -5,6 +5,7 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.withLinearAuthority
+import com.eignex.klause.solver.evidence.SourceBoundImport
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -122,8 +123,9 @@ internal class LinearProofLearning(
             }
             if (!pay(1L, 192L + 64L * condition.coordinateRestrictionCount)) return null
             val proved = missing?.let { condition.bound(it.coordinate, it.endpoint, it.upper) } ?: condition
-            val evidence = SourceEvidence(source.scope.copy(condition = proved), entry.proof.claim,
-                SourceDerivation.Import(entry.proof))
+            val derivation = if (entry.kind == LearnedKind.SourceCutoff) SourceBoundImport(entry.proof)
+            else SourceDerivation.Import(entry.proof)
+            val evidence = SourceEvidence(source.scope.copy(condition = proved), entry.proof.claim, derivation)
             lifecycle.note(entry.kind, LearnedStage.Asserted)
             return Match(entry, evidence, missing)
         }
