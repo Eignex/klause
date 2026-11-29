@@ -222,6 +222,44 @@ class DiffnPropagatorTest {
     }
 
     @Test
+    fun `an overlap range reason should omit a redundant obstacle with no compulsory part`() {
+        val problem = Problem(0, 8, arrayOf(
+            IntDomain(0, 4), IntDomain(0, 0), IntDomain(0, 2),
+            IntDomain(0, 0), IntDomain(2, 2), IntDomain(0, 0), IntDomain(2, 2), IntDomain(1, 1),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5), widths = longArrayOf(),
+            heights = longArrayOf(3, 1, 1), widthVars = intArrayOf(6, 6, 7),
+        )))
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        state.currentLevel = 1
+        check(state.tightenIntMax(2, 1))
+        state.currentFactor = 0
+
+        check(state.factorAt(0).propagate(state, 0) && state.intDomains[0].min == 2L)
+        val reason = state.reasonOf(state.intMinAntecedents[0])!!
+
+        assertTrue(reason.none { state.atoms.intVar[Lit.variable(it)] == 2 })
+    }
+
+    @Test
+    fun `an overlap range reason should cover successive strips`() {
+        val problem = Problem(0, 8, arrayOf(
+            IntDomain(0, 3), IntDomain(0, 2), IntDomain(1, 2),
+            IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 1), IntDomain(1, 1),
+        ), arrayOf(Diffn(
+            xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5), widths = longArrayOf(),
+            heights = longArrayOf(1, 1, 1), widthVars = intArrayOf(6, 7, 7), nonStrict = true,
+        )))
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "diffn-overlap-range-strips") { state ->
+            state.tightenIntMax(1, 0) && state.tightenIntMax(2, 1) && state.tightenIntMin(6, 1)
+        }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
     fun `a blocked origin reason should entail the deduction using both variable obstacles`() {
         val problem = Problem(0, 8, arrayOf(
             IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3),

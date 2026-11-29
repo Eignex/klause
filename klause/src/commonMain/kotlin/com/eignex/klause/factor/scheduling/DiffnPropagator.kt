@@ -117,6 +117,7 @@ internal class DiffnPropagator(
             le(opos[i], oHi)
             citeSize(primary, i, width)
             citeSize(orthogonal, i, height)
+            val cover = if (expanded) ReasonCover(state) else null
             for (j in 0 until n) {
                 state.finiteWork.check()
                 if (j == i) continue
@@ -130,15 +131,23 @@ internal class DiffnPropagator(
                 val pEnd = lastCell(pLo, w)
                 val qEnd = lastCell(qLo, h)
                 if (!expanded && (pHi > pEnd || qHi > qEnd)) continue
-                if (pEnd < from || firstBlockedOrigin(pHi, width) > minOf(to, pEnd)) continue
-                if (qEnd < oLo || firstBlockedOrigin(qHi, height) > minOf(oHi, qEnd)) continue
-                le(pos[j], pHi)
-                ge(pos[j], pLo)
-                le(opos[j], qHi)
-                ge(opos[j], qLo)
-                citeSize(primary, j, w)
-                citeSize(orthogonal, j, h)
+                val pStart = firstBlockedOrigin(pHi, width)
+                val qStart = firstBlockedOrigin(qHi, height)
+                if (pEnd < from || pStart > minOf(to, pEnd)) continue
+                if (qEnd < oLo || qStart > minOf(oHi, qEnd)) continue
+                if (cover == null) citeObstacle(j)
+                else cover.add(j, pStart, pEnd, qStart, qEnd)
             }
+            cover?.cite(from, to, oLo, oHi, ::citeObstacle)
+        }
+
+        private fun citeObstacle(i: Int) {
+            le(pos[i], hi(pos[i]))
+            ge(pos[i], lo(pos[i]))
+            le(opos[i], hi(opos[i]))
+            ge(opos[i], lo(opos[i]))
+            citeSize(primary, i, least(primary, i))
+            citeSize(orthogonal, i, least(orthogonal, i))
         }
 
         // [i]'s origin moved to [bound] ([lower]) past columns it could not take.
@@ -177,6 +186,63 @@ internal class DiffnPropagator(
         }
 
         fun literals(): IntArray = out.toIntArray()
+    }
+
+    // A strip stays blocked through the earliest end of its orthogonal cover.
+    private class ReasonCover(private val state: PropagationState) {
+        private val boxes = IntArrayList()
+        private val xStart = LongArrayList()
+        private val xEnd = LongArrayList()
+        private val yStart = LongArrayList()
+        private val yEnd = LongArrayList()
+
+        fun add(box: Int, xLo: Long, xHi: Long, yLo: Long, yHi: Long) {
+            boxes.add(box)
+            xStart.add(xLo)
+            xEnd.add(xHi)
+            yStart.add(yLo)
+            yEnd.add(yHi)
+        }
+
+        fun cite(from: Long, to: Long, low: Long, high: Long, citeBox: (Int) -> Unit) {
+            val order = argsortBy(boxes.size) { a, b ->
+                state.finiteWork.check()
+                yStart[a].compareTo(yStart[b])
+            }
+            val selected = BooleanArray(boxes.size)
+            var column = from
+            while (true) {
+                val end = coverColumn(column, low, high, order, selected)
+                if (end >= to) break
+                column = end + 1L
+            }
+            for (i in selected.indices) {
+                state.finiteWork.check()
+                if (selected[i]) citeBox(boxes[i])
+            }
+        }
+
+        private fun coverColumn(column: Long, low: Long, high: Long, order: IntArray, selected: BooleanArray): Long {
+            var row = low
+            var next = 0
+            var end = Long.MAX_VALUE
+            while (true) {
+                var best = -1
+                while (next < order.size && yStart[order[next]] <= row) {
+                    state.finiteWork.check()
+                    val candidate = order[next++]
+                    if (column !in xStart[candidate]..xEnd[candidate] || yEnd[candidate] < row) continue
+                    if (best < 0 || yEnd[candidate] > yEnd[best] ||
+                        (yEnd[candidate] == yEnd[best] && xEnd[candidate] > xEnd[best])
+                    ) best = candidate
+                }
+                check(best >= 0)
+                selected[best] = true
+                end = minOf(end, xEnd[best])
+                if (yEnd[best] >= high) return end
+                row = yEnd[best] + 1L
+            }
+        }
     }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
