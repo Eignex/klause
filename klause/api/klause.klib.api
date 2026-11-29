@@ -2807,6 +2807,8 @@ sealed interface com.eignex.klause.formats.xcsp3/FExpr { // com.eignex.klause.fo
     final class SetLit : com.eignex.klause.formats.xcsp3/FExpr { // com.eignex.klause.formats.xcsp3/FExpr.SetLit|null[0]
         constructor <init>(kotlin.collections/List<kotlin/Int>) // com.eignex.klause.formats.xcsp3/FExpr.SetLit.<init>|<init>(kotlin.collections.List<kotlin.Int>){}[0]
 
+        final val intervals // com.eignex.klause.formats.xcsp3/FExpr.SetLit.intervals|{}intervals[0]
+            final fun <get-intervals>(): kotlin.collections/List<kotlin.ranges/IntRange> // com.eignex.klause.formats.xcsp3/FExpr.SetLit.intervals.<get-intervals>|<get-intervals>(){}[0]
         final val values // com.eignex.klause.formats.xcsp3/FExpr.SetLit.values|{}values[0]
             final fun <get-values>(): kotlin.collections/List<kotlin/Int> // com.eignex.klause.formats.xcsp3/FExpr.SetLit.values.<get-values>|<get-values>(){}[0]
 

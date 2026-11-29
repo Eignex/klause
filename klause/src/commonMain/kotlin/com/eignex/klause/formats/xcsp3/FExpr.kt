@@ -24,9 +24,24 @@ sealed interface FExpr {
 
     /** Integer set literal `{v1, v2, lo..hi, …}`, used as the right side of `in`. */
     data class SetLit(
-        /** Enumerated set members (ranges already expanded). */
+        /** Members in source order, including duplicates. Use [intervals] for sets too large for a list. */
         val values: List<Int>,
-    ) : FExpr
+    ) : FExpr {
+        /** Read-only list of sorted, disjoint and non-adjacent inclusive intervals. */
+        val intervals: List<IntRange>
+            get() = (values as? SetIntervalValues)?.normalized ?: normalizeSetIntervals(values.map { it..it })
+
+        override fun equals(other: Any?): Boolean = other is SetLit && when {
+            values is SetIntervalValues -> values.sameMembers(other.values)
+            other.values is SetIntervalValues -> other.values.sameMembers(values)
+            else -> values == other.values
+        }
+
+        // An expression can be a cache key even when its source set is wider than a List.
+        override fun hashCode(): Int = intervals.hashCode()
+
+        override fun toString(): String = "SetLit(intervals=$intervals)"
+    }
 
     /** Parser entry points. */
     companion object {
@@ -121,36 +136,11 @@ sealed interface FExpr {
         }
 
         private fun parseSet(): FExpr {
-            pos++
-            val values = ArrayList<Int>()
-            val elem = StringBuilder()
-            fun flush() {
-                val tok = elem.toString().trim()
-                elem.clear()
-                if (tok.isEmpty()) return
-                val separator = tok.indexOf("..")
-                if (separator >= 0) {
-                    require(tok.indexOf("..", separator + 2) < 0) { "invalid set range '$tok'" }
-                    val lo = tok.substring(0, separator).toInt()
-                    val hi = tok.substring(separator + 2).toInt()
-                    require(lo <= hi) { "invalid set range '$tok'" }
-                    for (v in lo..hi) {
-                        values.add(
-                            v,
-                        )
-                    }
-                } else {
-                    values.add(tok.toInt())
-                }
-            }
-            while (pos < s.length && s[pos] != '}') {
-                if (s[pos] == ',') flush() else elem.append(s[pos])
-                pos++
-            }
-            flush()
-            require(pos < s.length && s[pos] == '}') { "expected '}' in '$s'" }
-            pos++
-            return SetLit(values)
+            val end = s.indexOf('}', pos + 1)
+            require(end >= 0) { "expected '}' in '$s'" }
+            val intervals = parseSetIntervals(s.substring(pos + 1, end))
+            pos = end + 1
+            return SetLit(SetIntervalValues(intervals))
         }
 
         private fun readToken(): String {
