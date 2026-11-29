@@ -214,11 +214,25 @@ internal class DiffnPropagator(
             citeBox(j)
         }
 
+        fun order(earlier: Int, later: Int) {
+            pair(earlier, later)
+            citeEndExcludingOrder(primary, later, earlier)
+            citeEndExcludingOrder(orthogonal, earlier, later)
+            citeEndExcludingOrder(orthogonal, later, earlier)
+        }
+
+        private fun citeEndExcludingOrder(axis: Axis, before: Int, after: Int) {
+            val size = least(axis, before)
+            if (beforeDiffnEnd(hi(axis.origins[after]), lo(axis.origins[before]), size)) return
+            val link = checkNotNull(axis.affineEnd(state, before))
+            ge(link.variable, lo(link.variable))
+        }
+
         private fun citeBox(i: Int) {
-            ownDomain(pos[i])
-            ownDomain(opos[i])
-            citeSize(primary, i, least(primary, i))
-            citeSize(orthogonal, i, least(orthogonal, i))
+            ownDomain(x.origins[i])
+            ownDomain(y.origins[i])
+            citeSize(x, i, least(x, i))
+            citeSize(y, i, least(y, i))
         }
 
         fun literals(): IntArray = out.toIntArray()
@@ -427,7 +441,7 @@ internal class DiffnPropagator(
                     if (!hasExternalOrigin(state, factor, changed)) return null
                     checkedSharing = true
                 }
-                findOrderCycle(state, axis, earlier, later)?.let { return it }
+                findOrderCycle(state, xAxis, earlier, later)?.let { return it }
             }
         }
         return null
@@ -467,20 +481,27 @@ internal class DiffnPropagator(
         val beforeOrthogonal = orthogonal.minimum(state, earlier)
         val afterOrthogonal = orthogonal.minimum(state, later)
         if (minOf(before, after, beforeOrthogonal, afterOrthogonal) <= 0L) return false
-        val a = state.intDomains[primary.origins[earlier]]
-        val b = state.intDomains[primary.origins[later]]
-        return beforeDiffnEnd(a.max, b.min, after) &&
-            forcedOverlap(state, orthogonal, earlier, later, beforeOrthogonal, afterOrthogonal)
+        return excludesOrder(state, primary, later, earlier, after) &&
+            excludesOrder(state, orthogonal, earlier, later, beforeOrthogonal) &&
+            excludesOrder(state, orthogonal, later, earlier, afterOrthogonal)
     }
 
-    private fun findOrderCycle(state: PropagationState, axis: Axis, earlier: Int, later: Int): IntArray? {
+    private fun excludesOrder(state: PropagationState, axis: Axis, before: Int, after: Int, size: Long): Boolean {
+        val latest = state.intDomains[axis.origins[after]].max
+        if (beforeDiffnEnd(latest, state.intDomains[axis.origins[before]].min, size)) return true
+        val end = axis.affineEnd(state, before) ?: return false
+        return saturatedAdd(state.intDomains[end.variable].min, end.cellOffset) >= latest
+    }
+
+    private fun findOrderCycle(state: PropagationState, xAxis: Boolean, earlier: Int, later: Int): IntArray? {
+        val axis = if (xAxis) x else y
         val path = OrderPath(state, axis.origins[earlier], axis.origins[later]).find() ?: return null
         val out = IntHashSet()
         for (lit in path.literals) {
             state.checkFiniteWork()
             out.add(lit)
         }
-        for (lit in snapshot(state).apply { pair(earlier, later) }.literals()) {
+        for (lit in snapshot(state, xAxis).apply { order(earlier, later) }.literals()) {
             state.checkFiniteWork()
             out.add(lit)
         }
@@ -495,8 +516,8 @@ internal class DiffnPropagator(
         return reason
     }
 
-    private fun snapshot(state: PropagationState) =
-        Region(state, state.undo.size, maxOf(state.currentLevel, state.numDecisions), xAxis = true)
+    private fun snapshot(state: PropagationState, xAxis: Boolean = true) =
+        Region(state, state.undo.size, maxOf(state.currentLevel, state.numDecisions), xAxis)
 
     private class OrderWitness(val literals: IntArray, val factors: IntArray)
 
@@ -508,18 +529,20 @@ internal class DiffnPropagator(
         private val factors = IntArrayList()
         private val earlier = IntArrayList()
         private val later = IntArrayList()
+        private val xAxes = IntArrayList()
 
         init {
-            add(start, -1, -1, -1, -1)
+            add(start, -1, -1, -1, -1, xAxis = true)
         }
 
-        private fun add(origin: Int, parent: Int, factor: Int, before: Int, after: Int) {
+        private fun add(origin: Int, parent: Int, factor: Int, before: Int, after: Int, xAxis: Boolean) {
             if (!reached.add(origin)) return
             origins.add(origin)
             parentIndices.add(parent)
             factors.add(factor)
             earlier.add(before)
             later.add(after)
+            xAxes.add(if (xAxis) 1 else 0)
         }
 
         fun find(): OrderWitness? {
@@ -532,10 +555,10 @@ internal class DiffnPropagator(
                     state.checkFiniteWork()
                     val diffn = state.factorAt(fid) as? DiffnPropagator ?: continue
                     diffn.followOrders(state, origin, xAxis = true) { to, before, after ->
-                        add(to, next, fid, before, after)
+                        add(to, next, fid, before, after, xAxis = true)
                     }
                     diffn.followOrders(state, origin, xAxis = false) { to, before, after ->
-                        add(to, next, fid, before, after)
+                        add(to, next, fid, before, after, xAxis = false)
                     }
                 }
                 next++
@@ -552,7 +575,9 @@ internal class DiffnPropagator(
                 val factor = factors[node]
                 supportFactors.add(factor)
                 val diffn = state.factorAt(factor) as DiffnPropagator
-                val support = diffn.snapshot(state).apply { pair(earlier[node], later[node]) }.literals()
+                val support = diffn.snapshot(state, xAxes[node] != 0).apply {
+                    order(earlier[node], later[node])
+                }.literals()
                 for (lit in support) {
                     state.checkFiniteWork()
                     literals.add(lit)

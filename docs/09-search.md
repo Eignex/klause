@@ -871,7 +871,8 @@ including a constant offset on the dimension. The sweep uses a stronger linked
 end bound when available. For the moving rectangle, a linked end can rule out
 finishing before an obstacle. End variables participate in wakeups, deduction
 levels and historical explanations, and conflict cores retain the defining
-equations.
+equations. The shared-order check also uses and cites linked ends when ruling
+out the other separations.
 
 Minimizing a single integer variable over scheduling globals raises its root lower
 bound by a strip-energy floor. Chains of two-variable unit-coefficient rows and

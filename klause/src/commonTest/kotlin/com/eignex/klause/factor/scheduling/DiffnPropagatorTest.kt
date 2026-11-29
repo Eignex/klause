@@ -316,6 +316,51 @@ class DiffnPropagatorTest {
     }
 
     @Test
+    fun `affine ends should expose opposing orders before counting the shared origin range`() {
+        val span = 10_000_000L
+        val domains = arrayOf(IntDomain(0, span), IntDomain(0, span)) +
+            Array(4) { IntDomain(0, 4) } + Array(4) { IntDomain(1, 5) } + Array(4) { IntDomain(5, 9) }
+        val factors = arrayOf<Factor>(
+            Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(1, span + 1), longArrayOf(),
+                heightVars = intArrayOf(6, 7)),
+            Diffn(intArrayOf(1, 0), intArrayOf(4, 5), longArrayOf(1, span + 1), longArrayOf(),
+                heightVars = intArrayOf(8, 9)),
+        ) + Array<Factor>(4) { i ->
+            Linear(intArrayOf(1, 1, -1), intArrayOf(2 + i, 6 + i, 10 + i), LinearOp.EQ, 0)
+        }
+        var polls = 0
+        val session = PropagationSession(Problem(0, domains.size, domains, factors),
+            ExecutionControl { ++polls >= 64 }, propagationCancelFloor = 0)
+
+        val result = session.seed(Assumptions.None)
+
+        assertIs<PropagationResult.Unsat>(result)
+    }
+
+    @Test
+    fun `an affine order cycle should report the decision levels of the linked ends`() {
+        val span = 10_000_000L
+        val domains = arrayOf(IntDomain(0, span), IntDomain(0, span)) +
+            Array(4) { IntDomain(0, 4) } + Array(4) { IntDomain(1, 5) } + Array(4) { IntDomain(1, 9) }
+        val factors = arrayOf<Factor>(
+            Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(1, span + 1), longArrayOf(),
+                heightVars = intArrayOf(6, 7)),
+            Diffn(intArrayOf(1, 0), intArrayOf(4, 5), longArrayOf(1, span + 1), longArrayOf(),
+                heightVars = intArrayOf(8, 9)),
+        ) + Array<Factor>(4) { i ->
+            Linear(intArrayOf(1, 1, -1), intArrayOf(2 + i, 6 + i, 10 + i), LinearOp.EQ, 0)
+        }
+        var polls = 0
+        val session = PropagationSession(Problem(0, domains.size, domains, factors),
+            ExecutionControl { ++polls >= 64 }, propagationCancelFloor = 0)
+        for (end in 10..12) check(session.pinIntAtLeast(end, 5) is PropagationResult.Implied)
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinIntAtLeast(13, 5))
+
+        assertEquals(setOf(1, 2, 3, 4), conflict.conflictLevels.toSet())
+    }
+
+    @Test
     fun `two variable obstacles without compulsory parts should block an origin together`() {
         val problem = Problem(0, 8, arrayOf(
             IntDomain(0, 4), IntDomain(0, 2), IntDomain(0, 2),
