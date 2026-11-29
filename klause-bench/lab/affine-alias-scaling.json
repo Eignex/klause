@@ -1,0 +1,9 @@
+{
+  "main": "com.eignex.klause.bench.lab.AffineAliasScalingKt",
+  "classpath": ["klause-bench/build/install/klause-bench/lib/*"],
+  "buildTasks": [":klause-bench:installDist"],
+  "jvmArgs": ["-Xms512m", "-Xmx512m", "-XX:ActiveProcessorCount=1", "--enable-native-access=ALL-UNNAMED", "--add-modules=jdk.incubator.vector"],
+  "runtime": {"java": 25, "tools": [], "environment": {}},
+  "sourceHistory": "snapshot",
+  "workspaceInputs": ["klause-bench/build/install"]
+}
