@@ -224,7 +224,7 @@ private fun PreparedSourceInvocation.automaticCompanionReuse(reader: ExecutionOp
     ) return false
     if (reader[ExecutionOption.sourceIncumbentCompletion] != null ||
         reader[ExecutionOption.companionIntegers] == true) return false
-    return reader[ExecutionOption.companionAdmission].let { it == null || it == "ordinary" } &&
+    return reader[ExecutionOption.companionAdmission].let { it == null || it == "ordinary" || it == "funded" } &&
         reader[ExecutionOption.companionRepair].let { it == null || it == "fixed" }
 }
 
