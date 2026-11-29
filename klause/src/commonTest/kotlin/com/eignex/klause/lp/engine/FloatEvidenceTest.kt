@@ -6,6 +6,9 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.Int128
+import com.eignex.util.numbers.bigIntOf
 import kotlin.math.nextDown
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -221,6 +224,30 @@ class FloatEvidenceTest {
         val refuted = listOf(1L, -1L).filter { refutesInBox(model, FloatEvidenceModel(model), longArrayOf(it)) }
 
         assertTrue(refuted.isEmpty())
+    }
+
+    @Test
+    fun `integer ray combinations should retain wide and fractional coefficients exactly`() {
+        val large = Long.MAX_VALUE
+        val half = BigFraction.of(bigIntOf(1L), bigIntOf(2L))
+        val zero = ExactLpNumber.of(0L)
+        val source = ExactLpModel(
+            listOf(List(3) { ExactLpEntry(it, ExactLpNumber.of(large)) } +
+                ExactLpEntry(3, ExactLpNumber.of(half))),
+            List(4) { zero }, listOf(ExactLpColumn(ExactLpBounds())), List(4) { ExactLpRow() },
+            ExactLpObjective(listOf(zero) + List(4) { zero }),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val accumulator = Int128()
+        val product = BigFraction.ofLong(large) * BigFraction.ofLong(large)
+
+        for ((ray, expected) in listOf(
+            longArrayOf(large, 0L, 0L, 0L) to product,
+            longArrayOf(large, large, large, 0L) to product * BigFraction.ofLong(3L),
+            longArrayOf(0L, 0L, 0L, -1L) to BigFraction.ZERO - half,
+        )) {
+            assertEquals(expected, model.integerRayColumnCombination(0, ray, accumulator))
+        }
     }
 
     @Test

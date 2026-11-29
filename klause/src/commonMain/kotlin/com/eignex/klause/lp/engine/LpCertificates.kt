@@ -6,6 +6,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.magnitudeBitLength
@@ -214,16 +215,17 @@ internal fun sourceFarkasValid(model: LpModel, ray: LongArray): Boolean {
     if (ray.size != model.m || !model.finiteExactInput()) return false
     var surplus = BigFraction.ZERO
     var strict = false
-    for (i in 0 until model.m) surplus += BigFraction.ofLong(ray[i]) * model.exactRhs(i)
+    for (i in 0 until model.m) if (ray[i] != 0L) surplus += BigFraction.ofLong(ray[i]) * model.exactRhs(i)
+    val accumulator = Int128()
     for (j in 0 until model.numVars) {
-        var coefficient = BigFraction.ZERO
-        model.forEachRationalColumn(j) { row, value -> coefficient += BigFraction.ofLong(ray[row]) * value }
-        if (coefficient.signum() < 0) {
+        val coefficient = model.integerRayColumnCombination(j, ray, accumulator)
+        val sign = coefficient.signum()
+        if (sign < 0) {
             val side = model.exactBounds(j).lower ?: return false
             surplus -= coefficient * side.number.value
             strict = strict || side.strict
         }
-        if (coefficient.signum() > 0) {
+        if (sign > 0) {
             val side = model.exactBounds(j).upper ?: return false
             surplus -= coefficient * side.number.value
             strict = strict || side.strict
@@ -499,6 +501,34 @@ internal fun LpModel.finiteExactInput(cancellation: ExecutionControl = Execution
 }
 
 internal fun exactDouble(value: Double): BigFraction = checkNotNull(BigFraction.ofDouble(value))
+
+internal fun LpModel.integerRayColumnCombination(column: Int, ray: LongArray, accumulator: Int128): BigFraction {
+    if (column >= n) return BigFraction.ofLong(ray[column - n])
+    val source = exactState?.model
+    if (source != null) {
+        val entries = source.columnEntries(column)
+        accumulator.clear()
+        for (index in entries.indices) {
+            val entry = entries[index]
+            val weight = ray[entry.row]
+            if (weight == 0L) continue
+            val value = entry.number.exactLong() ?: return rationalRayColumnCombination(column, ray)
+            accumulator.addProduct(weight, value)
+            if (accumulator.overflow) return rationalRayColumnCombination(column, ray)
+        }
+        if (accumulator.fitsLong()) return BigFraction.ofLong(accumulator.toLong())
+        return BigFraction.of((bigIntOf(accumulator.hi) shl 64) + bigIntOf(accumulator.lo.toULong()), BIG_ONE)
+    }
+    return rationalRayColumnCombination(column, ray)
+}
+
+private fun LpModel.rationalRayColumnCombination(column: Int, ray: LongArray): BigFraction {
+    var result = BigFraction.ZERO
+    forEachRationalColumn(column) { row, coefficient ->
+        if (ray[row] != 0L) result += BigFraction.ofLong(ray[row]) * coefficient
+    }
+    return result
+}
 
 internal inline fun ExactLpModel.forEachRationalColumn(j: Int, action: (Int, BigFraction) -> Unit) {
     if (j >= n) action(j - n, BigFraction.ONE)

@@ -392,6 +392,9 @@ selected contribution is strict. Bounds and scoped rows contribute their premise
 Direct state-ray certification checks the required sides while accumulating the
 exact box minimum. Publication resolves the checked sides against that state's
 premises and retains the same dense-candidate and verification charges.
+Integer rays over exact columns accumulate the active integral products in
+`Int128`. A fractional coefficient or overflow uses the full rational sum before
+the certificate selects a bound side.
 
 Unboundedness requires a feasible point and direction `r` with `M r = 0` and
 `c^T r < 0` for minimization, with recession signs following each column's bounded

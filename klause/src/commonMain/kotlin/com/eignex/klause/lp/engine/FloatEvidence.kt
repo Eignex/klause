@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.negate
@@ -836,22 +837,30 @@ internal fun refutesInBox(
         magnitude += abs(ray[i] * view.rhs(i))
     }
     var most = 0.0
+    val accumulator = Int128()
     for (j in 0 until view.numVars) {
         var r = 0.0
         var size = 0.0
         var terms = 1
+        var supported = false
         if (j >= view.n) {
             r = ray[j - view.n].toDouble()
             size = abs(r)
+            supported = ray[j - view.n] != 0L
         } else {
             view.forEachInColumn(j) { row, a ->
-                r += ray[row] * a
-                size += abs(ray[row] * a)
+                val weight = ray[row]
+                val term = weight * a
+                r += term
+                size += abs(term)
+                supported = supported || weight != 0L
                 terms++
             }
         }
+        if (!supported) continue
         // Binary64 decides a sign beyond its rounding; inside it the exact combination decides.
-        val exact = if (abs(r) > (terms + 4) * UNIT_ROUNDOFF * size) null else exactCombination(model, ray, j)
+        val exact = if (abs(r) > (terms + 4) * UNIT_ROUNDOFF * size) null
+        else model.integerRayColumnCombination(j, ray, accumulator)
         val sign = exact?.signum() ?: if (r > 0.0) 1 else -1
         if (sign == 0) continue
         if (exact != null) r = exact.toDouble()
@@ -862,13 +871,6 @@ internal fun refutesInBox(
         magnitude += abs(r * side)
     }
     return activity - most > FLOAT_EVIDENCE_TOLERANCE * magnitude
-}
-
-// ρ·A(j) exactly over the model's rational coefficients.
-private fun exactCombination(model: LpModel, ray: LongArray, j: Int): BigFraction {
-    var sum = BigFraction.ZERO
-    model.forEachRationalColumn(j) { row, a -> if (ray[row] != 0L) sum += a * BigFraction.ofLong(ray[row]) }
-    return sum
 }
 
 // +1 when ρ·rhs exceeds every ρ·A·z in the box by the margin, -1 when it falls below every one, else null; open sides
