@@ -552,6 +552,25 @@ internal class GlobalCardinalityPropagator(
             val replay = requireNotNull(cache.assignmentReplay)
             val remainingTotal = remaining.toInt()
             val countsChanged = liveCountCapacities && !replay.countCapacitiesMatch(flow, lo, hi, remainingTotal)
+            if (flow.numNodes >= 64) {
+                var lost = 0
+                fun inspectChoices(i: Int) {
+                    val domain = state.intDomains[effectiveXs[i]]
+                    for (k in 0 until m) {
+                        val edge = xToCovEdgeIdx[i * m + k]
+                        if (edge >= 0 && flow.flowOf(edge) > 0 && cover[k] !in domain) lost++
+                    }
+                }
+                if (rescan || xsHasDups || countsAliasScope) {
+                    for (i in 0 until n) inspectChoices(i)
+                } else {
+                    for (dv in dirty) {
+                        val i = xsIndexOf.getOrDefault(dv, -1)
+                        if (i >= 0) inspectChoices(i)
+                    }
+                }
+                flow.profileRepairDemand(factorId, lost, countsChanged)
+            }
             if (countsChanged) {
                 // Capacity increases can provide the residual paths needed to repair decreases.
                 replay.growCountCapacities(flow, lo, hi, remainingTotal)

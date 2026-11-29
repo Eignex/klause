@@ -32,6 +32,23 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
     private var bfsQueue = emptyIntArray()
     private var level = emptyIntArray()
     private var edgeIter = emptyIntArray()
+    private var profileFires = 0L
+    private var profileSingle = 0L
+    private var profileBatch = 0L
+    private var profileCountChanges = 0L
+    private var profileReroutes = 0L
+    private var profileEdges = 0L
+
+    fun profileRepairDemand(factor: Int, lost: Int, countsChanged: Boolean) {
+        profileFires++
+        if (lost == 1) profileSingle++
+        if (lost >= 2) profileBatch++
+        if (countsChanged) profileCountChanges++
+        if (profileFires and (profileFires - 1L) == 0L || profileFires % 4096L == 0L) {
+            println("% GCC_REPAIR factor=$factor nodes=$numNodes fires=$profileFires single=$profileSingle " +
+                "batch=$profileBatch counts=$profileCountChanges reroutes=$profileReroutes edges=$profileEdges")
+        }
+    }
 
     private fun capGet(e: Int): Int = revCap?.get(e) ?: cap[e]
 
@@ -118,6 +135,7 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
     }
 
     private fun rerouteUnit(s: Int, t: Int, ex: Int): Boolean {
+        profileReroutes++
         val parent = parentEdge
         var from = 0
         while (from < numNodes) {
@@ -138,6 +156,7 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
             val neigh = adj[u]
             for (k in 0 until neigh.size) {
                 if (++inspected == REPAIR_POLL_INTERVAL) {
+                    profileEdges += inspected
                     work.checkNow(inspected)
                     inspected = 0
                 }
@@ -153,6 +172,7 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
                 q[tl++] = v
             }
         }
+        profileEdges += inspected
         if (inspected > 0) work.checkNow(inspected)
         if (!found) return false
         // The search is read-only. Applying its cycle must leave every residual pair in balance.
