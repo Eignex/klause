@@ -142,12 +142,12 @@ class ComponentPlanTest {
 
             val rowIndex = if (reverse) 1 else 0
             val globalIndex = if (reverse) 0 else 1
-            assertEquals(ProblemPipeline.DIFFERENCE_THEORY, plan.theoryPipeline)
+            assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
             assertEquals(FactorOwner.CP, plan.factorOwner(globalIndex))
             assertFalse(plan.factorEncoded(globalIndex))
             assertTrue(plan.factorEncoded(rowIndex))
             assertEquals(1, installations[EncodingTarget.LINEAR])
-            assertEquals(1, installations[EncodingTarget.DIFFERENCE])
+            assertEquals(0, installations[EncodingTarget.DIFFERENCE] ?: 0)
             val relation = assertIs<EncodedTheoryFactor>(
                 assertNotNull(plan.encodedTheoryFragment(source)).factors.single(),
             )
@@ -231,7 +231,7 @@ class ComponentPlanTest {
         assertEquals(IntVariableOwner.THEORY, plan.intOwner(1))
         assertEquals(FactorOwner.CP, plan.factorOwner(0))
         assertEquals(FactorOwner.THEORY, plan.factorOwner(1))
-        assertEquals(ProblemPipeline.DIFFERENCE_THEORY, plan.theoryPipeline)
+        assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
         assertEquals(0L, spec.intBounds.lower(1))
         assertFalse(spec.intBounds.hasUpper(1))
         assertEquals(2, cp.problem.numIntVars)
@@ -259,7 +259,7 @@ class ComponentPlanTest {
 
         assertEquals(IntVariableOwner.CP, plan.intOwner(0))
         assertEquals(IntVariableOwner.THEORY, plan.intOwner(1))
-        assertEquals(ProblemPipeline.DIFFERENCE_THEORY, plan.theoryPipeline)
+        assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
         assertEquals(holey, fragment.intDomainOrNull(0))
         assertFalse(fragment.intBounds.hasUpper(1))
         assertEquals(1, fragment.numFactors)

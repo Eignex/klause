@@ -6,7 +6,6 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.formats.FormatException
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.OpenTheoryEngine
@@ -75,14 +74,6 @@ class SmtLibTest : RuntimeInitializedTest() {
         )
     }
 
-    private fun differenceSat(model: com.eignex.klause.ir.Problem): Sample {
-        val witness = assertIs<OpenTheoryResult.Sat>(openSolve(model)).assignment
-        return Sample(
-            BooleanArray(model.numBoolVars) { witness.boolValue(it) },
-            LongArray(model.numIntVars) { parseBigInt(witness.intValue(it)).toLongExact() },
-        )
-    }
-
     private fun solve(text: String): LongArray {
         val parsed = SmtLib.parse(text)
         if (parsed.model.sourceRoute() == ProblemPipeline.EXACT_LIRA) {
@@ -90,9 +81,6 @@ class SmtLibTest : RuntimeInitializedTest() {
             return LongArray(parsed.intVarNames.values.maxOrNull()?.plus(1) ?: 0) { v ->
                 assignment.ints[v].toLongExact()
             }
-        }
-        if (parsed.model.sourceRoute() == ProblemPipeline.DIFFERENCE_THEORY) {
-            return differenceSat(parsed.model).ints
         }
         val r = BacktrackSolver(parsed.bounded().bake()).solve(BacktrackParams())
         assertTrue(r is SolveResult.Sat, "expected SAT, got $r")
@@ -118,11 +106,11 @@ class SmtLibTest : RuntimeInitializedTest() {
                 """.trimIndent(),
             )
 
-            val assignment = differenceSat(parsed.model)
+            val assignment = liaSat(parsed.model)
 
-            assertEquals(ProblemPipeline.DIFFERENCE_THEORY, parsed.model.componentPlan().theoryPipeline)
-            val t0 = assignment.ints[parsed.intVarNames.getValue("t0")]
-            val t1 = assignment.ints[parsed.intVarNames.getValue("t1")]
+            assertEquals(ProblemPipeline.EXACT_LIRA, parsed.model.componentPlan().theoryPipeline)
+            val t0 = assignment.intValue(parsed.intVarNames.getValue("t0")).toLongExact()
+            val t1 = assignment.intValue(parsed.intVarNames.getValue("t1")).toLongExact()
             assertTrue(t0 >= 0L && t1 >= 0L)
             if (sameMachine) {
                 assertTrue(t0 + 3L <= t1 || t1 + 3L <= t0)

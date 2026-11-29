@@ -433,7 +433,7 @@ class EncoderRoutingTest {
     }
 
     @Test
-    fun `difference provider replacement should combine factors in one graph`() {
+    fun `difference only providers should enforce their factors in the linear theory`() {
         val input = assertIs<Problem>((
             SmtLib.parse(
                 "(declare-const x Int) (declare-const y Int) " +
@@ -460,7 +460,7 @@ class EncoderRoutingTest {
             }
         }
 
-        assertEquals(ProblemPipeline.DIFFERENCE_THEORY, ownership.theoryPipeline)
+        assertEquals(ProblemPipeline.EXACT_LIRA, ownership.theoryPipeline)
         assertIs<SearchResult.Exhausted>(result)
     }
 
@@ -498,7 +498,7 @@ class EncoderRoutingTest {
         }
 
         assertTrue(prepared.capabilities.admission(ExecutionStrategy.COMPLETE).runnable)
-        assertEquals(ProblemPipeline.DIFFERENCE_THEORY, plan.theoryPipeline)
+        assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
         assertEquals(FactorOwner.CP, plan.factorOwner(0))
         assertFalse(plan.factorEncoded(0))
         assertEquals(IntVariableOwner.CP, plan.intOwner(0))

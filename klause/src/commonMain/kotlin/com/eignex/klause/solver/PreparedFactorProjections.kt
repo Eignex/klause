@@ -24,6 +24,7 @@ import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingTarget
+import com.eignex.klause.theory.TheoryEncoding
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigInt
 
@@ -55,6 +56,20 @@ class PreparedFactorProjections internal constructor(
 
     internal fun capturedEncoder(factorId: Int, target: EncodingTarget): Encoder? =
         encoders[target]?.getOrNull(factorId)
+
+    internal fun encoderForRequest(factorId: Int, target: EncodingTarget): Encoder? {
+        val selected = capturedEncoder(factorId, target) ?: return null
+        if (target != EncodingTarget.LINEAR || selected.enforcesSource || problem.numRealVars != 0 ||
+            problem.numIntVars == 0
+        ) return selected
+        val difference = capturedEncoder(factorId, EncodingTarget.DIFFERENCE)
+            ?.takeIf { it.enforcesSource } ?: return selected
+        return Encoder(difference.support) { factor, receiver ->
+            difference.install(factor, object : TheoryEncoding by receiver {
+                override val target: EncodingTarget get() = EncodingTarget.DIFFERENCE
+            })
+        }
+    }
 
     internal fun requestEncoders(
         target: EncodingTarget,

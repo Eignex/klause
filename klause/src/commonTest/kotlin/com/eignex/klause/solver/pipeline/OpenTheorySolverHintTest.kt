@@ -10,16 +10,13 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.SmtStatsSink
 import com.eignex.klause.solver.search.ClauseSearchComponent
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchCandidateHints
-import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.followedBy
-import com.eignex.klause.theory.difference.DifferenceSearchComponent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
@@ -30,99 +27,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OpenTheorySolverHintTest {
-
-    @Test
-    fun `closing a difference opening should withhold its completed point`() {
-        val skeleton = clausedModel(1)
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = skeleton.intBounds,
-            factors = arrayOf<Factor>(
-                *skeleton.factors,
-                ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            ),
-        )
-        val planned = model.componentPlan().search(model, emptyMap())
-        val component = assertIs<DifferenceSearchComponent>(planned.theory)
-        val hints = assertNotNull(component.potentialHints(ExecutionControl.Never)).second
-        assertIs<ComponentResult.Consistent>(planned.session.initialize())
-        assertNull(planned.candidateHints.preferredBool(0))
-        assertEquals(true, hints.preferredBool(0))
-
-        planned.close()
-
-        assertNull(hints.preferredBool(0))
-        model.componentPlan().search(model, emptyMap()).use { sibling ->
-            val siblingComponent = assertIs<DifferenceSearchComponent>(sibling.theory)
-            val siblingHints = assertNotNull(siblingComponent.potentialHints(ExecutionControl.Never)).second
-            assertIs<ComponentResult.Consistent>(sibling.session.initialize())
-            assertEquals(true, siblingHints.preferredBool(0))
-            assertNull(sibling.candidateHints.preferredBool(0))
-            assertIs<SearchRunEvent.Satisfied>(
-                sibling.session.openRun(
-                    1,
-                    candidateHints = siblingHints,
-                ).next(),
-            )
-        }
-    }
-
-    @Test
-    fun `a live graph point should guide a declared Boolean through its semantic implications`() {
-        val skeleton = clausedModel(3, Clause(intArrayOf(1, 2)), Clause(intArrayOf(0, 4)))
-        val model = Problem(
-            numBoolVars = 3,
-            intBounds = skeleton.intBounds,
-            factors = arrayOf<Factor>(
-                *skeleton.factors,
-                ReifiedLinear(1, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                ReifiedLinear(2, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 1),
-            ),
-        )
-        for (guided in listOf(false, true)) {
-            val stats = runOneDecision(model, guided) { session, result ->
-                assertIs<SearchRunEvent.Satisfied>(result)
-                assertEquals(guided, session.boolValue(0))
-                assertEquals(guided, session.boolValue(1))
-                assertEquals(!guided, session.boolValue(2))
-            }
-
-            assertEquals(if (guided) 1L else 0L, stats.hintUsage.snapshot().clauseSelections)
-        }
-    }
-
-    @Test
-    fun `graph preferences should settle nested nary source gates within one decision`() {
-        val skeleton = clausedModel(
-            7,
-            Clause(intArrayOf(3, 4)), Clause(intArrayOf(3, 6)), Clause(intArrayOf(3, 8)),
-            Clause(intArrayOf(2, 5, 7, 9)),
-            Clause(intArrayOf(1, 2)), Clause(intArrayOf(1, 10)), Clause(intArrayOf(1, 12)),
-            Clause(intArrayOf(0, 3, 11, 13)),
-        )
-        val comparisons = Array<Factor>(5) { index ->
-            ReifiedLinear(index + 2, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0)
-        }
-        val model = Problem(
-            numBoolVars = 7,
-            intBounds = skeleton.intBounds,
-            factors = arrayOf(*skeleton.factors, *comparisons),
-        )
-        for (guided in listOf(false, true)) {
-            val stats = runOneDecision(model, guided, observed = true) { session, result ->
-                if (guided) {
-                    assertIs<SearchRunEvent.Satisfied>(result)
-                    for (variable in 0 until 7) assertEquals(true, session.boolValue(variable))
-                } else {
-                    assertEquals(SearchRunEvent.Indeterminate.Budget, result)
-                }
-            }
-
-            assertEquals(1L, stats.hintUsage.snapshot().indexesAdmitted)
-            assertEquals(if (guided) 1L else 0L, stats.hintUsage.snapshot().componentSelections)
-            assertEquals(if (guided) 1L else 0L, stats.hintUsage.snapshot().gateSelections)
-        }
-    }
 
     @Test
     fun `proved comparison guards should settle signed equality gates without Boolean decisions`() {
@@ -182,7 +86,7 @@ class OpenTheorySolverHintTest {
                 ),
             )
 
-            val result = OpenTheoryEngine(model, ProblemPipeline.DIFFERENCE_THEORY).solve(TheoryParams())
+            val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA).solve(TheoryParams())
 
             val sat = assertIs<OpenTheoryResult.Sat>(result)
             assertEquals(false, sat.assignment.boolValue(0))
@@ -236,17 +140,14 @@ class OpenTheorySolverHintTest {
             ),
         )
         val planned = model.componentPlan().search(model, emptyMap())
-        val component = assertIs<DifferenceSearchComponent>(planned.theory)
-        val (variables, primitive) = assertNotNull(component.potentialHints(ExecutionControl.Never))
         val hints = assertNotNull(
             SourceConjunctionHints.create(
                 model.factors.filterIsInstance<Clause>(),
                 model.numBoolVars,
-                variables,
-                primitive,
+                intArrayOf(1, 2),
+                SearchCandidateHints.ofLiterals(intArrayOf(2, 4)),
                 ExecutionControl.Never,
-                available = component::potentialHintAvailable,
-                knownBool = component::potentialHintBool,
+                knownBool = planned.session::boolValue,
             ),
         )
         try {
@@ -301,57 +202,6 @@ class OpenTheorySolverHintTest {
         Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
     )
 
-    private fun runOneDecision(
-        model: Problem,
-        guided: Boolean,
-        observed: Boolean = false,
-        check: (SearchSession, SearchRunEvent) -> Unit,
-    ): SmtStatsSink {
-        val stats = SmtStatsSink()
-        val planned = model.componentPlan().search(
-            model,
-            emptyMap(),
-            Long.MAX_VALUE,
-            ExecutionControl.Never,
-            SearchLearnedDbParams(),
-            stats,
-        )
-        val component = assertIs<DifferenceSearchComponent>(planned.theory)
-        val (variables, primitive) = assertNotNull(component.potentialHints(ExecutionControl.Never))
-        val hints = assertNotNull(
-            SourceConjunctionHints.create(
-                model.factors.filterIsInstance<Clause>(),
-                model.numBoolVars,
-                variables,
-                primitive,
-                ExecutionControl.Never,
-                usage = stats.hintUsage,
-                available = component::potentialHintAvailable,
-                knownBool = component::potentialHintBool,
-            ),
-        )
-        try {
-            assertIs<ComponentResult.Consistent>(planned.session.initialize())
-            val candidates = when {
-                !guided -> SearchCandidateHints.None
-                observed -> observedCandidateHints(SearchCandidateHints.None, hints, stats.hintUsage)
-                else -> hints
-            }
-            check(
-                planned.session,
-                planned.session.openRun(
-                    model.numBoolVars,
-                    SearchSolveParams(maxDecisions = 1),
-                    candidateHints = candidates,
-                ).next(),
-            )
-        } finally {
-            hints.close()
-            planned.close()
-        }
-        return stats
-    }
-
     private fun satisfiesClauses(model: Problem, assignment: OpenTheoryAssignment): Boolean =
         model.factors.filterIsInstance<Clause>().all { clause ->
             clause.literals.any { Lit.evaluate(it, assignment.boolValue(Lit.variable(it))) }
@@ -361,7 +211,7 @@ class OpenTheorySolverHintTest {
     fun `a hinted open route should answer with the theory witness`() {
         val model = clausedDifferenceModel()
 
-        val result = OpenTheoryEngine(model, ProblemPipeline.DIFFERENCE_THEORY).solve(hinted())
+        val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA).solve(hinted())
 
         val sat = assertIs<OpenTheoryResult.Sat>(result)
         assertTrue(satisfiesClauses(model, sat.assignment))

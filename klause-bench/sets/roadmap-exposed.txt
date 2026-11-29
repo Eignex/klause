@@ -220,3 +220,17 @@ klause-generated-4654-v1/library-coverage-18
 klause-generated-4654-v1/library-coverage-30
 klause-generated-4654-v1/crossbar-capacity-14
 klause-generated-4654-v1/crossbar-capacity-23
+
+# Integer difference development inputs. The job-shop variants share exposure.
+smtlib-qfidl/20210312-Bouvier/vlsat3_c18
+smtlib-qfidl/20220214-RVpredict-BohanLi/RVpredict_3
+smtlib-qfidl/20220214-jobshop-BohanLi/jobshop56-4-28-28-2-4-24
+smtlib-qfidl/20220214-jobshop-BohanLi/jobshop10-2-5-5-2-4-12
+smtlib-qfidl/Averest/buble_sort/BubbleSort_safe_blmc014
+smtlib-qfidl/RTCL/b01_tf_15/ckt_PROP0_tf_15
+smtlib-qfidl/job_shop/jobshop10-2-5-5-2-4-12
+smtlib-qfidl/queens_bench/n_queen/queen10-1
+smtlib-qfidl/schedulingIDL/j6_per0_0_mkspan1045
+smtlib-core/idl-relative-cycle
+smtlib-core/idl-relative-min
+smtlib-core/idl-relative-wheel

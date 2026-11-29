@@ -12,19 +12,37 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
+import com.eignex.klause.util.ExecutionControl
 
-internal fun differenceFragmentOf(factors: Array<Factor>, numIntVars: Int, intBounds: IntBounds): DifferenceFragment? {
+internal fun differenceFragmentOf(
+    factors: Array<Factor>,
+    numIntVars: Int,
+    intBounds: IntBounds,
+    complete: Boolean = false,
+    stop: ExecutionControl = ExecutionControl.Never,
+): DifferenceFragment? {
     if (numIntVars == 0) return null
     val zero = DifferenceFragment.ZERO
     val edges = ArrayList<DifferenceEdge>()
-    factors.forEach { factor -> appendFactorDifferenceEdges(factor, edges) }
+    for (factor in factors) {
+        stop.charge(1)
+        if (stop()) return null
+        if (complete && factor.intVars.isEmpty()) continue
+        val before = edges.size
+        val covered = appendFactorDifferenceEdges(factor, edges, stop)
+        if (complete && (!covered || edges.size == before)) return null
+    }
     if (edges.isEmpty()) return null
     val mentioned = HashSet<Int>()
     for (edge in edges) {
+        stop.charge(1)
+        if (stop()) return null
         if (edge.source != zero) mentioned.add(edge.source)
         if (edge.target != zero) mentioned.add(edge.target)
     }
     for (variable in mentioned.toIntArray().sortedArray()) {
+        stop.charge(1)
+        if (stop()) return null
         if (variable >= numIntVars) continue
         if (intBounds.hasUpper(variable)) {
             edges.add(DifferenceEdge(zero, variable, intBounds.upper(variable), domainBound = true))
@@ -33,7 +51,8 @@ internal fun differenceFragmentOf(factors: Array<Factor>, numIntVars: Int, intBo
             edges.add(DifferenceEdge(variable, zero, -intBounds.lower(variable), domainBound = true))
         }
     }
-    return DifferenceFragment(edges)
+    stop.charge(edges.size.toLong() * 4L)
+    return if (stop()) null else DifferenceFragment(edges)
 }
 
 internal fun hasCompleteDifferenceCoverage(factors: Array<Factor>): Boolean {
@@ -46,14 +65,15 @@ internal fun hasCompleteDifferenceCoverage(factors: Array<Factor>): Boolean {
     return true
 }
 
-// Complete coverage alone is not enough: the fragment must also be numerically safe.
-internal fun supportsCompleteDifferenceTheory(factors: Array<Factor>, numIntVars: Int, intBounds: IntBounds): Boolean =
-    hasCompleteDifferenceCoverage(factors) &&
-        (differenceFragmentOf(factors, numIntVars, intBounds)?.carriesAPotential() ?: true)
-
-private fun appendFactorDifferenceEdges(factor: Factor, edges: MutableList<DifferenceEdge>): Boolean {
+private fun appendFactorDifferenceEdges(
+    factor: Factor,
+    edges: MutableList<DifferenceEdge>,
+    stop: ExecutionControl = ExecutionControl.Never,
+): Boolean {
     var complete = factor.linearForm is LinearForm.Conjunction
     for (row in factor.impliedLinearRows) {
+        stop.charge(row.size + 1L)
+        if (stop()) return false
         if (!row.isIntegerOnly || row.constants !is IntegerConstants || row.strict) {
             complete = false
             continue

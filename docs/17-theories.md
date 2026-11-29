@@ -9,7 +9,7 @@ Boolean/integer domains; arithmetic components own open integers and reals.
 
 | Theory | Source fragment | Main mechanism |
 |---|---|---|
-| [Difference logic](#difference-logic) | Integer difference constraints with Boolean guards | Graph potentials and negative cycles |
+| [Difference logic](#difference-logic) | Integer and real difference constraints | Shared exact linear arithmetic |
 | [Linear real arithmetic](18-linear-arithmetic.md) | Linear real constraints with Boolean structure | Exact rational LP checks |
 | [Linear integer arithmetic](18-linear-arithmetic.md#linear-integer-arithmetic) | Linear integer constraints with Boolean structure | Linear real checks plus integer reductions and branching |
 | [Linear mixed arithmetic](18-linear-arithmetic.md#linear-mixed-arithmetic) | Coupled linear integer/real constraints | The integer route with real completion and point recovery |
@@ -141,117 +141,15 @@ containing [resource allowance](06-sessions.md#resource-allowances).
 define the batch contract and its search bridge. The encoders in
 [theory](../klause/src/commonMain/kotlin/com/eignex/klause/theory) translate source
 factors into theory formulas. Each theory lives in its own subpackage:
-`theory.difference`, `theory.qflra` (linear real, integer and mixed), `theory.qfnia`,
+`theory.qflra` (linear real, integer and mixed), `theory.qfnia`,
 `theory.qfnra` and `theory.transcendental`.
 
 ## Difference logic
 
 A difference constraint `x - y <= c` is an edge from `y` to `x` of weight `c`.
-Feasible graph potentials supply coordinates and negative cycles supply conflicts.
-Real difference constraints use the [certified linear real route](18-linear-arithmetic.md).
-
-### Scope and boundaries
-
-The open integer route requires complete difference coverage for every relevant
-integer factor, including declared bounds and both meanings of reified rows. An
-implied difference relaxation alone does not admit a factor. Integer edges are
-tightened exactly: a row with a common coefficient `g` floors its bound by `g`, and
-a row with no integer solution is left to the general linear path.
-Coefficient magnitudes and reversed bounds must fit the graph's signed integer
-range; otherwise the row stays on the general linear path.
-
-SMT-LIB lowering represents a reified unit-coefficient integer difference equality
-as the conjunction of its two comparisons, each keeping both signed guarded
-meanings. Pure-real difference rows are handled inside the linear real component
-through the certified LP owner; other linear rows keep the
-[linear real](18-linear-arithmetic.md), [linear integer](18-linear-arithmetic.md#linear-integer-arithmetic) or
-[linear mixed](18-linear-arithmetic.md#linear-mixed-arithmetic) route. The theory graph and the finite-domain
-difference propagator have separate state.
-
-### Solving and composition
-
-Shared search selects Boolean alternatives and passes their active guarded edges
-and integer bound facts to the component. Bellman-Ford relaxation from a virtual
-source computes potentials; a relaxation that would overflow is not treated as an
-improvement, so a wrapped sum cannot invent a cycle. Graph checks can detect
-conflicts before a complete Boolean assignment.
-
-#### Guard propagation
-
-The open integer component refutes unassigned comparison guards from active source
-paths, following Cotton and Maler's difference-constraint propagation. A guarded
-edge is impossible when an existing path closes a negative cycle through it. Path
-queries run Dijkstra over reduced weights `w(e) + p(u) - p(v)`, which are
-non-negative under a feasible potential `p`. The reason clause contains the negated
-guard and every active path guard; source rows and declared bounds need no premise.
-
-Transient published integer bounds take part in feasibility checks but are excluded
-from proof paths. A sweep processes at most 64 open heads; deferred heads remain
-searchable. Activity changes and retraction invalidate completed query coverage.
-
-#### Root bounds
-
-When finite integers share the graph, initialization derives level-zero bounds for
-those connected by unconditional source edges, from shortest paths to and from the
-zero vertex over those edges and the current root bounds. Their antecedents are
-fixed for the root lifetime, so the bounds need no Boolean premise. A graph whose
-relaxation could exceed 65,536 edge visits skips the derivation.
-
-#### Relative intervals
-
-An entirely theory-owned integer graph can branch on small directly proved relative
-intervals before its ordinary Boolean choices. Opposite unconditional source edges
-bound `x-y` without bounding either coordinate absolutely. Each split registers
-`x-y <= c` and `y-x <= -c-1` as exclusive, exhaustive alternatives through the
-shared atom registry; no finite domain or fixed anchor is introduced.
-
-#### Polarity guidance
-
-A completed partial potential can guide which polarity of a comparison guard search
-tries first. The default integer pipeline installs no such provider. A numerical
-seed keeps the last completed potential for the next sweep. Neither supplies a
-fact, explanation or verdict.
-
-#### Finite real propagation
-
-Finite preparation can install a redundant real graph from one-term and
-two-opposite-coefficient `ExactLinear` rows and `RealElement` selections. It can
-publish conflicts and exclusions, never source real coordinates.
-
-### Results and proof authority
-
-Completed graph feasibility supplies an integer potential sample. A verified negative cycle justifies a conflict whose explanation negates
-every active signed guard. A cycle containing a transient shared integer bound has
-no captured reason, so it keeps chronological conflict handling. A stopped graph
-check is indeterminate. Boolean-only source relations stay enforced by the shared
-Boolean participant.
-
-Objective admission is separate from graph feasibility: every improving cutoff must
-stay within a supported theory, and an arbitrary linear objective can leave the
-difference fragment.
-
-### State and resources
-
-Immutable edges and fragment descriptions belong to
-[arithmetic.difference](../klause/src/commonMain/kotlin/com/eignex/klause/arithmetic/difference).
-Each search component owns its active facts and captured assignment. Graph
-operations poll the caller's cancellation and charge its meter.
-
-Private representations are bounded: registered edges and hint indexes share a
-65,536-entry envelope, and intervals wider than 255 keep ordinary graph search.
-Reaching a bound keeps ordinary Boolean search rather than inventing a bounded
-model.
-
-### Implementation
-
-[DifferenceGraph](../klause/src/commonMain/kotlin/com/eignex/klause/arithmetic/difference/DifferenceGraph.kt)
-computes potentials and negative cycles;
-[DifferencePaths](../klause/src/commonMain/kotlin/com/eignex/klause/arithmetic/difference/DifferencePaths.kt)
-runs the reduced-weight path queries.
-[DifferenceSearchComponent](../klause/src/commonMain/kotlin/com/eignex/klause/theory/difference/DifferenceSearchComponent.kt)
-participates in shared traversal, and
-[DifferenceFragments](../klause/src/commonMain/kotlin/com/eignex/klause/solver/DifferenceFragments.kt)
-defines source coverage and numerical admission.
+Integer difference rows use the [linear integer component](18-linear-arithmetic.md#integer-difference-rows).
+Real difference rows use the [certified linear real route](18-linear-arithmetic.md).
+Finite difference propagation follows the shared finite search trail.
 
 ---
 

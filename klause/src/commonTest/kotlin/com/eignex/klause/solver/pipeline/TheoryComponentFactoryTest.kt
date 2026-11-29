@@ -5,7 +5,6 @@ import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.theory.difference.DifferenceSearchComponent
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
@@ -26,7 +25,7 @@ class TheoryComponentFactoryTest {
 
         val component = model.componentPlan().theoryComponent(model)
 
-        assertIs<DifferenceSearchComponent>(component)
+        assertIs<ExactLiraSearchComponent>(component)
     }
 
     @Test

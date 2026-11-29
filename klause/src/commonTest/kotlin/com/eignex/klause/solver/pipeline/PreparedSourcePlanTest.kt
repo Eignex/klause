@@ -411,7 +411,7 @@ class PreparedSourcePlanTest {
     }
 
     @Test
-    fun `complete component encodings should keep spent work per target and call`() {
+    fun `complete linear encodings should charge each invocation and retain their private rows`() {
         val source = Problem(
             0,
             1,
@@ -462,14 +462,14 @@ class PreparedSourcePlanTest {
         for (invocation in 1..2) {
             val plan = source.componentPlan(projections, cancellation = stop)
 
-            assertEquals(ProblemPipeline.DIFFERENCE_THEORY, plan.theoryPipeline)
+            assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
             assertEquals(invocation, installations[EncodingTarget.LINEAR])
-            assertEquals(invocation, installations[EncodingTarget.DIFFERENCE])
-            assertTrue(charged >= invocation * 2000L)
+            assertEquals(0, installations[EncodingTarget.DIFFERENCE] ?: 0)
+            assertTrue(charged >= invocation * 1000L)
             val fragment = assertNotNull(plan.encodedTheoryFragment(source))
-            assertEquals(1, fragment.numFactors)
-            assertEquals(0, fragment.numRealVars)
-            assertEquals(0, assertIs<EncodedTheoryFactor>(fragment.factors.single()).attribution.sourceFactorIndex)
+            assertEquals(2, fragment.numFactors)
+            assertEquals(1, fragment.numRealVars)
+            assertTrue(fragment.factors.all { assertIs<EncodedTheoryFactor>(it).attribution.sourceFactorIndex == 0 })
         }
     }
 
@@ -507,12 +507,12 @@ class PreparedSourcePlanTest {
 
             val plan = source.componentPlan(providers.prepare(source))
 
-            assertEquals(ProblemPipeline.DIFFERENCE_THEORY, plan.theoryPipeline)
+            assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
             assertEquals(if (sharedClause) FactorOwner.SHARED else FactorOwner.CP, plan.factorOwner(1))
             assertEquals(if (sharedClause) 1 else 2, installations[EncodingTarget.LINEAR to 0])
-            assertEquals(if (sharedClause) 1 else 2, installations[EncodingTarget.DIFFERENCE to 0])
+            assertEquals(0, installations[EncodingTarget.DIFFERENCE to 0] ?: 0)
             assertEquals(1, installations[EncodingTarget.LINEAR to 1])
-            assertEquals(1, installations[EncodingTarget.DIFFERENCE to 1])
+            assertEquals(0, installations[EncodingTarget.DIFFERENCE to 1] ?: 0)
             val fragment = assertNotNull(plan.encodedTheoryFragment(source))
             assertFalse(plan.factorEncoded(1))
             assertEquals(if (sharedClause) 2 else 1, fragment.numFactors)
@@ -542,9 +542,10 @@ class PreparedSourcePlanTest {
             val providers = FactorProjectionProviders(
                 encoder = EncoderProvider { factor, target ->
                     val selected = BuiltInEncoderProvider.select(factor, target)
-                    if (factor !== clause || target != EncodingTarget.DIFFERENCE) {
-                        selected
-                    } else {
+                    when {
+                        factor === clause && target == EncodingTarget.LINEAR -> Encoder(EncoderSupport.UNSUPPORTED)
+                        factor !== clause || target != EncodingTarget.DIFFERENCE -> selected
+                        else ->
                         Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
                             clauseInstallations++
                             val guard = encoding.guard()
@@ -606,12 +607,9 @@ class PreparedSourcePlanTest {
 
             val plan = source.componentPlan(providers.prepare(source))
 
-            assertEquals(ProblemPipeline.DIFFERENCE_THEORY, plan.theoryPipeline)
+            assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
             assertEquals(2, installations[EncodingTarget.LINEAR])
-            assertEquals(
-                if (decline == EncoderDecline.RESOURCE) 2 else 1,
-                installations[EncodingTarget.DIFFERENCE],
-            )
+            assertEquals(1, installations[EncodingTarget.DIFFERENCE])
             assertEquals(1, assertNotNull(plan.encodedTheoryFragment(source)).numFactors)
         }
     }
@@ -659,15 +657,15 @@ class PreparedSourcePlanTest {
 
                 val plan = source.componentPlan(projections, cancellation = stop)
 
-                assertEquals(if (limited) factors.size * 4 else factors.size * 2, installations)
-                assertTrue(charged >= factors.size * 2000L)
+                assertEquals(if (limited) factors.size * 2 else factors.size, installations)
+                assertTrue(charged >= factors.size * 1000L)
                 if (limited) {
                     assertEquals(ProblemPipeline.UNSUPPORTED_OPEN, plan.theoryPipeline)
                     assertEquals(EncoderDecline.RESOURCE, plan.encodingDecline)
                     assertNull(plan.encodedTheoryFragment(source))
                     assertFalse(stop())
                 } else {
-                    assertEquals(ProblemPipeline.DIFFERENCE_THEORY, plan.theoryPipeline)
+                    assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
                     completedWork = charged
                 }
             }

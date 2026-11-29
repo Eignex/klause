@@ -1,6 +1,5 @@
 package com.eignex.klause.arithmetic.difference
 
-import com.eignex.klause.ir.Lit
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntHashSet
 
@@ -51,27 +50,4 @@ internal class DifferenceFragment(val edges: List<DifferenceEdge>) {
     internal companion object {
         const val ZERO: Int = -1
     }
-}
-
-internal fun DifferenceFragment.potentialSample(
-    numIntVars: Int,
-    bools: BooleanArray,
-    cancelled: () -> Boolean = { false },
-): Potentials {
-    val active = BooleanArray(edges.size)
-    for (edge in edges.indices) {
-        val guard = edges[edge].guard
-        if (guard != DifferenceEdge.ALWAYS && bools[Lit.variable(guard)] != Lit.isPositive(guard)) continue
-        active[edge] = true
-    }
-    val potential = when (val outcome = graph().potentials(active, cancelled)) {
-        is Potentials.Found -> outcome.values
-        else -> return outcome
-    }
-    val zero = potential[zeroNode]
-    return Potentials.Found(
-        LongArray(numIntVars).also { values ->
-            for (node in nodes.indices) values[nodes[node]] = potential[node] - zero
-        },
-    )
 }

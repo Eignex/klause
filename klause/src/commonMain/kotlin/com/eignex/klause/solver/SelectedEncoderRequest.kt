@@ -31,7 +31,7 @@ internal class SelectedEncoderRequest private constructor(
     private val onFailure: (EncoderFailure) -> Unit,
 ) {
     internal fun reportFailure(reason: EncoderDecline, index: Int? = null) {
-        val encoder = index?.let { selection.capturedEncoder(it, target) }
+        val encoder = index?.let { selection.encoderForRequest(it, target) }
         onFailure(encoderFailure(target, reason, index, encoder, fixedIntegers, fixedBooleans))
     }
 
@@ -81,7 +81,7 @@ internal class SelectedEncoderRequest private constructor(
             for (index in indices) {
                 if (stopped()) return decline(EncoderDecline.RESOURCE)
                 require(index in source.factors.indices && seen.add(index)) { "invalid selected factor scope" }
-                val encoder = selection.capturedEncoder(index, target)
+                val encoder = selection.encoderForRequest(index, target)
                     ?: return decline(EncoderDecline.UNSUPPORTED, index)
                 if (!encoder.enforcesSource && encoder.support != EncoderSupport.CONDITIONED) {
                     return decline(EncoderDecline.UNSUPPORTED, index)

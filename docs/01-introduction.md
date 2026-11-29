@@ -114,7 +114,6 @@ Packages below are under `com.eignex.klause` in
 | `localsearch`, `portfolio` | Local-search policy and engine orchestration | Select and schedule solver mechanisms |
 | `meta` | Adaptive large-neighbourhood search and core-guided optimization | Composes solver mechanisms |
 | `count` | Exact/approximate counting and near-uniform sampling | Uses compiled finite models and bounded solver cells |
-| `theory.difference` | Integer difference checks and shared graph components | Must not materialize finite CP domains |
 | `theory.qflra` | Linear integer, real and mixed checks, including real difference graphs | Reads source models and arithmetic services; no finite-domain materialization |
 | `theory.qfnia` | Sound incomplete nonlinear integer search | Neutral polynomial data and exact real completion; no finite domains |
 | `theory.qfnra` | Complete polynomial-real decision | Neutral polynomial formulas and the exact kernel; no finite domains |
