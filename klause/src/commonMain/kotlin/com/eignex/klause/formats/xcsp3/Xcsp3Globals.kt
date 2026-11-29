@@ -8,7 +8,6 @@ import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
 import com.eignex.klause.factor.global.GlobalCardinality
-import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
@@ -17,8 +16,10 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.DefinitionHint
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lowering.integerOrdering
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -392,13 +393,13 @@ internal fun Compiler.Builder.instantiation(e: XmlElement) {
 
 // relOp encodes the row as `x[i] − x[i+1] ⟨op⟩ delta`, so `ge`/`gt` are the ascending chain over the reversed
 // sequence. `eq` and `ne` are not chains.
-private fun orderedChain(vars: IntArray, op: LinearOp, delta: Int): Increasing? {
+private fun orderedChain(vars: IntArray, op: LinearOp, delta: Int): Factor? {
     if (vars.size < 2) return null
     return when {
-        op == LinearOp.LE && delta == 0 -> Increasing(vars, strict = false)
-        op == LinearOp.LE && delta == -1 -> Increasing(vars, strict = true)
-        op == LinearOp.GE && delta == 0 -> Increasing(vars.reversedCopy(), strict = false)
-        op == LinearOp.GE && delta == 1 -> Increasing(vars.reversedCopy(), strict = true)
+        op == LinearOp.LE && delta == 0 -> integerOrdering(vars, strict = false)
+        op == LinearOp.LE && delta == -1 -> integerOrdering(vars, strict = true)
+        op == LinearOp.GE && delta == 0 -> integerOrdering(vars.reversedCopy(), strict = false)
+        op == LinearOp.GE && delta == 1 -> integerOrdering(vars.reversedCopy(), strict = true)
         else -> null
     }
 }

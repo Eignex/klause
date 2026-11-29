@@ -2,6 +2,7 @@ package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.brute.BruteForceParams
 import com.eignex.klause.brute.BruteForceSolver
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
 import com.eignex.klause.factor.global.Increasing
@@ -26,6 +27,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -606,6 +608,17 @@ class Xcsp3GlobalsTest {
 
         assertTrue(factorsOf(parsed).none { it is Increasing })
         assertEquals(setOf(listOf(1L, 2L, 3L)), solutions(parsed, 3))
+    }
+
+    @Test
+    fun `a descending integer pair posts its strict or non-strict difference row`() {
+        for ((operator, bound) in listOf("ge" to 0L, "gt" to -1L)) {
+            val parsed = parse("<ordered><list>x y</list><operator>$operator</operator></ordered>", threeVars)
+
+            val row = assertIs<Linear>(factorsOf(parsed).single())
+            assertContentEquals(intArrayOf(1, 0), row.vars)
+            assertEquals(bound, row.bound)
+        }
     }
 
     @Test

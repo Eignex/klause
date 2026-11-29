@@ -97,7 +97,7 @@ Constraints keep their global structure where Klause has a matching factor:
 | `extension` | Positive tables become `Table` with wildcards and ranges in short tuples; negative tables are complemented into a `Table` when the domain product is at most 10^6 and become nogood clauses otherwise |
 | `intension` | Linear relations become `Linear` or `ReifiedLinear`; disjunctions of single-variable comparisons become one `ComparisonClause`; other Boolean structure uses Tseitin literals |
 | `sum`, `count`, `knapsack`, `binPacking` | Exact linear rows over the terms or over reified 0/1 channels; `count` needs one constant value, `binPacking` constant sizes and a `le` capacity, constant per-bin limits or loads |
-| `allDifferent`, `allEqual`, `ordered`, `instantiation` | `AllDifferent` (with `except`, per row and column for matrices), `AllDifferentTuples` for multiple lists, pairwise equalities, `Increasing` chains (or difference rows with lengths) and fixings |
+| `allDifferent`, `allEqual`, `ordered`, `instantiation` | `AllDifferent` (with `except`, per row and column for matrices), `AllDifferentTuples` for multiple lists, pairwise equalities, native ordering chains or exact ordering rows, and fixings |
 | `element`, `channel`, `minimum`, `maximum` | `Element` (including constant and variable matrices), `Inverse` and channel rows, `ArrayMinMax` with optional index |
 | `cardinality`, `nValues`, `precedence`, `lex` | `GlobalCardinality` (with `closed`), `NValue`, `ValuePrecede`, `LexLess` chains including matrix rows and columns |
 | `regular`, `mdd` | `Regular` automata; a cleanly layered MDD becomes an `Mdd`, other diagrams fall back to an automaton |
@@ -250,6 +250,10 @@ from the defaults, the output protocol prints them and withholds default-source
 refutation, unboundedness and optimum markers.
 
 ### Integer relations
+
+Two-position integer orders in XCSP3 and FlatZinc use an exact difference row,
+with a unit gap for strict order. Longer unweighted orders retain one
+`Increasing` factor for the whole chain.
 
 Integer min/max predicates retain `ArrayMinMax`; integer and Boolean array selection
 retain one-based `Element` relations with ordered repeated entries. Within one

@@ -11,6 +11,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.channelBoolTo01
+import com.eignex.klause.lowering.integerOrdering
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.lowering.tseitinOr
 
@@ -178,5 +179,5 @@ internal fun FlatZincCompiler.emitMonotone(c: FznConstraint, op: MonotoneOp) {
     expectArity(c, 1)
     val xs = evalIntVarArray(c.args[0])
     if (xs.size < 2) return
-    emitMonotoneChain(xs, op)
+    factors.add(integerOrdering(if (op.ascending) xs else xs.reversedArray(), op.strict))
 }

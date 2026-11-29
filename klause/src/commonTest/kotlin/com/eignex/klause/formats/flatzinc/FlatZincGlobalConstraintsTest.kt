@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
@@ -13,6 +14,22 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
 class FlatZincGlobalConstraintsTest {
+    @Test
+    fun `a strict integer pair can take consecutive values at either endpoint`() {
+        for (lower in listOf(Long.MIN_VALUE, Long.MAX_VALUE - 1)) {
+            val upper = lower + 1
+            val program = parseFlatZinc(
+                "var $lower..$upper: a; var $lower..$upper: b; constraint strictly_increasing_int([a,b]); solve satisfy;",
+            )
+
+            val session = PropagationSession(program.problem)
+
+            assertIs<Linear>(program.problem.factors.single())
+            assertEquals(lower, session.intDomain(program.intVarsByName.getValue("a")).max)
+            assertEquals(upper, session.intDomain(program.intVarsByName.getValue("b")).min)
+        }
+    }
+
     @Test
     fun `an empty counted array should admit a zero count`() {
         val program = parseFlatZinc("constraint count_eq([],1,0); solve satisfy;", exactFloats = true)
