@@ -282,7 +282,7 @@ internal object SolverInvocation {
             for (param in s.params) {
                 val assignment = param.indexOf('=')
                 val name = param.substringBefore('=')
-                if (assignment >= 0 && name in sourceToleranceFlags) {
+                if (assignment >= 0 && name in sourceNumericalFlags) {
                     add("--$name")
                     add(param.substring(assignment + 1))
                 } else {
@@ -293,10 +293,15 @@ internal object SolverInvocation {
         }
     }
 
-    private val sourceToleranceFlags = setOf(
+    private val sourceNumericalFlags = setOf(
         "source-tolerance-envelope",
         "source-absolute-tolerance",
         "source-relative-tolerance",
+        "source-absolute-optimality-tolerance",
+        "source-relative-optimality-tolerance",
+        "source-infinite-bound",
+        "source-small-coefficient",
+        "source-large-coefficient",
     )
 
     // klause-cli speaks the output convention of the input format; XCSP3, MPS, OPB, CNF and WCNF share the

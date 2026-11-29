@@ -306,6 +306,38 @@ class TranscendentalTheoryServiceTest {
         assertIs<TranscendentalCheckResult.Witness>(result)
     }
 
+    @Test
+    fun `regional polynomial completion should use the containing call allowance`() {
+        val service = TranscendentalTheoryService(regionalPolynomialSource(), maximumWork = 200_000)
+
+        val result = service.check(maximumProposals = 0)
+
+        val witness = assertIs<TranscendentalCheckResult.Witness>(result, "spent ${service.work} work units").value
+        assertNull(checkNotNull(witness.reals.single().algebraic).rational)
+    }
+
+    @Test
+    fun `containing work exhaustion should withhold an unfinished regional completion`() {
+        val allowance = 4_096L
+        val service = TranscendentalTheoryService(regionalPolynomialSource(), maximumWork = allowance)
+
+        val result = service.check(maximumProposals = 0)
+
+        assertEquals(TranscendentalCheckResult.Unknown, result)
+        assertEquals(allowance, service.work)
+    }
+
+    private fun regionalPolynomialSource(): TranscendentalProblem {
+        val x = TranscendentalExpression.Variable(SourceRealId(0))
+        val left = TranscendentalExpression.Function(TranscendentalFunction.EXP,
+            TranscendentalExpression.Power(x, 2))
+        val right = TranscendentalExpression.Function(TranscendentalFunction.EXP, constant(2))
+        val formula = TranscendentalFormula.And(listOf(atom(x, PolynomialRelation.GT, constant(0)),
+            atom(left, PolynomialRelation.EQ, right)))
+        val booleans = (0 until 2_200).associateBy { "b$it" }
+        return TranscendentalProblem(formula, emptyMap(), mapOf("x" to 0), booleans)
+    }
+
     private fun atom(
         left: TranscendentalExpression,
         relation: PolynomialRelation,

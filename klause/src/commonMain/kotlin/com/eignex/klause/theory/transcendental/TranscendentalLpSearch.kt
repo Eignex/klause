@@ -46,12 +46,15 @@ internal class TranscendentalLpSearch(
     private val pending = ArrayDeque<Map<Int, EnvelopeInterval>>().also {
         if (active != null) it.addLast(emptyMap())
     }
+    private val pendingExact = ArrayDeque<Region>()
+    private var exactTurn = false
+    private var enumerationFinished = false
     private var scope: Scope? = null
     private var incomplete = false
 
     fun advance(
         accept: (List<BigFraction>, BooleanArray) -> TranscendentalWitness?,
-        complete: (List<PolynomialAtom>, BooleanArray) -> TranscendentalCheckResult,
+        complete: (List<PolynomialAtom>, BooleanArray) -> TranscendentalPolynomialCompletion?,
     ): TranscendentalCheckResult? = try {
         advanceScope(accept, complete)
     } catch (_: PolynomialResourceLimit) {
@@ -60,51 +63,117 @@ internal class TranscendentalLpSearch(
 
     private fun advanceScope(
         accept: (List<BigFraction>, BooleanArray) -> TranscendentalWitness?,
-        complete: (List<PolynomialAtom>, BooleanArray) -> TranscendentalCheckResult,
+        complete: (List<PolynomialAtom>, BooleanArray) -> TranscendentalPolynomialCompletion?,
     ): TranscendentalCheckResult? {
         arithmetic.step()
+        if (pendingExact.isNotEmpty() && (exactTurn || enumerationFinished)) {
+            exactTurn = false
+            return advanceDeferred(complete)
+        }
+        exactTurn = true
         val region = active ?: run {
-            if (regions?.hasNext() != true) return finished()
+            if (regions?.hasNext() != true) {
+                enumerationFinished = true
+                return terminal()
+            }
             val next = regions.next() ?: return null
             pending.addLast(emptyMap())
             capture(next).also { active = it }
         }
         if (scope == null && pending.isEmpty()) {
-            active = null
-            return if (regions == null) finished() else null
-        }
-        val current = scope ?: openScope(region, pending.removeLast())
-        val solved = current?.lp?.solve()
-        arithmetic.step()
-        if (solved.exactConflict()) {
-            retire()
-            return if (regions == null && pending.isEmpty()) finished() else null
-        }
-        val point = solved?.exactPrimal
-        if (current != null && point != null) {
-            if (refineFixedArguments(current, point)) return null
-            accept(point, region.bools)?.let { return TranscendentalCheckResult.Witness(it) }
-        }
-        if (!region.exactChecked) {
-            region.exactChecked = true
-            when (val exact = complete(region.atoms, region.bools)) {
-                is TranscendentalCheckResult.Witness -> return exact
-                TranscendentalCheckResult.Refuted -> {
-                    retire()
-                    pending.clear()
-                    active = null
-                    return if (regions == null) finished() else null
-                }
-                TranscendentalCheckResult.Unknown -> Unit
+            if (region.lpIncomplete && !region.exactFinished) {
+                pendingExact.addLast(region)
+                exactTurn = false
+                return leaveRegion()
             }
+            if (region.lpIncomplete) incomplete = true
+            return finishRegion()
         }
-        if (current != null && point != null && refine(current, point)) {
-            return if (scope == null && regions == null && pending.isEmpty()) finished() else null
+        val window = advanceWindow(region)
+        when (window) {
+            WindowStep.Pending -> return null
+            WindowStep.Refuted -> {
+                retire()
+                return if (pending.isEmpty() && !region.lpIncomplete) finishRegion() else null
+            }
+            is WindowStep.Point -> accept(window.point, region.bools)?.let {
+                return TranscendentalCheckResult.Witness(it)
+            }
+            WindowStep.Unavailable -> Unit
         }
-        incomplete = true
+        when (val exact = advanceExact(region, complete)) {
+            is TranscendentalCheckResult.Witness -> return exact
+            TranscendentalCheckResult.Refuted -> return finishRegion()
+            TranscendentalCheckResult.Unknown, null -> Unit
+        }
+        if (window is WindowStep.Point && refineWindow(window)) return null
+        region.lpIncomplete = true
         retire()
         return null
     }
+
+    private fun advanceWindow(region: Region): WindowStep = try {
+        val current = scope ?: openScope(region, pending.removeLast())
+        val solved = current?.lp?.solve()
+        arithmetic.step()
+        val point = solved?.exactPrimal
+        when {
+            solved.exactConflict() -> WindowStep.Refuted
+            current == null || point == null -> WindowStep.Unavailable
+            refineFixedArguments(current, point) -> WindowStep.Pending
+            else -> WindowStep.Point(current, point)
+        }
+    } catch (_: PolynomialResourceLimit) {
+        WindowStep.Unavailable
+    }
+
+    private fun refineWindow(window: WindowStep.Point): Boolean = try {
+        refine(window.scope, window.point)
+    } catch (_: PolynomialResourceLimit) {
+        false
+    }
+
+    private fun advanceExact(
+        region: Region,
+        complete: (List<PolynomialAtom>, BooleanArray) -> TranscendentalPolynomialCompletion?,
+    ): TranscendentalCheckResult? {
+        if (region.exactFinished) return TranscendentalCheckResult.Unknown
+        val cursor = region.exact ?: complete(region.atoms, region.bools).also { region.exact = it }
+        val result = if (cursor == null) TranscendentalCheckResult.Unknown else cursor.advance() ?: return null
+        region.close()
+        return result
+    }
+
+    private fun advanceDeferred(
+        complete: (List<PolynomialAtom>, BooleanArray) -> TranscendentalPolynomialCompletion?,
+    ): TranscendentalCheckResult? {
+        val region = pendingExact.first()
+        val exact = advanceExact(region, complete)
+        pendingExact.removeFirst()
+        when (exact) {
+            null -> pendingExact.addLast(region)
+            is TranscendentalCheckResult.Witness -> return exact
+            TranscendentalCheckResult.Unknown -> incomplete = true
+            TranscendentalCheckResult.Refuted -> Unit
+        }
+        return terminal()
+    }
+
+    private fun finishRegion(): TranscendentalCheckResult? {
+        active?.close()
+        return leaveRegion()
+    }
+
+    private fun leaveRegion(): TranscendentalCheckResult? {
+        retire()
+        pending.clear()
+        active = null
+        if (regions == null) enumerationFinished = true
+        return terminal()
+    }
+
+    private fun terminal(): TranscendentalCheckResult? =
+        if (enumerationFinished && pendingExact.isEmpty() && active == null) finished() else null
 
     private fun finished() = if (incomplete) TranscendentalCheckResult.Unknown else TranscendentalCheckResult.Refuted
 
@@ -240,6 +309,10 @@ internal class TranscendentalLpSearch(
 
     override fun close() {
         retire()
+        active?.close()
+        active = null
+        pendingExact.forEach { it.close() }
+        pendingExact.clear()
         pending.clear()
     }
 
@@ -249,8 +322,24 @@ internal class TranscendentalLpSearch(
         (boundConflict != null || rationalConflict != null || farkasRay != null)
 
     private class Region(val atoms: List<PolynomialAtom>, val bools: BooleanArray) {
-        var exactChecked = false
+        var exact: TranscendentalPolynomialCompletion? = null
+        var exactFinished = false
+        var lpIncomplete = false
+
+        fun close() {
+            exact?.close()
+            exact = null
+            exactFinished = true
+        }
     }
+
+    private sealed interface WindowStep {
+        data object Pending : WindowStep
+        data object Refuted : WindowStep
+        data object Unavailable : WindowStep
+        class Point(val scope: Scope, val point: List<BigFraction>) : WindowStep
+    }
+
     private class Scope(val lp: PolynomialLpRelaxation, val window: Map<Int, EnvelopeInterval>) {
         val queriedBounds = HashSet<Int>()
     }

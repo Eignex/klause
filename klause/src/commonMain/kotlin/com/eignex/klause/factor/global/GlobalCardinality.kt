@@ -24,8 +24,9 @@ import com.eignex.util.arrays.emptyIntArray
  * Exactly one of ([countVars], [countLow]+[countHigh]) is non-null — the constructor
  * validates. Repeated cover entries each constrain the same occurrence count.
  *
- * Propagation: count-bound tightening (definite/possible counts per cover value) plus
- * max-flow GAC. The flow has one node per distinct cover value, bounded by the
+ * Propagation uses definite and possible occurrences. With one open cover entry
+ * and mandatory inputs, their bounds filter each input by its occurrence multiplicity.
+ * The flow-based projection has one node per distinct cover value, bounded by the
  * intersection of its count intervals. It is reduced to standard max-flow via the super-source/super-sink
  * construction, solved by blocking flows (Dinic), then the residual graph is split into SCCs.
  * Any `xᵢ → cover_k` edge with zero flow whose endpoints sit in different SCCs cannot extend to a

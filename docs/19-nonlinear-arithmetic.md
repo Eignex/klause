@@ -164,6 +164,10 @@ Bounds prune only against checked incumbents, and pruning supplies no learned
 clause. Exhaustion publishes an optimum, unattained limit or refutation; a stopped
 branch withholds these claims.
 
+An open-integer worker retains an unfinished exact objective image before
+committing the decision that requested it. A scheduling pause preserves that
+assertion and its work, and a local undecided check leaves its sibling eligible.
+
 Resumable traversal forwards its containing deadline and work meter to the shared
 session. Clause maintenance and arithmetic completion debit that same cumulative
 allowance across slices.
@@ -701,7 +705,13 @@ it or every region of an exhaustive split has been refuted.
 
 The exact polynomial kernel also checks mandatory source conjuncts and signed
 polynomial predicates from the active Boolean region. It supplies algebraic
-witnesses and can refute a scope. LP points and rational proposals undergo symbolic repairs. For a
+witnesses and can refute a scope. The source-wide and regional polynomial cursors
+advance alongside the LP search under the same containing allowance. A regional
+cursor retains its premises across LP refinements. If refinement ends without a
+refutation, it advances alongside the later Boolean regions. An LP window that
+reaches a representation limit leaves its regional polynomial cursor available.
+LP points and rational
+proposals undergo symbolic repairs. For a
 conjunctive equality with a variable, or a function of a variable, on one side, the
 repair assigns that variable the exact value of the other side, through the inverse
 function where needed. These proposals carry no refutation authority; each point
