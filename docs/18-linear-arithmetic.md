@@ -354,15 +354,30 @@ the remaining integer alternatives in a fixed order:
 2. **Disjunctions and disequalities.** A disjunction is decided through its
    disjunct atoms. An integer disequality `t != b` splits into `t <= b - 1` and
    `t >= b + 1`.
-3. **Reduction.** The component applies the bounded phase of Bromberger's
+3. **Tableau cut.** With `open-integer-gmi=true`, the component can try a checked
+   Gomory mixed-integer cut at a fractional LP point.
+4. **Reduction.** The component applies the bounded phase of Bromberger's
    double-bounded reduction to the selected rows. An infeasible reduced system
    refutes the leaf; a bounded one is branched inside.
-4. **Plain branching.** When the reduction declines, a fractional open integer
+5. **Plain branching.** When the reduction declines, a fractional open integer
    `x = v` splits at `x <= floor(v)` and `x >= floor(v) + 1`.
 
-The theory adds no cutting planes: integrality is enforced only by these
-exhaustive splits and the reduction. Every split is a named source-bound atom, so
-conflict learning can cite it like any Boolean.
+For a tableau cut, the basis proposes a row and exact arithmetic checks its
+combination of active LP equations and nonbasic bounds. Only an integral basic
+source coordinate permits rounding. A deviation has integer steps when its
+coordinate and its seating endpoint are integral. Strict bounds can supply their
+closed sides to the derivation and remain strict in the feasibility check.
+Integral multiples of free integer coordinates can join the integral pivot
+expression. Other nonzero free directions make the row ineligible.
+
+The cut's equation and bound premises must still be active. When the opposite
+bounds rule out enough deviation to satisfy the cut, their premises join the
+conflict. Otherwise, a cut that separates the certified fractional point enters
+a temporary LP scope. The scope is retired before returning to search. A checked
+LP conflict cites the cut's premises and the source sides used in the refutation.
+A point must pass the ordinary source witness check. The reduction and exhaustive
+split stay available when the trial declines or makes no decision. Every split is
+a named source-bound atom that conflict learning can cite like any Boolean.
 
 #### Integer difference rows
 

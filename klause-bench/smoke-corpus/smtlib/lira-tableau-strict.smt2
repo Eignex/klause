@@ -1,0 +1,11 @@
+; Self-authored strict mixed feasibility control. License: internal.
+(set-logic QF_LIRA)
+(set-info :status sat)
+(declare-const x Int)
+(declare-const z Int)
+(declare-const r Real)
+(assert (> r 0.0))
+(assert (< r 0.4))
+(assert (>= (+ (* 2.0 (to_real (- x z))) r) 1.0))
+(assert (<= (+ (* 2.0 (to_real (- x z))) r) 2.5))
+(check-sat)

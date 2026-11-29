@@ -109,6 +109,8 @@ data class TheoryParams(
     val sourceCutBranching: Boolean = false,
     /** Move a pre-incumbent joint repair center using paid conditional refutation advice. */
     val sourceRefutationCenterStep: Boolean = false,
+    /** Try a checked tableau cut before splitting fractional open linear integer feasibility leaves. */
+    val openIntegerGmi: Boolean = false,
 ) {
     init {
         require(!sourceRefutationResolution) { "source-refutation-resolution has been removed" }

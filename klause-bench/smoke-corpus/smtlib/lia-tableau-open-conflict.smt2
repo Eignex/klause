@@ -1,0 +1,13 @@
+; Self-authored unbounded integer feasibility control. License: internal.
+(set-logic QF_LIA)
+(set-info :status unsat)
+(declare-const x Int)
+(declare-const y Int)
+(declare-const z Int)
+(define-fun a () Int (+ (* 4 x) y (* (- 5) z)))
+(define-fun b () Int (+ (* 4 x) (- y) (* (- 3) z)))
+(assert (>= a 1))
+(assert (<= a 2))
+(assert (>= b 1))
+(assert (<= b 2))
+(check-sat)
