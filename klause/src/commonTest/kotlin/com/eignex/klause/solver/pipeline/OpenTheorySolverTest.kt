@@ -25,9 +25,10 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.pipeline.sourceRoute
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchRunEvent
-import com.eignex.klause.theory.difference.DifferenceSearchComponent
 import com.eignex.klause.theory.qflra.ExactLiraAssignment
+import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qflra.ExactLraAssignment
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.ExecutionControl
@@ -171,7 +172,7 @@ class OpenTheorySolverTest {
     private fun sourceRoute(model: Problem): ProblemPipeline = model.sourceRoute()
 
     @Test
-    fun `difference openings should keep their component owned model payload`() {
+    fun `integer difference openings should publish a shared linear witness`() {
         val open = Bits.full(2)
         val model = Problem(
             numBoolVars = 1,
@@ -187,7 +188,40 @@ class OpenTheorySolverTest {
 
             val result = assertIs<SearchRunEvent.Satisfied>(planned.session.openRun(model.numBoolVars).next())
 
-            assertNotNull(result.model.valueOf(assertIs<DifferenceSearchComponent>(planned.theory).assignmentKey))
+            assertNotNull(result.model.valueOf(assertIs<ExactLiraSearchComponent>(planned.theory).assignmentKey))
+        }
+    }
+
+    @Test
+    fun `a signed integer path reason should retract before the opposite sibling`() {
+        val open = Bits.full(3)
+        val model = Problem(
+            numBoolVars = 3,
+            intBounds = IntBounds.fromModelBounds(LongArray(3), LongArray(3), open, open),
+            factors = arrayOf(
+                ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
+                ReifiedLinear(1, intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.GE, 1),
+            ),
+        )
+
+        model.componentPlan().search(model, emptyMap()).use { planned ->
+            val session = planned.session
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            val premise = Lit.make(0, true)
+            val implied = Lit.make(1, false)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(premise)))
+            assertEquals(false, session.boolValue(1))
+            assertEquals(setOf(Lit.negate(premise), implied), session.reasonFor(1)?.literals?.toSet())
+
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.negate(premise))))
+            assertNull(session.boolValue(1))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.negate(implied))))
+            val result = assertIs<SearchRunEvent.Satisfied>(session.openRun(model.numBoolVars).next())
+            val component = assertIs<ExactLiraSearchComponent>(planned.theory)
+            val witness = assertNotNull(result.model.valueOf(component.assignmentKey))
+            assertTrue(witness.intValue(0) > witness.intValue(2))
         }
     }
 
@@ -486,7 +520,7 @@ class OpenTheorySolverTest {
     }
 
     @Test
-    fun `an open pure LIA difference fragment should keep the difference route`() {
+    fun `an open integer difference fragment should use shared linear reasoning`() {
         val parsed = SmtLib.parse(
             """
                 (set-logic QF_LIA)
@@ -496,7 +530,7 @@ class OpenTheorySolverTest {
             """.trimIndent(),
         )
 
-        assertEquals(ProblemPipeline.DIFFERENCE_THEORY, sourceRoute(parsed.model))
+        assertEquals(ProblemPipeline.EXACT_LIRA, sourceRoute(parsed.model))
     }
 
     @Test

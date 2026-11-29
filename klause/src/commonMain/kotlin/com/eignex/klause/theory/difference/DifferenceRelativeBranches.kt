@@ -7,9 +7,13 @@ import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchBranchProposal
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchTheoryAtom
 import com.eignex.klause.solver.search.SearchTheoryDecision
+import com.eignex.klause.solver.search.SourceBoundAtom
+import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExactOrNull
 
 @Suppress("ReturnCount")
@@ -17,29 +21,34 @@ internal class DifferenceRelativeBranches private constructor(
     private val intervals: List<Interval>,
     private val source: DifferenceFragment,
     private val sourceBools: Int,
+    private val linearAtoms: Boolean,
 ) : SearchBranchProposal {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val splits = Array(intervals.size) { ArrayList<Split>() }
     private var graph = source
     private var closed = false
+    private val sourceBounds = HashSet<SourceBoundAtom>()
     var numBools: Int = sourceBools
         private set
 
     val fragment: DifferenceFragment get() = graph
+    fun covers(bound: SourceBoundAtom): Boolean = bound in sourceBounds
 
-    override fun nextBranch(context: SearchContext): List<SearchDecision>? {
+    override fun nextBranch(context: SearchContext): List<SearchDecision>? =
+        nextBranch(context, context.executionControls.cancellation)
+
+    fun nextBranch(context: SearchContext, stop: ExecutionControl): List<SearchDecision>? {
         if (closed) return null
-        val stop = context.executionControls.cancellation
         if (!hasOpenBoolean(context, stop)) return null
         for (index in intervals.indices) {
             stop.charge(1)
-            if (stopped(context)) return null
+            if (stopped(context, stop)) return null
             val interval = intervals[index]
             var lower = interval.lower
             var upper = interval.upper
             for (split in splits[index]) {
                 stop.charge(1)
-                if (stopped(context)) return null
+                if (stopped(context, stop)) return null
                 when (context.boolValue(Lit.variable(split.atom.positive.literal))) {
                     true -> upper = minOf(upper, split.threshold)
                     false -> lower = maxOf(lower, split.threshold + 1)
@@ -54,15 +63,26 @@ internal class DifferenceRelativeBranches private constructor(
             val forward = Bound(interval.from, interval.to, threshold)
             val reverse = Bound(interval.to, interval.from, -threshold - 1)
             stop.charge(graph.edges.size * 4L + graph.numNodes * GRAPH_NODE_UNITS + 2L)
-            if (stopped(context)) return null
-            val atom = context.registerAtom(forward, reverse) ?: return null
+            if (stopped(context, stop)) return null
+            val atom = (if (linearAtoms) {
+                SourceBoundAtom.integerSplit(context, listOf(
+                    SourceBoundTerm(SearchIntValue(interval.to), BigFraction.ONE),
+                    SourceBoundTerm(SearchIntValue(interval.from), BigFraction.ONE.negated()),
+                ), BigFraction.ofLong(threshold))
+            } else {
+                context.registerAtom(forward, reverse)
+            }) ?: return null
             val edges = ArrayList<DifferenceEdge>(graph.edges.size + 2)
             edges.addAll(graph.edges)
             edges += DifferenceEdge(forward.from, forward.to, forward.bound, atom.positive.literal)
             edges += DifferenceEdge(reverse.from, reverse.to, reverse.bound, atom.negative.literal)
             val extended = DifferenceFragment(edges)
-            if (!extended.carriesAPotential() || stopped(context)) return null
+            if (!extended.carriesAPotential() || stopped(context, stop)) return null
             graph = extended
+            if (linearAtoms) {
+                sourceBounds += atom.positive.payload as SourceBoundAtom
+                sourceBounds += atom.negative.payload as SourceBoundAtom
+            }
             numBools = maxOf(numBools, Lit.variable(atom.positive.literal) + 1)
             splits[index] += Split(threshold, atom)
             return alternatives(atom, threshold, interval.preferred)
@@ -73,20 +93,21 @@ internal class DifferenceRelativeBranches private constructor(
     fun close() {
         closed = true
         splits.forEach { it.clear() }
+        sourceBounds.clear()
         graph = source
         numBools = sourceBools
     }
 
-    private fun stopped(context: SearchContext): Boolean {
-        val stopped = context.cancelled() || context.executionControls.exhausted
-        if (stopped) context.requestCancellationPoll()
-        return stopped
+    private fun stopped(context: SearchContext, stop: ExecutionControl): Boolean {
+        val containing = context.cancelled() || context.executionControls.exhausted
+        if (containing) context.requestCancellationPoll()
+        return containing || stop()
     }
 
     private fun hasOpenBoolean(context: SearchContext, stop: ExecutionControl): Boolean {
         for (variable in 0 until sourceBools) {
             stop.charge(1)
-            if (stopped(context)) return false
+            if (stopped(context, stop)) return false
             if (context.boolValue(variable) == null) return true
         }
         return false
@@ -110,7 +131,12 @@ internal class DifferenceRelativeBranches private constructor(
         private const val GRAPH_NODE_UNITS = 32L
         private const val MAX_INTERVAL_WIDTH = 255L
 
-        fun create(source: DifferenceFragment, sourceBools: Int, stop: ExecutionControl): DifferenceRelativeBranches? {
+        fun create(
+            source: DifferenceFragment,
+            sourceBools: Int,
+            stop: ExecutionControl,
+            linearAtoms: Boolean = false,
+        ): DifferenceRelativeBranches? {
             if (source.edges.size > MAX_EDGES || !source.carriesAPotential() || stop()) return null
             val bounds = HashMap<Pair<Int, Int>, Long>()
             for (edge in source.edges) {
@@ -143,7 +169,7 @@ internal class DifferenceRelativeBranches private constructor(
                 val preferred = preferredValue(index, interval, stop) ?: return null
                 Interval(interval.from, interval.to, interval.lower, interval.upper, preferred)
             }
-            return if (stop()) null else DifferenceRelativeBranches(ordered, source, sourceBools)
+            return if (stop()) null else DifferenceRelativeBranches(ordered, source, sourceBools, linearAtoms)
         }
 
         private fun preferredValue(index: Int, interval: Interval, stop: ExecutionControl): Long? {

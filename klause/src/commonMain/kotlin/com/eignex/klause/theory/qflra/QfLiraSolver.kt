@@ -478,6 +478,8 @@ class ExactLiraSearchComponent internal constructor(
         partialIntegerDifference = finiteIntVars.isEmpty()
     }
 
+    internal val prefersRelativeIntegerBranches: Boolean get() = integerDifference?.hasRelativeBranches == true
+
     internal fun useIncrementalSourceRows() {
         usePartialLinearPropagation()
         reusePartialLinearDeclines()
@@ -968,7 +970,7 @@ class ExactLiraSearchComponent internal constructor(
                 outcome = ComponentCheck.Indeterminate
                 null
             } else {
-                val branches = lp.nextBranch(context)
+                val branches = integerDifference?.nextBranch(context, lpStop) ?: lp.nextBranch(context)
                 if (operationStop()) {
                     outcome = ComponentCheck.Indeterminate
                     null
@@ -987,6 +989,7 @@ class ExactLiraSearchComponent internal constructor(
         lp.onRestart(context)
     }
     override fun close() {
+        integerDifference?.close()
         floatCandidate = null
         partialLinearSharedInputs.clear()
         partialLinearInputModel = null
@@ -1587,8 +1590,9 @@ class ExactLiraSearchComponent internal constructor(
         if (enforced !is ComponentResult.Consistent) return enforced
         // The implied row is not asserted yet; solving now would only be repeated once it is delivered.
         if (impliedDisjunct) return ComponentResult.Consistent
-        if (node.sourceBranches.isEmpty() && bools.any { it == UNASSIGNED }) {
-            integerDifference?.propagate(context, lpStop)?.let { result ->
+        val difference = integerDifference
+        if (difference != null && bools.any { it == UNASSIGNED } && node.sourceBranches.all(difference::covers)) {
+            difference.propagate(context, lpStop)?.let { result ->
                 if (result is ComponentResult.Consistent) {
                     dirty = false
                     observeCompleteStage("INTEGER_DIFFERENCE_PARTIAL")
