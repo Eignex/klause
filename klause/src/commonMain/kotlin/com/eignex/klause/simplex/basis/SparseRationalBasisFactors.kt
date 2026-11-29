@@ -284,7 +284,9 @@ private class FractionFreeElimination(
             pivots[k + 1] = if (upperEntries.isEmpty() || lowerEntries.isEmpty()) pivots[k] else value
             upper[k] = triangle(upperEntries) { _, entry -> integer.ratio(entry, value) }
             // For row scaling S, the source matrix has unit lower factor S^-1 L S.
-            lower[k] = triangle(lowerEntries) { i, entry -> integer.scaledRatio(entry, value, rowScale[row], rowScale[i]) }
+            lower[k] = triangle(lowerEntries) { i, entry ->
+                integer.scaledRatio(entry, value, rowScale[row], rowScale[i])
+            }
             inverseDiagonal[k] = integer.scaledRatio(pivots[k], value, rowScale[row], BIG_ONE)
         }
         return SparseRationalBasisFactors(
