@@ -28,7 +28,7 @@ class MpsCompilerLoweringTest {
             MpsObjective("", IntArray(0), DoubleArray(0), 0.0),
             vars,
             listOf(row),
-        ).toProblem(semanticOverrides = SemanticOverrides(magnitudes = mpsLiteralMagnitudes))
+        ).toProblem()
         return compiled.model.factors.flatMap { it.linearRows }.single { it.size == row.indices.size }
     }
 
@@ -104,7 +104,7 @@ class MpsCompilerLoweringTest {
         val compiled = Mps.parse(
             "ROWS\n N COST\n L R\nCOLUMNS\n M1 'MARKER' 'INTORG'\n X R 1e18\n Y R 0.001\n M2 'MARKER' 'INTEND'\n" +
                 "RHS\n RHS R 1e18\nBOUNDS\n UP BND X 1\n UP BND Y 1\nENDATA",
-        ).toProblem(semanticOverrides = SemanticOverrides(magnitudes = mpsLiteralMagnitudes))
+        ).toProblem()
 
         val row = compiled.model.factors.flatMap { it.linearRows }.single { it.size == 2 }
         val constants = row.constants as IntegralConstants

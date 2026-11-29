@@ -125,9 +125,8 @@ class MpsCompilerSourceTest {
                 " M1 'MARKER' 'INTEND'\n Z COST 1 DEF 1\nBOUNDS\n BV B X\n FR B Z\nENDATA",
         )
 
-        val literal = SemanticOverrides(magnitudes = mpsLiteralMagnitudes)
-        val compiled = parsed.toProblem(semanticOverrides = literal)
-        val witness = assertNotNull(assertNotNull(parsed.toLinearSourceProblem(literal))
+        val compiled = parsed.toProblem()
+        val witness = assertNotNull(assertNotNull(parsed.toLinearSourceProblem())
             .checkMpsWitness(listOf(BigFraction.ONE, BigFraction.ofLong(10_000_000_000_000_001L))))
 
         assertEquals(0, compiled.model.numRealVars)
@@ -173,7 +172,7 @@ class MpsCompilerSourceTest {
             "ROWS\n N COST\n E DEF\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X DEF -1e30\n" +
                 " M1 'MARKER' 'INTEND'\n Z COST 1 DEF 1e30\nRHS\n RHS DEF 1e30\n" +
                 "BOUNDS\n BV B X\n FR B Z\nENDATA",
-        ).toProblem(semanticOverrides = SemanticOverrides(magnitudes = mpsLiteralMagnitudes))
+        ).toProblem()
 
         assertEquals(1, compiled.columns.count { it.real })
     }

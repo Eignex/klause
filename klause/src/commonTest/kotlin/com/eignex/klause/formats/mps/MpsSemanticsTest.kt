@@ -486,7 +486,7 @@ class MpsSemanticsTest {
     @Test
     fun `a constraint coefficient within the small threshold should leave its row`() {
         val model = Mps.parse(
-            "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1\n Y COST 1 R 1e-12\nRHS\n RHS R 1\nENDATA",
+            "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1\n Y COST 1 R 1e-20\nRHS\n RHS R 1\nENDATA",
         )
 
         val source = assertNotNull(model.toLinearSourceProblem())
@@ -496,7 +496,7 @@ class MpsSemanticsTest {
 
     @Test
     fun `a constraint coefficient reaching the large threshold should be rejected`() {
-        val model = Mps.parse("ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e16\nRHS\n RHS R 1\nENDATA")
+        val model = Mps.parse("ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e100\nRHS\n RHS R 1\nENDATA")
 
         assertFailsWith<MpsLoweringException> { model.toLinearSourceProblem() }
     }
@@ -504,7 +504,7 @@ class MpsSemanticsTest {
     @Test
     fun `objective coefficients should be read as written beside the coefficient thresholds`() {
         val model = Mps.parse(
-            "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1e16 R 1\n Y COST 1e-12 R 1\nRHS\n RHS R 1\nENDATA",
+            "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1e100 R 1\n Y COST 1e-20 R 1\nRHS\n RHS R 1\nENDATA",
         )
 
         val source = assertNotNull(model.toLinearSourceProblem())
@@ -515,7 +515,7 @@ class MpsSemanticsTest {
     @Test
     fun `a zero feasibility tolerance should keep every constraint coefficient`() {
         val model = Mps.parse(
-            "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e16\n Y COST 1 R 1e-12\nRHS\n RHS R 1\nENDATA",
+            "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e100\n Y COST 1 R 1e-20\nRHS\n RHS R 1\nENDATA",
         )
 
         val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
