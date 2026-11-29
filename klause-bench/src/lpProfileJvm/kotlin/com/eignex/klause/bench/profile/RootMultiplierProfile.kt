@@ -96,27 +96,31 @@ internal object RootMultiplierProfile {
         val work = options.getValue("producer-work").toLong()
         val warmWork = options.getValue("warm-work").toLong()
         val useSimplex = options.getValue("producer") == "simplex"
-        val warm = if (warmWork > 0L) prepareWarm(model, warmWork, query) else null
-        val simplex = warm?.simplex ?: if (useSimplex) {
-            RevisedSimplex(model, query, pricing = LpPricingOptions(basisWorkLimit = work))
-        } else null
-        val prepWork = simplex?.takePendingPreparationWork() ?: 0L
+        val warm = if (warmWork > 0L) prepareWarm(model, warmWork, work, query) else null
+        val setup = if (useSimplex) openSimplex(model, warm?.simplex, work, query) else {
+            warm?.simplex?.close()
+            null
+        }
         val consumer = BoundConsumer(model, input.slack, relaxation.objectiveConstant,
             options.getValue("check-work").toLong(), query, queryStarted)
         consumer.check(baseline = true) { DoubleArray(model.m) }
         try {
             if (useSimplex) {
-                runSimplex(requireNotNull(simplex), work, prepWork, query, consumer)
+                val opened = requireNotNull(setup)
+                val simplex = opened.simplex
+                if (simplex != null) runSimplex(simplex, work, opened.work, query, consumer) else {
+                    println("c producerStop=PREPARATION")
+                    println("c producerWork=${opened.work}")
+                }
             } else {
-                simplex?.close()
                 runPdhg(model, warm?.result, work, query, consumer)
             }
         } finally {
-            simplex?.close()
+            setup?.simplex?.close()
         }
         println("c warmRequested=${warmWork > 0L}")
         println("c warmUsable=${warm?.result != null}")
-        println("c warmBasisAdopted=${warm?.simplex != null}")
+        println("c warmBasisAdopted=${setup?.adopted == true}")
         println("c warmNs=${warm?.nanos ?: 0L}")
         println("c warmWork=${warm?.work ?: 0L}")
         consumer.report()
@@ -126,7 +130,7 @@ internal object RootMultiplierProfile {
         println("c profileElapsedNs=${started.elapsedNow().inWholeNanoseconds}")
     }
 
-    private fun prepareWarm(model: LpModel, grant: Long, stop: ExecutionControl): WarmStart {
+    private fun prepareWarm(model: LpModel, grant: Long, basisWork: Long, stop: ExecutionControl): WarmStart {
         val start = Monotonic.markNow()
         val target = requireNotNull(model.exactState)
         val original = target.model.objective
@@ -136,19 +140,36 @@ internal object RootMultiplierProfile {
         val meter = LpProjectionMeter(workLimit = grant, cancellation = stop)
         val previousModel = edit.toWorkingModel(meter) ?: return WarmStart(null, null, meter.work,
             start.elapsedNow().inWholeNanoseconds)
-        val solver = RevisedSimplex(previousModel, stop)
+        val solver = RevisedSimplex(previousModel, stop, pricing = LpPricingOptions(basisWorkLimit = basisWork))
         var work = meter.work + solver.takePendingPreparationWork()
         val solved = if (work < grant && !stop()) {
             solver.withFloatAllowance(LpFloatAllowance(grant - work, Int.MAX_VALUE)) { solver.solve() }
         } else null
         work += solver.lastWorkOps + solver.lastMetrics.preparationOps
-        if (!solver.adopt(target, stop)) {
-            work += solver.takePendingPreparationWork()
+        if (solved == null) {
             solver.close()
-            return WarmStart(null, solved, work, start.elapsedNow().inWholeNanoseconds)
         }
-        work += solver.takePendingPreparationWork()
-        return WarmStart(solver, solved, work, start.elapsedNow().inWholeNanoseconds)
+        return WarmStart(solver.takeIf { solved != null }, solved, work, start.elapsedNow().inWholeNanoseconds)
+    }
+
+    private fun openSimplex(
+        model: LpModel,
+        warm: RevisedSimplex?,
+        grant: Long,
+        stop: ExecutionControl,
+    ): SimplexSetup {
+        val meter = LpProjectionMeter(workLimit = grant, cancellation = stop)
+        var spent = 0L
+        if (warm != null) {
+            val state = requireNotNull(model.exactState)
+            val adopted = state.ownerWorkingModel(meter) != null && warm.adopt(state, stop)
+            spent = meter.work + warm.takePendingPreparationWork()
+            if (adopted) return SimplexSetup(warm, spent, true)
+            warm.close()
+        }
+        if (stop() || spent >= grant) return SimplexSetup(null, spent, false)
+        val simplex = RevisedSimplex(model, stop, pricing = LpPricingOptions(basisWorkLimit = grant))
+        return SimplexSetup(simplex, spent + simplex.takePendingPreparationWork(), false)
     }
 
     private fun runSimplex(
@@ -241,8 +262,9 @@ internal object RootMultiplierProfile {
             return
         }
         val floor = finiteObjectiveFloor(input, consumer.bound)
-        if (floor != null) consumer.consumeFloor()
-        val baked = (floor ?: input.problem).bake(stop)
+        val consumed = floor?.raised == true && consumer.producerImprovedBaseline
+        val consumedNs = consumer.elapsedNs().takeIf { consumed }
+        val baked = (floor?.problem ?: input.problem).bake(stop)
         val result = BacktrackSolver(baked).minimize(input.objective,
             BacktrackPresets.satOptimized(randomSeed = seed, cancellation = stop).copy(
                 maxInstructions = nodes,
@@ -253,13 +275,14 @@ internal object RootMultiplierProfile {
         println("c nativeResult=${result::class.simpleName}")
         println("c nativeStrictWorkingModel=${input.slack != null}")
         println("c searchNodes=${result.stats.search.nodes.sum}")
-        println("c sourceFloorApplied=${floor != null && consumer.bound != null}")
+        println("c sourceFloorInstalled=${floor != null}")
+        println("c sourceFloorTightened=${floor?.raised == true}")
         val candidate = result.assignment?.let(input.witness)
         println("c witnessRejected=${result.assignment != null && candidate == null}")
         val minimizedObjective = candidate?.objective?.let { if (input.maximize) it.negated() else it }?.let {
             it * BigFraction.ofLong(input.objectiveScale)
         }
-        if (minimizedObjective != null) consumer.consumeFloor()
+        val witnessComparisonNs = consumer.elapsedNs().takeIf { minimizedObjective != null && consumer.bound != null }
         val rootCloses = minimizedObjective != null && consumer.bound?.let { it >= minimizedObjective } == true
         val contradiction = minimizedObjective != null && consumer.bound?.let { it > minimizedObjective } == true
         println("c undercutsCheckedRoot=$contradiction")
@@ -276,7 +299,8 @@ internal object RootMultiplierProfile {
             else -> "UNKNOWN"
         }
         println("s $verdict")
-        println("c firstSearchConsumptionNs=${consumer.firstSearchConsumptionNs}")
+        println("c firstSearchConsumptionNs=$consumedNs")
+        println("c firstWitnessComparisonNs=$witnessComparisonNs")
     }
 
     private const val CHECKPOINTS = 12
@@ -284,8 +308,12 @@ internal object RootMultiplierProfile {
 
 private data class WarmStart(val simplex: RevisedSimplex?, val result: FloatLpResult?, val work: Long, val nanos: Long)
 
+private data class SimplexSetup(val simplex: RevisedSimplex?, val work: Long, val adopted: Boolean)
+
+private data class SearchFloor(val problem: Problem, val raised: Boolean)
+
 // The root LP is already sealed. Both finite search controls receive the same redundant objective row.
-private fun finiteObjectiveFloor(input: Input, checked: BigFraction?): Problem? {
+private fun finiteObjectiveFloor(input: Input, checked: BigFraction?): SearchFloor? {
     val objective = input.objective
     val problem = input.problem
     if (input.slack != null || problem.numRealVars != 0 || problem.intBounds.hasOpenSides) return null
@@ -320,7 +348,7 @@ private fun finiteObjectiveFloor(input: Input, checked: BigFraction?): Problem? 
     val factors = problem.factors + row
     val mask = (problem.impliedFactorMask ?: BooleanArray(problem.numFactors)).copyOf(factors.size)
     mask[mask.lastIndex] = true
-    return problem.withFactors(factors, mask)
+    return SearchFloor(problem.withFactors(factors, mask), projected > box)
 }
 
 private class BoundConsumer(
@@ -348,8 +376,7 @@ private class BoundConsumer(
     private var firstAcceptedNs: Long? = null
     private var firstImprovingNs: Long? = null
     private val trajectory = ArrayList<String>()
-    var firstSearchConsumptionNs: Long? = null
-        private set
+    val producerImprovedBaseline: Boolean get() = firstImprovingNs != null
     var bound: BigFraction? = null
         private set
 
@@ -414,11 +441,7 @@ private class BoundConsumer(
         println("c rootElapsedNs=${start.elapsedNow().inWholeNanoseconds}")
     }
 
-    fun consumeFloor() {
-        if (bound != null && firstSearchConsumptionNs == null) {
-            firstSearchConsumptionNs = start.elapsedNow().inWholeNanoseconds
-        }
-    }
+    fun elapsedNs(): Long = start.elapsedNow().inWholeNanoseconds
 }
 
 private class Input(
