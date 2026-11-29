@@ -401,6 +401,10 @@ feasible basin. The counters merge across workers and require no debug mode.
 
 ### Source interpretation controls
 
+Numerical optimization accepts `--param source-reliability-branching=automatic`
+for the ordinary reliability policy, `source-order` for declaration-order splits,
+or `withheld` to pay for reliability advice and keep the declaration-order choice.
+
 Source controls resolve against the selected format's declared semantics before
 lowering; a control the format does not declare is a usage error. Each endpoint
 replaces its default independently, and explicit source bounds stay authoritative.
