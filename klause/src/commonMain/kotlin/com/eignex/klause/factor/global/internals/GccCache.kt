@@ -30,8 +30,9 @@ internal class GccIncrementalState(state: PropagationState, val xs: IntArray, va
     val domRef = Array(n) { RevRef<IntDomain?>(state, null) }
 }
 
-internal class GccPropCache(val cachedDoms: Array<IntDomain?>) {
-    val flow = GccFlowBuilder()
+internal class GccPropCache(state: PropagationState, val cachedDoms: Array<IntDomain?>) {
+    val flow = GccFlowBuilder(state.finiteWork)
+    var rescanAfterInterruption = false
     var flowAssign: RevIntArray? = null
     var assignmentReplay: GccAssignmentReplay? = null
 

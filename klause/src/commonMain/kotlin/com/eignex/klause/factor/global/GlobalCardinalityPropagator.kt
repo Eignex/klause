@@ -10,8 +10,8 @@ import com.eignex.klause.factor.table.internals.allEventWatches
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
+import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.SurvivorRestrictionHistory
 import com.eignex.klause.propagation.boundLiteral
@@ -35,7 +35,7 @@ internal class GlobalCardinalityPropagator(
     private val presents: IntArray,
     private val definitelyPresentGccFn: (Int, PropagationState) -> Boolean,
     private val definitelyAbsentGccFn: (Int, PropagationState) -> Boolean,
-) : Propagator {
+) : InterruptiblePropagator {
 
     private val cover = coverGroups.values
     private val coverIndexByValue = coverGroups.indexByValue
@@ -418,14 +418,20 @@ internal class GlobalCardinalityPropagator(
         return true
     }
 
+    override fun interrupted(state: PropagationState, factorId: Int) {
+        // The drained delta may contain unprocessed choices, and completed repairs still need filtering.
+        (state.refPayload[factorId] as? GccPropCache)?.rescanAfterInterruption = true
+    }
+
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val cache = (state.refPayload[factorId] as? GccPropCache) ?: run {
-            val fresh = GccPropCache(arrayOfNulls(intVars.size))
+            val fresh = GccPropCache(state, arrayOfNulls(intVars.size))
             state.refPayload[factorId] = fresh
             fresh
         }
         val dirty = if (presents.isEmpty()) state.drainIntEventDirtyVars(factorId) else emptyIntArray()
-        if (presents.isEmpty() && intVars.isNotEmpty() && cache.cachedDoms[0] != null && dirty.isEmpty()) {
+        val rescan = cache.rescanAfterInterruption
+        if (!rescan && presents.isEmpty() && intVars.isNotEmpty() && cache.cachedDoms[0] != null && dirty.isEmpty()) {
             return true
         }
         state.propagatorFailures.remove(this)
@@ -498,7 +504,10 @@ internal class GlobalCardinalityPropagator(
             tightenVariableCounts(state, cvArr, effectiveXs, counted, definite, possible)
         }
         if (!countsFeasible) return false
-        if (xs.isEmpty() || maybeXs.isNotEmpty()) return true
+        if (xs.isEmpty() || maybeXs.isNotEmpty()) {
+            cache.rescanAfterInterruption = false
+            return true
+        }
         val lo = coverGroups.lowerBounds ?: IntArray(m)
         val hi = coverGroups.upperBounds ?: IntArray(m) { n }
         if (cvArr != null) {
@@ -574,7 +583,7 @@ internal class GlobalCardinalityPropagator(
                 }
             }
             fun blockChangedChoices() {
-                if (xsHasDups || countsAliasScope) {
+                if (rescan || xsHasDups || countsAliasScope) {
                     for (i in 0 until n) blockVar(i)
                 } else {
                     for (dv in dirty) {
@@ -593,7 +602,7 @@ internal class GlobalCardinalityPropagator(
             } else {
                 needFlowSolve = false
             }
-            residualChanged = touchedFlow
+            residualChanged = touchedFlow || rescan
         } else {
             val hasOtherVar = BooleanArray(n)
             val anyOther = !closed && run {
@@ -789,6 +798,7 @@ internal class GlobalCardinalityPropagator(
             }
         }
         if (presents.isEmpty()) for (i in intVars.indices) cache.cachedDoms[i] = state.intDomains[intVars[i]]
+        cache.rescanAfterInterruption = false
         return true
     }
 }
