@@ -91,9 +91,14 @@ internal fun FiniteExecutionRequest.seedAnchoredTour(callbacks: FiniteExecutionC
         true
     }
     val elapsed = start.elapsedNow()
-    return AnchoredTourSeed(incumbents,
-        stats.mergedWith(SolveStats(ls = LocalSearchStats(phaseNanos = mapOf("anchoredTour" to elapsed.inWholeNanoseconds)))),
-        elapsed, publications)
+    return AnchoredTourSeed(
+        incumbents,
+        stats.mergedWith(
+            SolveStats(ls = LocalSearchStats(phaseNanos = mapOf("anchoredTour" to elapsed.inWholeNanoseconds))),
+        ),
+        elapsed,
+        publications,
+    )
 }
 
 private fun completeWorkingTour(

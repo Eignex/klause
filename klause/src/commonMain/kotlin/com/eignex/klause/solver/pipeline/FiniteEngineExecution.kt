@@ -662,8 +662,11 @@ private fun executePortfolio(
                 callbacks.onImprovement(improvement.toFiniteImprovement(tourSeed?.elapsed ?: Duration.ZERO))
                 streamed++
             }
-            val result = if (tourSeed == null) it.minimize(request.cancellation, onImprovement)
-                else it.minimize(request.cancellation, onImprovement, tourSeed.incumbents)
+            val result = if (tourSeed == null) {
+                it.minimize(request.cancellation, onImprovement)
+            } else {
+                it.minimize(request.cancellation, onImprovement, tourSeed.incumbents)
+            }
             executePortfolioOptimize(result, streamed, callbacks, start, tourSeed)
         } else {
             executePortfolioSatisfy(it.solve(request.cancellation), callbacks, start)

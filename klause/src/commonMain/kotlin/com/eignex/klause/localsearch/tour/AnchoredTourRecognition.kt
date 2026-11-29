@@ -134,8 +134,9 @@ private class TourRelations(private val problem: Problem, private val stop: Exec
             if (!element.arrIsVars || element.indexOffset != links.sourceOffset ||
                 element.arr.size != links.forward.size || element.arr.last() != objectiveColumn.toLong() ||
                 fixed(element.arr.first().toInt()) != 0L ||
-                !element.arr.all { visit() && problem.intBounds.hasLower(it.toInt()) &&
-                    problem.intBounds.lower(it.toInt()) >= 0 }
+                !element.arr.all {
+                    visit() && problem.intBounds.hasLower(it.toInt()) && problem.intBounds.lower(it.toInt()) >= 0
+                }
             ) null else IntArray(element.arr.size) { element.arr[it].toInt() }
         }
 
@@ -271,7 +272,7 @@ private class TourRelations(private val problem: Problem, private val stop: Exec
         val bound = if (coefficient == 1L) c.bound else -c.bound
         val upper = (row.op == LinearOp.LE) == (coefficient == 1L)
         if (Lit.isPositive(literal)) return TimeGuard(column, upper, bound)
-        if (upper && bound == Long.MAX_VALUE || !upper && bound == Long.MIN_VALUE) return null
+        if ((upper && bound == Long.MAX_VALUE) || (!upper && bound == Long.MIN_VALUE)) return null
         return TimeGuard(column, !upper, if (upper) bound + 1 else bound - 1)
     }
 
