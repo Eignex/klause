@@ -263,7 +263,10 @@ internal class LpScopedSolver(
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
     ): CertifiedLpResult? {
         requireAvailable()
-        if (closed || token()) return null
+        if (closed || token()) {
+            lastMetrics = LpSolveMetrics()
+            return null
+        }
         if (state.conflict != null) discardFloatProgress()
         certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)?.let {
             if (token()) return null
