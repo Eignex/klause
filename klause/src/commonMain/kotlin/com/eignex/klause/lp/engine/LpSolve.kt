@@ -675,6 +675,7 @@ private fun certifyLpResultWithin(
             cancellation = cancellation,
             claim = claim,
             limits = reconstructionGrant(),
+            witnessObserver = observer.takeIf { claim == LpClaim.FEASIBLE_COMPLETION },
         )
         observer?.observe(
             LpCertifier.RATIONAL,

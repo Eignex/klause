@@ -19,6 +19,7 @@ import com.eignex.klause.lp.bounding.LpPremisedBound
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.closeSourceLpOwners
+import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -29,6 +30,7 @@ import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpPhaseMetrics
+import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpVerdict
@@ -186,6 +188,9 @@ class ExactLiraSearchComponent internal constructor(
     private val hasPrivateReals = sourceRealCount != model.numRealVars
     private var smtStats: SmtStatsSink? = null
     private var primaryLpObserver: LpCertificationObserver? = null
+    private var witnessProbeStages: MutableList<LpPhaseMetrics>? = null
+    private var witnessProbeVisit = 0
+    private var witnessProbePostBegin = false
     private val bools = IntArray(model.numBoolVars) { UNASSIGNED }
     private var unassignedBooleans = model.numBoolVars
     private var completeTraversalObserved = false
@@ -313,6 +318,11 @@ class ExactLiraSearchComponent internal constructor(
                     primaryLpObserver?.observeSolve(metrics, component)
                 }
                 override fun observePhase(metrics: LpPhaseMetrics) {
+                    if (metrics.phase in LpSolvePhase.WITNESS_RECONSTRUCTION_INPUT..
+                        LpSolvePhase.WITNESS_RECONSTRUCTION_TOTAL
+                    ) {
+                        witnessProbeStages?.add(metrics)
+                    }
                     primaryLpObserver?.observePhase(metrics)
                 }
                 override fun observeBasisVerification(metrics: ExactBasisMetrics) {
@@ -361,6 +371,10 @@ class ExactLiraSearchComponent internal constructor(
     internal fun observePrimaryLpWith(observer: LpCertificationObserver) {
         check(context == null && primaryLpObserver == null)
         primaryLpObserver = observer
+    }
+
+    internal fun finishWitnessProbeBegin() {
+        witnessProbePostBegin = true
     }
 
     internal val defaultMixedPointOwner: Boolean
@@ -1706,7 +1720,7 @@ class ExactLiraSearchComponent internal constructor(
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
-            solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
+            solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION, context.decisionLevel)
         }
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
@@ -1717,7 +1731,7 @@ class ExactLiraSearchComponent internal constructor(
                 projectedWitness = checkedCompleteWitness(result.exactPrimal?.take(model.numRealVars))
             }
             if (projectedWitness == null) {
-                result = solvePrimaryLp(LpClaim.BOUND) ?: result
+                result = solvePrimaryLp(LpClaim.BOUND, context.decisionLevel) ?: result
             }
         }
         if (complete) {
@@ -1782,10 +1796,44 @@ class ExactLiraSearchComponent internal constructor(
         return ComponentResult.Consistent
     }
 
-    private fun solvePrimaryLp(claim: LpClaim) =
-        lp.solve(sparsePointRecovery = true, claim = claim).also {
-            primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
+    private fun solvePrimaryLp(claim: LpClaim, depth: Int): CertifiedLpResult? {
+        val stages = if (completeTraversalObserved) ArrayList<LpPhaseMetrics>() else null
+        witnessProbeStages = stages
+        val started = stages?.let { TimeSource.Monotonic.markNow() }
+        val result = try {
+            lp.solve(sparsePointRecovery = true, claim = claim)
+        } finally {
+            witnessProbeStages = null
         }
+        val metrics = lp.lastMetrics
+        primaryLpObserver?.observeDualLeavingPricing(metrics)
+        if (stages != null && started != null) {
+            val elapsed = started.elapsedNow().inWholeNanoseconds
+            val evidence = result?.rationalConflict?.let {
+                31 * (31 * it.rows.contentHashCode() + it.multipliers.hashCode()) + it.bounds.hashCode()
+            }
+            val support = result?.conflictSupport?.let {
+                31 * it.rows.fold(1) { hash, row -> 31 * hash + row.first } +
+                    it.sides.fold(1) { hash, side ->
+                        31 * hash + 31 * (31 * side.column + side.upper.hashCode()) + side.side.number.value.hashCode()
+                    }
+            }
+            val reconstruction = result?.reconstruction
+            val visit = ++witnessProbeVisit
+            val phase = if (witnessProbePostBegin) "POST" else "BEGIN"
+            val stagesText = stages.joinToString(",") { "${it.phase.name}:${it.outcome}:${it.nanos}:${it.work}" }
+            println("WITNESS_VISIT visit=$visit phase=$phase depth=$depth claim=$claim verdict=${result?.verdict}" +
+                " float=${result?.float != null} pivots=${metrics.pivots} work=${metrics.workOps}" +
+                " preparation=${metrics.preparationOps} rebuilds=${metrics.backendRequestedRefactorizations}" +
+                " point=${result?.exactPrimal?.hashCode()} objective=${result?.witness?.objective?.hashCode()}" +
+                " conflict=$evidence support=$support bound=${result?.lowerBound?.hashCode()}" +
+                " exactWork=${reconstruction?.work} allocation=${reconstruction?.allocation}" +
+                " attempts=${reconstruction?.attempts} restarts=${reconstruction?.verificationRestarts}" +
+                " exactBasis=${result?.basisVerification?.work} continuation=${result?.continuation?.work}" +
+                " termination=${lp.floatTermination} ns=$elapsed stages=$stagesText")
+        }
+        return result
+    }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
         val difference = integerDifference ?: return null

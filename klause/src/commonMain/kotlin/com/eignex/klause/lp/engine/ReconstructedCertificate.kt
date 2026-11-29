@@ -321,7 +321,29 @@ private fun classifyPointRejection(column: Int, structuralColumns: Int, strictEn
         if (column < structuralColumns) LpPointRejection.COLUMN_BOUND else LpPointRejection.LOGICAL_BOUND
     }
 
-private class ReconstructionRun(private val a: ReconstructionAuthority, private val meter: ReconstructionMeter) {
+private inline fun <T> measureWitnessReconstruction(
+    observer: LpCertificationObserver?,
+    phase: LpSolvePhase,
+    meter: ReconstructionMeter,
+    outcome: (T) -> String,
+    action: () -> T,
+): T {
+    if (observer == null) return action()
+    val before = meter.spentWork
+    val timer = LpPhaseTimer(observer, phase)
+    var result = "STOP"
+    try {
+        return action().also { result = outcome(it) }
+    } finally {
+        timer.finish(result, meter.spentWork - before)
+    }
+}
+
+private class ReconstructionRun(
+    private val a: ReconstructionAuthority,
+    private val meter: ReconstructionMeter,
+    private val witnessObserver: LpCertificationObserver? = null,
+) {
     var pointRejection: LpPointRejection? = null
         private set
     var point: ReconstructedPoint? = null
@@ -337,15 +359,21 @@ private class ReconstructionRun(private val a: ReconstructionAuthority, private 
     fun point(candidate: List<BigFraction>, basis: Basis?) {
         meter.phase = ReconstructionPhase.POINT
         meter.pointChecks++
-        val checked = try {
-            val verifier = FixedReconstructionVerifier(a, meter)
-            verifier.point(candidate).also { pointRejection = verifier.pointRejection }
-        } catch (_: ReconstructionOverflow) {
-            meter.verificationRestarts++
-            val verifier = BigReconstructionVerifier(a, meter)
-            verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+        val checked = measureWitnessReconstruction(witnessObserver, LpSolvePhase.WITNESS_RECONSTRUCTION_POINT,
+            meter, { if (it == null) "REJECTED" else "CHECKED" }) {
+            try {
+                val verifier = FixedReconstructionVerifier(a, meter)
+                verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            } catch (_: ReconstructionOverflow) {
+                meter.verificationRestarts++
+                val verifier = BigReconstructionVerifier(a, meter)
+                verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            }
         } ?: return
-        val matches = statusesMatch(checked.coordinates, basis)
+        val matches = measureWitnessReconstruction(witnessObserver, LpSolvePhase.WITNESS_RECONSTRUCTION_STATUS,
+            meter, { if (it) "MATCH" else "MISMATCH" }) {
+            statusesMatch(checked.coordinates, basis)
+        }
         meter.step()
         meter.pointSuccesses++
         if (point == null || checked.witness.objective < requireNotNull(point).witness.objective) {
@@ -409,14 +437,16 @@ private class ReconstructionRun(private val a: ReconstructionAuthority, private 
         return true
     }
 
-    fun seated(candidate: List<BigFraction>, basis: Basis?): List<BigFraction>? {
-        if (!validHeadings(basis)) return null
-        return candidate.mapIndexed { j, value ->
-            endpoint(j, requireNotNull(basis).status[j]) ?: run {
-                if (basis.status[j] == VarStatus.BASIC) value else return null
+    fun seated(candidate: List<BigFraction>, basis: Basis?): List<BigFraction>? =
+        measureWitnessReconstruction(witnessObserver, LpSolvePhase.WITNESS_RECONSTRUCTION_SEATING,
+            meter, { if (it == null) "REJECTED" else "SEATED" }) {
+            if (!validHeadings(basis)) return@measureWitnessReconstruction null
+            candidate.mapIndexed { j, value ->
+                endpoint(j, requireNotNull(basis).status[j]) ?: run {
+                    if (basis.status[j] == VarStatus.BASIC) value else return@measureWitnessReconstruction null
+                }
             }
         }
-    }
 
     fun reconstructedSeated(candidate: List<BigFraction>, basis: Basis?, denominator: BigInt): List<BigFraction>? {
         val seated = seated(candidate, basis) ?: return null
@@ -492,6 +522,7 @@ internal fun reconstructCertificate(
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: ReconstructionLimits = ReconstructionLimits(),
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+    witnessObserver: LpCertificationObserver? = null,
 ): ReconstructedCertificate = reconstructCandidates(
     model, primal?.size ?: 0, duals?.size ?: 0, ray?.size ?: 0,
     primal?.let { values -> { meter -> reconstructIeee(values, meter) } },
@@ -501,6 +532,7 @@ internal fun reconstructCertificate(
     goal = if (claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION) {
         ReconstructionGoal.POINT
     } else ReconstructionGoal.ATTAINMENT,
+    witnessObserver = witnessObserver,
     validate = { meter ->
         for (vector in listOfNotNull(primal, duals, ray)) {
             meter.step(vector.size.toLong())
@@ -567,13 +599,18 @@ private fun reconstructCandidates(
     limits: ReconstructionLimits,
     goal: ReconstructionGoal = ReconstructionGoal.ATTAINMENT,
     inputObserver: LpCertificationObserver? = null,
+    witnessObserver: LpCertificationObserver? = null,
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
     val meter = ReconstructionMeter(limits, cancellation)
     var run: ReconstructionRun? = null
     var decline: ReconstructionDecline? = null
+    val totalTimer = witnessObserver?.let { LpPhaseTimer(it, LpSolvePhase.WITNESS_RECONSTRUCTION_TOTAL) }
     try {
-        val inputTimer = inputObserver?.let { LpPhaseTimer(it, LpSolvePhase.BOUND_RECONSTRUCTION_INPUT) }
+        val inputTimer = if (witnessObserver != null) {
+            LpPhaseTimer(witnessObserver, LpSolvePhase.WITNESS_RECONSTRUCTION_INPUT)
+        } else inputObserver?.let { LpPhaseTimer(it, LpSolvePhase.BOUND_RECONSTRUCTION_INPUT) }
+        val reuse = witnessObserver != null && model.exactState?.model?.reconstructionColumns() != null
         var inputComplete = false
         val authority = try {
             meter.step()
@@ -585,13 +622,18 @@ private fun reconstructCandidates(
             validate(meter)
             ReconstructionAuthority(model, meter).also { inputComplete = true }
         } finally {
-            inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
+            inputTimer?.finish(
+                if (!inputComplete) "DECLINED" else if (reuse) "RETAINED" else "CAPTURED", meter.spentWork,
+            )
         }
-        val current = ReconstructionRun(authority, meter)
+        val current = ReconstructionRun(authority, meter, witnessObserver)
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
-            values(meter).mapIndexed { j, value -> meter.fraction(value - authority.origins[j]) }
+            measureWitnessReconstruction(witnessObserver, LpSolvePhase.WITNESS_RECONSTRUCTION_CANDIDATE,
+                meter, { "IEEE" }) {
+                values(meter).mapIndexed { j, value -> meter.fraction(value - authority.origins[j]) }
+            }
         }
         fun checkPoint() {
             if (x == null) return
@@ -705,6 +747,7 @@ private fun reconstructCandidates(
         decline = ReconstructionDecline.CANCELLED
         run = null
     }
+    totalTimer?.finish(if (run?.point != null) "WITNESS" else decline?.name ?: "NO_POINT", meter.spentWork)
     return ReconstructedCertificate(
         run?.point?.witness,
         run?.bound,
