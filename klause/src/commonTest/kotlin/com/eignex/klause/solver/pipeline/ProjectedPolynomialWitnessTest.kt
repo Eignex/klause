@@ -52,7 +52,7 @@ class ProjectedPolynomialWitnessTest {
 
         val pending = prepareProjectedPolynomialWitness(source, point, resumedBudget, PolynomialLimits())
         assertNull(pending.next())
-        val resumed = pending.finishSourceCheck()
+        val resumed = pending.finish()
         val uninterrupted = checkProjectedPolynomialWitness(source, point, uninterruptedBudget)
 
         assertEquals(uninterruptedBudget.spent, resumedBudget.spent)
@@ -77,7 +77,11 @@ class ProjectedPolynomialWitnessTest {
             exactReals = listOf(BigFraction.ofLong(2)),
         )
 
-        val checked = checkProjectedPolynomialWitness(source, point, ExecutionControl.Never)
+        val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, PolynomialLimits())
+            .use { pending ->
+                assertNull(pending.next())
+                pending.finish()
+            }
 
         assertIs<SourceEvidenceCheck.Checked>(checked)
     }

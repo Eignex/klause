@@ -16,10 +16,11 @@ import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.theory.qfnra.QfNraParams
+import com.eignex.klause.theory.qfnra.QfNraQuery
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.prepareSampleCheck
-import com.eignex.klause.theory.qfnra.solveQfNra
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.util.numbers.BigFraction
 
 internal fun checkProjectedPolynomialWitness(
@@ -27,31 +28,33 @@ internal fun checkProjectedPolynomialWitness(
     point: Sample,
     cancellation: ExecutionControl,
     limits: PolynomialLimits = PolynomialLimits(),
-): SourceEvidenceCheck = prepareProjectedPolynomialWitness(source, point, cancellation, limits).finishSourceCheck()
+): SourceEvidenceCheck = prepareProjectedPolynomialWitness(source, point, cancellation, limits).finish()
 
 internal fun prepareProjectedPolynomialWitness(
     source: PolynomialRealProblem,
     point: Sample,
     cancellation: ExecutionControl,
     limits: PolynomialLimits,
-): Iterator<SourceEvidenceCheck?> = sequence {
-    val verdict = try {
-        val arithmetic = PolynomialArithmetic(cancellation, limits)
-        arithmetic.step()
-        if (point.numBoolVars != source.sourceBoolCount || point.numIntVars != 0 ||
-            point.numRealVars != source.sourceRealCount
-        ) {
-            SourceEvidenceCheck.Rejected("polynomial witness has different source coordinates")
-        } else {
-            projectedPolynomialPoint(source, point, cancellation, arithmetic, limits)
+): RetainedArithmeticCursor<SourceEvidenceCheck> = RetainedArithmeticCursor { own ->
+    sequence {
+        val verdict = try {
+            val arithmetic = PolynomialArithmetic(cancellation, limits)
+            arithmetic.step()
+            if (point.numBoolVars != source.sourceBoolCount || point.numIntVars != 0 ||
+                point.numRealVars != source.sourceRealCount
+            ) {
+                SourceEvidenceCheck.Rejected("polynomial witness has different source coordinates")
+            } else {
+                projectedPolynomialPoint(source, point, cancellation, arithmetic, limits, own)
+            }
+        } catch (_: PolynomialInterrupted) {
+            SourceEvidenceCheck.Unavailable("projected polynomial witness checking interrupted")
+        } catch (_: PolynomialResourceLimit) {
+            SourceEvidenceCheck.Unavailable("projected polynomial witness checking exceeded representation limits")
         }
-    } catch (_: PolynomialInterrupted) {
-        SourceEvidenceCheck.Unavailable("projected polynomial witness checking interrupted")
-    } catch (_: PolynomialResourceLimit) {
-        SourceEvidenceCheck.Unavailable("projected polynomial witness checking exceeded representation limits")
-    }
-    yield(verdict)
-}.iterator()
+        yield(verdict)
+    }.iterator()
+}
 
 private suspend fun SequenceScope<SourceEvidenceCheck?>.projectedPolynomialPoint(
     source: PolynomialRealProblem,
@@ -59,6 +62,7 @@ private suspend fun SequenceScope<SourceEvidenceCheck?>.projectedPolynomialPoint
     cancellation: ExecutionControl,
     arithmetic: PolynomialArithmetic,
     limits: PolynomialLimits,
+    own: (AutoCloseable?) -> Unit,
 ): SourceEvidenceCheck {
     val algebraic = AlgebraicArithmetic(arithmetic)
     val values = point.algebraicReals ?: point.exactReals?.map(algebraic::rational)
@@ -66,7 +70,7 @@ private suspend fun SequenceScope<SourceEvidenceCheck?>.projectedPolynomialPoint
             return SourceEvidenceCheck.Unavailable("polynomial witness has no exact source coordinates")
         }
     return checkProjectedPolynomialFormula(source.formula, source.totalBoolCount, source.totalRealCount,
-        point.bools, values.withIndex().associate { it.index to it.value }, cancellation, arithmetic, limits)
+        point.bools, values.withIndex().associate { it.index to it.value }, cancellation, arithmetic, limits, own)
 }
 
 internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomialFormula(
@@ -78,6 +82,7 @@ internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomia
     cancellation: ExecutionControl,
     arithmetic: PolynomialArithmetic,
     limits: PolynomialLimits,
+    own: (AutoCloseable?) -> Unit,
 ): SourceEvidenceCheck {
     val algebraic = AlgebraicArithmetic(arithmetic)
     val fixed = mutableMapOf<Int, BigFraction>()
@@ -114,11 +119,22 @@ internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomia
         arithmetic.step()
         if (value.rational == null) terms.addAll(polynomialRootCondition(id, value, arithmetic))
     }
-    val checked = solveQfNra(
+    val query = QfNraQuery(
         PolynomialRealFormula.And(terms), boolCount, realCount,
         QfNraParams(cancellation = cancellation, polynomialLimits = limits),
         PolynomialCondition(bools, fixed, fixed),
     )
+    own(query)
+    val checked = try {
+        var pending = query.next()
+        while (pending == null) {
+            yield(null)
+            pending = query.next()
+        }
+        pending
+    } finally {
+        own(null)
+    }
     arithmetic.step()
     return when (checked) {
         is QfNraResult.Unsatisfiable ->
@@ -135,10 +151,6 @@ internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomia
             SourceEvidenceCheck.Checked
         }
     }
-}
-
-internal fun Iterator<SourceEvidenceCheck?>.finishSourceCheck(): SourceEvidenceCheck {
-    while (true) next()?.let { return it }
 }
 
 internal suspend fun SequenceScope<SourceEvidenceCheck?>.resumeSourceCheck(

@@ -476,6 +476,11 @@ binary64 and decimal coordinates use the same work allowance as reconstruction.
 The optional neighboring-point search has a local stop so recovery can seek a
 different exact point. Its attempts still debit the containing allowance.
 
+Projected source checking retains the completion of any private coordinates
+under the same allowance as the surrounding check. Objective-image traversal
+retains the projection, current fibre and point awaiting exact acceptance. A
+closed check releases the nested query and its scoped relaxation.
+
 ### Implementation
 
 [SharedPolynomialModel](../klause/src/commonMain/kotlin/com/eignex/klause/solver/pipeline/SharedPolynomialModel.kt)
