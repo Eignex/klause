@@ -1363,16 +1363,18 @@ internal class ResumableMinimize(
                 session.implyIntAtMost(sb.varId, sb.hi)
             }
         }
-        // Strip-energy floor: the tasks proven to end by the objective need room for their energy.
-        // At the root the raise is a level-0 fact; under assumptions it keeps its reason, whose bound atoms
-        // are built only then so the root search sees no extra atoms.
+        // Root floor raises need no bound atoms. A raise under assumptions keeps its bound reason.
         singleObj?.let { obj ->
-            lpEngine.stripEnergyFloor(session)?.let { floor ->
+            lpEngine.stripEnergyFloor(session, runEndToken())?.let { floor ->
                 if (floor.value > session.intDomain(obj.varId).min) {
-                    if (session.decisionLevel == 0)
+                    if (session.decisionLevel == 0) {
                         session.implyIntAtLeast(obj.varId, floor.value)
-                    else
+                        if (floor.fromWholeJobs && session.intDomain(obj.varId).min >= floor.value) {
+                            sink.search.noteNativeCount("stripWholeJobRaises", 1L)
+                        }
+                    } else {
                         session.implyIntAtLeastWithReason(obj.varId, floor.value, floor.reason)
+                    }
                 }
             }
         }
