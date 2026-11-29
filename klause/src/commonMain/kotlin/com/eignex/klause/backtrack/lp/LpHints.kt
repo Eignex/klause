@@ -32,11 +32,13 @@ internal class LpHints(
     private val depthRetention: Boolean = false,
     depthCancellation: ExecutionControl = ExecutionControl.Never,
     private val applyDepthAdvice: Boolean = false,
+    private val rankDepthVariables: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge, depthRetention = depthRetention,
-        depthCancellation = depthCancellation)
+        depthCancellation = depthCancellation, indexDepthFormations = rankDepthVariables)
     private var depthValues: LpPassiveValueChoice? = null
+    private var depthVariable: LpPassiveVariableChoice? = null
     private var depthNominationOrigin: DepthOrigin? = null
     private var depthChecksRemaining = 128
     private enum class DepthOrigin { GUARD, EARLIER, INDEX_ONLY }
@@ -87,6 +89,7 @@ internal class LpHints(
             charge(2L)
             observe("PASSIVE_POINT_OPTIMUM_CHECK")
             passiveVariable?.clear()
+            depthVariable?.clear()
             passiveValues?.clear()
             passiveCollection?.clear()
             depthValues?.clear()
@@ -180,6 +183,7 @@ internal class LpHints(
 
     fun finishNode(state: LpExactState? = null, cancelled: ExecutionControl = ExecutionControl.Never) {
         passiveVariable?.clear()
+        depthVariable?.clear()
         passiveValues?.clear()
         passiveCollection?.clear()
         depthValues?.clear()
@@ -229,6 +233,7 @@ internal class LpHints(
 
     fun branch(variable: VarRef) {
         passiveVariable?.branch(variable, solveStamp)
+        depthVariable?.branch(variable, solveStamp)
         passiveValues?.clear()
         passiveCollection?.clear()
         depthValues?.clear()
@@ -244,6 +249,9 @@ internal class LpHints(
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {
         passiveVariable?.commit(decision) { !cancelled() && passivePointCurrent() }
+        depthVariable?.commit(decision) {
+            history.isImmediateChild(depth) && !cancelled() && passivePointCurrent()
+        }
         passiveValues?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
         passiveCollection?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
         depthValues?.commit(decision, solveStamp) {
@@ -279,6 +287,74 @@ internal class LpHints(
 
     private fun passivePointCurrent(): Boolean = freshRecord && objectiveRecorded && passiveState != null &&
         passivePoint?.model?.exactState === passiveState
+
+    fun pickDepthVariable(
+        baseline: VarRef,
+        cancelled: ExecutionControl,
+        openSplit: (VarRef, Double) -> Boolean,
+    ): VarRef {
+        depthVariable?.clear()
+        if (!rankDepthVariables || depthChecksRemaining <= 0 || !history.hasFormedDepth() ||
+            !passivePointCurrent() || cancelled()
+        ) return baseline
+        val version = nodeStamp
+        val point = passivePoint
+        val state = passiveState
+        val stamp = solveStamp
+        val bound = cutoff
+        fun current(): Boolean = !cancelled() && nodeStamp == version && passivePoint === point &&
+            passiveState === state && solveStamp == stamp && cutoff == bound && passivePointCurrent()
+        val workingCutoff = bound - scopeConstant.toDouble()
+        if (!history.hasPositiveGap(workingCutoff)) return baseline
+        val baselinePoint = value(baseline)
+        if (!baselinePoint.isFinite()) return baseline
+        charge(12L)
+        if (!current()) return baseline
+        var proposal: VarRef? = null
+        var bestMargin = Double.NEGATIVE_INFINITY
+        var baselineQualified = false
+        val complete = history.forEachFormedVariable({ current() && !baselineQualified && depthChecksRemaining > 0 }) { variable ->
+            val candidatePoint = value(variable)
+            val fraction = candidatePoint - floor(candidatePoint)
+            if (fraction > INT_TOL && fraction < 1.0 - INT_TOL && openSplit(variable, candidatePoint) && current()) {
+                depthChecksRemaining--
+                observe("PASSIVE_DEPTH_VARIABLE_LOOKUP")
+                val margin = history.depthPruneMargin(variable, candidatePoint, workingCutoff, ::current)
+                if (margin.isFinite() && current()) {
+                    if (variable == baseline) baselineQualified = true
+                    else {
+                        val previous = proposal
+                        val earlier = previous != null && if ((variable is VarRef.Bool) == (previous is VarRef.Bool)) {
+                            variable.varId < previous.varId
+                        } else variable is VarRef.Bool
+                        if (margin > bestMargin || (margin == bestMargin && earlier)) {
+                            bestMargin = margin
+                            proposal = variable
+                        }
+                    }
+                }
+            }
+        }
+        if (baselineQualified || !complete || !current()) return baseline
+        val proposed = proposal ?: return baseline
+        if (depthVariable == null) {
+            charge(8L)
+            if (!current()) return baseline
+            depthVariable = LpPassiveVariableChoice(applyDepthAdvice, { event ->
+                observe(event.replaceFirst("PASSIVE_VARIABLE", "PASSIVE_DEPTH_VARIABLE"))
+            }, charge)
+        }
+        val candidatePoint = value(proposed)
+        val choice = checkNotNull(depthVariable)
+        val selected = choice.select(
+            LpPassiveVariableChoice.Candidate(proposed, candidatePoint),
+            LpPassiveVariableChoice.Candidate(baseline, baselinePoint), stamp, ::current,
+            reliable = { current() && openSplit(proposed, candidatePoint) },
+        )
+        if (current()) return selected
+        choice.clear()
+        return baseline
+    }
 
     fun pickVariable(
         baseline: VarRef,
@@ -406,6 +482,7 @@ internal class LpHints(
     private fun clearPassivePoint() {
         if (!collect) return
         passiveVariable?.clear()
+        depthVariable?.clear()
         passiveValues?.clear()
         passiveCollection?.clear()
         depthValues?.clear()
@@ -418,6 +495,12 @@ internal class LpHints(
         alternatives: List<SearchDecision>,
         cancelled: ExecutionControl,
     ): List<SearchDecision> {
+        if (rankDepthVariables) {
+            val choice = depthVariable
+            choice?.alternatives(variable, alternatives, solveStamp) { !cancelled() && passivePointCurrent() }
+            return if (choice?.nominatedVariable != null) alternatives
+            else orderProductionAlternatives(variable, alternatives, cancelled)
+        }
         depthValues?.clear()
         if (depthRetention) {
             depthNominationOrigin = null
@@ -614,6 +697,7 @@ internal class LpHints(
             charge(2L)
             observe("PASSIVE_POINT_RECORDED")
             passiveVariable?.clear()
+            depthVariable?.clear()
             passiveCollection?.clear()
             depthValues?.clear()
             passivePoint = relaxation

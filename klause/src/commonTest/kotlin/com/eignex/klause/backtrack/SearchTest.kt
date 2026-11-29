@@ -40,7 +40,7 @@ class SearchTest {
                 PropagationSession(problemOf(IntDomain(0, 10), if (fixed) IntDomain(0, 0) else IntDomain(0, 10))),
                 params, sink = null, restart = RestartSchedule.from(params),
                 branching = object : BacktrackBranching {
-                    override fun select(baseline: VarRef, session: PropagationSession): VarRef {
+                    override fun select(baseline: VarRef, session: PropagationSession, replayingPoint: Boolean): VarRef {
                         assertEquals(VarRef.IntVar(0), baseline)
                         return VarRef.IntVar(1)
                     }

@@ -249,6 +249,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
     val lpDirectionalGains = p[ExecutionOption.lpDirectionalGains]
     val lpDirectionalAdvice = p[ExecutionOption.lpDirectionalAdvice]
     val lpDepthRecovery = p[ExecutionOption.lpDepthRecovery]
+    val lpDepthVariable = p[ExecutionOption.lpDepthVariable]
     val lpVariableShaving = p[ExecutionOption.lpVariableShaving]
     val lpPruneHulls = p[ExecutionOption.lpPruneHulls]
     val lpRootCuts = p[ExecutionOption.lpRootCuts]
@@ -286,7 +287,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         arithmeticLearningWork, arithmeticLearningAllocationBytes,
         propagationAttribution, historicalTableReasons, costAwarePropagation,
         reasonPreflight,
-        objectiveGuidedValues, lpDirectionalGains, lpDirectionalAdvice, lpDepthRecovery,
+        objectiveGuidedValues, lpDirectionalGains, lpDirectionalAdvice, lpDepthRecovery, lpDepthVariable,
     )
     if (scalars.all { it == null } && varKind == null && valKind == null) return null
     return { base ->
@@ -343,6 +344,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         lpDirectionalGains?.let { out = out.copy(lpDirectionalGains = it) }
         lpDirectionalAdvice?.let { out = out.copy(lpDirectionalAdvice = it) }
         lpDepthRecovery?.let { out = out.copy(lpDepthRecovery = it) }
+        lpDepthVariable?.let { out = out.copy(lpDepthVariable = it) }
         lpVariableShaving?.let { out = out.copy(lpPlan = out.lpPlan.copy(variableShaving = it)) }
         lpPruneHulls?.let { out = out.copy(lpPlan = out.lpPlan.copy(pruneHulls = it)) }
         lpRootCuts?.let { out = out.copy(lpPlan = out.lpPlan.copy(rootCutHarvest = it)) }

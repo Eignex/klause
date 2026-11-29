@@ -13,6 +13,7 @@ internal class LpDirectionalHistory(
     private val charge: (Long) -> Unit = {},
     private val depthRetention: Boolean = false,
     private val depthCancellation: ExecutionControl = ExecutionControl.Never,
+    private val indexDepthFormations: Boolean = false,
 ) {
     internal class Direction {
         var count = 0
@@ -68,7 +69,12 @@ internal class LpDirectionalHistory(
     }
     internal class Parent(val objective: Double, val variable: VarRef, val value: Double)
     internal class Pending(val parent: Parent, val up: Boolean, val distance: Double, val depth: Int)
-    private class DepthFormation(var selected: Boolean = false, var preferred: Boolean = false)
+    private class DepthFormation(
+        val variable: VarRef,
+        val nextAtDepth: DepthFormation?,
+        var selected: Boolean = false,
+        var preferred: Boolean = false,
+    )
 
     private val gains = HashMap<VarRef, Gains>()
     private var candidates: Array<VarRef?>? = null
@@ -89,6 +95,7 @@ internal class LpDirectionalHistory(
     private var observed = false
     private var depthJournal: LpDepthObservationJournal? = null
     private var depthFormations: HashMap<Long, DepthFormation>? = null
+    private var formedAtDepth: Array<DepthFormation?>? = null
     private var depthFormationRemaining = 64
     var depthLookupEligible = false
         private set
@@ -144,10 +151,11 @@ internal class LpDirectionalHistory(
         candidates = null
         candidateCount = 0
         charge(gains.size.toLong() + retainedCandidates + (formed?.size ?: 0) +
-            (depthJournal?.clearWork ?: 0L))
+            (depthJournal?.clearWork ?: 0L) + if (formedAtDepth == null) 0L else 1L)
         gains.clear()
         depthJournal?.clear()
         depthFormations = null
+        formedAtDepth = null
         clearDepthLookup()
         trimParents(0)
         pending = null
@@ -278,8 +286,19 @@ internal class LpDirectionalHistory(
         }
         charge(if (depthFormations == null) 80L else 32L)
         if (!current()) return
+        val depthIndex = if (indexDepthFormations) {
+            formedAtDepth ?: run {
+                charge(MAX_DEPTH.toLong())
+                if (!current()) return
+                arrayOfNulls<DepthFormation>(MAX_DEPTH).also { formedAtDepth = it }
+            }
+        } else null
+        if (depthIndex != null) charge(2L)
+        if (!current()) return
         val formed = depthFormations ?: HashMap<Long, DepthFormation>().also { depthFormations = it }
-        formed[key] = DepthFormation()
+        val formation = DepthFormation(variable, depthIndex?.get(level))
+        formed[key] = formation
+        if (depthIndex != null) depthIndex[level] = formation
         observe("DEPTH_RETENTION_FORMATION_COMPLETE")
     }
 
@@ -293,6 +312,51 @@ internal class LpDirectionalHistory(
 
     private fun depthContextKey(variable: VarRef, level: Int): Long =
         (variable.varId.toLong() shl 8) or (level.toLong() shl 1) or if (variable is VarRef.Bool) 1L else 0L
+
+    fun hasFormedDepth(): Boolean = formedAtDepth?.getOrNull(depth) != null
+
+    internal inline fun forEachFormedVariable(
+        crossinline current: () -> Boolean,
+        crossinline visit: (VarRef) -> Unit,
+    ): Boolean {
+        val version = generation
+        val node = stamp
+        var entry = formedAtDepth?.getOrNull(depth)
+        while (entry != null) {
+            charge(4L)
+            if (!current() || version != generation || node != stamp) return false
+            visit(entry.variable)
+            entry = entry.nextAtDepth
+        }
+        return true
+    }
+
+    internal fun depthPruneMargin(variable: VarRef, value: Double, cutoff: Double, current: () -> Boolean): Double {
+        if (!fractionalDepthPoint(variable, value)) return Double.NaN
+        val version = generation
+        val node = stamp
+        fun live(): Boolean = current() && version == generation && node == stamp
+        charge(8L)
+        if (!live() || depthFormations?.containsKey(depthContextKey(variable, depth)) != true) return Double.NaN
+        val restored = depthJournal?.restore(variable, depth, node, current = ::live) ?: return Double.NaN
+        if (!reliableDepth(restored, variable, value)) return Double.NaN
+        charge(16L)
+        if (!live()) return Double.NaN
+        val down = outcomeRate(restored.down)
+        val up = outcomeRate(restored.up)
+        if (!((down == 1.0 && up == 0.0) || (up == 1.0 && down == 0.0))) return Double.NaN
+        val preferUp = up == 1.0
+        val gap = cutoff - objective
+        val fraction = value - floor(value)
+        val pruneSide = if (preferUp) restored.up.gain * (1.0 - fraction) else restored.down.gain * fraction
+        val open = if (preferUp) restored.down else restored.up
+        val openSide = maxOf(open.latest, open.previous) * if (preferUp) fraction else 1.0 - fraction
+        if (!gap.isFinite() || gap <= 0.0 || !pruneSide.isFinite() || !openSide.isFinite() ||
+            pruneSide < gap || openSide >= gap || !live()
+        ) return Double.NaN
+        val preferred = preferred(restored, value, cutoff, version)
+        return if (live() && preferred == preferUp) pruneSide - gap else Double.NaN
+    }
 
     internal inline fun forEachCandidate(crossinline current: () -> Boolean, crossinline visit: (VarRef) -> Unit) {
         val entries = candidates ?: return

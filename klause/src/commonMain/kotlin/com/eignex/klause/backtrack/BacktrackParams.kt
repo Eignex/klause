@@ -494,6 +494,8 @@ data class BacktrackParams(
     val integerRowAdmission: Boolean = true,
     /** Compare child advice recovered from bounded same-depth LP evidence. */
     val lpDepthRecovery: Boolean = false,
+    /** Use formed same-depth LP histories to rank variables in depth recovery mode. */
+    val lpDepthVariable: Boolean = false,
 ) : SolverParams {
     init {
         require(arithmeticLearningWork >= 0L && arithmeticLearningAllocationBytes >= 0L)

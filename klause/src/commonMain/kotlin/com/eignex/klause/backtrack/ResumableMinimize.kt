@@ -98,6 +98,7 @@ import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.floor
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -708,7 +709,8 @@ internal class ResumableMinimize(
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice && !params.lpDepthRecovery,
                 depthRetention = params.lpDepthRecovery, depthCancellation = params.cancellation,
-                applyDepthAdvice = params.lpDepthRecovery && params.lpDirectionalAdvice)
+                applyDepthAdvice = params.lpDepthRecovery && params.lpDirectionalAdvice,
+                rankDepthVariables = params.lpDepthRecovery && params.lpDepthVariable)
         } else null
         lpEngine.lpHints = lpHints
         yield(Unit)
@@ -1611,13 +1613,29 @@ internal class ResumableMinimize(
 
     /** LP guidance affects only branch order; the shared runner still owns every frame and retraction. */
     private inner class LpGuidedBranching : BacktrackBranching {
-        override fun select(baseline: VarRef, session: PropagationSession): VarRef =
-            lpHints?.pickVariable(baseline, available = { variable ->
+        override fun select(baseline: VarRef, session: PropagationSession, replayingPoint: Boolean): VarRef {
+            val hints = lpHints ?: return baseline
+            if (params.lpDepthRecovery && params.lpDepthVariable) {
+                if (replayingPoint) return baseline
+                return hints.pickDepthVariable(baseline, params.cancellation) { variable, point ->
+                    when (variable) {
+                        is VarRef.Bool -> session.needsBoolDecision(variable.varId)
+                        is VarRef.IntVar -> {
+                            val domain = session.intDomain(variable.varId)
+                            val split = floor(point).toLong()
+                            session.needsIntDecision(variable.varId) && split >= domain.min && split < domain.max &&
+                                (split > domain.min || domain.spanOrNull() != null)
+                        }
+                    }
+                }
+            }
+            return hints.pickVariable(baseline, available = { variable ->
                 when (variable) {
                     is VarRef.Bool -> session.boolValue(variable.varId) == null
                     is VarRef.IntVar -> !session.intDomain(variable.varId).isFixed
                 }
-            }, cancelled = params.cancellation) ?: baseline
+            }, cancelled = params.cancellation)
+        }
 
         override fun onBranch(variable: VarRef) {
             lpHints?.branch(variable)

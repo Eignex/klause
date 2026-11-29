@@ -512,6 +512,17 @@ preferences can reorder the split. A bounded slot index limits history replay
 to the matching bucket. Each observation still has to match the variable,
 parent depth and active age, and it is replayed in chronological order.
 
+The optional `lp-depth-variable=true` mode uses formed histories to select a
+variable at the live depth. The search checks two recent, stable gains on each
+side, two observed prunes on one side and two observed opens on the other. The
+conservative prune prediction must reach the current cutoff, while the upper
+open prediction stays below it. The same parent-gap and scope checks apply.
+Among admissible alternatives, the greatest conservative excess over the
+cutoff leads, unless the ordinary selected variable already qualifies.
+Pooled assignments keep precedence. The ordinary exhaustive adjacent branch
+uses the selected variable and supplies the commitment check. This advice
+can change variable order and carries no pruning authority.
+
 Samples share one retained exact base model, active-row identity, objective mapping
 and incumbent cutoff. Read-only column maps shared by bound views compare by identity;
 replacement arrays are checked element by element. Scope capture borrows those arrays,

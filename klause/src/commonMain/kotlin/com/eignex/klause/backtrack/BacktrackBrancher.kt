@@ -79,7 +79,7 @@ internal class BacktrackBrancher(
             ?.takeIf(::isOpen)
             ?: variables.pick(session, rng)
             ?: return null
-        val variable = branching.select(baseline, session).takeIf(::isOpen) ?: baseline
+        val variable = branching.select(baseline, session, hint != null).takeIf(::isOpen) ?: baseline
         if (restart.phaseMode() != PhaseMode.UNMANAGED) phase.setManagedMode(restart.phaseMode())
         branching.onBranch(variable)
         val preferred = branching.orderValues(
@@ -238,7 +238,7 @@ internal interface BacktrackBranching {
 
     fun pick(session: PropagationSession): VarRef? = null
 
-    fun select(baseline: VarRef, session: PropagationSession): VarRef = baseline
+    fun select(baseline: VarRef, session: PropagationSession, replayingPoint: Boolean): VarRef = baseline
 
     fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> = values
 

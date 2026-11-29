@@ -140,6 +140,75 @@ class LpHintsTest : RuntimeInitializedTest() {
         checkRecoveryWhenOrdinaryDeclines(unstable = true, applyDepth = true)
     }
 
+    @Test
+    fun `formed child evidence changes the committed variable only when applied`() {
+        val costs = listOf(false, true).map { apply ->
+            checkRecoveredVariable(apply, opposedOutcomes = true, expectedChoice = apply,
+                expectedCommit = if (apply) "COMMIT_CHANGED" else "COMMIT_WITHHELD_CHANGED")
+        }
+
+        assertEquals(costs.first(), costs.last())
+    }
+
+    @Test
+    fun `formed variable advice needs two opposite completed outcomes on both sides`() {
+        checkRecoveredVariable(apply = true, opposedOutcomes = false, expectedChoice = false, expectedCommit = null)
+    }
+
+    private fun checkRecoveredVariable(
+        apply: Boolean,
+        opposedOutcomes: Boolean,
+        expectedChoice: Boolean,
+        expectedCommit: String?,
+    ): Long {
+        val builder = LpBuilder()
+        repeat(2) { builder.addVar(0, 10, cost = 1L) }
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0, 1),
+            booleanArrayOf(false, false), 0L, intArrayOf(0, 1), IntArray(0))
+        val candidate = VarRef.IntVar(0)
+        val baseline = VarRef.IntVar(1)
+        val point = doubleArrayOf(2.5, 4.5)
+        val events = ArrayList<String>()
+        var work = 0L
+        val hints = LpHints(2, 0, directionalGains = true, observe = events::add, charge = { work += it },
+            applyAdvice = false, depthRetention = true, applyDepthAdvice = apply, rankDepthVariables = true)
+        repeat(2) {
+            for (up in listOf(false, true)) {
+                hints.beginNode(3, 10.0)
+                hints.record(relaxation, point, DoubleArray(0))
+                hints.recordObjective(relaxation, 0.0)
+                hints.branch(candidate)
+                hints.commit(if (up) SearchDecision.IntAtLeast(0, 3) else SearchDecision.IntAtMost(0, 2), 4)
+                hints.beginNode(4, 10.0)
+                hints.record(relaxation, point, DoubleArray(0))
+                hints.recordObjective(relaxation, if (up) 12.0 else 1.0)
+                hints.recordOutcome(up || !opposedOutcomes, relaxation)
+                hints.finishNode(trail.state)
+            }
+        }
+        hints.beginNode(3, 10.0)
+        hints.record(relaxation, point, DoubleArray(0))
+        hints.recordObjective(relaxation, 0.0)
+        val before = work
+
+        val selected = hints.pickDepthVariable(baseline, ExecutionControl.Never) { _, _ -> true }
+        val selectionCost = work - before
+        hints.branch(selected)
+        val split = floor(point[selected.varId]).toLong()
+        val alternatives = listOf(SearchDecision.IntAtMost(selected.varId, split),
+            SearchDecision.IntAtLeast(selected.varId, split + 1))
+        val ordered = hints.orderAlternatives(selected, alternatives, ExecutionControl.Never)
+        hints.commit(ordered.first(), 4)
+
+        assertEquals(if (expectedChoice) candidate else baseline, selected)
+        assertEquals(alternatives, ordered)
+        assertEquals(listOfNotNull(expectedCommit),
+            events.filter { it.startsWith("PASSIVE_DEPTH_VARIABLE_COMMIT") && it.endsWith("_CHANGED") }
+                .map { it.removePrefix("PASSIVE_DEPTH_VARIABLE_") })
+        return selectionCost
+    }
+
     private fun checkRecoveryWhenOrdinaryDeclines(unstable: Boolean, applyDepth: Boolean = false) {
         val builder = LpBuilder()
         builder.addVar(0, 10, cost = 1L)
