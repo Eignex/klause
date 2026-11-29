@@ -92,5 +92,5 @@ sealed interface SearchEvent {
     data class LearnedDbSweep(val kept: Int, val dropped: Int) : SearchEvent
 
     /** A new best incumbent was committed during optimization, with its [objective]. */
-    data class Incumbent(val objective: Double) : SearchEvent
+    data class Incumbent(val objective: Double, val orientationTrail: String? = null) : SearchEvent
 }

@@ -9,6 +9,7 @@ import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.LeafColumns
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.snapshotOrientationTrail
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SearchEvent
@@ -55,6 +56,10 @@ internal class BacktrackBrancher(
     private val rng = Random(params.randomSeed ?: Random.Default.nextLong())
     private val onEvent = params.onEvent
     private val branchObserver = params.branchObserver
+    private val diagnosticBooleans = params.diagnosticTrailSlots.filter { it < 0 }.map { it.inv() }.toIntArray()
+    private val diagnosticIntegers = params.diagnosticTrailSlots.filter { it >= 0 }.toIntArray()
+    private val observedOrientations = if (diagnosticBooleans.isEmpty() || onEvent == null) null
+        else HashSet<List<Boolean>>()
     private var restartCount = 0L
 
     // A replayed point leads every value order, restarts included, until a decision it led conflicts.
@@ -196,6 +201,14 @@ internal class BacktrackBrancher(
         variables.onSolution(sample)
         values.onSolution(sample)
         phase.onSolution(sample)
+    }
+
+    fun orientationTrail(sample: Sample): String? {
+        val observed = observedOrientations ?: return null
+        if (observed.size >= 32) return null
+        return session.explanationState.snapshotOrientationTrail(
+            diagnosticBooleans, diagnosticIntegers, sample, observed,
+        )
     }
 
     fun importPooledSolution(sample: Sample, guideValues: Boolean = false, replay: Boolean = false) {
