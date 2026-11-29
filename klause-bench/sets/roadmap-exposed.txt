@@ -179,6 +179,15 @@ miplib2017/supportcase27i
 miplib2017/supportcase43
 
 # SMT-LIB linear arithmetic
+smtlib-core/lia-tableau-guarded
+smtlib-core/lia-tableau-open-conflict
+smtlib-core/lira-tableau-strict
+smtlib-qflia/20180326-Bromberger/more_slacked/CAV_2009_benchmarks/coef-size/smt/size-10/c10_problem__001.smt2.slack
+smtlib-qflia/20180326-Bromberger/more_slacked/CAV_2009_benchmarks/coef-size/smt/size-10/c10_problem__002.smt2.slack
+smtlib-qflia/20180326-Bromberger/more_slacked/CAV_2009_benchmarks/coef-size/smt/size-10/c10_problem__003.smt2.slack
+smtlib-qflia/20180326-Bromberger/more_slacked/CAV_2009_benchmarks/coef-size/smt/size-10/c10_problem__004.smt2.slack
+smtlib-qflia/20180326-Bromberger/more_slacked/CAV_2009_benchmarks/coef-size/smt/size-10/c10_problem__005.smt2.slack
+smtlib-qflia/20180326-Bromberger/more_slacked/CAV_2009_benchmarks/coef-size/smt/size-10/c10_problem__006.smt2.slack
 smtlib-qflira/LCTES/cruise-control
 smtlib-qflira/LCTES/cruise-control.nosummaries
 smtlib-qflira/LCTES/fly-by-wire.locals

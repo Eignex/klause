@@ -144,8 +144,9 @@ not implement.
 
 The `source-cuts`, `source-point-cuts` and `source-aggregate-cuts` Boolean parameters
 configure [source cut selection](20-linear-programming.md#cuts) in admitted numerical
-companions of linear sources. Finite
-worker recipes do not interpret these controls; admission and lifetime are separate.
+companions of linear sources. `source-cuts` also enables checked tableau trials in
+[open integer feasibility](18-linear-arithmetic.md#linear-integer-arithmetic).
+Finite worker recipes have their own cut controls.
 
 `--param luby=N` requires a strictly positive integer. Zero and negative units
 produce a configuration error before worker execution, including when an adaptive
@@ -241,7 +242,7 @@ has its own work currency, separate from `node-limit`:
 
 | Route | Parameters | Contract |
 |---|---|---|
-| Open linear | `open-work-limit`, `open-branching`, `open-linear-incremental`, `open-hint-flips`, `open-hint-min-splits` | [Linear arithmetic](18-linear-arithmetic.md) |
+| Open linear | `open-work-limit`, `open-branching`, `open-linear-incremental`, `source-cuts`, `open-hint-flips`, `open-hint-min-splits` | [Linear arithmetic](18-linear-arithmetic.md) |
 | Polynomial real | `nra-work-limit`, `nra-dense-coefficients`, `nra-matrix-cells` | [Polynomial completion](19-nonlinear-arithmetic.md#polynomial-real-arithmetic) |
 | Nonlinear integer | `nia-candidates`, `nia-moves`, `nia-cell-refinement`, `nia-cell-reuse`, `nia-cell-steering`, `nia-integer-roots`, plus the polynomial limits | [Integer candidates](19-nonlinear-arithmetic.md#nonlinear-integer-arithmetic) |
 | Quadratic optimization | the polynomial limits; open integers also use `nia-*` | [Quadratic execution](19-nonlinear-arithmetic.md#quadratic-strategy-execution) |

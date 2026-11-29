@@ -18,6 +18,7 @@ import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPremisedBound
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
+import com.eignex.klause.lp.bounding.LpSeparatorGate
 import com.eignex.klause.lp.closeSourceLpOwners
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpModel
@@ -190,6 +191,7 @@ class ExactLiraSearchComponent internal constructor(
     private var unassignedBooleans = model.numBoolVars
     private var completeTraversalObserved = false
     private var mixedPointCompletion = false
+    private var gmiTrialGate: LpSeparatorGate? = null
     private var defaultDisjunctionHints = false
     private val boolLevels = IntArray(model.numBoolVars) { -1 }
     private val root = SearchNode()
@@ -227,7 +229,10 @@ class ExactLiraSearchComponent internal constructor(
         set(value) {
             field = value
             unconsumedLpPoint = null
+            gmiAttempted = false
         }
+    private var retainedGmiBasis: SmtGmiBasis? = null
+    private var gmiAttempted = false
     private var floatCandidate: DoubleArray? = null
     private var pointHintRows: List<PreparedSourceRow>? = null
     private var pointHintValues: IntArray? = null
@@ -369,6 +374,15 @@ class ExactLiraSearchComponent internal constructor(
     internal fun useMixedPointCompletion() {
         check(context == null)
         mixedPointCompletion = true
+    }
+
+    internal fun useTableauGmi() {
+        check(context == null)
+        if (model.numIntVars > 0 && !solveContext.numericalDeductions &&
+            solveContext.certificationPolicy === ProductionLpCertificationPolicy
+        ) {
+            gmiTrialGate = LpSeparatorGate(count = 1, warmup = 1, window = 1)
+        }
     }
 
     internal fun useDefaultDisjunctionHints() {
@@ -1037,6 +1051,7 @@ class ExactLiraSearchComponent internal constructor(
         integerDifference?.close()
         integerDifference = null
         floatCandidate = null
+        retainedGmiBasis = null
         partialLinearSharedInputs.clear()
         partialLinearInputModel = null
         retainedLpPoint = null
@@ -1741,6 +1756,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         if (result == null) return ComponentResult.Indeterminate
         if (operationStop()) return ComponentResult.Indeterminate
+        if (gmiTrialGate != null && result.float != null) retainedGmiBasis = SmtGmiBasis.capture(result.float)
         dirty = false
         if (projectedWitness != null) {
             assignment = projectedWitness
@@ -1956,6 +1972,8 @@ class ExactLiraSearchComponent internal constructor(
             outcome = ComponentCheck.Indeterminate
             return null
         }
+        val gmiTrial = prepareCompleteGmi(context, requireNotNull(candidate))
+        if (outcome != null) return null
         val reduced = node.retainedReduction ?: reduction.reduce(
             bools,
             node.withPublishedBounds(model.numIntVars, context::intLowerBound, context::intUpperBound),
@@ -1969,6 +1987,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         if (reduced !is ExactLiraReduction.Bounded) {
             if (!operationStop() && context.executionControls.canCommitDecision()) {
+                if (completeWithGmiTrial(gmiTrial, context)) return null
                 sourceIntegerSplit(requireNotNull(candidate), context)?.let { return it }
             }
             outcome = ComponentCheck.Indeterminate
@@ -1985,7 +2004,10 @@ class ExactLiraSearchComponent internal constructor(
                     value +=
                         coefficients.value[entry].asFraction() * point[model.numRealVars + coefficients.index[entry]]
                 }
-                if (!value.isInteger()) return registeredSplit(reduced, integer, value, context)
+                if (!value.isInteger()) {
+                    if (completeWithGmiTrial(gmiTrial, context)) return null
+                    return registeredSplit(reduced, integer, value, context)
+                }
             }
         }
         val extension = (0 until reduced.system.realColumns + reduced.system.integerColumns)
@@ -1996,6 +2018,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         when (val bounded = reduced.solver.solve(node, node.searchedBranches(disjunctionAtoms), operationStop)) {
             is ExactReducedSearchResult.Split -> {
+                if (completeWithGmiTrial(gmiTrial, context)) return null
                 return registeredSplit(reduced, bounded.integer, bounded.floor.asFraction(), context)
             }
 
@@ -2017,6 +2040,65 @@ class ExactLiraSearchComponent internal constructor(
             }
         }
         return null
+    }
+
+    private fun prepareCompleteGmi(context: SearchContext, point: List<BigFraction>): SmtGmiFeasibility.Trial? {
+        val basis = retainedGmiBasis ?: return null
+        if (gmiAttempted) return null
+        gmiAttempted = true
+        operationAccounting?.charge(model.numIntVars.toLong())
+        if ((model.numRealVars until point.size).all { point[it].isInteger() }) return null
+        val stop = lpStop.shorten(0.25)
+        val result = prepareSmtGmi(lp, basis, point, context, solveContext, stop, ::observeCompleteStage)
+        return when (result) {
+            is SmtGmiFeasibility.Trial -> result
+            is SmtGmiFeasibility.Decision -> {
+                acceptGmiDecision(result)
+                null
+            }
+
+            null -> {
+                observeCompleteStage("GMI_FALLBACK")
+                null
+            }
+        }
+    }
+
+    private fun completeWithGmiTrial(trial: SmtGmiFeasibility.Trial?, context: SearchContext): Boolean {
+        if (trial == null) return false
+        if (operationStop() || !context.executionControls.canCommitDecision()) {
+            outcome = ComponentCheck.Indeterminate
+            return true
+        }
+        val gate = checkNotNull(gmiTrialGate)
+        if (gate.shouldRun(0)) {
+            trial.solve()?.let(::acceptGmiDecision)
+            gate.record(0, productive = outcome != null)
+        } else {
+            observeCompleteStage("GMI_TRIAL_BACKOFF")
+        }
+        if (outcome == null) {
+            observeCompleteStage("GMI_FALLBACK")
+            if (operationStop() || !context.executionControls.canCommitDecision()) {
+                outcome = ComponentCheck.Indeterminate
+            }
+        }
+        return outcome != null
+    }
+
+    private fun acceptGmiDecision(result: SmtGmiFeasibility.Decision) {
+        when (result) {
+            is SmtGmiFeasibility.Conflict -> {
+                outcome = ComponentCheck.Infeasible(result.explanation)
+                smtStats?.observeConflict(result.explanation)
+                observeCompleteStage("GMI_REFUTATION")
+            }
+
+            is SmtGmiFeasibility.Point -> {
+                captureCompleteWitness(result.values)
+                if (outcome == ComponentCheck.Feasible) observeCompleteStage("GMI_WITNESS")
+            }
+        }
     }
 
     private fun finitePointBranch(variable: Int, context: SearchContext): List<SearchDecision>? {
@@ -2056,6 +2138,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         val split = SourceBoundAtom.integerSplit(context, terms, value)
         if (split == null) outcome = ComponentCheck.Indeterminate
+        else observeCompleteStage("INTEGER_SPLIT_REDUCED")
         return split?.alternatives()
     }
 
@@ -2071,6 +2154,7 @@ class ExactLiraSearchComponent internal constructor(
                 val lower = context.intLowerBound(integer) ?: return null
                 val upper = context.intUpperBound(integer) ?: return null
                 if (threshold < lower || threshold >= upper) return null
+                observeCompleteStage("INTEGER_SPLIT_FINITE")
                 return listOf(SearchDecision.IntAtMost(integer, threshold),
                     SearchDecision.IntAtLeast(integer, threshold + 1))
             }
@@ -2078,7 +2162,7 @@ class ExactLiraSearchComponent internal constructor(
                 context,
                 listOf(SourceBoundTerm(SearchIntValue(integer), BigFraction.ONE)),
                 value,
-            )?.alternatives()
+            )?.alternatives()?.also { observeCompleteStage("INTEGER_SPLIT_SOURCE") }
         }
         return null
     }
