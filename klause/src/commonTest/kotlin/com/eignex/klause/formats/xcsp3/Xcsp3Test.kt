@@ -20,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -284,6 +285,36 @@ class Xcsp3Test {
             </instance>
         """.trimIndent()
         assertEquals(999999999, sat(xml)[Xcsp3.parse(xml).intVarNames.getValue("a")])
+    }
+
+    @Test
+    fun `widely separated domain values should be retained in order`() {
+        for ((declaration, expected) in listOf(
+            "0 1000000000" to listOf(0L, 1000000000L),
+            "-9223372036854775808 -1 1" to listOf(Long.MIN_VALUE, -1L, 1L),
+        )) {
+            val parsed = Xcsp3.parse(
+                """<instance><variables><var id="x">$declaration</var></variables></instance>""",
+            )
+
+            val domain = assertNotNull(parsed.problem.intDomainOrNull(parsed.intVarNames.getValue("x")))
+            val span = assertNotNull(domain.spanOrNull(expected.size.toLong()))
+            assertEquals(expected, List(span.size, span::valueAt))
+        }
+    }
+
+    @Test
+    fun `unordered domain ranges should preserve their exact union at the upper endpoint`() {
+        val max = Long.MAX_VALUE
+        val parsed = Xcsp3.parse(
+            """<instance><variables><var id="x">
+                ${max - 1}..$max ${max - 6}..${max - 5} ${max - 5}..${max - 4} ${max - 2} $max
+               </var></variables></instance>""",
+        )
+
+        val domain = assertNotNull(parsed.problem.intDomainOrNull(parsed.intVarNames.getValue("x")))
+        val span = assertNotNull(domain.spanOrNull(6))
+        assertEquals(listOf(max - 6, max - 5, max - 4, max - 2, max - 1, max), List(span.size, span::valueAt))
     }
 
     @Test

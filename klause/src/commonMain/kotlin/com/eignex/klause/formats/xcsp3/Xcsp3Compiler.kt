@@ -12,6 +12,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.intdomain.intDomainFromRuns
 import com.eignex.klause.ir.values
 import com.eignex.klause.lowering.CnfLowering
 import com.eignex.klause.lowering.IntComb
@@ -40,6 +41,7 @@ import com.eignex.klause.lowering.trueLit
 import com.eignex.klause.lowering.wideConstHolds
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.signum
@@ -253,9 +255,7 @@ internal object Compiler {
         }
 
         internal fun parseDomain(text: String): IntDomain {
-            // Built from the gaps between intervals: enumerating a range's interior is O(span) and a wide domain
-            // would exhaust the heap.
-            val intervals = ArrayList<LongArray>()
+            val intervals = ArrayList<LongRange>()
             for (tok in text.splitWs()) {
                 val separator = tok.indexOf("..")
                 val a: Long
@@ -269,32 +269,25 @@ internal object Compiler {
                     b = tok.substring(separator + 2).toLong()
                 }
                 require(a <= b) { "invalid domain range '$tok'" }
-                intervals.add(longArrayOf(a, b))
+                intervals.add(a..b)
             }
             if (intervals.isEmpty()) throw UnsupportedXcsp3Exception("empty domain")
-            // XCSP3 lists domain tokens ascending, but sort defensively so the gap walk is correct.
-            intervals.sortBy { it[0] }
-            val lo = intervals.first()[0]
-            var hi = intervals.first()[1]
-            var prevEnd = hi
-            val holes = ArrayList<Long>()
+            intervals.sortBy { it.first }
+            val runs = LongArrayList()
+            var lo = intervals.first().first
+            var hi = intervals.first().last
             for (k in 1 until intervals.size) {
-                val a = intervals[k][0]
-                val b = intervals[k][1]
-                if (prevEnd != Long.MAX_VALUE && a > prevEnd + 1) {
-                    for (v in prevEnd + 1 until a) holes.add(v)
+                val interval = intervals[k]
+                if (hi != Long.MAX_VALUE && interval.first > hi + 1) {
+                    runs.add(lo)
+                    runs.add(hi)
+                    lo = interval.first
                 }
-                if (b > prevEnd) prevEnd = b
-                if (b > hi) hi = b
+                hi = maxOf(hi, interval.last)
             }
-            val dom = IntDomain(lo, hi, settings.storage)
-            return if (holes.isEmpty()) {
-                dom
-            } else {
-                dom.excludeValues(
-                    holes.toLongArray(),
-                ) ?: throw UnsupportedXcsp3Exception("empty domain")
-            }
+            runs.add(lo)
+            runs.add(hi)
+            return intDomainFromRuns(runs, settings.storage)
         }
 
         fun constraint(e: XmlElement) {
