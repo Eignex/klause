@@ -75,8 +75,6 @@ private object MpsSourceAllocationSuite : BenchSuite {
         measurement.isThreadCpuTimeEnabled = true
         measurement.isThreadAllocatedMemoryEnabled = true
         val phases = linkedMapOf<String, () -> Any>(
-            "parse" to { Mps.parse(text) },
-            "default" to { requireNotNull(Mps.parse(text).toLinearSourceProblem()) },
             "exact" to { requireNotNull(exactModel(text).toLinearSourceProblem(exactOverrides)) },
         )
         val metrics = phases.flatMap { (phase, operation) -> measure(phase, size, measurement, operation) }
@@ -129,7 +127,7 @@ private object MpsSourceAllocationSuite : BenchSuite {
     ): List<BenchMetric> {
         val thread = Thread.currentThread().threadId()
         val repetitions = (32768 / size).coerceAtLeast(3)
-        val warmupEnd = System.nanoTime() + 700_000_000L
+        val warmupEnd = System.nanoTime() + 2_000_000_000L
         do {
             consumed = operation()
         } while (System.nanoTime() < warmupEnd)
