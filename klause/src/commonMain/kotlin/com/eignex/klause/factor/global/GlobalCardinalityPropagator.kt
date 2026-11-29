@@ -259,70 +259,58 @@ internal class GlobalCardinalityPropagator(
         return false
     }
 
-    // A delta walks both versions of a changed domain. Recount through cover membership if a walk is too large.
-    private fun maintainCounts(state: PropagationState, inc: GccIncrementalState) {
-        val n = inc.n
-        val anyWide = (0 until n).any { state.intDomains[inc.xs[it]].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null }
-        var rebuild = inc.valid.value == 0 || anyWide
-        if (!rebuild) {
-            for (i in 0 until n) {
-                val prev = inc.domRef[i].value
-                val cur = state.intDomains[inc.xs[i]]
-                if (cur === prev) continue
-                if (prev == null || prev.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null) {
-                    rebuild = true
-                    break
-                }
-                var widened = false
-                cur.values.forEach { v -> if (v !in prev) widened = true }
-                if (widened) {
-                    rebuild = true
-                    break
+    private fun pinnedCover(domain: IntDomain): Int =
+        if (domain.min == domain.max) coverIndexByValue.getOrDefault(domain.min, -1) else -1
+
+    private fun seedCounts(state: PropagationState, inc: GccIncrementalState) {
+        for (i in xs.indices) {
+            val domain = state.intDomains[xs[i]]
+            val values = domain.spanOrNull(DEFAULT_DOMAIN_WALK_CAP)
+            if (values == null) {
+                for (k in cover.indices) if (cover[k] in domain) inc.possible[k] = inc.possible[k] + 1
+            } else {
+                values.forEach { value ->
+                    val k = coverIndexByValue.getOrDefault(value, -1)
+                    if (k >= 0) inc.possible[k] = inc.possible[k] + 1
                 }
             }
+            val pin = pinnedCover(domain)
+            if (pin >= 0) inc.definite[pin] = inc.definite[pin] + 1
+            inc.domRef[i].set(domain)
         }
-        if (rebuild) {
-            for (k in 0 until inc.m) {
-                inc.definite[k] = 0
-                inc.possible[k] = 0
+        inc.valid.set(1)
+    }
+
+    private fun updateCountsAt(state: PropagationState, inc: GccIncrementalState, i: Int) {
+        val previous = requireNotNull(inc.domRef[i].value)
+        val current = state.intDomains[xs[i]]
+        if (current === previous) return
+        val previousValues = previous.spanOrNull(DEFAULT_DOMAIN_WALK_CAP)
+        val currentValues = current.spanOrNull(DEFAULT_DOMAIN_WALK_CAP)
+        if (previousValues != null && currentValues != null) {
+            previousValues.forEach { value ->
+                val k = coverIndexByValue.getOrDefault(value, -1)
+                if (k >= 0 && value !in current) inc.possible[k] = inc.possible[k] - 1
             }
-            for (i in 0 until n) {
-                inc.pinnedCover[i] = -1
-                val d = state.intDomains[inc.xs[i]]
-                if (d.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null) {
-                    d.values.forEach { v ->
-                        val k = coverIndexByValue.getOrDefault(v, -1)
-                        if (k >= 0) inc.possible[k] = inc.possible[k] + 1
-                    }
-                } else {
-                    for (k in cover.indices) if (cover[k] in d) inc.possible[k] = inc.possible[k] + 1
-                }
-                if (d.min == d.max) {
-                    val k = coverIndexByValue.getOrDefault(d.min, -1)
-                    inc.pinnedCover[i] = if (k >= 0) k else -2
-                    if (k >= 0) inc.definite[k] = inc.definite[k] + 1
-                }
+            currentValues.forEach { value ->
+                val k = coverIndexByValue.getOrDefault(value, -1)
+                if (k >= 0 && value !in previous) inc.possible[k] = inc.possible[k] + 1
             }
-            inc.valid.set(1)
         } else {
-            for (i in 0 until n) {
-                val prev = requireNotNull(inc.domRef[i].value)
-                val cur = state.intDomains[inc.xs[i]]
-                if (cur === prev) continue
-                prev.values.forEach { v ->
-                    if (v !in cur) {
-                        val k = coverIndexByValue.getOrDefault(v, -1)
-                        if (k >= 0) inc.possible[k] = inc.possible[k] - 1
-                    }
-                }
-                if (inc.pinnedCover[i] == -1 && cur.min == cur.max) {
-                    val k = coverIndexByValue.getOrDefault(cur.min, -1)
-                    inc.pinnedCover[i] = if (k >= 0) k else -2
-                    if (k >= 0) inc.definite[k] = inc.definite[k] + 1
-                }
+            for (k in cover.indices) {
+                val value = cover[k]
+                val wasPossible = value in previous
+                val isPossible = value in current
+                if (wasPossible != isPossible) inc.possible[k] = inc.possible[k] + if (isPossible) 1 else -1
             }
         }
-        for (i in 0 until n) inc.domRef[i].set(state.intDomains[inc.xs[i]])
+        val previousPin = pinnedCover(previous)
+        val currentPin = pinnedCover(current)
+        if (previousPin != currentPin) {
+            if (previousPin >= 0) inc.definite[previousPin] = inc.definite[previousPin] - 1
+            if (currentPin >= 0) inc.definite[currentPin] = inc.definite[currentPin] + 1
+        }
+        inc.domRef[i].set(current)
     }
 
     private fun checkFixedCounts(
@@ -420,18 +408,21 @@ internal class GlobalCardinalityPropagator(
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val cache = (state.refPayload[factorId] as? GccPropCache) ?: run {
-            val fresh = GccPropCache(state, arrayOfNulls(intVars.size))
+            val fresh = GccPropCache(state)
             state.refPayload[factorId] = fresh
             fresh
         }
         val dirty = if (presents.isEmpty()) state.drainIntEventDirtyVars(factorId) else emptyIntArray()
         val rescan = cache.rescanAfterInterruption
-        if (!rescan && presents.isEmpty() && intVars.isNotEmpty() && cache.cachedDoms[0] != null && dirty.isEmpty()) {
+        if (!rescan && presents.isEmpty() && intVars.isNotEmpty() &&
+            cache.completedFlow.value != 0 && dirty.isEmpty()
+        ) {
             return true
         }
+        val fullDomainScan = rescan || xsHasDups || countsAliasScope
         state.propagatorFailures.remove(this)
         val origIdx: IntArray = if (presents.isEmpty()) {
-            IntArray(xs.size) { it }
+            emptyIntArray()
         } else {
             val acc = IntArrayList()
             for (i in xs.indices) if (definitelyPresentGccFn(i, state)) acc.add(i)
@@ -455,7 +446,7 @@ internal class GlobalCardinalityPropagator(
             }
             acc.toIntArray()
         }
-        val counted = effectiveXs + maybeXs
+        val counted = if (maybeXs.isEmpty()) effectiveXs else effectiveXs + maybeXs
         if (closed) {
             for ((j, x) in effectiveXs.withIndex()) {
                 val presencePremise = if (presents.isEmpty()) Lit.NONE else Lit.negate(presents[origIdx[j]])
@@ -466,9 +457,15 @@ internal class GlobalCardinalityPropagator(
         // `definite` counts vars pinned to cover(k), `possible` vars whose domain holds it. Only the
         // no-presence path maintains them incrementally on the trail.
         val incCounts: GccIncrementalState? = if (presents.isEmpty()) {
-            val cur = cache.inc?.takeIf { it.xs.contentEquals(effectiveXs) && it.m == m }
-                ?: GccIncrementalState(state, effectiveXs, m).also { cache.inc = it }
-            maintainCounts(state, cur)
+            val cur = cache.inc ?: GccIncrementalState(state, n, m).also { cache.inc = it }
+            when {
+                cur.valid.value == 0 -> seedCounts(state, cur)
+                fullDomainScan -> for (i in xs.indices) updateCountsAt(state, cur, i)
+                else -> for (v in dirty) {
+                    val i = xsIndexOf.getOrDefault(v, -1)
+                    if (i >= 0) updateCountsAt(state, cur, i)
+                }
+            }
             cur
         } else {
             null
@@ -583,7 +580,7 @@ internal class GlobalCardinalityPropagator(
                     touchedFlow = true
                 }
             }
-            if (rescan || xsHasDups || countsAliasScope) {
+            if (fullDomainScan) {
                 for (i in 0 until n) blockVar(i)
             } else {
                 for (dv in dirty) {
@@ -732,7 +729,7 @@ internal class GlobalCardinalityPropagator(
             }
         }
         if (!residualChanged) {
-            if (presents.isEmpty()) for (i in intVars.indices) cache.cachedDoms[i] = state.intDomains[intVars[i]]
+            cache.completedFlow.set(1)
             return true
         }
         val coverResidual = flow.coverResidual
@@ -799,7 +796,7 @@ internal class GlobalCardinalityPropagator(
                 }
             }
         }
-        if (presents.isEmpty()) for (i in intVars.indices) cache.cachedDoms[i] = state.intDomains[intVars[i]]
+        cache.completedFlow.set(1)
         cache.rescanAfterInterruption = false
         return true
     }

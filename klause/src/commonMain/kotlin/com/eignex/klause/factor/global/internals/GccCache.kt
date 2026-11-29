@@ -11,29 +11,21 @@ import com.eignex.util.collections.IntArrayList
 // Per-cover-index counts under the local-search assignment.
 internal class GccState(val counts: IntArray)
 
-// Per-cover definite (variables pinned to the value) and possible (domains still holding it) counts on the
-// undo trail, so a plain (no-presence) fire patches only variables whose domain changed instead of an O(n·m)
-// recount. Both are forward-monotone, so the trail restores them exactly. The presence path keeps the full
-// recount.
-internal class GccIncrementalState(state: PropagationState, val xs: IntArray, val m: Int) {
-    val n = xs.size
-
+// Per-cover definite and possible counts share the trail with the domain references used to derive them.
+internal class GccIncrementalState(state: PropagationState, n: Int, m: Int) {
     // Drops to 0 after a backtrack above the seeding level, forcing a rebuild.
     val valid = RevInt(state, 0)
 
     val definite = RevIntArray(state, m, 0)
     val possible = RevIntArray(state, m, 0)
 
-    // Counts a newly pinned variable into definite exactly once: -1 not yet pinned, -2 pinned outside the
-    // cover, k ≥ 0 pinned to cover(k).
-    val pinnedCover = RevIntArray(state, n, -1)
-
-    // Each variable's domain at its last fire, the delta base; current ⊆ domRef holds forward.
+    // Domain last counted at each position.
     val domRef = Array(n) { RevRef<IntDomain?>(state, null) }
 }
 
-internal class GccPropCache(state: PropagationState, val cachedDoms: Array<IntDomain?>) {
+internal class GccPropCache(state: PropagationState) {
     val flow = GccFlowBuilder(state.finiteWork)
+    val completedFlow = RevInt(state, 0)
     var rescanAfterInterruption = false
     var flowAssign: RevIntArray? = null
     var assignmentReplay: GccAssignmentReplay? = null

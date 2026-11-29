@@ -625,6 +625,50 @@ class GlobalCardinalityPropagatorTest {
     }
 
     @Test
+    fun `a dirty variable should update every counted occurrence in each sibling`() {
+        val session = PropagationSession(
+            Problem(
+                numBoolVars = 0,
+                numIntVars = 3,
+                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 3)),
+                factors = arrayOf<Factor>(
+                    GlobalCardinality(xs = intArrayOf(0, 1, 1), cover = longArrayOf(1), countVars = intArrayOf(2)),
+                ),
+            ),
+        )
+
+        assertIs<PropagationResult.Implied>(session.pinInt(1, 0))
+        assertEquals(IntDomain(0, 1), session.intDomain(2))
+
+        session.popToLevel(0)
+        assertIs<PropagationResult.Implied>(session.pinInt(1, 1))
+        assertEquals(IntDomain(2, 3), session.intDomain(2))
+    }
+
+    @Test
+    fun `a root fire should initialize counts after undoing the first branch fire`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 2)),
+            factors = arrayOf<Factor>(
+                GlobalCardinality(xs = intArrayOf(0), cover = longArrayOf(1), countVars = intArrayOf(1)),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        val root = state.mark()
+        state.currentLevel = 1
+        check(state.setIntAsDecision(0, 1))
+        check(state.runToFixpoint(allFactors = true) == null)
+        state.undoTo(root)
+
+        assertNull(state.runToFixpoint(allFactors = true))
+
+        assertEquals(IntDomain(0, 1), state.intDomains[1])
+    }
+
+    @Test
     fun `an open flow conflict should explain the restrictions that a sibling can undo`() {
         val problem = Problem(
             numBoolVars = 0,
