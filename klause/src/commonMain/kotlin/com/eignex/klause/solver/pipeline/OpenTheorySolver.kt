@@ -430,7 +430,7 @@ class OpenTheoryEngine internal constructor(
                 it.observeCompleteTraversal()
                 it.useMixedPointCompletion()
                 if (params.openLinearIncremental) it.useIncrementalLinearPropagation()
-                if (params.openIntegerGmi) it.useTableauGmi()
+                if (params.sourceCuts) it.useTableauGmi()
                 if (automaticRealLinear) {
                     it.deferAlternatePartialNumericalChecks()
                 }

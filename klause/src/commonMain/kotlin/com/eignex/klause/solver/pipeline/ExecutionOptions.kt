@@ -153,7 +153,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** Source LP operation ceiling for controlled comparisons. */
         val sourceLpOperations: ExecutionOption<Int> = ExecutionOption("source-lp-operations", ValueKind.INT)
 
-        /** Checked numerical source-row separation control. */
+        /** Checked source cuts in numerical and open integer feasibility traversal. */
         val sourceCuts: ExecutionOption<Boolean> = ExecutionOption("source-cuts", ValueKind.BOOLEAN)
 
         /** Point-based selection of checked numerical source rows. */
@@ -238,9 +238,6 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** Incremental source assertions and explained interval propagation in open linear traversal. */
         val openLinearIncremental: ExecutionOption<Boolean> =
             ExecutionOption("open-linear-incremental", ValueKind.BOOLEAN)
-
-        /** Checked tableau cuts at fractional open linear integer feasibility leaves. */
-        val openIntegerGmi: ExecutionOption<Boolean> = ExecutionOption("open-integer-gmi", ValueKind.BOOLEAN)
 
         /** Optional open Boolean hint producer allowance. */
         val openHintFlips: ExecutionOption<Long> = ExecutionOption("open-hint-flips", ValueKind.LONG)
@@ -652,7 +649,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 nraWorkLimit, nraDenseCoefficients, nraMatrixCells, niaCandidates, niaMoves,
                 niaCellRefinement, niaCellReuse, niaCellSteering, niaIntegerRoots, niaResidues,
                 maxFlips, maxInstructions, alnsIterations, sharedRestart, openBranching,
-                openHintFlips, openHintMinSplits, openLinearIncremental, openIntegerGmi,
+                openHintFlips, openHintMinSplits, openLinearIncremental,
                 maxDecisions, luby, adaptiveRestart, emaRestart, modeSwitchingRestart,
                 phaseSaving, targetPhasing, solutionPhasing, rephaseInterval, maxLearned,
                 learnedMemoryBytes, learnedMemoryWork, learnedMemoryScratchBytes,

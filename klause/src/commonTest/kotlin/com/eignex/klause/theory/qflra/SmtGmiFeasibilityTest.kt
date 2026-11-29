@@ -15,10 +15,14 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchAtomPremise
+import com.eignex.klause.solver.search.SearchAtomRegistry
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -27,39 +31,55 @@ import kotlin.test.assertTrue
 
 class SmtGmiFeasibilityTest {
     @Test
-    fun `a strict mixed tableau trial should keep the fractional real coordinate required by an integer witness`() {
+    fun `a strict mixed trial should refute only the sibling that bounds its real deviation`() {
         val zero = ExactLpSide(ExactLpNumber.of(0L))
         val half = BigFraction.ONE / BigFraction.ofLong(2L)
+        val quarter = BigFraction.ONE / BigFraction.ofLong(4L)
         val model = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(2L))), listOf(ExactLpEntry(0, ExactLpNumber.of(3L)))),
-            listOf(ExactLpNumber.of(1L)),
+            listOf(
+                listOf(ExactLpEntry(0, ExactLpNumber.of(2L))),
+                listOf(ExactLpEntry(0, ExactLpNumber.of(3L)), ExactLpEntry(1, ExactLpNumber.of(1L))),
+            ),
+            listOf(ExactLpNumber.of(1L), ExactLpNumber.of(quarter)),
             listOf(
                 ExactLpColumn(ExactLpBounds(), integral = true),
                 ExactLpColumn(ExactLpBounds(zero.copy(strict = true), ExactLpSide(ExactLpNumber.of(half))),
                     integral = false),
                 ExactLpColumn(ExactLpBounds(zero, zero), integral = false),
+                ExactLpColumn(ExactLpBounds(), integral = false),
             ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(List(3) { zero.number }),
+            List(2) { ExactLpRow() },
+            ExactLpObjective(List(4) { zero.number }),
         )
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val context = SearchSession(emptyList())
-            assertIs<ComponentResult.Consistent>(lp.initialize(context))
+            val context = SearchSession(listOf(lp), atoms = SearchAtomRegistry(1))
             assertTrue(lp.install(model, model))
+            assertIs<ComponentResult.Consistent>(context.initialize())
             val state = assertNotNull(lp.state)
-            val hint = FloatLpResult(
-                Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER, VarStatus.FIXED)),
-                0.0, doubleArrayOf(0.0), doubleArrayOf(0.5, 0.0), exactState = state,
-            )
-            val point = listOf(BigFraction.ONE / BigFraction.ofLong(4L), BigFraction.ONE / BigFraction.ofLong(6L))
+            val hint = assertNotNull(SmtGmiBasis.capture(FloatLpResult(
+                Basis(intArrayOf(0, 3), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER, VarStatus.FIXED, VarStatus.BASIC)),
+                0.0, DoubleArray(2), doubleArrayOf(0.5, 0.0), exactState = state,
+            )))
+            val point = listOf(quarter, BigFraction.ONE / BigFraction.ofLong(6L))
+            val guard = SearchDecision.Bool(0)
+            assertIs<ComponentResult.Consistent>(context.push(guard))
+            assertTrue(lp.assertBound(3, false, zero, SearchAtomPremise.Asserted(guard)))
+            val guarded = lp.state
 
-            val result = trySmtGmi(
+            val conflict = assertIs<SmtGmiResult.Conflict>(trySmtGmi(
                 lp, hint, point, context, LpSolveContext.Production, ExecutionControl.Never,
-            ) { _, _ -> }
+            ) { _, _ -> })
+            assertContentEquals(intArrayOf(1), conflict.explanation.literals)
+            assertSame(guarded, lp.state)
 
-            val witness = assertIs<SmtGmiResult.Point>(result)
+            context.popTo(0)
+            assertIs<ComponentResult.Consistent>(context.push(SearchDecision.Bool(1)))
+            val sibling = lp.state
+            val witness = assertIs<SmtGmiResult.Point>(trySmtGmi(
+                lp, hint, point, context, LpSolveContext.Production, ExecutionControl.Never,
+            ) { _, _ -> })
             assertEquals(listOf(BigFraction.ZERO, BigFraction.ONE / BigFraction.ofLong(3L)), witness.values)
-            assertSame(state, lp.state)
+            assertSame(sibling, lp.state)
         }
     }
 }

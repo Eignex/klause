@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.lp.asFraction
+import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactBasisAuthority
 import com.eignex.klause.lp.engine.ExactBasisDecline
 import com.eignex.klause.lp.engine.ExactBasisLimits
@@ -8,6 +9,7 @@ import com.eignex.klause.lp.engine.ExactBasisMeter
 import com.eignex.klause.lp.engine.ExactBasisPhase
 import com.eignex.klause.lp.engine.ExactBasisStop
 import com.eignex.klause.lp.engine.ExactLpColumn
+import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -16,6 +18,7 @@ import com.eignex.klause.lp.engine.LpExactCitedSide
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpExactSupport
 import com.eignex.klause.lp.engine.LpProjectionMeter
+import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.util.ExecutionControl
@@ -29,18 +32,33 @@ internal class CheckedTableauGmi(
     val support: LpExactSupport,
 )
 
+internal class SmtGmiBasis private constructor(
+    val basis: Basis,
+    private val base: ExactLpModel,
+    private val rows: LpScopedRows,
+) {
+    // Bounds can change while headings still address the same matrix. The derivation checks the current sides.
+    fun addresses(state: LpExactState): Boolean = base === state.baseModel && rows === state.rows
+
+    companion object {
+        fun capture(result: FloatLpResult): SmtGmiBasis? = result.exactState?.takeIf { result.optimal }?.let {
+            SmtGmiBasis(result.basis, it.baseModel, it.rows)
+        }
+    }
+}
+
 internal fun checkedTableauGmi(
     state: LpExactState,
-    hint: FloatLpResult,
+    hint: SmtGmiBasis,
     point: List<BigFraction>,
     limits: ExactBasisLimits,
     stop: ExecutionControl,
-    onWork: (Long) -> Unit,
+    onCost: (Long, Long) -> Unit,
 ): CheckedTableauGmi? {
-    if (hint.exactState !== state || !hint.optimal || point.size < state.model.n || stop()) return null
+    if (!hint.addresses(state) || point.size < state.model.n || stop()) return null
     val projection = LpProjectionMeter(limits.factor.work, limits.factor.allocationBytes, stop)
     val model = state.ownerWorkingModel(projection)
-    onWork(projection.work)
+    onCost(projection.work, projection.allocation)
     if (model == null) return null
     val meter = ExactBasisMeter(limits.copy(factor = limits.factor.copy(
         work = limits.factor.work - projection.work,
@@ -55,7 +73,8 @@ internal fun checkedTableauGmi(
         decline = stopped.reason
         null
     } finally {
-        onWork(meter.snapshot(decline).work)
+        val cost = meter.snapshot(decline)
+        onCost(cost.work, cost.allocation)
     }
 }
 

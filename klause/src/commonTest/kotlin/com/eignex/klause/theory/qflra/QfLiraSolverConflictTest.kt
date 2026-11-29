@@ -30,7 +30,10 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -66,7 +69,11 @@ class QfLiraSolverConflictTest {
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
             val result = assertIs<SearchResult.Satisfied>(session.solve(1))
             val point = assertNotNull(result.model.valueOf(component.assignmentKey))
-            assertEquals(point.ints[2], point.ints[0])
+            val x = point.ints[0] - point.ints[2]
+            val y = point.ints[1] - point.ints[2]
+            assertTrue(bigIntOf(4) * x + y <= BIG_ZERO)
+            val otherTerm = bigIntOf(4) * x - y
+            assertTrue(otherTerm >= BIG_ONE && otherTerm <= bigIntOf(2))
         }
     }
 

@@ -23,7 +23,6 @@ import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
-import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
@@ -229,9 +228,10 @@ class ExactLiraSearchComponent internal constructor(
         set(value) {
             field = value
             unconsumedLpPoint = null
-            gmiBasis = null
+            gmiAttempted = false
         }
-    private var gmiBasis: FloatLpResult? = null
+    private var retainedGmiBasis: SmtGmiBasis? = null
+    private var gmiAttempted = false
     private var floatCandidate: DoubleArray? = null
     private var pointHintRows: List<PreparedSourceRow>? = null
     private var pointHintValues: IntArray? = null
@@ -1047,7 +1047,7 @@ class ExactLiraSearchComponent internal constructor(
         integerDifference?.close()
         integerDifference = null
         floatCandidate = null
-        gmiBasis = null
+        retainedGmiBasis = null
         partialLinearSharedInputs.clear()
         partialLinearInputModel = null
         retainedLpPoint = null
@@ -1752,6 +1752,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         if (result == null) return ComponentResult.Indeterminate
         if (operationStop()) return ComponentResult.Indeterminate
+        if (useGmi && result.float != null) retainedGmiBasis = SmtGmiBasis.capture(result.float)
         dirty = false
         if (projectedWitness != null) {
             assignment = projectedWitness
@@ -1777,9 +1778,7 @@ class ExactLiraSearchComponent internal constructor(
         if (complete && candidate != null) smtStats?.observeCompleteSearchLinearPoint()
         if (bools.any { it == UNASSIGNED }) {
             candidate?.let { capturePointHints(it, context) }
-        } else if (candidate != null) {
-            if (useGmi && result.float?.optimal == true) gmiBasis = result.float
-        } else if (mixedPointCompletion && result.float?.optimal == true &&
+        } else if (candidate == null && mixedPointCompletion && result.float?.optimal == true &&
             model.numIntVars > 0 && model.numRealVars > 0 &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy
         ) {
@@ -2034,8 +2033,9 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun completeWithGmi(context: SearchContext, point: List<BigFraction>): Boolean {
-        val basis = gmiBasis ?: return false
-        gmiBasis = null
+        val basis = retainedGmiBasis ?: return false
+        if (gmiAttempted) return false
+        gmiAttempted = true
         operationAccounting?.charge(model.numIntVars.toLong())
         if ((model.numRealVars until point.size).all { point[it].isInteger() }) return false
         val stop = lpStop.shorten(0.25)

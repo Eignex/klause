@@ -241,7 +241,7 @@ has its own work currency, separate from `node-limit`:
 
 | Route | Parameters | Contract |
 |---|---|---|
-| Open linear | `open-work-limit`, `open-branching`, `open-linear-incremental`, `open-integer-gmi`, `open-hint-flips`, `open-hint-min-splits` | [Linear arithmetic](18-linear-arithmetic.md) |
+| Open linear | `open-work-limit`, `open-branching`, `open-linear-incremental`, `source-cuts`, `open-hint-flips`, `open-hint-min-splits` | [Linear arithmetic](18-linear-arithmetic.md) |
 | Polynomial real | `nra-work-limit`, `nra-dense-coefficients`, `nra-matrix-cells` | [Polynomial completion](19-nonlinear-arithmetic.md#polynomial-real-arithmetic) |
 | Nonlinear integer | `nia-candidates`, `nia-moves`, `nia-cell-refinement`, `nia-cell-reuse`, `nia-cell-steering`, `nia-integer-roots`, plus the polynomial limits | [Integer candidates](19-nonlinear-arithmetic.md#nonlinear-integer-arithmetic) |
 | Quadratic optimization | the polynomial limits; open integers also use `nia-*` | [Quadratic execution](19-nonlinear-arithmetic.md#quadratic-strategy-execution) |

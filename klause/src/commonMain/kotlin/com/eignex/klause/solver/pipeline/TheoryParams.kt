@@ -89,7 +89,7 @@ data class TheoryParams(
     val sourceLpAllocationLimit: Long = Long.MAX_VALUE,
     /** Optional source LP operation ceiling, independent of cumulative numerical work. */
     val sourceLpOperations: Int = Int.MAX_VALUE,
-    /** Enable checked source-row separation for numerical frontier traversal. */
+    /** Enable checked cuts in numerical frontier traversal and open linear integer feasibility. */
     val sourceCuts: Boolean = true,
     /** Select checked source cuts at completed numerical frontier points. */
     val sourcePointCuts: Boolean = false,
@@ -109,8 +109,6 @@ data class TheoryParams(
     val sourceCutBranching: Boolean = false,
     /** Move a pre-incumbent joint repair center using paid conditional refutation advice. */
     val sourceRefutationCenterStep: Boolean = false,
-    /** Try a checked tableau cut before splitting fractional open linear integer feasibility leaves. */
-    val openIntegerGmi: Boolean = false,
 ) {
     init {
         require(!sourceRefutationResolution) { "source-refutation-resolution has been removed" }
