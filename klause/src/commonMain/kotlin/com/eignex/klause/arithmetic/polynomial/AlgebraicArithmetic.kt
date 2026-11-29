@@ -1,5 +1,6 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.resumeArithmetic
 import com.eignex.util.numbers.BigFraction
 
 // Sums, products and polynomial images take their defining polynomial from a resultant and pick the right
@@ -34,10 +35,10 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
                 yield(roots(polynomial))
                 return@sequence
             }
-            val defining = resumeRoots(univariate.prepareSquareFree(polynomial))
+            val defining = resumeArithmetic(univariate.prepareSquareFree(polynomial))
             val intervals = if (defining.degree <= 1) univariate.isolate(defining) else {
-                val chain = resumeRoots(univariate.prepareSquareFreeSturm(defining))
-                resumeRoots(univariate.prepareIsolation(defining, chain))
+                val chain = resumeArithmetic(univariate.prepareSquareFreeSturm(defining))
+                resumeArithmetic(univariate.prepareIsolation(defining, chain))
             }
             yield(captureRoots(defining, intervals))
         }.iterator())
@@ -714,7 +715,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
                 return@sequence
             }
             polynomial.specialization?.let {
-                yield(resumeRoots(CorrelatedAlgebraicRoots(this@AlgebraicArithmetic).prepareRoots(it)))
+                yield(resumeArithmetic(CorrelatedAlgebraicRoots(this@AlgebraicArithmetic).prepareRoots(it)))
                 return@sequence
             }
             // Independent coefficient conjugates give a superset of roots. The leading coefficient's
@@ -722,7 +723,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
             val coefficients = polynomial.coefficients(this@AlgebraicArithmetic)
             rationalCoefficients(coefficients)?.let {
                 if (!it.sparse) arithmetic.denseSize(polynomial.degree)
-                yield(resumeRoots(prepareRoots(it)))
+                yield(resumeArithmetic(prepareRoots(it)))
                 return@sequence
             }
             val variable = coefficients.size
@@ -744,10 +745,10 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
                 if (index == polynomial.degree && defining[0].isZero) {
                     defining = univariate.divideExact(defining, RationalPolynomial.X)
                 }
-                relation = resumeRoots(arithmetic.prepareResultant(lift(defining, index), relation, index))
+                relation = resumeArithmetic(arithmetic.prepareResultant(lift(defining, index), relation, index))
             }
             val annihilator = extract(relation, variable)
-            val candidates = resumeRoots(prepareRoots(annihilator))
+            val candidates = resumeArithmetic(prepareRoots(annihilator))
             val checked = ArrayList<AlgebraicReal>()
             for ((index, candidate) in candidates.withIndex()) {
                 if (signAt(polynomial, candidate) == 0) checked.add(candidate)
@@ -755,13 +756,6 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
             }
             yield(checked)
         }.iterator())
-
-    private suspend fun <T : Any> SequenceScope<List<AlgebraicReal>?>.resumeRoots(cursor: Iterator<T?>): T {
-        while (true) {
-            cursor.next()?.let { return it }
-            yield(null)
-        }
-    }
 
     private fun Iterator<List<AlgebraicReal>?>.completeRoots(): List<AlgebraicReal> {
         while (true) next()?.let { return it }

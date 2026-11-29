@@ -15,6 +15,7 @@ import com.eignex.klause.ir.remap
 import com.eignex.klause.ir.requireVariableCounts
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.RetainedArithmeticCursor
+import com.eignex.klause.util.resumeArithmetic
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 
@@ -227,7 +228,7 @@ internal fun preparePolynomialObjectiveImage(
     }.iterator()
 }
 
-private fun objectiveRoots(
+private suspend fun SequenceScope<PolynomialObjectiveResult?>.objectiveRoots(
     projection: PolynomialProjection,
     algebraic: AlgebraicArithmetic,
     arithmetic: PolynomialArithmetic,
@@ -236,7 +237,7 @@ private fun objectiveRoots(
     for (polynomial in projection.polynomials(0)) {
         arithmetic.step()
         val specialized = algebraic.specialize(polynomial, 0, emptyMap())
-        if (!specialized.isZero) roots.addAll(algebraic.roots(specialized))
+        if (!specialized.isZero) roots.addAll(resumeArithmetic(algebraic.prepareRoots(specialized)))
     }
     roots.sortWith(Comparator { left, right -> algebraic.compare(left, right) })
     val distinct = mutableListOf<AlgebraicReal>()

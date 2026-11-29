@@ -1,5 +1,6 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.resumeArithmetic
 import com.eignex.util.numbers.BigFraction
 
 internal class AlgebraicSpecialization(val base: AlgebraicReal, coefficients: List<RationalPolynomial>) {
@@ -63,7 +64,7 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
                 arithmetic.step()
                 PolynomialTerm(Monomial.of(mapOf(0 to exponent)), coefficient)
             })
-            val resultant = resumeRoots(arithmetic.prepareResultant(defining, relation, 0))
+            val resultant = resumeArithmetic(arithmetic.prepareResultant(defining, relation, 0))
             check(resultant.variables.all { it == 1 })
             val annihilator = RationalPolynomial(arithmetic.coefficients(resultant, 1).mapStored(
                 BigFraction.ZERO, { it.isZero },
@@ -73,7 +74,7 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
             })
             val field = RootField(specialization.base, modulus)
             val sequence = field.sturm(reduced)
-            val candidates = resumeRoots(algebraic.prepareRoots(annihilator))
+            val candidates = resumeArithmetic(algebraic.prepareRoots(annihilator))
             val checked = ArrayList<AlgebraicReal>()
             for ((index, candidate) in candidates.withIndex()) {
                 arithmetic.step()
@@ -84,13 +85,6 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
             }
             yield(checked)
         }.iterator())
-
-    private suspend fun <T : Any> SequenceScope<List<AlgebraicReal>?>.resumeRoots(cursor: Iterator<T?>): T {
-        while (true) {
-            cursor.next()?.let { return it }
-            yield(null)
-        }
-    }
 
     private inner class RootField(private val base: AlgebraicReal, private var modulus: RationalPolynomial) {
         private fun reduce(value: RationalPolynomial): RationalPolynomial = rational.divide(value, modulus).second

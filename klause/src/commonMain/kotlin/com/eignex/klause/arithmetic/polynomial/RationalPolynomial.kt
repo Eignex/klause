@@ -1,5 +1,6 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.resumeArithmetic
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -318,7 +319,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         if (!dividend.sparse && !divisor.sparse) return divide(dividend, divisor).second
         arithmetic.step()
         val division = prepareSparseDivision(dividend, divisor)
-        return resume(division).second
+        return resumeArithmetic(division).second
     }
 
     private fun evaluateSparse(coefficients: List<BigFraction>, at: BigFraction): BigFraction {
@@ -432,7 +433,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             }
             val common = monic(dividend)
             arithmetic.step()
-            val (quotient, remainder) = resume(prepareSparseDivision(value, common))
+            val (quotient, remainder) = resumeArithmetic(prepareSparseDivision(value, common))
             require(remainder.isZero) { "nonexact square-free polynomial division" }
             yield(monic(quotient))
         }.iterator())
@@ -525,13 +526,6 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         }
         yield(roots.sortedWith { left, right -> left.lower.compareTo(right.lower) })
     }.iterator())
-
-    private suspend fun <T : Any, R : Any> SequenceScope<R?>.resume(cursor: Iterator<T?>): T {
-        while (true) {
-            cursor.next()?.let { return it }
-            yield(null)
-        }
-    }
 
     private fun <T : Any> Iterator<T?>.complete(): T {
         while (true) next()?.let { return it }
