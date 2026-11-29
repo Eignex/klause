@@ -218,6 +218,13 @@ private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionRead
     sourceCuts = reader[ExecutionOption.sourceCuts] ?: sourceCuts,
     sourcePointCuts = reader[ExecutionOption.sourcePointCuts] ?: sourcePointCuts,
     sourceCutBranching = reader[ExecutionOption.sourceCutBranching] ?: sourceCutBranching,
+    sourceReliabilityBranching = when (val policy = reader[ExecutionOption.sourceReliabilityBranching]) {
+        null -> sourceReliabilityBranching
+        "automatic" -> SourceReliabilityBranching.Automatic
+        "source-order" -> SourceReliabilityBranching.SourceOrder
+        "withheld" -> SourceReliabilityBranching.Withheld
+        else -> pipelineConfigError("engine param `source-reliability-branching` has unknown value `$policy`")
+    },
     sourceAggregateCuts = reader[ExecutionOption.sourceAggregateCuts] ?: sourceAggregateCuts,
     sourceIncumbentCompletion = reader[ExecutionOption.sourceIncumbentCompletion]
         ?: sourceIncumbentCompletion,
@@ -273,7 +280,8 @@ private fun FiniteSolveRequest.withSourceControls(
 
 private fun ExecutionOptions.withoutSourceCompanionControls(): ExecutionOptions = without(
     "source-lp-work-limit", "source-lp-allocation-limit", "source-lp-operations",
-    "source-cuts", "source-point-cuts", "source-cut-branching", "source-aggregate-cuts",
+    "source-cuts", "source-point-cuts", "source-cut-branching", "source-reliability-branching",
+    "source-aggregate-cuts",
     "source-refutation-reuse", "source-refutation-propagation",
     "source-incumbent-completion", "source-refutation-center-step",
 )

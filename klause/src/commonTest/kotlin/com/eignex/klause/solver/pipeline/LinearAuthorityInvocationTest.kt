@@ -51,6 +51,36 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     )
 
     @Test
+    fun `a corroborated recommendation should change a committed split and preserve checked coverage`() {
+        val integers = List(3) { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
+        val reals = List(3) { SourceCoordinate(SourceCoordinate.Kind.Real, it) }
+        val half = BigFraction.ofLong(2).reciprocal()
+        val minus = BigFraction.MINUS_ONE
+        val premises = buildMap {
+            for (id in integers.indices) {
+                put("left-$id", SourcePremise(SourceInequality(mapOf(integers[id] to minus, reals[id] to minus),
+                    half.negated())))
+                put("right-$id", SourcePremise(SourceInequality(
+                    mapOf(integers[id] to BigFraction.ONE, reals[id] to minus), half)))
+            }
+        }
+        val weights = longArrayOf(2L, 1L, 10L)
+        val source = SourceProofContext(scope, (integers + reals).toSet(), premises,
+            reals.associateWith { BigFraction.ofLong(weights[it.id]) })
+        val params = TheoryParams(sourceCuts = false)
+
+        val result = LinearAuthorityInvocation(source, params, boundOrdered = true).use { it.run { _, _ -> } }
+
+        val stages = assertNotNull(result.stats.smt.completeSearchStages)
+        assertTrue(stages.getValue("numericalReliabilityCommittedChanges") > 0L)
+        val terminal = assertNotNull(result.terminal)
+        assertEquals(SourceValue.Rational(BigFraction.ofLong(13) * half),
+            assertIs<SourceClaim.Optimal>(terminal.claim).value)
+        assertEquals(SourceEvidenceCheck.Checked,
+            SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal))
+    }
+
+    @Test
     fun `ordinary linear optimization should cross the former cumulative defaults`() {
         val source = SourceProofContext(scope, setOf(bool, real), mapOf(
             "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),

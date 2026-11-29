@@ -6,6 +6,8 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpDirectionalGain
+import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.solver.Sample
@@ -42,6 +44,7 @@ internal data class LinearAuthorityResult(
     val cutConflictFamilies: Set<CutFamily> = emptySet(),
     val cutTerminalBoundFamilies: Set<CutFamily> = emptySet(),
     val callerAllocationDeclined: Boolean = false,
+    val objectiveRelaxationSplit: Boolean = false,
 )
 
 internal class LinearAuthority(
@@ -96,6 +99,26 @@ internal class LinearAuthority(
     private var capturedQuery: LinearAuthorityQuery? = null
     private var capturedTemplate: LinearAuthorityTemplate? = null
     private var pointListener: ((LinearAuthorityQuery, List<BigFraction>) -> Unit)? = null
+
+    fun directionalGains(
+        source: SourceProofContext, cuts: Boolean, candidates: List<Pair<SourceCoordinate, BigFraction>>,
+        allowance: Long, cancellation: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+    ): List<LpDirectionalGain>? {
+        val prepared = query?.takeIf { it.matches(source, cuts = cuts) } ?: return null
+        val columns = IntArray(candidates.size)
+        val splits = LongArray(candidates.size)
+        for ((index, candidate) in candidates.withIndex()) {
+            if (cancellation()) return null
+            columns[index] = prepared.coordinates.binarySearch {
+                if (it.kind == SourceCoordinate.Kind.Integer) it.id.compareTo(candidate.first.id) else 1
+            }
+            if (columns[index] < 0) return null
+            val split = candidate.floorSplit().second.num
+            if (!split.fitsLong()) return null
+            splits[index] = split.toLongExact()
+        }
+        return lp.directionalGains(columns, splits, allowance, cancellation, observe)
+    }
     private var pointPolicy: LinearAuthorityPointCuts? = null
     private var pointFamily: LinearAuthorityTemplate? = null
     private var pointFallback: LinearAuthorityTemplate? = null
@@ -813,7 +836,7 @@ internal class LinearAuthority(
             }
             if (fractions.isNotEmpty()) return LinearAuthorityResult(bound = bound,
                 cutBoundFamilies = boundFamilies, incumbent = candidate,
-                split = fractions.first().floorSplit(), fractional = fractions)
+                split = fractions.first().floorSplit(), fractional = fractions, objectiveRelaxationSplit = true)
             if (budget.admitsDimensions(costs.size, guide.workingRows.toLong())) {
                 observePrimal("PrimalExactFallback")
                 val exact = checkExact(source, cancellation, cuts, cutMask)
@@ -825,7 +848,7 @@ internal class LinearAuthority(
         val endpoint = closure.exactPrimal?.take(coordinates.size)
         fractional(coordinates, endpoint).takeIf { it.isNotEmpty() }?.let {
             return LinearAuthorityResult(bound = bound, cutBoundFamilies = boundFamilies,
-                split = it.first().floorSplit(), fractional = it)
+                split = it.first().floorSplit(), fractional = it, objectiveRelaxationSplit = true)
         }
         val endpointSample = endpoint?.let { sample(source, coordinates, it) }
         val endpointAccepted = endpointSample?.takeIf {

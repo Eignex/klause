@@ -51,6 +51,7 @@ import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
@@ -81,6 +82,7 @@ internal class LinearAuthorityTraversal(
     private val useSourceGap: Boolean = true,
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
+    private val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val gapEnabled = gap != null ||
@@ -121,6 +123,17 @@ internal class LinearAuthorityTraversal(
     private val supportBranching = feedback?.takeIf { useSupportBranching }?.let {
         LinearSupportBranching(requireNotNull(budget.funding), it)
     }
+    private val reliability = budget.funding?.takeIf {
+        reliabilityBranching != SourceReliabilityBranching.SourceOrder && borrowedAuthority == null &&
+            !useSupportBranching && source.scope.objective != null &&
+            source.coordinates.asSequence().filter { it.kind == SourceCoordinate.Kind.Integer }.take(2).count() == 2
+    }?.let { funding ->
+        LinearReliabilityBranching(source.scope, budget, funding, cancellation) { stage, count ->
+            val key = "numericalReliability$stage"
+            observations[key] = (observations[key] ?: 0L) + count
+        }
+    }
+    private val probeStop = cancellation.includingStop(ExecutionControl { pause() })
 
     fun captureTo(journal: LinearAuthorityCapture) {
         authority.capture = journal
@@ -307,6 +320,11 @@ internal class LinearAuthorityTraversal(
                 } else decision.decision as? IntegerAlternative ?: return ComponentResult.Indeterminate
                 val split = current.split as? CoverageSplit.Integer ?: return ComponentResult.Indeterminate
                 check(split.coordinate == bound.coordinate && split.threshold == bound.threshold)
+                split.reliabilityAdviceApplied?.let { applied ->
+                    observe(if (applied) "numericalReliabilityCommittedChanges"
+                    else "numericalReliabilityCommittedWithheld")
+                    split.reliabilityAdviceApplied = null
+                }
                 if (bound.upper) split.below else split.above
             }
             else -> return ComponentResult.Indeterminate
@@ -517,6 +535,14 @@ internal class LinearAuthorityTraversal(
         val numericalFeedback = feedback?.consume(branch)?.also { onNumericalFeedback?.invoke(it) }
         val lateFeedback = feedback != null && feedback.lateCollections != lateBefore
         observe("numericalChecks")
+        reliability?.let { policy ->
+            policy.beginObservation()
+            val split = (path.getOrNull(path.lastIndex - 1)?.second?.split as? CoverageSplit.Integer)
+            val parent = split?.reliabilityParent
+            if (split != null && parent != null) {
+                policy.observeChild(parent, current === split.below, queried.bound, current.condition)
+            }
+        }
         result.evidence?.takeIf { it.claim == SourceClaim.Refutation }?.let { refutations?.retain(it) }
         if (result.evidence?.claim == SourceClaim.Refutation) {
             authority.observeCutConsumption(result.cutConflictFamilies, "CONFLICT_PRUNE")
@@ -579,7 +605,20 @@ internal class LinearAuthorityTraversal(
                 observe("numericalAggregateSplits")
                 return if (resourceStopped) SearchNodeDisposition.Pause else SearchNodeDisposition.Expand
             }
-            val candidate = if (supportBranching != null && numericalFeedback != null)
+            val recommendation = if (result.objectiveRelaxationSplit && queried.bound != null) {
+                reliability?.let { policy ->
+                    val probe: LinearDirectionalProbe? = if (!pointCuts && !pause()) {
+                        { candidates, work, token, report ->
+                            authority.directionalGains(branch, useGuidance && useCuts, candidates, work,
+                                token.includingStop(probeStop), report)
+                        }
+                    } else null
+                    policy.recommend(result.fractional, probe)
+                }
+            } else null
+            if (cancellation()) return SearchNodeDisposition.Indeterminate
+            val applied = recommendation != null && reliabilityBranching == SourceReliabilityBranching.Automatic
+            val candidate = if (applied) recommendation else if (supportBranching != null && numericalFeedback != null)
                 supportBranching.select(numericalFeedback, result.fractional, cancellation)
             else result.fractional.firstOrNull()
             val selected = candidate?.floorSplit() ?: (coordinate to threshold)
@@ -587,7 +626,12 @@ internal class LinearAuthorityTraversal(
                 observe("numericalSupportLateSelections")
             }
             if (!reserveSplit()) return SearchNodeDisposition.Pause
-            current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition)
+            current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition).also { split ->
+                if (candidate != null && result.objectiveRelaxationSplit) {
+                    split.reliabilityParent = reliability?.parent(candidate, queried.bound, current.condition)
+                }
+                if (recommendation != null) split.reliabilityAdviceApplied = applied
+            }
             observe("numericalFractionalSplits")
             return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
                 SearchNodeDisposition.Pause
@@ -836,5 +880,8 @@ private sealed class CoverageSplit(below: SourceCondition, above: SourceConditio
         CoverageSplit(condition.integerBound(row), condition.integerBound(row.adjacentIntegerAbove()))
     class Integer(val coordinate: SourceCoordinate, val threshold: BigFraction, condition: SourceCondition) :
         CoverageSplit(condition.bound(coordinate, threshold, true),
-            condition.bound(coordinate, threshold + BigFraction.ONE, false))
+            condition.bound(coordinate, threshold + BigFraction.ONE, false)) {
+        var reliabilityParent: LinearReliabilityBranching.Parent? = null
+        var reliabilityAdviceApplied: kotlin.Boolean? = null
+    }
 }
