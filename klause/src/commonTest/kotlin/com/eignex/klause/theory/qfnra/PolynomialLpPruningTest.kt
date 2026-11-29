@@ -9,6 +9,7 @@ import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -28,7 +29,7 @@ class PolynomialLpPruningTest {
         PolynomialLpPruning(atoms, source.realCount, arithmetic, work).use { pruning ->
             val checked = checkedProposal(pruning, formula, arithmetic, algebraic)
 
-            val centered = pruning.centeredWitness(checked, 4_096) {
+            val centered = pruning.centeredWitness(checked, Long.MAX_VALUE) {
                 rechecked = true
                 throw PolynomialResourceLimit(PolynomialResource.DENSE_COEFFICIENTS)
             }
@@ -46,18 +47,15 @@ class PolynomialLpPruningTest {
         val algebraic = AlgebraicArithmetic(arithmetic)
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
         val atoms = assertNotNull(formula.forcedAtoms(arithmetic))
-        val allowance = 4_096L
-        var rechecked = false
         PolynomialLpPruning(atoms, source.realCount, arithmetic, work).use { pruning ->
             val checked = checkedProposal(pruning, formula, arithmetic, algebraic)
+            val spent = work.spentWork
 
-            val centered = pruning.centeredWitness(checked, allowance) {
-                rechecked = true
-                arithmetic.execution.operation { repeat(allowance.toInt()) { arithmetic.step() } }
+            val centered = pruning.centeredWitness(checked, 1) {
                 error("centering should exhaust its allowance")
             }
 
-            assertTrue(rechecked)
+            assertEquals(1L, work.spentWork - spent)
             assertSame(checked, centered)
         }
     }
@@ -75,7 +73,7 @@ class PolynomialLpPruningTest {
             val checked = checkedProposal(pruning, formula, arithmetic, algebraic)
 
             assertFailsWith<PolynomialInterrupted> {
-                pruning.centeredWitness(checked, 4_096) {
+                pruning.centeredWitness(checked, Long.MAX_VALUE) {
                     cancelled = true
                     arithmetic.checkpoint()
                     error("centering should stop on caller cancellation")
