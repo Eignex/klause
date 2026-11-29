@@ -21,6 +21,8 @@ internal class InstalledCutProjectedRecession(
     fun inspect(
         original: List<ExactRationalInequality>, target: ExactRationalInequality,
         restrictions: List<ExactRationalInequality> = emptyList(),
+        installed: ExactRationalInequality? = null,
+        objective: List<BigFraction> = emptyList(),
     ): Boolean {
         val started = Monotonic.markNow()
         funding.grant(Long.MAX_VALUE)
@@ -48,6 +50,17 @@ internal class InstalledCutProjectedRecession(
                 "Real/${coordinates[it.index].id}:${it.value}"
             }
             println("FINITE_CUT_PROJECT_RECESSION targetSlope=$slope direction=$values")
+            if (installed != null && objective.size == direction.size) {
+                val cutSlope = derivative(installed, direction)
+                if (cutSlope != null && !stop()) {
+                    val objectiveSlope = direction.indices.fold(BigFraction.ZERO) { total, i ->
+                        total + direction[i] * objective[i]
+                    }
+                    if (cutSlope < BigFraction.ZERO) observe("DirectCutRecessionChecked", 1)
+                    if (objectiveSlope > BigFraction.ZERO) observe("DirectionRaisesMinObjective", 1)
+                    println("FINITE_CUT_PROJECT_DIRECT cutSlope=$cutSlope minObjectiveSlope=$objectiveSlope")
+                }
+            }
             return true
         } finally {
             observe("ProjectedRecessionWork", funding.spent)

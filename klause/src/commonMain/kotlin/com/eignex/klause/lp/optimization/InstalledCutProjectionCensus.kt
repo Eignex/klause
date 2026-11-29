@@ -101,7 +101,7 @@ internal class InstalledCutProjectionCensus(
                     val scoped = InstalledCutScopedProjection(query, template, stop, observe)
                     scoped.inspect(target, cutId, cut, premises, index, weight)
                     repairable = InstalledCutProjectedRecession(query.coordinates, stop, observe)
-                        .inspect(rows, asRow(target), scoped.restrictionRows())
+                        .inspect(rows, asRow(target), scoped.restrictionRows(), asRow(cut.inequality), query.costs)
                 }
             }
         }
