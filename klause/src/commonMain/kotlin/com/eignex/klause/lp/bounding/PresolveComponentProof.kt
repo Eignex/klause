@@ -35,8 +35,8 @@ internal fun BakedProblem.admitsPresolveComponentProof(): Boolean {
     if (numRealVars != 0 || numBoolVars != 0 || intBounds.hasOpenSides ||
         factorProjections?.builtInRelaxation == false
     ) return false
-    // Compact normalized rows carry no conversion for absolute slack in original source units.
-    if (semantics.relaxesRows(0)) return false
+    // Source validation can accept points outside the nominal integer relaxation.
+    if (semantics.relaxesFeasibility) return false
     val columns = numIntVars.toLong()
     val rows = numFactors.toLong()
     return rows <= 4L * columns && rows * (columns + rows + 1L) >= MIN_PARENT_CELLS
