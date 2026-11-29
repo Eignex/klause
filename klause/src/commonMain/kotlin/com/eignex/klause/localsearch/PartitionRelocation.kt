@@ -2,7 +2,9 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.LinearOp
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntIntMap
 
 internal class PartitionRelocation(
     private val state: LocalSearchState,
@@ -53,11 +55,10 @@ private class PartitionMove(
     private val newLabels: IntArray,
 ) {
     val parts = ArrayList<Move>()
-    private val changedLabels = ArrayList<Move.IntSet>()
-    private val trueIndicators = IntHashSet()
-    private val falseIndicators = IntHashSet()
-    private val zeroChannels = IntHashSet()
-    private val oneChannels = IntHashSet()
+    private val changedInputs = IntArrayList()
+    private val prefixes = MutableIntIntMap()
+    private val indicators = MutableIntIntMap()
+    private val binaryChannels = MutableIntIntMap()
 
     fun addLabels(): Boolean {
         for (i in plan.members.indices) {
@@ -65,29 +66,31 @@ private class PartitionMove(
             for (variable in plan.members[i]) {
                 state.checkScoringWork()
                 if (state.assignment.intValue(variable) == value) continue
-                if (value !in state.rootDomains[variable] || !sink.allowsInt(variable)) return false
-                val set = Move.IntSet(variable, value)
-                parts.add(set)
-                changedLabels.add(set)
+                if (!addOutput(variable, value)) return false
+                changedInputs.add(variable)
             }
         }
-        return changedLabels.isNotEmpty()
+        return changedInputs.size > 0
     }
 
     fun addPrefixes(): Boolean {
-        var maximum = 0L
+        var maximum = 0
         for (position in plan.prefixes.indices) {
             state.checkScoringWork()
-            maximum = maxOf(maximum, newLabels[plan.positionClass[position]].toLong())
-            if (!addOutput(plan.prefixes[position], maximum)) return false
+            maximum = maxOf(maximum, newLabels[plan.positionClass[position]])
+            val variable = plan.prefixes[position]
+            if (state.assignment.intValue(variable) == maximum.toLong()) continue
+            if (!addOutput(variable, maximum.toLong())) return false
+            prefixes.put(variable, maximum)
+            changedInputs.add(variable)
         }
         return true
     }
 
     fun addChannels(): Boolean {
         val seen = IntHashSet()
-        for (coordinate in changedLabels) {
-            for (id in state.projection.intOccurrences[coordinate.varId]) {
+        for (i in 0 until changedInputs.size) {
+            for (id in state.projection.intOccurrences[changedInputs[i]]) {
                 state.checkScoringWork()
                 val row = state.problem.factors[id] as? ReifiedLinear ?: continue
                 if (!seen.add(id)) continue
@@ -104,8 +107,8 @@ private class PartitionMove(
         val vars = row.vars
         val equal = when (vars.size) {
             1 -> when (constants.coeff(0)) {
-                1L -> finalLabel(vars[0]) == constants.bound
-                -1L -> constants.bound != Long.MIN_VALUE && finalLabel(vars[0]) == -constants.bound
+                1L -> finalValue(vars[0]) == constants.bound
+                -1L -> constants.bound != Long.MIN_VALUE && finalValue(vars[0]) == -constants.bound
                 else -> return null
             }
             2 -> {
@@ -113,23 +116,26 @@ private class PartitionMove(
                     (!unitDifference(vars, constants, vars[0], vars[1]) &&
                         !unitDifference(vars, constants, vars[1], vars[0]))
                 ) return null
-                finalLabel(vars[0]) == finalLabel(vars[1])
+                finalValue(vars[0]) == finalValue(vars[1])
             }
             else -> return null
         }
         return equal == (row.op == LinearOp.EQ)
     }
 
-    private fun finalLabel(variable: Int): Long {
+    private fun finalValue(variable: Int): Long {
         val index = plan.classByVariable.getOrDefault(variable, -1)
-        return if (index >= 0) newLabels[index].toLong() else state.assignment.intValue(variable)
+        if (index >= 0) return newLabels[index].toLong()
+        val prefix = prefixes.getOrDefault(variable, -1)
+        return if (prefix >= 0) prefix.toLong() else state.assignment.intValue(variable)
     }
 
     private fun addIndicator(variable: Int, truth: Boolean): Boolean {
-        val compatible = if (truth) falseIndicators else trueIndicators
-        if (variable in compatible) return false
-        val requested = if (truth) trueIndicators else falseIndicators
-        if (!requested.add(variable) || state.assignment.boolValue(variable) == truth) return true
+        val value = if (truth) 1 else 0
+        val previous = indicators.getOrDefault(variable, -1)
+        if (previous >= 0) return previous == value
+        indicators.put(variable, value)
+        if (state.assignment.boolValue(variable) == truth) return true
         if (!sink.allowsDefinedBool(variable)) return false
         if (sink.allowsBool(variable)) parts.add(Move.BoolFlip(variable))
         for (id in state.projection.boolOccurrences[variable]) {
@@ -148,16 +154,20 @@ private class PartitionMove(
         val domain = state.rootDomains[variable]
         if (domain.min < 0L || domain.max > 1L) return true
         val value = if (truth) constants.bound else 1L - constants.bound
-        if (plan.classByVariable.containsKey(variable)) return finalLabel(variable) == value
-        val compatible = if (value == 0L) oneChannels else zeroChannels
-        if (variable in compatible) return false
-        val requested = if (value == 0L) zeroChannels else oneChannels
-        return !requested.add(variable) || addOutput(variable, value)
+        if (plan.classByVariable.containsKey(variable) || prefixes.containsKey(variable)) {
+            return finalValue(variable) == value
+        }
+        val previous = binaryChannels.getOrDefault(variable, -1)
+        if (previous >= 0) return previous.toLong() == value
+        binaryChannels.put(variable, value.toInt())
+        return addOutput(variable, value)
     }
 
     private fun addOutput(variable: Int, value: Long): Boolean {
         if (state.assignment.intValue(variable) == value) return true
-        if (value !in state.rootDomains[variable] || !sink.allowsDefinedInt(variable)) return false
+        if (value !in state.rootDomains[variable] || !state.assumptions.deductions.admitsInt(variable, value) ||
+            !sink.allowsDefinedInt(variable)
+        ) return false
         if (sink.allowsInt(variable)) parts.add(Move.IntSet(variable, value))
         return true
     }

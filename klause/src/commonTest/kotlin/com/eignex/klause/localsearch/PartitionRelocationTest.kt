@@ -30,14 +30,36 @@ class PartitionRelocationTest {
     }
 
     @Test
+    fun `relocation should decline when the caller excludes the final label`() {
+        assertNull(pickRelocation(excludeCanonicalLabel = true))
+    }
+
+    @Test
     fun `relocation should decline when the final equality changes a Boolean pin`() {
         assertNull(pickRelocation(pinIndicator = true))
+    }
+
+    @Test
+    fun `relocation should reconcile an equality reading a changed prefix maximum`() {
+        val result = pickRelocation(prefixChannel = true)
+
+        assertEquals(listOf(1L, 2L, 1L, 2L, 3L), assertNotNull(result))
+    }
+
+    @Test
+    fun `relocation should carry a maintained member of the equality class`() {
+        val result = pickRelocation(maintainedAlias = true)
+
+        assertEquals(listOf(1L, 2L, 1L, 2L, 3L), assertNotNull(result))
     }
 
     private fun pickRelocation(
         copyDomain: String = "1..3",
         pin: Pair<String, Long>? = null,
         pinIndicator: Boolean = false,
+        prefixChannel: Boolean = false,
+        maintainedAlias: Boolean = false,
+        excludeCanonicalLabel: Boolean = false,
     ): List<Long>? {
         val program = parseFlatZinc(
             """
@@ -53,6 +75,7 @@ class PartitionRelocationTest {
             var 1..3: h5;
             var bool: together;
             var 0..1: cost;
+            ${if (prefixChannel) "var bool: samePrefix;" else ""}
             constraint int_max(a, 0, 1) :: klause_symmetry;
             constraint int_max(b, 1, h2) :: klause_symmetry :: defines_var(h2);
             constraint int_max(c, h2, h3) :: klause_symmetry :: defines_var(h3);
@@ -61,10 +84,11 @@ class PartitionRelocationTest {
             constraint int_lin_le([1,-1], [h4,h3], 1) :: klause_symmetry;
             constraint int_max(e, h4, h5) :: klause_symmetry :: defines_var(h5);
             constraint int_lin_le([1,-1], [h5,h4], 1) :: klause_symmetry;
-            constraint int_eq(d, copy);
+            constraint int_lin_eq([1,-1], [d,copy], 0) ${if (maintainedAlias) ":: defines_var(copy)" else ""};
             constraint int_ne(copy, e);
             constraint int_ne(a, b);
             constraint int_eq_reif(b, d, together);
+            ${if (prefixChannel) "constraint int_eq_reif(h4, e, samePrefix);" else ""}
             constraint bool2int(together, cost);
             solve maximize cost;
             """.trimIndent(),
@@ -74,6 +98,7 @@ class PartitionRelocationTest {
         var assumptions = Assumptions.None.withInt(ids.getValue("b"), 2L)
         if (pin != null) assumptions = assumptions.withInt(ids.getValue(pin.first), pin.second)
         if (pinIndicator) assumptions = assumptions.withBool(together, false)
+        if (excludeCanonicalLabel) assumptions = assumptions.withIntHole(ids.getValue("copy"), 2L)
         val state = LocalSearchState(program.problem.bake(), Random(5), assumptions)
         for ((name, variable) in ids) {
             state.assignment.setInt(variable, when (name) {
@@ -82,6 +107,10 @@ class PartitionRelocationTest {
                 "d", "copy", "h4", "h5" -> 3L
                 else -> state.rootDomains[variable].min
             })
+        }
+        if (maintainedAlias) {
+            val definitions = assertNotNull(DefinitionalSweep.fromSource(state.problem, program.definitionHints))
+            state.invariants = definitions.network(state.problem.numIntVars, state.problem.numBoolVars)
         }
         state.recompute()
         assertEquals(0L, state.cost)
