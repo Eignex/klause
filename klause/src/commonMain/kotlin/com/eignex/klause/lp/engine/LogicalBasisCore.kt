@@ -134,8 +134,9 @@ internal class LogicalBasisCore private constructor(
 
     private fun solveCore(rhs: List<BigFraction>, transpose: Boolean, meter: ExactBasisMeter): List<BigFraction> {
         if (factors == null) return emptyList()
+        val allowance = meter.factorLimits()
         meter.solves++
-        val solved = factors.solve(rhs, transpose, meter.factorLimits(), meter.token)
+        val solved = factors.solve(rhs, transpose, allowance, meter.token)
         meter.record(solved.stats)
         return when (solved) {
             is RationalBasisSolve.Solved -> solved.values
@@ -178,8 +179,9 @@ internal class LogicalBasisCore private constructor(
             }
             meter.phase = ExactBasisPhase.FACTOR
             val projectedOrder = propose()?.let { projectOrder(it, layout, localRows, meter) }
+            val allowance = meter.factorLimits()
             meter.factoryCalls++
-            val build = factorRationalColumns(columns, projectedOrder, meter.factorLimits(), meter.token)
+            val build = factorRationalColumns(columns, projectedOrder, allowance, meter.token)
             meter.record(build.stats)
             return when (build) {
                 is RationalBasisBuild.Ready -> LogicalBasisCore(layout, build.factors)

@@ -36,7 +36,7 @@ class ExactBasisVerifyTest {
             intArrayOf(2 * n) + IntArray(n) { n - 1 - it },
             Array(2 * n + 1) { if (it in n until 2 * n) VarStatus.FIXED else VarStatus.BASIC },
         )
-        val limits = ExactBasisLimits(RationalBasisLimits(work = 25_000L, allocationBytes = 4L shl 20))
+        val limits = ExactBasisLimits(RationalBasisLimits(work = 50_000L, allocationBytes = 4L shl 20))
 
         val checked = verifyExactBasis(model, basis, limits = limits)
 
@@ -370,7 +370,11 @@ class ExactBasisVerifyTest {
         }.build(Sense.MINIMIZE)
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         var polls = 0
-        val completed = verifyExactBasis(model, basis, cancellation = ExecutionControl { polls++; false })
+        val countPoll = ExecutionControl {
+            polls++
+            false
+        }
+        val completed = verifyExactBasis(model, basis, cancellation = countPoll)
         var remaining = polls
 
         val stopped = verifyExactBasis(model, basis, cancellation = ExecutionControl { --remaining == 0 })
