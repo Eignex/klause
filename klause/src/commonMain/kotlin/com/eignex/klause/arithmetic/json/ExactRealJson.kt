@@ -1,7 +1,6 @@
 package com.eignex.klause.arithmetic.json
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.DENSE_COEFFICIENT_SLOTS
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
@@ -55,7 +54,7 @@ object ExactRealJson {
             return when (key) {
                 "root" -> {
                     require(payload is JsonObject) { "root requires a polynomial and index" }
-                    val coefficients = rootCoefficients(payload)
+                    val coefficients = rootCoefficients(payload) { if (stop()) throw PolynomialInterrupted() }
                     val index = (payload["index"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
                         ?: invalid("root index must be an integer")
                     require(index > 0) { "root index must be positive" }
@@ -112,14 +111,15 @@ object ExactRealJson {
     private fun invalid(message: String, cause: Throwable? = null): Nothing =
         throw IllegalArgumentException(message, cause)
 
-    private fun rootCoefficients(payload: JsonObject): List<BigFraction> {
+    private fun rootCoefficients(payload: JsonObject, checkpoint: () -> Unit): List<BigFraction> {
         fun fraction(element: JsonElement): BigFraction {
+            checkpoint()
             require(element is JsonPrimitive && element.isString) { "root coefficients must be fraction strings" }
             return Json.decodeFromJsonElement(BigFractionSerializer, element)
         }
         if (payload.keys == setOf("terms", "index")) {
             val terms = payload["terms"] as? JsonArray ?: invalid("root terms must be an array")
-            require(terms.size in 1..1024) { "root requires between one and 1024 terms" }
+            require(terms.isNotEmpty()) { "root requires a nonempty polynomial" }
             val coefficients = MutableIntObjectMap<BigFraction>()
             var greatest = -1
             for (term in terms) {
@@ -139,10 +139,19 @@ object ExactRealJson {
         }
         require(payload.keys == setOf("coefficients", "index")) { "root requires a polynomial and index" }
         val coefficients = payload["coefficients"] as? JsonArray ?: invalid("root coefficients must be an array")
-        require(coefficients.size in 2..1024) { "root requires a nonconstant polynomial of at most 1024 coefficients" }
-        return coefficients.map(::fraction).also {
-            require(!it.last().isZero) { "root polynomial must have nonzero leading coefficient" }
+        require(coefficients.size >= 2) { "root requires a nonconstant polynomial" }
+        if (coefficients.size <= DENSE_JSON_COEFFICIENTS) {
+            return coefficients.map(::fraction).also {
+                require(!it.last().isZero) { "root polynomial must have nonzero leading coefficient" }
+            }
         }
+        val nonzero = MutableIntObjectMap<BigFraction>()
+        for (exponent in coefficients.indices) {
+            val coefficient = fraction(coefficients[exponent])
+            if (!coefficient.isZero) nonzero.put(exponent, coefficient)
+        }
+        require(nonzero[coefficients.lastIndex] != null) { "root polynomial must have nonzero leading coefficient" }
+        return SparseCoefficients(coefficients.size, BigFraction.ZERO, nonzero)
     }
 
     private fun encode(node: ExactRealExpression): JsonElement = when (node) {
@@ -152,7 +161,7 @@ object ExactRealJson {
                     "root",
                     buildJsonObject {
                         val polynomial = node.value.definingPolynomial
-                        if (polynomial.degree < DENSE_COEFFICIENT_SLOTS) {
+                        if (polynomial.degree < DENSE_JSON_COEFFICIENTS) {
                             val coefficients = node.value.definingCoefficients.map { JsonPrimitive(it.toString()) }
                             put("coefficients", JsonArray(coefficients))
                         } else {
@@ -184,4 +193,6 @@ object ExactRealJson {
             put("power", JsonArray(listOf(encode(node.base), JsonPrimitive(node.exponent))))
         }
     }
+
+    private const val DENSE_JSON_COEFFICIENTS = 1024
 }

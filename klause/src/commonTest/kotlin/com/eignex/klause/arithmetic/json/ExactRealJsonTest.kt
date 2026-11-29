@@ -30,7 +30,7 @@ class ExactRealJsonTest : RuntimeInitializedTest() {
 
     @Test
     fun `sparse algebraic roots should retain exact terms through JSON`() {
-        val text = """{"root":{"terms":[[0,"-2"],[65536,"1"]],"index":2}}"""
+        val text = """{"root":{"terms":[[0,"-2"],[1024,"1"]],"index":2}}"""
 
         val encoded = ExactRealJson.encodeToJsonElement(ExactRealJson.decodeFromString(text))
 

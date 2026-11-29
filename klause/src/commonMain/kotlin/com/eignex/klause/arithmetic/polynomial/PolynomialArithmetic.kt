@@ -185,7 +185,7 @@ internal class PolynomialArithmetic(
         return@operation result
     }
 
-    fun admitRationalPower(coefficient: BigFraction, exponent: Int) {
+    fun admitRationalPower(coefficient: BigFraction, exponent: Int) = execution.operation {
         val minimumBits = maxOf(coefficient.num.magnitudeBitLength(), coefficient.den.magnitudeBitLength()) - 1L
         val resultBits = minimumBits * exponent + 1
         if (resultBits > Int.MAX_VALUE) throw PolynomialResourceLimit(PolynomialResource.DEGREE_OVERFLOW)
@@ -303,10 +303,12 @@ internal class PolynomialArithmetic(
                 subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, 0) } }
                 return@operation listOf(subtract(multiply(a[1], b[0]), multiply(a[0], b[1])))
             }
-            return@operation (0 until minOf(m, n)).map { index ->
+            val values = ArrayList<Polynomial>()
+            for (index in 0 until minOf(m, n)) {
                 subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, index) } }
-                determinant(matrix(a, b, index))
+                values.add(determinant(matrix(a, b, index)))
             }
+            return@operation values
         }
 
     fun preparePrincipalSubresultants(
