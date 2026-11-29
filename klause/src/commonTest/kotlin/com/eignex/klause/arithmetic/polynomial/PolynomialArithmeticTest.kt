@@ -449,6 +449,13 @@ class PolynomialArithmeticTest {
     }
 
     @Test
+    fun `an explicit unlimited allowance should also admit optional matrix work above the default`() {
+        val unlimited = PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = null))
+
+        unlimited.matrixCells(513, 513)
+    }
+
+    @Test
     fun `implicit Sylvester elimination should retain a resultant above the dense matrix limit`() {
         val polynomial = arithmetic.add(arithmetic.power(x, 512), Polynomial.ONE)
         val budget = ArithmeticBudget(ExecutionControl.Never, 200_000)

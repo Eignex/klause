@@ -218,7 +218,8 @@ Every operation checks the caller's `ExecutionControl` at bounded checkpoints an
 `PolynomialInterrupted` publishes no partial result. `PolynomialLimits` defaults to
 65,536 dense coefficients. The exact Sylvester path checks dimensions and honors
 any caller-specified matrix ceiling. Optional relaxation and refutation work keeps
-its separate matrix admission. A resource decline leaves any required result
+its separate automatic matrix admission. An explicit unlimited setting leaves
+both paths uncapped. A resource decline leaves any required result
 unknown.
 
 ## Certified transcendental enclosures

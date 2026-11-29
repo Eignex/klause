@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.solver.result.SolveStats
@@ -41,8 +42,8 @@ data class TranscendentalTheoryParams(
     val maximumDepth: Int = 12,
     /** Dense polynomial relaxation coefficient cap. */
     val maximumDenseCoefficients: Int? = 65536,
-    /** Optional matrix cell ceiling for retained exact polynomial arithmetic. */
-    val maximumMatrixCells: Long? = null,
+    /** Polynomial matrix cell ceiling. Minus one uses automatic admission, and null disables both ceilings. */
+    val maximumMatrixCells: Long? = PolynomialLimits.AUTOMATIC_MATRIX_CELLS,
     /** Whole-invocation wall-time token. */
     val timeout: ExecutionControl = ExecutionControl.Never,
     /** External cooperative token, forwarding observed native charges once. */
@@ -64,7 +65,8 @@ data class TranscendentalTheoryParams(
         require(maximumWork == null || maximumWork >= 0)
         require(maximumBits > 0 && maximumDepth >= 0)
         require(maximumDenseCoefficients == null || maximumDenseCoefficients > 0)
-        require(maximumMatrixCells == null || maximumMatrixCells >= 0)
+        require(maximumMatrixCells == null || maximumMatrixCells >= 0 ||
+            maximumMatrixCells == PolynomialLimits.AUTOMATIC_MATRIX_CELLS)
         require(strictRealLower.all { it in realLower } && strictRealUpper.all { it in realUpper })
     }
 }

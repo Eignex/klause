@@ -13,16 +13,22 @@ internal enum class PolynomialResource { DENSE_COEFFICIENTS, MATRIX_CELLS, DEGRE
 
 internal class PolynomialResourceLimit(val resource: PolynomialResource) : RuntimeException()
 
-internal data class PolynomialLimits(val maxDenseCoefficients: Int? = 65536, val maxMatrixCells: Long? = null) {
+internal data class PolynomialLimits(
+    val maxDenseCoefficients: Int? = 65536,
+    val maxMatrixCells: Long? = AUTOMATIC_MATRIX_CELLS,
+) {
     init {
         require(maxDenseCoefficients == null || maxDenseCoefficients > 0)
-        require(maxMatrixCells == null || maxMatrixCells >= 0)
+        require(maxMatrixCells == null || maxMatrixCells == AUTOMATIC_MATRIX_CELLS || maxMatrixCells >= 0)
     }
 
-    val optionalMatrixCells: Long get() = maxMatrixCells ?: OPTIONAL_MATRIX_CELLS
+    val exactMatrixCells: Long? get() = maxMatrixCells.takeUnless { it == AUTOMATIC_MATRIX_CELLS }
+    val optionalMatrixCells: Long? get() =
+        if (maxMatrixCells == AUTOMATIC_MATRIX_CELLS) OPTIONAL_MATRIX_CELLS else maxMatrixCells
 
-    private companion object {
-        const val OPTIONAL_MATRIX_CELLS = 262_144L
+    companion object {
+        const val AUTOMATIC_MATRIX_CELLS = -1L
+        private const val OPTIONAL_MATRIX_CELLS = 262_144L
     }
 }
 
@@ -376,7 +382,7 @@ internal class PolynomialArithmetic(
     }
 
     fun matrixCells(rows: Long, columns: Long) =
-        checkMatrixCells(rows, columns, limits.optionalMatrixCells)
+        checkMatrixCells(rows, columns, limits.optionalMatrixCells ?: Long.MAX_VALUE)
 
     private fun checkMatrixCells(rows: Long, columns: Long, maximum: Long) = execution.operation {
         execution.boundary()
@@ -391,7 +397,7 @@ internal class PolynomialArithmetic(
 
     private fun matrix(a: List<Polynomial>, b: List<Polynomial>, index: Int): PolynomialEliminationMatrix {
         val size = a.lastIndex.toLong() + b.lastIndex - 2L * index
-        checkMatrixCells(size, size, limits.maxMatrixCells ?: Long.MAX_VALUE)
+        checkMatrixCells(size, size, limits.exactMatrixCells ?: Long.MAX_VALUE)
         val initial = SylvesterEntries(a, b, index)
         val dimension = size.toInt()
         val dense = if (dimension > DENSE_MATRIX_SIDE) null else Array(dimension) { row ->
