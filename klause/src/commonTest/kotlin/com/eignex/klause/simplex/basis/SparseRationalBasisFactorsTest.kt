@@ -40,8 +40,9 @@ class SparseRationalBasisFactorsTest {
 
     @Test
     fun `exact cancellation during elimination should report rank`() {
-        val matrix = List(8) { j -> if (j < 2) listOf(0 to BigFraction.ONE, 1 to BigFraction.ONE)
-        else listOf(j to BigFraction.ONE) }
+        val matrix = List(8) { j ->
+            if (j < 2) listOf(0 to BigFraction.ONE, 1 to BigFraction.ONE) else listOf(j to BigFraction.ONE)
+        }
 
         val singular = assertIs<RationalBasisBuild.Singular>(factorRationalColumns(matrix))
 
