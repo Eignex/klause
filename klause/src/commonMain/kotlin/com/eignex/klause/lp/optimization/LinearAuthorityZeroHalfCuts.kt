@@ -53,7 +53,7 @@ internal class LinearAuthorityZeroHalfCuts(
                     val earlier = pivots[pivot]
                     if (earlier == null) {
                         meter.reserve(1L, 64L)
-                        pivots[pivot] = row
+                        pivots.put(pivot, row)
                         break
                     }
                     meter.reserve(1L, 48L)
