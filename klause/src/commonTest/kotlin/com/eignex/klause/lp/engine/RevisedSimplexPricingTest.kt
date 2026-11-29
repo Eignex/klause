@@ -83,7 +83,8 @@ class RevisedSimplexPricingTest {
             assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
             assertEquals(BigFraction.ofLong(8_388_609L), certified.lowerBound)
             assertEquals(2, result.pivots)
-            assertTrue(solver.lastMetrics.objectiveTransposeSolves >= 3L)
+            assertEquals(4L, solver.lastMetrics.objectiveTransposeSolves)
+            assertEquals(0L, solver.lastMetrics.dualTerminalColumnEntries)
         }
     }
 

@@ -875,7 +875,9 @@ internal class RevisedSimplex(
         return btranPrepared(b, out, carrier, objective)
     }
 
-    private fun btranPrepared(b: DoubleArray, out: DoubleArray, carrier: IndexedVector, objective: Boolean): DoubleArray {
+    private fun btranPrepared(
+        b: DoubleArray, out: DoubleArray, carrier: IndexedVector, objective: Boolean,
+    ): DoubleArray {
         chargeSolve(carrier, SimplexBasisOperation.DENSE_BTRAN)
         val solver = solver()
         val before = operationWork(solver)
