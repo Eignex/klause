@@ -72,7 +72,6 @@ internal fun FiniteExecutionRequest.seedAnchoredTour(callbacks: FiniteExecutionC
         if (stop()) return@improve false
         val result = completeWorkingTour(solver, projection, workingPins, seed, budget)
         stats = stats.mergedWith(result.stats)
-        stop.charge(result.stats.search.nodes.sum.toLong())
         if (result !is SolveResult.Sat || stop()) return@improve false
         val point = result.assignment
         val source = mapping.reconstructFrom(problem, point)
@@ -101,25 +100,31 @@ internal fun FiniteExecutionRequest.seedAnchoredTour(callbacks: FiniteExecutionC
     )
 }
 
-private fun completeWorkingTour(
+internal fun completeWorkingTour(
     solver: BacktrackSolver,
     projection: PropagationProblem,
     pins: Assumptions,
     seed: Long,
     budget: TourSeedWork,
-): SolveResult = budget.native { watch ->
-    val params = BacktrackParams(randomSeed = seed, maxDecisions = COMPLETION_DECISIONS,
-        assumptions = pins, cancellation = budget.stop, propagationCancelFloor = 0, lpConfig = LpConfig.OFF)
+): SolveResult {
     val stats = SolveStatsSink(backend = "backtrack").also { it.start() }
-    CpSatisfactionTraversal(solver.problem, params, stats, solver.lpSolveContext, projection = projection,
-        singleModel = true, onPropagationWork = watch).use { traversal ->
-        solver.verdictOf(checkNotNull(traversal.next()), pins, stats)
+    val problem = solver.problem
+    // The fixed source tour can leave a native coordinate for each lowered definition to fill.
+    val decisions = problem.numIntVars.toLong() + problem.numBoolVars
+    val params = BacktrackParams(randomSeed = seed, maxDecisions = decisions,
+        assumptions = pins, cancellation = budget.stop, propagationCancelFloor = 0, lpConfig = LpConfig.OFF)
+    return budget.native(decisions = { stats.search.nodeCount }) { watch ->
+        CpSatisfactionTraversal(problem, params, stats, solver.lpSolveContext, projection = projection,
+            singleModel = true, onPropagationWork = watch).use { traversal ->
+            solver.verdictOf(checkNotNull(traversal.next()), pins, stats)
+        }
     }
 }
 
-private class TourSeedWork(containing: ExecutionControl, nodeBudget: NodeBudget?) {
+internal class TourSeedWork(containing: ExecutionControl, nodeBudget: NodeBudget?) {
     private val allowance = nodeBudget?.movesLeft()?.div(4)?.coerceAtMost(TOUR_SEED_WORK) ?: TOUR_SEED_WORK
     private var completed = 0L
+    private var decisions: (() -> Long)? = null
     private var propagation: (() -> Long)? = null
     private var propagationRemainder = 0L
     private val meter = WorkMeter { units ->
@@ -128,16 +133,22 @@ private class TourSeedWork(containing: ExecutionControl, nodeBudget: NodeBudget?
         nodeBudget?.spendMoves(units)
     }
     val stop = (containing.shorten(0.1) or ExecutionControl {
-        propagationUnits(propagation?.invoke() ?: 0L) >= allowance - completed || nodeBudget?.exhausted() == true
+        val remaining = (allowance - completed).coerceAtLeast(0L) - (decisions?.invoke() ?: 0L)
+        propagationUnits(propagation?.invoke() ?: 0L) >= remaining || nodeBudget?.exhausted() == true
     }).withAccounting(ExecutionControl(accounting = meter))
 
-    fun <T> native(run: (watch: (() -> Long) -> Unit) -> T): T = try {
-        run { propagation = it }
-    } finally {
-        val visits = propagation?.invoke() ?: 0L
-        propagation = null
-        stop.charge(propagationUnits(visits))
-        propagationRemainder = (propagationRemainder + visits % PROPAGATION_WORK_PER_NODE) % PROPAGATION_WORK_PER_NODE
+    fun <T> native(decisions: (() -> Long)? = null, run: (watch: (() -> Long) -> Unit) -> T): T {
+        this.decisions = decisions
+        return try {
+            run { propagation = it }
+        } finally {
+            val visits = propagation?.invoke() ?: 0L
+            propagation = null
+            this.decisions = null
+            stop.charge(propagationUnits(visits) + (decisions?.invoke() ?: 0L))
+            propagationRemainder =
+                (propagationRemainder + visits % PROPAGATION_WORK_PER_NODE) % PROPAGATION_WORK_PER_NODE
+        }
     }
 
     private fun propagationUnits(visits: Long): Long = visits / PROPAGATION_WORK_PER_NODE +
@@ -145,4 +156,3 @@ private class TourSeedWork(containing: ExecutionControl, nodeBudget: NodeBudget?
 }
 
 private const val TOUR_SEED_WORK = 500_000L
-private const val COMPLETION_DECISIONS = 64L
