@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch.movesource
 
+import com.eignex.klause.factor.circuit.CircuitInvariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.util.ExecutionControl
@@ -77,12 +78,12 @@ class SatisfiedStructured private constructor(
                     if (retainCoverage && draw == 0 && elected != null && state.cost == 0L &&
                         state.boardCoverage.generate(state, fid, sink, cancellation)
                     ) return@repeat
-                    if (!state.violated.contains(fid)) proposeAsOwner(state, fid, sink)
+                    if (!state.violated.contains(fid)) proposeAsOwner(state, fid, sink, cancellation)
                 }
             }
 
             Scope.All -> for (fid in 0 until total) {
-                if (!state.factors[fid].isViolated(state, fid)) proposeAsOwner(state, fid, sink)
+                if (!state.factors[fid].isViolated(state, fid)) proposeAsOwner(state, fid, sink, cancellation)
             }
 
             Scope.Elected -> {
@@ -91,17 +92,21 @@ class SatisfiedStructured private constructor(
                 if (n == 0) return
                 repeat(minOf(sampleCount, n)) {
                     val fid = elected[state.rng.nextInt(n)]
-                    if (!state.violated.contains(fid)) proposeAsOwner(state, fid, sink)
+                    if (!state.violated.contains(fid)) proposeAsOwner(state, fid, sink, cancellation)
                 }
             }
         }
     }
 
     // Attributing the proposer keeps [fid]'s moves on variables it owns past the implicit-solving owner filter.
-    private fun proposeAsOwner(state: LocalSearchState, fid: Int, sink: MoveSink) {
+    private fun proposeAsOwner(state: LocalSearchState, fid: Int, sink: MoveSink, cancellation: ExecutionControl) {
         sink.proposer = fid
         val f = state.factors[fid]
-        if (extended) f.proposeExtendedStructuredMoves(state, fid, sink) else f.proposeStructuredMoves(state, fid, sink)
+        when {
+            extended -> f.proposeExtendedStructuredMoves(state, fid, sink)
+            f is CircuitInvariant -> f.proposeRelocations(state, fid, sink, cancellation)
+            else -> f.proposeStructuredMoves(state, fid, sink)
+        }
         sink.proposer = MoveSink.NO_PROPOSER
     }
 

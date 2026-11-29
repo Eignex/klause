@@ -138,6 +138,18 @@ constraints, so sampled eliminations are reconciled on a scratch assignment by
 bounded repairs of clauses, parity, Element cells and channels, and only a complete
 zero-violation proposal is offered.
 
+## Circuit relocations
+
+A full circuit proposes a relocation by reconnecting the predecessor of the
+moved node, the insertion node, and the moved node. On finite optimization
+models with guarded successor dependencies, the relocation can be completed in
+private propagation state. The trial fixes the whole proposed tour under the
+receiving assumptions and keeps integer coordinates owned by other factors. It
+uses bounded finite choices to activate dependent rows, then tries the resulting
+objective endpoint to tighten the envelope. The resulting compound goes through
+ordinary move scoring, with maintained definitions recomputed on application.
+Incumbent publication still checks the full witness.
+
 ## Cumulative neighborhoods
 
 An integer move updates every task reading the coordinate as a start, duration or

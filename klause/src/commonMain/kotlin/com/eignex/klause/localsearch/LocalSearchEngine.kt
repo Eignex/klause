@@ -769,6 +769,9 @@ internal class LocalSearchEngine(
         timing: LocalSearchPhaseTimer? = null,
     ) {
         val state = newMinimizeState(guide, params, effectiveAssumptions, warm, checkpoint, timing)
+        state.circuitCompletion = (objective as? LinearObjective)?.singleIntObjective()?.let {
+            CircuitMoveCompletion.create(state, it, checkpoint)
+        }
         traceStart(state, params.initialAssignment, params.randomSeed, "initial-descent")
         val progress = LocalSearchProgress(state, params, warm, sink)
         // An objective whose sum can pass the 64-bit range is scored from snapshots, which sum it exactly; the live
