@@ -34,6 +34,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.plus
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -41,49 +42,71 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.HexFormat
-import kotlin.random.Random
 
-/** Measures point separation and a complete frontier traversal over the same exact binary source. */
+/** Measures point separation or frontier traversal over the same exact binary source. */
 object IntegerAuthorityCutsProfile {
-    /** Generate an OPB source and measure both uses of the existing point-selection policy. */
+    /** Verify the planned OPB bytes and measure one use of the point-selection policy. */
     @JvmStatic
     fun main(args: Array<String>) {
-        val shape = args[0]
-        val seed = args[1].toLong()
-        val limit = args[2].toLong()
-        val aggregate = args[3].toBooleanStrict()
-        val primeIncumbent = args[4].toBooleanStrict()
-        val output = Path.of(args[5])
-        Files.createDirectories(output)
-        val fixture = fixture(shape, seed)
-        Files.writeString(output.resolve("source.opb"), fixture.text)
-        val hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(fixture.text.toByteArray()))
-        val document = Opb.parse(fixture.text)
+        val bytes = Files.readAllBytes(Path.of(args[2]))
+        val hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+        check(hash == args[3]) { "Profile read a different OPB source than planned" }
+        val document = Opb.parse(bytes.decodeToString())
         val source = bindIntegerSource(document, hash)
-        val rootStarted = System.nanoTime()
-        val (root, rootStats) = LinearAuthority(SourceLpBudget(), retainLp = true, aggregateCuts = aggregate).use {
+        val aggregate = args[4].toBooleanStrict()
+        val report = when (args[0]) {
+            "root" -> root(source, aggregate)
+            "search" -> {
+                val seed = args[5].toLong()
+                val limit = args[6].toLong()
+                val supplied = args[7].toBooleanStrict()
+                val selected = args[8].split(',').map(String::toInt)
+                search(source, document, aggregate, seed, limit, supplied, selected)
+            }
+            else -> error("Unknown profile phase ${args[0]}")
+        }
+        Files.writeString(Path.of(args[1]), "$report\n")
+    }
+
+    private fun root(source: SourceProofContext, aggregate: Boolean): JsonObject {
+        val started = System.nanoTime()
+        val (root, stats) = LinearAuthority(SourceLpBudget(), retainLp = true, aggregateCuts = aggregate).use {
             it.advanceWithPointCuts(source, ExecutionControl.Never) to it.cutObservations()
         }
-        val rootNs = System.nanoTime() - rootStarted
+        val elapsed = System.nanoTime() - started
+        val checkStarted = System.nanoTime()
+        SourceEvidenceVerifier(source.withLinearAuthority()).requireChecked(root.bound)
+        val checkNs = System.nanoTime() - checkStarted
+        return buildJsonObject {
+            put("rootNs", elapsed)
+            put("rootEvidenceCheckNs", checkNs)
+            put("rootBound", boundValue(root.bound)?.toString())
+            put("rootBoundFamilies", root.cutBoundFamilies.joinToString(","))
+            put("rootStats", buildJsonObject { for ((name, count) in stats) put(name, JsonPrimitive(count)) })
+        }
+    }
 
+    private fun search(
+        source: SourceProofContext, document: OpbDocument, aggregate: Boolean, seed: Long, limit: Long,
+        supplied: Boolean, selected: List<Int>,
+    ): JsonObject {
+        val initial = LongArray(document.numDeclaredVars)
+        for (id in selected) initial[id - 1] = 1L
+        val sample = Sample(BooleanArray(0), initial)
+        val optimum = BigFraction.ofLong(-selected.size.toLong())
+        check(witnessValue(document, sample) == optimum)
         val nodes = NodeBudget(limit)
         val params = TheoryParams(nodeBudget = nodes, maxDecisions = limit, randomSeed = seed,
             sourcePointCuts = true, sourceAggregateCuts = aggregate, sourceLpWorkLimit = 100_000_000L)
-        val searchStarted = System.nanoTime()
-        val result = LinearAuthorityInvocation(source, params,
-            external = { fixture.incumbent.takeIf { primeIncumbent } }, boundOrdered = true,
-            observeExternalIncumbents = true).use { it.run { _, _ -> } }
-        val searchNs = System.nanoTime() - searchStarted
+        val started = System.nanoTime()
+        val result = LinearAuthorityInvocation(source, params, external = { sample.takeIf { supplied } },
+            boundOrdered = true, observeExternalIncumbents = true).use { it.run { _, _ -> } }
+        val elapsed = System.nanoTime() - started
 
         val checkStarted = System.nanoTime()
-        val checkedContext = SourceEvidenceVerifier(source.withLinearAuthority())
-        fun verify(evidence: SourceEvidence?) {
-            if (evidence != null) check(checkedContext.verify(evidence) == SourceEvidenceCheck.Checked)
-        }
-        verify(root.bound)
-        verify(result.bound)
-        verify(result.terminal)
-        val optimum = BigFraction.ofLong(-fixture.cardinality.toLong())
+        val checker = SourceEvidenceVerifier(source.withLinearAuthority())
+        checker.requireChecked(result.bound)
+        checker.requireChecked(result.terminal)
         val terminal = result.terminal?.claim
         if (terminal != null) {
             check(terminal is SourceClaim.Optimal && terminal.value == SourceValue.Rational(optimum))
@@ -93,63 +116,33 @@ object IntegerAuthorityCutsProfile {
         if (witness != null) check(witnessValue(document, witness) == result.value)
         val checkNs = System.nanoTime() - checkStarted
         val stages = result.stats.smt.completeSearchStages.orEmpty()
-        val report = buildJsonObject {
-            put("shape", shape)
+        return buildJsonObject {
             put("seed", seed)
             put("nodeLimit", limit)
+            put("nodeLimitReached", nodes.exhausted())
             put("aggregate", aggregate)
-            put("suppliedIncumbent", primeIncumbent)
-            put("sourceSha256", hash)
-            put("rootNs", rootNs)
-            put("searchNs", searchNs)
+            put("suppliedIncumbent", supplied)
+            put("sourceSha256", source.scope.revision.identity)
+            put("searchNs", elapsed)
             put("checkNs", checkNs)
-            put("rootBound", boundValue(root.bound)?.toString())
-            put("rootBoundFamilies", root.cutBoundFamilies.joinToString(","))
             put("searchBound", boundValue(result.bound)?.toString())
             put("computedObjective", result.value?.toString())
             put("expectedOptimum", optimum.toString())
             put("witnessChecked", witness != null)
             if (witness != null) {
-                val selected = (0 until witness.numIntVars).filter { witness.exactIntValue(it) == BIG_ONE }
-                put("witnessTrueVariables", JsonArray(selected.map { JsonPrimitive(it + 1) }))
+                val trueIds = (0 until witness.numIntVars).filter { witness.exactIntValue(it) == BIG_ONE }
+                put("witnessTrueVariables", JsonArray(trueIds.map { JsonPrimitive(it + 1) }))
             }
             put("optimumChecked", terminal is SourceClaim.Optimal)
             put("termination", result.reason.name)
             put("decisions", nodes.spent)
             put("fundedWork", stages.getValue("numericalFundedWork"))
-            put("rootStats", buildJsonObject { for ((name, count) in rootStats) put(name, JsonPrimitive(count)) })
             put("searchStats", buildJsonObject { for ((name, count) in stages) put(name, JsonPrimitive(count)) })
         }
-        Files.writeString(output.resolve("cuts.json"), "$report\n")
     }
 
-    private class Fixture(val text: String, val incumbent: Sample, val cardinality: Int)
-
-    private fun fixture(shape: String, seed: Long): Fixture {
-        val size = shape.substringAfter('-').toInt().also { require(it in 3..31 && it % 2 == 1) }
-        val edges = when (shape.substringBefore('-')) {
-            "cycle" -> List(size) { it to (it + 1) % size }
-            "matching" -> (0 until size).flatMap { a -> (a + 1 until size).map { b -> a to b } }
-            else -> error("Unknown source shape $shape")
-        }
-        val matching = shape.startsWith("matching-")
-        val permutation = edges.indices.shuffled(Random(seed))
-        fun name(variable: Int) = "x${permutation[variable] + 1}"
-        val text = buildString {
-            appendLine("* #variable= ${edges.size} #constraint= $size")
-            appendLine(edges.indices.joinToString(" ", prefix = "min: ", postfix = " ;") { "-1 ${name(it)}" })
-            for (row in 0 until size) {
-                val members = if (matching) edges.indices.filter { edges[it].let { (a, b) -> a == row || b == row } }
-                else listOf(row, (row + 1) % size)
-                appendLine(members.joinToString(" ", postfix = " <= 1 ;") { "+1 ${name(it)}" })
-            }
-        }
-        val initial = LongArray(edges.size)
-        for (index in 0 until size / 2) {
-            val edge = if (matching) edges.indexOf(2 * index to (2 * index + 1)) else 2 * index
-            initial[permutation[edge]] = 1L
-        }
-        return Fixture(text, Sample(BooleanArray(0), initial), size / 2)
+    private fun SourceEvidenceVerifier.requireChecked(evidence: SourceEvidence?) {
+        if (evidence != null) check(verify(evidence) == SourceEvidenceCheck.Checked)
     }
 
     private data class Activity(val values: Map<SourceCoordinate, BigFraction>, val constant: BigFraction)
