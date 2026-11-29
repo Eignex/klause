@@ -1190,7 +1190,8 @@ internal class LpEngine(
     private val componentNodeCadence = LpComponentNodeCadence()
     internal val componentRepairFunding = LpComponentRepairFunding()
     private val automaticComponentReuse: Boolean
-        get() = params.lpPlan.componentReuse && componentReuseFunded && !sparseTrialActive
+        get() = params.lpPlan.componentReuse && componentReuseFunded && !sparseTrialActive &&
+            !componentRepairFunding.retired
     private fun automaticNodeComponentOwner(session: PropagationSession): Any? =
         if (automaticComponentReuse && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual &&
             cutPool.size == 0 && cpAdapter.hasFixedNodeLayout(session)
@@ -1362,7 +1363,8 @@ internal class LpEngine(
         requestedPlan.componentOwnership || rootQueryPolicy != LpRootQueryPolicy.SHARED_WORK
 
     private val separateNodePreparation: Boolean get() =
-        (requestedPlan.componentReuse && componentReuseFunded) || ordinarySeparateNodePreparation
+        (requestedPlan.componentReuse && componentReuseFunded && !componentRepairFunding.retired) ||
+            ordinarySeparateNodePreparation
 
     internal val measuresRootQueries: Boolean get() = sparseTrialActive ||
         rootQueryPolicy == LpRootQueryPolicy.INTERRUPTED_WORK ||

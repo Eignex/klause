@@ -13,7 +13,13 @@ internal const val COMPONENT_REPAIR_STARTING_WORK = 8_000_000L
 
 internal class LpComponentRepairFunding {
     private var spent = 0L
-    val available: Boolean get() = spent < COMPONENT_REPAIR_STARTING_WORK
+    var retired: Boolean = false
+        private set
+
+    fun allowRepair(): Boolean {
+        if (spent >= COMPONENT_REPAIR_STARTING_WORK) retired = true
+        return !retired
+    }
 
     fun observe(work: Long) {
         spent += minOf(work, Long.MAX_VALUE - spent)
@@ -44,7 +50,7 @@ internal val LpEngine.numericalComponentAdmission: LpComponentAdmission
         override val basisWorkLimit = 8_000_000L
         override val ownerMergeWork = componentReuseMergeWork()
 
-        override fun allowStructuralRepair(): Boolean = componentRepairFunding.available
+        override fun allowStructuralRepair(): Boolean = componentRepairFunding.allowRepair()
 
         override fun observeStructuralRepair(work: Long) {
             componentRepairFunding.observe(work)
