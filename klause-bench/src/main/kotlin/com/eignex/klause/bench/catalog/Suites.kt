@@ -681,6 +681,7 @@ internal object Suites {
         license = "SATLIB-style (public benchmarks)"
         vendored("php4", Category.UNSAT, Expected.Unsat)
         vendored("php3", Category.UNSAT, Expected.Unsat)
+        vendored("overlapping-signed-conflicts", Category.UNSAT, Expected.Unsat)
         vendored("implication-chain", Category.SAT, Expected.Sat)
         vendored("bipartite-2col", Category.SAT, Expected.Sat)
         vendored("random3sat-20-80", Category.SAT, Expected.Sat)
@@ -706,6 +707,7 @@ internal object Suites {
         license = "internal"
         vendored("setcover-tiny", Category.PACKING, Expected.Sat)
         vendored("pb-cardinality", Category.SAT, Expected.Sat)
+        vendored("overlapping-signed-conflicts", Category.OPTIMIZATION, Expected.Opt(-1L))
         vendored(
             "sporttournament06",
             Category.OPTIMIZATION,

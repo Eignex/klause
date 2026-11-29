@@ -313,7 +313,12 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         lpDirectionalAdvice?.let { out = out.copy(lpDirectionalAdvice = it) }
         lpVariableShaving?.let { out = out.copy(lpPlan = out.lpPlan.copy(variableShaving = it)) }
         lpPruneHulls?.let { out = out.copy(lpPlan = out.lpPlan.copy(pruneHulls = it)) }
-        lpRootCuts?.let { out = out.copy(lpPlan = out.lpPlan.copy(rootCutHarvest = it)) }
+        lpRootCuts?.let {
+            // Benchmark opt-in for testing separators with the same explicitly seated Boolean LP.
+            val plan = if (it) out.lpPlan.copy(bounding = true, cuts = true, learn = true,
+                gomory = false, mir = false, branching = false, rootBudgetFraction = 0.0) else out.lpPlan
+            out = out.copy(lpPlan = plan.copy(rootCutHarvest = it))
+        }
         pbLearning?.let { out = out.copy(pbLearning = it) }
         integerRowLearning?.let { out = out.copy(integerRowLearning = it) }
         integerRowAdmission?.let { out = out.copy(integerRowAdmission = it) }
