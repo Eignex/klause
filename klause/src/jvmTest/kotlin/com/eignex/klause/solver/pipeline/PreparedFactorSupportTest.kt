@@ -103,7 +103,8 @@ class PreparedFactorSupportTest(
         val selected = FactorProjectionProviders.Default.prepare(source)
         val nativeOnly = setOf("exactRealEquality", "xor", "gaussianXor", "reifiedCardinality", "allDifferentTuples",
             "globalCardinality", "nValue", "sort", "valuePrecede", "lexLess", "inverse",
-            "symmetricAllDifferent", "circuit", "cumulative", "diffn", "table", "regular", "mdd", "symmetryHandling")
+            "symmetricAllDifferent", "circuit", "rootedTree", "cumulative", "diffn", "table", "regular", "mdd",
+            "symmetryHandling")
         val kind = name.substringBeforeLast("-")
         val completeEncoding = kind !in nativeOnly
         assertEquals(completeEncoding, selected.encoder(0, EncodingTarget.POLYNOMIAL).enforcesSource)
