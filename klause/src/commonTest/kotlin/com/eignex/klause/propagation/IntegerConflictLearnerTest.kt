@@ -52,40 +52,42 @@ import kotlin.test.assertTrue
 class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     @Test
     fun `an integer conflict after blocking a model should keep the clause fallback`() {
-        val native = PropagationSession(
-            Problem(0, 3, arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
-                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            )),
-            pbLearning = false,
-        ).apply { enableIntegerRowLearning() }
-        val conflictingBranch = SearchDecision.IntAtLeast(0, 2)
-        var modelReturned = false
-        val cp = CpSearchComponent(native, branching = CpBranching { session, sourceIntId ->
-            val target = session.intDomain(2)
-            val x = session.intDomain(0)
-            when {
-                modelReturned && target.min <= 7 && target.max > 7 ->
-                    listOf(SearchDecision.IntAtMost(2, 7), SearchDecision.IntAtLeast(2, 8))
-                modelReturned && x.min < 2 && x.max >= 2 ->
-                    listOf(conflictingBranch, SearchDecision.IntAtMost(0, 1))
-                else -> CpBranching.Middle.alternatives(session, sourceIntId)
-            }
-        })
-        val search = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
-        var learned: ConflictAnalyzer.AnalysisResult? = null
-        val run = search.openRun(0, modelContinuation = SearchModelContinuation.BlockAtRoot,
-            observer = object : SearchRunObserver {
-                override fun onConflict(decision: SearchDecision?) {
-                    if (decision == conflictingBranch) learned = cp.lastConflict?.learnedClause
+        for (booleans in 0..1) {
+            val native = PropagationSession(
+                Problem(booleans, 3, arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+                    Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                    Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                )),
+                pbLearning = booleans != 0,
+            ).apply { enableIntegerRowLearning() }
+            val conflictingBranch = SearchDecision.IntAtLeast(0, 2)
+            var modelReturned = false
+            val cp = CpSearchComponent(native, branching = CpBranching { session, sourceIntId ->
+                val target = session.intDomain(2)
+                val x = session.intDomain(0)
+                when {
+                    modelReturned && target.min <= 7 && target.max > 7 ->
+                        listOf(SearchDecision.IntAtMost(2, 7), SearchDecision.IntAtLeast(2, 8))
+                    modelReturned && x.min < 2 && x.max >= 2 ->
+                        listOf(conflictingBranch, SearchDecision.IntAtMost(0, 1))
+                    else -> CpBranching.Middle.alternatives(session, sourceIntId)
                 }
             })
-        assertIs<SearchRunEvent.Satisfied>(run.next())
-        modelReturned = true
+            val search = SearchSession(listOf(cp), atoms = SearchAtomRegistry(booleans))
+            var learned: ConflictAnalyzer.AnalysisResult? = null
+            val run = search.openRun(booleans, modelContinuation = SearchModelContinuation.BlockAtRoot,
+                observer = object : SearchRunObserver {
+                    override fun onConflict(decision: SearchDecision?) {
+                        if (decision == conflictingBranch) learned = cp.lastConflict?.learnedClause
+                    }
+                })
+            assertIs<SearchRunEvent.Satisfied>(run.next())
+            modelReturned = true
 
-        assertIs<SearchRunEvent.Satisfied>(run.next())
+            assertIs<SearchRunEvent.Satisfied>(run.next())
 
-        assertIs<ConflictAnalyzer.AnalysisResult.Learned>(learned)
+            assertIs<ConflictAnalyzer.AnalysisResult.Learned>(learned)
+        }
     }
 
     @Test
