@@ -625,7 +625,17 @@ scans. Its window scratch belongs to one fire, so interruption discards that scr
 and leaves the factor queued to rebuild it. Completed deductions and their historical
 reasons survive; an incomplete fixpoint supplies no LP rounding witness or refutation.
 
-Global cardinality stores its flow graph in paired forward and reverse edges.
+An open global cardinality with one cover entry and mandatory inputs tracks
+definite and possible occurrences directly. Each distinct input contributes its
+multiplicity when pinned to the value or when its domain still contains the
+value. The count bounds exclude an input when its multiplicity exceeds the
+remaining upper slack and require it when removing that multiplicity would
+violate the lower bound. Integer events update trailed membership and count
+totals. Reasons cite the contributing pins or exclusions and the relevant
+variable-count bound. A resumed fire recounts membership if interruption
+invalidated a drained delta.
+
+Flow-based global cardinality stores its graph in paired forward and reverse edges.
 Their residual capacities sum to the current edge capacity, and the reverse
 capacity records the assigned flow. Rebuilt graphs reuse their edge storage.
 Without presence or outside-cover choices, the root graph keeps choice and count
