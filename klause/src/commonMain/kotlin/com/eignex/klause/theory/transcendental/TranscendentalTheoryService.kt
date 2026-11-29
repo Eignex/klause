@@ -220,7 +220,8 @@ internal class TranscendentalTheoryService(
         strict: List<PolynomialRealFormula>,
     ): QfNraQuery = QfNraQuery(
         PolynomialRealFormula.And(listOf(polynomialProposal(formula, transcendental)) + strict),
-        source.boolCount, source.numericCount, QfNraParams(stop, polynomialLimits = polynomialLimits), condition.rational,
+        source.boolCount, source.numericCount, QfNraParams(stop, polynomialLimits = polynomialLimits),
+        condition.rational,
     )
 
     private fun prepareRegionCompletion(
