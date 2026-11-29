@@ -139,6 +139,8 @@ internal class InversePropagator(
         }
         fun fChanged(i: Int) = full || fDirty[i]
         fun gChanged(j: Int) = full || gDirty[j]
+        // Root exclusions can use compact hole history when no trail reason is needed.
+        val compactRoot = disjoint && !state.undoLogging && state.currentLevel == 0 && state.undo.size == 0
         fun pair(i: Int, gIdx: Int): Boolean {
             val jVal = gIdx.toLong() + gOffset
             val iVal = i.toLong() + fOffset
@@ -146,13 +148,13 @@ internal class InversePropagator(
             val gHas = iVal in state.intDomains[g[gIdx]]
             // Each direction rests on the one membership the other side lacks.
             if (fHas && !gHas) {
-                val ant = intArrayOf(Lit.make(state.atomVarEq(g[gIdx], iVal), true))
+                val ant = if (compactRoot) null else intArrayOf(Lit.make(state.atomVarEq(g[gIdx], iVal), true))
                 if (!state.excludeIntValue(f[i], jVal, ant)) {
                     cache.conflictVars = intArrayOf(f[i], g[gIdx])
                     return false
                 }
             } else if (!fHas && gHas) {
-                val ant = intArrayOf(Lit.make(state.atomVarEq(f[i], jVal), true))
+                val ant = if (compactRoot) null else intArrayOf(Lit.make(state.atomVarEq(f[i], jVal), true))
                 if (!state.excludeIntValue(g[gIdx], iVal, ant)) {
                     cache.conflictVars = intArrayOf(f[i], g[gIdx])
                     return false

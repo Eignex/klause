@@ -30,6 +30,25 @@ import kotlin.test.assertTrue
 class InversePropagatorTest {
 
     @Test
+    fun `a mirrored root Hall deletion should need no trail explanation`() {
+        val full = IntDomain(0, 3)
+        val hall = IntDomain(0, 2).excludeValue(1)
+        val other = IntDomain(1, 2)
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 8,
+            intDomains = arrayOf(hall, full, full, hall, full, other, full, other),
+            factors = arrayOf<Factor>(Inverse(intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7))),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+
+        assertNull(state.runToFixpoint(allFactors = true))
+
+        assertFalse(1L in state.intDomains[6])
+        assertNull(state.holeReasonFor(6, 1))
+    }
+
+    @Test
     fun `a mirrored Hall deletion should cite the forward exclusion`() {
         val problem = Problem(
             numBoolVars = 0,
