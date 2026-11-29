@@ -78,7 +78,7 @@ internal class QuadraticSourceRelaxation(
             val conditioned = condition.apply(formula, boolCount, numericCount, arithmetic::step)
             tryPolynomialIntegerRecession(
                 conditioned, objective, assignment, integers, arithmetic,
-                QuadraticControl(numerical, maximumMatrixCells = params.maximumMatrixCells),
+                QuadraticControl(numerical, maximumMatrixCells = limits.optionalMatrixCells),
             )
         } catch (_: QuadraticInterrupted) {
             null
@@ -124,7 +124,7 @@ internal class QuadraticSourceRelaxation(
                 val convex = try {
                     tryConvexPolynomialOptimum(
                         conditioned, objective, boolCount, numericCount, condition.bools, arithmetic,
-                        QuadraticControl(numerical, maximumMatrixCells = params.maximumMatrixCells),
+                        QuadraticControl(numerical, maximumMatrixCells = limits.optionalMatrixCells),
                     )
                 } catch (stop: QuadraticInterrupted) {
                     if (stop.reason != QuadraticStop.MATRIX_LIMIT) throw stop
