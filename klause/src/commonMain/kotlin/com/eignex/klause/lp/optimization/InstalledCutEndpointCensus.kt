@@ -35,7 +35,7 @@ internal class InstalledCutEndpointCensus(
     private val source get() = query.context
     private val originalProofs = ArrayList<SourceDerivation>()
     private val originalRows = ArrayList<ExactRationalInequality>()
-    private val zeroObjective = List(query.coordinates.size) { BigFraction.ZERO }
+    private val originalPositions = HashMap<String, Int>()
     private var sample = 0
 
     private fun count(stage: String) = observe(stage, 1L)
@@ -61,7 +61,8 @@ internal class InstalledCutEndpointCensus(
         }
         for ((id, cited) in query.cited.withIndex()) {
             if (stop()) return
-            if (id !in query.inactive && cited.second is SourceDerivation.Premise) {
+            if (id < template.numeric.premiseCount && id !in query.inactive && cited.second is SourceDerivation.Premise) {
+                originalPositions[(cited.second as SourceDerivation.Premise).id] = originalProofs.size
                 originalProofs += cited.second
                 originalRows += query.rows[id]
             }
@@ -138,15 +139,27 @@ internal class InstalledCutEndpointCensus(
         val pinRows = pins.map { it.row() }
         val base = originalRows + pinRows
         val strengthened = base + cutRows
+        val uncompressed = originalRows + cutRows
         count("EndpointQueries")
         observe("Sample${index}SeedCutId", seedCut.toLong())
         observe("Sample${index}Pins", pins.size.toLong())
         println("FINITE_CUT_ENDPOINTS sample=$index seedCut=$seedCut pins=${renderPins(pins)}")
-        val guidance = guide(strengthened, zeroObjective, condition)
+        val compact = compact(uncompressed, pins) ?: return false
+        observe("CompactCoordinates", compact.size.toLong())
+        observe("CompactRows", compact.rows.size.toLong())
+        val guidance = if (compact.conflict == null && compact.size != 0) {
+            guide(compact.rows, List(compact.size) { BigFraction.ZERO }, condition, 30)
+        } else null
         guidance?.termination?.let { count("SelectedTermination${it.name}") }
-        val weights = guidance?.coordinateConflictWeights ?: guidance?.result?.conflictWeights
+        val compactWeights = guidance?.coordinateConflictWeights ?: guidance?.result?.conflictWeights
+        val weights = if (compact.conflict != null) {
+            val direct = MutableList(uncompressed.size) { BigFraction.ZERO }
+            direct[compact.conflict] = BigFraction.ONE
+            lift(direct, uncompressed, pins)
+        } else compactWeights?.let { compact.lift(it, uncompressed.size) }?.let { lift(it, uncompressed, pins) }
         if (weights == null) {
-            val point = guidance?.point
+            if (compactWeights != null) count("CompactLiftDeclined")
+            val point = guidance?.point?.let(compact::expand)
             if ((point != null && point.satisfiesSourceRows(strengthened, stop) && !stop()) ||
                 exactPoint(strengthened, pins) != null) count("CheckedStrengthenedFeasible")
             else count("StrengthenedUnresolved")
@@ -160,7 +173,10 @@ internal class InstalledCutEndpointCensus(
         count("CheckedWithInstalledSupport")
         observe("Sample${index}SupportingPins", proof.pins.size.toLong())
         observe("Sample${index}SupportingCuts", proof.support.size.toLong())
-        val parent = exactPoint(base, pins)
+        val parent = exactPoint(base, pins) ?: if (proof.pins.size < pins.size && !stop()) {
+            count("SupportingParentCheck")
+            exactPoint(originalRows + proof.pins.map { it.row() }, proof.pins)
+        } else null
         if (parent == null) {
             count("ParentPointUnavailable")
             return false
@@ -179,6 +195,42 @@ internal class InstalledCutEndpointCensus(
         println("FINITE_CUT_ENDPOINT_PROOF sample=$index seedCut=$seedCut pins=${renderPins(proof.pins)} " +
             "cutWeights=$cutWeights rowWeights=$allWeights point=$coordinates")
         return true
+    }
+
+    private fun lift(
+        weights: List<BigFraction>,
+        rows: List<ExactRationalInequality>,
+        pins: List<Pin>,
+    ): List<BigFraction>? {
+        if (weights.size != rows.size || weights.any { it < BigFraction.ZERO }) return null
+        val byColumn = IntArray(query.coordinates.size) { -1 }
+        for ((index, pin) in pins.withIndex()) byColumn[pin.column] = index
+        val residual = MutableList(pins.size) { BigFraction.ZERO }
+        val result = MutableList(rows.size + pins.size) { BigFraction.ZERO }
+        for ((index, weight) in weights.withIndex()) {
+            if (stop()) return null
+            if (weight.isZero) continue
+            val target = if (index < originalRows.size) index else index + pins.size
+            result[target] += weight
+            val row = rows[index]
+            budget.observe(conflictCertification = 1L + row.columns.size)
+            for ((columnIndex, column) in row.columns.withIndex()) {
+                val fixed = byColumn[column]
+                if (fixed >= 0) residual[fixed] += weight * row.coefficients[columnIndex]
+            }
+        }
+        for ((index, pin) in pins.withIndex()) {
+            if (stop()) return null
+            val coefficient = residual[index]
+            if (coefficient.isZero) continue
+            val upper = coefficient < BigFraction.ZERO
+            val bound = if (upper == pin.upper) originalRows.size + index else {
+                val coordinate = query.coordinates[pin.column]
+                originalPositions["int/${coordinate.id}/${if (upper) "upper" else "lower"}"] ?: return null
+            }
+            result[bound] += if (upper) coefficient.negated() else coefficient
+        }
+        return result
     }
 
     private fun combine(
@@ -230,13 +282,14 @@ internal class InstalledCutEndpointCensus(
         rows: List<ExactRationalInequality>,
         costs: List<BigFraction>,
         condition: SourceCondition,
+        advances: Int = 10,
     ): LinearAuthorityLpGuidance? {
         budget.observe(preparation = 1L + rows.size + costs.size)
         funding.charge(0L, 256L + 8L * (rows.size + costs.size))
         val owner = LinearAuthorityLp(budget, retain = true, guidancePolicy = policy)
         try {
             val scope = source.scope.copy(condition = condition)
-            repeat(10) {
+            repeat(advances) {
                 if (stop()) return null
                 val guidance = owner.advance(rows, costs, BigFraction.ZERO, scope, stop,
                     emptySet(), unconditionalRows = true) ?: return null
@@ -250,6 +303,16 @@ internal class InstalledCutEndpointCensus(
     }
 
     private fun exactPoint(rows: List<ExactRationalInequality>, pins: List<Pin>): List<BigFraction>? {
+        val compact = compact(rows, pins) ?: return null
+        if (compact.conflict != null) return null
+        val small = if (compact.size == 0) emptyList() else sourceLpPoint(compact.rows, compact.size, budget, stop)
+            ?: return null
+        val point = compact.expand(small) ?: return null
+        budget.observe(refinement = query.coordinates.size + rows.sumOf { 1L + it.columns.size })
+        return point.takeIf { !stop() && it.satisfiesSourceRows(rows, stop) && !stop() }
+    }
+
+    private fun compact(rows: List<ExactRationalInequality>, pins: List<Pin>): CompactEndpoint? {
         if (stop()) return null
         val coordinates = query.coordinates.size
         val fixed = arrayOfNulls<BigFraction>(coordinates)
@@ -257,7 +320,8 @@ internal class InstalledCutEndpointCensus(
         var size = 0
         val columns = IntArray(coordinates) { column -> if (fixed[column] == null) size++ else -1 }
         val reduced = ArrayList<ExactRationalInequality>()
-        for (row in rows) {
+        val positions = ArrayList<Int>()
+        for ((rowIndex, row) in rows.withIndex()) {
             val work = 1L + row.columns.size
             budget.observe(preparation = work)
             funding.charge(0, 64L + 32L * work)
@@ -273,13 +337,33 @@ internal class InstalledCutEndpointCensus(
                     coefficients += coefficient
                 } else rhs -= value * coefficient
             }
-            if (ids.isNotEmpty()) reduced += ExactRationalInequality(ids.toIntArray(), coefficients, rhs, row.strict)
-            else if (rhs < BigFraction.ZERO || (rhs.isZero && row.strict)) return null
+            if (ids.isNotEmpty()) {
+                reduced += ExactRationalInequality(ids.toIntArray(), coefficients, rhs, row.strict)
+                positions += rowIndex
+            } else if (rhs < BigFraction.ZERO || (rhs.isZero && row.strict)) {
+                return CompactEndpoint(fixed, columns, size, reduced, positions, rowIndex)
+            }
         }
-        val small = sourceLpPoint(reduced, size, budget, stop) ?: return null
-        val point = List(coordinates) { fixed[it] ?: small[columns[it]] }
-        budget.observe(refinement = coordinates + rows.sumOf { 1L + it.columns.size })
-        return point.takeIf { !stop() && it.satisfiesSourceRows(rows, stop) && !stop() }
+        return CompactEndpoint(fixed, columns, size, reduced, positions, null)
+    }
+
+    private class CompactEndpoint(
+        private val fixed: Array<BigFraction?>,
+        private val columns: IntArray,
+        val size: Int,
+        val rows: List<ExactRationalInequality>,
+        private val positions: List<Int>,
+        val conflict: Int?,
+    ) {
+        fun expand(point: List<BigFraction>): List<BigFraction>? =
+            if (point.size == size) List(fixed.size) { fixed[it] ?: point[columns[it]] } else null
+
+        fun lift(weights: List<BigFraction>, size: Int): List<BigFraction>? {
+            if (weights.size != positions.size) return null
+            val original = MutableList(size) { BigFraction.ZERO }
+            for ((id, position) in positions.withIndex()) original[position] = weights[id]
+            return original
+        }
     }
 
     private fun binary(coordinate: SourceCoordinate): Boolean {
