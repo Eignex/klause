@@ -156,6 +156,10 @@ references need. Source factors remain the authority for every constraint.
 
 ### Arithmetic relations
 
+Comparison disjunctions normalize unit coefficients and strictness over exact
+integers. Comparisons that hold for every signed-word value satisfy the
+disjunction, and comparisons that hold for none drop out of it.
+
 Top-level `ne(dist(x,y),k)` with a constant integer `k` posts exact linear
 disequalities for the two signed differences, without materializing the distance.
 Zero needs one disequality; a negative distance is impossible, so its disequality
