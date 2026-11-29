@@ -339,8 +339,8 @@ internal class DiffnPropagator(
         }
     }
 
-    // A strict order cycle is impossible independently of the distance between live origin bounds.
-    // Follow it before publishing the sweep's bound, so different factors cannot circulate unit moves.
+    // Follow a strict order when it would tighten a bound from another Diffn bound. The next
+    // use of that bound can expose a cycle without waiting for endpoint exhaustion.
     @Suppress("LongParameterList")
     private fun sharedOrderConflict(
         state: PropagationState,
@@ -352,20 +352,36 @@ internal class DiffnPropagator(
     ): IntArray? {
         val axis = if (xAxis) x else y
         val changed = axis.origins[box]
-        if (!hasExternalOrigin(state, factor, changed)) return null
-        for (other in 0 until n) {
-            state.checkFiniteWork()
-            if (other == box) continue
-            val earlier = if (movedLower) other else box
-            val later = if (movedLower) box else other
-            if (forcesOrder(state, xAxis, earlier, later)) {
+        var checkedSharing = false
+        for (lower in LOWER_FIRST) {
+            val moved = if (lower) movedLower else movedUpper
+            if (!moved) continue
+            for (other in 0 until n) {
+                state.checkFiniteWork()
+                if (other == box) continue
+                val earlier = if (lower) other else box
+                val later = if (lower) box else other
+                if (!followsDiffnBound(state, axis, earlier, later, lower)) continue
+                if (!forcesOrder(state, xAxis, earlier, later)) continue
+                if (!checkedSharing) {
+                    if (!hasExternalOrigin(state, factor, changed)) return null
+                    checkedSharing = true
+                }
                 findOrderCycle(state, axis, earlier, later)?.let { return it }
-            }
-            if (movedLower && movedUpper && forcesOrder(state, xAxis, box, other)) {
-                findOrderCycle(state, axis, box, other)?.let { return it }
             }
         }
         return null
+    }
+
+    private fun followsDiffnBound(state: PropagationState, axis: Axis, earlier: Int, later: Int, lower: Boolean): Boolean {
+        val before = axis.origins[earlier]
+        val after = axis.origins[later]
+        val cause = if (lower) state.intMinReason[before] else state.intMaxReason[after]
+        if (cause < 0 || state.factorAt(cause) !is DiffnPropagator) return false
+        val a = state.intDomains[before]
+        val b = state.intDomains[after]
+        val size = axis.minimum(state, earlier)
+        return if (lower) beforeDiffnEnd(b.min, a.min, size) else beforeDiffnEnd(b.max, a.max, size)
     }
 
     private fun hasExternalOrigin(state: PropagationState, factor: Int, origin: Int): Boolean =
@@ -538,5 +554,6 @@ internal class DiffnPropagator(
 
     private companion object {
         const val EXPANDED = 2
+        val LOWER_FIRST = booleanArrayOf(true, false)
     }
 }

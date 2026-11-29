@@ -855,10 +855,10 @@ a factor without a repeated literal does no extra work.
 Diffn sweeps both origin axes against positive-area compulsory parts at the live
 minimum dimensions. The variable-size sweep also uses origin ranges that force
 overlap for every placement of an obstacle. This expansion requires fixed values
-for origins with shared roles within a factor. Before moving an origin shared
-across factors, the sweep checks whether a forced strict order closes a cycle of
-forced orders. Such a conflict cites the bounds and minimum sizes that exclude
-the other separations. Bound reasons reconstruct the blocked ranges at the
+for origins with shared roles within a factor. When a forced strict order would
+tighten a shared origin using a bound established by Diffn, the sweep checks
+for a cycle of forced orders. Such a conflict cites the bounds and minimum sizes
+that exclude the other separations. Bound reasons reconstruct the blocked ranges at the
 deduction's trail position and cite the origin bounds and size minima of the moving
 box and its obstacles. The variable-size pairwise check detects forced overlap
 even when neither box has a compulsory part. Strict boxes with a zero dimension
