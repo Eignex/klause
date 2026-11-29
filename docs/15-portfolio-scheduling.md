@@ -704,11 +704,11 @@ A pool with a core per arm reads no ALNS rank and is seated by the same rule. A 
 that runs out repeats its recipes on fresh seeds; the annotation, the core worker
 and ALNS never repeat. Seated arms count toward the configured pool size.
 
-An expanded single-core mixed optimization pool over discrete columns preserves
-the default-size prefix. After seating by role and rank, it replaces rank-filled
-local-search seats beyond that prefix with eligible complete recipes absent from
-the roster, in complete rank order. Each replacement uses the seed of its seat.
-Named recipe pools keep their selected ranks.
+An expanded single-core mixed optimization pool over discrete columns replaces
+rank-filled local-search seats with eligible complete recipes absent from the
+roster. It fills seats beyond the first-solution prefix before filling seats
+within it. Each seat keeps its seed and phase, and the lead heuristic and hybrid
+ALNS keep their role seats. Named recipe pools keep their selected ranks.
 
 Each rank is its catalog's credit order restricted to eligible recipes. Three leads
 depend on the model: clausal satisfaction ranks its balanced clause-only recipe and
@@ -722,7 +722,7 @@ optimization, local search first on satisfaction.
 Single-engine pools take the prefix of their engine's rank, without the scheduling
 lead; a backtrack-only pool of at least two arms gives the annotation its last slot.
 A curated sequential mixed optimization pool larger than the default searches for its
-first solution with the default roster and admits the remaining arms after the first
+first solution with a default-sized prefix and admits the remaining arms after the first
 incumbent.
 
 Portfolio statistics report each arm's seat as `role=` on its `arm.` line: the role

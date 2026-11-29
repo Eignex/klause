@@ -48,7 +48,7 @@ enum class EngineMix {
  * `arms < cores` [PortfolioBuilder.build] replicates the composed arms across the extra lanes with distinct
  * seeds.
  *
- * A curated single-core mixed optimization pool first searches with the default-sized pool. Additional
+ * A curated single-core mixed optimization pool first searches with a default-sized prefix. Additional
  * variants join after the first incumbent; an explicit pool uses every selected arm from the start.
  */
 data class PortfolioScenario(
@@ -233,7 +233,7 @@ internal object PortfolioComposition {
     ): List<WorkerConfig> = seated(scenario, facts).map { it.config }
 
     // A curated sequential mixed optimization pool larger than the default searches for its first solution with
-    // the default roster, which is its prefix.
+    // its first six positions.
     internal fun plan(scenario: PortfolioScenario, facts: ProblemFacts): PortfolioArmPlan {
         val seated = seated(scenario, facts)
         val deferred = scenario.cores == 1 && scenario.engine == EngineMix.MIXED && scenario.kind == Kind.COP &&
@@ -396,17 +396,18 @@ internal object PortfolioComposition {
             local.pinned || complete.pinned || seated.size <= PortfolioScenario.DEFAULT_ARMS
         ) return seated
 
-        // Keep the first-solution pool and the seeds of its complete siblings and of the later ranked arms.
+        // Retain the role seats and the seeds of all complete siblings in both phases.
         val usedLabels = seated.mapTo(HashSet()) { it.config.label }
         val unusedComplete = complete.repeating.asSequence().map { it.make() }
             .filter { usedLabels.add(it.label) }.iterator()
-        return seated.mapIndexed { index, arm ->
-            if (index >= PortfolioScenario.DEFAULT_ARMS && !arm.needed && arm.config is LocalSearchWorkerConfig &&
-                unusedComplete.hasNext()
-            ) {
-                declared(unusedComplete.next())
-            } else {
-                arm
+        val firstSolutionCount = PortfolioScenario.DEFAULT_ARMS
+        val positions = (firstSolutionCount until seated.size).asSequence() + (0 until firstSolutionCount).asSequence()
+        return seated.toMutableList().apply {
+            for (index in positions) {
+                val arm = this[index]
+                if (!arm.needed && arm.config is LocalSearchWorkerConfig && unusedComplete.hasNext()) {
+                    this[index] = declared(unusedComplete.next())
+                }
             }
         }
     }

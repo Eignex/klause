@@ -577,7 +577,7 @@ class PortfolioCompositionTest {
     }
 
     @Test
-    fun `a smaller roster should be a prefix of a larger one among pools with more arms than cores`() {
+    fun `pools without complete enrichment should preserve their default prefix`() {
         val cases = listOf(
             Kind.COP to ProblemFacts.assumed(Kind.COP),
             Kind.COP to ProblemFacts(ProblemFacts.assumed(Kind.COP).profile, booleanObjective = true) { false },
@@ -593,13 +593,15 @@ class PortfolioCompositionTest {
                 val large = PortfolioComposition.compose(scenario, facts).map { it.label }
 
                 assertEquals(arms, large.size)
-                assertEquals(small, large.take(small.size), "$kind cores=$cores arms=$arms")
+                if (cores > 1 || kind == Kind.CSP || facts.profile.realColumns) {
+                    assertEquals(small, large.take(small.size), "$kind cores=$cores arms=$arms")
+                }
             }
         }
     }
 
     @Test
-    fun `an expanded sequential optimization pool should search first with the default roster`() {
+    fun `an expanded sequential optimization pool should first search with a default sized prefix`() {
         val scenario = PortfolioScenario.sequential(Kind.COP, arms = 12)
 
         val plan = PortfolioComposition.plan(scenario, ProblemFacts.assumed(Kind.COP))
@@ -618,6 +620,18 @@ class PortfolioCompositionTest {
             listOf("selector-switch", "lp-aggressive", "linucb", "lp-lbtree", "free", "lp-conservative"),
             lateArms.map { assertIs<BacktrackWorkerConfig>(it).label },
         )
+    }
+
+    @Test
+    fun `expanded discrete optimization should retain initial role seats beside the additional complete worker`() {
+        val scenario = PortfolioScenario.sequential(Kind.COP, arms = 12)
+        val facts = ProblemFacts.assumed(Kind.COP)
+        val ordinary = PortfolioComposition.compose(scenario.copy(arms = PortfolioScenario.DEFAULT_ARMS), facts)
+
+        val plan = PortfolioComposition.plan(scenario, facts)
+
+        val expected = ordinary.map { it.label }.toMutableList().apply { this[4] = "domwdeg" }
+        assertEquals(expected, plan.arms.take(plan.firstSolutionCount).map { it.label })
     }
 
     @Test
