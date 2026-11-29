@@ -36,3 +36,11 @@ klause-generated-3828-v1/district-spectrum
 # Custody claim SHA-256: 014b2357fb3c1b1c7e389f0abbc3ac1ce9a93f8e998d238b1ccd2c7e1466bb2f
 klause-generated-4657-v3/canal-batches
 klause-generated-4657-v3/gauge-transfer
+
+# #4652 owns these branching confirmation families and their related encodings.
+klause-generated-4652-v1/harbor-slotting
+klause-generated-4652-v1/coolant-delivery
+
+# #4653 owns these proof-learning confirmation families and their related encodings.
+klause-generated-4653-v1/relay-budget
+klause-generated-4653-v1/storage-reservation
