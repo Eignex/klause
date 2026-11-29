@@ -78,6 +78,10 @@ non-interruptible factors, retained-level deductions or LP setup can overrun a
 slice. Local-search arms follow the
 [retained handle contract](13-neighborhoods.md#handles-and-exclusive-ownership).
 
+An open-integer quadratic assertion can retain its exact completion at the
+asserted level. Resuming it completes the same assertion before a decision is
+charged or an alternative is tried.
+
 Retained Boolean clause walks with definition repairs price scoring inspections
 alongside their native instructions. The scheduler passes both allowances through
 session-ownership and objective-coordinate wrappers and charges auxiliary work to
