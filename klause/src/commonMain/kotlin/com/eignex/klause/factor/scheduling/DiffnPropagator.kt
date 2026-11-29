@@ -106,9 +106,11 @@ internal class DiffnPropagator(
             add(link.sumFactor)
             if (link.offsetFactor >= 0) add(link.offsetFactor)
         }
-        for (axis in arrayOf(affineEnds.x, affineEnds.y)) for (bounds in axis) {
-            addProof(bounds?.linked)
-            addProof(bounds?.floor)
+        for (axis in arrayOf(affineEnds.x, affineEnds.y)) {
+            for (bounds in axis) {
+                addProof(bounds?.linked)
+                addProof(bounds?.floor)
+            }
         }
     }.toIntArray()
 
@@ -473,7 +475,13 @@ internal class DiffnPropagator(
         return null
     }
 
-    private fun followsDiffnBound(state: PropagationState, axis: Axis, earlier: Int, later: Int, lower: Boolean): Boolean {
+    private fun followsDiffnBound(
+        state: PropagationState,
+        axis: Axis,
+        earlier: Int,
+        later: Int,
+        lower: Boolean,
+    ): Boolean {
         val before = axis.origins[earlier]
         val after = axis.origins[later]
         val cause = if (lower) state.intMinReason[before] else state.intMaxReason[after]
