@@ -134,6 +134,7 @@ internal fun FlatZincCompiler.emitArrayBoolElement(c: FznConstraint, varArray: B
         val arr = LongArray(arrConst.size) { if (arrConst[it]) 1L else 0L }
         factors.add(Element(idx = idx, result = resultInt, arr = arr, arrIsVars = false, indexOffset = 1))
     }
+    booleanElementLookups.add(factors.last() as Element)
 }
 
 internal fun FlatZincCompiler.channelBoolsToInts(lits: IntArray, tag: String): IntArray = IntArray(lits.size) { i ->

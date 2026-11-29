@@ -460,6 +460,7 @@ internal object SolveCore {
                     preparation.constructionBakeElapsed,
                     common.diagnostic,
                 )
+                solvable.elementPreparationDiagnostics?.invoke(preparation.problem, common.diagnostic)
                 return
             }
 
