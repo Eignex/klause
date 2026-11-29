@@ -548,51 +548,59 @@ internal class GlobalCardinalityPropagator(
             superSource = cache.sSuperSource
             superSink = cache.sSuperSink
             requiredSSFlow = cache.sRequiredSSFlow
-            var needResolve = false
+            needFlowSolve = rescan
             val replay = requireNotNull(cache.assignmentReplay)
             val remainingTotal = remaining.toInt()
             val countsChanged = liveCountCapacities && !replay.countCapacitiesMatch(flow, lo, hi, remainingTotal)
             if (countsChanged) {
                 // Capacity increases can provide the residual paths needed to repair decreases.
                 replay.growCountCapacities(flow, lo, hi, remainingTotal)
-                needResolve = !cache.repairResidual { replay.setCountCapacities(flow, lo, hi, remainingTotal) }
+                if (!cache.repairResidual { replay.setCountCapacities(flow, lo, hi, remainingTotal) }) {
+                    flow.resetFlow()
+                    check(replay.setCountCapacities(flow, lo, hi, remainingTotal))
+                    needFlowSolve = true
+                }
             }
             var touchedFlow = countsChanged
+            val displaced = cache.displacedChoices
+            displaced.clear()
 
             // Only a variable whose domain shrank can have a newly-absent edge, so scanning the dirty
             // variables is complete.
             fun blockVar(i: Int) {
                 val d = state.intDomains[effectiveXs[i]]
                 for (k in 0 until m) {
-                    val e = xToCovEdgeIdx[i * m + k]
-                    if (e < 0 || cover[k] in d || flow.capacity(e) == 0) continue
-                    touchedFlow = true
-                    if (needResolve || !cache.repairResidual { flow.setCapacity(e, 0) }) {
-                        needResolve = true
+                    val slot = i * m + k
+                    val e = xToCovEdgeIdx[slot]
+                    if (e < 0 || cover[k] in d) continue
+                    if (flow.flowOf(e) > 0) {
+                        displaced.add(slot)
+                    } else if (flow.hasResidual(e)) {
+                        flow.blockUnassignedChoice(i, k, e)
                     } else {
-                        flow.coverResidual?.exclude(i, k)
+                        continue
                     }
+                    touchedFlow = true
                 }
             }
-            fun blockChangedChoices() {
-                if (rescan || xsHasDups || countsAliasScope) {
-                    for (i in 0 until n) blockVar(i)
-                } else {
-                    for (dv in dirty) {
-                        val i = xsIndexOf.getOrDefault(dv, -1)
-                        if (i >= 0) blockVar(i)
-                    }
-                }
-            }
-            if (!needResolve) blockChangedChoices()
-            if (needResolve) {
-                flow.resetFlow()
-                if (countsChanged) check(replay.setCountCapacities(flow, lo, hi, remainingTotal))
-                needResolve = false
-                blockChangedChoices()
-                check(!needResolve)
+            if (rescan || xsHasDups || countsAliasScope) {
+                for (i in 0 until n) blockVar(i)
             } else {
-                needFlowSolve = false
+                for (dv in dirty) {
+                    val i = xsIndexOf.getOrDefault(dv, -1)
+                    if (i >= 0) blockVar(i)
+                }
+            }
+            val single = displaced.size == 1 && !needFlowSolve
+            for (j in 0 until displaced.size) {
+                val slot = displaced[j]
+                val e = xToCovEdgeIdx[slot]
+                if (single && cache.repairResidual { flow.setCapacity(e, 0) }) {
+                    flow.coverResidual?.exclude(slot / m, slot % m)
+                } else {
+                    flow.withdrawChoice(replay, slot / m, slot % m, e)
+                    needFlowSolve = true
+                }
             }
             residualChanged = touchedFlow || rescan
         } else {
@@ -692,7 +700,9 @@ internal class GlobalCardinalityPropagator(
                     if (choice >= 0) flow.seedAssignment(replay, i, k, choice)
                 }
             }
-            val obtained = flow.maxFlow(superSource, superSink)
+            val obtained = cache.repairResidual {
+                flow.maxFlow(superSource, superSink, requiredSSFlow, repairing = flow.frozen)
+            }
             if (obtained < requiredSSFlow) {
                 val reach = flow.residualReachable(superSource)
                 state.propagatorFailures[this] =

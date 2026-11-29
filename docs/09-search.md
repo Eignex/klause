@@ -632,12 +632,13 @@ Without presence or outside-cover choices, the root graph keeps choice and count
 arcs on a fixed topology. It trails each pair's residual capacities, including
 zero capacity for an excluded choice. Variable count bounds change the capacity
 for each value's minimum and surplus and the total capacity for surplus flow.
-A higher minimum can first take flow from that value's surplus. Residual paths
-repair capacity decreases that displace flow. The path search polls the containing
-stop in bounded batches and applies each completed cycle atomically. An interrupted
-fire revisits the current domains and residual supports before reporting a fixpoint.
-If repair fails, the same graph recomputes a flow with the current capacities.
-Backtracking restores both the capacities and their flow.
+A higher minimum can first take flow from that value's surplus. A single excluded
+assignment can reroute along a residual cycle. Multiple excluded assignments release
+their supply and drain flow together, leaving a partial flow for one blocking-flow
+solve on the same graph. Path searches poll the containing stop and apply each
+completed path atomically. An interrupted fire revisits the current domains and
+completes the flow before filtering supports. Backtracking restores both capacities
+and flow.
 
 For dense variable-count graphs, the residual support check computes components
 on the cover values and the sink. Every variable has one incoming residual choice,

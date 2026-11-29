@@ -182,6 +182,28 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
         push(choice, 1)
     }
 
+    fun withdrawChoice(replay: GccAssignmentReplay, variable: Int, value: Int, choice: Int) {
+        val reverse = choice xor 1
+        if (capGet(reverse) > 0) {
+            val surplus = replay.aboveMinimum[value] xor 1
+            // Removing a complete path keeps the remaining flow feasible at its reduced value.
+            if (capGet(surplus) > 0) {
+                push(surplus, 1)
+                push(replay.remainingTotal xor 1, 1)
+            } else {
+                push(replay.minimum[value] xor 1, 1)
+            }
+            push(replay.supply[variable] xor 1, 1)
+            capSet(reverse, 0)
+        }
+        blockUnassignedChoice(variable, value, choice)
+    }
+
+    fun blockUnassignedChoice(variable: Int, value: Int, choice: Int) {
+        capSet(choice, 0)
+        coverResidual?.exclude(variable, value)
+    }
+
     private fun push(edge: Int, amount: Int) {
         capSet(edge, capGet(edge) - amount)
         capSet(edge xor 1, capGet(edge xor 1) + amount)
@@ -233,23 +255,25 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
     // residual-SCC filtering that reads the result.
     // Dinitz, "Algorithm for solution of a problem of maximum flow in networks with power estimation",
     // Soviet Math. Doklady 11, 1970.
-    fun maxFlow(source: Int, sink: Int): Int {
+    fun maxFlow(source: Int, sink: Int, required: Int, repairing: Boolean): Int {
         var total = 0
         val srcAdj = adj[source]
         for (k in 0 until srcAdj.size) total += flowOf(srcAdj[k])
         val level = this.level
         val iter = edgeIter
         val queue = bfsQueue
-        while (true) {
+        while (total < required) {
             level.fill(-1, 0, numNodes)
             level[source] = 0
             var qHead = 0
             var qTail = 0
             queue[qTail++] = source
-            while (qHead < qTail) {
+            // By the first sink discovery, every vertex in the preceding layer has a level.
+            while (qHead < qTail && level[sink] < 0) {
                 val u = queue[qHead++]
                 val neigh = adj[u]
                 for (k in 0 until neigh.size) {
+                    if (repairing) work.check()
                     val eIdx = neigh[k]
                     if (capGet(eIdx) <= 0) continue
                     val v = edgeTo[eIdx]
@@ -261,8 +285,8 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
             }
             if (level[sink] < 0) break
             iter.fill(0, 0, numNodes)
-            while (true) {
-                val pushed = blockingDfs(source, sink, Int.MAX_VALUE, level, iter)
+            while (total < required) {
+                val pushed = blockingDfs(source, sink, required - total, level, iter, repairing)
                 if (pushed == 0) break
                 total += pushed
             }
@@ -272,15 +296,17 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
 
     // The per-node cursor skips edges exhausted this phase, keeping the blocking flow linear in the edges.
     // Recursion depth is the level-graph height, a handful for the matching graph.
-    private fun blockingDfs(u: Int, sink: Int, limit: Int, level: IntArray, iter: IntArray): Int {
+    private fun blockingDfs(u: Int, sink: Int, limit: Int, level: IntArray, iter: IntArray, repairing: Boolean): Int {
         if (u == sink) return limit
+        if (level[u] == level[sink]) return 0
         val neigh = adj[u]
         while (iter[u] < neigh.size) {
+            if (repairing) work.check()
             val eIdx = neigh[iter[u]]
             val v = edgeTo[eIdx]
             val ce = capGet(eIdx)
             if (ce > 0 && level[v] == level[u] + 1) {
-                val pushed = blockingDfs(v, sink, if (limit < ce) limit else ce, level, iter)
+                val pushed = blockingDfs(v, sink, minOf(limit, ce), level, iter, repairing)
                 if (pushed > 0) {
                     capSet(eIdx, capGet(eIdx) - pushed)
                     capSet(eIdx xor 1, capGet(eIdx xor 1) + pushed)

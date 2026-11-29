@@ -6,6 +6,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.RevRef
+import com.eignex.util.collections.IntArrayList
 
 // Per-cover-index counts under the local-search assignment.
 internal class GccState(val counts: IntArray)
@@ -52,6 +53,7 @@ internal class GccPropCache(state: PropagationState, val cachedDoms: Array<IntDo
     var sSuperSink = 0
     var sRequiredSSFlow = 0
     var pXToCov = IntArray(0) // persistent i*m + k → edge id (-1 = no edge), spans root domains
+    val displacedChoices = IntArrayList()
 
     // Per-fire scratch for the rebuild path, grown on demand; no entry is read before it is written.
     private var excessBuf = IntArray(0)
@@ -59,7 +61,7 @@ internal class GccPropCache(state: PropagationState, val cachedDoms: Array<IntDo
     private var xToOtherBuf = IntArray(0)
     private var sccIdBuf = IntArray(0)
 
-    inline fun repairResidual(repair: () -> Boolean): Boolean = try {
+    inline fun <T> repairResidual(repair: () -> T): T = try {
         repair()
     } catch (interrupted: FinitePropagationInterrupted) {
         // The drained delta may contain unprocessed choices and completed repairs still need filtering.
