@@ -12,6 +12,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.FinitePropagationInterrupted
+import com.eignex.klause.propagation.GuardedIntegerSource
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -29,6 +30,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DifferenceSystemPropagatorTest {
@@ -127,31 +129,33 @@ class DifferenceSystemPropagatorTest {
         assertEquals(previousLongest, session.intDomain(longest))
     }
 
+    private fun packingObjective() = parseFlatZinc(
+            """
+            var 0..20: start;
+            var 0..30: finish;
+            var 2..30: width;
+            var 1..25: height;
+            var 0..30: maxWidth;
+            var 0..25: maxHeight;
+            var -25..30: delta;
+            var 0..30: gap;
+            var 0..80: score;
+            var bool: separation;
+            constraint int_lin_eq([1,1,-1], [start,width,finish], 0);
+            constraint int_lin_le_reif([1,-1], [start,finish], -7, separation);
+            constraint fzn_diffn([start,30], [0,0], [width,2], [2,2]);
+            constraint array_int_maximum(maxWidth, [width,3]);
+            constraint array_int_maximum(maxHeight, [height,1]);
+            constraint int_lin_eq([1,-1,-1], [maxWidth,maxHeight,delta], 0);
+            constraint int_abs(delta, gap);
+            constraint int_lin_eq([1,1,1,-1], [maxWidth,maxHeight,gap,score], 0);
+            solve minimize score;
+        """.trimIndent(),
+)
+
     @Test
     fun `a packing objective should count the larger extent twice`() {
-        val input = parseFlatZinc(
-            """
-                var 0..20: start;
-                var 0..30: finish;
-                var 2..30: width;
-                var 1..25: height;
-                var 0..30: maxWidth;
-                var 0..25: maxHeight;
-                var -25..30: delta;
-                var 0..30: gap;
-                var 0..80: score;
-                var bool: separation;
-                constraint int_lin_eq([1,1,-1], [start,width,finish], 0);
-                constraint int_lin_le_reif([1,-1], [start,finish], -7, separation);
-                constraint fzn_diffn([start,30], [0,0], [width,2], [2,2]);
-                constraint array_int_maximum(maxWidth, [width,3]);
-                constraint array_int_maximum(maxHeight, [height,1]);
-                constraint int_lin_eq([1,-1,-1], [maxWidth,maxHeight,delta], 0);
-                constraint int_abs(delta, gap);
-                constraint int_lin_eq([1,1,1,-1], [maxWidth,maxHeight,gap,score], 0);
-                solve minimize score;
-            """.trimIndent(),
-        )
+        val input = packingObjective()
         val score = input.intVarsByName.getValue("score")
         val width = input.intVarsByName.getValue("maxWidth")
         val guard = input.boolVarsByName.getValue("separation")
@@ -167,6 +171,32 @@ class DifferenceSystemPropagatorTest {
         assertEquals(listOf(Lit.make(state.atomVarGe(width, 7L), false)), reason.toList())
         session.popLast()
         assertEquals(root, session.intDomain(score))
+    }
+
+    @Test
+    fun `arithmetic learning should distinguish original and derived packing objective bounds`() {
+        val input = packingObjective()
+        val score = input.intVarsByName.getValue("score")
+        val width = input.intVarsByName.getValue("maxWidth")
+        val height = input.intVarsByName.getValue("maxHeight")
+        val gap = input.intVarsByName.getValue("gap")
+        val guard = input.boolVarsByName.getValue("separation")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        assertIs<PropagationResult.Implied>(session.pinBool(guard, true))
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(width, 8L))
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(height, 5L))
+        val state = session.explanationState
+        val factor = state.intMaxReason[score]
+        val original = assertNotNull(state.intMaxAntecedents[score])
+        val derived = assertNotNull(state.intMinAntecedents[score])
+        assertEquals(factor, state.intMinReason[score])
+        val sources = GuardedIntegerSource(state)
+
+        val source = sources.source(factor, forBoundReason = true, marker = original)
+
+        assertTrue(gap in assertNotNull(source).variables)
+        assertNull(sources.source(factor, forBoundReason = true, marker = derived))
     }
 
     @Test

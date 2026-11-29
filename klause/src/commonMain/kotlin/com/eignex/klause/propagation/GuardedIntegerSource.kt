@@ -24,7 +24,7 @@ import com.eignex.util.numbers.subExact
 internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int): Boolean =
     factorId in 0 until totalFactorCount && when (factorAt(factorId)) {
         is LinearPropagator, is WideLinearPropagator, is ReifiedLinearPropagator,
-        is WideReifiedLinearPropagator, is ElementPropagator -> true
+        is WideReifiedLinearPropagator, is ElementPropagator, is EnclosurePropagator -> true
         is LearnedIntegerPropagator -> integerRowReuse
         else -> false
     }
@@ -58,8 +58,26 @@ internal class GuardedIntegerSource(
         return null
     }
 
-    fun source(factorId: Int, trail: Int = state.undo.size, forBoundReason: Boolean = false): IntegerSourceRow? {
+    fun source(
+        factorId: Int,
+        trail: Int = state.undo.size,
+        forBoundReason: Boolean = false,
+        marker: IntArray? = null,
+    ): IntegerSourceRow? {
         budget.spend()
+        if (factorId in 0 until state.baseFactorCount) {
+            val enclosure = state.factorAt(factorId) as? EnclosurePropagator
+            if (enclosure != null) {
+                // Derived bounds have eager clauses. Only a marker from the original row can justify
+                // an arithmetic endpoint substitution even when both were fired under the same id.
+                val original = if (forBoundReason) {
+                    isLazyReason(marker) && marker != null && marker.size == LAZY_PAYLOAD + 6 && marker[1] == factorId
+                } else {
+                    !enclosure.failedEnclosure(state, factorId)
+                }
+                if (!original) return decline("enclosure-reason", factorId)
+            }
+        }
         if (forBoundReason && factorId in 0 until state.baseFactorCount && state.problem.factors[factorId] is Element) {
             return decline("element-support-reason", factorId)
         }
@@ -126,8 +144,11 @@ internal class GuardedIntegerSource(
                     return IntegerSourceRow(source)
                 }
                 val constants = original.integerConstants ?: return decline("constants", factorId)
-                val source = state.factorAt(factorId) as? LinearPropagator
-                    ?: return decline("projection-kind", factorId)
+                val source = when (val projection = state.factorAt(factorId)) {
+                    is EnclosurePropagator -> projection.original
+                    is LinearPropagator -> projection
+                    else -> return decline("projection-kind", factorId)
+                }
                 if (source.boolVars.isNotEmpty() || source.op == LinearOp.NE || source.op != original.op ||
                     source.bound != constants.bound || !source.vars.contentEquals(original.vars) ||
                     !source.coeffs.contentEquals(constants.coeffs)) {
