@@ -46,6 +46,21 @@ class CircuitMoveCompletionTest {
             move is Move.Compound && state.netDelta(move) == 0L
         })
     }
+
+    @Test
+    fun `relocation should preserve an independent variable after the center changes`() {
+        val fixture = Schedule()
+        val state = fixture.open()
+        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
+
+        state.apply(Move.IntSet(fixture.unrelated, 37))
+        state.moveSink.clear()
+        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
+        val move = assertNotNull(state.moveSink.list.firstOrNull { state.netDelta(it) == 0L })
+        state.apply(move)
+
+        assertEquals(37L, state.assignment.intValue(fixture.unrelated))
+    }
 }
 
 // The two successor patterns from ATP Stage 2 instance 1, with common arcs fixed.
@@ -84,6 +99,7 @@ private class Schedule {
     val start = IntArray(old.size)
     private val totals = Array(old.size) { IntArray(15) }
     private val selectors: IntArray
+    val unrelated = column(12, IntDomain(0, 100))
     val objective: Int
 
     init {

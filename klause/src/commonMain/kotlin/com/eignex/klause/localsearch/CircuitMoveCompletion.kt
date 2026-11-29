@@ -6,8 +6,10 @@ import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.FixedTourCompletion
 import com.eignex.klause.factor.circuit.SuccessorRelocation
+import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.PROPAGATION_PREPARATION_BATCH_SIZE
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.SingleIntObjective
@@ -23,13 +25,11 @@ internal class CircuitMoveCompletion private constructor(
     private val accounting: WorkMeter?,
 ) {
     private var assumptions = Assumptions.None
+    private var revision = -1L
     private val recent by lazy(LazyThreadSafetyMode.NONE) { LinkedHashMap<Tour, Sample?>() }
-    private val completion by lazy(LazyThreadSafetyMode.NONE) {
-        val model = state.model
-        val projection = model.selection?.let { PropagationProblem(model.problem, it) }
-            ?: PropagationProblem(model.problem)
-        FixedTourCompletion(projection, objective)
-    }
+    private var projectionSteps: Iterator<PropagationProblem?>? = null
+    private var completion: FixedTourCompletion? = null
+    private var funded: Boolean? = null
 
     fun propose(
         factorId: Int,
@@ -40,8 +40,9 @@ internal class CircuitMoveCompletion private constructor(
         cancellation: ExecutionControl,
     ): Boolean {
         if (cancellation()) return false
-        if (assumptions !== state.assumptions) {
+        if (assumptions !== state.assumptions || revision != state.assignmentRevision) {
             assumptions = state.assumptions
+            revision = state.assignmentRevision
             recent.clear()
         }
         val relocated = successors.copyOf().also(relocation::applyTo)
@@ -52,13 +53,14 @@ internal class CircuitMoveCompletion private constructor(
         val tour = Tour(factorId, relocated)
         val hasOwners = state.seeding.ownerInt != null
         val sample = if (!hasOwners && tour in recent) recent[tour] else {
+            val repair = prepare(cancellation) ?: return false
             val retained = IntArrayList()
             if (hasOwners) {
                 for (v in state.rootDomains.indices) {
                     if (!sink.allowsDefinedInt(v) && !assumptions.isFrozenInt(v)) retained.add(v)
                 }
             }
-            val point = completion.complete(
+            val point = repair.complete(
                 variables, relocated, state.assignment, assumptions, retained.toIntArray(),
                 cancellation, accounting,
             )
@@ -76,6 +78,44 @@ internal class CircuitMoveCompletion private constructor(
         if (parts.size < 2) return false
         sink.addCompound(parts)
         return true
+    }
+
+    private fun prepare(cancellation: ExecutionControl): FixedTourCompletion? {
+        completion?.let { return it }
+        val model = state.model
+        if (funded == null) funded = admitsProjection(cancellation)
+        if (funded != true) return null
+        val steps = projectionSteps ?: PropagationProblem.preparation(model.problem, model.selection).also {
+            projectionSteps = it
+        }
+        while (!cancellation()) {
+            val projection = steps.next()
+            accounting?.charge(PROPAGATION_PREPARATION_BATCH_SIZE.toLong())
+            if (projection != null) {
+                projectionSteps = null
+                return FixedTourCompletion(projection, objective).also { completion = it }
+            }
+        }
+        return null
+    }
+
+    private fun admitsProjection(cancellation: ExecutionControl): Boolean? {
+        val model = state.model
+        var visits = 0L
+        try {
+            for ((index, factor) in model.problem.factors.withIndex()) {
+                visits++
+                if (cancellation()) return null
+                if (model.selection?.usesBuiltInPropagation(index) == false) return false
+                val transitions = (factor as? Regular)?.transitions?.size ?: 0
+                visits += maxOf(factor.intVars.size.toLong() + factor.boolVars.size,
+                    factor.structuralKeyWeight.toLong()) + transitions
+                if (visits > PREPARATION_INCIDENCE) return false
+            }
+            return true
+        } finally {
+            accounting?.charge(minOf(visits, PREPARATION_INCIDENCE))
+        }
     }
 
     fun admits(factorId: Int, successors: IntArray, cancellation: ExecutionControl): Boolean {
@@ -123,6 +163,7 @@ internal class CircuitMoveCompletion private constructor(
         }
 
         private const val PREPARATION_LIMIT = 32_768L
+        private const val PREPARATION_INCIDENCE = 65_536L
         private const val RETAINED_TOURS = 64
     }
 }

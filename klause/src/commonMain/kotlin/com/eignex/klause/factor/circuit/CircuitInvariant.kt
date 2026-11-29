@@ -72,9 +72,8 @@ internal class CircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearc
                 if (value in state.rootDomains[variable]) parts.add(Move.IntSet(variable, value))
             }
             if (parts.size != 3) continue
-            if (completion?.propose(factorId, sink, succ, nextOf, relocation, cancellation) != true) {
-                sink.addCompound(parts)
-            }
+            sink.addCompound(parts)
+            completion?.propose(factorId, sink, succ, nextOf, relocation, cancellation)
             emitted++
         }
     }
