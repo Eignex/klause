@@ -74,6 +74,18 @@ class LpScopedSolverTest {
     }
 
     @Test
+    fun `a cancelled query should report no work from the preceding solve`() {
+        LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
+            assertNotNull(owner.solve())
+            assertTrue(owner.lastMetrics.workOps > 0L)
+
+            assertNull(owner.solve(token = ExecutionControl { true }))
+
+            assertEquals(LpSolveMetrics(), owner.lastMetrics)
+        }
+    }
+
+    @Test
     fun `cancellation after exact conflict certification should withhold the result`() {
         var cancelled = false
         val observer = object : LpCertificationObserver {
