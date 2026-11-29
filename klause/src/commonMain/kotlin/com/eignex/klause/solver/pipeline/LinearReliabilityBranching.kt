@@ -197,10 +197,29 @@ internal class LinearReliabilityBranching(
                 observe("ProbeWork", ADMISSION_WORK)
                 val partial = ArrayList<LpDirectionalGain>(candidates.size)
                 var decline: LpProbeDecline? = null
+                var completedChildren = 0
                 val complete = probe(candidates, allowance - ADMISSION_WORK, token) { metrics ->
                     budget.observe(preparation = metrics.preparationWork, floatWork = metrics.solveWork)
                     observe("ProbeWork", metrics.work)
                     observe("ProbeChildren", metrics.completed.toLong())
+                    val child = "ProbeChild" + (completedChildren + 1)
+                    observe(child + "Preparation", metrics.preparationWork)
+                    observe(child + "Solve", metrics.solveWork)
+                    metrics.preflight?.let {
+                        observe(child + "Workspace", it.workspaceWork)
+                        observe(child + "Scalars", it.scalarWork)
+                        observe(child + "FactorCopy", it.factorCopyWork)
+                        observe(child + "ParentValues", it.parentValueWork)
+                        observe(child + "Offered", it.offeredWork)
+                        it.stop?.let { reason -> observe(child + "Preflight" + reason.name, 1L) }
+                    }
+                    metrics.numerical?.let {
+                        observe(child + "BasisBuild", it.basisBuildWork)
+                        observe(child + "Pivots", it.pivots.toLong())
+                        observe(child + "SolveGrant", it.workAllowance)
+                        it.termination?.let { reason -> observe(child + "Termination" + reason.name, 1L) }
+                    }
+                    completedChildren += metrics.completed
                     metrics.gainSample?.let {
                         if (it.candidate == partial.size) partial.add(it.gain)
                     }
