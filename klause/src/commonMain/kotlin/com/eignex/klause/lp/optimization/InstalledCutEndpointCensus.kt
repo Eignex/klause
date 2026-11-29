@@ -26,8 +26,8 @@ internal class InstalledCutEndpointCensus(
     cancellation: ExecutionControl,
     private val observe: (String, Long) -> Unit,
 ) {
-    private val funding = SourceLpFunding(96_000_000L, 192L * 1024 * 1024)
-    private val budget = SourceLpBudget(maxOperations = 64, funding = funding)
+    private val funding = SourceLpFunding(160_000_000L, 256L * 1024 * 1024)
+    private val budget = SourceLpBudget(maxOperations = 80, funding = funding)
     private val stop = cancellation or ExecutionControl { funding.paused }
     private val policy = SparseSourceLpPolicy(quantum = 1_000_000L,
         certificate = ReconstructionLimits(maxCoordinates = Int.MAX_VALUE, maxEntries = Int.MAX_VALUE,
@@ -80,6 +80,7 @@ internal class InstalledCutEndpointCensus(
         observe("DeclaredBinary", binaryColumns.size.toLong())
         val cutRows = installed.map { it.second.inequality.row(template.indices) }
         val seen = HashSet<SourceCondition>()
+        val endpoints = ArrayList<Pair<Int, List<Pin>>>()
         for ((id, cut) in installed) {
             if (stop()) return
             val endpoint = highPoint(cut) ?: continue
@@ -100,8 +101,50 @@ internal class InstalledCutEndpointCensus(
                 count("DuplicateCondition")
                 continue
             }
-            if (inspectEndpoints(sample++, id, pins, condition, installed, cutRows)) return
+            endpoints += id to pins
         }
+        observe("DistinctEndpointSets", endpoints.size.toLong())
+        val unions = ArrayList<Triple<Int, Int, List<Pin>>>()
+        for ((leftIndex, left) in endpoints.withIndex()) {
+            for (rightIndex in leftIndex + 1 until endpoints.size) {
+                if (stop()) return
+                val (rightId, rightPins) = endpoints[rightIndex]
+                val (leftId, leftPins) = left
+                budget.observe(preparation = 1L + leftPins.size + rightPins.size)
+                funding.charge(0L, 64L + 64L * (leftPins.size + rightPins.size))
+                val union = merge(leftPins, rightPins)
+                if (union == null) {
+                    count("IncompatibleUnions")
+                    continue
+                }
+                if (union.size == maxOf(leftPins.size, rightPins.size)) {
+                    count("UnchangedUnions")
+                    continue
+                }
+                unions += Triple(leftId, rightId, union)
+            }
+        }
+        unions.sortBy { it.third.size }
+        for ((left, right, pins) in unions) {
+            if (stop()) return
+            val condition = pins.fold(SourceCondition()) { scope, next -> next.addTo(scope) }
+            if (!seen.add(condition)) {
+                count("DuplicateUnion")
+                continue
+            }
+            if (inspectEndpoints(sample++, left, right, pins, condition, installed, cutRows)) return
+        }
+    }
+
+    private fun merge(left: List<Pin>, right: List<Pin>): List<Pin>? {
+        val byColumn = left.associateByTo(HashMap()) { it.column }
+        for (pin in right) {
+            if (stop()) return null
+            val previous = byColumn[pin.column]
+            if (previous != null && previous.upper != pin.upper) return null
+            if (previous == null) byColumn[pin.column] = pin
+        }
+        return byColumn.values.sortedBy { it.column }
     }
 
     private fun highPoint(cut: LinearAuthorityCut): List<BigFraction>? {
@@ -130,6 +173,7 @@ internal class InstalledCutEndpointCensus(
     private fun inspectEndpoints(
         index: Int,
         seedCut: Int,
+        companionCut: Int,
         pins: List<Pin>,
         condition: SourceCondition,
         installed: List<Pair<Int, LinearAuthorityCut>>,
@@ -140,27 +184,33 @@ internal class InstalledCutEndpointCensus(
         val strengthened = base + cutRows
         count("EndpointQueries")
         observe("Sample${index}SeedCutId", seedCut.toLong())
+        observe("Sample${index}OtherCutId", companionCut.toLong())
         observe("Sample${index}Pins", pins.size.toLong())
-        println("FINITE_CUT_ENDPOINTS sample=$index seedCut=$seedCut pins=${renderPins(pins)}")
+        println("FINITE_CUT_ENDPOINTS sample=$index seedCut=$seedCut otherCut=$companionCut pins=${renderPins(pins)}")
         val guidance = guide(strengthened, zeroObjective, condition)
         guidance?.termination?.let { count("SelectedTermination${it.name}") }
         val weights = guidance?.coordinateConflictWeights ?: guidance?.result?.conflictWeights
         if (weights == null) {
             val point = guidance?.point
-            if ((point != null && point.satisfiesSourceRows(strengthened, stop) && !stop()) ||
-                exactPoint(strengthened, pins) != null) count("CheckedStrengthenedFeasible")
-            else count("StrengthenedUnresolved")
+            val verdict = if ((point != null && point.satisfiesSourceRows(strengthened, stop) && !stop()) ||
+                exactPoint(strengthened, pins) != null) "CheckedStrengthenedFeasible" else "StrengthenedUnresolved"
+            count(verdict)
+            observe("Sample$index$verdict", 1L)
             return false
         }
         val proof = combine(pins, installed, weights) ?: return false
         if (proof.support.isEmpty()) {
             count("CheckedParentConflict")
+            observe("Sample${index}CheckedParentConflict", 1L)
             return false
         }
         count("CheckedWithInstalledSupport")
         observe("Sample${index}SupportingPins", proof.pins.size.toLong())
         observe("Sample${index}SupportingCuts", proof.support.size.toLong())
-        val parent = exactPoint(base, pins)
+        val parent = exactPoint(base, pins) ?: if (proof.pins.size < pins.size && !stop()) {
+            count("SupportingParentCheck")
+            exactPoint(originalRows + proof.pins.map { it.row() }, proof.pins)
+        } else null
         if (parent == null) {
             count("ParentPointUnavailable")
             return false
