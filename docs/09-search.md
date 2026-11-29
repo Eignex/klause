@@ -231,8 +231,9 @@ visible when one bound is absent. The traversal closes a region that implies
 the retained scope or partitions a region with one missing integral bound
 and closes its proved child. The surviving child can close directly on a
 matching proof. It must reach a numerical query before an additional
-learned unit split can apply. Both uses wrap the derivation as an import
-for the coverage tree. A learned objective bound can exclude a region only
+learned unit split can apply. Each retained proof offers one unit split and
+remains available for whole-region closure. Both uses wrap the derivation as
+an import for the coverage tree. A learned objective bound can exclude a region only
 for an incumbent it dominates. Infeasibility can exclude a region
 independently of the incumbent.
 

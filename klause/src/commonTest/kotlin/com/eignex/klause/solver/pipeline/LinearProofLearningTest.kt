@@ -69,7 +69,6 @@ class LinearProofLearningTest {
             "sum" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE, y to BigFraction.MINUS_ONE),
                 BigFraction.MINUS_ONE)),
         ))
-        val policy = learning(local)
         val original = scope.condition.bound(x, zero, upper = true).bound(y, zero, upper = true)
             .bound(other, one, upper = false)
         val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
@@ -77,10 +76,10 @@ class LinearProofLearningTest {
             SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(x, upper = true)),
             SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(y, upper = true)),
         )))
-        policy.retain(SourceEvidence(scope.copy(condition = original), SourceClaim.Refutation, proof))
-        assertNull(policy.observations()["learningSourceRefutationAdmitted"])
-
         for ((known, missing) in listOf(x to y, y to x)) {
+            val policy = learning(local)
+            policy.retain(SourceEvidence(scope.copy(condition = original), SourceClaim.Refutation, proof))
+            assertNull(policy.observations()["learningSourceRefutationAdmitted"])
             val region = scope.condition.bound(known, zero, upper = true)
             val match = assertNotNull(policy.find(region) { null })
 
@@ -91,9 +90,25 @@ class LinearProofLearningTest {
                     .verify(match.evidence),
             )
             assertNull(policy.find(region, allowUnit = false) { null })
+            assertNull(policy.find(scope.condition) { null })
+            assertEquals(1L, policy.observations()["learningSourceRefutationAdmitted"])
         }
-        assertNull(policy.find(scope.condition) { null })
-        assertEquals(1L, policy.observations()["learningSourceRefutationAdmitted"])
+    }
+
+    @Test
+    fun `a proof should offer one unit while preserving whole region reuse`() {
+        val local = SourceProofContext(scope, setOf(x, y), emptyMap(), mapOf(x to one))
+        val policy = learning(local)
+        val condition = scope.condition.bound(x, one, upper = false).bound(y, zero, upper = true)
+        val claim = SourceClaim.Bound(SourceValue.Rational(one))
+        val proof = LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))
+        policy.retain(SourceEvidence(scope.copy(condition = condition), claim, proof))
+
+        assertNotNull(policy.find(scope.condition) { one }?.missing)
+
+        assertNull(policy.find(scope.condition) { one })
+        val stronger = scope.condition.bound(x, one, upper = false)
+        assertNull(assertNotNull(policy.find(stronger) { one }).missing)
     }
 
     @Test

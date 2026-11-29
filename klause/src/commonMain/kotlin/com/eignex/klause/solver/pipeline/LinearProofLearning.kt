@@ -41,6 +41,7 @@ internal class LinearProofLearning(
         var unchecked: ReducedLinearProof?,
     ) {
         var rejected = false
+        var unitOffered = false
         var visited = 0L
         val checked: Boolean get() = unchecked == null && !rejected
     }
@@ -158,7 +159,7 @@ internal class LinearProofLearning(
                     selected = entry
                     return true
                 }
-                if (allowUnit && unit == null && condition.impliesBooleanAndRows(required)) {
+                if (allowUnit && unit == null && !entry.unitOffered && condition.impliesBooleanAndRows(required)) {
                     unitSide(condition, required)?.let { unit = entry to it }
                 }
             }
@@ -205,6 +206,7 @@ internal class LinearProofLearning(
         else SourceDerivation.Import(entry.proof)
         val proved = missing?.let { condition.bound(it.coordinate, it.endpoint, it.upper) } ?: condition
         val evidence = SourceEvidence(source.scope.copy(condition = proved), entry.proof.claim, derivation)
+        if (missing != null) entry.unitOffered = true
         lifecycle.note(entry.kind, LearnedStage.Asserted)
         return Match(entry.kind, evidence, missing)
     }
