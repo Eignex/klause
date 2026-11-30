@@ -39,6 +39,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import java.util.IdentityHashMap
 import kotlin.time.TimeSource.Monotonic
 
 internal fun runNumericalProofReplay(
@@ -133,6 +134,7 @@ internal fun runNumericalProofReplay(
     var slices = 0L
     var reachedHorizon = false
     val refutationEvents = ArrayList<String>()
+    val refutationIds = IdentityHashMap<SourceEvidence, Int>()
     val queryEvents = ArrayList<String>()
     val queryWindows = linkedMapOf<String, Int>()
     val result = LinearAuthorityInvocation(
@@ -145,8 +147,10 @@ internal fun runNumericalProofReplay(
         },
         refutationTrace = { stage, match, receiver, work ->
             val restriction = match.missing?.let { "${it.coordinate}:${it.endpoint}:${it.upper}" }.orEmpty()
-            val proof = replayCondition(match.evidence.scope.condition)
-            refutationEvents += "$stage|$slices|$work|$restriction|$proof|${replayCondition(receiver)}"
+            val retained = (match.evidence.derivation as? SourceDerivation.Import)?.evidence ?: match.evidence
+            val proof = replayCondition(retained.scope.condition)
+            val id = refutationIds.getOrPut(retained) { refutationIds.size }
+            refutationEvents += "$stage|$slices|$work|$restriction|$proof|${replayCondition(receiver)}|$id"
             if (stage == "consumed" || stage == "withheld") {
                 val kind = if (match.missing == null) "whole" else "unit"
                 queryWindows.putIfAbsent(kind, 12)
