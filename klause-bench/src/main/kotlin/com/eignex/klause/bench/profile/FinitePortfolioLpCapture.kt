@@ -260,7 +260,9 @@ internal object FinitePortfolioLpCapture {
                                                 "PortfolioDiagnostic", "CompanionComparison", "WorkerAdmission")) {
                                             if (eventCount++ < 1024) events.appendLine(buildJsonObject {
                                                 put("worker", worker)
-                                                if (captureIncumbents) put("observedNs", System.nanoTime() - executionStarted)
+                                                if (captureIncumbents) {
+                                                    put("observedNs", System.nanoTime() - executionStarted)
+                                                }
                                                 put("event", event.toString().take(4096))
                                             }.toString()) else eventsDropped++
                                         }
