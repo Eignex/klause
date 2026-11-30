@@ -530,6 +530,8 @@ When neither candidate has recent checked history, one candidate's work grant
 funds the comparison. Exhausting that grant leaves the invocation on source
 order until checked history becomes available. The traversal prefers a
 challenger with checked history and breaks ties by fractionality.
+When a history-backed pair would compete with a checked one-sided candidate,
+the invocation funds the missing direction before opening the pair.
 When a fixed-grant batch funds only its first pair, the invocation retains that
 pair and reserves subsequent pair grants for comparisons with an available
 forecast. An internal aggregate branch policy, disabled by default, can split on

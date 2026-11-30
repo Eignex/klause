@@ -48,7 +48,7 @@ internal class LinearReliabilityBranching(
     private val cancellation: ExecutionControl,
     private val observe: (String, Long) -> Unit,
 ) {
-    private enum class ProbeKind { Pair, Side, Reference }
+    private enum class ProbeKind { ColdPair, Pair, Side, Reference }
 
     private enum class Corroboration { Accepted, Stale, ZeroMismatch, Disagreement }
 
@@ -239,6 +239,16 @@ internal class LinearReliabilityBranching(
         var recommendationOrigin = "RecommendationsFromHistory"
         var fromSideProbe = false
         var fromReferenceProbe = false
+        fun corroborateSide(probe: LinearSideProbe) {
+            val candidate = measureSide(candidates, baselineForecast, bestForecast != null, probe) ?: return
+            recommendationOrigin = "RecommendationsAfterSideProbe"
+            fromSideProbe = true
+            val role = if (candidate === baseline) "Baseline" else "Challenger"
+            observe("SideProbeConfirmed" + role, 1L)
+            observeSideComparison("Before", baselineForecast, bestForecast)
+            refreshForecast(candidate)
+            observeSideComparison("After", baselineForecast, bestForecast)
+        }
         if (bestForecast?.separatedFrom(baselineForecast) != true && (probe != null || sideProbe != null)) {
             val missingBaseline = baselineForecast == null
             val challenger = cold
@@ -247,7 +257,13 @@ internal class LinearReliabilityBranching(
                 else if (challenger == null) listOf(baseline) else listOf(challenger, baseline)
                 val deferPair = wanted.size == 2 && !twoCandidateProbeAvailable
                 val coldBootstrap = wanted.size == 2 && !coldHasHistory && !hasCheckedHistory(baseline)
-                if (probeAvailable && probe != null && coldBootstrap && !coldBootstrapAvailable) {
+                val batchesBeforeSide = probeBatches
+                if (sideProbe != null && wanted.size == 2 && !coldBootstrap && probeAvailable) {
+                    corroborateSide(sideProbe)
+                }
+                if (probeBatches != batchesBeforeSide) {
+                    observe("ProbePairDisplacedBySide", 1L)
+                } else if (probeAvailable && probe != null && coldBootstrap && !coldBootstrapAvailable) {
                     observe("ProbeDeferredWithoutCheckedHistory", 1L)
                 } else if (probeAvailable && probe != null && deferPair) {
                     observe("ProbeDeferredWithoutReference", 1L)
@@ -267,15 +283,7 @@ internal class LinearReliabilityBranching(
                         }
                     }
                 } else if (!probeAvailable && sideProbe != null) {
-                    measureSide(candidates, baselineForecast, bestForecast != null, sideProbe)?.let { candidate ->
-                        recommendationOrigin = "RecommendationsAfterSideProbe"
-                        fromSideProbe = true
-                        val role = if (candidate === baseline) "Baseline" else "Challenger"
-                        observe("SideProbeConfirmed" + role, 1L)
-                        observeSideComparison("Before", baselineForecast, bestForecast)
-                        refreshForecast(candidate)
-                        observeSideComparison("After", baselineForecast, bestForecast)
-                    }
+                    corroborateSide(sideProbe)
                 }
             }
         }
@@ -419,7 +427,7 @@ internal class LinearReliabilityBranching(
         coldBootstrap: Boolean,
     ): Measurement? = fundedProbe(
         if (coldBootstrap) MIN_PROBE_WORK_PER_CANDIDATE else MIN_PROBE_WORK_PER_CANDIDATE * candidates.size,
-        ProbeKind.Pair,
+        if (coldBootstrap) ProbeKind.ColdPair else ProbeKind.Pair,
         if (coldBootstrap) MIN_PROBE_WORK_PER_CANDIDATE else MAX_PROBE_WORK,
     ) { childAllowance, token ->
         val partial = ArrayList<LpDirectionalGain>(candidates.size)
@@ -538,7 +546,7 @@ internal class LinearReliabilityBranching(
         probeBatches++
         observe("ProbeBatches", 1L)
         when (kind) {
-            ProbeKind.Pair -> Unit
+            ProbeKind.ColdPair, ProbeKind.Pair -> Unit
             ProbeKind.Side -> {
                 observe("SideProbeBatches", 1L)
                 observe("SideProbeOfferedWork", allowance)
@@ -558,7 +566,9 @@ internal class LinearReliabilityBranching(
                 run(allowance - ADMISSION_WORK, token)
             }
         } finally {
-            probeWork += funding.spent - before
+            val charged = funding.spent - before
+            probeWork += charged
+            observe("ProbeCharged" + kind.name, charged)
         }
     }
 

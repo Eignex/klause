@@ -127,6 +127,36 @@ class LinearReliabilityBranchingTest {
     }
 
     @Test
+    fun `a checked missing direction should take the grant before a history backed pair`() {
+        val policy = policy()
+        val challenger = candidates[1]
+        repeat(2) {
+            policy.beginObservation()
+            observeChild(policy, challenger, upper = true, 3L)
+        }
+        observeChild(policy, challenger, upper = false, 3L)
+        policy.beginObservation()
+        var pairStarted = false
+        var sideStarted = false
+        val pair: LinearDirectionalProbe = { _, _, _, _, _ ->
+            pairStarted = true
+            null
+        }
+        val side: LinearSideProbe = { candidate, upper, _, _, report ->
+            assertEquals(challenger, candidate)
+            assertFalse(upper)
+            sideStarted = true
+            report(LpProbeMetrics(32L, 32L, 1))
+            3.0
+        }
+
+        policy.recommend(candidates, pair, side)
+
+        assertEquals(true, sideStarted)
+        assertFalse(pairStarted)
+    }
+
+    @Test
     fun `a distinct probe can corroborate a checked missing direction`() {
         val policy = policy()
         val baseline = candidates[0]
