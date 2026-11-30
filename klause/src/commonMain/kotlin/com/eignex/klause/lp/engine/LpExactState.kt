@@ -121,6 +121,14 @@ internal class LpExactState internal constructor(
     val conflict: LpBoundConflict?
     val trailStorageUnits: Long
 
+    internal fun minimumProbeBoundWork(): Long {
+        val assertions = activeAssertions.size.toLong() + 4L
+        return probeBoundConstructionWork() + 9L * assertions
+    }
+
+    private fun probeBoundConstructionWork(): Long =
+        6L * model.numVars + 8L * (activeAssertions.size.toLong() + scopeMarks.size) + 64L
+
     internal fun probeBound(column: Int, upper: Boolean, endpoint: Long, meter: LpProjectionMeter): LpExactState? {
         if (column !in 0 until model.n || boundRevision == Long.MAX_VALUE) return null
         meter.reserve(activeAssertions.size.toLong() + 4L, 0L, matrix = false)
@@ -141,7 +149,7 @@ internal class LpExactState internal constructor(
         val entries = model.numVars.toLong() + activeAssertions.size + scopeMarks.size
         val comparisons = 8L * (activeAssertions.size.toLong() + 4L)
         val square = words * words
-        val construction = 8L * entries - 2L * model.numVars + 64L
+        val construction = probeBoundConstructionWork()
         if (square > (Long.MAX_VALUE - construction) / comparisons) throw LpProjectionStop()
         meter.reserve(construction + comparisons * square,
             128L * entries + 1024L + 64L * words, matrix = false)
