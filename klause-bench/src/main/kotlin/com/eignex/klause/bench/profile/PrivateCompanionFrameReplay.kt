@@ -45,8 +45,10 @@ import com.eignex.klause.solver.pipeline.incumbentCompletionCheck
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.times
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -65,13 +67,13 @@ internal object PrivateCompanionFrameReplay {
     fun main(args: Array<String>) {
         configureLabPaths()
         val out = File(requireNotNull(System.getenv("OUT"))).apply { mkdirs() }
-        require(args.isEmpty())
+        require(args.isEmpty() || args.contentEquals(arrayOf("fixed-poses")))
         val reference = Catalog.uncapped("miplib3").problems.single { it.name == "egout" }
         val bytes = CorpusFiles.open(CorpusFetcher.resolve(reference.source)).use { it.readNBytes(1_048_577) }
-        inspect(bytes, out)
+        inspect(bytes, out, fixedPoses = args.isNotEmpty())
     }
 
-    internal fun inspect(bytes: ByteArray, out: File) {
+    internal fun inspect(bytes: ByteArray, out: File, fixedPoses: Boolean = false) {
         require(sha256(bytes) == SOURCE_SHA)
         val started = System.nanoTime()
         val stop = ExecutionControl.after(30_000.milliseconds)
@@ -117,10 +119,16 @@ internal object PrivateCompanionFrameReplay {
             receiving.scope.condition.upper.entries.toList() == pins.entries.toList())
         val originalCheck = requireNotNull(invocation.linearSource).incumbentCompletionCheck(prepared.sourceMapping)
         val frame = frameText(working)
+        val frameDigest = sha256(frame.encodeToByteArray())
+        if (fixedPoses) {
+            require(frameDigest == "566284096c771be87d94fcd0daa0cdce9260c786d305f347304ab284720e70e4")
+            requireBinary(working, 0)
+            requireBinary(working, 14)
+        }
         out.resolve("working-frame.txt").writeText(frame)
         out.resolve("frame.json").writeText(buildJsonObject {
             put("sourceSha256", SOURCE_SHA)
-            put("workingFrameSha256", sha256(frame.encodeToByteArray()))
+            put("workingFrameSha256", frameDigest)
             put("workingRevision", working.scope.revision.identity)
             put("archivedProposal", 4)
             put("archivedQuery", 4)
@@ -141,6 +149,18 @@ internal object PrivateCompanionFrameReplay {
             put("optimalityAbsoluteTolerance", "1/10000000")
             put("optimalityRelativeTolerance", "1/10000")
         }.toString())
+        if (fixedPoses) {
+            out.resolve("poses.jsonl").bufferedWriter().use { result ->
+                for (value0 in 0L..1L) {
+                    for (value14 in 0L..1L) {
+                        result.appendLine(runPose(receiving, center, request, stop, value0, value14,
+                            originalCheck, prepared.reconstruct))
+                        result.flush()
+                    }
+                }
+            }
+            return
+        }
         out.resolve("arms.jsonl").bufferedWriter().use { result ->
             for ((repeat, order) in listOf(listOf(false, true), listOf(true, false)).withIndex()) {
                 for (cuts in order) {
@@ -177,23 +197,7 @@ internal object PrivateCompanionFrameReplay {
         val preparationCharge = 1L + receiving.scope.condition.coordinateRestrictionCount
         budget.observe(preparation = 16L * preparationCharge)
         funding.charge(0L, 256L * preparationCharge)
-        val query = requireNotNull(IncumbentProximity.prepare(receiving, center, cutoff, budget, stop,
-            relativeImprovement = false))
-        val objective = requireNotNull(query.scope.objective)
-        require(objective.identity.substringAfter("/proximity/") == "$CENTER/6/$ASPIRATION") {
-            "prepared scope drifted from lab 13824: ${objective.identity}"
-        }
-        require(objective.sense == ObjectiveSense.MINIMIZE &&
-            query.objective == receiving.objective && query.objectiveConstant == receiving.objectiveConstant)
-        val target = query.premises.getValue("incumbent-proximity-target").inequality
-        val radius = query.premises.getValue("incumbent-proximity-radius").inequality
-        val hamming = CENTER.withIndex().associate { (id, bit) ->
-            SourceCoordinate(SourceCoordinate.Kind.Integer, id) to BigFraction.ofLong(if (bit == '1') -1L else 1L)
-        }
-        require(target.coefficients == working.objective && target.rhs.toString() == ASPIRATION && !target.strict)
-        require(radius.coefficients == hamming &&
-            radius.rhs == BigFraction.ofLong(6L - CENTER.count { it == '1' }) && !radius.strict)
-        require(query.scope.condition == receiving.scope.condition)
+        val query = prepareQuery(receiving, center, budget, stop)
         val authority = LinearAuthority(budget, retainLp = true, aggregateCuts = params.sourceAggregateCuts)
         val checksStarted = System.nanoTime()
         val consultations = mutableListOf<String>()
@@ -265,7 +269,7 @@ internal object PrivateCompanionFrameReplay {
             put("archivedQuery", 4)
             put("cuts", cuts)
             put("disposition", disposition)
-            put("scopeObjective", objective.sense.name)
+            put("scopeObjective", requireNotNull(query.scope.objective).sense.name)
             put("affineObjective", "working-source-objective")
             put("workingCheck", workingCheck?.toString())
             put("originalChecked", originalChecked)
@@ -290,6 +294,139 @@ internal object PrivateCompanionFrameReplay {
             put("fundedAllocation", funding.allocated)
             put("consultations", JsonArray(consultations.map(::JsonPrimitive)))
             put("stages", buildJsonObject { counters.forEach { (key, value) -> put(key, value) } })
+        }.toString()
+    }
+
+    private fun prepareQuery(
+        receiving: SourceProofContext,
+        center: Sample,
+        budget: SourceLpBudget,
+        stop: ExecutionControl,
+    ): SourceProofContext {
+        val query = requireNotNull(IncumbentProximity.prepare(receiving, center, cutoff, budget, stop,
+            relativeImprovement = false))
+        val objective = requireNotNull(query.scope.objective)
+        require(objective.identity.substringAfter("/proximity/") == "$CENTER/6/$ASPIRATION") {
+            "prepared scope drifted from lab 13824: ${objective.identity}"
+        }
+        require(objective.sense == ObjectiveSense.MINIMIZE &&
+            query.objective == receiving.objective && query.objectiveConstant == receiving.objectiveConstant)
+        val target = query.premises.getValue("incumbent-proximity-target").inequality
+        val radius = query.premises.getValue("incumbent-proximity-radius").inequality
+        val hamming = CENTER.withIndex().associate { (id, bit) ->
+            SourceCoordinate(SourceCoordinate.Kind.Integer, id) to BigFraction.ofLong(if (bit == '1') -1L else 1L)
+        }
+        require(target.coefficients == receiving.objective && target.rhs.toString() == ASPIRATION && !target.strict)
+        require(radius.coefficients == hamming &&
+            radius.rhs == BigFraction.ofLong(6L - CENTER.count { it == '1' }) && !radius.strict)
+        require(query.scope.condition == receiving.scope.condition)
+        return query
+    }
+
+    private fun requireBinary(working: SourceProofContext, id: Int) {
+        val coordinate = SourceCoordinate(SourceCoordinate.Kind.Integer, id)
+        for ((side, coefficient, rhs) in listOf(
+            Triple("lower", BigFraction.MINUS_ONE, BigFraction.ZERO),
+            Triple("upper", BigFraction.ONE, BigFraction.ONE),
+        )) {
+            val premise = working.premises.getValue("int/$id/$side")
+            require(premise.guards.isEmpty() && premise.integerPins.isEmpty())
+            require(premise.inequality.coefficients == mapOf(coordinate to coefficient) &&
+                premise.inequality.rhs == rhs && !premise.inequality.strict)
+        }
+    }
+
+    private fun runPose(
+        receiving: SourceProofContext,
+        center: Sample,
+        request: SourceExecutionRequest,
+        containingStop: ExecutionControl,
+        value0: Long,
+        value14: Long,
+        originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
+        lift: (Sample) -> Sample,
+    ): String {
+        val started = System.nanoTime()
+        val stop = ExecutionControl.after(4_000.milliseconds) or containingStop
+        val funding = SourceLpFunding(request.theory.sourceLpWorkLimit / 2, request.theory.sourceLpAllocationLimit / 2)
+        val budget = SourceLpBudget(maxOperations = request.theory.sourceLpOperations, funding = funding)
+        funding.grant(funding.remainingWork)
+        val pins = receiving.scope.condition.lower + mapOf(
+            SourceCoordinate(SourceCoordinate.Kind.Integer, 0) to BigFraction.ofLong(value0),
+            SourceCoordinate(SourceCoordinate.Kind.Integer, 14) to BigFraction.ofLong(value14),
+        )
+        require(pins.size == center.numIntVars)
+        val condition = receiving.scope.condition.copy(lower = pins, upper = pins)
+        val preparationCharge = 1L + condition.coordinateRestrictionCount
+        budget.observe(preparation = 16L * preparationCharge)
+        funding.charge(0L, 256L * preparationCharge)
+        val query = prepareQuery(receiving.atScope(receiving.scope.copy(condition = condition)), center, budget, stop)
+        val result = LinearAuthority(budget).use { it.check(query, stop) }
+        val verifier = SourceEvidenceVerifier(query.withLinearAuthority())
+        val checkStarted = System.nanoTime()
+        var checkWork = 0L
+        val checking = object : ExecutionControl() {
+            override fun isCancelled(): Boolean = stop() || funding.exhausted
+            override fun deadline() = stop.deadline()
+            override val accounting = WorkMeter { units ->
+                checkWork += units
+                budget.observe(boundCertification = units)
+            }
+        }
+        val refutation = result.evidence?.takeIf { it.claim == SourceClaim.Refutation }
+        val refutationCheck = refutation?.let { verifier.verify(it, checking) }
+        val sample = result.incumbent
+        val witnessCheck = sample?.let {
+            verifier.verify(SourceEvidence(query.scope, SourceClaim.Witness(it), SourceDerivation.SourceWitness),
+                checking)
+        }
+        val value = sample?.takeIf { witnessCheck == SourceEvidenceCheck.Checked }?.let {
+            query.objective.entries.fold(query.objectiveConstant) { total, (coordinate, coefficient) ->
+                val coordinateValue = when (coordinate.kind) {
+                    SourceCoordinate.Kind.Integer -> BigFraction.of(it.exactIntValue(coordinate.id), BIG_ONE)
+                    SourceCoordinate.Kind.Real -> requireNotNull(it.exactReals)[coordinate.id]
+                    SourceCoordinate.Kind.Boolean -> error("egout has no Boolean coordinates")
+                }
+                total + coefficient * coordinateValue
+            }
+        }
+        val originalChecked = value != null && value < cutoff &&
+            originalCheck(requireNotNull(sample), value, checking) && !checking()
+        val checkNanos = System.nanoTime() - checkStarted
+        val lifted = if (originalChecked) lift(requireNotNull(sample)) else null
+        return buildJsonObject {
+            put("integer0", value0)
+            put("integer14", value14)
+            put("disposition", when {
+                refutationCheck == SourceEvidenceCheck.Checked -> "checked-refutation"
+                originalChecked -> "lifted-original-checked"
+                else -> "unresolved"
+            })
+            put("refutationCheck", refutationCheck?.toString())
+            put("witnessCheck", witnessCheck?.toString())
+            put("workingObjective", value?.toString())
+            put("originalChecked", originalChecked)
+            lifted?.let {
+                put("liftedIntegers", JsonArray(it.ints.map(::JsonPrimitive)))
+                put("liftedReals", JsonArray(requireNotNull(it.exactReals).map { coordinate ->
+                    JsonPrimitive(coordinate.toString())
+                }))
+            }
+            put("timedOut", stop())
+            put("fundingExhausted", funding.exhausted)
+            put("totalNanos", System.nanoTime() - started)
+            put("externalCheckNanos", checkNanos)
+            put("externalCheckWork", checkWork)
+            put("lpOperations", budget.operations)
+            put("lpActiveNanos", budget.activeNanos)
+            put("lpPreparationWork", budget.measuredPreparationWork)
+            put("lpFloatWork", budget.measuredFloatWork)
+            put("lpContinuationWork", budget.measuredContinuationWork)
+            put("lpRefinementWork", budget.measuredRefinementWork)
+            put("lpBoundCertificationWork", budget.measuredBoundCertificationWork)
+            put("lpConflictCertificationWork", budget.measuredConflictCertificationWork)
+            put("fundedWork", funding.spent)
+            put("fundedAllocation", funding.allocated)
         }.toString()
     }
 
