@@ -98,7 +98,8 @@ internal class LinearProofLearning(
         val metrics = if (kind == LearnedKind.SourceCutoff) cutoffRetention else infeasibilityRetention
         val before = spent
         try {
-            if (evidence.scope.condition.coordinateRestrictionCount <= source.scope.condition.coordinateRestrictionCount ||
+            val restrictions = evidence.scope.condition.coordinateRestrictionCount
+            if (restrictions <= source.scope.condition.coordinateRestrictionCount ||
                 !pay(1L)) return false
             if (activatedCutoff) observe("numericalProofLearningActivatedCutoffOffers")
             retain(evidence, kind, metrics, activatedCutoff)
