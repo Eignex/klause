@@ -578,6 +578,11 @@ internal class LinearAuthorityTraversal(
                 queriedNode = current
                 queriedSource = it
             }
+        val parentSplit = if (reliability == null) null
+        else path.getOrNull(path.lastIndex - 1)?.second?.split as? CoverageSplit.Integer
+        val reliabilityParent = parentSplit?.reliabilityParent
+        val childFunding = budget.funding.takeIf { reliabilityParent != null }
+        val workBefore = childFunding?.spent ?: 0L
         val queried = measureRegionWork({
             if (it.paused || it.callerAllocationDeclined) LinearRegionActivity.QueryPaused
             else LinearRegionActivity.QueryCompleted
@@ -586,6 +591,7 @@ internal class LinearAuthorityTraversal(
             else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
             else authority.check(branch, cancellation)
         }
+        if (childFunding != null) current.childQueryWork += childFunding.spent - workBefore
         if (queried.callerAllocationDeclined) {
             allocationStop = TerminationReason.BudgetExhausted
             return SearchNodeDisposition.Pause
@@ -625,10 +631,9 @@ internal class LinearAuthorityTraversal(
         observe("numericalChecks")
         reliability?.let { policy ->
             policy.beginObservation()
-            val split = (path.getOrNull(path.lastIndex - 1)?.second?.split as? CoverageSplit.Integer)
-            val parent = split?.reliabilityParent
-            if (split != null && parent != null) {
-                policy.observeChild(parent, current === split.below, queried.bound, current.condition)
+            if (parentSplit != null && reliabilityParent != null) {
+                policy.observeChild(reliabilityParent, current === parentSplit.below, queried.bound, current.condition,
+                    current.childQueryWork)
             }
         }
         result.evidence?.takeIf { it.claim == SourceClaim.Refutation }?.let { refutations?.retain(it) }
@@ -903,6 +908,7 @@ private class CoverageNode(val condition: SourceCondition) {
     var result: LinearAuthorityResult? = null
     var coveredBound: SourceEvidence? = null
     var pending: Boolean = false
+    var childQueryWork = 0L
     var partialBound: SourceEvidence? = null
     var partialCutFamilies: Set<CutFamily> = emptySet()
     var coveredCutFamilies: Set<CutFamily> = emptySet()

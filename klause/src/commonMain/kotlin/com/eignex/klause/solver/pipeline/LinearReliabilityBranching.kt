@@ -54,6 +54,7 @@ internal class LinearReliabilityBranching(
 
     private class Direction {
         val checked = LpDirectionalSamples()
+        val checkedWork = LpDirectionalSamples()
         val probed = LpDirectionalSamples()
         var attemptedCheckedStamp = -1L
         var checkedParentStamp = -1L
@@ -133,9 +134,6 @@ internal class LinearReliabilityBranching(
         fun hasFreshCheckedHistory(stamp: Long): Boolean =
             down.hasFreshCheckedHistory(stamp) || up.hasFreshCheckedHistory(stamp)
 
-        fun hasReliableCheckedDirections(stamp: Long): Boolean =
-            down.checkedReliable(stamp) && up.checkedReliable(stamp)
-
         fun missingSide(stamp: Long): Boolean? = when {
             down.checkedReliable(stamp) && up.canProbe(stamp) -> false
             up.checkedReliable(stamp) && down.canProbe(stamp) -> true
@@ -178,7 +176,9 @@ internal class LinearReliabilityBranching(
         return Parent(candidate.first, value, fraction, stamp)
     }
 
-    fun observeChild(parent: Parent, upper: Boolean, bound: SourceEvidence?, condition: SourceCondition) {
+    fun observeChild(
+        parent: Parent, upper: Boolean, bound: SourceEvidence?, condition: SourceCondition, work: Long,
+    ) {
         val child = boundValue(bound, condition) ?: return
         if (!pay(8L)) return
         val delta = if (scope.objective?.sense == ObjectiveSense.MINIMIZE) child - parent.value
@@ -189,13 +189,34 @@ internal class LinearReliabilityBranching(
         val direction = entry.direction(upper)
         direction.checked.expire(stamp, HISTORY_AGE)
         direction.checked.add(gain, stamp)
+        direction.checkedWork.expire(stamp, HISTORY_AGE)
+        direction.checkedWork.add(maxOf(1L, work).toDouble(), stamp)
         direction.checkedParentStamp = parent.stamp
         corroborateFirstChild(direction)
         observe(if (upper) "BoundDown" else "BoundUp", 1L)
     }
 
-    private class Forecast(val floor: Double, val ceiling: Double, val fromFirstChild: Boolean = false) {
-        fun separatedFrom(other: Forecast?): Boolean = other != null && floor > other.ceiling
+    private class Forecast(
+        val floor: Double,
+        val ceiling: Double,
+        val fromFirstChild: Boolean = false,
+        private val rateFloor: Double? = null,
+        private val rateCeiling: Double? = null,
+        val coldCandidate: Boolean = false,
+    ) {
+        fun floorAgainst(other: Forecast): Double = if (other.rateFloor != null) rateFloor ?: floor else floor
+
+        fun ceilingAgainst(other: Forecast): Double = if (other.rateFloor != null) rateCeiling ?: ceiling else ceiling
+
+        fun preferredTo(other: Forecast?, baseline: Forecast?): Boolean {
+            if (other == null) return true
+            val separated = separatedFrom(baseline)
+            if (separated != other.separatedFrom(baseline)) return separated
+            return floorAgainst(other) > other.floorAgainst(this)
+        }
+
+        fun separatedFrom(other: Forecast?): Boolean =
+            other != null && floorAgainst(other) > other.ceilingAgainst(this)
     }
 
     fun recommend(
@@ -219,7 +240,7 @@ internal class LinearReliabilityBranching(
             if (!validFraction(fraction)) continue
             val forecast = prediction(candidate.first, fraction)
             if (forecast != null) {
-                if (forecast.floor > (bestForecast?.floor ?: Double.NEGATIVE_INFINITY)) {
+                if (forecast.preferredTo(bestForecast, baselineForecast)) {
                     best = candidate
                     bestForecast = forecast
                 }
@@ -236,7 +257,7 @@ internal class LinearReliabilityBranching(
         fun refreshForecast(candidate: LinearFractionalCoordinate) {
             val forecast = prediction(candidate.first, fraction(candidate)) ?: return
             if (candidate === baseline) baselineForecast = forecast
-            else if (forecast.floor > (bestForecast?.floor ?: Double.NEGATIVE_INFINITY)) {
+            else if (forecast.preferredTo(bestForecast, baselineForecast)) {
                 best = candidate
                 bestForecast = forecast
             }
@@ -298,10 +319,11 @@ internal class LinearReliabilityBranching(
         ) {
             if (!hasCheckedHistory(baseline)) {
                 observe("ReferenceProbeDeferredWithoutCheckedHistory", 1L)
-                val challenger = checkNotNull(best)
-                if (history[challenger.first.id]?.hasReliableCheckedDirections(stamp) == true) {
+                if (bestForecast?.coldCandidate == true) {
                     recommendationOrigin = "RecommendationsFromCheckedChallenger"
                     fromCheckedChallenger = true
+                } else {
+                    observe("CheckedChallengerDeferred", 1L)
                 }
             } else measureReference(baseline, probe)?.let {
                 // These gains compare the siblings of this split only.
@@ -328,8 +350,10 @@ internal class LinearReliabilityBranching(
         }
         observe("SideProbe" + phase + stage, 1L)
         if (baseline != null && challenger != null) {
-            val scale = maxOf(baseline.ceiling, challenger.floor)
-            val margin = if (scale > 0.0) (challenger.floor - baseline.ceiling) / scale else 0.0
+            val challengerFloor = challenger.floorAgainst(baseline)
+            val baselineCeiling = baseline.ceilingAgainst(challenger)
+            val scale = maxOf(baselineCeiling, challengerFloor)
+            val margin = if (scale > 0.0) (challengerFloor - baselineCeiling) / scale else 0.0
             val magnitude = 10_000.0 * kotlin.math.abs(margin)
             val direction = if (margin >= 0.0) "Margin" else "Deficit"
             observe("SideProbe" + phase + direction + "BasisPoints", magnitude.toLong())
@@ -394,7 +418,7 @@ internal class LinearReliabilityBranching(
 
     private fun entry(coordinate: SourceCoordinate): History? {
         history[coordinate.id]?.let { return it }
-        if (!pay(8L, 384L)) return null
+        if (!pay(8L, 512L)) return null
         return History().also { history.put(coordinate.id, it) }
     }
 
@@ -634,12 +658,24 @@ internal class LinearReliabilityBranching(
         val entry = history[coordinate.id] ?: return null
         val down = entry.down.reliable(stamp) ?: return null
         val up = entry.up.reliable(stamp) ?: return null
-        val downDistance = fraction
-        val upDistance = 1.0 - fraction
-        val minGain = score(down.gain * downDistance, up.gain * upDistance)
-        val maxGain = score(down.ceiling * downDistance, up.ceiling * upDistance)
+        val downFloor = down.gain * fraction
+        val downCeiling = down.ceiling * fraction
+        val upFloor = up.gain * (1.0 - fraction)
+        val upCeiling = up.ceiling * (1.0 - fraction)
+        val minGain = score(downFloor, upFloor)
+        val maxGain = score(downCeiling, upCeiling)
+        if (!minGain.isFinite() || !maxGain.isFinite()) return null
+        val downWork = entry.down.checkedWork
+        val upWork = entry.up.checkedWork
+        downWork.expire(stamp, HISTORY_AGE)
+        upWork.expire(stamp, HISTORY_AGE)
+        if (down === entry.down.checked && up === entry.up.checked && downWork.stable && upWork.stable) {
+            return Forecast(minGain, maxGain,
+                rateFloor = score(downFloor / downWork.ceiling, upFloor / upWork.ceiling),
+                rateCeiling = score(downCeiling / downWork.gain, upCeiling / upWork.gain),
+                coldCandidate = downFloor > 0.0 && upFloor > 0.0)
+        }
         return Forecast(minGain, maxGain, entry.down.usesFirstChild(down) || entry.up.usesFirstChild(up))
-            .takeIf { minGain.isFinite() && maxGain.isFinite() }
     }
 
     private fun score(down: Double, up: Double): Double = minOf(down, up) + maxOf(down, up) / 12.0
