@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.util.numbers.BigFraction
 
@@ -16,6 +17,7 @@ internal class OrdinaryCutoffJournal(
     private var comparisons = 0L
     private var open = 0L
     private var scopeCandidates = 0L
+    private var stalls = 0
     private val routes = linkedMapOf<String, Long>()
 
     fun route(stage: String) {
@@ -41,22 +43,34 @@ internal class OrdinaryCutoffJournal(
             bucket[left].margin.compareTo(bucket[right].margin)
         } else -1
         if (replace >= 0 && cutoff - lower >= bucket[replace].margin) return
-        val path = prefix()
-        if (path.size != depth) return
+        val condition = condition(depth, prefix()) ?: return
+        if (bucket.any { it.condition == condition && it.cutoff == cutoff }) return
+        scopeCandidates++
+        val entry = Entry(depth, condition, cutoff, lower, operand.toBits())
+        if (replace < 0) bucket += entry else bucket[replace] = entry
+    }
+
+    fun observeStall(
+        stall: LpEngine.CutoffStall, depth: Int, pruned: Boolean, prefix: () -> List<SearchDecision>,
+    ) {
+        if (stalls++ >= 12) return
+        val scope = condition(depth, prefix()) ?: "unsupported"
+        emit("FINITE_CUT_ORDINARY_THRESHOLD_STALL cutoff=${stall.cutoff} termination=${stall.termination} " +
+            "pivots=${stall.pivots} work=${stall.work} pruned=$pruned depth=$depth condition=$scope")
+    }
+
+    private fun condition(depth: Int, path: List<SearchDecision>): String? {
+        if (path.size != depth) return null
         val bounds = ArrayList<String>(depth)
         for (decision in path) {
             bounds += when (decision) {
                 is SearchDecision.IntAtMost -> "${decision.variable}:u:${decision.upper}"
                 is SearchDecision.IntAtLeast -> "${decision.variable}:l:${decision.lower}"
                 is SearchDecision.IntEqual -> "${decision.variable}:e:${decision.value}"
-                else -> return
+                else -> return null
             }
         }
-        val condition = bounds.distinct().sorted().joinToString(",").ifEmpty { "root" }
-        if (bucket.any { it.condition == condition && it.cutoff == cutoff }) return
-        scopeCandidates++
-        val entry = Entry(depth, condition, cutoff, lower, operand.toBits())
-        if (replace < 0) bucket += entry else bucket[replace] = entry
+        return bounds.distinct().sorted().joinToString(",").ifEmpty { "root" }
     }
 
     fun finish() {
