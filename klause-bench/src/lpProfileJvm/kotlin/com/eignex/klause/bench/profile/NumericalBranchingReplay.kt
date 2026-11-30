@@ -14,6 +14,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
+import com.eignex.klause.lp.optimization.LinearAuthorityCapturedQuery
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
@@ -46,6 +47,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import kotlin.time.TimeSource.Monotonic
+
+private const val MAX_BRANCH_TRACE_QUERIES = 1_024
 
 internal fun runNumericalBranchingReplay(
     text: String,
@@ -99,23 +102,29 @@ internal fun runNumericalBranchingReplay(
     val importedAfter = ArrayList<Long>()
     val usedAfter = ArrayList<Long>()
     var slices = 0L
-    val trace = if (options.getValue("branch-trace").toBooleanStrict()) {
-        LinearAuthorityCapture(1_024, 8_000_000L, 256L * 1_024 * 1_024, stop)
-    } else null
+    val trace = if (options.getValue("branch-trace").toBooleanStrict()) ArrayList<JsonObject>() else null
+    var traceLimited = false
     val started = Monotonic.markNow()
     val result = LinearAuthorityInvocation(
         context, params, external = { offered.also { offered = null } }, boundOrdered = true,
         onIncumbentImport = { importedAfter += slices }, onIncumbentUse = { usedAfter += slices },
         observeExternalIncumbents = true,
     ).use { invocation ->
-        trace?.let(invocation::captureTo)
         var done: LinearInvocationResult?
         do {
+            val capture = trace?.let {
+                val retain = minOf(128, MAX_BRANCH_TRACE_QUERIES - it.size)
+                LinearAuthorityCapture(retain, 2_000_000L, 64L * 1_024 * 1_024, stop).also(invocation::captureTo)
+            }
             if (publication < schedule.size && schedule[publication].first == slices) {
                 offered = schedule[publication++].second
                 offeredAfter += slices
             }
             done = invocation.runSlice(stop, Long.MAX_VALUE, sliceWork) { _, _ -> }
+            if (capture != null) {
+                traceLimited = traceLimited || capture.limited
+                for (query in capture.records) trace += branchTraceQuery(query, slices)
+            }
             slices++
         } while (done == null && slices < segmentLimit)
         println("c branchReplayReachedHorizon=${done == null}")
@@ -131,7 +140,10 @@ internal fun runNumericalBranchingReplay(
     println("c branchReplayUsedAfterSegments=${usedAfter.joinToString(",")}")
     println("c branchReplayTermination=${result.reason}")
     for ((key, count) in result.stats.smt.completeSearchStages.orEmpty()) println("c $key=$count")
-    trace?.let(::printBranchTrace)
+    if (trace != null) {
+        println("c branchTraceLimited=$traceLimited")
+        for ((index, query) in trace.withIndex()) println("c branchTraceQuery${index + 1}=$query")
+    }
     result.bound?.let {
         check(verifier.verify(it, stop) == SourceEvidenceCheck.Checked)
         val bound = ((it.claim as SourceClaim.Bound).value as SourceValue.Rational).value
@@ -157,22 +169,17 @@ internal fun runNumericalBranchingReplay(
     })
 }
 
-private fun printBranchTrace(trace: LinearAuthorityCapture) {
-    println("c branchTraceLimited=${trace.limited}")
-    for (query in trace.records) {
-        val row = buildJsonObject {
-            put("scope", scopeCondition(query.context.scope.condition))
-            query.parent?.let { put("parent", scopeCondition(it.condition)) }
-            query.parentQuery?.let { put("parentQuery", it) }
-            put("state", query.state)
-            put("boundDisposition", query.boundDisposition)
-            val bound = ((query.bound?.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
-            bound?.let { put("bound", it.toString()) }
-            put("refutation", query.refutation != null)
-            query.incumbent?.let { put("incumbent", it.toString()) }
-        }
-        println("c branchTraceQuery${query.id}=$row")
-    }
+private fun branchTraceQuery(query: LinearAuthorityCapturedQuery, segment: Long): JsonObject = buildJsonObject {
+    put("segment", segment)
+    put("scope", scopeCondition(query.context.scope.condition))
+    query.parent?.let { put("parent", scopeCondition(it.condition)) }
+    query.parentQuery?.let { put("parentQuery", it) }
+    put("state", query.state)
+    put("boundDisposition", query.boundDisposition)
+    val bound = ((query.bound?.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
+    bound?.let { put("bound", it.toString()) }
+    put("refutation", query.refutation != null)
+    query.incumbent?.let { put("incumbent", it.toString()) }
 }
 
 private fun scopeCondition(condition: SourceCondition): JsonObject = buildJsonObject {
@@ -182,11 +189,13 @@ private fun scopeCondition(condition: SourceCondition): JsonObject = buildJsonOb
     put("lower", coefficients(condition.lower))
     put("upper", coefficients(condition.upper))
     put("rows", buildJsonArray {
-        for (row in condition.integerRows) add(buildJsonObject {
-            put("coefficients", coefficients(row.coefficients))
-            put("rhs", row.rhs.toString())
-            put("strict", row.strict)
-        })
+        for (row in condition.integerRows) {
+            add(buildJsonObject {
+                put("coefficients", coefficients(row.coefficients))
+                put("rhs", row.rhs.toString())
+                put("strict", row.strict)
+            })
+        }
     })
 }
 
