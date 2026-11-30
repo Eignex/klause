@@ -239,7 +239,9 @@ numerical query. One comparison of the candidate restrictions identifies both
 complete matches and possible unit splits. The invocation restrictions are
 checked before a match publishes evidence. An objective-bound candidate keeps
 the cited premise identifiers and captures their rows on its first applicable
-lookup. A candidate pays for a reduced-scope check over the cited source
+lookup. A bound that still requires the entire closed region after scope
+reduction has no use on the disjoint frontier. A retained candidate pays
+for a reduced-scope check over the cited source
 premises on that lookup. A successful check is reused on subsequent matches.
 The traversal closes a region that implies the retained scope. Two indexed
 sides keep an infeasibility proof visible when one integral bound is absent.

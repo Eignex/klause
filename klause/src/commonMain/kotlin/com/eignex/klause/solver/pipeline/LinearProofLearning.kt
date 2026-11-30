@@ -84,7 +84,7 @@ internal class LinearProofLearning(
         mapOf("numericalProofLearningWork" to spent) +
         cutoffRetention.counts("Cutoff") + infeasibilityRetention.counts("Infeasibility")
 
-    fun retain(evidence: SourceEvidence) {
+    fun retain(evidence: SourceEvidence, closedRegion: SourceCondition? = null) {
         val claim = evidence.claim
         val kind = when (claim) {
             SourceClaim.Refutation -> LearnedKind.SourceRefutation
@@ -94,13 +94,15 @@ internal class LinearProofLearning(
         val metrics = if (kind == LearnedKind.SourceCutoff) cutoffRetention else infeasibilityRetention
         val before = spent
         try {
-            retain(evidence, kind, metrics)
+            retain(evidence, kind, metrics, closedRegion.takeIf { kind == LearnedKind.SourceCutoff })
         } finally {
             metrics.work += spent - before
         }
     }
 
-    private fun retain(evidence: SourceEvidence, kind: LearnedKind, metrics: RetentionMetrics) {
+    private fun retain(
+        evidence: SourceEvidence, kind: LearnedKind, metrics: RetentionMetrics, closedRegion: SourceCondition?,
+    ) {
         if (evidence.scope.condition.coordinateRestrictionCount <= source.scope.condition.coordinateRestrictionCount ||
             !pay(1L)) return
         lifecycle.note(kind, LearnedStage.Constructed)
@@ -114,6 +116,13 @@ internal class LinearProofLearning(
         val proof = reduced.evidence
         val condition = proof.scope.condition
         val restrictionCount = condition.coordinateRestrictionCount
+        if (closedRegion != null && closedRegion.coordinateRestrictionCount == restrictionCount) {
+            if (!pay(1L + restrictionCount + condition.integerRowStorageEntries)) return
+            if (condition == closedRegion) {
+                observe("numericalProofLearningCutoffClosedScopeSuppressed")
+                return
+            }
+        }
         if (restrictionCount > 40L || !pay(restrictionCount + 1L, 384L + 64L * restrictionCount)) return
         if (!pay(entries.size * (1L + restrictionCount))) return
         if (entries.any { !it.rejected && it.proof.scope == proof.scope && it.proof.claim == proof.claim }) {

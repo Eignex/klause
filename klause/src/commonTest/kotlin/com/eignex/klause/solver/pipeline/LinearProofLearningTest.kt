@@ -127,12 +127,25 @@ class LinearProofLearningTest {
         val original = stronger.bound(y, zero, upper = true)
         val claim = SourceClaim.Bound(SourceValue.Rational(one))
         val proof = LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))
-        policy.retain(SourceEvidence(scope.copy(condition = original), claim, proof))
+        policy.retain(SourceEvidence(scope.copy(condition = original), claim, proof), closedRegion = original)
 
         assertNull(policy.find(scope.condition) { one })
         assertNull(assertNotNull(policy.find(stronger) { one }).missing)
 
         assertNull(policy.find(scope.condition) { one })
+    }
+
+    @Test
+    fun `a cutoff proof confined to its closed region should stay out of the archive`() {
+        val local = SourceProofContext(scope, setOf(x), emptyMap(), mapOf(x to one))
+        val policy = learning(local)
+        val region = scope.condition.bound(x, one, upper = false)
+        val claim = SourceClaim.Bound(SourceValue.Rational(one))
+        val proof = LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))
+
+        policy.retain(SourceEvidence(scope.copy(condition = region), claim, proof), closedRegion = region)
+
+        assertNull(policy.find(region) { one })
     }
 
     @Test
