@@ -86,6 +86,7 @@ internal class RevisedSimplex(
     private val initialOrder: SymbolicLu? = null,
     private var initialFactorCopy: SimplexFactorCopy? = null,
     private val reuseProbeValues: Boolean = true,
+    private val captureProbeObjective: Boolean = false,
 ) : TableauCutSolver,
     PersistentLpSolver,
     ResumableLpSolver,
@@ -2016,13 +2017,24 @@ internal class RevisedSimplex(
         // Re-add the lower-bound shift the model folded out (c·lo), so [FloatLpResult.objective] is the
         // objective in original coordinates — matching the exact certify.
         var obj = model.objConstantD
+        var probeObjective = 0.0
         for (j in 0 until numVars) {
             val c = cost(j)
-            if (c != 0.0 && status[j] != VarStatus.BASIC) obj += c * seat(numerical, status[j], j)
+            if ((c == 0.0 && !captureProbeObjective) || status[j] == VarStatus.BASIC) continue
+            val term = c * seat(numerical, status[j], j)
+            if (c != 0.0) obj += term
+            if (captureProbeObjective) probeObjective += term
         }
         for (i in 0 until m) {
             val c = cost(basicVar[i])
-            if (c != 0.0) obj += c * beta[i]
+            if (c == 0.0 && !captureProbeObjective) continue
+            val term = c * beta[i]
+            if (c != 0.0) obj += term
+            if (captureProbeObjective) probeObjective += term
+        }
+        if (captureProbeObjective) {
+            work.add(numVars.toLong() + m)
+            optimalProbeObjective = probeObjective
         }
         val primal = DoubleArray(n)
         for (j in 0 until n) {
@@ -2161,6 +2173,9 @@ internal class RevisedSimplex(
     private var optimalBasis: Basis? = null
 
     private var optimalPrimal: DoubleArray? = null
+    private var optimalProbeObjective = Double.NaN
+
+    internal fun probeObjectiveReadWork(): Long = if (captureProbeObjective) 1L else 2L * numVars + m + 1L
 
     internal fun probeObjective(token: ExecutionControl): Double? {
         val values = basicValueCache.values ?: return null
@@ -2171,6 +2186,7 @@ internal class RevisedSimplex(
         }
         val scale = model.exactState?.model?.objective?.scale?.approximation ?: return null
         if (!scale.isFinite() || scale <= 0.0) return null
+        if (captureProbeObjective) return (optimalProbeObjective / scale).takeIf { it.isFinite() && !token() }
         var objective = 0.0
         for (j in 0 until numVars) {
             if (j % 256 == 0 && token()) return null
@@ -2316,7 +2332,8 @@ internal class RevisedSimplex(
                 primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps, phaseOneIncrementalValues,
                 singletonStart, initialScaling = view, initialMatrix = probeMatrix.takeIf { view != null },
                 allowUnscaledFallback = view == null, initialOrder = order, initialFactorCopy = factors,
-                reuseProbeValues = reuseProbeValues).also {
+                reuseProbeValues = reuseProbeValues, captureProbeObjective = true).also {
+                it.deferUnscaledSourceDiagnostics()
                 if (valueWork > 0L) it.seedProbeValues(this@RevisedSimplex, pointModel, sourceNumerical, basis)
             }
         }

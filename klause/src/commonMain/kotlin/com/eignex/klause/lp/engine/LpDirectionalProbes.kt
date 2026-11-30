@@ -390,7 +390,7 @@ internal class LpDirectionalProbes(
                         else -> LpProbeDecline.CHILD
                     })
                 }
-                val scan = 2L * child.numVars + child.m + 1L
+                val scan = solver.probeObjectiveReadWork()
                 if (scan > budget.remaining()) return budget.stop(LpProbeDecline.ALLOWANCE)
                 budget.prepare(scan)
                 val objective = solver.probeObjective(token) ?: run {

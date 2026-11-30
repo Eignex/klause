@@ -46,7 +46,9 @@ declines unsafe refreshes instead of rebuilding the shared matrix. The parent st
 optimum and factors stay untouched. A caller that already has one direction can
 request just the missing sibling at the same current optimum. Every requested
 direction in a paired probe needs a complete optimal solve and a finite nonnegative
-gain. A single-sibling query can spend part of its allowance capturing and checking
+gain. A private gain solve accumulates the objective without its common constant
+while building the optimal result. This avoids a second walk over the same basis
+and seats. A single-sibling query can spend part of its allowance capturing and checking
 duals at a completed dual iteration before the hard work limit. Its exact bound is
 checked against that child's model, using fixed-point arithmetic for supported
 integral data and rational reconstruction within the remaining allowance. The
