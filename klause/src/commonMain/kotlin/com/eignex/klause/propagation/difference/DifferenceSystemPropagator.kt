@@ -75,6 +75,7 @@ internal class DifferenceSystemPropagator(
     // undo is needed: edge activity is re-read on every fire, and a potential feasible for a set stays
     // feasible for any subset.
     private class Session(
+        state: PropagationState,
         numVertices: Int,
         tail: IntArray,
         head: IntArray,
@@ -84,7 +85,8 @@ internal class DifferenceSystemPropagator(
     ) {
         val graphWeights = if (bound.size == guards.size) bound else bound.copyOf()
         val graph = IncrementalDifferenceGraph(numVertices, tail, head, graphWeights, hub)
-        val upper = if (bound.size == guards.size) null else UpperSync(bound.size - guards.size)
+        val upper = if (bound.size == guards.size) null else UpperSync(state, bound.size - guards.size)
+        val graphVisit: (() -> Unit)? get() = upper?.takeIf { it.used }?.visit
         val pending = IntArrayList()
         val pendingTails = IntArrayList()
         val pendingExtents = ArrayList<ExtentPath>()
@@ -98,8 +100,11 @@ internal class DifferenceSystemPropagator(
         // Tails of the edges asserted since the last sweep.
         val newTails = IntArrayList()
 
-        val heads = IntArrayDeque()
+        private val heads = IntArrayDeque()
         private val queuedHeads = BooleanArray(numVertices)
+        private var activeHead = -1
+        var openHeads = 0
+        var sweepPaused = false
         var retractedSinceSweep = false
         private val reached = IntArray(numVertices)
         private val queue = IntArrayList()
@@ -113,7 +118,18 @@ internal class DifferenceSystemPropagator(
             }
         }
 
-        fun nextHead(): Int = heads.removeFirst().also { queuedHeads[it] = false }
+        fun hasHead(): Boolean = activeHead >= 0 || heads.isNotEmpty()
+
+        fun nextHead(): Int {
+            if (activeHead < 0) activeHead = heads.removeFirst()
+            return activeHead
+        }
+
+        fun finishHead(count: Int) {
+            queuedHeads[activeHead] = false
+            activeHead = -1
+            openHeads += count
+        }
 
         fun reach(v: Int): Boolean {
             if (reached[v] == stamp) return false
@@ -132,9 +148,16 @@ internal class DifferenceSystemPropagator(
         fun traversalQueue(): IntArrayList = queue
     }
 
-    private class UpperSync(count: Int) {
+    private class UpperSync(state: PropagationState, count: Int) {
         val maxima = LongArray(count)
         val pending = IntArrayList()
+        // A repair or hub refresh finishes as one graph update. Poll the wall token inside it and
+        // debit every visit, so a logical work slice can resume at the next update.
+        val visit: () -> Unit = {
+            state.finiteWork.check()
+            state.work++
+        }
+        var used = false
         var upperVersion = -1L
         var cursor = 0
         var asserting = false
@@ -180,9 +203,7 @@ internal class DifferenceSystemPropagator(
         }
         extentsByHead = paths
         upperSpans = spans
-        initialIntEventWatches = if (dimensions.size == 0) null else dimensions.toIntArray().let { watched ->
-            IntArray(watched.size) { IntEvent.pack(watched[it], IntEvent.UB_LOWERED) }
-        }
+        initialIntEventWatches = capWatches(dimensions)
         premiseIntVars = if (paths.isEmpty()) intVars else dimensions.run {
             for (v in intVars) add(v)
             toIntArray().also { it.sort() }
@@ -237,6 +258,16 @@ internal class DifferenceSystemPropagator(
         for (i in tail.indices) revEdge[revFill[head[i]]++] = i
     }
 
+    private fun capWatches(dimensions: IntHashSet): IntArray? {
+        if (dimensions.size == 0) return null
+        val watched = dimensions.toIntArray()
+        if (indexGuards.isEmpty()) return IntArray(watched.size) { IntEvent.pack(watched[it], IntEvent.UB_LOWERED) }
+        // An index guard can also read a lower bound or an interior deletion on the same column.
+        return IntArray(watched.size * IntEvent.COUNT) { i ->
+            IntEvent.pack(watched[i / IntEvent.COUNT], i % IntEvent.COUNT)
+        }
+    }
+
     // Asserting `a → b` can only shorten a path `y ⇝ x` through it, which needs `y ⇝ a`, so only heads
     // reaching a newly asserted tail can gain a refutation.
     private fun headsToSweep(session: Session): IntArray {
@@ -245,22 +276,27 @@ internal class DifferenceSystemPropagator(
         session.beginTraversal()
         for (i in 0 until session.newTails.size) session.reach(session.newTails[i])
         val queue = session.traversalQueue()
+        val visit = session.graphVisit
         var read = 0
         while (read < queue.size) {
             val u = queue[read++]
             for (i in revStart[u] until revStart[u + 1]) {
+                visit?.invoke()
                 val e = revEdge[i]
                 if (graph.isActive(e)) session.reach(tail[e])
             }
         }
         val out = IntArrayList()
-        for (v in bucketVertex) if (session.wasReached(v)) out.add(v)
+        for (v in bucketVertex) {
+            visit?.invoke()
+            if (session.wasReached(v)) out.add(v)
+        }
         return out.toIntArray()
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val session = (state.refPayload[factorId] as? Session)
-            ?: Session(numVertices, tail, head, bound, hub, resolveGuards(state))
+            ?: Session(state, numVertices, tail, head, bound, hub, resolveGuards(state))
                 .also { state.refPayload[factorId] = it }
         session.reason = null
         val graph = session.graph
@@ -274,7 +310,7 @@ internal class DifferenceSystemPropagator(
         // Completed heads need no revisit on descent while their asserted paths and implied pins survive.
         val descended = state.numDecisions >= session.sweptDecisions
         val changed = session.assertVersion != session.sweptVersion
-        if (!changed && descended && !session.retractedSinceSweep && session.heads.isEmpty()) {
+        if (!changed && descended && !session.retractedSinceSweep && !session.hasHead()) {
             session.newTails.clear()
             return true
         }
@@ -282,17 +318,23 @@ internal class DifferenceSystemPropagator(
         // Deferring a refutation never drops it: the edge stays open for the Boolean layer. Assertion and
         // retraction stay eager because a negative cycle must be seen on the trail that produced it.
         if (state.numDecisions == session.sweptDecisions && !session.retractedSinceSweep &&
-            session.upper?.addedSinceSweep != true
+            session.upper?.addedSinceSweep != true && !session.sweepPaused
         ) return true
+        if (!session.sweepPaused || changed || session.retractedSinceSweep || state.numDecisions != session.sweptDecisions) {
+            session.openHeads = 0
+        }
         if (changed || !descended || session.retractedSinceSweep) {
             // A route through the constant can shorten outside row-only reachability, so it widens the
             // scheduled heads. Retraction can release implied guards even on a sibling at the same depth.
-            val hubMoved = graph.refreshZeroDistances(zeroVertex)
+            val visit = session.graphVisit
+            if (visit != null) state.checkFiniteWork()
+            val hubMoved = graph.refreshZeroDistances(zeroVertex, visit)
             val heads = if (descended && !hubMoved && !session.retractedSinceSweep) {
                 headsToSweep(session)
             } else {
                 bucketVertex
             }
+            if (visit != null) state.work += heads.size
             session.queueHeads(heads)
             session.newTails.clear()
             session.retractedSinceSweep = false
@@ -301,11 +343,9 @@ internal class DifferenceSystemPropagator(
         }
         session.sweptDecisions = state.numDecisions
         return try {
-            refuteOpenEdges(state, session)
+            refuteOpenEdges(state, session).also { session.sweepPaused = !it }
         } catch (interrupted: FinitePropagationInterrupted) {
-            // A charged query may stop after dequeuing a head. Reschedule from the surviving assertions.
-            session.sweptVersion = -1
-            session.sweptDecisions = -1
+            session.sweepPaused = true
             throw interrupted
         }
     }
@@ -333,7 +373,7 @@ internal class DifferenceSystemPropagator(
         val graph = session.graph
         for (e in session.guards.indices) {
             if (graph.isActive(e) || !asserted(state, session, e)) continue
-            val cycle = graph.assertEdge(e)
+            val cycle = graph.assertEdge(e, session.graphVisit)
             session.assertVersion++
             session.newTails.add(tail[e])
             if (cycle == null) continue
@@ -375,7 +415,8 @@ internal class DifferenceSystemPropagator(
         while (sync.cursor < sync.pending.size) {
             state.checkFiniteWork()
             val e = sync.pending[sync.cursor]
-            val cycle = session.graph.assertEdge(e)
+            sync.used = true
+            val cycle = session.graph.assertEdge(e, sync.visit)
             if (cycle != null) {
                 recordCycle(state, session, cycle)
                 return false
@@ -394,34 +435,53 @@ internal class DifferenceSystemPropagator(
     // Edge `x → y` of weight w closes a negative cycle exactly when the shortest asserted path `y ⇝ x` has
     // weight d with d + w < 0, so one search out of y decides every open edge with head y.
     private fun refuteOpenEdges(state: PropagationState, session: Session): Boolean {
-        var openHeads = 0
-        while (!session.heads.isEmpty() && openHeads < HEAD_SWEEP_BUDGET) {
+        val capVisit = session.graphVisit
+        val visits = if (capVisit != null) ExecutionControl {
+            capVisit()
+            false
+        } else ExecutionControl {
+            state.checkFiniteWork()
+            false
+        }
+        while (session.hasHead() && session.openHeads < HEAD_SWEEP_BUDGET) {
+            if (capVisit != null) state.checkFiniteWork()
             val v = session.nextHead()
-            collectOpenEdges(state, session, v)
-            val extents = if (state.incremental) emptyList() else extentsByHead[v].orEmpty()
-            if (session.pending.size == 0 && extents.isEmpty()) continue
-            if (session.pending.size > 0) openHeads++
-            val open = refuteViaHub(state, session, v)
-            if (open == HUB_REFUTATION_FAILED) return false
-            collectExtents(state, session, v, extents)
-            if (open == 0 && session.pendingExtents.isEmpty()) continue
-            val visits = if (session.pendingExtents.isEmpty()) ExecutionControl.Never else ExecutionControl {
-                state.checkFiniteWork()
-                false
-            }
-            if (!refuteBySearch(state, session, v, visits)) return false
-            if (!tightenExtents(state, session, visits)) return false
+            val count = refuteHead(state, session, v, visits)
+            if (count == HUB_REFUTATION_FAILED) return false
+            session.finishHead(count)
         }
         return true
     }
 
-    private fun collectExtents(state: PropagationState, session: Session, finish: Int, extents: List<ExtentPath>) {
+    private fun refuteHead(state: PropagationState, session: Session, v: Int, visits: ExecutionControl): Int {
+        collectOpenEdges(state, session, v)
+        val extents = if (state.incremental) emptyList() else extentsByHead[v].orEmpty()
+        val count = if (session.pending.size == 0) 0 else 1
+        if (count == 0 && extents.isEmpty()) return 0
+        val open = refuteViaHub(state, session, v)
+        if (open == HUB_REFUTATION_FAILED) return HUB_REFUTATION_FAILED
+        collectExtents(state, session, v, extents, visits)
+        if (open == 0 && session.pendingExtents.isEmpty()) return count
+        val search = if (session.pendingExtents.isEmpty() && session.graphVisit == null) ExecutionControl.Never else visits
+        if (!refuteBySearch(state, session, v, search) || !tightenExtents(state, session, visits)) {
+            return HUB_REFUTATION_FAILED
+        }
+        return count
+    }
+
+    private fun collectExtents(
+        state: PropagationState,
+        session: Session,
+        finish: Int,
+        extents: List<ExtentPath>,
+        visits: ExecutionControl,
+    ) {
         session.pendingExtents.clear()
         if (extents.isEmpty()) return
         val graph = session.graph
         val atFinish = graph.potentialOf(finish)
         for (extent in extents) {
-            state.checkFiniteWork()
+            visits()
             // Reduced path weights are nonnegative. The potential difference bounds how much a
             // path from finish to origin could raise the dimension minimum.
             val maximumFloor = addExactOrNull(extent.link.offset, atFinish)?.let {
@@ -442,7 +502,7 @@ internal class DifferenceSystemPropagator(
     ): Boolean {
         val graph = session.graph
         for (extent in session.pendingExtents) {
-            state.checkFiniteWork()
+            visits()
             val distance = graph.distanceTo(extent.origin)
             if (distance == NO_BOUND) continue
             val link = extent.link
@@ -457,7 +517,7 @@ internal class DifferenceSystemPropagator(
             )
             val conflict = if (limits == null) reason else reason + limits
             val premises = IntArray(conflict.size) { i ->
-                state.checkFiniteWork()
+                visits()
                 Lit.variable(conflict[i])
             }
             session.reason = conflict
@@ -489,7 +549,8 @@ internal class DifferenceSystemPropagator(
             val e = session.pending[k]
             if (state.litTruth(session.guards[e]) != null) continue
             if (closesNegativeCycle(hubDistance(graph, v, tail[e]), bound[e])) {
-                val route = graph.pathToZeroFrom(v) + graph.pathFromZeroTo(tail[e])
+                val visit = session.graphVisit
+                val route = graph.pathToZeroFrom(v, visit) + graph.pathFromZeroTo(tail[e], visit)
                 if (!refute(state, session, e, route)) return HUB_REFUTATION_FAILED
                 continue
             }
@@ -532,7 +593,12 @@ internal class DifferenceSystemPropagator(
 
     private fun recordConflict(state: PropagationState, session: Session, path: IntArray, clause: IntArray) {
         session.reason = clause
-        if (session.upper == null || path.none { it >= guards.size }) return
+        val visit = session.graphVisit ?: return
+        val usesCap = path.any { edge ->
+            visit()
+            edge >= guards.size
+        }
+        if (!usesCap) return
         // A dimension's other endpoint can have a later level than the upper bound that closed this cycle.
         val variables = IntArray(clause.size) { i -> Lit.variable(clause[i]) }
         state.conflictLevels = state.collectLevelsForVars(variables, emptyIntArray())
@@ -547,9 +613,10 @@ internal class DifferenceSystemPropagator(
         visits: ExecutionControl = ExecutionControl.Never,
     ): IntArray {
         val lits = IntArrayList(edges.size)
-        val seen = if (visits === ExecutionControl.Never) null else IntHashSet(edges.size)
+        val capVisit = session.graphVisit
+        val seen = if (visits !== ExecutionControl.Never || capVisit != null) IntHashSet(edges.size) else null
         for (e in edges) {
-            if (seen != null) visits()
+            if (visits === ExecutionControl.Never) capVisit?.invoke() else visits()
             val g = if (e < guards.size) session.guards[e] else {
                 val i = e - guards.size
                 Lit.make(state.atomVarLe(upperSpans[i].link.dimension, checkNotNull(session.upper).maxima[i]), true)
