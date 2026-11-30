@@ -129,6 +129,8 @@ class PropagationState private constructor(
         prepared?.dirtyInts ?: (IntArrayDeque(initialCapacity = problem.numIntVars.coerceAtLeast(8)))
     internal var intBoundsVersion: Long = 0L
         private set
+    internal var intUpperVersion: Long = 0L
+        private set
 
     internal val intEvents: IntEventMachinery = prepared?.intEvents ?: (IntEventMachinery(projection, incremental))
 
@@ -1204,12 +1206,19 @@ class PropagationState private constructor(
 
     // [IntEvent.FIXED_BIT] is added for a singleton result, so a mutator passes only the kind it caused.
     internal fun markIntDirty(v: Int, kindMask: Int) {
-        if (kindMask and (IntEvent.LB_RAISED_BIT or IntEvent.UB_LOWERED_BIT) != 0) intBoundsVersion++
+        if (kindMask and (IntEvent.LB_RAISED_BIT or IntEvent.UB_LOWERED_BIT) != 0) {
+            noteIntBoundsChange(upperChanged = kindMask and IntEvent.UB_LOWERED_BIT != 0)
+        }
         dirtyInts.addLast(v)
         if (intEvents.dirtyKinds.isEmpty()) return
         val d = intDomains[v]
         val mask = if (d.min == d.max) kindMask or IntEvent.FIXED_BIT else kindMask
         intEvents.dirtyKinds[v] = intEvents.dirtyKinds[v] or mask
+    }
+
+    internal fun noteIntBoundsChange(upperChanged: Boolean) {
+        intBoundsVersion++
+        if (upperChanged) intUpperVersion++
     }
 
     // The kind mask is cleared after dispatch so it does not leak into a later change to the same variable.
