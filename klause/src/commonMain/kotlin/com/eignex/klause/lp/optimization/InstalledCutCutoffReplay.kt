@@ -165,15 +165,22 @@ internal class InstalledCutCutoffReplay(
         }
         val point = recoverParent(parent, cutoff, installed, opposite.point, scope, "Full")
         if (point != null) {
-            recordParent(observation, condition, point, selected.derivation)
+            val proof = selected.derivation ?: return
+            val cited = supportingCondition(condition, proof) ?: return
+            val reduced = context.atScope(scope.copy(condition = cited))
+            val reducedRows = (originals + branchSides(cited)).map { it.row.row(template.indices) } +
+                cutoff.row(template.indices)
+            if (cited != condition && checkProof(reduced, proof) && point.satisfiesSourceRows(reducedRows, stop) &&
+                !stop()) {
+                observe("SupportingRefutationChecked", 1)
+                observe("SupportingParentChecked", 1)
+                println("FINITE_CUT_CUTOFF_SUPPORT ${observation.trace} support=${render(cited)}")
+                recordParent(observation, condition, point, proof, boundCondition = cited)
+            } else if (!stop()) recordParent(observation, condition, point, proof)
             return
         }
         val proof = selected.derivation ?: return
-        val supporting = proof.terms.mapNotNull { it.derivation as? SourceDerivation.Assumption }
-            .fold(SourceCondition()) { reduced, cited ->
-                val endpoint = condition.boundValue(cited.coordinate, cited.upper) ?: return
-                reduced.bound(cited.coordinate, endpoint, cited.upper)
-            }
+        val supporting = supportingCondition(condition, proof) ?: return
         val supportingContext = context.atScope(scope.copy(condition = supporting))
         if (supporting == condition || stop() || !checkProof(supportingContext, proof)) {
             observe("ParentPointUnavailable", 1)
@@ -190,6 +197,14 @@ internal class InstalledCutCutoffReplay(
         val reduced = recoverParent(reducedParent, cutoff, installed, guidance.point, supportingContext.scope, "Supporting")
         if (reduced == null) observe("ParentPointUnavailable", 1)
         else recordParent(observation, supporting, reduced, proof)
+    }
+
+    private fun supportingCondition(condition: SourceCondition, proof: SourceDerivation.Combination): SourceCondition? {
+        return proof.terms.mapNotNull { it.derivation as? SourceDerivation.Assumption }
+            .fold(SourceCondition()) { reduced, cited ->
+                val endpoint = condition.boundValue(cited.coordinate, cited.upper) ?: return null
+                reduced.bound(cited.coordinate, endpoint, cited.upper)
+            }
     }
 
     private fun recoverParent(
@@ -279,7 +294,7 @@ internal class InstalledCutCutoffReplay(
     }
 
     private fun recordParent(observation: Observation, condition: SourceCondition, point: List<BigFraction>,
-        proof: SourceDerivation.Combination?,
+        proof: SourceDerivation.Combination?, boundCondition: SourceCondition = condition,
     ) {
         observe("NovelRefutation", 1)
         println("FINITE_CUT_CUTOFF_PARENT ${observation.trace} cutoff=${observation.cutoff} " +
@@ -287,7 +302,7 @@ internal class InstalledCutCutoffReplay(
         val terms = proof?.terms ?: return
         val guarded = terms.lastOrNull() ?: return
         if (guarded.weight != BigFraction.ONE || guarded.derivation != SourceDerivation.Premise(CUTOFF)) return
-        val scope = source.scope.copy(condition = condition)
+        val scope = source.scope.copy(condition = boundCondition)
         val evidence = SourceEvidence(scope, SourceClaim.Bound(observation.cutoff),
             SourceDerivation.Combination(terms.dropLast(1)))
         val checking = stop or ExecutionControl {
