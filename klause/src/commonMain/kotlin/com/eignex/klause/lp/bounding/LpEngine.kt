@@ -30,6 +30,7 @@ import com.eignex.klause.lp.cut.FlowCoverSeparator
 import com.eignex.klause.lp.cut.GccSeparator
 import com.eignex.klause.lp.cut.ImpliedBoundSeparator
 import com.eignex.klause.lp.cut.KnapsackCoverSeparator
+import com.eignex.klause.lp.cut.SchedulingCompletionSeparator
 import com.eignex.klause.lp.cut.SharedCut
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
@@ -1378,6 +1379,7 @@ internal class LpEngine(
         rootQueryPolicy == LpRootQueryPolicy.CHECKPOINTED_WORK
     internal var measuredRootLowerBound: Double? = null
         private set
+    internal var rootBoundBeforeSchedulingCuts: Pair<CpToLpRelaxation, Double>? = null
 
     internal fun recordRootLowerBound(lower: Double) {
         if (measuresRootQueries && lower.isFinite()) {
@@ -2113,11 +2115,20 @@ internal class LpEngine(
             componentFundingDeclineObserved = true
         }
         structuralCutSupport = structuralCutSupport || params.lpPlan.circuit
-        if (params.lpPlan.cuts && !structuralCutSupport) {
+        val schedulingResources = IntArrayList()
+        val schedulingCuts = params.lpPlan.schedulingCompletionCuts && params.lpPlan.cuts &&
+            !params.lpPlan.objectiveCone && !params.lpPlan.realResidual && !problem.intBounds.hasOpenSides
+        if (params.lpPlan.cuts && (!structuralCutSupport || schedulingCuts)) {
             for ((index, factor) in problem.factors.withIndex()) {
                 if (factor is AllDifferent || factor is GlobalCardinality || factor is PseudoBoolean) {
                     structuralCutSupport = true
-                    break
+                    if (!schedulingCuts) break
+                }
+                if (schedulingCuts && factor is Cumulative && factor.starts.size >= 2 &&
+                    projections?.usesBuiltInRelaxation(index) != false
+                ) {
+                    schedulingResources.add(index)
+                    structuralCutSupport = true
                 }
                 if ((index + 1) % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
             }
@@ -2128,6 +2139,9 @@ internal class LpEngine(
         lpSeparators = if (params.lpPlan.cuts || params.lpPlan.circuit) {
             buildList {
                 if (params.lpPlan.cuts) {
+                    if (schedulingResources.size > 0) {
+                        add(SchedulingCompletionSeparator(schedulingResources.toIntArray()))
+                    }
                     add(AllDifferentSeparator())
                     add(GccSeparator())
                     add(KnapsackCoverSeparator())

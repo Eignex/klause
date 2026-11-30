@@ -4,6 +4,8 @@ import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
+import com.eignex.klause.arithmetic.polynomial.SparseCoefficients
+import com.eignex.klause.arithmetic.polynomial.forEachStored
 
 internal class PolynomialRootSection(val variable: Int, val polynomial: Polynomial, val degree: Int)
 
@@ -375,7 +377,12 @@ private fun eliminate(
     for (polynomial in polynomials) {
         arithmetic.step()
         val coefficients = arithmetic.coefficients(polynomial, variable)
-        projected.addAll(coefficients)
+        if (coefficients is SparseCoefficients<*>) {
+            coefficients.forEachStored { _, coefficient ->
+                arithmetic.step()
+                projected.add(coefficient)
+            }
+        } else projected.addAll(coefficients)
         val reducta = if (polynomial == equation) listOf(polynomial)
         else reducta(polynomial, coefficients, variable, arithmetic)
         families.add(reducta)
@@ -437,7 +444,11 @@ private fun reducta(
 ): List<Polynomial> {
     val result = mutableListOf<Polynomial>()
     var remaining = polynomial
-    for (degree in coefficients.lastIndex downTo 1) {
+    val degrees = if (coefficients is SparseCoefficients<*>) {
+        (coefficients.storedCount - 1 downTo 0).asSequence().map(coefficients::degreeAt)
+    } else (coefficients.lastIndex downTo 1).asSequence()
+    for (degree in degrees) {
+        if (degree == 0) break
         arithmetic.step()
         val coefficient = coefficients[degree]
         if (coefficient.isZero) continue

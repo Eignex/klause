@@ -11,18 +11,21 @@ import com.eignex.klause.theory.qfnra.PolynomialSigns.NEGATIVE_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.POSITIVE_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.ZERO_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.relationSigns
+import com.eignex.klause.util.resumeArithmetic
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.numbers.BigFraction
+
+internal class PolynomialSampleCheck(val assignment: QfNraAssignment?)
+internal class PolynomialCellSearchResult(val point: Map<Int, AlgebraicReal>?)
 
 // Depth-first lifting over cylindrical algebraic decomposition cells: per coordinate, the projection
 // polynomials' roots split the line into sections and sectors, each sampled once. Collins, "Quantifier
 // elimination for real closed fields by cylindrical algebraic decomposition", LNCS 33, 1975.
 // https://doi.org/10.1007/3-540-07407-4_17
-internal fun searchCells(
+internal fun prepareCellSearch(
     formula: PolynomialFormula,
     region: PolynomialBooleanRegion,
     projection: PolynomialProjection,
-    boolCount: Int,
     arithmetic: PolynomialArithmetic,
     algebraic: AlgebraicArithmetic,
     work: QfNraWork,
@@ -32,10 +35,11 @@ internal fun searchCells(
     snapshot: Long = 0,
     refinement: PolynomialCellRefinement.PolynomialCellRegion? = null,
     feedback: ((PolynomialAtom, Map<Int, AlgebraicReal>) -> Boolean)? = null,
-): QfNraAssignment? {
+): Iterator<PolynomialCellSearchResult?> = sequence {
     val coordinates = HashMap<Int, AlgebraicReal>()
     if (projection.variableCount == 0) {
-        return checkRegionSample(formula, region, coordinates, boolCount, arithmetic, algebraic)
+        yield(PolynomialCellSearchResult(coordinates))
+        return@sequence
     }
     val independent = if (family == null) emptySet()
     else independentRegionAtoms(formula, region, family, fixed, arithmetic)
@@ -53,7 +57,12 @@ internal fun searchCells(
     }
     val frames = ArrayDeque<CadFrame>()
     frames.addLast(liftFrame(projection, 0, coordinates, arithmetic, algebraic, fixed))
+    var started = work.spentWork
     while (frames.isNotEmpty()) {
+        if (work.spentWork - started >= 4_096) {
+            yield(null)
+            started = work.spentWork
+        }
         arithmetic.step()
         val frame = frames.last()
         if (frame.nextCell >= frame.cellCount) {
@@ -76,17 +85,18 @@ internal fun searchCells(
         if (rejected != null) {
             capture?.rejected(formula, region, coordinates, rejected, snapshot, work.spentWork, arithmetic)
             // Unprojected coordinates have one fixed sector sample throughout this family's CAD.
-            if (rejected in independent) return null
+            if (rejected in independent) break
             continue
         }
         if (frame.level + 1 < projection.variableCount) {
             frames.addLast(liftFrame(projection, frame.level + 1, coordinates, arithmetic, algebraic, fixed))
         } else {
-            return checkRegionSample(formula, region, coordinates, boolCount, arithmetic, algebraic)
+            yield(PolynomialCellSearchResult(coordinates))
+            return@sequence
         }
     }
-    return null
-}
+    yield(PolynomialCellSearchResult(null))
+}.iterator()
 
 private fun independentRegionAtoms(
     formula: PolynomialFormula,
@@ -126,7 +136,7 @@ private class CadFrame(
     var nextCell: Long = 0
 }
 
-private fun liftFrame(
+private suspend fun SequenceScope<PolynomialCellSearchResult?>.liftFrame(
     projection: PolynomialProjection,
     level: Int,
     coordinates: Map<Int, AlgebraicReal>,
@@ -142,14 +152,16 @@ private fun liftFrame(
     projection.rootSection(level)?.let {
         val specialized = algebraic.specialize(it.polynomial, variable, coordinates)
         // A lost leading degree violates this region's source nonzero premises.
-        val roots = if (specialized.degree == it.degree) algebraic.roots(specialized) else emptyList()
+        val roots = if (specialized.degree == it.degree) {
+            resumeArithmetic(algebraic.prepareRoots(specialized))
+        } else emptyList()
         return CadFrame(level, variable, roots, rootsOnly = true)
     }
     val roots = mutableListOf<AlgebraicReal>()
     for (polynomial in projection.polynomials(level)) {
         arithmetic.step()
         val specialized = algebraic.specialize(polynomial, variable, coordinates)
-        if (!specialized.isZero) roots.addAll(algebraic.roots(specialized))
+        if (!specialized.isZero) roots.addAll(resumeArithmetic(algebraic.prepareRoots(specialized)))
     }
     roots.sortWith(Comparator { left, right -> algebraic.compare(left, right) })
     val distinct = mutableListOf<AlgebraicReal>()
@@ -249,20 +261,13 @@ private fun evenCompletionSigns(constant: Int, positiveTerms: Boolean, negativeT
     else -> ALL_SIGNS
 }
 
-internal fun checkRegionSample(
+private fun checkedRegionBooleans(
     formula: PolynomialFormula,
     region: PolynomialBooleanRegion,
-    coordinates: Map<Int, AlgebraicReal>,
     boolCount: Int,
+    atoms: IntArray,
     arithmetic: PolynomialArithmetic,
-    algebraic: AlgebraicArithmetic,
-): QfNraAssignment {
-    val atoms = IntArray(formula.atoms.size) { index ->
-        arithmetic.step()
-        val atom = formula.atoms[index]
-        val sign = algebraic.signAt(atom.polynomial, coordinates)
-        if (atom.holds(sign)) PolynomialFormula.TRUE else PolynomialFormula.FALSE
-    }
+): BooleanArray {
     val bools = BooleanArray(boolCount) {
         arithmetic.step()
         region.bools[it] ?: false
@@ -272,11 +277,7 @@ internal fun checkRegionSample(
         if (bools[it]) PolynomialFormula.TRUE else PolynomialFormula.FALSE
     }
     check(formula.truth(values, atoms, arithmetic) == PolynomialFormula.TRUE)
-    arithmetic.step()
-    return QfNraAssignment(bools, List(coordinates.size) {
-        arithmetic.step()
-        coordinates.getValue(it)
-    })
+    return bools
 }
 
 internal fun checkSample(
@@ -318,6 +319,35 @@ internal fun checkSample(
         evaluation?.coordinate(it) ?: coordinates.getValue(it)
     })
 }
+
+internal fun prepareSampleCheck(
+    formula: PolynomialFormula,
+    coordinates: Map<Int, AlgebraicReal>,
+    boolCount: Int,
+    arithmetic: PolynomialArithmetic,
+    algebraic: AlgebraicArithmetic,
+    region: PolynomialBooleanRegion? = null,
+): Iterator<PolynomialSampleCheck?> = arithmetic.execution.iterator(sequence {
+    val atoms = IntArray(formula.atoms.size)
+    for (index in atoms.indices) {
+        arithmetic.step()
+        val atom = formula.atoms[index]
+        val sign = algebraic.signAt(atom.polynomial, coordinates)
+        atoms[index] = if (atom.holds(sign)) PolynomialFormula.TRUE else PolynomialFormula.FALSE
+        if ((index + 1) % 64 == 0) yield(null)
+    }
+    val bools = if (region == null) checkedBooleans(formula, boolCount, atoms, arithmetic) else {
+        checkedRegionBooleans(formula, region, boolCount, atoms, arithmetic)
+    }
+    if (bools == null) yield(PolynomialSampleCheck(null)) else {
+        arithmetic.step()
+        val values = List(coordinates.size) {
+            arithmetic.step()
+            coordinates.getValue(it)
+        }
+        yield(PolynomialSampleCheck(QfNraAssignment(bools, values)))
+    }
+}.iterator())
 
 internal fun checkLineSample(
     formula: PolynomialFormula,

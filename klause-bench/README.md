@@ -27,6 +27,9 @@ Solver records retain reported numerical LP authority, objective tolerance and o
 bound/gap metadata. Independent source validation remains separate from those reported claims.
 `param.source-absolute-tolerance` and `param.source-relative-tolerance` forward the CLI's
 source feasibility tolerance flags.
+`param.source-absolute-optimality-tolerance`, `param.source-relative-optimality-tolerance`,
+`param.source-infinite-bound`, `param.source-small-coefficient` and
+`param.source-large-coefficient` forward the matching CLI source policy flags.
 `param.source-tolerance-envelope=true` forwards the CLI's opt-in absolute MPS tolerance
 envelope control; its accepted-set bounds retain a separate scope from nominal bounds.
 
@@ -165,6 +168,12 @@ bounded ownership/reclamation, compatible consuming workers and a benefit after
 all lifecycle costs. A lack of new candidates describes only that complete
 propositional control. Unsupported/partial views need an applicability or grant
 diagnosis; these observations do not retire the rebuilding objective.
+
+`lab/integer-authority-cuts.json` pairs fixed-node numerical frontier runs on
+seeded OPB cycle packing and matching cardinality sources. It records the root
+bound, cut work, checked frontier outcome and source bytes. Select `shapes`,
+`seeds` and `node-limit`. `aggregate=false` admits ordinary row cuts only.
+`incumbent=false` starts without the matching or stable-set witness.
 
 ## Build and run
 

@@ -51,6 +51,9 @@ enum class LpTechnique(val id: String, val timing: LpTiming) {
     /** Structural + Gomory/MIR cut separation rounds and the persistent root pool. */
     CUTS("cuts", LpTiming.EXHAUSTIVE),
 
+    /** Completion-time energy cuts for unary and cumulative scheduling globals, within [CUTS] rounds. */
+    SCHEDULING_COMPLETION("scheduling-completion", LpTiming.EXHAUSTIVE),
+
     /** Circuit / subcircuit arc-model + subtour-elimination cuts. */
     CIRCUIT("circuit", LpTiming.EXHAUSTIVE),
 

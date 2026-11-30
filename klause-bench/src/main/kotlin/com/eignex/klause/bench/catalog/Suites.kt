@@ -30,7 +30,7 @@ internal object Suites {
             NonlinearIntegerSuite.suite + NonlinearIntegerCellSuite.suite + NonlinearIntegerResidueSuite.suite +
             NonlinearIntegerImageSuite.suite +
             NonlinearIntegerBooleanResidueSuite.suite +
-            DivModSuite.suite + AbsSuite.suite +
+            DivModSuite.suite + AbsSuite.suite + SchedulingCompletionSuite.suite +
             ContinuousArithmeticSuite.suite + MpsLinearSourceSuite.suite + LpLifecycleSuite.suite +
             LpLifecycleSuite.heldoutSuite + LpLifecycleSuite.reuseSuite +
             SourceOwnershipSuite.suite + RewriteStructureSuite.suite + RewriteStructureSuite.canonicalSuite +
@@ -745,6 +745,9 @@ internal object Suites {
         vendored("lia-parity-unsat", Category.CSP, Expected.Unsat)
         vendored("lia-unsat", Category.UNSAT, Expected.Unsat)
         vendored("lia-disjunction", Category.CSP, Expected.Sat)
+        vendored("lia-tableau-guarded", Category.CSP, Expected.Sat)
+        vendored("lia-tableau-open-conflict", Category.UNSAT, Expected.Unsat)
+        vendored("lira-tableau-strict", Category.CSP, Expected.Sat)
         vendored("lra-rational", Category.CSP, Expected.Sat)
         vendored("lia-wide-span", Category.CSP, Expected.Sat)
         vendored("idl-relative-cycle", Category.CSP, Expected.Sat)

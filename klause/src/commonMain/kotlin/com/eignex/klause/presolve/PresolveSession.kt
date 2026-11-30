@@ -58,7 +58,7 @@ internal class PresolveSession(
     // settle at that same greatest fixpoint. A [PropagationResult.Unsat] base seeds nothing (the init
     // below adopts its infeasibility).
     private var state = PropagationState(
-        PropagationProblem(base),
+        PropagationProblem.forMutablePresolve(base),
         (base.baked as? PropagationResult.Implied)?.toAssumptions() ?: Assumptions.None,
         incremental = true,
     )
@@ -453,7 +453,7 @@ internal class PresolveSession(
         occDirty = true
         accounting.flush()
         state = PropagationState(
-            PropagationProblem(root),
+            PropagationProblem.forMutablePresolve(root),
             (fixings as? PropagationResult.Implied)?.toAssumptions() ?: Assumptions.None,
             incremental = true,
         )

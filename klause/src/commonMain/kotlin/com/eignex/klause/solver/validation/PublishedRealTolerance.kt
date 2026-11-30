@@ -49,27 +49,55 @@ internal fun adjacentPublishedReals(
     control: ExecutionControl,
     accepts: (DoubleArray) -> Boolean,
 ): DoubleArray? {
-    if (control()) return null
-    val options = original.map { doubleArrayOf(it, it.nextUp(), it.nextDown()) }
-    val values = original.copyOf()
-    fun accepted(): Boolean = !control() && accepts(values)
-    for (direction in 1..2) {
-        for (id in values.indices) values[id] = options[id][direction]
-        if (accepted()) return values
-        if (control()) return null
+    val pending = prepareAdjacentPublishedReals(original, control, accepts)
+    while (true) pending.next()?.let { return it.values }
+}
+
+internal class AdjacentPublishedPoint(val values: DoubleArray?)
+
+internal fun prepareAdjacentPublishedReals(
+    original: DoubleArray,
+    control: ExecutionControl,
+    accepts: (DoubleArray) -> Boolean,
+): Iterator<AdjacentPublishedPoint?> = sequence {
+    if (control()) {
+        yield(AdjacentPublishedPoint(null))
+        return@sequence
     }
-    original.copyInto(values)
-    // Isolated changes get a turn before combinations in coordinate order.
-    for (id in values.indices) {
-        for (direction in 1..2) {
-            values[id] = options[id][direction]
-            if (accepted()) return values
-            if (control()) return null
+    val values = original.copyOf()
+    var accepted = false
+    suspend fun SequenceScope<AdjacentPublishedPoint?>.checked(): Boolean {
+        control.charge(1)
+        if (control()) return true
+        accepted = accepts(values)
+        if (accepted || control()) return true
+        yield(null)
+        return false
+    }
+    var finished = false
+    for (direction in 1..2) {
+        for (id in values.indices) values[id] = adjacent(original[id], direction)
+        if (checked()) {
+            finished = true
+            break
         }
-        values[id] = original[id]
+    }
+    if (!finished) {
+        original.copyInto(values)
+        // Isolated changes get a turn before combinations in coordinate order.
+        isolated@ for (id in values.indices) {
+            for (direction in 1..2) {
+                values[id] = adjacent(original[id], direction)
+                if (checked()) {
+                    finished = true
+                    break@isolated
+                }
+            }
+            values[id] = original[id]
+        }
     }
     val choices = IntArray(values.size)
-    while (!control()) {
+    while (!finished && !control()) {
         var id = 0
         while (id < choices.size && choices[id] == 2) {
             choices[id] = 0
@@ -78,11 +106,13 @@ internal fun adjacentPublishedReals(
         }
         if (id == choices.size) break
         choices[id]++
-        values[id] = options[id][choices[id]]
-        if (accepted()) return values
+        values[id] = adjacent(original[id], choices[id])
+        finished = checked()
     }
-    return null
-}
+    yield(AdjacentPublishedPoint(values.takeIf { accepted }))
+}.iterator()
+
+private fun adjacent(value: Double, direction: Int): Double = if (direction == 1) value.nextUp() else value.nextDown()
 
 // Double.toString emits at most seventeen significant digits and a bounded decimal exponent.
 internal fun decimalValue(value: Double): BigFraction {

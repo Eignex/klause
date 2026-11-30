@@ -653,6 +653,23 @@ the cut mapper's proof allowance. A violated clique that crosses rows produces a
 global cut with those premises. Complemented literals contribute `1 − x`;
 when both polarities occur, their combined contribution is one.
 
+The scheduling separator orders tasks by their LP midpoints and scans prefixes
+for each common release. For a subset with total energy `E`, release `r` and
+capacity ceiling `C`, the energy-weighted sum of midpoints is at least
+`r E + E² / (2 C)`. Packing energy at full capacity from the release minimizes
+this moment. The unary case gives Queyranne's completion-time inequalities.
+Variable durations use a minimum-length segment so the row stays linear. The
+row keeps the resource factor and the bounds used for release, duration, demand
+and capacity. The scheduling separator runs on finite source integer domains.
+Root harvest uses declared facts and mandatory tasks. Shallow
+search can use tighter bounds and pinned presence literals, keeping those rows
+local to the active premises. The node pool ranks these cuts with its ordinary
+efficacy check. Root harvest limits retained rows to the pool and tableau
+allowances and keeps the checked objective bound from before the first
+scheduling cut, preserving that bound when later certification weakens or stops.
+Separation uses task counts and distinct releases, independent of the time horizon.
+[Queyranne, *Structure of a simple scheduling polyhedron*](https://doi.org/10.1007/BF01581271).
+
 Source maps capture caller collections; derivatives share unchanged private definitions,
 capture changed facts and parent rows, and expose independent collection copies.
 Immutable column bindings retain their exact source expressions. CP bound refreshes
@@ -703,6 +720,7 @@ side widened by the captured absolute feasibility slack before lowering and sepa
 It preserves missing sides, exact integrality, indicator activation and the original
 objective. Relative feasibility tolerance is unsupported. Its working model requires
 exact deductions and exact leaf completion, so no second band enlarges the accepted set.
+Ordinary backtracking uses the numerical source's declared objective gap over those exact working bounds.
 Source publication still checks the original decimal source. Bound metadata identifies
 the accepted-set envelope separately from nominal-source bounds; neither establishes
 independent proof validation. Exact source requests retain their original model.
@@ -739,7 +757,13 @@ coordinate, with at least one integer-activity row, and retains at most 64
 proposals. A nonseparating mixed-row seed can continue greedily along one
 opposite-sign continuous incidence path through at most four original rows.
 Pure-integer points also try half rounding, two-row combinations and half scaling
-whose odd coefficients cite established endpoint premises. An established
+whose odd coefficients cite established endpoint premises. A funded sparse parity
+pass eliminates odd coefficients from nearly tight integral source sides and
+active integer bounds. An odd right side after cancellation proposes a multirow
+zero-half cut. Reconstruction uses positive exact weights on the oriented sides,
+checks coefficient parity again and rounds the integral activity. Source
+verification resolves each cited row and bound before the existing point selector
+can use the candidate. An established
 invocation bound can stand in for a missing stated endpoint only as a typed
 assumption that every cut verification resolves in the current scope; retracting it
 withholds the cut. Slack and scope ordering choose premises only. Every candidate

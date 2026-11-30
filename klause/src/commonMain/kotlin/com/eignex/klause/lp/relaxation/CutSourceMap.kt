@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.relaxation
 
+import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.CutAuxiliaryDefinition
 import com.eignex.klause.lp.engine.CutExpression
 import com.eignex.klause.lp.engine.CutFamily
@@ -67,7 +69,16 @@ private class CutSourceDefinition(
     val fixed: Map<CutSource, BigFraction>,
     val assumptions: Set<String>,
     val auxiliaryDefinitions: Map<CutSource, CutAuxiliaryDefinition>,
-)
+) {
+    val columnIndexes: Map<CutSource, Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        buildMap {
+            for ((index, definition) in this@CutSourceDefinition.columns.withIndex()) {
+                val source = definition?.source ?: continue
+                if (source !in this) put(source, index)
+            }
+        }
+    }
+}
 
 private class CutLpBounds(val identity: Any?, val facts: Set<CutPremise>)
 
@@ -114,6 +125,7 @@ internal class CutSourceMap private constructor(
     val fixed: Map<CutSource, BigFraction> get() = sourceDefinition.fixed.toMap()
     val assumptions: Set<String> get() = sourceDefinition.assumptions.toSet()
     fun column(index: Int): CutColumnSource? = sourceDefinition.columns.getOrNull(index)
+    fun columnIndex(source: CutSource): Int = sourceDefinition.columnIndexes[source] ?: -1
     fun columnForInt(variable: Int): CutColumnSource? = sourceDefinition.columns.firstOrNull {
         it?.source == CutSource(CutSourceKind.INTEGER, variable)
     }
@@ -124,14 +136,17 @@ internal class CutSourceMap private constructor(
         if (sourceDefinition.auxiliaryDefinitions[source] == definition) return source
         return auxiliaryByDefinition[definition]
     }
-    fun isGlobal(premise: CutPremise): Boolean = implied(premise, sourceDefinition.globals) ||
-        (
-            premise is CutPremise.Integral && premise.expression.constant.den == BIG_ONE &&
-                premise.expression.terms.all { (source, coefficient) ->
-                    coefficient.den == BIG_ONE &&
-                        (source.kind == CutSourceKind.INTEGER || source.kind == CutSourceKind.BOOLEAN)
-                }
-            )
+    fun isGlobal(premise: CutPremise): Boolean {
+        if (premise is CutPremise.SchedulingResource) return (model as? Problem)?.owns(premise) == true
+        return implied(premise, sourceDefinition.globals) ||
+            (
+                premise is CutPremise.Integral && premise.expression.constant.den == BIG_ONE &&
+                    premise.expression.terms.all { (source, coefficient) ->
+                        coefficient.den == BIG_ONE &&
+                            (source.kind == CutSourceKind.INTEGER || source.kind == CutSourceKind.BOOLEAN)
+                    }
+                )
+    }
     fun isActive(premise: CutPremise): Boolean = isGlobal(premise) || impliedActive(premise)
 
     private fun impliedActive(premise: CutPremise): Boolean {
@@ -299,7 +314,7 @@ internal class CutSourceMap private constructor(
 
 internal fun cpCutSources(
     model: LpModel,
-    problem: com.eignex.klause.ir.Problem,
+    problem: Problem,
     vars: IntArray,
     booleans: BooleanArray,
     realIds: IntArray,
@@ -471,7 +486,11 @@ internal fun cutProofApplies(
 ): Boolean {
     if (proof.model !== problem || proof.assumptions.isNotEmpty()) return false
     return proof.facts.all { fact ->
-        fact.global || when (val premise = fact.premise) {
+        val premise = fact.premise
+        if (premise is CutPremise.SchedulingResource) {
+            return@all problem.owns(premise)
+        }
+        fact.global || when (premise) {
             is CutPremise.Bound -> {
                 val endpoint = sourceEndpoint(premise.expression, premise.upper, problem, domains)
                 endpoint != null && if (premise.upper) {
@@ -500,6 +519,9 @@ internal fun cutProofApplies(
         }
     }
 }
+
+private fun Problem.owns(premise: CutPremise.SchedulingResource): Boolean =
+    (factors.getOrNull(premise.factor) as? Cumulative)?.let { premise.selectsTasksIn(it.starts.size) } == true
 
 private fun sourceEndpoint(
     expression: CutExpression,

@@ -1,5 +1,6 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -13,6 +14,27 @@ class PolynomialArithmeticTest {
     private val arithmetic = PolynomialArithmetic()
     private val x = Polynomial.variable(0)
     private val y = Polynomial.variable(1)
+
+    @Test
+    fun `sparse high degree substitution should charge only stored terms and powers`() {
+        val work = ArithmeticBudget(ExecutionControl.Never, 1_000)
+        val funded = PolynomialArithmetic(work)
+        val high = funded.add(funded.power(x, 100_000_000), y)
+
+        val substituted = funded.substitute(high, 0, Polynomial.ONE)
+
+        assertEquals(arithmetic.add(y, Polynomial.ONE), substituted)
+    }
+
+    @Test
+    fun `a sparse power should exhaust caller work before growing a large coefficient`() {
+        val work = ArithmeticBudget(ExecutionControl.Never, 200)
+        val funded = PolynomialArithmetic(work)
+
+        assertFailsWith<PolynomialInterrupted> {
+            funded.power(Polynomial.constant(BigFraction.ofLong(2)), 1_000_000)
+        }
+    }
 
     @Test
     fun `constant monomial multiplication should preserve sparse extreme exponents`() {
@@ -445,6 +467,62 @@ class PolynomialArithmeticTest {
         val failure = assertFailsWith<PolynomialResourceLimit> { bounded.resultant(x, arithmetic.add(x, y), 0) }
 
         assertEquals(PolynomialResource.MATRIX_CELLS, failure.resource)
+    }
+
+    @Test
+    fun `an explicit unlimited allowance should also admit optional matrix work above the default`() {
+        val unlimited = PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = null))
+
+        unlimited.matrixCells(513, 513)
+    }
+
+    @Test
+    fun `implicit Sylvester elimination should retain a resultant above the dense matrix limit`() {
+        val polynomial = arithmetic.add(arithmetic.power(x, 512), Polynomial.ONE)
+        val budget = ArithmeticBudget(ExecutionControl.Never, 200_000)
+        val funded = PolynomialArithmetic(budget).also { budget.execution = it.execution }
+
+        val resultant = funded.resultant(polynomial, x, 0)
+
+        assertEquals(Polynomial.ONE, resultant)
+    }
+
+    @Test
+    fun `implicit Sylvester projection should resume with the same exact result`() {
+        val polynomial = arithmetic.add(arithmetic.power(x, 512), Polynomial.ONE)
+        val budget = ArithmeticBudget(ExecutionControl.Never, 200_000)
+        val funded = PolynomialArithmetic(budget).also { budget.execution = it.execution }
+        val cursor = funded.preparePrincipalSubresultants(polynomial, x, 0)
+
+        assertNull(cursor.next())
+        val result = cursor.asSequence().filterNotNull().first()
+
+        assertEquals(listOf(Polynomial.ONE), result)
+    }
+
+    @Test
+    fun `large Sylvester elimination should stop on the caller work limit`() {
+        val polynomial = arithmetic.add(arithmetic.power(x, 512), Polynomial.ONE)
+        val allowance = 4_096L
+        val budget = ArithmeticBudget(ExecutionControl.Never, allowance)
+        val funded = PolynomialArithmetic(budget).also { budget.execution = it.execution }
+
+        assertFailsWith<PolynomialInterrupted> { funded.resultant(polynomial, x, 0) }
+
+        assertEquals(allowance, budget.spent)
+    }
+
+    @Test
+    fun `cancelled implicit Sylvester projection should publish no coefficient`() {
+        val polynomial = arithmetic.add(arithmetic.power(x, 512), Polynomial.ONE)
+        var stopped = false
+        val funded = PolynomialArithmetic(ExecutionControl { stopped })
+        val cursor = funded.preparePrincipalSubresultants(polynomial, x, 0)
+        assertNull(cursor.next())
+
+        stopped = true
+
+        assertFailsWith<PolynomialInterrupted> { cursor.next() }
     }
 
     private fun fraction(value: Long): BigFraction = BigFraction.ofLong(value)

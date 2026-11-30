@@ -173,6 +173,17 @@ class OpenWitnessTest {
     }
 
     @Test
+    fun `an integer outside its declared range should be rejected while real values are uncertified`() {
+        val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray(), numRealVars = 1,
+            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val point = Sample(booleanArrayOf(), longArrayOf(5), reals = doubleArrayOf(0.5))
+
+        val checked = verifyOpenWitness(source, point)
+
+        assertIs<Verification.Rejected>(checked)
+    }
+
+    @Test
     fun `verifyOpenWitness should be indeterminate for wide coordinates`() {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())
         val sample = Sample(booleanArrayOf(), longArrayOf(), exactInts = listOf(parseBigInt("9223372036854775808")))

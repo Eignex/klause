@@ -16,6 +16,7 @@ import com.eignex.klause.ir.TaggedLinearRow
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.constsOf
 import com.eignex.klause.solver.result.SmtStatsSink
+import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchContext
@@ -30,14 +31,53 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class QfLiraSolverConflictTest {
+    @Test
+    fun `a tableau conflict should cite the guard that excludes the integer sibling`() {
+        val columns = intArrayOf(0, 1, 2)
+        val model = Problem(
+            numBoolVars = 1,
+            intBounds = openBounds(3),
+            factors = arrayOf(
+                ReifiedLinear(0, intArrayOf(4, 1, -5), columns, LinearOp.GE, 1),
+                Linear(intArrayOf(4, 1, -5), columns, LinearOp.LE, 2),
+                Linear(intArrayOf(4, -1, -3), columns, LinearOp.GE, 1),
+                Linear(intArrayOf(4, -1, -3), columns, LinearOp.LE, 2),
+            ),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.useTableauGmi()
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            assertNull(component.nextBranch(session))
+            val conflict = assertIs<ComponentCheck.Infeasible>(component.check(session))
+            assertEquals(setOf(Lit.make(0, false)), assertNotNull(conflict.explanation).literals.toSet())
+
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+            val result = assertIs<SearchResult.Satisfied>(session.solve(1))
+            val point = assertNotNull(result.model.valueOf(component.assignmentKey))
+            val x = point.ints[0] - point.ints[2]
+            val y = point.ints[1] - point.ints[2]
+            assertTrue(bigIntOf(4) * x + y <= BIG_ZERO)
+            val otherTerm = bigIntOf(4) * x - y
+            assertTrue(otherTerm >= BIG_ONE && otherTerm <= bigIntOf(2))
+        }
+    }
+
     @Test
     fun `a false source clause should conflict despite feasible real bounds`() {
         val model = Problem(

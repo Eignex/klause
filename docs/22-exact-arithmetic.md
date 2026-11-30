@@ -99,7 +99,8 @@ keys. Lexicographic comparison inspects the largest variable first, so callers r
 IDs to choose an elimination order. Derivatives, substitution and exact division
 never convert to floating values.
 Multiplication reads each operand's ordered term snapshot once for its term-pair
-traversal. A constant monomial retains the other immutable key; nonconstant products
+traversal and accumulates equal monomials as their products are formed. A constant
+monomial retains the other immutable key; nonconstant products
 keep the checked exponent addition.
 
 Ordered multivariate remainder division retains irreducible terms while reducing
@@ -118,6 +119,11 @@ inputs are affine in the eliminated coordinate. Prepared cursors let a caller
 suspend a long elimination at its own checkpoints and charge the same work as the
 eager path.
 
+Small Sylvester matrices use dense rows. A large matrix reads its initial entries
+from the shifted input coefficients and stores changes as elimination writes them.
+Row exchanges permute those same entries. The caller pays for traversal and
+updates as they run.
+
 ### Rational roots and scalar identity
 
 `RationalPolynomial` captures ascending rational coefficients. Euclidean gcd,
@@ -125,7 +131,17 @@ square-free decomposition and Sturm sequences isolate all distinct real roots;
 nonpoint isolating intervals contain exactly one root, and point intervals certify
 a rational root.
 
-Evaluation at a rational coordinate clears the coefficient denominators by their
+High-degree univariate polynomials store only occupied coefficient positions.
+Projection builds reducta from those positions, and rational and algebraic
+evaluation use powers across gaps. Sparse division allocates terms as they are
+reached and charges each reduction. Large rational powers charge for their
+numerator and denominator growth before forming them.
+
+Prepared root isolation retains the active elimination, square-free reduction,
+Sturm chain and interval stack between advances. Isolation returns only complete
+root lists to a lifting frame or objective image.
+
+Dense evaluation at a rational coordinate clears the coefficient denominators by their
 positive least common multiple. Homogeneous integer Horner evaluation retains the
 coordinate denominator power, then one normalization returns the full exact
 rational image. Preparation and evaluation use the requesting caller's work and
@@ -136,7 +152,9 @@ list, a one-based index among the distinct real roots, and exact isolating bound
 Defining polynomials need not be minimal. Comparison uses exact gcd and
 common-root tests and interval separation, and sign evaluation refines intervals
 until a nonzero sign is certified. Equal values with different defining
-polynomials compare equal; object identity is not numerical equality.
+polynomials compare equal; object identity is not numerical equality. Exact JSON
+root objects encode a high-degree definition as ascending nonzero `terms`, where
+each entry pairs an exponent with its rational coefficient.
 
 ### Binary64 values of algebraic scalars
 
@@ -210,9 +228,11 @@ and only the specialized polynomial's distinct real roots.
 
 Every operation checks the caller's `ExecutionControl` at bounded checkpoints and charges deterministic work;
 `PolynomialInterrupted` publishes no partial result. `PolynomialLimits` defaults to
-65,536 dense coefficients and 262,144 elimination matrix cells, and dimensions are
-checked before allocation. No cap truncates a polynomial or supplies a refutation;
-callers translate declines into an unknown resource outcome.
+65,536 dense coefficients. The exact Sylvester path checks dimensions and honors
+any caller-specified matrix ceiling. Optional relaxation and refutation work keeps
+its separate automatic matrix admission. An explicit unlimited setting leaves
+both paths uncapped. A resource decline leaves any required result
+unknown.
 
 ## Certified transcendental enclosures
 

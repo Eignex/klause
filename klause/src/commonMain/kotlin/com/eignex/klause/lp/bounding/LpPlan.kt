@@ -285,6 +285,8 @@ data class LpPlan(
     val componentOwnership: Boolean = false,
     /** Source-template retention and admission, independent of the enabled numerical techniques. */
     val sourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
+    /** Permit completion-time separation for unary and cumulative resources within [cuts] rounds. */
+    val schedulingCompletionCuts: Boolean = true,
     /** Automatically admit selective numerical child reuse independently of root guidance and rounding. */
     val componentReuse: Boolean = true,
 ) {
@@ -295,8 +297,10 @@ data class LpPlan(
     val mirEnabled: Boolean get() = cuts && mir
 }
 
-internal fun LpPlan.hasDefaultNumericalSettings(): Boolean =
-    this == DefaultNumericalPlans.byPreparation[sourcePreparation.ordinal][if (componentReuse) 1 else 0]
+internal fun LpPlan.hasDefaultNumericalSettings(): Boolean {
+    val comparable = if (!cuts && !schedulingCompletionCuts) copy(schedulingCompletionCuts = true) else this
+    return comparable == DefaultNumericalPlans.byPreparation[sourcePreparation.ordinal][if (componentReuse) 1 else 0]
+}
 
 private object DefaultNumericalPlans {
     val byPreparation = LpSourcePreparation.entries.map {

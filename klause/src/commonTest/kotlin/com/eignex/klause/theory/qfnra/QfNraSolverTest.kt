@@ -24,6 +24,19 @@ import kotlin.test.assertTrue
 
 class QfNraSolverTest {
     @Test
+    fun `a sparse high degree query should publish its checked irrational root`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) (assert (and (= (^ x 65536) 2) (> x 0)))",
+        )
+
+        val result = solveQfNra(source.formula, source.boolCount, source.realCount, QfNraParams(maximumWork = 100_000))
+
+        val root = assertIs<QfNraResult.Satisfiable>(result).assignment.realValue(0)
+        assertNull(root.rational)
+        assertEquals(1, AlgebraicArithmetic().sign(root))
+    }
+
+    @Test
     fun `a normal envelope return retains an observed containing stop`() {
         var pulse = false
         val work = QfNraWork(QfNraParams(cancellation = ExecutionControl {

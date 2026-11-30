@@ -12,7 +12,19 @@ internal fun narrowToNearestDoubles(
     control: ExecutionControl,
     limits: PolynomialLimits = PolynomialLimits(),
 ): List<AlgebraicReal> {
-    if (values.all { it.nearestDouble != null }) return values
+    val pending = prepareNearestDoubles(values, control, limits)
+    while (true) pending.next()?.let { return it }
+}
+
+internal fun prepareNearestDoubles(
+    values: List<AlgebraicReal>,
+    control: ExecutionControl,
+    limits: PolynomialLimits,
+): Iterator<List<AlgebraicReal>?> = sequence {
+    if (values.all { it.nearestDouble != null }) {
+        yield(values)
+        return@sequence
+    }
     val narrowed = values.toMutableList()
     val arithmetic = AlgebraicArithmetic(PolynomialArithmetic(control, limits))
     try {
@@ -23,6 +35,7 @@ internal fun narrowToNearestDoubles(
                 val next = arithmetic.splitAt(current, split)
                 if (next.interval == current.interval) break
                 narrowed[id] = next
+                yield(null)
             }
         }
     } catch (_: PolynomialInterrupted) {
@@ -30,5 +43,5 @@ internal fun narrowToNearestDoubles(
     } catch (_: PolynomialResourceLimit) {
         // As for a stop: the exact roots are unchanged.
     }
-    return narrowed
-}
+    yield(narrowed)
+}.iterator()

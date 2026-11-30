@@ -1,5 +1,7 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.backtrack.selector.IndomainCompactDiffnEnds
+import com.eignex.klause.backtrack.selector.IndomainRandom
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.boundsMidpoint
 import com.eignex.klause.ir.Lit
@@ -39,13 +41,16 @@ internal class BacktrackBrancher(
     private val branching: BacktrackBranching = BacktrackBranching.Selectors,
     private val nativeConflict: () -> PropagationResult.Unsat? = { null },
     leafColumns: LeafColumns? = null,
+    preferCompactDiffnEnds: Boolean = false,
 ) : SearchBrancher,
     SearchBranchAttemptObserver {
     // Node count from which the next restart may count root fixings. The count visits every variable, so it runs
     // at most once per that many nodes: one visit per node, amortized.
     private var nextRootCount = 0L
     private val variables = params.variableSelector.fresh()
-    private val values = params.valueSelector.fresh()
+    private val values = if (!preferCompactDiffnEnds && params.valueSelector === IndomainCompactDiffnEnds) {
+        IndomainRandom
+    } else params.valueSelector.fresh()
     private val phase = PhaseSaving(session.problem.numBoolVars, session.problem.numIntVars, params)
     private val rng = Random(params.randomSeed ?: Random.Default.nextLong())
     private val onEvent = params.onEvent

@@ -6,6 +6,7 @@ import com.eignex.klause.lp.cut.CutSeparator
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpModel
@@ -50,18 +51,22 @@ internal fun LpEngine.rootLpRelaxationBound(
 ): Double {
     val timer = LpPhaseTimer(sink.lp.certificationObserver(LpRoute.ROOT), LpSolvePhase.ROOT_QUERY)
     val before = totalSolveWork()
+    val sourceCuts = if (problem.intBounds.hasOpenSides) globalCuts.filterNot { cut ->
+        cut.family == CutFamily.SCHEDULING_COMPLETION ||
+            cut.provenance?.facts?.any { it.premise is CutPremise.SchedulingResource } == true
+    } else globalCuts
     val route = when {
         params.lpPlan.componentOwnership -> "COMPONENT"
         retainedRootEnabled -> "SPARSE"
         else -> "STANDALONE"
     }
     var stage = "ENTRY"
-    return try {
+    val bound = try {
         if (retainedRootEnabled) {
-            retainedRootLpRelaxationBound(relaxer, globalCuts, cancellation, preparationCancellation) { stage = it }
+            retainedRootLpRelaxationBound(relaxer, sourceCuts, cancellation, preparationCancellation) { stage = it }
         } else {
             stage = "AT_SOURCE_LAYOUT"
-            standaloneRootLpRelaxationBound(relaxer, globalCuts, cancellation).also {
+            standaloneRootLpRelaxationBound(relaxer, sourceCuts, cancellation).also {
                 stage = if (it.isNaN()) "DECLINED" else "BOUND"
             }
         }
@@ -74,6 +79,8 @@ internal fun LpEngine.rootLpRelaxationBound(
     } finally {
         timer.finish("${route}_$stage", totalSolveWork() - before)
     }
+    val preCut = rootBoundBeforeSchedulingCuts?.takeIf { it.first === relaxer }?.second ?: return bound
+    return if (bound.isNaN() || preCut > bound) preCut else bound
 }
 
 @Suppress("LongMethod", "CyclomaticComplexMethod") // Root ownership cleanup covers every admission boundary.
@@ -233,16 +240,24 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
                 simplex.close()
             }
         }
-        val lower = result?.let {
-            if (retainedRootEnabled) {
-                retainedRootLowerBound(relaxation.model, it, cancellation)
-            } else {
-                objectiveLowerBound(relaxation.model, it.duals, rootCertificationObserver())
-            }
-        }
+        val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
         retainRootPrimalGuidance(relaxation, result, cancellation)
-        projectCertifiedLowerBound(relaxation, lower)
+        bound
     }
+}
+
+private fun LpEngine.checkedRootBound(
+    relaxation: LpRelaxation,
+    result: FloatLpResult,
+    cancellation: ExecutionControl,
+    charged: Boolean = false,
+): Double {
+    val lower = if (retainedRootEnabled) {
+        retainedRootLowerBound(relaxation.model, result, cancellation)
+    } else {
+        objectiveLowerBound(relaxation.model, result.duals, rootCertificationObserver(), charged)
+    }
+    return projectCertifiedLowerBound(relaxation, lower)
 }
 
 private fun LpEngine.retainedRootLowerBound(
@@ -404,9 +419,12 @@ internal fun LpEngine.harvestRootCuts(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): List<Cut> {
     if (session.isUnsatAtRoot) return emptyList()
-    if (separators.isEmpty() && !gomory && !mir) return emptyList()
+    val rootSeparators = if (problem.intBounds.hasOpenSides) {
+        separators.filterNot { it.family == CutFamily.SCHEDULING_COMPLETION }
+    } else separators
+    if (rootSeparators.isEmpty() && !gomory && !mir) return emptyList()
     beginCutAttribution(LpRoute.ROOT)
-    sink.lp.cutLifecycle.families = separators.mapTo(HashSet()) { it.family }.also {
+    sink.lp.cutLifecycle.families = rootSeparators.mapTo(HashSet()) { it.family }.also {
         if (gomory) it.add(CutFamily.GOMORY)
         if (mir) it.add(CutFamily.MIR)
     }
@@ -419,6 +437,8 @@ internal fun LpEngine.harvestRootCuts(
         }
         if (relaxation.model.n == 0) return emptyList()
         if (!cutSeparationSupported(relaxation, cancellation, root = true)) return emptyList()
+        val baseRows = relaxation.model.m
+        val baseColumns = relaxation.model.n
         if (ordinaryCutSeparation) {
             pool = pool(minOf(CutPool.DEFAULT_MAX_CUTS, relaxation.model.m))
         }
@@ -433,6 +453,8 @@ internal fun LpEngine.harvestRootCuts(
             }
             var result = initial ?: return emptyList()
             var resultObserved = false
+            var beforeScheduling = true
+            var installedCutRows: List<String>? = null
             var round = 0
             while (round++ < CUT_POOL_ROUNDS && !cancellation.pollStop()) {
                 relaxation.sourceMap?.withCpBounds(relaxation.model, session, ::noteSourceWork)?.let(pool::remap)
@@ -440,7 +462,7 @@ internal fun LpEngine.harvestRootCuts(
                 resultObserved = true
                 val ctx = CutContext(problem, relaxation, result.primal, session, cancellation, ::noteRootOverhead)
                 // Keep only cuts justified beyond the root box; open source sides can have invented endpoints.
-                val structural = separators.flatMap { constructCuts(it, ctx) }.mapNotNull {
+                val structural = rootSeparators.flatMap { constructCuts(it, ctx) }.mapNotNull {
                     when {
                         it.provenance != null || it.tableau != null -> mapGlobalCut(it, relaxation)
                         it.global -> it
@@ -454,6 +476,11 @@ internal fun LpEngine.harvestRootCuts(
                     simplex.mirCuts(GOMORY_CUTS_PER_ROUND).map { it.withFamily(CutFamily.MIR) }
                 } else emptyList()
                 val mappedTableau = (gomoryCuts + mirCuts).mapNotNull { mapGlobalCut(it, relaxation) }
+                if (beforeScheduling && structural.any { it.family == CutFamily.SCHEDULING_COMPLETION }) {
+                    beforeScheduling = false
+                    val before = checkedRootBound(relaxation, result, cancellation, charged = true)
+                    if (before.isFinite()) rootBoundBeforeSchedulingCuts = relaxer to before
+                }
                 val candidates = structural + mappedTableau
                 val added = candidates.count { pool.add(it, relaxation) }
                 observeRootCutAccounting(candidates.size, 0, 0)
@@ -461,8 +488,17 @@ internal fun LpEngine.harvestRootCuts(
                 if (ordinaryCutSeparation) {
                     pool.observe(result.primal)
                     pool.retainMostActive()
+                } else if (!beforeScheduling) {
+                    val limit = schedulingRootPoolLimit(baseRows, baseColumns, pool.maxCuts)
+                    pool.retainMostActive(limit)
+                    if (pool.size == 0) break
                 }
                 val selected = pool.cuts()
+                if (!beforeScheduling) {
+                    val keys = selected.map(Cut::key)
+                    if (keys == installedCutRows) break
+                    installedCutRows = keys
+                }
                 sink.lp.cutLifecycle.families = selected.mapTo(HashSet()) { it.family }
                 relaxation = observeRootCutBuild(selected.size) {
                     sink.lp.cutLifecycle.measureShared("ASSEMBLY") { relaxer.build(session, selected, cancellation) }
@@ -510,6 +546,18 @@ internal fun LpEngine.harvestRootCuts(
         sink.lp.cutLifecycle.recipe = LpRoute.NODE
     }
     return pool.cuts()
+}
+
+private fun LpEngine.schedulingRootPoolLimit(baseRows: Int, columns: Int, maxCuts: Int): Int {
+    val ceiling = problem.settings.lpCeilingTableauCells
+    var lower = 0
+    var upper = maxCuts
+    while (lower < upper) {
+        val next = lower + (upper - lower + 1) / 2
+        val rows = baseRows.toLong() + next
+        if (rows <= ceiling / (columns + rows + 1L)) lower = next else upper = next - 1
+    }
+    return lower
 }
 
 internal const val GOMORY_CUTS_PER_ROUND: Int = 8

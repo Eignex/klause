@@ -70,6 +70,54 @@ miplib2017/pigeon-20
 miplib2017/qiu
 miplib2017/sorrell8
 miplib3/qiu
+# Numerical frontier development sources and same-name MIPLIB editions.
+# https://github.com/Eignex/klause/issues/4695#issuecomment-7262418641
+miplib2017/beavma
+miplib2017/bienst1
+miplib2017/blend2
+miplib2017/bppc8-02
+miplib2017/dcmulti
+miplib2017/dsbmip
+miplib2017/enlight4
+miplib2017/flugpl
+miplib2017/flugplinf
+miplib2017/gen
+miplib2017/gr4x6
+miplib2017/neos-1430701
+miplib2017/neos-5192052-neckar
+miplib2017/pigeon-08
+miplib3/blend2
+miplib3/dcmulti
+miplib3/dsbmip
+miplib3/flugpl
+miplib3/gen
+# Related pigeon and bppc group members are excluded from independent confirmation.
+miplib2010/pigeon-10
+miplib2010/pigeon-11
+miplib2010/pigeon-12
+miplib2010/pigeon-13
+miplib2010/pigeon-19
+miplib2017/bppc4-08
+miplib2017/bppc6-02
+miplib2017/bppc6-06
+miplib2017/bppc8-09
+miplib2017/pigeon-10
+miplib2017/pigeon-13
+miplib2017/pigeon-16
+# Completed numerical-frontier stock census sources and the related buildingenergy edition.
+# https://github.com/Eignex/klause/issues/4695#issuecomment-7263794915
+miplib2010/buildingenergy
+miplib2017/buildingenergy
+miplib2017/gen-ip002
+miplib2017/gen-ip016
+miplib2017/gen-ip021
+miplib2017/gen-ip036
+miplib2017/gen-ip054
+miplib2017/genus-g31-8
+miplib2017/genus-g61-25
+miplib2017/genus-sym-g31-8
+miplib2017/genus-sym-g62-2
+miplib2017/genus-sym-grafo5708-48
 # Encodings of the MIPLIB sources above in other formats. The pb-comp-2025 archive also carries
 # bell3a, p0201, pp08aCUTS and sorrell8 under `PB24/`, which no suite selects.
 pb-comp/normalized-PB06/OPT-LIN/mps-v2-20-10/MIPLIB/miplib/normalized-mps-v2-20-10-lseu
@@ -90,6 +138,21 @@ xcsp3-cop/VRP_LC-09-05-10-s2_c24
 xcsp3-cop/VRP_LC-09-05-10-s3_c24
 xcsp3-cop/CarpetCutting-test05_c23
 xcsp3-cop/GBACP-UD04_c23
+
+# Scheduling completion cut controls and development cases (#4881).
+# The public LargeScheduling and LargeScaleScheduling cases share a provenance family.
+scheduling-completion/unary-precedence
+scheduling-completion/cumulative-completion
+mzn-bench/2014/smelt/smelt_5
+mzn-bench/2015/largescheduling/instance-0100-1
+mzn-bench/2016/rcpsp-wet/j30_27_5-wet
+mzn-bench-compatible-v1/2014/smelt/smelt_5
+mzn-bench-compatible-v1/2015/largescheduling/instance-0100-1
+mzn-bench-compatible-v1/2016/rcpsp-wet/j30_27_5-wet
+xcsp3-cop/LargeScaleScheduling-00100-0_c23
+xcsp3-cop/RCPSP-j120-01-08_c22
+xcsp3-cop/SchedulingOS-gp-04-01_c25
+
 # SAT
 satlib/ai/hoos/Shortcuts/UF250.1065.100/uf250-0100
 satlib/UUF250.1065.100/uuf250-014
@@ -130,6 +193,15 @@ miplib2017/supportcase27i
 miplib2017/supportcase43
 
 # SMT-LIB linear arithmetic
+smtlib-core/lia-tableau-guarded
+smtlib-core/lia-tableau-open-conflict
+smtlib-core/lira-tableau-strict
+smtlib-qflia/20180326-Bromberger/more_slacked/CAV_2009_benchmarks/coef-size/smt/size-10/c10_problem__001.smt2.slack
+smtlib-qflia/20180326-Bromberger/more_slacked/CAV_2009_benchmarks/coef-size/smt/size-10/c10_problem__002.smt2.slack
+smtlib-qflia/20180326-Bromberger/more_slacked/CAV_2009_benchmarks/coef-size/smt/size-10/c10_problem__003.smt2.slack
+smtlib-qflia/20180326-Bromberger/more_slacked/CAV_2009_benchmarks/coef-size/smt/size-10/c10_problem__004.smt2.slack
+smtlib-qflia/20180326-Bromberger/more_slacked/CAV_2009_benchmarks/coef-size/smt/size-10/c10_problem__005.smt2.slack
+smtlib-qflia/20180326-Bromberger/more_slacked/CAV_2009_benchmarks/coef-size/smt/size-10/c10_problem__006.smt2.slack
 smtlib-qflira/LCTES/cruise-control
 smtlib-qflira/LCTES/cruise-control.nosummaries
 smtlib-qflira/LCTES/fly-by-wire.locals
@@ -250,3 +322,18 @@ smtlib-qfufdtnia/20230314-Jaroslav-Bendik-Certora/72658_63104dadde9c6026353f_70_
 # Custody: https://github.com/Eignex/klause/issues/4695#issuecomment-7258371351
 klause-generated-4657-v2/ridge-multicover
 klause-generated-4657-v2/metered-blending
+
+# #3839 ordered first use covers both annotated sources and all related encodings.
+# Custody: https://github.com/Eignex/klause/issues/4695#issuecomment-7258793907
+# Protocol: https://github.com/Eignex/klause/issues/4695#issuecomment-7257980299
+# Custody claim SHA-256: f806999b443b993e686f2803a82a3e28ecaac17948258c9cc33e7e68923d129f
+klause-generated-3839-annotation-v1/prism-load
+klause-generated-3839-annotation-v1/relay-shop
+
+# #4883 connected sparse development roots and their related encodings.
+# Stored and decoded identities: https://lab.eignex.com/jobs/14689
+pb-comp/normalized-PB06/OPT-LIN/submitted-PB06/liu/vtxcov/normalized-vtxcov_v2000_e4000_34.opb.PB06
+pb-comp/normalized-PB15eval/OPT-LIN/EmployeeScheduling/normalized-sep4.5
+xcsp3-cop/ItemsetMining-k1-splice-1_c22
+xcsp3-cop/TankAllocation2-2400_c25
+pb-comp/normalized-PB24/OPT-LIN/pettersson/StableMatchings/SMTI/SMTI_PBO/SMTI_50000_3_0.95_1

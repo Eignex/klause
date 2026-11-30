@@ -268,7 +268,8 @@ class LpBoundingContinuousTest {
                     " M0 'MARKER' 'INTORG'\n I COST 0.125\n M1 'MARKER' 'INTEND'\n X COST 0.5\n" +
                     "RHS\n R COST -0.375\nBOUNDS\n LO B I 0\n UP B I 1\n" +
                     " LO B X 0.25\n UP B X 1.25\nENDATA",
-            ).toProblem(semanticOverrides = SemanticOverrides(feasibilityTolerance = SourceTolerance()))
+                SemanticOverrides(feasibilityTolerance = SourceTolerance()),
+            ).toProblem()
             val sourceObjective = assertNotNull(compiled.objective).toLinearObjective()
             val objective = if (compiled.maximize) sourceObjective.negated() else sourceObjective
             val sink = SolveStatsSink(backend = "continuous-original-source")

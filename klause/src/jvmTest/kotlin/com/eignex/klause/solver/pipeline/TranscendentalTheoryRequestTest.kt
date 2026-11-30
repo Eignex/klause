@@ -1,7 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
@@ -54,6 +57,32 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
         if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
             assertTrue(result.stats.ls.moves.sum > 0)
         }
+    }
+
+    @Test
+    fun `every strategy should publish a wide open integer beside a finite peer`() {
+        val u = TranscendentalExpression.Variable(SourceRealId(0))
+        val a = TranscendentalExpression.Variable(SourceRealId(1))
+        val r = TranscendentalExpression.Variable(SourceRealId(3))
+        val source = TranscendentalProblem(TranscendentalFormula.Atom(
+            TranscendentalExpression.Function(TranscendentalFunction.EXP, r), PolynomialRelation.EQ,
+            TranscendentalExpression.Sum(listOf(u, a, constant(-Long.MAX_VALUE)))),
+            linkedMapOf("u" to 0, "a" to 1, "b" to 2), mapOf("r" to 3), emptyMap())
+            .withFactors(Problem(0, 3, arrayOf(IntDomain(1, 1), IntDomain(0, 1), IntDomain(1, 1)),
+                arrayOf(AllDifferent(intArrayOf(1, 2), 0, 2)), openIntHi = booleanArrayOf(true, false, false),
+                numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0)))
+
+        val params = params()
+        val controls = params.copy(strategy = params.strategy.copy(
+            backtrack = params.strategy.backtrack.copy(solutionPhasing = true)))
+
+        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), controls, engine)
+
+        val point = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
+        assertEquals("9223372036854775808", point.intValue(0))
+        assertEquals("0", point.intValue(1))
+        assertEquals("1", point.intValue(2))
+        assertEquals("0", point.realValue(0))
     }
 
     @Test

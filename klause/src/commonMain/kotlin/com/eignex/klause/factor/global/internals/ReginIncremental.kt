@@ -21,10 +21,11 @@ internal fun reginIncremental(
     vars: IntArray,
     cache: ReginCache,
     premises: IntArray,
+    mirror: ReginDeletionMirror?,
 ): IntArray? {
     val inc = cache.incremental(state, vars)
-    if (inc.valid.value == 0) return reginRebuild(state, vars, cache, inc, premises)
-    return reginDelta(state, vars, cache, inc, premises)
+    if (inc.valid.value == 0) return reginRebuild(state, vars, cache, inc, premises, mirror)
+    return reginDelta(state, vars, cache, inc, premises, mirror)
 }
 
 // On the first fire, after a backtrack that invalidated the state, and whenever a matched edge breaks.
@@ -34,6 +35,7 @@ private fun reginRebuild(
     cache: ReginCache,
     inc: ReginIncrementalState,
     premises: IntArray,
+    mirror: ReginDeletionMirror?,
 ): IntArray? {
     val n = inc.n
     val cap = inc.valueCap
@@ -54,7 +56,7 @@ private fun reginRebuild(
     val matchingConflict = rebuildReginMatching(state, vars, cache, inc, valuesPerVar, n, cap)
     if (matchingConflict != null) return matchingConflict
 
-    val conflict = reginSccReachPrune(state, vars, cache, inc, valuesPerVar, dirtyLabels = null, premises = premises)
+    val conflict = reginSccReachPrune(state, vars, cache, inc, valuesPerVar, null, premises, mirror)
     if (conflict != null) return conflict
     inc.valid.set(1)
     for (i in 0 until n) inc.domRef[i].set(state.intDomains[vars[i]])
@@ -108,17 +110,18 @@ private fun reginDelta(
     cache: ReginCache,
     inc: ReginIncrementalState,
     premises: IntArray,
+    mirror: ReginDeletionMirror?,
 ): IntArray? {
     val n = inc.n
     // Only deleting an intra-component edge can split an SCC; cross-component edges carry no cycle.
     val dirtyLabels = IntHashSet()
     for (i in 0 until n) {
-        val prev = inc.domRef[i].value ?: return reginRebuild(state, vars, cache, inc, premises)
+        val prev = inc.domRef[i].value ?: return reginRebuild(state, vars, cache, inc, premises, mirror)
         val cur = state.intDomains[vars[i]]
         if (cur === prev) continue
         var widened = false
         cur.values.forEach { v -> if (v !in prev) widened = true }
-        if (widened) return reginRebuild(state, vars, cache, inc, premises)
+        if (widened) return reginRebuild(state, vars, cache, inc, premises, mirror)
         val matchedId = inc.matchVar[i]
         var brokeMatch = false
         prev.values.forEach { v ->
@@ -131,10 +134,10 @@ private fun reginDelta(
                 }
             }
         }
-        if (brokeMatch) return reginRebuild(state, vars, cache, inc, premises)
+        if (brokeMatch) return reginRebuild(state, vars, cache, inc, premises, mirror)
     }
     val valuesPerVar = buildValuesPerVar(state, vars, cache, n)
-    val conflict = reginSccReachPrune(state, vars, cache, inc, valuesPerVar, dirtyLabels, premises)
+    val conflict = reginSccReachPrune(state, vars, cache, inc, valuesPerVar, dirtyLabels, premises, mirror)
     if (conflict != null) return conflict
     for (i in 0 until n) inc.domRef[i].set(state.intDomains[vars[i]])
     cache.recordFixpoint(state, vars)
@@ -151,6 +154,7 @@ private fun buildValuesPerVar(state: PropagationState, vars: IntArray, cache: Re
 // Orients the graph (matched value→var, unmatched var→value) and prunes unmatched edges with no support.
 // Null dirtyLabels relabels every SCC; otherwise only the dirty components are re-decomposed, since a
 // deletion can only split its own component. Canonical min-node labels make both paths agree.
+@Suppress("LongParameterList")
 private fun reginSccReachPrune(
     state: PropagationState,
     vars: IntArray,
@@ -159,13 +163,14 @@ private fun reginSccReachPrune(
     valuesPerVar: Array<IntArray>,
     dirtyLabels: IntHashSet?,
     premises: IntArray,
+    mirror: ReginDeletionMirror?,
 ): IntArray? {
     val total = inc.total
     val (adj, radj) = cache.graphBuffers(total)
     orientMatchedGraph(inc, valuesPerVar, adj, radj)
     val reached = reachedFromFreeValues(inc, radj)
     relabelScc(adj, inc, dirtyLabels)
-    return pruneUnsupportedEdges(state, vars, cache, inc, valuesPerVar, adj, reached, premises)
+    return pruneUnsupportedEdges(state, vars, cache, inc, valuesPerVar, adj, reached, premises, mirror)
 }
 
 // The passes are separate methods so each compiles apart: one body holding every loop is recompiled whole for each
@@ -244,6 +249,7 @@ private fun pruneUnsupportedEdges(
     adj: Array<IntArrayList>,
     reached: BooleanArray,
     premises: IntArray,
+    mirror: ReginDeletionMirror?,
 ): IntArray? {
     val n = inc.n
     val sccHallVars = MutableIntObjectMap<IntArray>()
@@ -256,7 +262,8 @@ private fun pruneUnsupportedEdges(
             if (reached[vNode]) continue
             val hall = sccHallVars.getOrPut(inc.sccId[vNode]) { reginHallVarsFrom(vNode, adj, vars) }
             val ant = hallReasons.getOrPut(inc.sccId[vNode]) { hallReason(state, hall, premises) }
-            if (!state.excludeIntValue(vars[i], cache.valueOfId[vid], ant)) {
+            val value = cache.valueOfId[vid]
+            if (!state.excludeIntValue(vars[i], value, ant) || mirror?.remove(i, value, ant) == false) {
                 val withI = hall.copyOf(hall.size + 1)
                 withI[hall.size] = vars[i]
                 return withI
