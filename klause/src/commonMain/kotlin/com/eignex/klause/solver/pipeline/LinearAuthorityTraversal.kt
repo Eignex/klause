@@ -142,6 +142,16 @@ internal class LinearAuthorityTraversal(
     private val root = CoverageNode(source.scope.condition)
     private val path = arrayListOf(0 to root)
     private val current: CoverageNode get() = path.last().second
+
+    fun inheritLearnedPriority(decision: SearchDecision): Boolean {
+        val split = current.split as? CoverageSplit.Integer ?: return false
+        val alternative = (decision as? SearchDecision.Theory)?.decision as? IntegerAlternative ?: return false
+        val child = if (alternative.upper) split.below else split.above
+        return child.learnedUnitSurvivor.also {
+            if (it) observe("numericalProofPriorityReused")
+        }
+    }
+
     private var queriedNode: CoverageNode? = null
     private var queriedSource: SourceProofContext? = null
     private val proofSource by lazy { source.withLinearAuthority() }
@@ -638,6 +648,7 @@ internal class LinearAuthorityTraversal(
         }
         val missing = match.missing
         val closed = if (missing == null) current else {
+            check(match.evidence.claim == SourceClaim.Refutation)
             if (!reserveSplit(required = false)) return null
             val threshold = if (missing.upper) missing.endpoint else missing.endpoint - BigFraction.ONE
             val split = CoverageSplit.Integer(missing.coordinate, threshold, current.condition)
