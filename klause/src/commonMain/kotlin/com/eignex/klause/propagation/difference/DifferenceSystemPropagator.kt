@@ -337,7 +337,7 @@ internal class DifferenceSystemPropagator(
             session.assertVersion++
             session.newTails.add(tail[e])
             if (cycle == null) continue
-            session.reason = blockingClause(state, session, cycle)
+            recordCycle(state, session, cycle)
             return false
         }
         return true
@@ -377,7 +377,7 @@ internal class DifferenceSystemPropagator(
             val e = sync.pending[sync.cursor]
             val cycle = session.graph.assertEdge(e)
             if (cycle != null) {
-                session.reason = blockingClause(state, session, cycle)
+                recordCycle(state, session, cycle)
                 return false
             }
             sync.cursor++
@@ -490,7 +490,7 @@ internal class DifferenceSystemPropagator(
             if (state.litTruth(session.guards[e]) != null) continue
             if (closesNegativeCycle(hubDistance(graph, v, tail[e]), bound[e])) {
                 val route = graph.pathToZeroFrom(v) + graph.pathFromZeroTo(tail[e])
-                if (!refute(state, session, e, blockingClause(state, session, route))) return HUB_REFUTATION_FAILED
+                if (!refute(state, session, e, route)) return HUB_REFUTATION_FAILED
                 continue
             }
             open++
@@ -507,16 +507,35 @@ internal class DifferenceSystemPropagator(
             val d = graph.distanceTo(tail[e])
             if (!closesNegativeCycle(d, bound[e])) continue
             val path = graph.pathTo(tail[e], visits)
-            if (!refute(state, session, e, blockingClause(state, session, path, visits))) return false
+            if (!refute(state, session, e, path, visits)) return false
         }
         return true
     }
 
-    private fun refute(state: PropagationState, session: Session, e: Int, antecedents: IntArray): Boolean {
+    private fun refute(
+        state: PropagationState,
+        session: Session,
+        e: Int,
+        path: IntArray,
+        visits: ExecutionControl = ExecutionControl.Never,
+    ): Boolean {
+        val antecedents = blockingClause(state, session, path, visits)
         val lit = Lit.negate(session.guards[e])
         if (state.pinLit(lit, antecedents)) return true
-        session.reason = antecedents + lit
+        recordConflict(state, session, path, antecedents + lit)
         return false
+    }
+
+    private fun recordCycle(state: PropagationState, session: Session, cycle: IntArray) {
+        recordConflict(state, session, cycle, blockingClause(state, session, cycle))
+    }
+
+    private fun recordConflict(state: PropagationState, session: Session, path: IntArray, clause: IntArray) {
+        session.reason = clause
+        if (session.upper == null || path.none { it >= guards.size }) return
+        // A dimension's other endpoint can have a later level than the upper bound that closed this cycle.
+        val variables = IntArray(clause.size) { i -> Lit.variable(clause[i]) }
+        state.conflictLevels = state.collectLevelsForVars(variables, emptyIntArray())
     }
 
     // Negated guards of asserted edges, all currently false as conflict analysis requires. An

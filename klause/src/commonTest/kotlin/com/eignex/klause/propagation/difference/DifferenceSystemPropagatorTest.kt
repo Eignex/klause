@@ -334,6 +334,34 @@ class DifferenceSystemPropagatorTest {
     }
 
     @Test
+    fun `a relative extent cap conflict should report its upper bound decision level`() {
+        val input = relativeExtent()
+        val problem = input.problem.bake().withDifferenceSystem()
+        val projection = PropagationProblem(problem)
+        val factor = systemId(problem)
+        val graph = projection.propagators[factor]
+        val width = input.intVarsByName.getValue("width")
+        val encodedWidth = problem.numBoolVars + width
+        for (capFirst in listOf(true, false)) {
+            val state = PropagationState(projection, Assumptions.None)
+            state.undoLogging = true
+            state.levelToDecisionVar.add(encodedWidth)
+            state.currentLevel = 1
+            assertTrue(state.tightenIntMax(width, 10L))
+            state.levelToDecisionVar.add(encodedWidth)
+            state.currentLevel = 2
+            assertTrue(state.tightenIntMin(width, 3L))
+            if (capFirst) assertTrue(graph.propagate(state, factor))
+            assertExtentGuards(state, input)
+            state.currentFactor = factor
+
+            assertFalse(graph.propagate(state, factor))
+
+            assertEquals(setOf(1, 3, 4), state.conflictLevels?.toSet())
+        }
+    }
+
+    @Test
     fun `a relative extent at its live minimum should skip the path query`() {
         val input = relativeExtent(widthMin = 11)
         val problem = input.problem.bake().withDifferenceSystem()
