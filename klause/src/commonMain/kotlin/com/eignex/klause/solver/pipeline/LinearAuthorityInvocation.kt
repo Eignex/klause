@@ -182,8 +182,8 @@ internal class LinearAuthorityInvocation(
                 else -> requireNotNull(left.second).compareTo(requireNotNull(right.second))
             }
         }, ::paused, { incumbentRevision },
-        inheritPriority = if (params.sourceProofLearning == SourceProofLearning.Automatic)
-            component::inheritLearnedPriority else null,
+        inheritOrder = if (params.sourceProofLearning == SourceProofLearning.Automatic)
+            component::inheritLearnedOrder else null,
     )
 
     private fun frontierRank(): Pair<Int, BigFraction?> {

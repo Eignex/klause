@@ -11,7 +11,7 @@ internal class SearchFrontierRun<K>(
     private val pause: () -> Boolean,
     private val revision: () -> Long = { 0L },
     private val maximumPending: Int = 4096,
-    private val inheritPriority: ((SearchDecision) -> Boolean)? = null,
+    private val inheritOrder: ((SearchDecision) -> Boolean)? = null,
 ) {
     private class Path(val parent: Path?, val decision: SearchDecision) {
         val depth: Int = (parent?.depth ?: 0) + 1
@@ -70,10 +70,10 @@ internal class SearchFrontierRun<K>(
                     var inherited = false
                     for (decision in alternatives) {
                         val child = Path(entry.path, decision)
-                        if (inheritPriority?.invoke(decision) == true) {
+                        if (inheritOrder?.invoke(decision) == true) {
                             check(!inherited)
                             inherited = true
-                            enqueue(Entry(child, entry.rank, entry.sequence))
+                            enqueue(Entry(child, key, entry.sequence))
                         } else {
                             enqueue(Entry(child, key, sequence++))
                         }

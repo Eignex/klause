@@ -143,7 +143,7 @@ internal class LinearAuthorityTraversal(
     private val path = arrayListOf(0 to root)
     private val current: CoverageNode get() = path.last().second
 
-    fun inheritLearnedPriority(decision: SearchDecision): Boolean {
+    fun inheritLearnedOrder(decision: SearchDecision): Boolean {
         val split = current.split as? CoverageSplit.Integer ?: return false
         val alternative = (decision as? SearchDecision.Theory)?.decision as? IntegerAlternative ?: return false
         val child = if (alternative.upper) split.below else split.above
