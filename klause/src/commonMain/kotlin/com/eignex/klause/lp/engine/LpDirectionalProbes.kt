@@ -14,6 +14,8 @@ internal data class LpProbeBranch(val column: Int, val split: Long, val upper: B
 
 internal class LpProbeGainSample(val candidate: Int, val gain: LpDirectionalGain)
 
+internal class LpProbeFirstChild(val candidate: Int, val upper: Boolean, val gain: Double)
+
 internal data class LpDirectionalValues(val down: Double, val up: Double)
 
 internal data class LpProbeSource(val model: LpModel, val basis: Basis)
@@ -83,6 +85,7 @@ internal data class LpProbeMetrics(
     val childFailure: LpProbeChildFailure? = null,
     val rejectedGainUlps: Long = 0L,
     val roundoffGain: Boolean = false,
+    val firstChild: LpProbeFirstChild? = null,
 ) {
     val work: Long get() = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
 }
@@ -165,7 +168,7 @@ internal class LpDirectionalProbes(
                     roundoff.takeIf { -gain <= it }
                 }
             },
-            pair = ::LpDirectionalGain, gainSample = ::LpProbeGainSample))
+            pair = ::LpDirectionalGain, gainSample = ::LpProbeGainSample, reportFirstChild = roundoffUlps == 0))
     }
 
     fun runSide(
@@ -202,6 +205,7 @@ internal class LpDirectionalProbes(
         val value: (Double) -> Double?,
         val pair: (Double, Double) -> T,
         val gainSample: ((Int, T) -> LpProbeGainSample)? = null,
+        val reportFirstChild: Boolean = false,
     )
 
     private fun <T> queryPairs(
@@ -223,7 +227,12 @@ internal class LpDirectionalProbes(
             budget.publish(observe)
             val second = childValue(columns[index], if (downFirst) ceil else floor,
                 !downFirst, budget, token, value = mapping.value)
-                ?: return@query null
+            if (second == null) {
+                if (mapping.reportFirstChild && budget.decline == LpProbeDecline.ALLOWANCE && !token()) {
+                    budget.firstChild = LpProbeFirstChild(index, downFirst, first)
+                }
+                return@query null
+            }
             val pair = if (downFirst) mapping.pair(first, second) else mapping.pair(second, first)
             budget.publish(observe, mapping.gainSample?.invoke(index, pair))
             results.add(pair)
@@ -528,6 +537,7 @@ internal class LpDirectionalProbes(
         var childFailure: LpProbeChildFailure? = null
         var rejectedGainUlps = 0L
         var roundoffGain = false
+        var firstChild: LpProbeFirstChild? = null
         var decline: LpProbeDecline? = null
         var preflight: LpProbePreflight? = null
         var numerical: LpProbeNumerical? = null
@@ -571,7 +581,7 @@ internal class LpDirectionalProbes(
             val metrics = LpProbeMetrics(preparation - reportedPreparation, solving - reportedSolving,
                 completed - reportedCompleted, decline, preflight, numerical, gainSample,
                 checkpointWork, checkpointGain, fixedPointCheckpoint, rationalCheckpoint, checkpointTarget,
-                childFailure, rejectedGainUlps, roundoffGain)
+                childFailure, rejectedGainUlps, roundoffGain, firstChild)
             preflight = null
             numerical = null
             checkpointWork = 0L
@@ -582,6 +592,7 @@ internal class LpDirectionalProbes(
             childFailure = null
             rejectedGainUlps = 0L
             roundoffGain = false
+            firstChild = null
             reportedPreparation = preparation
             reportedSolving = solving
             reportedCompleted = completed

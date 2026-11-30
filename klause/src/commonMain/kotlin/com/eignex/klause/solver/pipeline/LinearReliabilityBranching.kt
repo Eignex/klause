@@ -6,6 +6,7 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpDirectionalGain
 import com.eignex.klause.lp.engine.LpProbeDecline
+import com.eignex.klause.lp.engine.LpProbeFirstChild
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.optimization.floorSplit
 import com.eignex.klause.solver.evidence.SourceClaim
@@ -55,7 +56,12 @@ internal class LinearReliabilityBranching(
         val checked = LpDirectionalSamples()
         val probed = LpDirectionalSamples()
         var attemptedCheckedStamp = -1L
+        var checkedParentStamp = -1L
+        var firstChildStamp = -1L
+        var firstChildGain = 0.0
         private var corroborated: LpDirectionalSamples? = null
+        private var corroboratedCheckedStamp = -1L
+        private var corroboratedFromFirstChild = false
 
         fun checkedReliable(stamp: Long): Boolean {
             checked.expire(stamp, HISTORY_AGE)
@@ -68,7 +74,7 @@ internal class LinearReliabilityBranching(
             if (probed.stable) return probed
             val mixed = corroborated ?: return null
             mixed.expire(stamp, HISTORY_AGE)
-            return mixed.takeIf { it.stable && checked.count == 1 && checked.stamp == it.previousStamp }
+            return mixed.takeIf { it.stable && checked.count == 1 && checked.stamp == corroboratedCheckedStamp }
         }
 
         fun canProbe(stamp: Long): Boolean =
@@ -79,13 +85,38 @@ internal class LinearReliabilityBranching(
             checked.expire(stamp, HISTORY_AGE)
             if (checked.count != 1 || checked.stamp != attemptedCheckedStamp || checked.stamp >= stamp)
                 return Corroboration.Stale
+            return mix(gain, stamp)
+        }
+
+        fun eligibleFirstChild(stamp: Long): Boolean {
+            if (firstChildStamp < 0 || stamp - firstChildStamp > HISTORY_AGE) return false
+            return checked.count == 1 && checkedParentStamp != firstChildStamp && checked.stamp != firstChildStamp
+        }
+
+        fun corroborateFirstChild(): Corroboration {
+            val stamp = firstChildStamp
+            firstChildStamp = -1L
+            return mix(firstChildGain, stamp, fromFirstChild = true)
+        }
+
+        fun usesFirstChild(samples: LpDirectionalSamples): Boolean =
+            corroboratedFromFirstChild && samples === corroborated
+
+        private fun mix(gain: Double, stamp: Long, fromFirstChild: Boolean = false): Corroboration {
             if (maxOf(checked.gain, gain) > 2.0 * minOf(checked.gain, gain)) {
                 return if (checked.gain == 0.0 || gain == 0.0) Corroboration.ZeroMismatch
                 else Corroboration.Disagreement
             }
-            corroborated = LpDirectionalSamples().also {
-                it.add(checked.gain, checked.stamp)
-                it.add(gain, stamp)
+            corroboratedCheckedStamp = checked.stamp
+            corroboratedFromFirstChild = fromFirstChild
+            corroborated = LpDirectionalSamples().apply {
+                if (checked.stamp < stamp) {
+                    add(checked.gain, checked.stamp)
+                    add(gain, stamp)
+                } else {
+                    add(gain, stamp)
+                    add(checked.gain, checked.stamp)
+                }
             }
             return Corroboration.Accepted
         }
@@ -105,13 +136,14 @@ internal class LinearReliabilityBranching(
     }
 
     internal class Parent(
-        val coordinate: SourceCoordinate, val value: BigFraction, val fraction: Double,
+        val coordinate: SourceCoordinate, val value: BigFraction, val fraction: Double, val stamp: Long,
     )
 
     internal class Recommendation(
         val candidate: LinearFractionalCoordinate,
         val fromSideProbe: Boolean,
         val fromReferenceProbe: Boolean,
+        val fromFirstChild: Boolean,
     )
 
     private val history = MutableIntObjectMap<History>()
@@ -132,7 +164,7 @@ internal class LinearReliabilityBranching(
         if (!pay(8L, 64L)) return null
         val fraction = fraction(candidate)
         if (!validFraction(fraction)) return null
-        return Parent(candidate.first, value, fraction)
+        return Parent(candidate.first, value, fraction, stamp)
     }
 
     fun observeChild(parent: Parent, upper: Boolean, bound: SourceEvidence?, condition: SourceCondition) {
@@ -143,13 +175,15 @@ internal class LinearReliabilityBranching(
         val gain = delta.toDouble() / if (upper) parent.fraction else 1.0 - parent.fraction
         if (!gain.isFinite() || gain < 0.0) return
         val entry = entry(parent.coordinate) ?: return
-        val direction = (if (upper) entry.down else entry.up).checked
-        direction.expire(stamp, HISTORY_AGE)
-        direction.add(gain, stamp)
+        val direction = entry.direction(upper)
+        direction.checked.expire(stamp, HISTORY_AGE)
+        direction.checked.add(gain, stamp)
+        direction.checkedParentStamp = parent.stamp
+        corroborateFirstChild(direction)
         observe(if (upper) "BoundDown" else "BoundUp", 1L)
     }
 
-    private class Forecast(val floor: Double, val ceiling: Double) {
+    private class Forecast(val floor: Double, val ceiling: Double, val fromFirstChild: Boolean = false) {
         fun separatedFrom(other: Forecast?): Boolean = other != null && floor > other.ceiling
     }
 
@@ -206,13 +240,18 @@ internal class LinearReliabilityBranching(
                 if (probeAvailable && probe != null && deferPair) {
                     observe("ProbeDeferredWithoutReference", 1L)
                 } else if (probeAvailable && probe != null) {
-                    measure(wanted, probe)?.let { gains ->
+                    measure(wanted, probe)?.let { measurement ->
                         recommendationOrigin = "RecommendationsAfterProbe"
+                        val gains = measurement.pairs
                         for (index in 0 until minOf(gains.size, wanted.size)) {
                             val candidate = wanted[index]
                             if (retainProbe(candidate.first, fraction(candidate), gains[index])) {
                                 refreshForecast(candidate)
                             }
+                        }
+                        measurement.firstChild?.let { sample ->
+                            val candidate = wanted.getOrNull(sample.candidate)
+                            if (candidate != null && retainFirstChild(candidate, sample)) refreshForecast(candidate)
                         }
                     }
                 } else if (!probeAvailable && sideProbe != null) {
@@ -238,10 +277,12 @@ internal class LinearReliabilityBranching(
                 fromReferenceProbe = true
             }
         }
-        if (bestForecast?.separatedFrom(baselineForecast) != true || cancellation()) return null
+        val selected = bestForecast ?: return null
+        if (!selected.separatedFrom(baselineForecast) || cancellation()) return null
         if (!pay(1L, 64L)) return null
         observe(recommendationOrigin, 1L)
-        return Recommendation(checkNotNull(best), fromSideProbe, fromReferenceProbe)
+        return Recommendation(checkNotNull(best), fromSideProbe, fromReferenceProbe,
+            selected.fromFirstChild || baselineForecast?.fromFirstChild == true)
     }
 
     private fun observeSideComparison(phase: String, baseline: Forecast?, challenger: Forecast?) {
@@ -320,7 +361,7 @@ internal class LinearReliabilityBranching(
 
     private fun entry(coordinate: SourceCoordinate): History? {
         history[coordinate.id]?.let { return it }
-        if (!pay(8L, 320L)) return null
+        if (!pay(8L, 384L)) return null
         return History().also { history.put(coordinate.id, it) }
     }
 
@@ -338,10 +379,32 @@ internal class LinearReliabilityBranching(
         return true
     }
 
+    private fun retainFirstChild(candidate: LinearFractionalCoordinate, sample: LpProbeFirstChild): Boolean {
+        val fraction = fraction(candidate)
+        val gain = sample.gain / if (sample.upper) fraction else 1.0 - fraction
+        if (!gain.isFinite() || gain < 0.0 || !pay(8L)) return false
+        val direction = entry(candidate.first)?.direction(sample.upper) ?: return false
+        if (direction.firstChildStamp == stamp) return false
+        direction.checked.expire(stamp, HISTORY_AGE)
+        direction.firstChildStamp = stamp
+        direction.firstChildGain = gain
+        observe("ProbeFirstChildRetained", 1L)
+        return corroborateFirstChild(direction)
+    }
+
+    private fun corroborateFirstChild(direction: Direction): Boolean {
+        if (!direction.eligibleFirstChild(stamp) || !pay(8L, 64L)) return false
+        val result = direction.corroborateFirstChild()
+        observe("ProbeFirstChild" + result.name, 1L)
+        return result == Corroboration.Accepted
+    }
+
+    private class Measurement(val pairs: List<LpDirectionalGain>, val firstChild: LpProbeFirstChild? = null)
+
     private fun measure(
         candidates: List<LinearFractionalCoordinate>,
         probe: LinearDirectionalProbe,
-    ): List<LpDirectionalGain>? = fundedProbe(
+    ): Measurement? = fundedProbe(
         MIN_PROBE_WORK_PER_CANDIDATE * candidates.size, ProbeKind.Pair,
     ) { childAllowance, token ->
         val partial = ArrayList<LpDirectionalGain>(candidates.size)
@@ -350,12 +413,14 @@ internal class LinearReliabilityBranching(
         var completedChildren = 0
         var stopAfterPair = false
         var decline: LpProbeDecline? = null
+        var firstChild: LpProbeFirstChild? = null
         val probeStop = ExecutionControl { token() || stopAfterPair }
         val complete = probe(candidates, childAllowance, probeStop, 0) { metrics ->
             observeDirectionalChild(metrics, "PairProbeChild" + (completedChildren + 1))
             completedChildren += metrics.completed
             charged += metrics.work
             solveWork += metrics.solveWork
+            if (metrics.decline == LpProbeDecline.ALLOWANCE) firstChild = metrics.firstChild
             metrics.gainSample?.let {
                 if (it.candidate == partial.size) {
                     partial.add(it.gain)
@@ -373,18 +438,23 @@ internal class LinearReliabilityBranching(
             }
         }
         if (token()) return@fundedProbe null
-        if (complete != null) return@fundedProbe complete
+        if (complete != null) return@fundedProbe Measurement(complete)
         if (stopAfterPair) {
             // Another two-candidate batch would have the same fixed work grant.
             twoCandidateProbeAvailable = false
-            return@fundedProbe partial
+            return@fundedProbe Measurement(partial)
         }
         if (decline == LpProbeDecline.ALLOWANCE && partial.isEmpty()) {
             probeAvailable = false
             observe("ProbesRetired", 1L)
         }
-        partial.takeIf {
-            it.isNotEmpty() && (decline == LpProbeDecline.ALLOWANCE || decline == LpProbeDecline.CHILD)
+        when (decline) {
+            LpProbeDecline.ALLOWANCE -> {
+                val sample = firstChild?.takeIf { it.candidate == partial.size }
+                if (sample == null && partial.isEmpty()) null else Measurement(partial, sample)
+            }
+            LpProbeDecline.CHILD -> partial.takeIf { it.isNotEmpty() }?.let { Measurement(it) }
+            else -> null
         }
     }
 
@@ -518,7 +588,8 @@ internal class LinearReliabilityBranching(
         val upDistance = 1.0 - fraction
         val minGain = score(down.gain * downDistance, up.gain * upDistance)
         val maxGain = score(down.ceiling * downDistance, up.ceiling * upDistance)
-        return Forecast(minGain, maxGain).takeIf { minGain.isFinite() && maxGain.isFinite() }
+        return Forecast(minGain, maxGain, entry.down.usesFirstChild(down) || entry.up.usesFirstChild(up))
+            .takeIf { minGain.isFinite() && maxGain.isFinite() }
     }
 
     private fun score(down: Double, up: Double): Double = minOf(down, up) + maxOf(down, up) / 12.0

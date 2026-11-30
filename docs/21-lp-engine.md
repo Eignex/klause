@@ -48,7 +48,9 @@ Refactorization scratch is allocated when the fork needs a new factorization.
 The parent state, optimum and factors stay untouched. A caller that already has one direction can
 request just the missing sibling at the same current optimum. Every requested
 direction in a paired probe needs a complete optimal solve and a finite nonnegative
-gain. A private gain solve accumulates the objective without its common constant
+gain. A gain query whose second sibling exhausts its allowance can report the
+completed first sibling as an advisory observation. A private gain solve
+accumulates the objective without its common constant
 while building the optimal result. This avoids a second walk over the same basis
 and seats. A single-sibling query can spend part of its allowance capturing and checking
 duals at a completed dual iteration before the hard work limit. Its exact bound is
@@ -520,8 +522,10 @@ A checked incumbent can close a numerical node whose scoped bound excludes a bet
 objective, including a bound retained from a paused query after the incumbent
 improves; a global optimum still requires the checked root witness and the complete
 composed bound. Fractional branching keeps every eligible exact integer coordinate
-in source order. An internal opt-in history of checked immediate-child bound gains
-can choose the coordinate instead. A funded probe can fill missing gain history.
+in source order. Reliability branching can choose the coordinate using a history
+of checked immediate-child bound gains. A funded probe can fill missing gain
+history. An observation from an incomplete pair requires a compatible checked
+gain in the same direction from a distinct parent before it can fill a direction.
 When a fixed-grant batch funds only its first pair, the invocation retains that
 pair and reserves subsequent pair grants for comparisons with an available
 forecast. An internal aggregate branch policy, disabled by default, can split on

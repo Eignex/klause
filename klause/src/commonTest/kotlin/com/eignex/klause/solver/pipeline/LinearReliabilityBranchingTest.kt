@@ -5,6 +5,7 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpDirectionalGain
 import com.eignex.klause.lp.engine.LpProbeDecline
+import com.eignex.klause.lp.engine.LpProbeFirstChild
 import com.eignex.klause.lp.engine.LpProbeGainSample
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.solver.evidence.SourceClaim
@@ -196,16 +197,69 @@ class LinearReliabilityBranchingTest {
 
     private fun observeChild(
         policy: LinearReliabilityBranching, candidate: LinearFractionalCoordinate, upper: Boolean, value: Long,
+        parent: LinearReliabilityBranching.Parent? = null,
     ) {
         val coordinate = candidate.first
-        fun bound(value: Long, condition: SourceCondition): SourceEvidence =
-            SourceEvidence(
-                scope.copy(condition = condition), SourceClaim.Bound(SourceValue.Rational(BigFraction.ofLong(value))),
-                SourceDerivation.Assumption(coordinate, upper),
-            )
-        val parent = assertNotNull(policy.parent(candidate, bound(0L, scope.condition), scope.condition))
+        val provenance = parent ?: assertNotNull(policy.parent(candidate, bound(coordinate, upper, 0L, scope.condition),
+            scope.condition))
         val condition = scope.condition.bound(coordinate, BigFraction.ofLong(if (upper) 0L else 1L), upper)
-        policy.observeChild(parent, upper, bound(value, condition), condition)
+        policy.observeChild(provenance, upper, bound(coordinate, upper, value, condition), condition)
+    }
+
+    private fun bound(coordinate: SourceCoordinate, upper: Boolean, value: Long,
+        condition: SourceCondition): SourceEvidence =
+        SourceEvidence(
+            scope.copy(condition = condition), SourceClaim.Bound(SourceValue.Rational(BigFraction.ofLong(value))),
+            SourceDerivation.Assumption(coordinate, upper),
+        )
+
+    private val exhaustedSibling: LinearDirectionalProbe = { _, _, _, _, report ->
+        report(LpProbeMetrics(32L, 32L, 1))
+        report(LpProbeMetrics(32L, 32L, 0, LpProbeDecline.ALLOWANCE,
+            firstChild = LpProbeFirstChild(0, true, 3.0)))
+        null
+    }
+
+    @Test
+    fun `an exhausted sibling should preserve a gain for later checked corroboration`() {
+        val policy = policy()
+        val baseline = candidates[0]
+        val challenger = candidates[1]
+        repeat(2) {
+            policy.beginObservation()
+            observeChild(policy, baseline, upper = true, 1L)
+            observeChild(policy, baseline, upper = false, 1L)
+            observeChild(policy, challenger, upper = false, 3L)
+        }
+        policy.beginObservation()
+        assertNull(policy.recommend(candidates, exhaustedSibling))
+        policy.beginObservation()
+        observeChild(policy, challenger, upper = true, 3L)
+
+        val advice = assertNotNull(policy.recommend(candidates, null))
+        assertEquals(challenger, advice.candidate)
+        assertEquals(true, advice.fromFirstChild)
+    }
+
+    @Test
+    fun `an ordinary child of the probed parent should not corroborate that probe`() {
+        val policy = policy()
+        val baseline = candidates[0]
+        val challenger = candidates[1]
+        repeat(2) {
+            policy.beginObservation()
+            observeChild(policy, baseline, upper = true, 1L)
+            observeChild(policy, baseline, upper = false, 1L)
+            observeChild(policy, challenger, upper = false, 3L)
+        }
+        policy.beginObservation()
+        val parent = assertNotNull(policy.parent(challenger,
+            bound(challenger.first, true, 0L, scope.condition), scope.condition))
+        assertNull(policy.recommend(candidates, exhaustedSibling))
+        policy.beginObservation()
+        observeChild(policy, challenger, upper = true, 3L, parent = parent)
+
+        assertNull(policy.recommend(candidates, null))
     }
 
     @Test
