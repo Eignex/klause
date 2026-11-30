@@ -10,6 +10,7 @@ import com.eignex.klause.lp.engine.reconstructRational
 import com.eignex.klause.lp.lattice.SparseIntRow
 import com.eignex.klause.lp.lattice.bareissEchelon
 import com.eignex.klause.lp.satisfiesSourceRows
+import com.eignex.klause.lp.sourceLpPoint
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
@@ -259,6 +260,12 @@ internal class InstalledCutCutoffReplay(
             return point.takeUnless { stop() }
         }
         recover(candidate, "Raw")?.let { return it }
+        if (candidate != null && candidate.size == columns) {
+            recoverScaledParent(candidate, rows, ::accepts)?.let { exact ->
+                observe("Scaled${label}ParentAccepted", 1)
+                return exact
+            }
+        }
         for (includeInteger in listOf(false, true)) {
             if (stop()) return null
             var tightened = 0L
@@ -274,6 +281,46 @@ internal class InstalledCutCutoffReplay(
             observe(if (includeInteger) "AllBufferedRows" else "BufferedRows", tightened)
             val origin = if (includeInteger) "AllBuffered" else "Buffered"
             if (tightened > 0L) recover(bufferedParent(buffered, scope), origin, repair = true)?.let { return it }
+        }
+        return null
+    }
+
+    private fun recoverScaledParent(
+        origin: List<BigFraction>,
+        rows: List<ExactRationalInequality>,
+        accepts: (List<BigFraction>) -> Boolean,
+    ): List<BigFraction>? {
+        // In the new coordinates y = gain * (x - origin), tiny source residuals stay visible to pricing.
+        val radius = BigFraction.ofLong(16)
+        for (gain in SCALES) {
+            val narrowed = ArrayList<ExactRationalInequality>()
+            for (row in rows) {
+                if (stop()) return null
+                budget.observe(refinement = 1L + row.columns.size)
+                var activity = BigFraction.ZERO
+                var width = BigFraction.ZERO
+                for (index in row.columns.indices) {
+                    val coefficient = row.coefficients[index]
+                    activity += coefficient * origin[row.columns[index]]
+                    width += if (coefficient.signum() < 0) coefficient.negated() else coefficient
+                }
+                val rhs = (row.rhs - activity) * gain
+                val maximum = width * radius
+                if (rhs > maximum || (rhs == maximum && !row.strict)) continue
+                narrowed += ExactRationalInequality(row.columns, row.coefficients, rhs, row.strict)
+            }
+            for (column in origin.indices) {
+                if (stop()) return null
+                narrowed += ExactRationalInequality(intArrayOf(column), listOf(BigFraction.ONE), radius)
+                narrowed += ExactRationalInequality(intArrayOf(column), listOf(BigFraction.MINUS_ONE), radius)
+            }
+            observe("ScaledParentRows", narrowed.size.toLong())
+            observe("ScaledParentAttempts", 1)
+            val offset = sourceLpPoint(narrowed, origin.size, budget, stop) ?: continue
+            val inverse = gain.reciprocal()
+            val restored = origin.indices.map { origin[it] + offset[it] * inverse }
+            if (accepts(restored) && !stop()) return restored
+            observe("ScaledParentRejected", 1)
         }
         return null
     }
@@ -406,6 +453,7 @@ internal class InstalledCutCutoffReplay(
     private companion object {
         const val CUTOFF = "diagnostic/strict-objective-cutoff"
         val PARENT_BUFFER = BigFraction.ofLong(20_000_000).reciprocal()
+        val SCALES = listOf(100_000_000L, 10_000_000_000L, 1_000_000_000_000L).map(BigFraction::ofLong)
     }
 }
 
