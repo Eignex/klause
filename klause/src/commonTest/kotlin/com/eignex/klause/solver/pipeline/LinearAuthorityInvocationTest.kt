@@ -487,6 +487,43 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         assertTrue(automaticStages.getValue("numericalChecks") < baselineStages.getValue("numericalChecks"))
     }
 
+    @Test
+    fun `skipping a refuted sibling should preserve a checked optimum within the decision limit`() {
+        val y = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
+        val z = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
+        val slack = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
+        val zero = BigFraction.ZERO
+        val one = BigFraction.ONE
+        val minus = BigFraction.MINUS_ONE
+        val two = BigFraction.ofLong(2)
+        val half = two.reciprocal()
+        val quarter = BigFraction.ofLong(4).reciprocal()
+        val rows = mapOf(
+            "x-low" to SourceInequality(mapOf(integer to minus), zero),
+            "x-high" to SourceInequality(mapOf(integer to one), one),
+            "y-high" to SourceInequality(mapOf(y to one), two),
+            "z-high" to SourceInequality(mapOf(z to one), two),
+            "slack-low" to SourceInequality(mapOf(slack to minus), zero),
+            "slack-high" to SourceInequality(mapOf(slack to one), quarter),
+            "y-slack" to SourceInequality(mapOf(y to minus, slack to minus), half.negated()),
+            "left" to SourceInequality(mapOf(integer to two, real to minus), one),
+            "right" to SourceInequality(mapOf(integer to two.negated(), real to minus), minus),
+            "x-y" to SourceInequality(mapOf(integer to one, y to minus), zero),
+            "x-z" to SourceInequality(mapOf(integer to half, z to minus), zero),
+        )
+        val source = SourceProofContext(scope, setOf(integer, y, z, real, slack),
+            rows.mapValues { SourcePremise(it.value) },
+            mapOf(real to BigFraction.ofLong(10), y to one, z to quarter, integer to half.negated()))
+        val params = TheoryParams(sourceCuts = false, maxDecisions = 9L)
+
+        val result = LinearAuthorityInvocation(source, params, boundOrdered = true).use { it.run { _, _ -> } }
+
+        val terminal = assertNotNull(result.terminal)
+        assertEquals(SourceValue.Rational(BigFraction.of(bigIntOf(43L), bigIntOf(4L))),
+            assertIs<SourceClaim.Optimal>(terminal.claim).value)
+        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal))
+    }
+
     private fun sharedRefutationSource(): SourceProofContext {
         val left = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
         val right = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
