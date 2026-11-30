@@ -1295,8 +1295,9 @@ class Portfolio(
             ).also { claim ->
                 claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT
                 else PortfolioPhase.FEASIBILITY
-                diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
-                    claim.sliceWork))
+                val onSelection = diagnostics?.onEvent ?: onProgress
+                onSelection?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
+                    claim.handleNodes))
             }
         }
 
