@@ -34,7 +34,6 @@ import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
-import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchBranchProposal
 import com.eignex.klause.solver.search.SearchBrancher
@@ -49,7 +48,7 @@ import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
-import com.eignex.klause.solver.search.explainAtoms
+import com.eignex.klause.solver.search.explainFlatAtoms
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -399,10 +398,13 @@ internal class LinearAuthorityTraversal(
     ): SearchExplanation? {
         if (path.size > 4096 || cancellation() || budget.funding?.paused == true) return null
         budget.observe(conflictCertification = 1L + path.size)
-        budget.funding?.charge(0L, 256L + 64L * path.size)
+        budget.funding?.charge(0L, 144L + 32L * path.size)
         if (cancellation() || budget.funding?.paused == true) return null
-        val premises = path.drop(1).map { SearchAtomPremise.Asserted(it.second.assertion ?: return null) }
-        return context.explainAtoms(SearchAtomPremise.All(premises), SearchDecision.Theory(conclusion))
+        val explanation = context.explainFlatAtoms(SearchDecision.Theory(conclusion), path.lastIndex) { index ->
+            if (index and 255 == 0 && cancellation()) null
+            else path[path.lastIndex - index].second.assertion
+        }
+        return explanation.takeUnless { cancellation() }
     }
 
     private fun activeUnitExplanation(

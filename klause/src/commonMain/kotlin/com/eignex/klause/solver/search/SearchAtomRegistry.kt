@@ -1,5 +1,8 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.ir.Lit
+import com.eignex.util.collections.IntHashSet
+
 /**
  * Stable Boolean names for complementary immutable payloads in one source-root search session.
  *
@@ -133,6 +136,30 @@ fun SearchContext.explainAtoms(
 internal fun SearchContext.canExplainAtoms(premise: SearchAtomPremise, maxNodes: Int = 4096): Boolean =
     visitAtomPremises(premise, maxNodes) {}
 
+internal fun SearchContext.explainFlatAtoms(
+    conclusion: SearchDecision, premiseCount: Int, premise: (Int) -> SearchDecision?,
+): SearchExplanation? {
+    if (premiseCount !in 0 until 4096) return null
+    val name = atomLiteral(conclusion) ?: return null
+    val literals = IntArray(premiseCount + 1)
+    literals[0] = name
+    if (premiseCount == 0) return SearchExplanation(literals)
+    val seen = IntHashSet(literals.size)
+    seen.add(name)
+    var size = 1
+    for (index in 0 until premiseCount) {
+        val antecedent = premise(index) ?: return null
+        val negated = activeAssertionLiteral(antecedent)?.let(Lit::negate) ?: return null
+        if (seen.add(negated)) literals[size++] = negated
+    }
+    return SearchExplanation(if (size == literals.size) literals else literals.copyOf(size))
+}
+
+private fun SearchContext.activeAssertionLiteral(decision: SearchDecision): Int? {
+    val name = atomLiteral(decision) ?: return null
+    return name.takeIf { boolValue(Lit.variable(it)) == Lit.isPositive(it) }
+}
+
 private inline fun SearchContext.visitAtomPremises(
     premise: SearchAtomPremise,
     maxNodes: Int,
@@ -141,9 +168,8 @@ private inline fun SearchContext.visitAtomPremises(
     if (maxNodes <= 0) return false
     when (premise) {
         is SearchAtomPremise.Asserted -> {
-            val active = atomLiteral(premise.decision) ?: return false
-            if (boolValue(active ushr 1) != (active and 1 == 0)) return false
-            literal(active xor 1)
+            val active = activeAssertionLiteral(premise.decision) ?: return false
+            literal(Lit.negate(active))
             return true
         }
 
@@ -158,9 +184,8 @@ private inline fun SearchContext.visitAtomPremises(
         if (remaining-- <= 0) return false
         when (val current = pending.removeLast()) {
             is SearchAtomPremise.Asserted -> {
-                val active = atomLiteral(current.decision) ?: return false
-                if (boolValue(active ushr 1) != (active and 1 == 0)) return false
-                literal(active xor 1)
+                val active = activeAssertionLiteral(current.decision) ?: return false
+                literal(Lit.negate(active))
             }
 
             is SearchAtomPremise.All -> {

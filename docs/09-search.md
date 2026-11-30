@@ -209,8 +209,9 @@ The numerical consumer keeps source conditions and derivations in a separate
 coverage tree. Global bounds combine every remaining alternative, including
 unvisited siblings and refuted regions; a region without a bound or refutation
 withholds a global bound. Queue rank alone supplies no proof authority.
-Replay of a learned infeasibility unit can reuse the retained explanation
-when every premise is active on the current trail.
+The atom registry checks the active path assertions directly to form an
+infeasibility unit's explanation. Replay can reuse the explanation while
+every premise is active.
 
 An opt-in sparse source consultation checks fully established active rows before
 Boolean completion, using a zero objective. A source-checked contradiction closes
