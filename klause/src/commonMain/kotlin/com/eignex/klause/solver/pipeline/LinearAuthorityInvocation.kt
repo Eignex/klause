@@ -82,6 +82,7 @@ internal class LinearAuthorityInvocation(
     skipLearnedRefutedSibling: Boolean = false,
     learnedUnitMode: LinearLearnedUnitMode = LinearLearnedUnitMode.Opaque,
     cutoffTrace: CutoffTrace? = null,
+    withholdCutoffLearning: Boolean = false,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -164,7 +165,7 @@ internal class LinearAuthorityInvocation(
         allowCutoffProofUnits = allowCutoffProofUnits,
         skipLearnedRefutedSibling = boundOrdered && skipLearnedRefutedSibling,
         learnedUnitMode = if (boundOrdered) learnedUnitMode else LinearLearnedUnitMode.Opaque,
-        cutoffTrace = cutoffTrace)
+        cutoffTrace = cutoffTrace, withholdCutoffLearning = withholdCutoffLearning)
     private val nameIntegerBranches = params.sourceRefutationPropagation ||
         (boundOrdered && learnedUnitMode != LinearLearnedUnitMode.Opaque)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,

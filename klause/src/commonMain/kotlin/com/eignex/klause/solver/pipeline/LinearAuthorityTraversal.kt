@@ -87,6 +87,7 @@ internal class LinearAuthorityTraversal(
     private val skipLearnedRefutedSibling: Boolean = false,
     private val learnedUnitMode: LinearLearnedUnitMode = LinearLearnedUnitMode.Opaque,
     cutoffTrace: CutoffTrace? = null,
+    private val withholdCutoffLearning: Boolean = false,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     private val learnedBranchNames =
         if (learnedUnitMode != LinearLearnedUnitMode.Opaque && !propagateRefutations) {
@@ -772,7 +773,9 @@ internal class LinearAuthorityTraversal(
 
     private fun applyLearned(match: LinearProofLearning.Match, context: SearchContext): SearchNodeDisposition? {
         if (cancellation()) return null
-        if (proofLearning == SourceProofLearning.Withheld) {
+        if (proofLearning == SourceProofLearning.Withheld ||
+            (withholdCutoffLearning && match.evidence.claim is SourceClaim.Bound)
+        ) {
             learning?.traceMatch("withheld", match)
             if (match.activatedCutoff) observe("numericalProofLearningActivatedCutoffWithheld")
             observe("numericalProofLearningWithheld")
