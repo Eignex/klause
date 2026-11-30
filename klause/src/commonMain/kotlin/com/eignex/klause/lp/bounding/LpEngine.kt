@@ -1212,6 +1212,14 @@ internal class LpEngine(
     internal var lastPruneBound = Double.NaN
         private set
 
+    internal var captureOrdinaryCutoff = false
+    internal var ordinaryCutoffComparison: Pair<BigFraction, BigFraction>? = null
+        private set
+
+    internal fun observeOrdinaryCutoff(lower: BigFraction, cutoff: BigFraction) {
+        if (captureOrdinaryCutoff) ordinaryCutoffComparison = lower to cutoff
+    }
+
     internal fun recordPruneBound(bound: Double) {
         lastPruneBound = bound
     }
@@ -1614,6 +1622,7 @@ internal class LpEngine(
         requireOpen()
         lpBackjump = null
         lastPruneBound = effectiveBound
+        if (captureOrdinaryCutoff) ordinaryCutoffComparison = null
         for (b in bounds) {
             if (deferSimplex && b is LpSimplexBound) continue
             if (b.applicable && b.prune(session, effectiveBound, objectiveVar, objectiveAscending)) return true

@@ -322,6 +322,13 @@ internal class ResumableMinimize(
     // always-on linear lower bound runs; its internal bounds are null/empty when their feature flag
     // is off.
     private lateinit var lpEngine: LpEngine
+    private val cutoffJournal = if (
+        params.captureOrdinaryCutoffs && !rebindable && params.assumptions.isEmpty &&
+            params.assumptions.deductions.isEmpty && problem.numBoolVars == 0 && problem.numRealVars > 0
+    ) OrdinaryCutoffJournal().also {
+        println("FINITE_CUT_ORDINARY_THRESHOLD_ENABLED worker=bt/lp-default " +
+            "integers=${problem.numIntVars} reals=${problem.numRealVars}")
+    } else null
     private var leafSolver: LeafRealSolver? = null
     private var pendingRealLeaf: LpSolveCursor<LeafRealResult>? = null
     private var pendingRealResult: LeafRealResult? = null
@@ -902,6 +909,7 @@ internal class ResumableMinimize(
         if (closed) return
         closed = true
         installation = null
+        cutoffJournal?.finish()
         lpHints?.resetHistory()
         resources.close()
     }
@@ -1645,14 +1653,6 @@ internal class ResumableMinimize(
 
     /** Refutes LP-dominated partial assignments through the shared frame stack. */
     private inner class LpNodePolicy : SearchNodePolicy {
-        private val cutoffJournal = if (
-            params.captureOrdinaryCutoffs && !rebindable && params.assumptions.isEmpty &&
-                params.assumptions.deductions.isEmpty && problem.numBoolVars == 0 && problem.numRealVars > 0
-        ) OrdinaryCutoffJournal().also {
-            println("FINITE_CUT_ORDINARY_CUTOFF_ENABLED worker=bt/lp-default " +
-                "integers=${problem.numIntVars} reals=${problem.numRealVars}")
-        } else null
-
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
             slice.charge()
             if (pausable && slice.workExpired()) return SearchNodeDisposition.Pause
@@ -1694,10 +1694,14 @@ internal class ResumableMinimize(
             if (deferSimplex) {
                 sink.lp.observePrimalPhase("PRIMAL_COMPONENT_ORDER", "NODE_QUERY_DEFERRED", 0L)
             }
+            if (cutoffJournal != null) lpEngine.captureOrdinaryCutoff = true
             val pruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1,
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)
-            if (!deferSimplex) cutoffJournal?.observe(lpBound, externalBound, effectiveBound, bestObj,
-                context.decisionLevel, pruned) { searchSession.decisionPrefix(0) }
+            lpEngine.ordinaryCutoffComparison?.let { (lower, threshold) ->
+                cutoffJournal?.observe(lpBound, lower, threshold, context.decisionLevel, pruned) {
+                    searchSession.decisionPrefix(0)
+                }
+            }
             lpEngine.fixingCutoff = Double.NaN
             lpHints?.finishNode(lpEngine.cpAdapter.currentModel?.exactState)
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on
