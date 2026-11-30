@@ -201,13 +201,13 @@ internal class LinearAuthorityTraversal(
     private var branchingTraceOrdinal = 0
 
     private fun branchingTraceScope(condition: SourceCondition): String = buildString {
-        for ((id, value) in condition.bools.entries.sortedBy { it.key }) append("B${id}_${value},")
+        for ((id, value) in condition.bools.entries.sortedBy { it.key }) append("B${id}_$value,")
         val order = compareBy<SourceCoordinate>({ it.kind }, { it.id })
         for ((coordinate, value) in condition.lower.entries.sortedWith(compareBy(order) { it.key })) {
-            append("L${coordinate.kind}${coordinate.id}_${value},")
+            append("L${coordinate.kind}${coordinate.id}_$value,")
         }
         for ((coordinate, value) in condition.upper.entries.sortedWith(compareBy(order) { it.key })) {
-            append("U${coordinate.kind}${coordinate.id}_${value},")
+            append("U${coordinate.kind}${coordinate.id}_$value,")
         }
         append("Rows${condition.integerRows.size}")
     }

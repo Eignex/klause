@@ -219,7 +219,9 @@ internal class LinearReliabilityBranching(
                 coldPairAvailable = false
                 observe("ColdPairRetired", 1L)
             }
-            partial.takeIf { it.isNotEmpty() && (decline == LpProbeDecline.ALLOWANCE || decline == LpProbeDecline.CHILD) }
+            partial.takeIf {
+                it.isNotEmpty() && (decline == LpProbeDecline.ALLOWANCE || decline == LpProbeDecline.CHILD)
+            }
         }
     }
 

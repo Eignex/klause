@@ -1,12 +1,12 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.LpDirectionalSamples
-import com.eignex.klause.lp.LpDirectionalSamples.Companion.REQUIRED as RELIABILITY
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.sqrt
+import com.eignex.klause.lp.LpDirectionalSamples.Companion.REQUIRED as RELIABILITY
 
 internal class LpDirectionalHistory(
     private val observe: (String) -> Unit,
