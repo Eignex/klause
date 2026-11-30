@@ -50,6 +50,7 @@ import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.explainFlatAtoms
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
@@ -354,7 +355,10 @@ internal class LinearAuthorityTraversal(
                     if (cancellation() || budget.funding?.paused == true) break
                     return ComponentResult.Indeterminate
                 }
-                if (cached != null) observe("numericalProofCachedExplanationReplays")
+                if (cached != null) {
+                    observe("numericalProofCachedExplanationReplays")
+                    if (replay.scoped) observe("numericalProofScopedTrailReplays")
+                }
                 observe(if (trailLearnedUnits) "numericalProofTrailReplays" else "numericalRefutationUnitReplays")
                 continue
             }
@@ -405,6 +409,59 @@ internal class LinearAuthorityTraversal(
             else path[path.lastIndex - index].second.assertion
         }
         return explanation.takeUnless { cancellation() }
+    }
+
+    private fun scopedUnitExplanation(
+        context: SearchContext, conclusion: RegisteredTheoryDecision, required: SourceCondition,
+        missing: LinearProofLearning.Restriction,
+    ): SearchExplanation? {
+        val funding = budget.funding ?: return null
+        val opening = source.scope.condition
+        val work = 1L + required.coordinateRestrictionCount + required.integerRowStorageEntries
+        val bytes = 144L + 64L * required.coordinateRestrictionCount
+        // Leave the full-prefix reason affordable if no smaller named reason can be completed.
+        val attemptAndFallbackWork = work + required.coordinateRestrictionCount + 2L * path.size
+        val attemptAndFallbackBytes = bytes + 144L + 32L * path.size
+        if (path.lastIndex == 0 || cancellation() || attemptAndFallbackWork >= funding.availableWork ||
+            attemptAndFallbackBytes >= funding.remainingAllocation) return null
+        budget.observe(conflictCertification = work)
+        if (!opening.impliesBooleanAndRows(required)) return null
+        funding.charge(0L, bytes)
+        val needed = MutableLongObjectMap<BigFraction>()
+        fun side(coordinate: SourceCoordinate, upper: Boolean): Long =
+            2L * coordinate.id + if (upper) 1L else 0L
+        fun entails(actual: BigFraction, endpoint: BigFraction, upper: Boolean): Boolean =
+            if (upper) actual <= endpoint else actual >= endpoint
+        required.forEachNumericBound { coordinate, endpoint, upper ->
+            val root = opening.boundValue(coordinate, upper)
+            if (root != null && entails(root, endpoint, upper)) return@forEachNumericBound
+            if (coordinate.kind != SourceCoordinate.Kind.Integer) return null
+            // The conclusion negates the excluded integer side, so it supplies that side in the refutation.
+            if (coordinate == missing.coordinate && upper == missing.upper &&
+                entails(missing.endpoint, endpoint, upper)) return@forEachNumericBound
+            needed.put(side(coordinate, upper), endpoint)
+        }
+        val premises = ArrayList<SearchDecision>(needed.size)
+        for (index in path.lastIndex downTo 1) {
+            if (needed.size == 0) break
+            if (cancellation() || funding.availableWork <= 1L) return null
+            budget.observe(conflictCertification = 1L)
+            val split = path[index - 1].second.split as? CoverageSplit.Integer ?: continue
+            val child = path[index].second
+            val upper = child === split.below
+            if (!upper && child !== split.above) continue
+            val key = side(split.coordinate, upper)
+            val endpoint = needed[key] ?: continue
+            val actual = if (upper) split.threshold else split.threshold + BigFraction.ONE
+            if (!entails(actual, endpoint, upper)) continue
+            premises += child.assertion ?: continue
+            needed.remove(key)
+        }
+        if (needed.size != 0 || premises.size >= path.lastIndex || cancellation() ||
+            premises.size.toLong() >= funding.availableWork) return null
+        budget.observe(conflictCertification = premises.size.toLong())
+        return context.explainFlatAtoms(SearchDecision.Theory(conclusion), premises.size, premises::get)
+            ?.takeUnless { cancellation() }
     }
 
     private fun activeUnitExplanation(
@@ -706,17 +763,23 @@ internal class LinearAuthorityTraversal(
             observe("numericalAvoidedQueries")
             return SearchNodeDisposition.Prune
         }
-        if (trailLearnedUnits && implyLearnedUnit(context, missing)) return beforeBranch(context)
+        if (trailLearnedUnits && implyLearnedUnit(context, missing, evidence)) return beforeBranch(context)
         return SearchNodeDisposition.Expand
     }
 
-    private fun implyLearnedUnit(context: SearchContext, missing: LinearProofLearning.Restriction): Boolean {
+    private fun implyLearnedUnit(
+        context: SearchContext, missing: LinearProofLearning.Restriction, evidence: SourceEvidence,
+    ): Boolean {
         val origin = current
         val split = origin.split as? CoverageSplit.Integer ?: return false
         val atom = integerAtom(context, missing.coordinate, split.threshold) ?: return false
         val survivor = if (missing.upper) atom.negative else atom.positive
         if (context.boolValue(survivor.literal ushr 1) != null) return false
-        val explanation = unitExplanation(context, survivor) ?: return false
+        val required = if (evidence.claim == SourceClaim.Refutation) {
+            (evidence.derivation as? SourceDerivation.Import)?.evidence?.scope?.condition
+        } else null
+        val scoped = required?.let { scopedUnitExplanation(context, survivor, it, missing) }
+        val explanation = scoped ?: unitExplanation(context, survivor) ?: return false
         if (!applyUnit(context, survivor, explanation)) {
             if (current !== origin) path.removeAt(path.lastIndex)
             return false
@@ -724,7 +787,8 @@ internal class LinearAuthorityTraversal(
         val bytes = 64L + 4L * explanation.literals.size
         val retainedExplanation = explanation.takeIf { bytes <= MAX_RETAINED_COVERAGE_BYTES - retainedCoverageBytes }
         if (retainedExplanation != null) retainedCoverageBytes += bytes
-        origin.unit = CoverageUnit(survivor, retainedExplanation)
+        origin.unit = CoverageUnit(survivor, retainedExplanation, scoped != null)
+        if (scoped != null) observe("numericalProofScopedTrailExplanations")
         observe("numericalProofTrailDeductions")
         return true
     }
@@ -879,7 +943,9 @@ private data class IntegerAlternative(
 
 private data class AggregateAlternative(val row: SourceInequality, val upper: Boolean) : SearchTheoryDecision
 
-private class CoverageUnit(val decision: RegisteredTheoryDecision, val explanation: SearchExplanation?)
+private class CoverageUnit(
+    val decision: RegisteredTheoryDecision, val explanation: SearchExplanation?, val scoped: Boolean = false,
+)
 
 private class CoverageNode(val condition: SourceCondition) {
     var assertion: SearchDecision? = null

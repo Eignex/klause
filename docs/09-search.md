@@ -248,6 +248,11 @@ an import for the coverage tree. A learned objective bound can exclude a region 
 for an incumbent it dominates. Infeasibility can exclude a region
 independently of the incumbent.
 
+An infeasibility unit can retain a trail reason whose active named bounds,
+opening conditions and excluded alternative imply the checked proof scope.
+The traversal uses the full named prefix if these bounds cannot establish
+the scope, and checks that each cited literal is active on replay.
+
 Opt-in numerical refutation propagation names integer alternatives with source-bound
 atoms. At a Boolean-complete prefix, one missing integral restriction in a retained
 checked refutation can imply its adjacent complement. The shared trail retains a
