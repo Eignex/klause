@@ -296,36 +296,16 @@ scale and offset when comparing the gap. Lowered linear sources carry the absolu
 gap in working objective units separately from their original source semantics.
 Exact feasibility keeps exact termination.
 
-Numerical optimization over multiple integer coordinates uses reliability branching.
-It measures directional pseudocosts from freshly checked bounds at a committed
-fractional split and its direct child, in the original objective direction. Recent
-consistent observations predict the gains of a new split from its distances to the
-two integer alternatives. With insufficient history, a bounded probe can compare
-both sides of a candidate in private floating simplex state at the current query.
-Its cumulative grant earns credit from ordinary numerical work, and includes
-admission, preparation and the completed or interrupted child solves.
-A probe holds its modeled allocation envelope until settlement. It debits the
-projection and certificate meters' storage and a work-proportional charge for
-the other stages. Unused capacity returns to the invocation after the probe.
-When both histories are cold, the challenger goes first because ordinary
-source-order traversal can observe the other candidate.
-The private solve starts with the closer sibling at the fractional point
-and preserves down and up gain labels when it reuses that owner for the other side.
-Completed pairs supply ranking samples even if a later candidate exhausts the batch.
-The second pair opens only if the remaining grant covers the first pair's
-measured solve work.
-A probe that exhausts its grant without a completed pair retires pair
-probing for the invocation. A later candidate with one reliable checked
-direction can probe its other side after a first checked observation in
-that direction. A complete probe or a checked private child bound from a distinct
-query can corroborate that observation within the same cumulative allowance. The
-search funds at most one probe per checked observation. Two distinct parent
-observations are required for a stable direction. The policy changes the split
-when the challenger’s estimated lower score exceeds the baseline’s estimated
-upper score. The regular traversal owns each child's coverage, strict source
-checks, and proof. Source order breaks ties and handles
-unavailable advice. The separate cut-support ordering option keeps precedence when
-explicitly enabled.
+Numerical optimization over multiple integer coordinates measures directional
+pseudocosts from freshly checked bounds at a committed fractional split and its
+direct child, in the original objective direction. Two recent consistent parent
+observations predict a direction's gain from the current fractional distance.
+When both candidates have reliable directional gain and work estimates, the policy
+compares gain per funded work. It changes the split when the challenger's lower
+score exceeds the source-order candidate's upper score. The regular traversal owns
+both children's coverage, strict source checks, and proof. Source order breaks ties
+and handles unavailable advice. The separate cut-support ordering option keeps
+precedence when explicitly enabled.
 
 ### State and resources
 

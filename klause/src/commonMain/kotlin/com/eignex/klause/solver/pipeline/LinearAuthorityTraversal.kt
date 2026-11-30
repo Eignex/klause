@@ -28,7 +28,6 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.evidence.adjacentIntegerAbove
-import com.eignex.klause.solver.evidence.checkWitness
 import com.eignex.klause.solver.evidence.integerPinBounds
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.closesDeclaredGap
@@ -51,10 +50,7 @@ import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.explainAtoms
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
@@ -86,7 +82,6 @@ internal class LinearAuthorityTraversal(
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
     private val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
-    private val peekIncumbent: () -> Sample? = { null },
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val gapEnabled = gap != null ||
@@ -137,8 +132,6 @@ internal class LinearAuthorityTraversal(
             observations[key] = (observations[key] ?: 0L) + count
         }
     }
-    private val probeStop = cancellation.includingStop(ExecutionControl { pause() })
-
     fun captureTo(journal: LinearAuthorityCapture) {
         authority.capture = journal
         feedback?.attach(authority)
@@ -201,33 +194,6 @@ internal class LinearAuthorityTraversal(
                 "numericalSupportSelections" to it.selections, "numericalSupportFallbacks" to it.fallbacks)
         }
             ?: emptyMap()) + refutations?.observations().orEmpty()
-
-    private fun observeReferenceIncumbent(
-        candidate: LinearFractionalCoordinate, available: Long, token: ExecutionControl,
-    ): Long {
-        val sample = peekIncumbent() ?: run {
-            observe("numericalReliabilityReferenceIncumbentAbsent")
-            return 0L
-        }
-        val limit = minOf(256L, available / 64L)
-        var work = 0L
-        val scopedCheck = ExecutionControl(
-            Cancellation { token() || work >= limit },
-            WorkMeter { work += it },
-        )
-        val check = current.condition.checkWitness(sample, scopedCheck)
-        budget.observe(preparation = work)
-        val (coordinate, threshold) = candidate.floorSplit()
-        val outcome = when {
-            check is SourceEvidenceCheck.Rejected -> "Outside"
-            check != SourceEvidenceCheck.Checked || token() || coordinate.id !in 0 until sample.numIntVars ->
-                "Unavailable"
-            BigFraction.of(sample.exactIntValue(coordinate.id), BIG_ONE) <= threshold -> "Below"
-            else -> "Above"
-        }
-        observe("numericalReliabilityReferenceIncumbent" + outcome)
-        return work
-    }
 
     private fun observe(stage: String) {
         observations[stage] = (observations[stage] ?: 0L) + 1L
@@ -657,28 +623,8 @@ internal class LinearAuthorityTraversal(
                 observe("numericalAggregateSplits")
                 return if (resourceStopped) SearchNodeDisposition.Pause else SearchNodeDisposition.Expand
             }
-            val recommendation = if (result.objectiveRelaxationSplit && queried.bound != null) {
-                reliability?.let { policy ->
-                    val canProbe = !pointCuts && !pause()
-                    val probe: LinearDirectionalProbe? = if (canProbe) {
-                        { candidates, work, token, roundoffUlps, report ->
-                            val stop = token.includingStop(probeStop)
-                            val scopedCheckWork = if (roundoffUlps > 0) {
-                                observeReferenceIncumbent(candidates.single(), work, stop)
-                            } else 0L
-                            authority.directionalGains(branch, useGuidance && useCuts, candidates,
-                                work - scopedCheckWork, stop, roundoffUlps, report)
-                        }
-                    } else null
-                    val sideProbe: LinearSideProbe? = if (canProbe) {
-                        { candidate, upper, work, token, report ->
-                            authority.directionalGain(branch, useGuidance && useCuts, candidate, upper, work,
-                                token.includingStop(probeStop), report)
-                        }
-                    } else null
-                    policy.recommend(result.fractional, probe, sideProbe)
-                }
-            } else null
+            val recommendation = if (result.objectiveRelaxationSplit && queried.bound != null)
+                reliability?.recommend(result.fractional, probe = null) else null
             if (cancellation()) return SearchNodeDisposition.Indeterminate
             val applied = recommendation != null && reliabilityBranching == SourceReliabilityBranching.Automatic
             val candidate = if (applied) checkNotNull(recommendation).candidate

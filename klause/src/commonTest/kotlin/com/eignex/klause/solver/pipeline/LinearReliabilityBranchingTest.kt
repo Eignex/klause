@@ -336,6 +336,20 @@ class LinearReliabilityBranchingTest {
     }
 
     @Test
+    fun `checked directional gains should favor a challenger with greater gain per work`() {
+        val policy = policy(checkedReference = false)
+        repeat(2) {
+            policy.beginObservation()
+            observeChild(policy, candidates[0], upper = true, 2L, work = 10L)
+            observeChild(policy, candidates[0], upper = false, 2L, work = 10L)
+            observeChild(policy, candidates[1], upper = true, 3L, work = 10L)
+            observeChild(policy, candidates[1], upper = false, 3L, work = 10L)
+        }
+
+        assertEquals(candidates[1], policy.recommend(candidates, probe = null)?.candidate)
+    }
+
+    @Test
     fun `a slower checked pair should keep source order when it gains less per funded work`() {
         val policy = policy(checkedReference = false)
         repeat(2) {
