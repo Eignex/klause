@@ -511,7 +511,9 @@ internal class LinearAuthorityTraversal(
         if (names != null) {
             val bytes = if (thresholds == null) 192L else 64L
             if (funding?.reserveAllocation(bytes) != false) {
-                val stored = thresholds ?: HashMap<BigFraction, SearchTheoryAtom>().also { names.put(coordinate.id, it) }
+                val stored = thresholds ?: HashMap<BigFraction, SearchTheoryAtom>().also {
+                    names.put(coordinate.id, it)
+                }
                 stored[threshold] = atom
             }
         }
