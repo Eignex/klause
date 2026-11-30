@@ -35,16 +35,27 @@ internal class DiffnCutoffScore(
 
 internal class DiffnCutoffOrder(val from: Int, val to: Int, val weight: Long)
 
+internal class DiffnCutoffAxis(
+    val start: Int,
+    val finish: Int,
+    val offset: Long,
+    val dimension: Int,
+    val definitions: IntArray,
+)
+
+internal class DiffnCutoffBox(val x: DiffnCutoffAxis, val y: DiffnCutoffAxis)
+
+internal class DiffnCutoffGroup(val factor: Int, val boxes: List<DiffnCutoffBox>, val nonStrict: Boolean)
+
 internal class DiffnCutoffPair(
     val orders: List<DiffnCutoffOrder>,
     val nonnegative: IntArray,
     val positive: IntArray,
-    val definitions: IntArray,
 )
 
 internal class DiffnCutoffModel(
     val scores: Map<Int, List<DiffnCutoffScore>>,
-    val pairs: List<DiffnCutoffPair>,
+    val groups: List<DiffnCutoffGroup>,
     val spans: Map<Int, List<DiffnCutoffSpan>>,
 ) {
     val definitions = IntHashSet().apply {
@@ -54,7 +65,13 @@ internal class DiffnCutoffModel(
                 argument.span?.let { add(it.factor) }
             }
         }
-        for (pair in pairs) for (factor in pair.definitions) add(factor)
+        for (group in groups) {
+            add(group.factor)
+            for (box in group.boxes) {
+                for (factor in box.x.definitions) add(factor)
+                for (factor in box.y.definitions) add(factor)
+            }
+        }
         for (aliases in spans.values) for (span in aliases) {
             add(span.factor)
             if (span.offsetFactor >= 0) add(span.offsetFactor)
@@ -69,26 +86,57 @@ internal class DiffnCutoffModel(
                 argument.span?.let { add(it.start); add(it.finish) }
             }
         }
-        for (pair in pairs) {
-            for (column in pair.nonnegative) add(column)
-            for (column in pair.positive) add(column)
-            for (order in pair.orders) { add(order.from); add(order.to) }
+        for (group in groups) for (box in group.boxes) {
+            add(box.x.dimension)
+            add(box.y.dimension)
+            add(box.x.start)
+            add(box.x.finish)
+            add(box.y.start)
+            add(box.y.finish)
         }
         for ((column, aliases) in spans) {
             add(column)
             for (span in aliases) { add(span.start); add(span.finish) }
         }
     }.toIntArray()
+
+    val endpoints = IntHashSet().apply {
+        for (recipes in scores.values) for (score in recipes) for (term in score.terms) {
+            for (argument in term.arguments) argument.span?.let { add(it.start); add(it.finish) }
+        }
+        for (group in groups) for (box in group.boxes) {
+            add(box.x.start)
+            add(box.x.finish)
+            add(box.y.start)
+            add(box.y.finish)
+        }
+        for (aliases in spans.values) for (span in aliases) { add(span.start); add(span.finish) }
+    }.toIntArray()
+
+    fun pairs() = sequence {
+        for (group in groups) for ((i, a) in group.boxes.withIndex()) {
+            for (j in i + 1 until group.boxes.size) {
+                val b = group.boxes[j]
+                val dimensions = intArrayOf(a.x.dimension, a.y.dimension, b.x.dimension, b.y.dimension)
+                yield(DiffnCutoffPair(
+                    listOf(
+                        DiffnCutoffOrder(b.x.start, a.x.finish, -a.x.offset),
+                        DiffnCutoffOrder(a.x.start, b.x.finish, -b.x.offset),
+                        DiffnCutoffOrder(b.y.start, a.y.finish, -a.y.offset),
+                        DiffnCutoffOrder(a.y.start, b.y.finish, -b.y.offset),
+                    ),
+                    if (group.nonStrict) intArrayOf() else dimensions,
+                    if (group.nonStrict) dimensions else intArrayOf(),
+                ))
+            }
+        }
+    }
 }
 
 internal class DiffnCutoffPreparation {
     private class Equation(val factor: Int, val row: Linear)
 
     private class Enclosure(val first: Int, val second: Int, val absolute: Int, val definitions: IntArray)
-
-    private class Axis(val start: Int, val finish: Int, val offset: Long, val dimension: Int, val definitions: IntArray)
-
-    private class Box(val x: Axis, val y: Axis)
 
     var model: DiffnCutoffModel? = null
         private set
@@ -129,15 +177,15 @@ internal class DiffnCutoffPreparation {
             if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
         }
         if (scores.isEmpty()) return@sequence
-        val pairs = ArrayList<DiffnCutoffPair>()
+        val groups = ArrayList<DiffnCutoffGroup>()
         for ((factor, diffn) in rectangles) {
             val linked = ends(diffn) ?: continue
-            val boxes = ArrayList<Box>()
+            val boxes = ArrayList<DiffnCutoffBox>()
             for (i in 0 until diffn.n) {
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
                 val x = axis(diffn.xs[i], diffn.widthVars?.get(i), linked.x[i]) ?: continue
                 val y = axis(diffn.ys[i], diffn.heightVars?.get(i), linked.y[i]) ?: continue
-                boxes.add(Box(x, y))
+                boxes.add(DiffnCutoffBox(x, y))
                 used.add(x.dimension)
                 used.add(y.dimension)
                 for (axis in listOf(x, y)) {
@@ -147,13 +195,10 @@ internal class DiffnCutoffPreparation {
                     if (span !in aliases) aliases.add(span)
                 }
             }
-            for ((i, first) in boxes.withIndex()) for (j in i + 1 until boxes.size) {
-                if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
-                pairs.add(pair(factor, first, boxes[j], diffn.nonStrict))
-            }
+            if (boxes.size >= 2) groups.add(DiffnCutoffGroup(factor, boxes, diffn.nonStrict))
         }
-        if (pairs.isEmpty()) return@sequence
-        model = DiffnCutoffModel(scores, pairs, spans.filterKeys { it in used })
+        if (groups.isEmpty()) return@sequence
+        model = DiffnCutoffModel(scores, groups, spans.filterKeys { it in used })
     }
 
     private fun collectSpans(id: Int, row: Linear, out: MutableMap<Int, MutableList<DiffnCutoffSpan>>) {
@@ -179,6 +224,7 @@ internal class DiffnCutoffPreparation {
     ): List<Enclosure> = buildList {
         for ((id, absolute) in absolutes) for (difference in spans[absolute.operand].orEmpty()) {
             if (difference.offset != 0L || difference.start !in maxima || difference.finish !in maxima) continue
+            if (absolute.result == difference.start || absolute.result == difference.finish) continue
             add(Enclosure(difference.start, difference.finish, absolute.result, intArrayOf(id, difference.factor)))
         }
     }
@@ -253,28 +299,13 @@ internal class DiffnCutoffPreparation {
         listOf(DiffnCutoffValue(maximum.value.result)) + maximum.value.xs.flatMap { valueArguments(it, spans) }
 
     private fun valueArguments(variable: Int, spans: Map<Int, List<DiffnCutoffSpan>>): List<DiffnCutoffValue> =
-        listOf(DiffnCutoffValue(variable)) + spans[variable].orEmpty().map { DiffnCutoffValue(variable, it) }
+        listOf(DiffnCutoffValue(variable)) + spans[variable].orEmpty().map { DiffnCutoffValue(-1, it) }
 
-    private fun axis(start: Int, dimension: Int?, bounds: DiffnEndBounds?): Axis? {
+    private fun axis(start: Int, dimension: Int?, bounds: DiffnEndBounds?): DiffnCutoffAxis? {
         val linked = bounds?.linked ?: return null
         if (dimension == null) return null
         val offset = addExactOrNull(linked.cellOffset, 1L) ?: return null
         val definitions = if (linked.offsetFactor < 0) intArrayOf(linked.sumFactor) else intArrayOf(linked.sumFactor, linked.offsetFactor)
-        return Axis(start, linked.variable, offset, dimension, definitions)
-    }
-
-    private fun pair(factor: Int, a: Box, b: Box, nonStrict: Boolean): DiffnCutoffPair {
-        val dims = intArrayOf(a.x.dimension, a.y.dimension, b.x.dimension, b.y.dimension)
-        return DiffnCutoffPair(
-            listOf(
-                DiffnCutoffOrder(b.x.start, a.x.finish, -a.x.offset),
-                DiffnCutoffOrder(a.x.start, b.x.finish, -b.x.offset),
-                DiffnCutoffOrder(b.y.start, a.y.finish, -a.y.offset),
-                DiffnCutoffOrder(a.y.start, b.y.finish, -b.y.offset),
-            ),
-            if (nonStrict) intArrayOf() else dims,
-            if (nonStrict) dims else intArrayOf(),
-            intArrayOf(factor) + a.x.definitions + a.y.definitions + b.x.definitions + b.y.definitions,
-        )
+        return DiffnCutoffAxis(start, linked.variable, offset, dimension, definitions)
     }
 }

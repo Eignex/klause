@@ -82,9 +82,46 @@ class DifferenceSystemPropagatorTest {
         assertIs<PropagationResult.Implied>(session.pinInt(input.intVarsByName.getValue("ha"), 0L))
     }
 
-    private fun cutoffPacking(nonStrict: Boolean = false): FlatZincProgram {
+    @Test
+    fun `a maximum used as the absolute value should count only once in the score`() {
+        val input = cutoffPacking(aliasedScore = true)
+        val score = input.intVarsByName.getValue("score")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+
+        assertIs<PropagationResult.Implied>(session.assertObjectiveBound(score, 6L, atMost = true))
+
+        assertIs<PropagationResult.Implied>(session.pinBool(input.boolVarsByName.getValue("noReverse"), false))
+        val point = mapOf(
+            "ax" to 4L, "af" to 6L, "bx" to 0L, "bf" to 4L, "wa" to 2L, "wb" to 4L,
+            "cx" to 0L, "cf" to 1L, "dx" to 0L, "df" to 1L, "wc" to 1L, "wd" to 1L,
+            "ay" to 2L, "by" to 2L, "ha" to 1L, "hb" to 1L, "ayf" to 3L, "byf" to 3L,
+            "maxw" to 2L, "otherMax" to 4L, "delta" to -2L,
+        )
+        for ((name, value) in point) {
+            assertIs<PropagationResult.Implied>(session.pinInt(input.intVarsByName.getValue(name), value))
+        }
+        assertEquals(6L, session.intDomain(score).min)
+    }
+
+    private fun cutoffPacking(nonStrict: Boolean = false, aliasedScore: Boolean = false): FlatZincProgram {
         val height = if (nonStrict) 0 else 1
         val predicate = if (nonStrict) "fzn_diffn_nonstrict" else "fzn_diffn"
+        val scoreDefinition = if (aliasedScore) {
+            """
+                constraint array_int_maximum(maxw,[wa,wc]);
+                constraint array_int_maximum(otherMax,[wb,wd]);
+                constraint int_lin_eq([1,-1,-1],[maxw,otherMax,delta],0);
+                constraint int_abs(delta,maxw);
+                constraint int_lin_eq([1,1,-1],[maxw,otherMax,score],0);
+            """.trimIndent()
+        } else {
+            """
+                constraint array_int_maximum(maxw,[wa,wb,wc,wd]);
+                constraint int_lin_eq([1,1,1,1,2,-1],[wa,wb,wc,wd,maxw,score],0);
+            """.trimIndent()
+        }
+        val otherTerms = if (aliasedScore) "var 4..8: otherMax; var -10..10: delta;" else ""
         return parseFlatZinc(
             """
                 var 0..20: ax;
@@ -100,6 +137,7 @@ class DifferenceSystemPropagatorTest {
                 var 1..5: wc;
                 var 1..5: wd;
                 var 1..5: maxw;
+                $otherTerms
                 var 2..4: ay;
                 var 2..4: by;
                 var $height..3: ha;
@@ -121,8 +159,7 @@ class DifferenceSystemPropagatorTest {
                 constraint int_lin_le([1,-1],[ay,by],0);
                 constraint int_lin_le([1,-1],[by,ay],0);
                 constraint int_lin_le_reif([1,-1],[ax,bf],-1,noReverse);
-                constraint array_int_maximum(maxw,[wa,wb,wc,wd]);
-                constraint int_lin_eq([1,1,1,1,2,-1],[wa,wb,wc,wd,maxw,score],0);
+                $scoreDefinition
                 constraint $predicate([ax,bx],[ay,by],[wa,wb],[ha,hb]);
                 solve minimize score;
             """.trimIndent(),

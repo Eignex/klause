@@ -2,11 +2,15 @@ package com.eignex.klause.propagation.difference
 
 import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceFragment
+import com.eignex.klause.arithmetic.difference.DifferenceLongHeap
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.mulExactOrNull
@@ -47,7 +51,7 @@ internal class DiffnCutoffProof(
 
     val columns: IntArray = IntHashSet().apply {
         add(DifferenceFragment.ZERO)
-        for (column in model.columns) add(column)
+        for (column in model.endpoints) add(column)
         for (row in sourceRows) {
             add(row.source)
             add(row.target)
@@ -71,7 +75,7 @@ internal class DiffnCutoffProof(
                 if (material.score(base, null)) search.reason = material.literals()
                 return@sequence
             }
-            for (pair in model.pairs) {
+            for (pair in model.pairs()) {
                 yield(1)
                 if (!applicable(state, pair)) continue
                 val orders = pair.orders.map { Direction(vertex(it.from), vertex(it.to), it.weight) }
@@ -91,9 +95,7 @@ internal class DiffnCutoffProof(
         state: PropagationState,
         guards: IntArray,
     ): Table? {
-        val n = columns.size
-        if (n > Int.MAX_VALUE / n) return null
-        val table = Table(n)
+        val table = Table(columns.size)
         for ((index, row) in sourceRows.withIndex()) {
             yield(1)
             if (row.domainBound) continue
@@ -122,7 +124,7 @@ internal class DiffnCutoffProof(
                     !table.add(Edge(finish, start, lower, DifferenceEdge.ALWAYS, Limit(column, true, domain.min)))) return null
             }
         }
-        return if (with(table) { close() }) table else null
+        return if (with(table) { prepare() }) table else null
     }
 
     private suspend fun SequenceScope<Int>.refute(
@@ -136,7 +138,7 @@ internal class DiffnCutoffProof(
         for (order in orders) {
             yield(1)
             if (!table.fits(order.weight)) return null
-            if (table.distance(order.from, order.to) <= order.weight) return null
+            with(table) { measure(order.to) }
             if (table.negative(order)) {
                 result.add(null)
                 continue
@@ -159,32 +161,58 @@ internal class DiffnCutoffProof(
         order: Direction?,
     ): ScoreSupport? {
         for (recipe in recipes) {
-            var floor: Long? = recipe.constant
+            val floor = evaluateScore(state, table, recipe, order) ?: continue
+            if (floor <= cutoff) continue
             val support = ArrayList<Support>(recipe.terms.size)
-            for (term in recipe.terms) {
-                var best: Support? = null
-                for (argument in term.arguments) {
-                    yield(1)
-                    val column = argument.column
-                    if (column >= 0) {
-                        val lower = state.intDomains[column].min
-                        if (best == null || lower > best.minimum) best = Support(argument, lower, false)
-                    }
-                    val span = argument.span ?: continue
-                    val path = table.distance(vertex(span.finish), vertex(span.start), order)
-                    if (path == UNREACHABLE) continue
-                    val bound = subExactOrNull(span.offset, path) ?: continue
-                    if (best == null || bound > best.minimum) best = Support(argument, bound, true)
-                }
-                val chosen = best
-                val product = chosen?.let { mulExactOrNull(it.minimum, term.coefficient) }
-                floor = if (floor != null && product != null) addExactOrNull(floor, product) else null
-                if (floor == null || chosen == null) break
-                support.add(chosen)
+            val certified = evaluateScore(state, table, recipe, order) { value, minimum, difference ->
+                support.add(Support(value, minimum, difference))
             }
-            if (floor != null && floor > cutoff) return ScoreSupport(support)
+            if (certified != null && certified > cutoff) return ScoreSupport(support)
         }
         return null
+    }
+
+    private suspend fun SequenceScope<Int>.evaluateScore(
+        state: PropagationState,
+        table: Table,
+        recipe: DiffnCutoffScore,
+        order: Direction?,
+        record: ((DiffnCutoffValue, Long, Boolean) -> Unit)? = null,
+    ): Long? {
+        var floor = recipe.constant
+        for (term in recipe.terms) {
+            var best: DiffnCutoffValue? = null
+            var minimum = Long.MIN_VALUE
+            var difference = false
+            for (argument in term.arguments) {
+                yield(1)
+                val column = argument.column
+                if (column >= 0) {
+                    val lower = state.intDomains[column].min
+                    if (best == null || lower > minimum) {
+                        minimum = lower
+                        best = argument
+                        difference = false
+                    }
+                }
+                val span = argument.span ?: continue
+                val end = vertex(span.finish)
+                with(table) { measure(end) }
+                val path = table.distance(end, vertex(span.start), order)
+                if (path == UNREACHABLE) continue
+                val bound = subExactOrNull(span.offset, path) ?: continue
+                if (best == null || bound > minimum) {
+                    minimum = bound
+                    best = argument
+                    difference = true
+                }
+            }
+            val chosen = best ?: return null
+            val product = mulExactOrNull(minimum, term.coefficient) ?: return null
+            floor = addExactOrNull(floor, product) ?: return null
+            record?.invoke(chosen, minimum, difference)
+        }
+        return floor
     }
 
     private inner class Reason(private val state: PropagationState, private val table: Table, cutoff: Limit) {
@@ -246,50 +274,81 @@ internal class DiffnCutoffProof(
     private data class LimitKey(val column: Int, val lower: Boolean, val value: Long)
 
     private class Table(private val n: Int) {
-        val edges = ArrayList<Edge>()
-        private val distances = LongArray(n * n) { UNREACHABLE }
-        private val first = IntArray(n * n) { -1 }
-        private val room = Long.MAX_VALUE / (8L * n)
+        private class Row(val distances: LongArray, val predecessor: IntArray)
 
-        init { for (i in 0 until n) distances[i * n + i] = 0L }
+        val edges = ArrayList<Edge>()
+        private val adjacency = arrayOfNulls<IntArrayList>(n)
+        private val potential = LongArray(n)
+        private val rows = arrayOfNulls<Row>(n)
+        private val room = Long.MAX_VALUE / (8L * n)
+        private val heap = DifferenceLongHeap(n)
+        private var heapWork = 0
+        private val meter = ExecutionControl(accounting = WorkMeter { heapWork += it.toInt() })
 
         fun fits(weight: Long): Boolean = weight >= -room && weight <= room
 
         fun add(edge: Edge): Boolean {
             if (!fits(edge.weight)) return false
-            val at = edge.from * n + edge.to
-            if (edge.weight < distances[at]) {
-                first[at] = edges.size
-                distances[at] = edge.weight
-                edges.add(edge)
-            }
+            val outgoing = adjacency[edge.from] ?: IntArrayList().also { adjacency[edge.from] = it }
+            outgoing.add(edges.size)
+            edges.add(edge)
             return true
         }
 
-        suspend fun SequenceScope<Int>.close(): Boolean {
-            for (i in 0 until n) if (distances[i * n + i] < 0L) return false
-            for (via in 0 until n) {
-                val pivot = via * n
-                for (from in 0 until n) {
-                    val row = from * n
-                    val left = distances[row + via]
-                    yield(if (left == UNREACHABLE) 1 else n)
-                    if (left == UNREACHABLE) continue
-                    for (to in 0 until n) {
-                        val right = distances[pivot + to]
-                        if (right == UNREACHABLE) continue
-                        val next = left + right
-                        if (next >= distances[row + to]) continue
-                        if (from == to) return false
-                        distances[row + to] = next
-                        first[row + to] = first[row + via]
-                    }
+        // The auxiliary graph is built from zero at each new search. Its reduced weights never inherit
+        // historical potentials from the separately updated native difference system.
+        suspend fun SequenceScope<Int>.prepare(): Boolean {
+            repeat(n) {
+                var changed = false
+                for (edge in edges) {
+                    yield(1)
+                    val next = addExactOrNull(potential[edge.from], edge.weight) ?: return false
+                    if (next >= potential[edge.to]) continue
+                    potential[edge.to] = next
+                    changed = true
+                }
+                if (!changed) return true
+            }
+            return false
+        }
+
+        suspend fun SequenceScope<Int>.measure(source: Int) {
+            if (rows[source] != null) return
+            val distances = LongArray(n) { UNREACHABLE }
+            val predecessor = IntArray(n) { -1 }
+            val settled = BooleanArray(n)
+            distances[source] = 0L
+            heap.push(source, 0L)
+            while (!heap.isEmpty()) {
+                heapWork = 0
+                val from = heap.pop(meter)
+                yield(1 + heapWork)
+                settled[from] = true
+                val outgoing = adjacency[from] ?: continue
+                for (i in 0 until outgoing.size) {
+                    yield(1)
+                    val id = outgoing[i]
+                    val edge = edges[id]
+                    val to = edge.to
+                    if (settled[to]) continue
+                    val reduced = potential[from] + edge.weight - potential[to]
+                    val next = distances[from] + reduced
+                    if (next >= distances[to]) continue
+                    distances[to] = next
+                    predecessor[to] = id
+                    heapWork = 0
+                    heap.push(to, next, meter)
+                    if (heapWork > 0) yield(heapWork)
                 }
             }
-            return true
+            for (to in distances.indices) {
+                yield(1)
+                if (distances[to] != UNREACHABLE) distances[to] += potential[to] - potential[source]
+            }
+            rows[source] = Row(distances, predecessor)
         }
 
-        fun distance(from: Int, to: Int): Long = distances[from * n + to]
+        fun distance(from: Int, to: Int): Long = checkNotNull(rows[from]).distances[to]
 
         fun distance(from: Int, to: Int, order: Direction?): Long =
             if (order == null) distance(from, to) else minOf(distance(from, to), via(from, to, order))
@@ -306,20 +365,21 @@ internal class DiffnCutoffProof(
         }
 
         fun path(from: Int, to: Int, use: (Int) -> Unit): Boolean {
-            var at = from
+            val row = checkNotNull(rows[from])
+            var at = to
             var cost = 0L
             var steps = 0
-            while (at != to && steps < n) {
-                val index = first[at * n + to]
+            while (at != from && steps < n) {
+                val index = row.predecessor[at]
                 if (index < 0) return false
                 val edge = edges[index]
-                if (edge.from != at) return false
+                if (edge.to != at) return false
                 use(index)
                 cost += edge.weight
-                at = edge.to
+                at = edge.from
                 steps++
             }
-            return at == to && cost == distance(from, to)
+            return at == from && cost == row.distances[to]
         }
     }
 }
