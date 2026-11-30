@@ -260,7 +260,7 @@ coordinator costs. Source preparation precedes this scope, and source
 reconstruction, independent checking and process retirement belong to the
 containing run; nested times must not be added to invocation time.
 
-`portfolio-progress=true` streams lifecycle and settled progress through the
+`portfolio-progress=true` streams worker selections, lifecycle and settled progress through the
 portfolio event sink, dated by one invocation clock. Reads record versions
 separately from private accepted imports. These observations establish consumption,
 not a useful deduction or objective gain, change no selection or funding, and confer
