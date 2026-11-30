@@ -327,7 +327,7 @@ internal class LpDirectionalProbes(
         else checkpointReserve(child, matrixEntries, availableSolve, fixedUnits)
         val solveGrant = availableSolve - certifyReserve
         val checkpoint = if (certifyReserve > 0L) {
-            val snapshot = if (fixedUnits) matrixEntries + 2L * child.m else solveGrant / 8L
+            val snapshot = if (fixedUnits) maxOf(solveGrant / 8L, matrixEntries + 2L * child.m) else solveGrant / 8L
             (solveGrant - maxOf(1L, snapshot)).coerceAtLeast(0L)
         } else 0L
         if (entries <= 0L || solveGrant <= 0L) return budget.stop(LpProbeDecline.ALLOWANCE)
