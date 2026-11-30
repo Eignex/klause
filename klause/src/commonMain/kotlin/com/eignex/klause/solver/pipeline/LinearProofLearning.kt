@@ -22,12 +22,15 @@ import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
+internal typealias CutoffTrace = (String, SourceEvidence, SourceCondition, Long) -> Unit
+
 internal class LinearProofLearning(
     private val source: SourceProofContext,
     private val budget: SourceLpBudget,
     private val funding: SourceLpFunding,
     private val stop: ExecutionControl,
     private val allowCutoffUnits: Boolean,
+    private val cutoffTrace: CutoffTrace? = null,
     private val observe: (String) -> Unit,
 ) {
     internal class Match internal constructor(
@@ -135,6 +138,7 @@ internal class LinearProofLearning(
         val entry = Entry(proof, kind, value, anchors, reduced, activatedCutoff)
         entries.addLast(entry)
         metrics.indexedEntries++
+        if (kind == LearnedKind.SourceCutoff) cutoffTrace?.invoke("indexed", proof, evidence.scope.condition, spent)
         for (anchor in anchors) {
             val bucket = indexed[anchor] ?: arrayListOf<Entry>().also { indexed.put(anchor, it) }
             bucket += entry
@@ -267,6 +271,9 @@ internal class LinearProofLearning(
             }
         }
         val selectedEntry = selected ?: unit?.first ?: return null
+        if (selectedEntry.kind == LearnedKind.SourceCutoff) {
+            cutoffTrace?.invoke("compatible", selectedEntry.proof, condition, spent)
+        }
         val rootWork = 1L + root.coordinateRestrictionCount + root.integerRowStorageEntries
         if (!pay(rootWork) || !condition.implies(root)) return null
         return match(condition, selectedEntry, if (selected == null) unit?.second else null)
@@ -297,7 +304,13 @@ internal class LinearProofLearning(
 
     private fun match(condition: SourceCondition, entry: Entry, missing: Restriction?): Match? {
         val bytes = 192L + 64L * condition.coordinateRestrictionCount + if (missing == null) 0L else 128L
-        if (!checkScope(entry) || !pay(1L, bytes)) return null
+        val cached = entry.checked
+        val checked = checkScope(entry)
+        if (entry.kind == LearnedKind.SourceCutoff) {
+            val stage = if (cached) "cached" else if (checked) "checked" else "declined"
+            cutoffTrace?.invoke(stage, entry.proof, condition, spent)
+        }
+        if (!checked || !pay(1L, bytes)) return null
         val derivation = if (entry.kind == LearnedKind.SourceCutoff) SourceBoundImport(entry.proof)
         else SourceDerivation.Import(entry.proof)
         val proved = missing?.let { condition.bound(it.coordinate, it.endpoint, it.upper) } ?: condition
@@ -308,11 +321,18 @@ internal class LinearProofLearning(
     }
 
     fun consumed(match: Match) {
+        traceMatch("consumed", match)
         lifecycle.note(match.kind, LearnedStage.Consumed)
         if (match.activatedCutoff) observe("numericalProofLearningActivatedCutoffClosures")
         val scope = if (match.kind == LearnedKind.SourceCutoff) "Cutoff" else "Infeasible"
         val use = if (match.missing == null) "Closure" else "UnitSplit"
         observe("numericalProofLearning$scope$use")
+    }
+
+    fun traceMatch(stage: String, match: Match) {
+        val trace = cutoffTrace ?: return
+        val import = match.evidence.derivation as? SourceBoundImport ?: return
+        trace(stage, import.evidence, match.evidence.scope.condition, spent)
     }
 
     private fun pay(work: Long, bytes: Long = 0L): Boolean =

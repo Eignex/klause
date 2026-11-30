@@ -16,6 +16,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
@@ -150,6 +151,7 @@ internal fun runNumericalProofReplay(
     var solveNs = 0L
     var slices = 0L
     var reachedHorizon = false
+    val cutoffEvents = ArrayList<String>()
     val (result, pendingMass) = LinearAuthorityInvocation(
         context, params, external = { offered.also { offered = null } }, boundOrdered = true,
         onIncumbentImport = { importedAfter += slices },
@@ -157,6 +159,11 @@ internal fun runNumericalProofReplay(
         observeExternalIncumbents = true, useSourceGap = false, allowCutoffProofUnits = !wholeCutoff,
         learnedSurvivorPriority = priority, learnedUnitMode = unitMode,
         skipLearnedRefutedSibling = mode == "WholeCutoffFifoSkipRefuted" || unitMode != LinearLearnedUnitMode.Opaque,
+        cutoffTrace = { stage, proof, receiver, work ->
+            val value = ((proof.claim as SourceClaim.Bound).value as SourceValue.Rational).value
+            cutoffEvents += "$stage|$slices|$work|$value|${cutoffCondition(proof.scope.condition)}|" +
+                cutoffCondition(receiver)
+        },
     ).use { invocation ->
         var done: LinearInvocationResult?
         do {
@@ -199,6 +206,7 @@ internal fun runNumericalProofReplay(
     sliceStops?.let { println("c proofReplaySliceStops=${it.joinToString(",")}") }
     println("c proofReplayReachedHorizon=$reachedHorizon")
     println("c proofReplayTermination=${result.reason}")
+    for ((index, event) in cutoffEvents.withIndex()) println("c proofReplayCutoffTrace$index=$event")
     pendingMass?.let { println("c proofReplayPendingIntegerBoxMass=$it") }
     for ((key, count) in result.stats.smt.completeSearchStages.orEmpty()) println("c $key=$count")
     result.bound?.let {
@@ -224,6 +232,18 @@ internal fun runNumericalProofReplay(
         SourceClaim.Refutation -> "UNSATISFIABLE"
         else -> if (result.incumbent != null) "SATISFIABLE" else "UNKNOWN"
     })
+}
+
+private fun cutoffCondition(condition: SourceCondition): String = buildString {
+    for ((id, value) in condition.bools.entries.sortedBy { it.key }) append("B$id:$value,")
+    val order = compareBy<SourceCoordinate>({ it.kind }, { it.id })
+    for ((coordinate, value) in condition.lower.toSortedMap(order)) {
+        append("${coordinate.kind}${coordinate.id}:L$value,")
+    }
+    for ((coordinate, value) in condition.upper.toSortedMap(order)) {
+        append("${coordinate.kind}${coordinate.id}:U$value,")
+    }
+    append("rows:${condition.integerRows.size}")
 }
 
 private fun pendingIntegerBoxMass(

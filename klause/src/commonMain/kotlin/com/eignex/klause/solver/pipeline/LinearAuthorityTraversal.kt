@@ -86,6 +86,7 @@ internal class LinearAuthorityTraversal(
     private val allowCutoffProofUnits: Boolean = true,
     private val skipLearnedRefutedSibling: Boolean = false,
     private val learnedUnitMode: LinearLearnedUnitMode = LinearLearnedUnitMode.Opaque,
+    cutoffTrace: CutoffTrace? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     private val learnedBranchNames =
         if (learnedUnitMode != LinearLearnedUnitMode.Opaque && !propagateRefutations) {
@@ -125,7 +126,7 @@ internal class LinearAuthorityTraversal(
     private val learning = budget.funding?.takeIf {
         proofLearning != SourceProofLearning.Disabled && borrowedAuthority == null && refutations == null &&
             source.coordinates.any { it.kind == SourceCoordinate.Kind.Integer }
-    }?.let { LinearProofLearning(source, budget, it, cancellation, allowCutoffProofUnits, ::observe) }
+    }?.let { LinearProofLearning(source, budget, it, cancellation, allowCutoffProofUnits, cutoffTrace, ::observe) }
 
     // A callback without an explicit request receives the full projection.
     private val feedback = if (useSupportBranching || onNumericalFeedback != null) {
@@ -772,6 +773,7 @@ internal class LinearAuthorityTraversal(
     private fun applyLearned(match: LinearProofLearning.Match, context: SearchContext): SearchNodeDisposition? {
         if (cancellation()) return null
         if (proofLearning == SourceProofLearning.Withheld) {
+            learning?.traceMatch("withheld", match)
             if (match.activatedCutoff) observe("numericalProofLearningActivatedCutoffWithheld")
             observe("numericalProofLearningWithheld")
             return null
