@@ -39,7 +39,7 @@ internal class SharedPools(
     val localSearchInvariants: InvariantNetworkPreparation? = null,
     val identity: ModelIdentity? = null,
     val acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
-    val ordinarySourceCutoff: (() -> OrdinarySourceCutoff?)? = null,
+    val ordinarySourceCutoff: (() -> List<OrdinarySourceCutoff>)? = null,
 ) {
     fun offerSolution(
         model: ModelIdentity,

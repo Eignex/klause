@@ -31,6 +31,13 @@ import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times
 import kotlin.time.TimeSource.Monotonic
 
+internal data class QualifiedFiniteCutoff(val proof: SourceEvidence, val families: Set<CutFamily>)
+
+internal data class RootConditionalCutOffers(
+    val consequences: List<SourceEvidence> = emptyList(),
+    val cutoffs: List<QualifiedFiniteCutoff> = emptyList(),
+)
+
 internal class InstalledCutCutoffReplay(
     private val query: LinearAuthorityQuery,
     private val template: LinearAuthorityTemplate,
@@ -51,8 +58,8 @@ internal class InstalledCutCutoffReplay(
     private val policy = SparseSourceLpPolicy(quantum = 1_000_000L,
         certificate = ReconstructionLimits(maxCoordinates = Int.MAX_VALUE, maxEntries = Int.MAX_VALUE,
             maxWork = 5_000_000L, maxAllocation = 48L * 1024 * 1024, maxAttempts = 1))
-    var checkedBound: SourceEvidence? = null
-        private set
+    private val verifiedBounds = ArrayList<QualifiedFiniteCutoff>()
+    val checkedBounds: List<QualifiedFiniteCutoff> get() = verifiedBounds.toList()
 
     fun inspect(frozen: List<String>? = null) {
         val started = Monotonic.markNow()
@@ -175,8 +182,8 @@ internal class InstalledCutCutoffReplay(
                 observe("SupportingRefutationChecked", 1)
                 observe("SupportingParentChecked", 1)
                 println("FINITE_CUT_CUTOFF_SUPPORT ${observation.trace} support=${render(cited)}")
-                recordParent(observation, condition, point, proof, boundCondition = cited)
-            } else if (!stop()) recordParent(observation, condition, point, proof)
+                recordParent(observation, condition, point, selected, boundCondition = cited)
+            } else if (!stop()) recordParent(observation, condition, point, selected)
             return
         }
         val proof = selected.derivation ?: return
@@ -196,7 +203,7 @@ internal class InstalledCutCutoffReplay(
         }
         val reduced = recoverParent(reducedParent, cutoff, installed, guidance.point, supportingContext.scope, "Supporting")
         if (reduced == null) observe("ParentPointUnavailable", 1)
-        else recordParent(observation, supporting, reduced, proof)
+        else recordParent(observation, supporting, reduced, selected)
     }
 
     private fun supportingCondition(condition: SourceCondition, proof: SourceDerivation.Combination): SourceCondition? {
@@ -294,12 +301,12 @@ internal class InstalledCutCutoffReplay(
     }
 
     private fun recordParent(observation: Observation, condition: SourceCondition, point: List<BigFraction>,
-        proof: SourceDerivation.Combination?, boundCondition: SourceCondition = condition,
+        selected: Contrast, boundCondition: SourceCondition = condition,
     ) {
         observe("NovelRefutation", 1)
         println("FINITE_CUT_CUTOFF_PARENT ${observation.trace} cutoff=${observation.cutoff} " +
             "support=${render(condition)} objective=${objective(point)} point=${renderPoint(point)}")
-        val terms = proof?.terms ?: return
+        val terms = selected.derivation?.terms ?: return
         val guarded = terms.lastOrNull() ?: return
         if (guarded.weight != BigFraction.ONE || guarded.derivation != SourceDerivation.Premise(CUTOFF)) return
         val scope = source.scope.copy(condition = boundCondition)
@@ -311,8 +318,10 @@ internal class InstalledCutCutoffReplay(
         }
         if (SourceEvidenceVerifier(source.atScope(scope)).verify(evidence, checking) == SourceEvidenceCheck.Checked &&
             !stop()) {
+            val definitions = template.cuts?.rows ?: return
+            val families = selected.supported.mapTo(linkedSetOf()) { (id, _) -> definitions[id].family }
             observe("ScopedBoundChecked", 1)
-            checkedBound = evidence
+            verifiedBounds += QualifiedFiniteCutoff(evidence, families)
         }
     }
 
@@ -419,6 +428,11 @@ internal class InstalledCutCutoffReplay(
         val PARENT_BUFFER = BigFraction.ofLong(20_000_000).reciprocal()
         val RGN_THRESHOLDS = listOf(
             "2 4635484149223721830 15:u:0,24:u:0,31:u:0,34:u:0,40:u:0,41:u:0,42:u:0,43:u:0,44:u:0,46:u:0,47:u:0,48:u:0,49:u:0,65:u:0,66:u:0,67:u:0,68:u:0,69:u:0,70:l:1,71:u:0,72:u:0,73:u:0,74:u:0,90:u:0,91:u:0,93:u:0,95:u:0,96:u:0 5783732286851943/70368744177664",
+            "3 4635484149223721831 17:u:0,47:u:0,56:u:0,58:u:0,59:u:0,60:u:0,61:u:0,62:u:0,63:u:0,64:u:0,65:u:0,66:u:0,67:u:0,68:u:0,69:u:0,70:u:0,71:u:0,72:u:0,73:u:0,74:u:0,90:u:0,91:u:0,92:u:0,93:l:1,94:u:0,96:u:0,97:u:0,98:u:0,99:u:0 722966535856493/8796093022208",
+            "3 4635484149223721831 46:u:0,47:u:0,49:u:0,55:u:0,56:u:0,57:u:0,59:u:0,60:u:0,61:u:0,62:u:0,63:u:0,65:u:0,66:u:0,67:u:0,68:u:0,69:u:0,70:u:0,71:u:0,72:u:0,73:u:0,74:u:0,90:u:0,91:u:0,92:u:0,93:u:0,94:u:0,96:u:0,97:u:0,98:u:0,99:u:0 722966535856493/8796093022208",
+            "3 4635484149223721831 46:u:0,47:u:0,49:u:0,55:u:0,56:u:0,57:u:0,59:u:0,60:u:0,62:u:0,65:u:0,66:u:0,67:u:0,68:u:0,69:u:0,70:u:0,71:u:0,72:u:0,73:u:0,74:u:0,90:u:0,91:u:0,92:u:0,93:u:0,94:u:0,96:u:0,97:u:0,98:u:0,99:u:0 722966535856493/8796093022208",
+            "3 4635484149223721831 17:u:0,47:u:0,56:u:0,59:u:0,60:u:0,61:u:0,62:u:0,63:u:0,64:u:0,65:u:0,66:u:0,67:u:0,68:u:0,69:u:0,70:u:0,71:u:0,72:u:0,73:u:0,74:u:0,90:u:0,91:u:0,92:u:0,93:l:1,94:u:0,96:u:0,97:u:0,98:u:0,99:u:0 722966535856493/8796093022208",
+            "3 4635484149223721831 15:u:0,16:u:0,17:u:0,23:u:0,40:u:0,41:u:0,47:u:0,59:l:1,60:u:0,62:u:0,65:u:0,66:u:0,67:u:0,68:u:0,69:u:0,70:u:0,71:u:0,72:u:0,73:u:0,74:u:0,90:u:0,91:u:0,92:u:0,93:u:0,94:u:0,96:u:0,97:u:0,98:u:0,99:u:0 722966535856493/8796093022208",
         )
     }
 }

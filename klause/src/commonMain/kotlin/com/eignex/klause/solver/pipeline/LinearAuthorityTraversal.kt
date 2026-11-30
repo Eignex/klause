@@ -10,6 +10,7 @@ import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
 import com.eignex.klause.lp.optimization.LinearAuthorityResult
+import com.eignex.klause.lp.optimization.RootConditionalCutOffers
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.floorSplit
 import com.eignex.klause.lp.optimization.strongerLinearBound
@@ -84,7 +85,7 @@ internal class LinearAuthorityTraversal(
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
     private val onRootConditionalCuts:
-    ((List<SourceEvidence>, SourceLpBudget, ExecutionControl) -> Map<String, Long>)? = null,
+    ((RootConditionalCutOffers, SourceLpBudget, ExecutionControl) -> Map<String, Long>)? = null,
     private val denseRootCutTrial: Boolean = false,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic

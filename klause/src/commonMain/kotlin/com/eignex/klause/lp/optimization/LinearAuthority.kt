@@ -139,24 +139,24 @@ internal class LinearAuthority(
     private var primalAttempt: PrimalAttempt? = null
     private var cutConflictQuery: LinearAuthorityQuery? = null
 
-    fun rootConditionalCuts(source: SourceProofContext, cancellation: ExecutionControl): List<SourceEvidence> {
+    fun rootConditionalCuts(source: SourceProofContext, cancellation: ExecutionControl): RootConditionalCutOffers {
         val denseBaseline = denseRootBaseline
         val prepared = query ?: run {
             if (denseBaseline != null) pointPolicy?.observe("DenseFiniteQueryUnavailable")
-            return emptyList()
+            return RootConditionalCutOffers()
         }
         if (source.scope.condition != SourceCondition() ||
             !prepared.matches(source, cuts = true, cutMask = prepared.cutMask,
                 checkUnselectedCuts = prepared.checkUnselectedCuts, retainMaskedCuts = prepared.retainMaskedCuts)) {
             if (denseBaseline != null) pointPolicy?.observe("DenseFiniteQueryMismatch")
-            return emptyList()
+            return RootConditionalCutOffers()
         }
         if (cancellation() || budget.funding?.paused == true) {
             if (denseBaseline != null) pointPolicy?.observe("DenseFiniteOfferStopped")
-            return emptyList()
+            return RootConditionalCutOffers()
         }
-        val family = template ?: return emptyList()
-        val rows = family.cuts?.rows ?: return emptyList()
+        val family = template ?: return RootConditionalCutOffers()
+        val rows = family.cuts?.rows ?: return RootConditionalCutOffers()
         cutCost(1L + rows.size, 256L)
         if (denseBaseline === family) pointPolicy?.observe("DenseFiniteOrdinaryRecipe")
         val result = ArrayList<SourceEvidence>(2)
@@ -203,14 +203,14 @@ internal class LinearAuthority(
                 if (result.size == 2) break
             }
         }
-        if (pointPolicy != null) {
+        val cutoffs = if (pointPolicy != null) {
             val replay = InstalledCutCutoffReplay(prepared, family, cancellation) { stage, count ->
                 pointPolicy?.observe("FiniteCutCutoffReplay$stage", count)
             }
             replay.inspect()
-            replay.checkedBound?.let(result::add)
-        }
-        return result
+            replay.checkedBounds
+        } else emptyList()
+        return RootConditionalCutOffers(result, cutoffs)
     }
 
     fun invalidateGuidance() {

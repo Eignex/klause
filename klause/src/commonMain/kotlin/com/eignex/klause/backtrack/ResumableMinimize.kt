@@ -13,6 +13,7 @@ import com.eignex.klause.backtrack.selector.IndomainBest
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.bounding.beginCutAttribution
 import com.eignex.klause.lp.bounding.harvestRootRelaxation
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.bounding.shaveObjectiveLb
@@ -1658,21 +1659,25 @@ internal class ResumableMinimize(
     private inner class LpNodePolicy : SearchNodePolicy {
         private var receivedSourceCutoff = false
 
-        private fun selectedCutoff(threshold: BigFraction, lower: BigFraction, depth: Int): BigFraction? {
+        private fun selectedCutoff(threshold: BigFraction, lower: BigFraction, depth: Int): OrdinarySourceCutoff? {
             if (problem !== solver.problem || cutoffJournal == null) return null
-            val offer = solver.ordinarySourceCutoff?.invoke() ?: return null
+            val offers = solver.ordinarySourceCutoff?.invoke().orEmpty()
+            if (offers.isEmpty()) return null
             if (!receivedSourceCutoff) {
                 receivedSourceCutoff = true
-                println("FINITE_CUT_RECEIVER_RECEIVED worker=bt/lp-default cutoff=${offer.bound}")
+                println("FINITE_CUT_RECEIVER_RECEIVED worker=bt/lp-default offers=${offers.size}")
             }
-            if (lower >= threshold || threshold > offer.bound || params.cancellation()) return null
+            if (lower >= threshold || threshold > offers.first().bound || params.cancellation()) return null
             val prefix = searchSession.decisionPrefix(0)
-            lpEngine.noteNodeOverhead(1L + prefix.size)
-            if (prefix.size != depth || !offer.matches(threshold, prefix, params.cancellation)) return null
+            lpEngine.noteNodeOverhead(1L + prefix.size + offers.size)
+            if (prefix.size != depth) return null
+            val condition = ordinaryCutoffCondition(prefix, params.cancellation) ?: return null
+            val offer = offers.firstOrNull { it.matches(threshold, condition) } ?: return null
+            if (params.cancellation()) return null
             val event = if (APPLY_CHECKED_SOURCE_CUTOFF) "PRUNED" else "ELIGIBLE"
             println("FINITE_CUT_RECEIVER_$event worker=bt/lp-default depth=$depth cutoff=$threshold " +
-                "ordinary=$lower bound=${offer.bound}")
-            return offer.bound.takeIf { APPLY_CHECKED_SOURCE_CUTOFF }
+                "ordinary=$lower bound=${offer.bound} families=${offer.familyNames}")
+            return offer.takeIf { APPLY_CHECKED_SOURCE_CUTOFF }
         }
 
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
@@ -1726,7 +1731,9 @@ internal class ResumableMinimize(
                     searchSession.decisionPrefix(0)
                 }
                 if (!ordinaryPruned) selectedCutoff(threshold, lower, context.decisionLevel)?.let { checked ->
-                    lpEngine.recordPruneBound(checked.floorDouble())
+                    lpEngine.recordPruneBound(checked.bound.floorDouble())
+                    lpEngine.beginCutAttribution(LpRoute.NODE)
+                    for (family in checked.families) sink.lp.cutLifecycle.event(family, "CHECKED_USE", "BOUND_PRUNE")
                     sink.lp.observePrune()
                     sourcePruned = true
                 }

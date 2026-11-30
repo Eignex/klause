@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.backtrack.OrdinarySourceCutoff
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.optimization.QualifiedFiniteCutoff
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.portfolio.SharedClausePool
 import com.eignex.klause.presolve.SourceMapping
@@ -32,25 +33,34 @@ internal class FiniteSourceCutBinding private constructor(
     private val authority: LinearToleranceAuthority,
 ) {
     private var context: SourceProofContext? = null
-    private val offered = AtomicReference<OrdinarySourceCutoff?>(null)
+    private val offered = AtomicReference<List<OrdinarySourceCutoff>?>(null)
 
-    fun cutoff() = offered.load()
+    fun cutoff(): List<OrdinarySourceCutoff> = offered.load().orEmpty()
 
-    fun offerCutoff(working: Problem, source: SourceProofContext, evidence: SourceEvidence, budget: SourceLpBudget,
+    fun offerCutoffs(working: Problem, source: SourceProofContext, candidates: List<QualifiedFiniteCutoff>,
+        budget: SourceLpBudget,
         stop: ExecutionControl,
     ) {
-        if (!matches(working, source) || offered.load() != null || stop()) return
-        val bound = ((evidence.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value ?: return
-        val scope = evidence.scope
-        if (scope.copy(condition = source.scope.condition) != source.scope) return
+        if (candidates.isEmpty() || !matches(working, source) || offered.load() != null || stop()) return
         val token = stop or ExecutionControl {
             budget.observe(boundCertification = 1L)
             budget.funding?.paused == true
         }
-        if (SourceEvidenceVerifier(source.atScope(scope)).verify(evidence, token) != SourceEvidenceCheck.Checked ||
-            token()) return
-        if (offered.compareAndSet(null, OrdinarySourceCutoff(bound, scope.condition))) {
-            println("FINITE_CUT_RECEIVER_OFFER cutoff=$bound bounds=${scope.condition.lower.size + scope.condition.upper.size}")
+        val checked = ArrayList<OrdinarySourceCutoff>()
+        for ((evidence, families) in candidates) {
+            if (token()) break
+            val bound = ((evidence.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value ?: continue
+            val scope = evidence.scope
+            if (families.isEmpty() || scope.copy(condition = source.scope.condition) != source.scope) continue
+            if (SourceEvidenceVerifier(source.atScope(scope)).verify(evidence, token) == SourceEvidenceCheck.Checked &&
+                !token()) checked += OrdinarySourceCutoff(bound, scope.condition, families)
+        }
+        val strongestFirst = checked.sortedWith { left, right -> right.bound.compareTo(left.bound) }
+        if (checked.isNotEmpty() && !stop() && offered.compareAndSet(null, strongestFirst)) {
+            for (offer in checked) {
+                val sides = offer.condition.lower.size + offer.condition.upper.size
+                println("FINITE_CUT_RECEIVER_OFFER cutoff=${offer.bound} bounds=$sides families=${offer.familyNames}")
+            }
         }
     }
 
