@@ -27,6 +27,7 @@ private const val MAX_PROBE_WORK = 131_072L
 private const val MAX_LOCAL_PROBE_WORK = 262_144L
 private const val REFERENCE_ROUNDOFF_ULPS = 2
 private const val MIN_PROBE_WORK_PER_CANDIDATE = 65_536L
+private const val COLD_PROBE_WORK_LIMIT = 8_192L
 private const val WORK_PER_PROBE_CREDIT = 32L
 private const val PROBE_BYTES_PER_WORK = 32L
 private const val ADMISSION_WORK = 1_024L
@@ -627,9 +628,11 @@ internal class LinearReliabilityBranching(
             return null
         }
         if (!pay(8L)) return null
-        val allocation = allowance * PROBE_BYTES_PER_WORK
+        val grant = if (kind == ProbeKind.ColdPair) minOf(allowance, COLD_PROBE_WORK_LIMIT) else allowance
+        trace?.invoke(kind.name + "Grant", grant)
+        val allocation = grant * PROBE_BYTES_PER_WORK
         return funding.withAllocationReservation(allocation) { settle ->
-            runReservedProbe(allowance, allocation, kind, settle, run)
+            runReservedProbe(grant, allocation, kind, settle, run)
         }
     }
 
