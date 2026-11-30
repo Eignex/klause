@@ -720,6 +720,11 @@ guard-head allowance. Feasible potentials bound the largest possible tightening
 and suppress redundant extent queries. An unrepresentable ceiling retains the
 ordinary path query.
 
+A live dimension maximum tightened from its root value supplies an arc from the
+origin to the linked finish. The graph retracts relaxed bounds before asserting
+new arcs. A path or cycle through a dimension arc cites its live upper bound and
+retains the defining affine row in the conflict core.
+
 When a linear row adds two extent maxima and their absolute difference with
 the same coefficient, the sum is twice the larger maximum. The stable
 propagation projection also tightens from each of the two implied linear
