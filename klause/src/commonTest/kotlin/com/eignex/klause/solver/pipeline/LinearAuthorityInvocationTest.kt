@@ -522,6 +522,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         assertEquals(SourceValue.Rational(BigFraction.of(bigIntOf(43L), bigIntOf(4L))),
             assertIs<SourceClaim.Optimal>(terminal.claim).value)
         assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal))
+        assertTrue((result.stats.smt.completeSearchStages?.get("numericalProofScopedTrailExplanations") ?: 0L) > 0L)
     }
 
     private fun sharedRefutationSource(): SourceProofContext {

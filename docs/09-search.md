@@ -252,6 +252,11 @@ objective bound closes a whole matching region for an incumbent it
 dominates. Infeasibility applies independently of the incumbent. Both
 proof kinds supply imports for the coverage tree.
 
+An infeasibility unit can retain a trail reason whose active named bounds,
+opening conditions and excluded alternative imply the checked proof scope.
+The traversal uses the full named prefix if these bounds cannot establish
+the scope, and checks that each cited literal is active on replay.
+
 Opt-in numerical refutation propagation names integer alternatives with source-bound
 atoms. At a Boolean-complete prefix, one missing integral restriction in a retained
 checked refutation can imply its adjacent complement. The shared trail retains a
