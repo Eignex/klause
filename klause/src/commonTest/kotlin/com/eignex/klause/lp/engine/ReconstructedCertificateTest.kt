@@ -15,6 +15,59 @@ import kotlin.test.assertTrue
 
 class ReconstructedCertificateTest {
     @Test
+    fun `warm bound reconstruction should enforce the current matrix bit limit`() {
+        val zero = ExactLpNumber.of(0L)
+        val source = ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(BigFraction.of(BIG_ONE shl 128, BIG_ONE))))),
+            listOf(zero),
+            List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
+            listOf(ExactLpRow()),
+            ExactLpObjective(listOf(zero, zero)),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val limits = ReconstructionLimits(maxAttempts = 0, reuseAdmittedMatrix = true)
+        assertNotNull(certifyLpBoundOnly(model, doubleArrayOf(0.0), limits).bound)
+
+        val rejected = certifyLpBoundOnly(model, doubleArrayOf(0.0), limits.copy(maxBits = 128))
+
+        assertNull(rejected.bound)
+        assertEquals(ReconstructionDecline.BITS, rejected.metrics.decline)
+    }
+
+    @Test
+    fun `warm bound reconstruction should charge less work for the same exact matrix`() {
+        val source = assertNotNull(LpBuilder().apply {
+            addVar(0L, 1L)
+            repeat(64) { addRow(intArrayOf(0), longArrayOf(1L), Relation.LE, 1L) }
+        }.build(Sense.MINIMIZE).authoritativeModel())
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val limits = ReconstructionLimits(maxAttempts = 0, reuseAdmittedMatrix = true)
+        val cold = certifyLpBoundOnly(model, DoubleArray(64), limits)
+
+        val warm = certifyLpBoundOnly(model, DoubleArray(64), limits)
+
+        assertEquals(assertNotNull(cold.bound).value, assertNotNull(warm.bound).value)
+        assertTrue(warm.metrics.work < cold.metrics.work)
+    }
+
+    @Test
+    fun `warm bound reconstruction should check the receiving exact bounds`() {
+        val source = scopedLowerBoundModel()
+        val limits = ReconstructionLimits(maxAttempts = 0, reuseAdmittedMatrix = true)
+        val root = assertNotNull(LpExactState(source).toWorkingModel())
+        assertEquals(BigFraction.ZERO, assertNotNull(certifyLpBoundOnly(root, doubleArrayOf(0.0), limits).bound).value)
+        val x = source.column(0)
+        val narrowed = source.withBoundColumns(listOf(
+            x.copy(bounds = x.bounds.copy(lower = ExactLpSide(ExactLpNumber.of(3L)))), source.column(1),
+        ))
+        val child = assertNotNull(LpExactState(narrowed).toWorkingModel())
+
+        val reached = certifyLpBoundOnly(child, doubleArrayOf(0.0), limits)
+
+        assertEquals(BigFraction.ofLong(3L), assertNotNull(reached.bound).value)
+    }
+
+    @Test
     fun `feasible completion should retain a checked point without funding an unused dual`() {
         val model = LpBuilder().apply {
             addVar(0L, 5L, cost = 1L)

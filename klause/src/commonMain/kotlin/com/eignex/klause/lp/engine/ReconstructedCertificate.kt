@@ -583,7 +583,8 @@ private fun reconstructCandidates(
                 throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
             }
             validate(meter)
-            ReconstructionAuthority(model, meter).also { inputComplete = true }
+            ReconstructionAuthority(model, meter, goal == ReconstructionGoal.BOUND && limits.reuseAdmittedMatrix)
+                .also { inputComplete = true }
         } finally {
             inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }

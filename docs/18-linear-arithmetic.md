@@ -299,6 +299,10 @@ Exact feasibility keeps exact termination.
 ### State and resources
 
 Source LP slices use the cumulative [invocation ledger](06-sessions.md#native-arithmetic-allowances).
+The numerical frontier can retain the exact reconstruction matrix's
+coefficient admission metadata across bound queries. Each query applies its
+current entry and bit limits to the retained matrix, and checks its own
+objective, bounds, and proof premises.
 Sparse preparation reserves modeled allocation within its per-query safety envelope
 and any remaining caller allocation ceiling. The traversal reserves modeled storage
 for both children and their condition maps before opening a branch. Its retained
