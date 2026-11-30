@@ -3,6 +3,8 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.ceil
+import kotlin.math.ulp
 
 private const val CHECKPOINT_BYTES_PER_WORK = 16L
 
@@ -27,6 +29,8 @@ internal enum class LpProbeDecline {
     SPLIT,
     CHILD,
 }
+
+internal enum class LpProbeChildFailure { RESULT, OBJECTIVE, GAIN, NEGATIVE_GAIN }
 
 internal enum class LpProbeReuse { INDEPENDENT, IDENTITY, SCALED }
 
@@ -76,6 +80,8 @@ internal data class LpProbeMetrics(
     val fixedPointCheckpoint: LpProbeCheckpointReceipt? = null,
     val rationalCheckpoint: LpProbeCheckpointReceipt? = null,
     val checkpointTarget: Long = 0L,
+    val childFailure: LpProbeChildFailure? = null,
+    val rejectedGainUlps: Long = 0L,
 ) {
     val work: Long get() = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
 }
@@ -363,6 +369,7 @@ internal class LpDirectionalProbes(
                     }
                 }
                 if (result == null || !result.optimal || token()) {
+                    budget.childFailure = LpProbeChildFailure.RESULT
                     return budget.stop(when {
                         token() -> LpProbeDecline.CANCELLED
                         solver.lastTermination == LpFloatTermination.WORK -> LpProbeDecline.ALLOWANCE
@@ -372,12 +379,22 @@ internal class LpDirectionalProbes(
                 val scan = 2L * child.numVars + child.m + 1L
                 if (scan > budget.remaining()) return budget.stop(LpProbeDecline.ALLOWANCE)
                 budget.prepare(scan)
-                val objective = solver.probeObjective(token) ?: return budget.stop(
-                    if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.CHILD,
-                )
+                val objective = solver.probeObjective(token) ?: run {
+                    budget.childFailure = LpProbeChildFailure.OBJECTIVE
+                    return budget.stop(if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.CHILD)
+                }
                 if (budget.overspent()) return budget.stop(LpProbeDecline.ALLOWANCE)
                 if (token()) return budget.stop(LpProbeDecline.CANCELLED)
-                val estimate = value(objective) ?: return budget.stop(LpProbeDecline.CHILD)
+                val estimate = value(objective) ?: run {
+                    budget.childFailure = LpProbeChildFailure.GAIN
+                    val reference = parentObjective
+                    if (reference != null && objective < reference && (reference - objective).isFinite()) {
+                        budget.childFailure = LpProbeChildFailure.NEGATIVE_GAIN
+                        budget.rejectedGainUlps =
+                            ceil((reference - objective) / maxOf(reference.ulp, objective.ulp)).toLong()
+                    }
+                    return budget.stop(LpProbeDecline.CHILD)
+                }
                 budget.completed++
                 return estimate
             } finally {
@@ -493,6 +510,8 @@ internal class LpDirectionalProbes(
         var fixedPointCheckpoint: LpProbeCheckpointReceipt? = null
         var rationalCheckpoint: LpProbeCheckpointReceipt? = null
         var checkpointTarget = 0L
+        var childFailure: LpProbeChildFailure? = null
+        var rejectedGainUlps = 0L
         var decline: LpProbeDecline? = null
         var preflight: LpProbePreflight? = null
         var numerical: LpProbeNumerical? = null
@@ -535,7 +554,8 @@ internal class LpDirectionalProbes(
         fun publish(observe: (LpProbeMetrics) -> Unit, gainSample: LpProbeGainSample? = null) {
             val metrics = LpProbeMetrics(preparation - reportedPreparation, solving - reportedSolving,
                 completed - reportedCompleted, decline, preflight, numerical, gainSample,
-                checkpointWork, checkpointGain, fixedPointCheckpoint, rationalCheckpoint, checkpointTarget)
+                checkpointWork, checkpointGain, fixedPointCheckpoint, rationalCheckpoint, checkpointTarget,
+                childFailure, rejectedGainUlps)
             preflight = null
             numerical = null
             checkpointWork = 0L
@@ -543,6 +563,8 @@ internal class LpDirectionalProbes(
             fixedPointCheckpoint = null
             rationalCheckpoint = null
             checkpointTarget = 0L
+            childFailure = null
+            rejectedGainUlps = 0L
             reportedPreparation = preparation
             reportedSolving = solving
             reportedCompleted = completed

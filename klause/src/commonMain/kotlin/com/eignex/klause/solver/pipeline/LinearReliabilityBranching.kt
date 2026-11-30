@@ -397,6 +397,8 @@ internal class LinearReliabilityBranching(
         if (metrics.work > 0L) observe(stage + "Work", metrics.work)
         if (metrics.completed > 0) observe(stage + "Completed", metrics.completed.toLong())
         metrics.preflight?.stop?.let { observe(stage + "Preparation" + it.name, 1L) }
+        metrics.childFailure?.let { observe(stage + "Failure" + it.name, 1L) }
+        if (metrics.rejectedGainUlps > 0L) observe(stage + "RejectedGainUlps", metrics.rejectedGainUlps)
         metrics.numerical?.let {
             observe(stage + "Pivots", it.pivots.toLong())
             observe(stage + "Termination" + (it.termination?.name ?: "Unreported"), 1L)
