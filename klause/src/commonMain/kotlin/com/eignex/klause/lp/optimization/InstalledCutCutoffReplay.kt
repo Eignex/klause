@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.lp.sourceLpPoint
+import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -20,6 +21,7 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.parseBigInt
 import kotlin.time.TimeSource.Monotonic
 
 internal class InstalledCutCutoffReplay(
@@ -82,8 +84,15 @@ internal class InstalledCutCutoffReplay(
 
     private fun parse(text: String): Observation? {
         val fields = text.split(' ')
-        if (fields.size != 3) return null
-        val value = BigFraction.ofDouble(Double.fromBits(fields[1].toLongOrNull() ?: return null)) ?: return null
+        if (fields.size !in 3..4) return null
+        val operand = BigFraction.ofDouble(Double.fromBits(fields[1].toLongOrNull() ?: return null)) ?: return null
+        val value = fields.getOrNull(3)?.let { exact ->
+            val parts = exact.split('/')
+            if (parts.size !in 1..2 || parts.any { !it.matches(Regex("-?[0-9]+")) }) return null
+            val denominator = parseBigInt(parts.getOrElse(1) { "1" })
+            if (denominator.signum() <= 0) return null
+            BigFraction.of(parseBigInt(parts[0]), denominator)
+        } ?: operand
         var condition = SourceCondition()
         if (fields[2] != "root") for (side in fields[2].split(',')) {
             val parts = side.split(':')
@@ -138,7 +147,8 @@ internal class InstalledCutCutoffReplay(
             return
         }
         val parentRows = (parent.map { it.row } + cutoff).map { it.row(template.indices) }
-        val point = sourceLpPoint(parentRows, query.coordinates.size, budget, stop)
+        val point = compactPoint(parentRows, condition)
+            ?: if (!stop()) sourceLpPoint(parentRows, query.coordinates.size, budget, stop) else null
         if (point == null || !point.satisfiesSourceRows(parentRows, stop) || stop()) {
             observe("ParentPointUnavailable", 1)
             return
@@ -150,6 +160,49 @@ internal class InstalledCutCutoffReplay(
             "${coordinate.kind.name}/${coordinate.id}:${point[it]}"
         }
         println("FINITE_CUT_CUTOFF_PARENT ${observation.trace} cutoff=${observation.cutoff} point=$coordinates")
+    }
+
+    private fun compactPoint(
+        rows: List<ExactRationalInequality>, condition: SourceCondition,
+    ): List<BigFraction>? {
+        val fixed = HashMap<Int, BigFraction>()
+        val lower = condition.lower
+        val upper = condition.upper
+        for (coordinate in lower.keys + upper.keys) {
+            val sourceLower = source.premise("int/${coordinate.id}/lower")?.inequality
+            val sourceUpper = source.premise("int/${coordinate.id}/upper")?.inequality
+            val low = lower[coordinate] ?: sourceLower?.takeIf {
+                it.supportSize == 1 && !it.strict && it.coefficient(coordinate) == BigFraction.MINUS_ONE
+            }?.rhs?.negated()
+            val high = upper[coordinate] ?: sourceUpper?.takeIf {
+                it.supportSize == 1 && !it.strict && it.coefficient(coordinate) == BigFraction.ONE
+            }?.rhs
+            if (low != null && low == high) fixed[template.indices.getValue(coordinate)] = low
+        }
+        if (fixed.isEmpty()) return null
+        val columns = query.coordinates.indices.filter { it !in fixed }
+        val remap = IntArray(query.coordinates.size) { -1 }
+        columns.forEachIndexed { index, original -> remap[original] = index }
+        val compact = rows.mapNotNull { row ->
+            if (stop()) return null
+            val kept = ArrayList<Int>()
+            val coefficients = ArrayList<BigFraction>()
+            var rhs = row.rhs
+            for ((index, column) in row.columns.withIndex()) {
+                val value = fixed[column]
+                if (value == null) {
+                    kept += remap[column]
+                    coefficients += row.coefficients[index]
+                } else rhs -= row.coefficients[index] * value
+            }
+            if (kept.isEmpty()) {
+                if (rhs < BigFraction.ZERO || rhs.isZero && row.strict) return null
+                null
+            } else ExactRationalInequality(kept.toIntArray(), coefficients, rhs, row.strict)
+        }
+        val point = if (columns.isEmpty()) emptyList() else sourceLpPoint(compact, columns.size, budget, stop)
+            ?: return null
+        return query.coordinates.indices.map { fixed[it] ?: point[remap[it]] }
     }
 
     private fun assess(
