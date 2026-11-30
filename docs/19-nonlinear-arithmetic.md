@@ -139,11 +139,11 @@ expression DAG with exact rational and algebraic arithmetic; a stop or
 representation decline withholds the witness. Rounding selects proposals; it never
 replaces an exact coordinate.
 
-Only a completed real-relaxation refutation, an empty intersection of proved
-bounds, an empty admitted integer root set or a completed empty residue system
-refutes the whole source. Each applies
-within the caller's Boolean and numeric assumptions. No finite-box exhaustion,
-including exhaustion of nonempty root sets, claims UNSAT.
+Only a completed real-relaxation refutation, an infeasible certified envelope, an
+empty intersection of proved bounds, an empty admitted integer root set, a completed
+empty residue system or an integer-owned Boolean reduction to false refutes the
+whole source. Each applies within the caller's Boolean and numeric assumptions. No
+finite-box exhaustion, including exhaustion of nonempty root sets, claims UNSAT.
 
 With a finite peer, shared traversal can refute the source when every finite
 branch has a proof under its own conditions. An undecided nonlinear completion
