@@ -39,7 +39,10 @@ internal class InstalledCutCutoffReplay(
     private val observe: (String, Long) -> Unit,
 ) {
     private data class Observation(val cutoff: BigFraction, val condition: SourceCondition, val trace: String)
-    private data class Side(val row: SourceInequality, val proof: SourceDerivation, val cut: Int? = null)
+    private data class Side(
+        val row: SourceInequality, val proof: SourceDerivation, val cut: Int? = null,
+        val selected: Boolean = cut != null,
+    )
     private data class Contrast(
         val checked: Boolean, val supported: List<Pair<Int, BigFraction>> = emptyList(),
         val derivation: SourceDerivation.Combination? = null, val point: List<BigFraction>? = null,
@@ -53,7 +56,7 @@ internal class InstalledCutCutoffReplay(
         certificate = ReconstructionLimits(maxCoordinates = Int.MAX_VALUE, maxEntries = Int.MAX_VALUE,
             maxWork = 5_000_000L, maxAllocation = 48L * 1024 * 1024, maxAttempts = 1))
 
-    fun inspect(scopes: List<String>) {
+    fun inspect(scopes: List<String>, checkedWeights: List<BigFraction>? = null) {
         val started = Monotonic.markNow()
         funding.grant(Long.MAX_VALUE)
         try {
@@ -63,7 +66,8 @@ internal class InstalledCutCutoffReplay(
                 observe("AuthorityUnavailable", 1)
                 return
             }
-            if (source.scope.condition != SourceCondition() || !source.affineObjectiveAvailable ||
+            if ((source.scope.condition != SourceCondition() && checkedWeights == null) ||
+                !source.affineObjectiveAvailable ||
                 source.coordinates != query.coordinates.toSet() ||
                 source.premises.values.any { it.guards.isNotEmpty() || it.integerPins.isNotEmpty() }) {
                 observe("UnsupportedScope", 1)
@@ -80,21 +84,32 @@ internal class InstalledCutCutoffReplay(
                 observe("OriginalRowsUnavailable", 1)
                 return
             }
-            val installed = template.cuts?.rows.orEmpty().withIndex().mapNotNull { (id, cut) ->
-                if (id in query.installedCuts && id in query.checkedCuts &&
-                    (cut.family == CutFamily.SOURCE_AGGREGATION || cut.family == CutFamily.AGGREGATION_MIR)) {
-                    Side(cut.inequality, cut.derivation, id)
+            val activeCuts = template.cuts?.rows.orEmpty().withIndex().mapNotNull { (id, cut) ->
+                if (id in query.installedCuts && id in query.checkedCuts) {
+                    Side(cut.inequality, cut.derivation, id,
+                        cut.family == CutFamily.SOURCE_AGGREGATION || cut.family == CutFamily.AGGREGATION_MIR)
                 } else null
             }
+            val installed = activeCuts.filter { it.selected }
             observe("Installed", installed.size.toLong())
             if (installed.isEmpty()) return
-            println("FINITE_CUT_CUTOFF_MASK installed=${installed.joinToString(",") { it.cut.toString() }}")
+            val ids = installed.joinToString(",") { it.cut.toString() }
+            println("FINITE_CUT_CUTOFF_MASK installed=$ids")
+            val checkedRows = if (checkedWeights != null) {
+                require(checkedWeights.size == query.cited.size)
+                val byRow = activeCuts.associateBy { it.row to it.proof }
+                query.cited.map { (row, proof) -> byRow[row to proof] ?: Side(row, proof) }
+            } else null
             for (text in scopes) {
                 if (stop()) break
                 val observation = parse(text) ?: continue
+                if (checkedWeights != null && observation.condition != source.scope.condition) {
+                    observe("CapturedScopeMismatch", 1)
+                    continue
+                }
                 observe("Scopes", 1)
                 println("FINITE_CUT_CUTOFF_SCOPE $text cutoff=${observation.cutoff}")
-                probe(observation, originals, installed)
+                probe(observation, originals, installed, checkedRows, checkedWeights)
             }
         } finally {
             observe("Work", funding.spent)
@@ -136,7 +151,10 @@ internal class InstalledCutCutoffReplay(
         return Observation(value, condition, text)
     }
 
-    private fun probe(observation: Observation, originals: List<Side>, installed: List<Side>) {
+    private fun probe(
+        observation: Observation, originals: List<Side>, installed: List<Side>,
+        checkedRows: List<Side>?, checkedWeights: List<BigFraction>?,
+    ) {
         val condition = observation.condition
         val branches = branchSides(condition)
         val root = source.scope
@@ -151,7 +169,9 @@ internal class InstalledCutCutoffReplay(
         val strengthened = parent + installed
         budget.observe(preparation = strengthened.size.toLong() + query.coordinates.size)
         funding.charge(0L, 128L * (strengthened.size + query.coordinates.size))
-        val selected = assess(strengthened, cutoff, cutoffProof, context, observation, "Selected")
+        val selected = if (checkedRows != null && checkedWeights != null) {
+            checkContrast(checkedRows, checkedWeights, cutoffProof, context, observation, "Selected") ?: return
+        } else assess(strengthened, cutoff, cutoffProof, context, observation, "Selected")
         if (!selected.checked || stop()) return
         if (selected.supported.isEmpty()) {
             observe("CutFreeConflict", 1)
@@ -354,7 +374,8 @@ internal class InstalledCutCutoffReplay(
             return null
         }
         val advertised = weights.indices.mapNotNull { index ->
-            sides[index].cut?.let { it to weights[index] }?.takeIf { it.second > BigFraction.ZERO }
+            sides[index].takeIf { it.selected }?.cut?.let { it to weights[index] }
+                ?.takeIf { it.second > BigFraction.ZERO }
         }
         val names = weights.indices.filter { !weights[it].isZero }.joinToString(",") { index ->
             val cut = sides[index].cut
@@ -363,7 +384,7 @@ internal class InstalledCutCutoffReplay(
                 cut != null -> "cut/$cut"
                 proof is SourceDerivation.Premise -> proof.id
                 proof is SourceDerivation.Assumption -> "branch/${proof.coordinate.id}/${proof.upper}"
-                else -> error("unknown citation in cutoff replay")
+                else -> "derived/$index"
             }
             "${weights[index]}*$name"
         }
