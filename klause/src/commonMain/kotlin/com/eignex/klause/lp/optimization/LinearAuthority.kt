@@ -150,12 +150,22 @@ internal class LinearAuthority(
     private val capturedCutoffScopes = linkedMapOf<String, CapturedCutoffScope>()
     private data class MaskCount(val firstIds: List<Int>, var rootQueries: Int = 0, var queries: Int = 0)
     private var installedMaskCensus: MutableMap<Set<Pair<CutFamily, SourceInequality>>, MaskCount>? = null
+    private var installedMaskDirection: Map<SourceCoordinate, BigFraction> = emptyMap()
     private var omittedMasks = 0
 
     internal fun auditInstalledCutoffs(scopes: List<String>, atScope: Boolean) {
         require(scopes.size in 1..256 && scopes.all { it.isNotBlank() })
-        if (scopes.singleOrNull() == "?") {
+        val direction = scopes.singleOrNull()?.takeIf { it.startsWith("?") }?.drop(1)
+        if (direction != null) {
             installedMaskCensus = linkedMapOf()
+            if (direction.isNotEmpty()) {
+                val terms = direction.split(',').map {
+                    val (coordinate, rate) = it.split(':')
+                    SourceCoordinate(SourceCoordinate.Kind.Real, coordinate.toInt()) to BigFraction.ofLong(rate.toLong())
+                }
+                installedMaskDirection = terms.toMap()
+                require(terms.size == installedMaskDirection.size && terms.none { it.second.isZero })
+            }
             return
         }
         cutoffReplayScopes = scopes.toList()
@@ -250,6 +260,27 @@ internal class LinearAuthority(
         } else MaskCount(ids).also { census[current] = it }
         entry.queries++
         if (condition == SourceCondition()) entry.rootQueries++
+        if (installedMaskDirection.isNotEmpty() && current.isNotEmpty()) {
+            val numeric = checkNotNull(template).numeric
+            val direction = installedMaskDirection
+            require(direction.keys.all { it in prepared.coordinates })
+            fun slope(row: SourceInequality): BigFraction = direction.entries.fold(BigFraction.ZERO) { total, entry ->
+                total + (row.coefficient(entry.key) ?: BigFraction.ZERO) * entry.value
+            }
+            val sourceSlopes = numeric.premises.values.map { slope(it.inequality) }
+            val retainedSlopes = prepared.cited.indices
+                .filter { it !in prepared.inactive }
+                .map { slope(prepared.cited[it].first) }
+            val selectedSlopes = current.map { slope(it.second) }
+            val objective = direction.entries.fold(BigFraction.ZERO) { total, entry ->
+                total + (numeric.objective[entry.key] ?: BigFraction.ZERO) * entry.value
+            }
+            val byValue = Comparator<BigFraction> { left, right -> left.compareTo(right) }
+            println("FINITE_CUT_MASK_DIRECTION selected=${selectedSlopes.joinToString(",")} " +
+                "sourceRows=${sourceSlopes.size} sourceMax=${sourceSlopes.maxWithOrNull(byValue)} " +
+                "retainedRows=${retainedSlopes.size} retainedMax=${retainedSlopes.maxWithOrNull(byValue)} " +
+                "objective=$objective branchRealRates=${direction.keys.count { it in condition.lower || it in condition.upper }}")
+        }
     }
 
     private fun retainCutoffScope(
