@@ -99,6 +99,7 @@ internal object RootMultiplierAdapter : BenchSuite {
             "branch-work" to parameters.getValue("param.branch-replay-work"),
             "branch-slice-work" to parameters.getValue("param.branch-replay-slice-work"),
             "branch-segments" to parameters.getValue("param.branch-replay-segments"),
+            "branch-trace" to (parameters["param.branch-replay-trace"] ?: "false"),
         ) else emptyMap()
         val baseCommand = listOf(javaHome.resolve("bin/java").absolutePath) + javaOptions + listOf(
             "-cp", (listOf(solver, classes) + libraries).joinToString(File.pathSeparator) { it.absolutePath },

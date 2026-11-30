@@ -13,9 +13,12 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCondition
+import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
@@ -33,10 +36,15 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.toLongExact
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
 import kotlin.time.TimeSource.Monotonic
 
 internal fun runNumericalBranchingReplay(
@@ -91,12 +99,16 @@ internal fun runNumericalBranchingReplay(
     val importedAfter = ArrayList<Long>()
     val usedAfter = ArrayList<Long>()
     var slices = 0L
+    val trace = if (options.getValue("branch-trace").toBooleanStrict()) {
+        LinearAuthorityCapture(1_024, 8_000_000L, 256L * 1_024 * 1_024, stop)
+    } else null
     val started = Monotonic.markNow()
     val result = LinearAuthorityInvocation(
         context, params, external = { offered.also { offered = null } }, boundOrdered = true,
         onIncumbentImport = { importedAfter += slices }, onIncumbentUse = { usedAfter += slices },
         observeExternalIncumbents = true,
     ).use { invocation ->
+        trace?.let(invocation::captureTo)
         var done: LinearInvocationResult?
         do {
             if (publication < schedule.size && schedule[publication].first == slices) {
@@ -119,6 +131,7 @@ internal fun runNumericalBranchingReplay(
     println("c branchReplayUsedAfterSegments=${usedAfter.joinToString(",")}")
     println("c branchReplayTermination=${result.reason}")
     for ((key, count) in result.stats.smt.completeSearchStages.orEmpty()) println("c $key=$count")
+    trace?.let(::printBranchTrace)
     result.bound?.let {
         check(verifier.verify(it, stop) == SourceEvidenceCheck.Checked)
         val bound = ((it.claim as SourceClaim.Bound).value as SourceValue.Rational).value
@@ -142,6 +155,45 @@ internal fun runNumericalBranchingReplay(
         SourceClaim.Refutation -> "UNSATISFIABLE"
         else -> if (result.incumbent != null) "SATISFIABLE" else "UNKNOWN"
     })
+}
+
+private fun printBranchTrace(trace: LinearAuthorityCapture) {
+    println("c branchTraceLimited=${trace.limited}")
+    for (query in trace.records) {
+        val row = buildJsonObject {
+            put("scope", scopeCondition(query.context.scope.condition))
+            query.parent?.let { put("parent", scopeCondition(it.condition)) }
+            query.parentQuery?.let { put("parentQuery", it) }
+            put("state", query.state)
+            put("boundDisposition", query.boundDisposition)
+            val bound = ((query.bound?.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
+            bound?.let { put("bound", it.toString()) }
+            put("refutation", query.refutation != null)
+            query.incumbent?.let { put("incumbent", it.toString()) }
+        }
+        println("c branchTraceQuery${query.id}=$row")
+    }
+}
+
+private fun scopeCondition(condition: SourceCondition): JsonObject = buildJsonObject {
+    put("bools", buildJsonObject {
+        for ((id, pin) in condition.bools.toSortedMap()) put(id.toString(), pin)
+    })
+    put("lower", coefficients(condition.lower))
+    put("upper", coefficients(condition.upper))
+    put("rows", buildJsonArray {
+        for (row in condition.integerRows) add(buildJsonObject {
+            put("coefficients", coefficients(row.coefficients))
+            put("rhs", row.rhs.toString())
+            put("strict", row.strict)
+        })
+    })
+}
+
+private fun coefficients(values: Map<SourceCoordinate, BigFraction>): JsonObject = buildJsonObject {
+    for ((coordinate, value) in values.entries.sortedWith(compareBy({ it.key.kind.ordinal }, { it.key.id }))) {
+        put("${coordinate.kind.name}:${coordinate.id}", value.toString())
+    }
 }
 
 private fun replayValue(value: String): BigFraction {
