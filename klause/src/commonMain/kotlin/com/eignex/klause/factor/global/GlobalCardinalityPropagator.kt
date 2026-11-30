@@ -552,9 +552,12 @@ internal class GlobalCardinalityPropagator(
             if (countsChanged) {
                 // Capacity increases can provide the residual paths needed to repair decreases.
                 replay.growCountCapacities(flow, lo, hi, remainingTotal)
-                if (!cache.repairResidual { replay.setCountCapacities(flow, lo, hi, remainingTotal) }) {
+                val repaired = cache.repairResidual {
+                    replay.setCountCapacities(flow, lo, hi, remainingTotal, fullyAssigned = !rescan)
+                }
+                if (!repaired) {
                     flow.resetFlow()
-                    check(replay.setCountCapacities(flow, lo, hi, remainingTotal))
+                    check(replay.setCountCapacities(flow, lo, hi, remainingTotal, fullyAssigned = false))
                     needFlowSolve = true
                 }
             }
@@ -592,7 +595,7 @@ internal class GlobalCardinalityPropagator(
             for (j in 0 until displaced.size) {
                 val slot = displaced[j]
                 val e = xToCovEdgeIdx[slot]
-                if (single && cache.repairResidual { flow.repairChoice(replay, slot / m, slot % m, e) }) {
+                if (single && cache.repairResidual { flow.setCapacity(e, 0, replay) }) {
                     flow.coverResidual?.exclude(slot / m, slot % m)
                 } else {
                     flow.withdrawChoice(replay, slot / m, slot % m, e)
