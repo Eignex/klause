@@ -233,7 +233,9 @@ internal class FiniteNumericalCompanions private constructor(
                 }, observeExternalIncumbents = true, sharedCompletions = completionSharing,
                 incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = repairGuidance,
                 gap = gap, useSourceGap = false).also { observer ->
-                limits.sourceInstalledCutoffAudit?.let { observer.auditInstalledCutoffs(it.split(';')) }
+                limits.sourceInstalledCutoffAudit?.let {
+                    observer.auditInstalledCutoffs(it.removePrefix("@").split(';'), it.startsWith("@"))
+                }
             }
             private var result: MinimizeResult? = null
             private var closed = false

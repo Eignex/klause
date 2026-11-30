@@ -138,10 +138,20 @@ internal class LinearAuthority(
     private var primalAttempt: PrimalAttempt? = null
     private var cutoffReplayScopes: List<String> = emptyList()
     private var cutoffReplayRoot: Pair<LinearAuthorityQuery, LinearAuthorityTemplate>? = null
+    private data class CapturedCutoffScope(
+        val query: LinearAuthorityQuery,
+        val template: LinearAuthorityTemplate,
+        val weights: List<BigFraction>,
+    )
+    private var cutoffReplayAtScope = false
+    private var requestedCutoffScopes = emptyMap<String, String>()
+    private val capturedCutoffScopes = linkedMapOf<String, CapturedCutoffScope>()
 
-    internal fun auditInstalledCutoffs(scopes: List<String>) {
+    internal fun auditInstalledCutoffs(scopes: List<String>, atScope: Boolean) {
         require(scopes.size in 1..8 && scopes.all { it.isNotBlank() })
         cutoffReplayScopes = scopes.toList()
+        cutoffReplayAtScope = atScope
+        if (atScope) requestedCutoffScopes = scopes.associateBy { it.split(' ')[2] }
     }
 
     fun invalidateGuidance() {
@@ -170,16 +180,44 @@ internal class LinearAuthority(
         cutLifecycle.containing("RETIREMENT") { lp.close() }
         if (cutoffReplayScopes.isNotEmpty()) {
             val stages = linkedMapOf<String, Long>()
-            if (replay != null) {
+            val stop = ExecutionControl.after(30.seconds)
+            val observe: (String, Long) -> Unit = { stage, count ->
+                stages[stage] = (stages[stage] ?: 0L) + count
+            }
+            if (cutoffReplayAtScope) {
+                stages["CapturedScopes"] = capturedCutoffScopes.size.toLong()
+                for ((key, capture) in capturedCutoffScopes) {
+                    if (stop()) break
+                    println("FINITE_CUT_CUTOFF_CAPTURE $key")
+                    InstalledCutCutoffReplay(capture.query, capture.template, stop, observe)
+                        .inspect(listOf(requestedCutoffScopes.getValue(key)), capture.weights)
+                }
+            } else if (replay != null) {
                 val (root, family) = replay
-                InstalledCutCutoffReplay(root, family, ExecutionControl.after(30.seconds)) { stage, count ->
-                    stages[stage] = (stages[stage] ?: 0L) + count
-                }.inspect(cutoffReplayScopes)
+                InstalledCutCutoffReplay(root, family, stop, observe).inspect(cutoffReplayScopes)
             } else {
                 stages["RootUnavailable"] = 1L
             }
             println("FINITE_CUT_CUTOFF_AUDIT " + stages.entries.joinToString(" ") { "${it.key}=${it.value}" })
             cutoffReplayScopes = emptyList()
+            capturedCutoffScopes.clear()
+        }
+    }
+
+    private fun retainCutoffScope(
+        prepared: LinearAuthorityQuery, weights: List<BigFraction>?, condition: SourceCondition,
+    ) {
+        val family = template ?: return
+        if (!cutoffReplayAtScope) {
+            if (condition == SourceCondition()) cutoffReplayRoot = prepared to family
+            return
+        }
+        if (weights == null || condition.bools.isNotEmpty() || condition.integerRows.isNotEmpty() ||
+            (condition.lower.keys + condition.upper.keys).any { it.kind != SourceCoordinate.Kind.Integer }) return
+        val rendered = (condition.lower.map { "${it.key.id}:l:${it.value}" } +
+            condition.upper.map { "${it.key.id}:u:${it.value}" }).sorted().joinToString(",")
+        if (rendered in requestedCutoffScopes && rendered !in capturedCutoffScopes) {
+            capturedCutoffScopes[rendered] = CapturedCutoffScope(prepared, family, weights.toList())
         }
     }
 
@@ -763,9 +801,8 @@ internal class LinearAuthority(
                 combination(costs.map { it.negated() }, constant - value, false)?.let(::checkBound)
         }
         if (cutoffReplayScopes.isNotEmpty() && cutoffReplayRoot == null && bound != null &&
-            source.scope.condition == SourceCondition() &&
             boundFamilies.any { it == CutFamily.SOURCE_AGGREGATION || it == CutFamily.AGGREGATION_MIR }) {
-            template?.let { cutoffReplayRoot = prepared to it }
+            retainCutoffScope(prepared, solved.boundWeights, source.scope.condition)
         }
         if (guide != null) {
             var point = guide.point
