@@ -61,6 +61,8 @@ internal data class LpProbeNumerical(
     val parentValues: Boolean = false,
 )
 
+internal class LpProbeCheckpointReceipt(val outcome: String, val work: Long)
+
 internal data class LpProbeMetrics(
     val preparationWork: Long,
     val solveWork: Long,
@@ -71,6 +73,8 @@ internal data class LpProbeMetrics(
     val gainSample: LpProbeGainSample? = null,
     val checkpointWork: Long = 0L,
     val checkpointGain: Boolean = false,
+    val fixedPointCheckpoint: LpProbeCheckpointReceipt? = null,
+    val rationalCheckpoint: LpProbeCheckpointReceipt? = null,
 ) {
     val work: Long get() = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
 }
@@ -387,15 +391,25 @@ internal class LpDirectionalProbes(
     ): Double? {
         val remaining = budget.remaining()
         val defaults = ReconstructionLimits()
-        val limits = defaults.copy(
+        val allowance = CheckpointAllowance(defaults.copy(
             maxWork = minOf(defaults.maxWork, remaining),
             maxAllocation = minOf(remaining, defaults.maxAllocation / CHECKPOINT_BYTES_PER_WORK) *
                 CHECKPOINT_BYTES_PER_WORK,
-        )
-        val checked = certifyLpBoundOnly(child, duals, limits, token)
-        budget.checkpoint(checked.metrics.work)
-        val gain = checked.bound?.let {
-            checkpointGain(child, it.value, parentObjective, limits, checked.metrics, budget, token)
+        ), budget)
+        val objective = checkNotNull(child.exactState).model.objective
+        val fixed = if (objective.scale.value == BigFraction.ONE && objective.externalConstant.value.isZero) {
+            val checked = certifyLpIntegerBoundOnly(child, duals, allowance.limits, token, allowMixed = true)
+            allowance.gain(objective, checked, parentObjective, token).also {
+                budget.fixedPointCheckpoint = it.receipt
+            }.gain
+        } else null
+        val gain = fixed ?: if (allowance.limits.maxWork > 0L && allowance.limits.maxAllocation > 0L && !token()) {
+            val checked = certifyLpBoundOnly(child, duals, allowance.limits, token)
+            allowance.gain(objective, checked, parentObjective, token).also {
+                budget.rationalCheckpoint = it.receipt
+            }.gain
+        } else {
+            null
         }
         if (token()) return budget.stop(LpProbeDecline.CANCELLED)
         if (gain == null || budget.overspent()) return budget.stop(LpProbeDecline.ALLOWANCE)
@@ -404,34 +418,46 @@ internal class LpDirectionalProbes(
         return gain
     }
 
-    private fun checkpointGain(
-        child: LpModel,
-        bound: BigFraction,
-        parentObjective: Double,
-        limits: ReconstructionLimits,
-        checked: ReconstructionMetrics,
-        budget: ProbeSession,
-        token: ExecutionControl,
-    ): Double? {
-        val objective = checkNotNull(child.exactState).model.objective
-        val meter = RefinementMeter(LpRefinementLimits(
-            maxWork = limits.maxWork - checked.work,
-            maxAllocation = limits.maxAllocation - checked.allocation,
-            maxBits = limits.maxBits,
-        ), LpRefinementCache(), token)
-        return try {
-            meter.poll()
-            meter.charge(8L, 1024L)
-            val constant = meter.add(
-                meter.divide(objective.constant.value, objective.scale.value), objective.externalConstant.value,
+    private class CheckpointAttempt(val receipt: LpProbeCheckpointReceipt, val gain: Double? = null)
+
+    private class CheckpointAllowance(var limits: ReconstructionLimits, private val budget: ProbeSession) {
+        private fun charge(work: Long, allocation: Long) {
+            budget.checkpoint(work)
+            limits = limits.copy(maxWork = limits.maxWork - work, maxAllocation = limits.maxAllocation - allocation)
+        }
+
+        fun gain(
+            objective: ExactLpObjective,
+            checked: ReconstructedCertificate,
+            parentObjective: Double,
+            token: ExecutionControl,
+        ): CheckpointAttempt {
+            val work = checked.metrics.work
+            charge(work, checked.metrics.allocation)
+            val bound = checked.bound ?: return CheckpointAttempt(
+                LpProbeCheckpointReceipt(checked.metrics.decline?.name ?: "NO_BOUND", work),
             )
-            val parent = meter.add(constant, checkNotNull(BigFraction.ofDouble(parentObjective)))
-            val difference = meter.add(bound, parent.negated())
-            difference.lowerBoundDouble(meter::pointCompare)?.takeIf { it > 0.0 }
-        } catch (_: RefinementStop) {
-            null
-        } finally {
-            budget.checkpoint(meter.spentWork)
+            val meter = RefinementMeter(LpRefinementLimits(
+                maxWork = limits.maxWork,
+                maxAllocation = limits.maxAllocation,
+                maxBits = limits.maxBits,
+            ), LpRefinementCache(), token)
+            return try {
+                meter.poll()
+                meter.charge(8L, 1024L)
+                val constant = meter.add(
+                    meter.divide(objective.constant.value, objective.scale.value), objective.externalConstant.value,
+                )
+                val parent = meter.add(constant, checkNotNull(BigFraction.ofDouble(parentObjective)))
+                val difference = meter.add(bound.value, parent.negated())
+                val gain = difference.lowerBoundDouble(meter::pointCompare)?.takeIf { it > 0.0 }
+                val outcome = if (gain == null) "NO_POSITIVE_GAIN" else "ACCEPTED"
+                CheckpointAttempt(LpProbeCheckpointReceipt(outcome, work + meter.spentWork), gain)
+            } catch (stop: RefinementStop) {
+                CheckpointAttempt(LpProbeCheckpointReceipt("PROJECTION_" + stop.reason.name, work + meter.spentWork))
+            } finally {
+                charge(meter.spentWork, limits.maxAllocation - meter.remainingAllocation)
+            }
         }
     }
 
@@ -446,6 +472,8 @@ internal class LpDirectionalProbes(
         var completed = 0
         private var checkpointWork = 0L
         var checkpointGain = false
+        var fixedPointCheckpoint: LpProbeCheckpointReceipt? = null
+        var rationalCheckpoint: LpProbeCheckpointReceipt? = null
         var decline: LpProbeDecline? = null
         var preflight: LpProbePreflight? = null
         var numerical: LpProbeNumerical? = null
@@ -488,11 +516,13 @@ internal class LpDirectionalProbes(
         fun publish(observe: (LpProbeMetrics) -> Unit, gainSample: LpProbeGainSample? = null) {
             val metrics = LpProbeMetrics(preparation - reportedPreparation, solving - reportedSolving,
                 completed - reportedCompleted, decline, preflight, numerical, gainSample,
-                checkpointWork, checkpointGain)
+                checkpointWork, checkpointGain, fixedPointCheckpoint, rationalCheckpoint)
             preflight = null
             numerical = null
             checkpointWork = 0L
             checkpointGain = false
+            fixedPointCheckpoint = null
+            rationalCheckpoint = null
             reportedPreparation = preparation
             reportedSolving = solving
             reportedCompleted = completed

@@ -461,9 +461,37 @@ class LpDirectionalProbesTest {
             assertEquals(16.25, assertNotNull(gain), 1e-7)
             val checkpoint = receipts.single { it.checkpointGain }
             assertEquals(LpFloatTermination.WORK, checkpoint.numerical?.termination)
+            assertNull(checkpoint.fixedPointCheckpoint)
             assertTrue(checkpoint.checkpointWork in 1L..checkpoint.preparationWork)
             assertTrue(receipts.sumOf { it.work } in 1L..allowance)
             assertEquals(before, solver.lastMetrics)
+        }
+    }
+
+    @Test
+    fun `a stopped mixed sibling uses its exact integral data for a checked gain`() {
+        val n = 8
+        val builder = LpBuilder()
+        repeat(n - 1) { builder.addVar(0, 1, cost = 26L) }
+        builder.addRealVar(0.0, 1.0, cost = 26.0)
+        repeat(n) { row ->
+            builder.addRow(IntArray(n) { it }, LongArray(n) { if (it == row) 12L else 2L }, Relation.GE, 13L)
+        }
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val model = assertNotNull(state.ownerWorkingModel())
+        RevisedSimplex(model).use { solver ->
+            assertTrue(assertNotNull(solver.solve()).optimal)
+            val receipts = ArrayList<LpProbeMetrics>()
+            val allowance = 5_500L
+
+            val gain = solver.directionalGain(model, LpProbeBranch(0, 0L, upper = true),
+                allowance, ExecutionControl.Never, receipts::add)
+
+            assertEquals(65.0, assertNotNull(gain), 1e-4)
+            val checkpoint = receipts.single { it.checkpointGain }
+            assertEquals(LpFloatTermination.WORK, checkpoint.numerical?.termination)
+            assertNull(checkpoint.rationalCheckpoint)
+            assertTrue(receipts.sumOf { it.work } in 1L..allowance)
         }
     }
 

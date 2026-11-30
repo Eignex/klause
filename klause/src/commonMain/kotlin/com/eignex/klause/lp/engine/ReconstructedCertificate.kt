@@ -922,17 +922,24 @@ internal fun certifyLpIntegerBoundOnly(
     cancellation: ExecutionControl = ExecutionControl.Never,
     observer: LpCertificationObserver? = null,
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
+    allowMixed: Boolean = false,
 ): ReconstructedCertificate {
     val observation = observer?.takeUnless { it is LpClaimObservation }?.let {
         LpClaimObservation(LpClaim.BOUND, it)
     }
-    val checked = certifyLpIntegerBoundWithin(model, duals, limits, cancellation, observation ?: observer, policy)
+    val checked = certifyLpIntegerBoundWithin(model, duals, limits, cancellation, observation ?: observer,
+        policy, allowMixed)
     observation?.finish(CertifiedLpResult(null, checked.bound, null, null, null,
         false, { null }, reconstruction = checked.metrics))
     return checked
 }
 
-private fun admitIntegerBoundInput(model: LpModel, duals: DoubleArray, meter: ReconstructionMeter) {
+private fun admitIntegerBoundInput(
+    model: LpModel,
+    duals: DoubleArray,
+    meter: ReconstructionMeter,
+    allowMixed: Boolean,
+) {
     meter.poll()
     meter.step()
     val source = model.exactState?.model ?: throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
@@ -943,7 +950,7 @@ private fun admitIntegerBoundInput(model: LpModel, duals: DoubleArray, meter: Re
     var entries = model.m.toLong()
     for (column in 0 until model.n) {
         meter.step()
-        meter.require(source.column(column).integral, ReconstructionDecline.INVALID_INPUT)
+        meter.require(allowMixed || source.column(column).integral, ReconstructionDecline.INVALID_INPUT)
         entries += source.columnEntries(column).size
     }
     meter.require(entries <= limits.maxEntries, ReconstructionDecline.DIMENSION)
@@ -961,16 +968,17 @@ private fun certifyLpIntegerBoundWithin(
     cancellation: ExecutionControl,
     observer: LpCertificationObserver?,
     policy: LpCertificationPolicy,
+    allowMixed: Boolean,
 ): ReconstructedCertificate {
     val timer = LpPhaseTimer(observer, LpSolvePhase.BOUND_CERTIFICATE)
     val meter = ReconstructionMeter(limits, cancellation)
     var bound: CertifiedLpBound? = null
     var decline: ReconstructionDecline? = null
     try {
-        admitIntegerBoundInput(model, duals, meter)
+        admitIntegerBoundInput(model, duals, meter, allowMixed)
         meter.phase = ReconstructionPhase.DUAL
         meter.dualChecks++
-        val certificate = integerCertifyUnchecked(model, duals, DEFAULT_SCALE_BITS, scan = { meter.step(4L) })
+        val certificate = integerCertifyUnchecked(model, duals, DEFAULT_SCALE_BITS, allowMixed) { meter.step(4L) }
         if (certificate == null) {
             decline = ReconstructionDecline.CANDIDATE
         } else {

@@ -344,6 +344,14 @@ internal class LinearReliabilityBranching(
         observe("ProbeChildren", metrics.completed.toLong())
         if (metrics.checkpointWork > 0L) observe("ProbeCheckpointWork", metrics.checkpointWork)
         if (metrics.checkpointGain) observe("ProbeCheckedCheckpoints", 1L)
+        metrics.fixedPointCheckpoint?.let {
+            observe("ProbeCheckpointFixed" + it.outcome, 1L)
+            observe("ProbeCheckpointFixedWork", it.work)
+        }
+        metrics.rationalCheckpoint?.let {
+            observe("ProbeCheckpointRational" + it.outcome, 1L)
+            observe("ProbeCheckpointRationalWork", it.work)
+        }
     }
 
     private fun boundValue(evidence: SourceEvidence?, condition: SourceCondition): BigFraction? {

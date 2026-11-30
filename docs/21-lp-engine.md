@@ -48,8 +48,10 @@ request just the missing sibling at the same current optimum. Every requested
 direction in a paired probe needs a complete optimal solve and a finite nonnegative
 gain. A single-sibling query can spend part of its allowance capturing and checking
 duals at a completed dual iteration before the hard work limit. Its exact bound is
-checked against that child's model and compared with the current numerical parent
-objective for ranking. Probe results supply no pruning or certificate authority.
+checked against that child's model, using fixed-point arithmetic for supported
+integral data and rational reconstruction within the remaining allowance. The
+bound is compared with the current numerical parent objective for ranking.
+Probe results supply no pruning or certificate authority.
 Projection, construction, scaling, floating solves and checkpoint checks share one
 positive caller allowance; an exhausted grant is never passed on as the floating
 API's unbounded zero.
