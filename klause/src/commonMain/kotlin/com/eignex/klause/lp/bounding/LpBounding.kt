@@ -711,6 +711,7 @@ internal fun LpEngine.sparseSafePrune(
     val full = checkNotNull(BigFraction.ofDouble(lower)) + BigFraction.ofLong(boundRel.objectiveConstant)
     val sourceRange = sourceObjectiveRange(boundRel)
     val cutoff = if (canPrune) sourceObjectiveCutoff(boundRel, bound, sourceRange) else null
+    if (cutoff != null) observeOrdinaryCutoff(full, cutoff)
     if (cutoff != null && full >= cutoff) {
         recordPruneBound(full.floorDouble())
         observeAcceptedCutBoundUse(boundRel, cert, boundRes.duals, cutoff, "BOUND_PRUNE")
