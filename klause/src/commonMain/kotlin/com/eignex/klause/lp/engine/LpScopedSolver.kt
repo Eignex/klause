@@ -8,6 +8,10 @@ import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
 
+internal class LpNumericalCheckpoint(val state: LpExactState, val basis: Basis)
+
+internal enum class LpNumericalRestore { Restored, LayoutDeclined, FundingDeclined, SeatsDeclined, FactorDeclined }
+
 @Suppress("TooGenericExceptionCaught") // Ownership boundaries preserve arbitrary primary and cleanup failures.
 internal class LpScopedSolver(
     initial: LpExactState,
@@ -636,6 +640,60 @@ internal class LpScopedSolver(
         closeOwner(current)
     }
 
+    fun captureNumericalCheckpoint(
+        token: ExecutionControl, reserve: (work: Long, bytes: Long) -> Boolean,
+    ): LpNumericalCheckpoint? {
+        requireAvailable()
+        val current = solver ?: return null
+        if (closed || pendingFloat != null || token()) return null
+        val view = state.ownerWorkingModel(LpProjectionMeter(1L, 0L, token)) ?: return null
+        val size = view.numVars.toLong()
+        val rows = view.m.toLong()
+        if (!reserve(4L * size + 3L * rows, 128L + 8L * size + 80L * rows)) return null
+        return current.continuationBasis(view)?.let { LpNumericalCheckpoint(state, it) }
+    }
+
+    fun restoreNumericalCheckpoint(
+        checkpoint: LpNumericalCheckpoint,
+        token: ExecutionControl,
+        work: Long,
+        allocation: Long,
+    ): LpNumericalRestore {
+        requireAvailable()
+        val previous = solver ?: return LpNumericalRestore.LayoutDeclined
+        if (closed || pendingFloat != null || token() || !checkpoint.state.sameMatrix(state)) {
+            return LpNumericalRestore.LayoutDeclined
+        }
+        val size = state.model.numVars.toLong()
+        val rows = state.model.m.toLong()
+        val reseatWork = 5L * size + 4L * rows
+        val reseatAllocation = 128L + 16L * size + 80L * rows
+        val permittedWork = minOf(work, preparationWorkLimit - preparationWork)
+        val permittedAllocation = minOf(allocation, preparationAllocationLimit - preparationAllocation)
+        if (reseatWork >= permittedWork || reseatAllocation >= permittedAllocation) {
+            return LpNumericalRestore.FundingDeclined
+        }
+        preparationWork = saturatedAdd(preparationWork, reseatWork)
+        preparationAllocation = saturatedAdd(preparationAllocation, reseatAllocation)
+        val basis = checkpoint.basis.extended(checkpoint.state.model, state.model)
+            ?: return LpNumericalRestore.SeatsDeclined
+        val (candidate, preparedBasis) = prepared(state, token, warm = basis, workBudget = permittedWork - reseatWork,
+            allocationBudget = permittedAllocation - reseatAllocation) ?: return LpNumericalRestore.FactorDeclined
+        if (token() || !preparedBasis.basicVars.contentEquals(basis.basicVars) ||
+            candidate.lastMetrics.warmStartRefactorizations == 0
+        ) {
+            closeOwner(candidate)
+            return LpNumericalRestore.FactorDeclined
+        }
+        solver = candidate
+        try {
+            recordPendingAppendSolve(previous)
+        } finally {
+            closeOwner(previous)
+        }
+        return LpNumericalRestore.Restored
+    }
+
     internal fun requireAvailable() {
         check(!workingActive) { "source owner is suspended by a working scope" }
     }
@@ -933,6 +991,7 @@ internal class LpScopedSolver(
         warm: Basis? = null,
         workBudget: Long = workLimit,
         allowComponents: Boolean = componentSplit,
+        allocationBudget: Long = Long.MAX_VALUE,
     ): Pair<RetainedLpSolver, Basis>? {
         preparationAttempts++
         var candidate: RetainedLpSolver? = null
@@ -941,7 +1000,8 @@ internal class LpScopedSolver(
         val projection = LpProjectionMeter(
             workLimit = minOf(if (workBudget > 0L) workBudget else Long.MAX_VALUE,
                 (preparationWorkLimit - preparationWork).coerceAtLeast(0L)),
-            allocationLimit = (preparationAllocationLimit - preparationAllocation).coerceAtLeast(0L),
+            allocationLimit = minOf(allocationBudget,
+                (preparationAllocationLimit - preparationAllocation).coerceAtLeast(0L)),
             cancellation = token,
         )
         var constructionBound = 0L

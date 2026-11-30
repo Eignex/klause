@@ -17,6 +17,8 @@ import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpNumericalCheckpoint
+import com.eignex.klause.lp.engine.LpNumericalRestore
 import com.eignex.klause.lp.engine.LpRootGuidance
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.advanceRootGuidance
@@ -30,6 +32,12 @@ internal class LinearAuthoritySession(
     private val onLifecycle: (String, Long) -> Unit = { _, _ -> },
 ) : AutoCloseable {
     private data class Query(val scope: SourceScope, val columns: List<ExactLpColumn>, val inactive: Set<Int>)
+    private class CheckpointRequest(
+        val scope: SourceScope,
+        val checkpoint: LpNumericalCheckpoint,
+        val observe: (LpNumericalRestore) -> Unit,
+    )
+    private var checkpointRequest: CheckpointRequest? = null
     private var rows: List<ExactRationalInequality> = emptyList()
     private var owner: LpScopedSolver? = null
     private var objective: ExactLpObjective? = null
@@ -236,6 +244,8 @@ internal class LinearAuthoritySession(
                 }
                 completed = null
             }
+            restoreCheckpoint(scope, current, profile, token)
+            if (funding?.paused == true) return@resumeSparse null
             val quantum = minOf(policy.quantum, funding?.availableWork ?: policy.quantum)
             if (quantum <= 0L) return@resumeSparse null
             val preparation = current.metrics.preparationWork
@@ -278,6 +288,45 @@ internal class LinearAuthoritySession(
         }
     }
 
+    fun captureNumericalCheckpoint(cancellation: ExecutionControl): LpNumericalCheckpoint? {
+        val funding = budget.funding ?: return null
+        return owner?.captureNumericalCheckpoint(cancellation) { work, bytes ->
+            if (work >= funding.availableWork || !funding.reserveAllocation(bytes)) false else {
+                budget.observe(preparation = work)
+                true
+            }
+        }
+    }
+
+    fun requestNumericalRestore(
+        scope: SourceScope, checkpoint: LpNumericalCheckpoint, observe: (LpNumericalRestore) -> Unit,
+    ) {
+        check(checkpointRequest == null)
+        checkpointRequest = CheckpointRequest(scope, checkpoint, observe)
+    }
+
+    fun clearNumericalRestore() {
+        checkpointRequest = null
+    }
+
+    private fun restoreCheckpoint(
+        scope: SourceScope, current: LpScopedSolver, profile: LpFloatAllowance, token: ExecutionControl,
+    ) {
+        val request = checkpointRequest?.takeIf { it.scope == scope } ?: return
+        val funding = budget.funding ?: return
+        checkpointRequest = null
+        val before = current.metrics
+        val result = try {
+            current.restoreNumericalCheckpoint(request.checkpoint, token,
+                minOf(profile.work, funding.availableWork), funding.remainingAllocation)
+        } finally {
+            val after = current.metrics
+            budget.observe(preparation = after.preparationWork - before.preparationWork)
+            check(funding.reserveAllocation(after.preparationAllocation - before.preparationAllocation))
+        }
+        request.observe(result)
+    }
+
     fun <T> withGuidance(cancellation: ExecutionControl, block: (ExecutionControl) -> T?): T? {
         val reservation = admission ?: return null
         return budget.resumeSparse(reservation, cancellation) { _, active -> block(active) }
@@ -296,6 +345,7 @@ internal class LinearAuthoritySession(
     }
 
     override fun close() {
+        clearNumericalRestore()
         retireOwner()
         rows = emptyList()
         objective = null

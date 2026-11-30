@@ -19,6 +19,8 @@ import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpNumericalCheckpoint
+import com.eignex.klause.lp.engine.LpNumericalRestore
 import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpRootGuidancePhase
 import com.eignex.klause.lp.engine.LpScopedSolver
@@ -83,6 +85,18 @@ internal class LinearAuthorityLp(
     val reuses: Long get() = session?.reuses ?: 0L
     val callerAllocationDeclined: Boolean get() = session?.callerAllocationDeclined == true
     fun invalidateGuidance() = session?.invalidateGuidance() ?: Unit
+
+    fun captureNumericalCheckpoint(cancellation: ExecutionControl) = session?.captureNumericalCheckpoint(cancellation)
+
+    fun requestNumericalRestore(
+        scope: SourceScope, checkpoint: LpNumericalCheckpoint, observe: (LpNumericalRestore) -> Unit,
+    ) {
+        session?.requestNumericalRestore(scope, checkpoint, observe)
+    }
+
+    fun clearNumericalRestore() {
+        session?.clearNumericalRestore()
+    }
     private val observer = object : LpCertificationObserver {
         override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
             onCutMetric("${certifier.name}_${if (success) "CERTIFIED" else "DECLINED"}", 1L)

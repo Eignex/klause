@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.LpNumericalCheckpoint
 import com.eignex.klause.lp.optimization.LinearActiveRows
 import com.eignex.klause.lp.optimization.LinearApproach
 import com.eignex.klause.lp.optimization.LinearAuthority
@@ -81,6 +82,7 @@ internal class LinearAuthorityTraversal(
     private val useSourceGap: Boolean = true,
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
+    private val frontierCheckpoints: Boolean = false,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val gapEnabled = gap != null ||
@@ -128,6 +130,7 @@ internal class LinearAuthorityTraversal(
     }
 
     override fun close() {
+        frontierCheckpoint = null
         activeRows?.close()
         feedback?.detach(authority)
         refutations?.clear()
@@ -137,6 +140,7 @@ internal class LinearAuthorityTraversal(
     private val path = arrayListOf(0 to root)
     private val current: CoverageNode get() = path.last().second
     private var queriedNode: CoverageNode? = null
+    private var frontierCheckpoint: FrontierCheckpoint? = null
     private var queriedSource: SourceProofContext? = null
     private val proofSource by lazy { source.withLinearAuthority() }
     private val observations = linkedMapOf(
@@ -472,14 +476,13 @@ internal class LinearAuthorityTraversal(
             if (pause()) return SearchNodeDisposition.Pause
         }
         if (!current.pending && !context.consumeCheck()) return SearchNodeDisposition.Indeterminate
+        val restore = if (frontierCheckpoints && !current.pending) nextFrontierRestore() else null
         val branch = if (queriedNode === current) checkNotNull(queriedSource) else
             source.atScope(source.scope.copy(condition = current.condition)).also {
                 queriedNode = current
                 queriedSource = it
             }
-        val queried = if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
-        else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
-        else authority.check(branch, cancellation)
+        val queried = queryRegion(branch, restore)
         if (queried.callerAllocationDeclined) {
             allocationStop = TerminationReason.BudgetExhausted
             return SearchNodeDisposition.Pause
@@ -611,6 +614,56 @@ internal class LinearAuthorityTraversal(
             }
         }
         return SearchNodeDisposition.Indeterminate
+    }
+
+    private fun queryRegion(branch: SourceProofContext, checkpoint: LpNumericalCheckpoint?): LinearAuthorityResult {
+        checkpoint?.let {
+            authority.requestNumericalRestore(branch.scope, it) { result ->
+                observe("numericalCheckpoint${result.name}")
+            }
+        }
+        return try {
+            if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
+            else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
+            else authority.check(branch, cancellation)
+        } finally {
+            if (checkpoint != null) authority.clearNumericalRestore()
+        }
+    }
+
+    private fun nextFrontierRestore(): LpNumericalCheckpoint? {
+        val parentIndex = path.lastIndex - 1
+        val parent = path.getOrNull(parentIndex)?.second
+        frontierCheckpoint?.let { saved ->
+            if (parent === saved.parent && current === saved.secondChild) return null
+            frontierCheckpoint = null
+            if (saved.secondChild.result != null && path.getOrNull(saved.parentIndex - 1)?.second !== saved.family) {
+                observe("numericalCheckpointReturns")
+                return saved.basis
+            }
+        }
+        val group = parent ?: return null
+        val grandparent = path.getOrNull(parentIndex - 1)?.second ?: return null
+        val family = grandparent.split as? CoverageSplit.Integer ?: return null
+        val preceding = when (group) {
+            family.below -> family.above
+            family.above -> family.below
+            else -> return null
+        }
+        val previous = queriedNode?.takeIf { it.result != null } ?: return null
+        val previousChildren = preceding.split as? CoverageSplit.Integer ?: return null
+        if (previous !== previousChildren.below && previous !== previousChildren.above) return null
+        val children = group.split as? CoverageSplit.Integer ?: return null
+        val other = if (current === children.below) children.above else children.below
+        if (other.result != null || other.pending) return null
+        val basis = authority.captureNumericalCheckpoint(cancellation)
+        if (basis == null) {
+            observe("numericalCheckpointCaptureDeclined")
+        } else {
+            frontierCheckpoint = FrontierCheckpoint(grandparent, group, parentIndex, other, basis)
+            observe("numericalCheckpointSaved")
+        }
+        return null
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
@@ -745,6 +798,14 @@ private data class IntegerAlternative(
 ) : SearchTheoryDecision
 
 private data class AggregateAlternative(val row: SourceInequality, val upper: Boolean) : SearchTheoryDecision
+
+private class FrontierCheckpoint(
+    val family: CoverageNode,
+    val parent: CoverageNode,
+    val parentIndex: Int,
+    val secondChild: CoverageNode,
+    val basis: LpNumericalCheckpoint,
+)
 
 private class CoverageNode(val condition: SourceCondition) {
     var assertion: SearchDecision? = null

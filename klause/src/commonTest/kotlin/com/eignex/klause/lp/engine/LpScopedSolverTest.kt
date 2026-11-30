@@ -19,6 +19,23 @@ import kotlin.test.assertTrue
 
 class LpScopedSolverTest {
     @Test
+    fun `a restored checkpoint should certify the target bounds and retract them`() {
+        LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
+            assertNotNull(owner.solve())
+            val saved = assertNotNull(owner.captureNumericalCheckpoint(ExecutionControl.Never) { _, _ -> true })
+            assertTrue(owner.push())
+            assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 0L))
+
+            val restored = owner.restoreNumericalCheckpoint(saved, ExecutionControl.Never, 100_000L, 100_000L)
+
+            assertEquals(LpNumericalRestore.Restored, restored)
+            assertEquals(BigFraction.ofLong(3L), assertNotNull(owner.solve()).lowerBound)
+            assertTrue(owner.pop(0))
+            assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
+        }
+    }
+
+    @Test
     fun `zero preparation funding should preserve the source scope during an append`() {
         val source = LpExactState(scopedLowerBoundModel())
         val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 2048, BIG_ONE))

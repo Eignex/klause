@@ -6,6 +6,8 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpNumericalCheckpoint
+import com.eignex.klause.lp.engine.LpNumericalRestore
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.solver.Sample
@@ -16,6 +18,7 @@ import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -139,6 +142,14 @@ internal class LinearAuthority(
         pointRound = null
         lp.invalidateGuidance()
     }
+
+    fun captureNumericalCheckpoint(cancellation: ExecutionControl) = lp.captureNumericalCheckpoint(cancellation)
+
+    fun requestNumericalRestore(
+        scope: SourceScope, checkpoint: LpNumericalCheckpoint, observe: (LpNumericalRestore) -> Unit,
+    ) = lp.requestNumericalRestore(scope, checkpoint, observe)
+
+    fun clearNumericalRestore() = lp.clearNumericalRestore()
 
     override fun close() {
         replayCuts = null
