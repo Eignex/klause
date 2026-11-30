@@ -39,7 +39,10 @@ internal class InstalledCutCutoffReplay(
     cancellation: ExecutionControl,
     private val observe: (String, Long) -> Unit,
 ) {
-    private data class Observation(val cutoff: BigFraction, val condition: SourceCondition, val trace: String)
+    private data class FrozenContrast(val weights: Map<String, BigFraction>, val point: List<BigFraction>)
+    private data class Observation(
+        val cutoff: BigFraction, val condition: SourceCondition, val trace: String, val frozen: FrozenContrast?,
+    )
     private data class Side(
         val row: SourceInequality, val proof: SourceDerivation, val cut: Int? = null,
         val selected: Boolean = cut != null,
@@ -110,12 +113,12 @@ internal class InstalledCutCutoffReplay(
                     observe("CapturedScopeMismatch", 1)
                     continue
                 }
-                if (verifyAtTarget && !verifyInstalled(observation, installed)) {
+                if ((verifyAtTarget || observation.frozen != null) && !verifyInstalled(observation, installed)) {
                     observe("MaskUnavailableAtScope", 1)
                     continue
                 }
                 observe("Scopes", 1)
-                println("FINITE_CUT_CUTOFF_SCOPE $text cutoff=${observation.cutoff}")
+                println("FINITE_CUT_CUTOFF_SCOPE ${observation.trace} cutoff=${observation.cutoff}")
                 probe(observation, originals, installed, checkedRows, checkedWeights)
             }
         } finally {
@@ -141,15 +144,9 @@ internal class InstalledCutCutoffReplay(
 
     private fun parse(text: String): Observation? {
         val fields = text.split(' ')
-        if (fields.size !in 3..4) return null
+        if (fields.size !in 3..4 && fields.size != 6) return null
         val operand = BigFraction.ofDouble(Double.fromBits(fields[1].toLongOrNull() ?: return null)) ?: return null
-        val value = fields.getOrNull(3)?.let { exact ->
-            val parts = exact.split('/')
-            if (parts.size !in 1..2 || parts.any { !it.matches(Regex("-?[0-9]+")) }) return null
-            val denominator = parseBigInt(parts.getOrElse(1) { "1" })
-            if (denominator.signum() <= 0) return null
-            BigFraction.of(parseBigInt(parts[0]), denominator)
-        } ?: operand
+        val value = fields.getOrNull(3)?.let { rational(it) ?: return null } ?: operand
         var condition = SourceCondition()
         if (fields[2] != "root") for (side in fields[2].split(',')) {
             val parts = side.split(':')
@@ -168,7 +165,46 @@ internal class InstalledCutCutoffReplay(
         if (condition.lower.any { (coordinate, lower) -> condition.upper[coordinate]?.let { it < lower } == true }) {
             return null
         }
-        return Observation(value, condition, text)
+        val frozen = if (fields.size == 6) parseFrozen(fields[4], fields[5]) ?: return null else null
+        return Observation(value, condition, fields.take(4).joinToString(" "), frozen)
+    }
+
+    private fun rational(value: String): BigFraction? {
+        val parts = value.split('/')
+        if (parts.size !in 1..2 || parts.any { !it.matches(Regex("-?[0-9]+")) }) return null
+        val denominator = parseBigInt(parts.getOrElse(1) { "1" })
+        if (denominator.signum() <= 0) return null
+        return BigFraction.of(parseBigInt(parts[0]), denominator)
+    }
+
+    private fun parseFrozen(weights: String, point: String): FrozenContrast? {
+        val weightEntries = linkedMapOf<String, BigFraction>()
+        for (term in weights.split(',')) {
+            val parts = term.split('*')
+            if (parts.size != 2) return null
+            val weight = rational(parts[0]) ?: return null
+            if (weight <= BigFraction.ZERO || weightEntries.put(parts[1], weight) != null) return null
+        }
+        val pointEntries = linkedMapOf<String, BigFraction>()
+        for (term in point.split(',')) {
+            val parts = term.split(':')
+            if (parts.size != 2) return null
+            val value = rational(parts[1]) ?: return null
+            if (pointEntries.put(parts[0], value) != null) return null
+        }
+        if (pointEntries.size != query.coordinates.size) return null
+        val ordered = query.coordinates.map { pointEntries["${it.kind.name}/${it.id}"] ?: return null }
+        return FrozenContrast(weightEntries, ordered)
+    }
+
+    private fun sideName(side: Side): String? {
+        val cut = side.cut
+        if (cut != null) return "cut/$cut"
+        return when (val proof = side.proof) {
+            is SourceDerivation.Premise -> proof.id
+            is SourceDerivation.Assumption -> "branch/${proof.coordinate.id}/${proof.upper}"
+            else -> null
+        }
     }
 
     private fun probe(
@@ -189,6 +225,31 @@ internal class InstalledCutCutoffReplay(
         val strengthened = parent + installed
         budget.observe(preparation = strengthened.size.toLong() + query.coordinates.size)
         funding.charge(0L, 128L * (strengthened.size + query.coordinates.size))
+        observation.frozen?.let { frozen ->
+            val byName = strengthened.indices.groupBy { sideName(strengthened[it]) }
+            val weights = MutableList(strengthened.size) { BigFraction.ZERO }
+            for ((name, weight) in frozen.weights) {
+                val index = byName[name]?.singleOrNull()
+                if (index == null) {
+                    observe("FrozenRowsUnavailable", 1)
+                    return
+                }
+                weights[index] = weight
+            }
+            val proof = checkContrast(strengthened, weights, cutoffProof, context, observation, "Selected") ?: return
+            if (proof.supported.isEmpty() || stop()) return
+            observe("CutSupportedConflict", 1)
+            val rows = (parent.map { it.row } + cutoff).map { it.row(template.indices) }
+            val supportedIds = proof.supported.mapTo(HashSet()) { it.first }
+            val supportedRows = installed.filter { it.cut in supportedIds }.map { it.row.row(template.indices) }
+            budget.observe(refinement = frozen.point.size + rows.sumOf { 1L + it.columns.size })
+            if (frozen.point.satisfiesSourceRows(rows, stop) &&
+                !frozen.point.satisfiesSourceRows(supportedRows, stop) && !stop()) {
+                observe("FrozenParentChecked", 1)
+                recordParent(observation, condition, frozen.point)
+            } else observe("FrozenParentDeclined", 1)
+            return
+        }
         val selected = if (checkedRows != null && checkedWeights != null) {
             checkContrast(checkedRows, checkedWeights, cutoffProof, context, observation, "Selected") ?: return
         } else assess(strengthened, cutoff, cutoffProof, context, observation, "Selected")
@@ -448,14 +509,7 @@ internal class InstalledCutCutoffReplay(
                 ?.takeIf { it.second > BigFraction.ZERO }
         }
         val names = weights.indices.filter { !weights[it].isZero }.joinToString(",") { index ->
-            val cut = sides[index].cut
-            val proof = sides[index].proof
-            val name = when {
-                cut != null -> "cut/$cut"
-                proof is SourceDerivation.Premise -> proof.id
-                proof is SourceDerivation.Assumption -> "branch/${proof.coordinate.id}/${proof.upper}"
-                else -> "derived/$index"
-            }
+            val name = sideName(sides[index]) ?: "derived/$index"
             "${weights[index]}*$name"
         }
         val cutWeights = advertised.joinToString(",") { "${it.first}:${it.second}" }
