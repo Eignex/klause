@@ -971,16 +971,30 @@ class PropagationState private constructor(
 
     internal val rootFixpointStarted: Boolean get() = rootPreparationStarted
 
+    private var rootAtomicWork: FinitePropagationWork? = null
+    private var inRootFixpoint = false
+
+    internal fun setRootAtomicCancellation(stop: ExecutionControl) {
+        rootAtomicWork = FinitePropagationWork().also { it.cancellation = stop }
+    }
+
+    internal fun checkAtomicPropagationWork() {
+        val atomic = if (inRootFixpoint) rootAtomicWork else null
+        (atomic ?: finiteWork).check()
+    }
+
     internal fun advanceRootFixpoint(cancellation: ExecutionControl): IntArray? {
         check(rootPreparationStarted)
         val start = monotonicNanos()
         finiteWork.cancellation = cancellation
+        inRootFixpoint = true
         try {
             return fireQueue(
                 cancellation !== ExecutionControl.Never, 0, cancellation, false,
                 maxFires = PROPAGATION_PREPARATION_BATCH_SIZE, cancelIsPause = true,
             )
         } finally {
+            inRootFixpoint = false
             propagationNanos += monotonicNanos() - start
         }
     }

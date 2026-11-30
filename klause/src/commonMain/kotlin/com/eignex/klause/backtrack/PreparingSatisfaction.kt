@@ -25,6 +25,8 @@ internal class PreparingSatisfaction(
     private val onCompletedQuery: ((PropagationSession, Boolean) -> Unit)? = null,
 ) : ResumableSolve {
     private val lifetime = params.cancellation.lifetimeCancellation()
+    private var terminal = lifetime
+    private val terminalToken = cancelledWhen({ terminal.deadline() }, { terminal.workScheduled() }) { terminal() }
     private var token = params.cancellation
     private val propagationToken = cancelledWhen({ token.deadline() }, { token.workScheduled() }) { token() }
     private var preparation: PropagationPreparation? = PropagationPreparation(
@@ -36,6 +38,7 @@ internal class PreparingSatisfaction(
         costAware = params.costAwarePropagation,
         reasonPreflight = params.reasonPreflight,
         retainedRootClauses = retainedRootClauses,
+        rootAtomicCancellation = terminalToken,
     )
     private var session: PropagationSession? = null
     private var seeding: Iterator<PropagationResult?>? = null
@@ -70,15 +73,16 @@ internal class PreparingSatisfaction(
     internal val preparationPending: Boolean get() = query?.preparationPending ?: true
 
     override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
+        terminal = lifetime or global
         query?.let {
-            token = lifetime or global
+            token = terminal
             return it.runSlice(global, sliceMillis, sliceNodes)
         }
         check(!closed) { "query is closed" }
         if (sliceNodes == 0L) return null
         val deadline = TimeSource.Monotonic.markNow() + sliceMillis.milliseconds
         val start = work
-        token = lifetime or global or containingSlice or ExecutionControl.until(deadline) or ExecutionControl {
+        token = terminal or containingSlice or ExecutionControl.until(deadline) or ExecutionControl {
             sliceNodes >= 0L && work - start >= sliceNodes
         }
         while (!token()) {
@@ -104,7 +108,7 @@ internal class PreparingSatisfaction(
             seeding = null
             val remaining = if (sliceNodes < 0L) -1L else (sliceNodes - (work - start)).coerceAtLeast(0L)
             val millis = (deadline - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
-            token = lifetime or global
+            token = terminal
             return handle.runSlice(global, millis, remaining)
         }
         return null
