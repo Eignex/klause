@@ -1391,6 +1391,18 @@ internal class LpEngine(
         private set
     internal var captureOrdinaryCutoff = false
     internal var ordinaryCutoffComparison: Pair<BigFraction, BigFraction>? = null
+    internal var ordinaryCutoffRoute = "NoSimplex"
+        private set
+
+    internal fun noteOrdinaryCutoffRoute(stage: String) {
+        if (captureOrdinaryCutoff) ordinaryCutoffRoute = stage
+    }
+
+    internal fun noteOrdinaryCutoffComparison(lower: BigFraction, cutoff: BigFraction) {
+        if (!captureOrdinaryCutoff) return
+        ordinaryCutoffComparison = lower to cutoff
+        ordinaryCutoffRoute = "Compared"
+    }
 
     internal fun recordPruneBound(bound: Double) {
         lastPruneBound = bound
@@ -1775,6 +1787,7 @@ internal class LpEngine(
         if (automaticOrdinaryNodes) sparseRootWork = session.decisionLevel == 0
         lpBackjump = null
         lastPruneBound = effectiveBound
+        noteOrdinaryCutoffRoute(if (deferSimplex) "DeferredSimplex" else "NoSimplex")
         for (b in bounds) {
             if (deferSimplex && b is LpSimplexBound) continue
             if (b.applicable && b.prune(session, effectiveBound, objectiveVar, objectiveAscending)) return true
@@ -1884,9 +1897,18 @@ internal class LpEngine(
             objectiveAscending: Boolean,
         ): Boolean {
             val lpRelaxerL = lpRelaxer ?: return false
-            if (lpEffortGovernor.allowanceSpent) return false
-            if (rootBoundHandedOff && session.decisionLevel == 0) return false
-            if (sparseTrialActive && session.decisionLevel == 0 && retainedRootCumulativeWork() <= 0L) return false
+            if (lpEffortGovernor.allowanceSpent) {
+                noteOrdinaryCutoffRoute("AllowanceSpent")
+                return false
+            }
+            if (rootBoundHandedOff && session.decisionLevel == 0) {
+                noteOrdinaryCutoffRoute("RootHandedOff")
+                return false
+            }
+            if (sparseTrialActive && session.decisionLevel == 0 && retainedRootCumulativeWork() <= 0L) {
+                noteOrdinaryCutoffRoute("NoRootGrant")
+                return false
+            }
             lpEffortGovernor.observeNode()
             if (!params.lpPlan.realResidual && (
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
@@ -1894,6 +1916,7 @@ internal class LpEngine(
                         !lpLadder.shouldRun()
                     )
             ) {
+                noteOrdinaryCutoffRoute("Cadence")
                 return false
             }
             val cutsAllowed = lpLadder.cutsEnabled
@@ -1905,6 +1928,7 @@ internal class LpEngine(
                 null
             }
             nodeWorkStoppedAfterProgress = false
+            noteOrdinaryCutoffRoute("BeforeRelaxation")
             val outcome = lpBoundAndFix(
                 lpRelaxerL,
                 session,

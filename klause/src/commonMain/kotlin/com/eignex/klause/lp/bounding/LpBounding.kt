@@ -387,7 +387,11 @@ internal fun LpEngine.sparseSafePrune(
             }
         }
     }
-    val relaxation = nodeRelaxation(relaxer, session) ?: return LpNodeOutcome(false, null)
+    val relaxation = nodeRelaxation(relaxer, session) ?: run {
+        noteOrdinaryCutoffRoute("RelaxationUnavailable")
+        return LpNodeOutcome(false, null)
+    }
+    noteOrdinaryCutoffRoute("RelaxationReady")
     activateCutAttribution(relaxation)
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     if (relaxation.model.n == 0 && relaxation.model.m == 0 && cutPool.size == 0) return LpNodeOutcome(false, null)
@@ -404,10 +408,14 @@ internal fun LpEngine.sparseSafePrune(
         )
     }
     if (!numericalDeductions && model.rowStrict.any { it }) {
-        strictSourcePrune(relaxation, session, bound, sink, cancellation, learn)?.let { return it }
+        strictSourcePrune(relaxation, session, bound, sink, cancellation, learn)?.let {
+            noteOrdinaryCutoffRoute("StrictSourceTerminal")
+            return it
+        }
     }
     val attempted = solveNode(model, warm, cancellation)
     if (attempted == null) {
+        noteOrdinaryCutoffRoute("SolveUnavailable")
         sink.lp.observeEngineCost(LpRoute.NODE, propagator.lastMetrics)
         noteSolveOps(propagator.lastMetrics.workOps)
         observeNodePause()
@@ -429,6 +437,7 @@ internal fun LpEngine.sparseSafePrune(
     }
     if (floatResult == null) observeNodeWorkStop(simplex)
     val result = floatResult ?: run {
+        noteOrdinaryCutoffRoute("NoPrimal")
         if (pruneWithComponentBound(relaxation, simplex, bound, sink, cancellation)) {
             return LpNodeOutcome(true, null)
         }
@@ -458,6 +467,7 @@ internal fun LpEngine.sparseSafePrune(
         (problem.numIntVars > 0 || problem.numBoolVars > 0)
     ) MixedCertificateMeter(cancellation) else null
     val canPrune = bound.isFinite()
+    noteOrdinaryCutoffRoute("PrimalAvailable")
     val canPropagate = objectiveVar >= 0 && objectiveAscending
     val objectiveCeiling = if (canPrune) null else singleObjectiveCeiling(relaxation, cancellation)
     val canFix = canPrune || objectiveCeiling != null
@@ -626,6 +636,7 @@ internal fun LpEngine.sparseSafePrune(
         if ((integralCutoff != null && full.ceilLong()?.let { it >= integralCutoff } == true) ||
             full >= rationalCutoff
         ) {
+            noteOrdinaryCutoffRoute("RationalCertificatePrune")
             recordPruneBound(full.floorDouble())
             sink.lp.observePrune()
             observeCutUse(boundRel, cert, "BOUND_PRUNE")
@@ -642,6 +653,7 @@ internal fun LpEngine.sparseSafePrune(
         solveContext.certificationPolicy,
     )
     if (lower == null) {
+        noteOrdinaryCutoffRoute("LowerUnavailable")
         val prune = rowMeter != null &&
             applyMixedRowBounds(boundRel, session, sink, learn, cancellation, rowMeter, relaxer) { optimalBasis = null }
         return LpNodeOutcome(prune, if (prune) null else optimalBasis)
@@ -649,7 +661,8 @@ internal fun LpEngine.sparseSafePrune(
     val full = checkNotNull(BigFraction.ofDouble(lower)) + BigFraction.ofLong(boundRel.objectiveConstant)
     val sourceRange = sourceObjectiveRange(boundRel)
     val cutoff = if (canPrune) sourceObjectiveCutoff(boundRel, bound, sourceRange) else null
-    if (captureOrdinaryCutoff && cutoff != null) ordinaryCutoffComparison = full to cutoff
+    if (cutoff == null) noteOrdinaryCutoffRoute("SourceCutoffUnavailable")
+    else noteOrdinaryCutoffComparison(full, cutoff)
     if (cutoff != null && full >= cutoff) {
         recordPruneBound(full.floorDouble())
         observeAcceptedCutBoundUse(boundRel, cert, boundRes.duals, cutoff, "BOUND_PRUNE")
@@ -797,6 +810,7 @@ internal fun LpEngine.sparseCertifiedPrune(
         ?: return LpNodeOutcome(false, null)
     val cutoff = sourceObjectiveCutoff(relaxation, bound) ?: return LpNodeOutcome(false, null)
     val full = checkNotNull(BigFraction.ofDouble(lb)) + BigFraction.ofLong(relaxation.objectiveConstant)
+    noteOrdinaryCutoffComparison(full, cutoff)
     return if (full >= cutoff) {
         recordPruneBound(full.floorDouble())
         sink.lp.observePrune()
