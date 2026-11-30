@@ -41,6 +41,7 @@ internal class DifferenceSystemPropagator(
     private val indexGuards: Map<Int, DifferenceIndexGuard>,
     intVars: IntArray,
     extentLinks: List<DifferenceExtentLink>,
+    separationSources: List<DifferenceDiffnSource> = emptyList(),
 ) : CrossFactorPropagator {
 
     private val guards: IntArray
@@ -61,6 +62,7 @@ internal class DifferenceSystemPropagator(
     private val bucketEdge: IntArray
     private class ExtentPath(val origin: Int, val link: DifferenceExtentLink)
     private val extentsByHead: Map<Int, List<ExtentPath>>
+    private val diffnOrders: DifferenceDiffnOrders
 
     override val premiseIntVars: IntArray
     override val premiseFactors: IntArray
@@ -190,7 +192,10 @@ internal class DifferenceSystemPropagator(
             if (link.offsetFactor >= 0) definitions.add(link.offsetFactor)
         }
         extentsByHead = paths
-        premiseIntVars = if (paths.isEmpty()) intVars else dimensions.run {
+        diffnOrders = DifferenceDiffnOrders(separationSources, ::nodeOf)
+        for (variable in diffnOrders.variables) dimensions.add(variable)
+        for (factor in diffnOrders.premises) definitions.add(factor)
+        premiseIntVars = if (dimensions.size == 0) intVars else dimensions.run {
             for (v in intVars) add(v)
             toIntArray().also { it.sort() }
         }
@@ -303,7 +308,11 @@ internal class DifferenceSystemPropagator(
         session.sweptDecisions = state.numDecisions
         if (!session.heads.isEmpty()) session.recordLinkedSweep()
         return try {
-            refuteOpenEdges(state, session)
+            if (!refuteOpenEdges(state, session)) return false
+            val conflict = diffnOrders.propagate(state, graph, session.guards) ?: return true
+            session.reason = conflict
+            state.conflictLevels = state.collectLevelsForVars(IntArray(conflict.size) { Lit.variable(conflict[it]) }, premiseIntVars)
+            false
         } catch (interrupted: FinitePropagationInterrupted) {
             // A charged query may stop after dequeuing a head. Reschedule from the surviving assertions.
             session.sweptVersion = -1

@@ -33,6 +33,50 @@ import kotlin.test.assertTrue
 
 class DifferenceSystemPropagatorTest {
     @Test
+    fun `relative linked ends should force the only surviving rectangle order`() {
+        val input = parseFlatZinc(
+            """
+                var 0..20: x1;
+                var 0..20: x2;
+                var 0..20: y1;
+                var 0..20: y2;
+                var 0..24: right1;
+                var 0..24: right2;
+                var 0..24: top1;
+                var 0..24: top2;
+                var 2..4: w1;
+                var 2..4: w2;
+                var 2..4: h1;
+                var 2..4: h2;
+                var bool: noRight;
+                var bool: noLeft;
+                var bool: noDown;
+                constraint int_lin_eq([1,1,-1], [x1,w1,right1], 0);
+                constraint int_lin_eq([1,1,-1], [x2,w2,right2], 0);
+                constraint int_lin_eq([1,1,-1], [y1,h1,top1], 0);
+                constraint int_lin_eq([1,1,-1], [y2,h2,top2], 0);
+                constraint int_lin_le_reif([1,-1], [x2,right1], -1, noRight);
+                constraint int_lin_le_reif([1,-1], [x1,right2], -1, noLeft);
+                constraint int_lin_le_reif([1,-1], [y1,top2], -1, noDown);
+                constraint fzn_diffn([x1,x2], [y1,y2], [w1,w2], [h1,h2]);
+                solve satisfy;
+            """.trimIndent(),
+        )
+        val secondY = input.intVarsByName.getValue("y2")
+        val guards = listOf("noRight", "noLeft", "noDown").map(input.boolVarsByName::getValue)
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        for (guard in guards) assertIs<PropagationResult.Implied>(session.pinBool(guard, true))
+
+        assertEquals(2L, session.intDomain(secondY).min)
+        val state = session.explanationState
+        val premises = assertNotNull(state.reasonOf(state.intMinAntecedents[secondY])).toSet()
+        assertTrue(guards.all { Lit.make(it, false) in premises })
+        session.popLast()
+        assertEquals(0L, session.intDomain(secondY).min)
+    }
+
+    @Test
     fun `a relative extent should be restored when its guard is replayed after rollback`() {
         val input = relativeExtent()
         val width = input.intVarsByName.getValue("width")
