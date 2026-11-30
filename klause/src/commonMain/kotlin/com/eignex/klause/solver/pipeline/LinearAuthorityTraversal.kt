@@ -1016,9 +1016,19 @@ internal class LinearAuthorityTraversal(
             observe("numericalAggregateCoverageWork")
             cancellation() || budget.funding?.exhausted == true
         }
-        return evidence.takeIf {
-            SourceEvidenceVerifier(proofSource).verify(it, verification) == SourceEvidenceCheck.Checked
+        val verifier = SourceEvidenceVerifier(proofSource)
+        val result = if (learning == null) verifier.verify(evidence, verification)
+        else verifier.verifyWithRefutationReceipts(evidence, verification) { visits, repeated, steps ->
+            observe("numericalCoverageVerificationRuns")
+            countCoverageReceipt("numericalCoverageRefutationImports", visits.toLong())
+            countCoverageReceipt("numericalCoverageRepeatedRefutations", repeated.toLong())
+            countCoverageReceipt("numericalCoverageRepeatedRefutationSteps", steps)
         }
+        return evidence.takeIf { result == SourceEvidenceCheck.Checked }
+    }
+
+    private fun countCoverageReceipt(stage: String, units: Long) {
+        if (units > 0L) observations[stage] = (observations[stage] ?: 0L) + units
     }
 }
 

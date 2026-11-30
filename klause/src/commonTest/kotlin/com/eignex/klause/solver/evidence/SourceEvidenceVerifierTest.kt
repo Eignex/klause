@@ -26,6 +26,28 @@ class SourceEvidenceVerifierTest {
     private val context = SourceProofContext(scope, setOf(x), premises, mapOf(x to BigFraction.ONE))
 
     @Test
+    fun `coverage should report a refutation rechecked on both alternatives`() {
+        val selector = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
+        val upper = SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE), BigFraction.ZERO))
+        val source = SourceProofContext(scope, setOf(x, selector), premises + ("upper" to upper))
+        val proof = SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("lower")),
+            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("upper")),
+        ))
+        val leaf = SourceDerivation.Import(SourceEvidence(scope, SourceClaim.Refutation, proof))
+        val coverage = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.BooleanSplit(selector.id, leaf, leaf))
+        var repeated = 0
+
+        val verifier = SourceEvidenceVerifier(source)
+        val verdict = verifier.verifyWithRefutationReceipts(coverage, ExecutionControl.Never) { _, count, _ ->
+            repeated = count
+        }
+
+        assertEquals(SourceEvidenceCheck.Checked, verdict)
+        assertEquals(1, repeated)
+    }
+
+    @Test
     fun `a closed bound import should establish a weaker strict endpoint`() {
         val imported = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Premise("lower"))
         val weaker = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ZERO, strict = true),

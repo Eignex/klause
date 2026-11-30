@@ -138,6 +138,16 @@ class SourceEvidenceVerifier(
         evidence: SourceEvidence, cancellation: ExecutionControl, allowance: SourceProofAllowance,
     ): SourceEvidenceCheck = checked { Run(cancellation, allowance).verify(evidence, context.scope, 0) }
 
+    internal fun verifyWithRefutationReceipts(
+        evidence: SourceEvidence, cancellation: ExecutionControl, observe: (Int, Int, Long) -> Unit,
+    ): SourceEvidenceCheck {
+        val allowance = SourceProofAllowance(maximumSteps, maximumDepth)
+        val receipts = RefutationReceipts()
+        return checked { Run(cancellation, allowance, receipts).verify(evidence, context.scope, 0) }.also {
+            observe(receipts.visits, receipts.repeated, receipts.repeatedSteps)
+        }
+    }
+
     internal fun verifyAll(
         evidence: List<SourceEvidence>, cancellation: ExecutionControl,
     ): List<SourceEvidenceCheck> {
@@ -160,6 +170,7 @@ class SourceEvidenceVerifier(
     private inner class Run(
         private val cancellation: ExecutionControl,
         private val allowance: SourceProofAllowance,
+        private val refutations: RefutationReceipts? = null,
     ) {
         private val integerScopes = mutableMapOf<SourceCondition, SourceIntegerBounds>()
         private val coordinates by lazy { context.coordinates }
@@ -298,6 +309,15 @@ class SourceEvidenceVerifier(
                         SourceEvidenceCheck.Checked
                     } else matchSourceClaims(claim, imported.claim, cancellation)
                     if (matching != SourceEvidenceCheck.Checked) return matching
+                    if (refutations != null && imported.claim == SourceClaim.Refutation) {
+                        val before = allowance.steps
+                        val seen = refutations.begin(imported, depth + 1)
+                        return verify(imported, imported.scope, depth + 1).also {
+                            if (it == SourceEvidenceCheck.Checked) {
+                                refutations.checked(imported, depth + 1, seen, allowance.steps - before)
+                            }
+                        }
+                    }
                     return verify(imported, imported.scope, depth + 1)
                 }
                 is SourceDerivation.BooleanSplit -> {
@@ -510,6 +530,28 @@ class SourceEvidenceVerifier(
     }
 }
 
+private class RefutationReceipts {
+    private val checked = ArrayList<Pair<SourceEvidence, Int>>()
+    var visits = 0
+        private set
+    var repeated = 0
+        private set
+    var repeatedSteps = 0L
+        private set
+
+    fun begin(evidence: SourceEvidence, depth: Int): Boolean {
+        visits++
+        return checked.any { (proof, checkedDepth) -> proof === evidence && checkedDepth >= depth }
+    }
+
+    fun checked(evidence: SourceEvidence, depth: Int, seen: Boolean, steps: Long) {
+        if (seen) {
+            repeated++
+            repeatedSteps += steps
+        } else checked.add(evidence to depth)
+    }
+}
+
 internal class SourceRoundingLimit : RuntimeException()
 
 private class ProofStop(val verdict: SourceEvidenceCheck) : RuntimeException()
@@ -524,7 +566,8 @@ private fun rejectProof(reason: String): Nothing = stopProof(reject(reason))
 private fun stopProof(verdict: SourceEvidenceCheck): Nothing = throw ProofStop(verdict)
 
 internal class SourceProofAllowance(private val maximumSteps: Int, private val maximumDepth: Int) {
-    private var steps = 0L
+    var steps = 0L
+        private set
 
     fun consume(depth: Int): Boolean = ++steps <= maximumSteps && depth <= maximumDepth
 }
