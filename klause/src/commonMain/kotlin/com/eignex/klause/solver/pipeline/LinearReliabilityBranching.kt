@@ -202,7 +202,9 @@ internal class LinearReliabilityBranching(
         val allowance = minOf(MAX_PROBE_WORK, funding.availableWork / 8L, allocationCapacity, credit)
         if (allowance >= MIN_PROBE_WORK_PER_CANDIDATE / 2L) {
             val oneSide = candidates.count { history[it.first.id]?.needsOneSide(stamp) == true }.toLong()
-            if (oneSide > 0L) observe(if (probeAvailable) "OneCheckedSide" else "OneCheckedSideAfterRetirement", oneSide)
+            if (oneSide > 0L) {
+                observe(if (probeAvailable) "OneCheckedSide" else "OneCheckedSideAfterRetirement", oneSide)
+            }
         }
         if (!probeAvailable || allowance < MIN_PROBE_WORK_PER_CANDIDATE * candidates.size) return null
         val allocation = allowance * PROBE_BYTES_PER_WORK
