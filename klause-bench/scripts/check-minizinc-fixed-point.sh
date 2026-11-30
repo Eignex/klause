@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+trap 'printf "Witness checker failed at line %s\n" "$LINENO" >&2' ERR
 
 # Compile the original model with every decision fixed by a DZN assignment.
 # The request supplies base64-encoded sources and the integer objective name.
@@ -14,9 +15,10 @@ mkdir -p "$output"
 output=$(cd "$output" && pwd)
 
 verify_bytes() {
-    local file=$1 hash=$2
+    local file=$1 hash=$2 observed remainder
     [[ $hash =~ ^[0-9a-f]{64}$ ]]
-    printf '%s  %s\n' "$hash" "$file" | sha256sum -c >/dev/null
+    read -r observed remainder < <(sha256sum "$file")
+    [[ $observed == "$hash" ]]
 }
 
 verify_bytes "$compiler" "$(jq -er .compilerSha256 <<< "$request")"
