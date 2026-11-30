@@ -2264,8 +2264,8 @@ internal class RevisedSimplex(
         } catch (_: ArithmeticException) {
             null
         }
-        observe(LpProbeMetrics(spent, 0L, 2 * (result?.size ?: 0),
-            retainedProbe = if (result == null) LpRetainedProbeOutcome.UNAVAILABLE else LpRetainedProbeOutcome.COMPLETE))
+        val outcome = if (result == null) LpRetainedProbeOutcome.UNAVAILABLE else LpRetainedProbeOutcome.COMPLETE
+        observe(LpProbeMetrics(spent, 0L, 2 * (result?.size ?: 0), retainedProbe = outcome))
         return result.takeUnless { token() }
     }
 
