@@ -61,7 +61,7 @@ internal fun CommonOptions.invocationCancellation(): ExecutionControl {
     invocationStop?.let { return it }
     val common = this
     return object : ExecutionControl() {
-        override fun isCancelled(): Boolean = common.invocationDeadline.isCancelled()
+        override fun isCancelled(): Boolean = common.invocationDeadline.isCancelled() || common.invocationCpuStop()
         override fun deadline() = common.invocationDeadline.deadline()
     }.also { invocationStop = it }
 }
@@ -171,6 +171,7 @@ internal class CommonOptions {
     internal var routingToken: ExecutionControl? = null
     internal var invocationStop: ExecutionControl? = null
     internal var invocationDeadline: Cancellation = Cancellation.Never
+    internal var invocationCpuStop: ExecutionControl = ExecutionControl.Never
     internal var nodeBudget: NodeBudget? = null
 
     // Includes parsing, lowering, routing and solvable construction.
