@@ -1,5 +1,7 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.arithmetic.difference.DifferenceEdge
+import com.eignex.klause.arithmetic.difference.DifferenceFragment
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Mdd
@@ -9,18 +11,22 @@ import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.difference.DifferenceExtentLink
 import com.eignex.klause.propagation.difference.DifferenceSystem
+import com.eignex.klause.propagation.difference.IncrementalDifferenceGraph
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.numbers.subExactOrNull
 
 internal class FactorProjectionPreparation(private val stableSource: Problem?) {
     private val tables = HashMap<TableRelation, TableGroupCache>()
     private val diagrams = HashMap<DiagramRelation, MddTransitionIndex>()
     private var diffnEndIndex: DiffnEndIndex? = null
     private var diffnExtentLinks: List<DifferenceExtentLink> = emptyList()
+    private val linkedMinimumEdges = HashMap<DifferenceSystem, List<DifferenceEdge>>()
 
     fun prepareDiffnEndIndex(): Sequence<Unit> = sequence {
         val problem = stableSource ?: return@sequence
         if (diffnEndIndex != null) return@sequence
         val index = DiffnEndIndex()
-        var useDifferencePaths = false
+        val differenceSystems = ArrayList<DifferenceSystem>()
         val variableRectangles = ArrayList<Diffn>()
         for ((id, factor) in problem.factors.withIndex()) {
             when (factor) {
@@ -28,7 +34,7 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
                     index.addRectangles(factor)
                     if (factor.varSize) variableRectangles.add(factor)
                 }
-                is DifferenceSystem -> useDifferencePaths = useDifferencePaths || !factor.privateVertices
+                is DifferenceSystem -> if (!factor.privateVertices) differenceSystems.add(factor)
             }
             if ((id + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
         }
@@ -40,7 +46,7 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
             if (factor is Linear) index.addRow(id, factor)
             if ((id + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
         }
-        if (useDifferencePaths) {
+        if (differenceSystems.isNotEmpty()) {
             val extents = LinkedHashSet<DifferenceExtentLink>()
             for ((id, factor) in variableRectangles.withIndex()) {
                 index.links(factor)?.let { ends ->
@@ -51,8 +57,49 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
             }
             yieldAll(index.prepareExtentAliases(problem, extents))
             diffnExtentLinks = extents.toList()
+            if (extents.isNotEmpty()) {
+                for (system in differenceSystems) yieldAll(prepareLinkedMinima(problem, system))
+            }
         }
         diffnEndIndex = index
+    }
+
+    private fun prepareLinkedMinima(problem: Problem, system: DifferenceSystem): Sequence<Unit> = sequence {
+        val vertices = IntHashSet()
+        val unconditional = HashMap<Pair<Int, Int>, Long>()
+        for ((index, edge) in system.edges.withIndex()) {
+            if (edge.source != DifferenceFragment.ZERO) vertices.add(edge.source)
+            if (edge.target != DifferenceFragment.ZERO) vertices.add(edge.target)
+            if (edge.guard == DifferenceEdge.ALWAYS && index !in system.indexGuards) {
+                val key = edge.source to edge.target
+                unconditional[key] = minOf(unconditional[key] ?: Long.MAX_VALUE, edge.bound)
+            }
+            if ((index + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
+        }
+        val room = IncrementalDifferenceGraph.weightRoom(vertices.size + 1)
+        val tighter = LinkedHashMap<Pair<Int, Int>, DifferenceEdge>()
+        for (link in diffnExtentLinks) {
+            yield(Unit)
+            if (link.finish !in vertices || link.origin !in vertices) continue
+            val minimum = problem.intDomainOrNull(link.dimension)?.min ?: continue
+            val bound = subExactOrNull(link.offset, minimum) ?: continue
+            if (bound < -room || bound > room) continue
+            val key = link.finish to link.origin
+            val previous = tighter[key]?.bound ?: unconditional[key] ?: Long.MAX_VALUE
+            if (bound < previous) tighter[key] = DifferenceEdge(link.finish, link.origin, bound)
+        }
+        if (tighter.isNotEmpty()) {
+            val edges = ArrayList<DifferenceEdge>(system.edges.size + tighter.size)
+            for (edge in system.edges) {
+                edges.add(edge)
+                if (edges.size % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
+            }
+            for (edge in tighter.values) {
+                edges.add(edge)
+                if (edges.size % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
+            }
+            linkedMinimumEdges[system] = edges
+        }
     }
 
     private fun appendExtents(
@@ -73,6 +120,11 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
     fun diffnExtents(): List<DifferenceExtentLink> {
         if (diffnEndIndex == null) prepareDiffnEndIndex().forEach { }
         return diffnExtentLinks
+    }
+
+    fun differenceEdges(system: DifferenceSystem): List<DifferenceEdge> {
+        if (diffnEndIndex == null) prepareDiffnEndIndex().forEach { }
+        return linkedMinimumEdges[system] ?: system.edges
     }
 
     fun diffnEnds(factor: Diffn): DiffnEnds? {

@@ -732,6 +732,9 @@ bounds their difference before either endpoint is fixed. The defining affine row
 turns that bound into a live minimum dimension. Other columns with an exact affine
 definition from the same endpoints share the path. Path guards explain each
 tightening, and the corresponding defining rows remain premises of conflict cores.
+The declared minimum of a linked dimension also supplies a permanent edge from
+finish to origin through that same affine definition. The edge carries the
+minimum through guarded paths before either endpoint is fixed.
 Extents share the guarded edge queries. Only heads with open guards consume the
 guard-head allowance.
 

@@ -128,6 +128,37 @@ class DifferenceSystemPropagatorTest {
     }
 
     @Test
+    fun `declared linked widths should refute a reverse order before either origin is fixed`() {
+        val input = parseFlatZinc(
+            """
+                var 0..1000: left;
+                var 0..1000: right;
+                var 0..1000: leftEnd;
+                var 0..1000: rightEnd;
+                var 2..20: leftWidth;
+                var 2..20: rightWidth;
+                var bool: forward;
+                var bool: reverse;
+                constraint int_lin_eq([1,1,-1], [left,leftWidth,leftEnd], 0);
+                constraint int_lin_eq([1,1,-1], [right,rightWidth,rightEnd], 0);
+                constraint int_lin_le_reif([1,-1], [leftEnd,right], 0, forward);
+                constraint int_lin_le_reif([1,-1], [rightEnd,left], 0, reverse);
+                constraint fzn_diffn([left,right], [0,20], [leftWidth,rightWidth], [2,2]);
+                solve satisfy;
+            """.trimIndent(),
+        )
+        val forward = input.boolVarsByName.getValue("forward")
+        val reverse = input.boolVarsByName.getValue("reverse")
+        val problem = input.problem.bake().withDifferenceSystem()
+        val state = stateOf(problem, Lit.make(forward, true))
+
+        assertTrue(runSystem(problem, state))
+
+        assertEquals(false, state.boolValues[reverse])
+        assertEquals(listOf(Lit.make(forward, false)), state.boolAntecedents[reverse]?.toList())
+    }
+
+    @Test
     fun `a relative extent sweep should retry an interrupted head`() {
         val input = relativeExtent()
         val problem = input.problem.bake().withDifferenceSystem()

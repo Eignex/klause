@@ -65,7 +65,8 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
     is Cumulative -> cumulativePropagator()
 
     is DifferenceSystem -> DifferenceSystemPropagator(
-        edges, indexGuards, intVars,
+        if (privateVertices) edges else preparation?.differenceEdges(this) ?: edges,
+        indexGuards, intVars,
         if (privateVertices) emptyList() else preparation?.diffnExtents().orEmpty(),
     )
 
