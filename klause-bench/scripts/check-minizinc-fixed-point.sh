@@ -3,10 +3,15 @@ set -Eeuo pipefail
 trap 'printf "Witness checker failed at line %s\n" "$LINENO" >&2' ERR
 
 # Compile the original model with every decision fixed by a DZN assignment.
-# The request supplies base64-encoded sources and the integer objective name.
-request=$1
-[[ $2 == --output ]]
-output=$3
+# The request supplies model digests and bytes, then each point's identity and bytes.
+compilerHash=$1
+modelHash=$2
+modelBase64=$3
+objectiveName=$4
+shift 4
+(( $# >= 8 && $# % 6 == 2 ))
+[[ ${@: -2:1} == --output ]]
+output=${@: -1}
 root=$(cd "$(dirname "$0")/../.." && pwd)
 runtime="$root/klause-bench/build/lab-runtime/minizinc"
 compiler="$runtime/bin/minizinc"
@@ -21,11 +26,10 @@ verify_bytes() {
     [[ $observed == "$hash" ]]
 }
 
-verify_bytes "$compiler" "$(jq -er .compilerSha256 <<< "$request")"
+verify_bytes "$compiler" "$compilerHash"
 "$compiler" --version > "$output/compiler-version.txt"
-jq -er .modelBase64 <<< "$request" | base64 -d > "$output/model.mzn"
-verify_bytes "$output/model.mzn" "$(jq -er .modelSha256 <<< "$request")"
-objectiveName=$(jq -er .objectiveName <<< "$request")
+printf '%s' "$modelBase64" | base64 -d > "$output/model.mzn"
+verify_bytes "$output/model.mzn" "$modelHash"
 [[ $objectiveName =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]
 printf 'constraint trace_stdout("SOURCE_OBJECTIVE=" ++ show(fix(%s)) ++ "\\n", true);\n' \
     "$objectiveName" > "$output/trace.mzn"
@@ -37,20 +41,30 @@ compile() {
         --random-seed 1 --json-stream --no-output-ozn \
         -D 'mzn_ignore_symmetry_breaking_constraints=false; mzn_ignore_redundant_constraints=false;' \
         --fzn "$dir/$result.fzn" "$output/trace.mzn" "$output/model.mzn" \
-        "$dir/source.dzn" "$dir/point.dzn" "$@" > "$dir/$result.out" 2> "$dir/$result.err"
+        "$dir/source.dzn" "$dir/point.dzn" "$@" > "$dir/$result.out" 2> "$dir/$result.err" || {
+        cat "$dir/$result.out" "$dir/$result.err" >&2
+        return 1
+    }
 }
 
 mkdir -p "$output/points"
-for index in $(jq -er '.points | keys[]' <<< "$request"); do
-    point=$(jq -ec --argjson index "$index" '.points[$index]' <<< "$request")
+index=0
+while [[ $# -gt 2 ]]; do
+    name=$1
+    objective=$2
+    dataHash=$3
+    dataBase64=$4
+    witnessHash=$5
+    witnessBase64=$6
+    shift 6
+    [[ $name =~ ^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$ && $objective =~ ^-?[0-9]+$ ]]
     dir="$output/points/$index"
+    ((index += 1))
     mkdir -p "$dir"
-    jq -er .dataBase64 <<< "$point" | base64 -d > "$dir/source.dzn"
-    verify_bytes "$dir/source.dzn" "$(jq -er .dataSha256 <<< "$point")"
-    jq -er .witnessBase64 <<< "$point" | base64 -d > "$dir/witness.dzn"
-    verify_bytes "$dir/witness.dzn" "$(jq -er .witnessSha256 <<< "$point")"
-    objective=$(jq -er .objective <<< "$point")
-    [[ $objective =~ ^-?[0-9]+$ ]]
+    printf '%s' "$dataBase64" | base64 -d > "$dir/source.dzn"
+    verify_bytes "$dir/source.dzn" "$dataHash"
+    printf '%s' "$witnessBase64" | base64 -d > "$dir/witness.dzn"
+    verify_bytes "$dir/witness.dzn" "$witnessHash"
     [[ $(awk -v line="_objective = $objective;" '$0 == line { n++ } END { print n+0 }' "$dir/witness.dzn") == 1 ]]
     sed '/^_objective = /d' "$dir/witness.dzn" > "$dir/point.dzn"
 
@@ -71,8 +85,8 @@ for index in $(jq -er '.points | keys[]' <<< "$request"); do
     printf 'constraint %s != %s;\n' "$objectiveName" "$objective" > "$dir/wrong-objective.mzn"
     compile "$dir" wrong-objective "$dir/wrong-objective.mzn"
     awk '$0 == "constraint bool_eq(false,true);" { rejected=1 } END { exit !rejected }' "$dir/wrong-objective.fzn"
-    jq -c '{name,objective,dataSha256,witnessSha256,status:"valid",objectiveNegation:"rejected"}' <<< "$point"
-done > "$output/receipts.jsonl"
+    printf '%s\t%s\t%s\t%s\tvalid\trejected\n' "$name" "$objective" "$dataHash" "$witnessHash"
+done > "$output/receipts.tsv"
 
 cd "$output"
 find . -type f ! -name SHA256SUMS | LC_ALL=C sort | while IFS= read -r file; do
