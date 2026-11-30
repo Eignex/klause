@@ -116,15 +116,15 @@ internal fun reduceLinearProofScope(
         }
     }
     if (!visit(proof, 0)) return null
+    var condition = root.condition.copy(bools = scope.condition.bools, lower = lower, upper = upper)
+    for (row in rows) condition = condition.integerBound(row)
+    if (condition == scope.condition) return null
     if (implicitPins.isNotEmpty() && !source.allPremises { id, premise ->
             if (!pay(1L, 0L)) false
             else if (premise.integerPinCount == 0 && premise.inequality.supportSize == 1 &&
                 premise.inequality.coefficients.keys.single() in implicitPins) retainPremise(id, premise)
             else true
         }) return null
-    var condition = root.condition.copy(bools = scope.condition.bools, lower = lower, upper = upper)
-    for (row in rows) condition = condition.integerBound(row)
-    if (condition == scope.condition) return null
     val captured = premises?.let { ReducedLinearProof.CapturedPremises(it, premiseWork) }
     return ReducedLinearProof(evidence.copy(scope = scope.copy(condition = condition)), captured, deferred)
 }
