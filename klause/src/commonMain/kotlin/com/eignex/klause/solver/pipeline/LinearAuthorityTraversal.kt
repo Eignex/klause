@@ -91,6 +91,7 @@ internal class LinearAuthorityTraversal(
             MutableIntObjectMap<MutableMap<BigFraction, SearchTheoryAtom>>()
         } else null
     private var branchNameContext: SearchContext? = null
+    private var learnedUnitNamesReady = false
 
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val nameIntegerBranches = propagateRefutations || nameLearnedBranches
@@ -760,6 +761,7 @@ internal class LinearAuthorityTraversal(
 
     private fun applyLearned(match: LinearProofLearning.Match, context: SearchContext): SearchNodeDisposition? {
         if (cancellation()) return null
+        if (nameIntegerBranches && match.missing != null) learnedUnitNamesReady = true
         if (proofLearning == SourceProofLearning.Withheld) {
             observe("numericalProofLearningWithheld")
             return null
@@ -806,7 +808,10 @@ internal class LinearAuthorityTraversal(
             (evidence.derivation as? SourceDerivation.Import)?.evidence?.scope?.condition
         } else null
         val scoped = required?.let { scopedUnitExplanation(context, survivor, it, missing) }
-        val explanation = scoped ?: unitExplanation(context, survivor) ?: return false
+        val explanation = scoped ?: unitExplanation(context, survivor) ?: run {
+            observe("numericalProofCoverageOnlyUnits")
+            return false
+        }
         if (!applyUnit(context, survivor, explanation)) {
             if (current !== origin) path.removeAt(path.lastIndex)
             return false
@@ -818,6 +823,17 @@ internal class LinearAuthorityTraversal(
         if (scoped != null) observe("numericalProofScopedTrailExplanations")
         observe("numericalProofTrailDeductions")
         return true
+    }
+
+    private fun nameSplit(split: CoverageSplit.Integer): Boolean {
+        if (propagateRefutations) return true
+        if (!nameIntegerBranches) return false
+        split.named?.let { return it }
+        // Queued alternatives retain their original decision representation.
+        val named = learnedUnitNamesReady
+        split.named = named
+        if (!named) observe("numericalProofDeferredBranchNames")
+        return named
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
@@ -836,7 +852,7 @@ internal class LinearAuthorityTraversal(
             if (upper != null) {
                 // The opposite child still contributes its refutation to global proof coverage.
                 observe("numericalProofRefutedSiblingSkipped")
-                val atom = if (nameIntegerBranches) integerAtom(context, split.coordinate, split.threshold) else null
+                val atom = if (nameSplit(split)) integerAtom(context, split.coordinate, split.threshold) else null
                 val decision = atom?.let { if (upper) it.positive else it.negative }
                     ?: IntegerAlternative(split.coordinate, split.threshold, upper)
                 return listOf(SearchDecision.Theory(decision))
@@ -852,7 +868,7 @@ internal class LinearAuthorityTraversal(
             } ?: false
         } else false
         if (preferUpper) observe("numericalIncumbentBranchPreferences")
-        if (nameIntegerBranches) {
+        if (nameSplit(split)) {
             return integerAtom(context, split.coordinate, split.threshold)?.alternatives()?.let {
                 if (preferUpper) it.asReversed() else it
             }
@@ -1065,5 +1081,7 @@ private sealed class CoverageSplit(below: SourceCondition, above: SourceConditio
         CoverageSplit(condition.integerBound(row), condition.integerBound(row.adjacentIntegerAbove()))
     class Integer(val coordinate: SourceCoordinate, val threshold: BigFraction, condition: SourceCondition) :
         CoverageSplit(condition.bound(coordinate, threshold, true),
-            condition.bound(coordinate, threshold + BigFraction.ONE, false))
+            condition.bound(coordinate, threshold + BigFraction.ONE, false)) {
+        var named: kotlin.Boolean? = null
+    }
 }
