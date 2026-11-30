@@ -112,18 +112,21 @@ internal fun runNumericalProofReplay(
     val sliceWork = options["proof-slice-work"]?.toLong() ?: 64L
     require(sliceWork > 0L)
     val mode = options.getValue("proof-mode")
+    val deferFirstCutoff = mode == "SecondCutoffReceiver" || mode == "SecondCutoffReceiverWithheld"
     val priority = when (mode) {
         "WholeCutoffRetainPriority" -> FrontierPriorityInheritance.RankAndFifo
         "WholeCutoffRetainRank" -> FrontierPriorityInheritance.Rank
         "WholeCutoffRetainFifo", "WholeCutoffFifoSkipRefuted", "WholeCutoffFifoNamed", "WholeCutoffFifoTrail",
         "WholeCutoffNamedWithheld", "WholeCutoffFifoTrailWithheld", "WholeCutoffFifoTrailCutoffWithheld" ->
             FrontierPriorityInheritance.Fifo
+        "SecondCutoffReceiver", "SecondCutoffReceiverWithheld" -> FrontierPriorityInheritance.Fifo
         else -> null
     }
     val unitMode = when (mode) {
         "WholeCutoffFifoNamed", "WholeCutoffNamedWithheld" -> LinearLearnedUnitMode.Named
         "WholeCutoffFifoTrail", "WholeCutoffFifoTrailWithheld", "WholeCutoffFifoTrailCutoffWithheld" ->
             LinearLearnedUnitMode.Trail
+        "SecondCutoffReceiver", "SecondCutoffReceiverWithheld" -> LinearLearnedUnitMode.Trail
         else -> LinearLearnedUnitMode.Opaque
     }
     val wholeCutoff = mode == "WholeCutoff" || mode == "WholeCutoffWithheld" || priority != null
@@ -161,7 +164,8 @@ internal fun runNumericalProofReplay(
         observeExternalIncumbents = true, useSourceGap = false, allowCutoffProofUnits = !wholeCutoff,
         learnedSurvivorPriority = priority, learnedUnitMode = unitMode,
         skipLearnedRefutedSibling = mode == "WholeCutoffFifoSkipRefuted" || unitMode != LinearLearnedUnitMode.Opaque,
-        withholdCutoffLearning = mode == "WholeCutoffFifoTrailCutoffWithheld",
+        withholdCutoffLearning = mode == "WholeCutoffFifoTrailCutoffWithheld" || mode == "SecondCutoffReceiverWithheld",
+        deferFirstCutoff = deferFirstCutoff,
         cutoffTrace = { stage, proof, receiver, work ->
             val value = ((proof.claim as SourceClaim.Bound).value as SourceValue.Rational).value
             cutoffEvents += "$stage|$slices|$work|$value|${cutoffCondition(proof.scope.condition)}|" +

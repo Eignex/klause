@@ -253,12 +253,32 @@ class LinearProofLearningTest {
             SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence))
     }
 
+    @Test
+    fun `a checked cutoff should wait for a distinct second receiver`() {
+        val local = SourceProofContext(scope, setOf(x, y), emptyMap(), mapOf(x to one))
+        val policy = learning(local, deferFirstCutoff = true)
+        val first = scope.condition.bound(x, one, upper = false)
+        val original = first.bound(y, zero, upper = true)
+        val proof = LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))
+        policy.retain(SourceEvidence(scope.copy(condition = original), SourceClaim.Bound(one), proof))
+
+        assertNull(policy.find(first) { one })
+        assertNull(policy.find(first.copy()) { one })
+
+        val second = first.bound(y, one, upper = false)
+        val match = assertNotNull(policy.find(second) { one })
+        assertEquals(SourceEvidenceCheck.Checked,
+            SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence))
+    }
+
     private fun learning(
         local: SourceProofContext, stop: ExecutionControl = ExecutionControl.Never,
         allowCutoffUnits: Boolean = true,
+        deferFirstCutoff: Boolean = false,
     ): LinearProofLearning {
         val funding = SourceLpFunding(1_000_000L, 1_000_000L).also { it.grant(1_000_000L) }
-        return LinearProofLearning(local, SourceLpBudget(funding = funding), funding, stop, allowCutoffUnits) {}
+        return LinearProofLearning(local, SourceLpBudget(funding = funding), funding, stop, allowCutoffUnits,
+            deferFirstCutoff = deferFirstCutoff) {}
     }
 
     @Test

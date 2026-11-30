@@ -51,7 +51,7 @@ internal object RootMultiplierAdapter : BenchSuite {
                         "WholeCutoffRetainPriority", "WholeCutoffRetainRank", "WholeCutoffRetainFifo",
                         "WholeCutoffFifoSkipRefuted", "WholeCutoffFifoNamed", "WholeCutoffFifoTrail",
                         "WholeCutoffNamedWithheld", "WholeCutoffFifoTrailWithheld",
-                        "WholeCutoffFifoTrailCutoffWithheld"))
+                        "WholeCutoffFifoTrailCutoffWithheld", "SecondCutoffReceiver", "SecondCutoffReceiverWithheld"))
                 require(!case.parameters["param.proof-replay-incumbents"].isNullOrBlank())
             }
         }

@@ -31,6 +31,7 @@ internal class LinearProofLearning(
     private val stop: ExecutionControl,
     private val allowCutoffUnits: Boolean,
     private val cutoffTrace: CutoffTrace? = null,
+    private val deferFirstCutoff: Boolean = false,
     private val observe: (String) -> Unit,
 ) {
     internal class Match internal constructor(
@@ -55,6 +56,7 @@ internal class LinearProofLearning(
         var rejected = false
         var unitOffered = false
         var wholeMatched = false
+        var firstCutoffReceiver: SourceCondition? = null
         var visited = 0L
         val checked: Boolean get() = unchecked == null && !rejected
     }
@@ -310,7 +312,17 @@ internal class LinearProofLearning(
             val stage = if (cached) "cached" else if (checked) "checked" else "declined"
             cutoffTrace?.invoke(stage, entry.proof, condition, spent)
         }
-        if (!checked || !pay(1L, bytes)) return null
+        if (!checked) return null
+        if (deferFirstCutoff && entry.kind == LearnedKind.SourceCutoff && missing == null && !entry.wholeMatched) {
+            val first = entry.firstCutoffReceiver
+            if (first == null || first == condition) {
+                entry.firstCutoffReceiver = condition
+                cutoffTrace?.invoke("await-distinct", entry.proof, condition, spent)
+                observe("numericalProofLearningAwaitDistinctCutoffReceiver")
+                return null
+            }
+        }
+        if (!pay(1L, bytes)) return null
         val derivation = if (entry.kind == LearnedKind.SourceCutoff) SourceBoundImport(entry.proof)
         else SourceDerivation.Import(entry.proof)
         val proved = missing?.let { condition.bound(it.coordinate, it.endpoint, it.upper) } ?: condition
