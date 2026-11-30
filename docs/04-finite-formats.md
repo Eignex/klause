@@ -118,8 +118,8 @@ declared domains stay intact. Tuple exceptions and tuple reification attributes
 are unsupported and raise `UnsupportedXcsp3Exception`.
 
 Scalar `allDifferent` retains one native relation, including excepted values and
-wide finite domains. Matrix rows and columns use the same span-independent path;
-fewer than two positions impose no constraint.
+wide finite domains. Matrix rows and columns use the same span-independent path.
+A single position imposes no constraint, and an empty list or matrix is rejected.
 
 ### Expressions and selection
 
