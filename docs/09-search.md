@@ -231,7 +231,9 @@ scope. Infeasibility units can miss one bound and use two anchors when
 available. The invocation restrictions are
 checked before a match publishes evidence. An objective-bound candidate keeps
 the cited premise identifiers and captures their rows on its first applicable
-lookup. A candidate pays for a reduced-scope check over the cited source
+lookup. Proofs that retain the full branch scope are discarded before
+collecting source premises for implicit pins. A retained candidate pays
+for a reduced-scope check over the cited source
 premises on that lookup. A successful check is reused on subsequent matches.
 Two indexed sides keep a proof
 visible when one bound is absent. The traversal closes a region that implies
