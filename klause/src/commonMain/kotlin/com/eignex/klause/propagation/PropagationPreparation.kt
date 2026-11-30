@@ -16,6 +16,7 @@ internal class PropagationPreparation(
     private val costAware: Boolean = false,
     private val reasonPreflight: Boolean = false,
     private val retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
+    private val rootAtomicCancellation: ExecutionControl? = null,
 ) {
     private val projections = PropagationProblem.preparation(problem)
     private var projection: PropagationProblem? = null
@@ -52,6 +53,8 @@ internal class PropagationPreparation(
                 it.historicalTableReasons = historicalTables
                 if (costAware) it.propagationSchedule = PropagationSchedule()
                 it.reasonPreflight = reasonPreflight
+                val terminal = rootAtomicCancellation
+                if (terminal != null) it.setRootAtomicCancellation(terminal)
                 it.installRetainedRootClauses(retainedRootClauses)
                 states = null
             }

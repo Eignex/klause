@@ -25,6 +25,8 @@ import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.klause.propagation.seedConflictFactor
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solver.differenceFragmentOf
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.StopPolling
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -345,6 +347,33 @@ class DifferenceSystemPropagatorTest {
 
         assertTrue(pauses > 0)
         assertTrue(completed)
+        assertEquals(false, state.boolValues[second])
+    }
+
+    @Test
+    fun `a relative extent cap should finish its atomic work past a temporary root stop`() {
+        val input = relativeExtent()
+        val projection = PropagationProblem(input.problem.bake().withDifferenceSystem())
+        val state = PropagationState(projection, Assumptions.None)
+        val width = input.intVarsByName.getValue("width")
+        val first = input.boolVarsByName.getValue("first")
+        val second = input.boolVarsByName.getValue("second")
+        state.setRootAtomicCancellation(ExecutionControl.Never)
+        assertTrue(state.pinBool(first, true))
+        assertTrue(state.tightenIntMax(width, 10L))
+        state.beginRootFixpoint().forEach { }
+        var grants = 0
+
+        while (state.rootFixpointPending && grants++ < 32) {
+            val end = state.work + 8L
+            val slice = object : ExecutionControl() {
+                override val stopPolling = StopPolling(1)
+                override fun isCancelled(): Boolean = state.work >= end
+            }
+            assertNull(state.advanceRootFixpoint(slice))
+        }
+
+        assertFalse(state.rootFixpointPending)
         assertEquals(false, state.boolValues[second])
     }
 

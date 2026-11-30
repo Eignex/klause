@@ -725,7 +725,8 @@ origin to the linked finish. The graph retracts relaxed bounds before asserting
 new arcs. A path or cycle through a dimension arc cites its live upper bound and
 retains the defining affine row in the conflict core. An interrupted insertion
 restores the previous graph. Rebuilding the potential from active arcs keeps
-its arithmetic in range across many retractions.
+its arithmetic in range across many retractions. Root satisfaction preparation
+checks the slice between graph updates and polls the solve lifetime inside them.
 
 When a linear row adds two extent maxima and their absolute difference with
 the same coefficient, the sum is twice the larger maximum. The stable
