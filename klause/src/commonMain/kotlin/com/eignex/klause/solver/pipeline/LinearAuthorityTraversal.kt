@@ -626,7 +626,8 @@ internal class LinearAuthorityTraversal(
         reliability?.let { policy ->
             policy.beginObservation()
             if (parentSplit != null && reliabilityParent != null) {
-                policy.observeChild(reliabilityParent, current === parentSplit.below, queried.bound, current.condition,
+                if (result.bound?.claim != queried.bound?.claim) observe("numericalReliabilityRetainedChildBound")
+                policy.observeChild(reliabilityParent, current === parentSplit.below, result.bound, current.condition,
                     current.childQueryWork)
             }
         }
