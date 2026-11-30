@@ -726,6 +726,14 @@ excluded before all discrete columns are fixed. A consistent graph supplies no m
 source checks remain. See
 [finite real propagation](17-theories.md#finite-real-propagation).
 
+At a finite sweep head, a path from a rectangle's linked finish to its origin
+bounds their difference before either endpoint is fixed. The defining affine row
+turns that bound into a live minimum dimension. Other columns with an exact affine
+definition from the same endpoints share the path. Path guards explain each
+tightening, and the corresponding defining rows remain premises of conflict cores.
+Extents share the guarded edge queries. Only heads with open guards consume the
+guard-head allowance.
+
 ### Selected propagation projections
 
 `PropagationProjectionProvider` selects a source-bound factory and its filtering and
@@ -828,6 +836,12 @@ selectors isolate solves that share a projection.
 Each fresh finite selector receives its native-session attachment before search
 and LP branch proposals; the attachment can precede root initialization.
 
+The SAT-optimized backtrack arm biases its random fallback split in finite
+optimization toward the lower half of an affine end variable when it bounds a
+variable-size Diffn box with positive live minimum dimensions. Propagation
+preparation indexes the linked boxes once. Saved phases, LP proposals and
+incumbent replay keep their priority. Both sides of the split remain available.
+
 Sort computes strongly connected components of the matching intersection graph on
 each fire. Component offsets delimit slices of one member array. The lower-bound
 pass reads each slice in ascending position order and the upper-bound pass reads
@@ -892,10 +906,28 @@ the shared literal. Only identical literals are grouped: complementary and disti
 literals are checked separately. Groups are fixed when the propagator is built, so
 a factor without a repeated literal does no extra work.
 
-Diffn's constant-size sweep filters positive-area compulsory parts. Strict boxes
-with a zero dimension also receive the pairwise separation check, so the sweep's
-empty-area shortcut cannot admit an invalid complete assignment. Non-strict boxes
-with a zero dimension impose no overlap restriction.
+Diffn sweeps both origin axes against positive-area compulsory parts at the live
+minimum dimensions. The variable-size sweep also uses origin ranges that force
+overlap for every placement of an obstacle. This expansion requires fixed values
+for origins with shared roles within a factor. When a forced strict order would
+tighten a shared origin using a bound established by Diffn, the sweep checks
+for a cycle of forced orders. Such a conflict cites the bounds and minimum sizes
+that exclude the other separations. Bound reasons reconstruct the blocked ranges at the
+deduction's trail position and cite the origin bounds and size minima of the moving
+box and its obstacles. The variable-size pairwise check detects forced overlap
+even when neither box has a compulsory part. Strict boxes with a zero dimension
+still require pairwise separation. A zero dimension exempts a non-strict box from
+overlap.
+
+An unconditional unit-coefficient row can express an axis end as an affine
+view of a variable or bound the sum of its origin and size directly. The stable
+propagation projection follows either form through a constant offset on the
+dimension. The sweep uses the strongest end bound available. For the moving
+rectangle, an end bound can rule out finishing before an obstacle. The
+shared-order check also uses end bounds to exclude other separations. End
+variables participate in wakeups, deduction levels and historical explanations.
+Conflict cores retain the defining rows for both linked ends and constant
+floors.
 
 Minimizing a single integer variable over scheduling globals raises its root lower
 bound by a strip-energy floor. Chains of two-variable unit-coefficient rows and

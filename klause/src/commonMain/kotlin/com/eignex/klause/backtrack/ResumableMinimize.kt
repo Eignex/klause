@@ -705,6 +705,7 @@ internal class ResumableMinimize(
         brancher = BacktrackBrancher(
             session, params, sink, restart, LpGuidedBranching(), nativeConflict = { cp.lastConflict },
             leafColumns = params.leafColumns(session, objective),
+            preferCompactDiffnEnds = true,
         ).also {
             cp.propagationObserver = it::onPropagation
             cp.cascadeConflictObserver = it::onCascadeConflict
