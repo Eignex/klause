@@ -366,6 +366,10 @@ internal class LinearAuthorityTraversal(
                         observe(if (applied) "numericalReliabilityCommittedFirstChildChanges"
                         else "numericalReliabilityCommittedFirstChildWithheld")
                     }
+                    if (split.reliabilityCheckedChallengerAdvice) {
+                        observe(if (applied) "numericalReliabilityCommittedCheckedChallengerChanges"
+                        else "numericalReliabilityCommittedCheckedChallengerWithheld")
+                    }
                     split.reliabilityAdviceApplied = null
                 }
                 if (bound.upper) split.below else split.above
@@ -690,6 +694,7 @@ internal class LinearAuthorityTraversal(
                     split.reliabilitySideAdvice = recommendation.fromSideProbe
                     split.reliabilityReferenceAdvice = recommendation.fromReferenceProbe
                     split.reliabilityFirstChildAdvice = recommendation.fromFirstChild
+                    split.reliabilityCheckedChallengerAdvice = recommendation.fromCheckedChallenger
                 }
             }
             observe("numericalFractionalSplits")
@@ -946,5 +951,6 @@ private sealed class CoverageSplit(below: SourceCondition, above: SourceConditio
         var reliabilitySideAdvice = false
         var reliabilityReferenceAdvice = false
         var reliabilityFirstChildAdvice = false
+        var reliabilityCheckedChallengerAdvice = false
     }
 }

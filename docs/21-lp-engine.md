@@ -537,7 +537,9 @@ pair and reserves subsequent pair grants for comparisons with an available
 forecast. If a history-backed probe exhausts its grant before completing a child,
 a local reference comparison waits for a recent checked child bound on the
 source-order coordinate and uses the exhausted work to estimate a grant for
-both directions. An internal aggregate branch policy, disabled by default, can split on
+both directions. While the source-order coordinate has no checked history,
+a challenger with reliable checked gain estimates in both directions can guide
+the split after probe exhaustion. An internal aggregate branch policy, disabled by default, can split on
 a primitive integer direction from paired active rows whose
 feasible activity lies strictly between adjacent integers. The two aggregate split
 restrictions stay in the coverage tree and the original-source checker; neither

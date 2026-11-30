@@ -133,6 +133,9 @@ internal class LinearReliabilityBranching(
         fun hasFreshCheckedHistory(stamp: Long): Boolean =
             down.hasFreshCheckedHistory(stamp) || up.hasFreshCheckedHistory(stamp)
 
+        fun hasReliableCheckedDirections(stamp: Long): Boolean =
+            down.checkedReliable(stamp) && up.checkedReliable(stamp)
+
         fun missingSide(stamp: Long): Boolean? = when {
             down.checkedReliable(stamp) && up.canProbe(stamp) -> false
             up.checkedReliable(stamp) && down.canProbe(stamp) -> true
@@ -149,6 +152,7 @@ internal class LinearReliabilityBranching(
         val fromSideProbe: Boolean,
         val fromReferenceProbe: Boolean,
         val fromFirstChild: Boolean,
+        val fromCheckedChallenger: Boolean,
     )
 
     private val history = MutableIntObjectMap<History>()
@@ -240,6 +244,7 @@ internal class LinearReliabilityBranching(
         var recommendationOrigin = "RecommendationsFromHistory"
         var fromSideProbe = false
         var fromReferenceProbe = false
+        var fromCheckedChallenger = false
         fun corroborateSide(probe: LinearSideProbe) {
             val candidate = measureSide(candidates, baselineForecast, bestForecast != null, probe) ?: return
             recommendationOrigin = "RecommendationsAfterSideProbe"
@@ -293,6 +298,11 @@ internal class LinearReliabilityBranching(
         ) {
             if (!hasCheckedHistory(baseline)) {
                 observe("ReferenceProbeDeferredWithoutCheckedHistory", 1L)
+                val challenger = checkNotNull(best)
+                if (history[challenger.first.id]?.hasReliableCheckedDirections(stamp) == true) {
+                    recommendationOrigin = "RecommendationsFromCheckedChallenger"
+                    fromCheckedChallenger = true
+                }
             } else measureReference(baseline, probe)?.let {
                 // These gains compare the siblings of this split only.
                 baselineForecast = it
@@ -301,11 +311,11 @@ internal class LinearReliabilityBranching(
             }
         }
         val selected = bestForecast ?: return null
-        if (!selected.separatedFrom(baselineForecast) || cancellation()) return null
+        if ((!fromCheckedChallenger && !selected.separatedFrom(baselineForecast)) || cancellation()) return null
         if (!pay(1L, 64L)) return null
         observe(recommendationOrigin, 1L)
         return Recommendation(checkNotNull(best), fromSideProbe, fromReferenceProbe,
-            selected.fromFirstChild || baselineForecast?.fromFirstChild == true)
+            selected.fromFirstChild || baselineForecast?.fromFirstChild == true, fromCheckedChallenger)
     }
 
     private fun observeSideComparison(phase: String, baseline: Forecast?, challenger: Forecast?) {

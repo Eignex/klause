@@ -280,7 +280,7 @@ class LinearReliabilityBranchingTest {
     }
 
     @Test
-    fun `a local reference should wait for a checked source order child`() {
+    fun `a checked challenger should guide a cold source order alternative after probe exhaustion`() {
         val policy = policy(checkedReference = false)
         val baseline = candidates[0]
         val challenger = candidates[1]
@@ -303,7 +303,8 @@ class LinearReliabilityBranchingTest {
         }
 
         policy.beginObservation()
-        assertNull(policy.recommend(candidates, reference))
+        val advice = assertNotNull(policy.recommend(candidates, reference))
+        assertEquals(challenger, advice.candidate)
         observeChild(policy, baseline, upper = true, 1L)
 
         assertEquals(challenger, policy.recommend(candidates, reference)?.candidate)
