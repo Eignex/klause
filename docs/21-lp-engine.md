@@ -43,8 +43,9 @@ adjacent integer bounds of at most two structural columns. Each child is an immu
 bound-state fork of the parent; one private owner adopts the siblings in turn,
 starting from the parent basis and sharing its immutable CSC and row views, and
 declines unsafe refreshes instead of rebuilding the shared matrix. The parent state,
-optimum and factors stay untouched. Every direction needs a complete optimal solve
-and a finite nonnegative gain, or the whole comparison is withheld. These estimates
+optimum and factors stay untouched. A caller that already has one direction can
+request just the missing sibling at the same current optimum. Every requested
+direction needs a complete optimal solve and a finite nonnegative gain. These estimates
 train no history and supply no pruning or certificate authority. Projection,
 construction, scaling and the floating solves share one positive caller allowance;
 an exhausted grant is never passed on as the floating API's unbounded zero.

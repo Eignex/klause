@@ -400,22 +400,47 @@ class LpDirectionalProbesTest {
 
     @Test
     fun `numerical probes should finish the nearer side before a farther infeasible side`() {
-        val builder = LpBuilder()
-        val column = builder.addVar(0, 2, cost = 1L)
-        builder.addRow(intArrayOf(column), longArrayOf(4L), Relation.GE, 3L)
-        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            .ownerWorkingModel())
-
+        val model = nearSideModel()
         RevisedSimplex(model).use { solver ->
             assertTrue(assertNotNull(solver.solve()).optimal)
             var completed = 0
 
-            val gains = solver.directionalGains(model, intArrayOf(column), longArrayOf(0L),
+            val gains = solver.directionalGains(model, intArrayOf(0), longArrayOf(0L),
                 100_000L, ExecutionControl.Never) { completed += it.completed }
 
             assertNull(gains)
             assertEquals(1, completed)
         }
+    }
+
+    @Test
+    fun `a requested sibling can report its gain when the other sibling is infeasible`() {
+        val model = nearSideModel()
+        RevisedSimplex(model).use { solver ->
+            assertTrue(assertNotNull(solver.solve()).optimal)
+            val before = solver.lastMetrics
+            var completed = 0
+            var charged = 0L
+
+            val gain = solver.directionalGain(model, LpProbeBranch(0, 0L, upper = false),
+                100_000L, ExecutionControl.Never) {
+                completed += it.completed
+                charged += it.work
+            }
+
+            assertEquals(0.25, assertNotNull(gain), 1e-7)
+            assertEquals(1, completed)
+            assertTrue(charged in 1L..100_000L)
+            assertEquals(before, solver.lastMetrics)
+        }
+    }
+
+    private fun nearSideModel(): LpModel {
+        val builder = LpBuilder()
+        val column = builder.addVar(0, 2, cost = 1L)
+        builder.addRow(intArrayOf(column), longArrayOf(4L), Relation.GE, 3L)
+        return assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            .ownerWorkingModel())
     }
 
     @Test

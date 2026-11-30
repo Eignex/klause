@@ -323,6 +323,10 @@ internal class LinearAuthorityTraversal(
                 split.reliabilityAdviceApplied?.let { applied ->
                     observe(if (applied) "numericalReliabilityCommittedChanges"
                     else "numericalReliabilityCommittedWithheld")
+                    if (split.reliabilitySideAdvice) {
+                        observe(if (applied) "numericalReliabilityCommittedSideChanges"
+                        else "numericalReliabilityCommittedSideWithheld")
+                    }
                     split.reliabilityAdviceApplied = null
                 }
                 if (bound.upper) split.below else split.above
@@ -607,18 +611,26 @@ internal class LinearAuthorityTraversal(
             }
             val recommendation = if (result.objectiveRelaxationSplit && queried.bound != null) {
                 reliability?.let { policy ->
-                    val probe: LinearDirectionalProbe? = if (!pointCuts && !pause()) {
+                    val canProbe = !pointCuts && !pause()
+                    val probe: LinearDirectionalProbe? = if (canProbe) {
                         { candidates, work, token, report ->
                             authority.directionalGains(branch, useGuidance && useCuts, candidates, work,
                                 token.includingStop(probeStop), report)
                         }
                     } else null
-                    policy.recommend(result.fractional, probe)
+                    val sideProbe: LinearSideProbe? = if (canProbe) {
+                        { candidate, upper, work, token, report ->
+                            authority.directionalGain(branch, useGuidance && useCuts, candidate, upper, work,
+                                token.includingStop(probeStop), report)
+                        }
+                    } else null
+                    policy.recommend(result.fractional, probe, sideProbe)
                 }
             } else null
             if (cancellation()) return SearchNodeDisposition.Indeterminate
             val applied = recommendation != null && reliabilityBranching == SourceReliabilityBranching.Automatic
-            val candidate = if (applied) recommendation else if (supportBranching != null && numericalFeedback != null)
+            val candidate = if (applied) checkNotNull(recommendation).candidate
+            else if (supportBranching != null && numericalFeedback != null)
                 supportBranching.select(numericalFeedback, result.fractional, cancellation)
             else result.fractional.firstOrNull()
             val selected = candidate?.floorSplit() ?: (coordinate to threshold)
@@ -630,7 +642,10 @@ internal class LinearAuthorityTraversal(
                 if (candidate != null && result.objectiveRelaxationSplit) {
                     split.reliabilityParent = reliability?.parent(candidate, queried.bound, current.condition)
                 }
-                if (recommendation != null) split.reliabilityAdviceApplied = applied
+                if (recommendation != null) {
+                    split.reliabilityAdviceApplied = applied
+                    split.reliabilitySideAdvice = recommendation.fromSideProbe
+                }
             }
             observe("numericalFractionalSplits")
             return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
@@ -883,5 +898,6 @@ private sealed class CoverageSplit(below: SourceCondition, above: SourceConditio
             condition.bound(coordinate, threshold + BigFraction.ONE, false)) {
         var reliabilityParent: LinearReliabilityBranching.Parent? = null
         var reliabilityAdviceApplied: kotlin.Boolean? = null
+        var reliabilitySideAdvice = false
     }
 }

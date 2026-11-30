@@ -7,15 +7,21 @@ import com.eignex.klause.lp.engine.LpDirectionalGain
 import com.eignex.klause.lp.engine.LpProbeDecline
 import com.eignex.klause.lp.engine.LpProbeGainSample
 import com.eignex.klause.lp.engine.LpProbeMetrics
+import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
+import com.eignex.klause.solver.evidence.SourceDerivation
+import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceObjective
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class LinearReliabilityBranchingTest {
@@ -23,10 +29,10 @@ class LinearReliabilityBranchingTest {
     private val candidates = List(2) { SourceCoordinate(SourceCoordinate.Kind.Integer, it) to half }
     private val low = LpDirectionalGain(1.0, 1.0)
     private val high = LpDirectionalGain(3.0, 3.0)
+    private val scope = SourceScope(SourceRevision("branches", "exact"),
+        objective = SourceObjective("cost", ObjectiveSense.MINIMIZE))
 
     private fun policy(ordinaryWork: Long = 8_000_000L): LinearReliabilityBranching {
-        val scope = SourceScope(SourceRevision("branches", "exact"),
-            objective = SourceObjective("cost", ObjectiveSense.MINIMIZE))
         val funding = SourceLpFunding(20_000_000L, 100_000_000L).also {
             it.charge(ordinaryWork)
             it.grant(10_000_000L)
@@ -49,7 +55,7 @@ class LinearReliabilityBranchingTest {
         assertNull(policy.recommend(candidates, probe))
         policy.beginObservation()
 
-        assertEquals(candidates[1], policy.recommend(candidates, probe))
+        assertEquals(candidates[1], policy.recommend(candidates, probe)?.candidate)
     }
 
     @Test
@@ -71,7 +77,7 @@ class LinearReliabilityBranchingTest {
         assertNull(policy.recommend(candidates, probe))
         policy.beginObservation()
 
-        assertEquals(candidates[1], policy.recommend(candidates, baselineOnly))
+        assertEquals(candidates[1], policy.recommend(candidates, baselineOnly)?.candidate)
     }
 
     @Test
@@ -90,6 +96,56 @@ class LinearReliabilityBranchingTest {
         }
 
         assertEquals(1, attempts)
+    }
+
+    @Test
+    fun `a missing side can change advice after two distinct parents`() {
+        val policy = policy()
+        val baseline = candidates[0]
+        val challenger = candidates[1]
+        repeat(2) {
+            policy.beginObservation()
+            observeChild(policy, baseline, upper = true, 1L)
+            observeChild(policy, baseline, upper = false, 1L)
+            observeChild(policy, challenger, upper = true, 3L)
+        }
+        val exhausted: LinearDirectionalProbe = { _, _, _, report ->
+            report(LpProbeMetrics(32L, 8_192L, 1, LpProbeDecline.ALLOWANCE))
+            null
+        }
+        var attempts = 0
+        val single: LinearSideProbe = { candidate, upper, _, _, report ->
+            assertEquals(challenger, candidate)
+            assertFalse(upper)
+            report(LpProbeMetrics(32L, 32L, 1))
+            attempts++
+            3.0
+        }
+
+        assertNull(policy.recommend(candidates, exhausted, single))
+        policy.beginObservation()
+        assertNull(policy.recommend(candidates, exhausted, single))
+        assertNull(policy.recommend(candidates, exhausted, single))
+        policy.beginObservation()
+
+        val advice = assertNotNull(policy.recommend(candidates, exhausted, single))
+        assertEquals(challenger, advice.candidate)
+        assertEquals(true, advice.fromSideProbe)
+        assertEquals(2, attempts)
+    }
+
+    private fun observeChild(
+        policy: LinearReliabilityBranching, candidate: LinearFractionalCoordinate, upper: Boolean, value: Long,
+    ) {
+        val coordinate = candidate.first
+        fun bound(value: Long, condition: SourceCondition): SourceEvidence =
+            SourceEvidence(
+                scope.copy(condition = condition), SourceClaim.Bound(SourceValue.Rational(BigFraction.ofLong(value))),
+                SourceDerivation.Assumption(coordinate, upper),
+            )
+        val parent = assertNotNull(policy.parent(candidate, bound(0L, scope.condition), scope.condition))
+        val condition = scope.condition.bound(coordinate, BigFraction.ofLong(if (upper) 0L else 1L), upper)
+        policy.observeChild(parent, upper, bound(value, condition), condition)
     }
 
     @Test

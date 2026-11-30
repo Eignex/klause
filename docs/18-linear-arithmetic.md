@@ -311,8 +311,10 @@ and preserves down and up gain labels when it reuses that owner for the other si
 Completed pairs supply ranking samples even if a later candidate exhausts the batch.
 The second pair opens only if the remaining grant covers the first pair's
 measured solve work.
-A probe that exhausts its grant without a completed pair retires optional
-probing for the invocation. Two distinct parent
+A probe that exhausts its grant without a completed pair retires pair
+probing for the invocation. A later candidate with one recent, reliable
+checked direction can still probe its missing side within the same
+cumulative work allowance. Two distinct parent
 observations are required for a stable direction. The policy changes the split
 when the challenger’s estimated lower score exceeds the baseline’s estimated
 upper score. The regular traversal owns each child's coverage, strict source

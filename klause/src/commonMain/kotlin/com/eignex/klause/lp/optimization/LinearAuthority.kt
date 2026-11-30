@@ -7,6 +7,7 @@ import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpDirectionalGain
+import com.eignex.klause.lp.engine.LpProbeBranch
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpVerdict
@@ -109,9 +110,7 @@ internal class LinearAuthority(
         val splits = LongArray(candidates.size)
         for ((index, candidate) in candidates.withIndex()) {
             if (cancellation()) return null
-            columns[index] = prepared.coordinates.binarySearch {
-                if (it.kind == SourceCoordinate.Kind.Integer) it.id.compareTo(candidate.first.id) else 1
-            }
+            columns[index] = prepared.directionalColumn(candidate.first)
             if (columns[index] < 0) return null
             val split = candidate.floorSplit().second.num
             if (!split.fitsLong()) return null
@@ -119,6 +118,23 @@ internal class LinearAuthority(
         }
         return lp.directionalGains(columns, splits, allowance, cancellation, observe)
     }
+
+    fun directionalGain(
+        source: SourceProofContext, cuts: Boolean, candidate: Pair<SourceCoordinate, BigFraction>,
+        upper: Boolean, allowance: Long, cancellation: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+    ): Double? {
+        val prepared = query?.takeIf { it.matches(source, cuts = cuts) } ?: return null
+        if (cancellation()) return null
+        val column = prepared.directionalColumn(candidate.first)
+        val split = candidate.floorSplit().second.num
+        if (column < 0 || !split.fitsLong()) return null
+        return lp.directionalGain(LpProbeBranch(column, split.toLongExact(), upper), allowance, cancellation, observe)
+    }
+
+    private fun LinearAuthorityQuery.directionalColumn(coordinate: SourceCoordinate): Int =
+        coordinates.binarySearch {
+            if (it.kind == SourceCoordinate.Kind.Integer) it.id.compareTo(coordinate.id) else 1
+        }
     private var pointPolicy: LinearAuthorityPointCuts? = null
     private var pointFamily: LinearAuthorityTemplate? = null
     private var pointFallback: LinearAuthorityTemplate? = null

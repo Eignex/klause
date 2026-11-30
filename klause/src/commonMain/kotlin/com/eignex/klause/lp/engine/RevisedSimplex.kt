@@ -2215,8 +2215,29 @@ internal class RevisedSimplex(
         allowance: Long,
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
-    ): List<LpDirectionalGain>? {
-        fun decline(reason: LpProbeDecline): List<LpDirectionalGain>? {
+    ): List<LpDirectionalGain>? = queryDirectionalGains(pointModel, columns, splits, allowance, token, observe) {
+        probes, available -> probes.run(columns, splits, available, token, observe)
+    }
+
+    override fun directionalGain(
+        pointModel: LpModel,
+        branch: LpProbeBranch,
+        allowance: Long,
+        token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+    ): Double? = queryDirectionalGains(pointModel, intArrayOf(branch.column), longArrayOf(branch.split),
+        allowance, token, observe) { probes, available -> probes.runSide(branch, available, token, observe) }
+
+    private fun <T> queryDirectionalGains(
+        pointModel: LpModel,
+        columns: IntArray,
+        splits: LongArray,
+        allowance: Long,
+        token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+        run: (LpDirectionalProbes, Long) -> T?,
+    ): T? {
+        fun decline(reason: LpProbeDecline): T? {
             observe(LpProbeMetrics(0L, 0L, 0, reason))
             return null
         }
@@ -2254,7 +2275,7 @@ internal class RevisedSimplex(
         val copyWork = copy?.let { it.additionalWork + 6L * m + 64L } ?: 0L
         val valueWork = if (copy != null) probeValueWork(pointModel, basis, columns) else 0L
         val sourceNumerical = numerical
-        return LpDirectionalProbes(state, basis, parentObjective,
+        val probes = LpDirectionalProbes(state, basis, parentObjective,
             sourceView = sourceNumerical, orderPreparation = orderWork, factorPreparation = copyWork,
             factorEntries = copy?.entries ?: 0L,
             factorEntryLimit = pricing.basisEntryLimit,
@@ -2274,7 +2295,8 @@ internal class RevisedSimplex(
                 reuseProbeValues = reuseProbeValues).also {
                 if (valueWork > 0L) it.seedProbeValues(this@RevisedSimplex, pointModel, sourceNumerical, basis)
             }
-        }.run(columns, splits, allowance - scan, token, observe)
+        }
+        return run(probes, allowance - scan)
     }
 
     internal fun boundProbeWork(allowance: Long) {

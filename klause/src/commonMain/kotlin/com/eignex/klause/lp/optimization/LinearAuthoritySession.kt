@@ -18,6 +18,7 @@ import com.eignex.klause.lp.engine.LpDirectionalGain
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpProbeBranch
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpProjectionMeter
 import com.eignex.klause.lp.engine.LpRootGuidance
@@ -293,6 +294,15 @@ internal class LinearAuthoritySession(
         val current = owner ?: return null
         val pointModel = current.state.ownerWorkingModel(LpProjectionMeter(1L, 0L, cancellation)) ?: return null
         return current.directionalGains(pointModel, columns, splits, allowance, cancellation, observe)
+    }
+
+    fun directionalGain(
+        branch: LpProbeBranch, allowance: Long, cancellation: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+    ): Double? {
+        val current = owner ?: return null
+        val pointModel = current.state.ownerWorkingModel(LpProjectionMeter(1L, 0L, cancellation)) ?: return null
+        return current.directionalGain(pointModel, branch, allowance, cancellation, observe)
     }
 
     private fun retireOwner() {

@@ -314,7 +314,26 @@ internal class LpScopedSolver(
         allowance: Long,
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
-    ): List<LpDirectionalGain>? {
+    ): List<LpDirectionalGain>? = directionalQuery(pointModel, token, observe) {
+        it.directionalGains(pointModel, columns, splits, allowance, token, observe)
+    }
+
+    fun directionalGain(
+        pointModel: LpModel,
+        branch: LpProbeBranch,
+        allowance: Long,
+        token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+    ): Double? = directionalQuery(pointModel, token, observe) {
+        it.directionalGain(pointModel, branch, allowance, token, observe)
+    }
+
+    private inline fun <T> directionalQuery(
+        pointModel: LpModel,
+        token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+        query: (LpDirectionalProbeSolver) -> T?,
+    ): T? {
         val reason = when {
             token() -> LpProbeDecline.CANCELLED
             closed -> LpProbeDecline.OWNER
@@ -328,9 +347,7 @@ internal class LpScopedSolver(
             return null
         }
         val current = solver as LpDirectionalProbeSolver
-        val values = current.directionalGains(
-            pointModel, columns, splits, allowance, token, observe,
-        )
+        val values = query(current)
         if (values != null) {
             val changed = when {
                 token() -> LpProbeDecline.CANCELLED

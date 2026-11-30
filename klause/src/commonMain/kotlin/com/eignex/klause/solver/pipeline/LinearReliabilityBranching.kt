@@ -34,6 +34,10 @@ internal typealias LinearDirectionalProbe = (
     List<LinearFractionalCoordinate>, Long, ExecutionControl, (LpProbeMetrics) -> Unit,
 ) -> List<LpDirectionalGain>?
 
+internal typealias LinearSideProbe = (
+    LinearFractionalCoordinate, Boolean, Long, ExecutionControl, (LpProbeMetrics) -> Unit,
+) -> Double?
+
 internal class LinearReliabilityBranching(
     private val scope: SourceScope,
     private val budget: SourceLpBudget,
@@ -45,9 +49,13 @@ internal class LinearReliabilityBranching(
         val checked = LpDirectionalSamples()
         val probed = LpDirectionalSamples()
 
-        fun reliable(stamp: Long): LpDirectionalSamples? {
+        fun checkedReliable(stamp: Long): Boolean {
             checked.expire(stamp, HISTORY_AGE)
-            if (checked.stable) return checked
+            return checked.stable
+        }
+
+        fun reliable(stamp: Long): LpDirectionalSamples? {
+            if (checkedReliable(stamp)) return checked
             probed.expire(stamp, HISTORY_AGE)
             return probed.takeIf { it.stable }
         }
@@ -56,11 +64,21 @@ internal class LinearReliabilityBranching(
     private class History {
         val down = Direction()
         val up = Direction()
+
+        fun direction(upper: Boolean): Direction = if (upper) down else up
+
+        fun missingSide(stamp: Long): Boolean? = when {
+            down.checkedReliable(stamp) && up.reliable(stamp) == null -> false
+            up.checkedReliable(stamp) && down.reliable(stamp) == null -> true
+            else -> null
+        }
     }
 
     internal class Parent(
         val coordinate: SourceCoordinate, val value: BigFraction, val fraction: Double,
     )
+
+    internal class Recommendation(val candidate: LinearFractionalCoordinate, val fromSideProbe: Boolean)
 
     private val history = MutableIntObjectMap<History>()
     private var stamp = 0L
@@ -101,7 +119,8 @@ internal class LinearReliabilityBranching(
 
     fun recommend(
         candidates: List<LinearFractionalCoordinate>, probe: LinearDirectionalProbe?,
-    ): LinearFractionalCoordinate? {
+        sideProbe: LinearSideProbe? = null,
+    ): Recommendation? {
         if (candidates.size < 2 || !pay(8L)) return null
         val baseline = candidates.first()
         val baselineFraction = fraction(baseline)
@@ -130,28 +149,79 @@ internal class LinearReliabilityBranching(
                 }
             }
         }
-        val measured = probe?.let {
-            if (bestForecast?.separatedFrom(baselineForecast) == true) return@let null
-            val missingBaseline = baselineForecast == null
-            val challenger = cold
-            if (challenger == null && (!missingBaseline || best == null)) return@let null
-            val wanted = if (!missingBaseline) listOf(checkNotNull(challenger))
-            else if (challenger == null) listOf(baseline) else listOf(challenger, baseline)
-            measure(wanted, it)?.let { wanted.zip(it) }
-        }
-        measured?.forEach { (candidate, values) ->
-            val fraction = fraction(candidate)
-            if (!retainProbe(candidate.first, fraction, values)) return@forEach
-            val forecast = prediction(candidate.first, fraction) ?: return@forEach
+        fun refreshForecast(candidate: LinearFractionalCoordinate) {
+            val forecast = prediction(candidate.first, fraction(candidate)) ?: return
             if (candidate === baseline) baselineForecast = forecast
             else if (forecast.floor > (bestForecast?.floor ?: Double.NEGATIVE_INFINITY)) {
                 best = candidate
                 bestForecast = forecast
             }
         }
+        var recommendationOrigin = "RecommendationsFromHistory"
+        var fromSideProbe = false
+        if (bestForecast?.separatedFrom(baselineForecast) != true && (probe != null || sideProbe != null)) {
+            val missingBaseline = baselineForecast == null
+            val challenger = cold
+            if (challenger != null || (missingBaseline && best != null)) {
+                val wanted = if (!missingBaseline) listOf(checkNotNull(challenger))
+                else if (challenger == null) listOf(baseline) else listOf(challenger, baseline)
+                if (probeAvailable && probe != null) {
+                    measure(wanted, probe)?.let { gains ->
+                        recommendationOrigin = "RecommendationsAfterProbe"
+                        for (index in 0 until minOf(gains.size, wanted.size)) {
+                            val candidate = wanted[index]
+                            if (retainProbe(candidate.first, fraction(candidate), gains[index])) {
+                                refreshForecast(candidate)
+                            }
+                        }
+                    }
+                } else if (!probeAvailable && sideProbe != null) {
+                    measureSide(wanted, sideProbe)?.let { candidate ->
+                        recommendationOrigin = "RecommendationsAfterSideProbe"
+                        fromSideProbe = true
+                        refreshForecast(candidate)
+                    }
+                }
+            }
+        }
         if (bestForecast?.separatedFrom(baselineForecast) != true || cancellation()) return null
-        observe(if (measured == null) "RecommendationsFromHistory" else "RecommendationsAfterProbe", 1L)
-        return best
+        if (!pay(1L, 64L)) return null
+        observe(recommendationOrigin, 1L)
+        return Recommendation(checkNotNull(best), fromSideProbe)
+    }
+
+    private fun measureSide(
+        candidates: List<LinearFractionalCoordinate>,
+        probe: LinearSideProbe,
+    ): LinearFractionalCoordinate? {
+        var selected: LinearFractionalCoordinate? = null
+        var selectedUpper = false
+        var bestCount = -1
+        for (candidate in candidates) {
+            val entry = history[candidate.first.id] ?: continue
+            val upper = entry.missingSide(stamp) ?: continue
+            val samples = entry.direction(upper).probed
+            if (samples.count <= bestCount || (samples.count > 0 && samples.stamp == stamp)) continue
+            selected = candidate
+            selectedUpper = upper
+            bestCount = samples.count
+        }
+        val candidate = selected ?: return null
+        val gain = fundedProbe(MIN_PROBE_WORK_PER_CANDIDATE / 2L, side = true) { available, token ->
+            val result = probe(candidate, selectedUpper, available, token) { metrics ->
+                observeProbe(metrics)
+                metrics.decline?.let { observe("ProbeDeclined" + it.name, 1L) }
+            }
+            result.takeUnless { token() }
+        } ?: return null
+        val distance = fraction(candidate).let { if (selectedUpper) it else 1.0 - it }
+        val normalized = gain / distance
+        if (!normalized.isFinite() || normalized < 0.0 || !pay(8L)) return null
+        val entry = history[candidate.first.id] ?: return null
+        if (entry.missingSide(stamp) != selectedUpper) return null
+        entry.direction(selectedUpper).probed.add(normalized, stamp)
+        observe("SideProbeSamples", 1L)
+        return candidate
     }
 
     private fun entry(coordinate: SourceCoordinate): History? {
@@ -177,67 +247,80 @@ internal class LinearReliabilityBranching(
     private fun measure(
         candidates: List<LinearFractionalCoordinate>,
         probe: LinearDirectionalProbe,
-    ): List<LpDirectionalGain>? {
-        if (!probeAvailable || probeBatches >= MAX_PROBE_BATCHES ||
-            !budget.optionalOperationAvailable || cancellation()) return null
+    ): List<LpDirectionalGain>? = fundedProbe(
+        MIN_PROBE_WORK_PER_CANDIDATE * candidates.size, side = false,
+    ) { childAllowance, token ->
+        val partial = ArrayList<LpDirectionalGain>(candidates.size)
+        var charged = 0L
+        var solveWork = 0L
+        var stopAfterPair = false
+        var decline: LpProbeDecline? = null
+        val probeStop = ExecutionControl { token() || stopAfterPair }
+        val complete = probe(candidates, childAllowance, probeStop) { metrics ->
+            observeProbe(metrics)
+            charged += metrics.work
+            solveWork += metrics.solveWork
+            metrics.gainSample?.let {
+                if (it.candidate == partial.size) {
+                    partial.add(it.gain)
+                    if (partial.size < candidates.size && childAllowance - charged < solveWork) {
+                        stopAfterPair = true
+                        observe("ProbeStoppedAfterPair", 1L)
+                    }
+                }
+            }
+            metrics.decline?.let {
+                decline = it
+                if (!stopAfterPair || it != LpProbeDecline.CANCELLED) {
+                    observe("ProbeDeclined" + it.name, 1L)
+                }
+            }
+        }
+        if (token()) return@fundedProbe null
+        if (complete != null) return@fundedProbe complete
+        if (stopAfterPair) return@fundedProbe partial
+        if (decline == LpProbeDecline.ALLOWANCE && partial.isEmpty()) {
+            probeAvailable = false
+            observe("ProbesRetired", 1L)
+        }
+        partial.takeIf {
+            it.isNotEmpty() && (decline == LpProbeDecline.ALLOWANCE || decline == LpProbeDecline.CHILD)
+        }
+    }
+
+    private fun <T> fundedProbe(
+        minimumWork: Long,
+        side: Boolean,
+        run: (Long, ExecutionControl) -> T?,
+    ): T? {
+        if (probeBatches >= MAX_PROBE_BATCHES || !budget.optionalOperationAvailable || cancellation()) return null
         val allocationCapacity = funding.remainingAllocation / PROBE_BYTES_PER_WORK / 8L
         val ordinaryWork = funding.spent - probeWork - policyWork
         val credit = ordinaryWork / WORK_PER_PROBE_CREDIT - probeWork
         val allowance = minOf(MAX_PROBE_WORK, funding.availableWork / 8L, allocationCapacity, credit)
-        if (allowance < MIN_PROBE_WORK_PER_CANDIDATE * candidates.size) return null
+        if (allowance < minimumWork) return null
         val allocation = allowance * PROBE_BYTES_PER_WORK
         if (!pay(8L, allocation)) return null
         probeBatches++
         observe("ProbeBatches", 1L)
+        if (side) observe("SideProbeBatches", 1L)
         observe("ProbeAllocation", allocation)
         val before = funding.spent
         try {
             return budget.runPairing(emptyList(), 0, cancellation) { token ->
                 budget.observe(preparation = ADMISSION_WORK)
                 observe("ProbeWork", ADMISSION_WORK)
-                val partial = ArrayList<LpDirectionalGain>(candidates.size)
-                val childAllowance = allowance - ADMISSION_WORK
-                var charged = 0L
-                var solveWork = 0L
-                var stopAfterPair = false
-                var decline: LpProbeDecline? = null
-                val probeStop = ExecutionControl { token() || stopAfterPair }
-                val complete = probe(candidates, childAllowance, probeStop) { metrics ->
-                    budget.observe(preparation = metrics.preparationWork, floatWork = metrics.solveWork)
-                    observe("ProbeWork", metrics.work)
-                    observe("ProbeChildren", metrics.completed.toLong())
-                    charged += metrics.work
-                    solveWork += metrics.solveWork
-                    metrics.gainSample?.let {
-                        if (it.candidate == partial.size) {
-                            partial.add(it.gain)
-                            if (partial.size < candidates.size && childAllowance - charged < solveWork) {
-                                stopAfterPair = true
-                                observe("ProbeStoppedAfterPair", 1L)
-                            }
-                        }
-                    }
-                    metrics.decline?.let {
-                        decline = it
-                        if (!stopAfterPair || it != LpProbeDecline.CANCELLED) {
-                            observe("ProbeDeclined" + it.name, 1L)
-                        }
-                    }
-                }
-                if (token()) return@runPairing null
-                if (complete != null) return@runPairing complete
-                if (stopAfterPair) return@runPairing partial
-                if (decline == LpProbeDecline.ALLOWANCE && partial.isEmpty()) {
-                    probeAvailable = false
-                    observe("ProbesRetired", 1L)
-                }
-                partial.takeIf {
-                    it.isNotEmpty() && (decline == LpProbeDecline.ALLOWANCE || decline == LpProbeDecline.CHILD)
-                }
+                run(allowance - ADMISSION_WORK, token)
             }
         } finally {
             probeWork += funding.spent - before
         }
+    }
+
+    private fun observeProbe(metrics: LpProbeMetrics) {
+        budget.observe(preparation = metrics.preparationWork, floatWork = metrics.solveWork)
+        observe("ProbeWork", metrics.work)
+        observe("ProbeChildren", metrics.completed.toLong())
     }
 
     private fun boundValue(evidence: SourceEvidence?, condition: SourceCondition): BigFraction? {

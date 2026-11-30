@@ -5,6 +5,8 @@ import com.eignex.klause.util.ExecutionControl
 
 internal data class LpDirectionalGain(val down: Double, val up: Double)
 
+internal data class LpProbeBranch(val column: Int, val split: Long, val upper: Boolean)
+
 internal class LpProbeGainSample(val candidate: Int, val gain: LpDirectionalGain)
 
 internal data class LpDirectionalValues(val down: Double, val up: Double)
@@ -77,6 +79,14 @@ internal interface LpDirectionalProbeSolver {
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalGain>?
+
+    fun directionalGain(
+        pointModel: LpModel,
+        branch: LpProbeBranch,
+        allowance: Long,
+        token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+    ): Double?
 }
 
 internal interface LpDirectionalValueSolver {
@@ -123,9 +133,30 @@ internal class LpDirectionalProbes(
             observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.NO_OPTIMUM))
             return null
         }
-        return query(columns, splits, allowance, token, observe, ResultMapping(
+        return queryPairs(columns, splits, allowance, token, observe, ResultMapping(
             value = { objective -> (objective - reference).takeIf { it.isFinite() && it >= 0.0 } },
             pair = ::LpDirectionalGain, gainSample = ::LpProbeGainSample))
+    }
+
+    fun runSide(
+        branch: LpProbeBranch,
+        allowance: Long,
+        token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+    ): Double? {
+        val reference = parentObjective ?: run {
+            observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.NO_OPTIMUM))
+            return null
+        }
+        return query(intArrayOf(branch.column), longArrayOf(branch.split), allowance, token, observe,
+            children = 1) { budget ->
+            val endpoint = if (branch.upper) branch.split else branch.split + 1L
+            val gain = childValue(branch.column, endpoint, branch.upper, budget, token) { objective ->
+                (objective - reference).takeIf { it.isFinite() && it >= 0.0 }
+            } ?: return@query null
+            budget.publish(observe)
+            gain
+        }
     }
 
     fun runValues(
@@ -134,7 +165,7 @@ internal class LpDirectionalProbes(
         allowance: Long,
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
-    ): List<LpDirectionalValues>? = query(columns, splits, allowance, token, observe,
+    ): List<LpDirectionalValues>? = queryPairs(columns, splits, allowance, token, observe,
         ResultMapping(value = { objective -> objective.takeIf { it.isFinite() } }, pair = ::LpDirectionalValues))
 
     private class ResultMapping<T>(
@@ -143,14 +174,42 @@ internal class LpDirectionalProbes(
         val gainSample: ((Int, T) -> LpProbeGainSample)? = null,
     )
 
-    private fun <T> query(
+    private fun <T> queryPairs(
         columns: IntArray,
         splits: LongArray,
         allowance: Long,
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
         mapping: ResultMapping<T>,
-    ): List<T>? {
+    ): List<T>? = query(columns, splits, allowance, token, observe, children = 2 * columns.size) { budget ->
+        val results = ArrayList<T>(columns.size)
+        for (index in columns.indices) {
+            val downFirst = preferUp?.get(index) != true
+            val floor = splits[index]
+            val ceil = floor + 1L
+            val first = childValue(columns[index], if (downFirst) floor else ceil,
+                downFirst, budget, token, mapping.value)
+                ?: return@query null
+            budget.publish(observe)
+            val second = childValue(columns[index], if (downFirst) ceil else floor,
+                !downFirst, budget, token, mapping.value)
+                ?: return@query null
+            val pair = if (downFirst) mapping.pair(first, second) else mapping.pair(second, first)
+            budget.publish(observe, mapping.gainSample?.invoke(index, pair))
+            results.add(pair)
+        }
+        results
+    }
+
+    private fun <T> query(
+        columns: IntArray,
+        splits: LongArray,
+        allowance: Long,
+        token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+        children: Int,
+        solve: (ProbeSession) -> T?,
+    ): T? {
         val decline = when {
             token() -> LpProbeDecline.CANCELLED
             allowance <= 0L -> LpProbeDecline.ALLOWANCE
@@ -163,30 +222,15 @@ internal class LpDirectionalProbes(
             observe(LpProbeMetrics(0L, 0L, 0, decline))
             return null
         }
-        val budget = ProbeSession(allowance, 2 * columns.size)
+        val budget = ProbeSession(allowance, children)
         try {
             budget.use {
-                val results = ArrayList<T>(columns.size)
-                for (index in columns.indices) {
-                    val downFirst = preferUp?.get(index) != true
-                    val floor = splits[index]
-                    val ceil = floor + 1L
-                    val first = childValue(columns[index], if (downFirst) floor else ceil,
-                        downFirst, budget, token, mapping.value)
-                        ?: return null
-                    budget.publish(observe)
-                    val second = childValue(columns[index], if (downFirst) ceil else floor,
-                        !downFirst, budget, token, mapping.value)
-                        ?: return null
-                    val pair = if (downFirst) mapping.pair(first, second) else mapping.pair(second, first)
-                    budget.publish(observe, mapping.gainSample?.invoke(index, pair))
-                    results.add(pair)
-                }
+                val result = solve(budget) ?: return null
                 if (token()) {
                     budget.decline = LpProbeDecline.CANCELLED
                     return null
                 }
-                return results
+                return result
             }
         } catch (_: LpProjectionStop) {
             budget.decline = if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.ALLOWANCE
