@@ -162,8 +162,8 @@ class LinearProofLearningTest {
         val checkedRegion = scope.condition.bound(y, one, upper = false)
         val strong = SourceClaim.Bound(SourceValue.Rational(one))
         val checkedProof = LinearPinnedObjective(SourceDerivation.Combination(listOf(
-            SourceDerivation.Combination.Term(SourceDerivation.Premise("link"), one),
-            SourceDerivation.Combination.Term(SourceDerivation.Assumption(y, upper = false), one),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Premise("link")),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(y, upper = false)),
         )))
         policy.retain(SourceEvidence(scope.copy(condition = checkedRegion.bound(z, zero, upper = true)),
             strong, checkedProof))
