@@ -210,8 +210,8 @@ A surviving alternative that needs a queue entry keeps its parent's tie-break
 order and takes its rank from the current checked bounds.
 Incumbent-relative proofs can close only whole regions to which their checked
 bound and cutoff apply. The proof index tests a bound anchor before matching
-the rest of the scope. Within an anchor, an applicable whole-region proof can
-reuse its completed scope check ahead of an unchecked proof of the same kind.
+the rest of the scope. An applicable whole-region proof under a matching anchor
+can reuse its completed scope check ahead of an unchecked proof of the same kind.
 Infeasibility units may have one missing bound and use
 two anchors when available.
 Replayed decisions charge the ordinary work and

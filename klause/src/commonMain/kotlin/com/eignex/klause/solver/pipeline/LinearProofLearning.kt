@@ -219,6 +219,7 @@ internal class LinearProofLearning(
             bucket: List<Entry>, coordinate: SourceCoordinate? = null,
             endpoint: BigFraction = BigFraction.ZERO, upper: Boolean = false,
         ): Boolean {
+            val fromOtherAnchor = selected != null
             for (index in bucket.lastIndex downTo 0) {
                 val entry = bucket[index]
                 if (entry.visited == lookup || entry.rejected) continue
@@ -246,6 +247,7 @@ internal class LinearProofLearning(
                         if (fallback != null) {
                             val scope = if (entry.kind == LearnedKind.SourceCutoff) "Cutoff" else "Infeasibility"
                             observe("numericalProofLearningPreferredChecked" + scope)
+                            if (fromOtherAnchor) observe("numericalProofLearningAcrossAnchor" + scope)
                         }
                         if (entry.checked || checkedEntries == 0) return true
                     }
@@ -258,7 +260,8 @@ internal class LinearProofLearning(
         val unanchored = indexed[NO_BOUND_ANCHOR]
         if (unanchored != null && !scan(unanchored)) return null
         condition.forEachNumericBound { coordinate, endpoint, upper ->
-            if (selected == null) {
+            val match = selected
+            if (match == null || (!match.checked && checkedEntries > 0)) {
                 val bucket = indexed[side(coordinate, upper)]
                 if (bucket != null && !scan(bucket, coordinate, endpoint, upper)) return null
             }

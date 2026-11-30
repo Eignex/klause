@@ -154,6 +154,32 @@ class LinearProofLearningTest {
     }
 
     @Test
+    fun `a checked cutoff should be reused under another matching anchor`() {
+        val z = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
+        val row = SourceInequality(mapOf(x to BigFraction.MINUS_ONE, y to one), zero)
+        val local = SourceProofContext(scope, setOf(x, y, z), mapOf("link" to SourcePremise(row)), mapOf(x to one))
+        val policy = learning(local)
+        val checkedRegion = scope.condition.bound(y, one, upper = false)
+        val strong = SourceClaim.Bound(SourceValue.Rational(one))
+        val checkedProof = LinearPinnedObjective(SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(SourceDerivation.Premise("link"), one),
+            SourceDerivation.Combination.Term(SourceDerivation.Assumption(y, upper = false), one),
+        )))
+        policy.retain(SourceEvidence(scope.copy(condition = checkedRegion.bound(z, zero, upper = true)),
+            strong, checkedProof))
+        checkNotNull(policy.find(checkedRegion) { zero })
+        val otherRegion = scope.condition.bound(x, zero, upper = false)
+        val weak = SourceClaim.Bound(SourceValue.Rational(zero))
+        val otherProof = LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))
+        policy.retain(SourceEvidence(scope.copy(condition = otherRegion.bound(z, zero, upper = true)),
+            weak, otherProof))
+
+        val match = assertNotNull(policy.find(otherRegion.bound(y, one, upper = false)) { zero })
+
+        assertEquals(strong, match.evidence.claim)
+    }
+
+    @Test
     fun `an objective bound should be used only under a compatible incumbent cutoff`() {
         val local = SourceProofContext(scope, setOf(x, y),
             mapOf("lower" to SourcePremise(SourceInequality(mapOf(y to BigFraction.MINUS_ONE), zero))),
