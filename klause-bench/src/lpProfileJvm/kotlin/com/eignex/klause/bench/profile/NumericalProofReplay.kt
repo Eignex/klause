@@ -76,6 +76,8 @@ internal fun runNumericalProofReplay(
         require(check == SourceEvidenceCheck.Checked) { "Replay publication rejected by the frontier scope: $check" }
     }
     val nodes = options.getValue("nodes").toLong()
+    val sliceWork = options["proof-slice-work"]?.toLong() ?: 64L
+    require(sliceWork > 0L)
     val mode = options.getValue("proof-mode")
     val priority = when (mode) {
         "WholeCutoffRetainPriority" -> FrontierPriorityInheritance.RankAndFifo
@@ -109,6 +111,7 @@ internal fun runNumericalProofReplay(
     val observed = ArrayList<Long>()
     val started = Monotonic.markNow()
     var solveNs = 0L
+    var slices = 0L
     val (result, pendingMass) = LinearAuthorityInvocation(
         context, params, external = { offered.also { offered = null } }, boundOrdered = true,
         observeExternalIncumbents = true, useSourceGap = false, allowCutoffProofUnits = !wholeCutoff,
@@ -122,8 +125,9 @@ internal fun runNumericalProofReplay(
                 offered = schedule[publication++].second
                 observed += work
             }
-            val slice = schedule.getOrNull(publication)?.let { (it.first - work).coerceIn(1L, 64L) } ?: 64L
+            val slice = schedule.getOrNull(publication)?.let { (it.first - work).coerceIn(1L, sliceWork) } ?: sliceWork
             done = invocation.runSlice(stop, Long.MAX_VALUE, slice) { _, _ -> }
+            slices++
         } while (done == null)
         solveNs = started.elapsedNow().inWholeNanoseconds
         done to pendingIntegerBoxMass(invocation, compiled, stop)
@@ -132,6 +136,8 @@ internal fun runNumericalProofReplay(
     val openWork = result.stats.openTheory
     val decisions = openWork.openBoolDecisions + openWork.openIntDecisions + openWork.openTheoryDecisions
     println("c proofReplayDecisions=$decisions")
+    println("c proofReplaySliceWork=$sliceWork")
+    println("c proofReplaySlices=$slices")
     println("c proofReplayActualWork=${observed.joinToString(",")}")
     println("c proofReplayTermination=${result.reason}")
     pendingMass?.let { println("c proofReplayPendingIntegerBoxMass=$it") }

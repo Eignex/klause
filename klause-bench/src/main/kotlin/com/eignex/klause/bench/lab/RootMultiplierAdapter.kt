@@ -101,6 +101,8 @@ internal object RootMultiplierAdapter : BenchSuite {
             "proof-mode" to parameters.getValue("param.proof-replay-learning"),
             "proof-incumbents" to parameters.getValue("param.proof-replay-incumbents"),
             "proof-work" to (parameters["param.proof-replay-work"] ?: "200000"),
+            "proof-slice-work" to (parameters["param.proof-replay-slice-work"]?.toLong() ?: 64L)
+                .also { require(it > 0L) }.toString(),
         ) else emptyMap()
         val baseCommand = listOf(javaHome.resolve("bin/java").absolutePath) + javaOptions + listOf(
             "-cp", (listOf(solver, classes) + libraries).joinToString(File.pathSeparator) { it.absolutePath },
