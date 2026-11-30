@@ -134,6 +134,24 @@ class LinearProofLearningTest {
     }
 
     @Test
+    fun `a failed learned proof lookup should charge one pass over the candidate scope`() {
+        val opening = scope.condition.bound(y, zero, upper = false)
+        val local = SourceProofContext(scope.copy(condition = opening), setOf(x, y), emptyMap(), mapOf(x to one))
+        val policy = learning(local)
+        val original = opening.bound(x, one, upper = false).bound(y, one, upper = false)
+        val proof = LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))
+        policy.retain(SourceEvidence(local.scope.copy(condition = original),
+            SourceClaim.Bound(SourceValue.Rational(one)), proof))
+        val weak = opening.bound(x, zero, upper = false)
+        val before = policy.observations().getValue("numericalProofLearningWork")
+
+        assertNull(policy.find(weak, allowUnit = false) { one })
+
+        val after = policy.observations().getValue("numericalProofLearningWork")
+        assertEquals(6L, after - before)
+    }
+
+    @Test
     fun `a cancelled lookup should leave the checked proof available on resume`() {
         val local = SourceProofContext(scope, setOf(x, y), emptyMap(), mapOf(x to one))
         var cancelled = false
