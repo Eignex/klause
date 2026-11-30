@@ -13,6 +13,7 @@ import com.eignex.klause.lp.optimization.linearCoordinatesSupported
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
@@ -73,6 +74,7 @@ internal class LinearAuthorityInvocation(
     useSourceGap: Boolean = true,
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
+    onRegionWork: ((LinearRegionWork) -> Unit)? = null,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -152,7 +154,7 @@ internal class LinearAuthorityInvocation(
         feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent, reliabilityBranching = params.sourceReliabilityBranching,
-        peekIncumbent = { incumbent })
+        peekIncumbent = { incumbent }, onRegionWork = onRegionWork)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
             context.coordinates.filter {
@@ -326,6 +328,8 @@ internal class LinearAuthorityInvocation(
     }
 
     val objectiveBound: SourceEvidence? get() = component.rootBound
+
+    fun visitPendingRegions(visit: (SourceCondition) -> Boolean): Boolean = component.visitPendingRegions(visit)
 
     fun snapshot(reason: TerminationReason): LinearInvocationResult = result
         ?: LinearInvocationResult(null, component.rootBound, incumbent, value, reason, stats)

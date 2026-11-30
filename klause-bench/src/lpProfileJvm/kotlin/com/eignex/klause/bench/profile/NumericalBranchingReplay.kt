@@ -28,6 +28,7 @@ import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.LinearAuthorityInvocation
 import com.eignex.klause.solver.pipeline.LinearInvocationResult
+import com.eignex.klause.solver.pipeline.LinearRegionWork
 import com.eignex.klause.solver.pipeline.SourceReliabilityBranching
 import com.eignex.klause.solver.pipeline.TheoryParams
 import com.eignex.klause.solver.pipeline.linearAuthorityContext
@@ -49,6 +50,7 @@ import kotlinx.serialization.json.put
 import kotlin.time.TimeSource.Monotonic
 
 private const val MAX_BRANCH_TRACE_QUERIES = 1_024
+private const val MAX_BRANCH_TRACE_EVENTS = 2_048
 
 internal fun runNumericalBranchingReplay(
     text: String,
@@ -102,13 +104,27 @@ internal fun runNumericalBranchingReplay(
     val importedAfter = ArrayList<Long>()
     val usedAfter = ArrayList<Long>()
     var slices = 0L
-    val trace = if (options.getValue("branch-trace").toBooleanStrict()) ArrayList<JsonObject>() else null
+    val traceEnabled = options.getValue("branch-trace").toBooleanStrict()
+    val trace = if (traceEnabled) ArrayList<JsonObject>() else null
+    val workTrace = if (traceEnabled) ArrayList<JsonObject>() else null
+    val pendingTrace = if (traceEnabled) ArrayList<SourceCondition>() else null
     var traceLimited = false
+    var workTraceLimited = false
+    var pendingTraceLimited = false
     val started = Monotonic.markNow()
     val result = LinearAuthorityInvocation(
         context, params, external = { offered.also { offered = null } }, boundOrdered = true,
         onIncumbentImport = { importedAfter += slices }, onIncumbentUse = { usedAfter += slices },
         observeExternalIncumbents = true,
+        onRegionWork = workTrace?.let { events ->
+            { work ->
+                if (events.size < MAX_BRANCH_TRACE_EVENTS) {
+                    events += branchTraceWork(work, slices)
+                } else {
+                    workTraceLimited = true
+                }
+            }
+        },
     ).use { invocation ->
         var done: LinearInvocationResult?
         do {
@@ -128,7 +144,20 @@ internal fun runNumericalBranchingReplay(
             slices++
         } while (done == null && slices < segmentLimit)
         println("c branchReplayReachedHorizon=${done == null}")
-        done ?: checkNotNull(invocation.runSlice(ExecutionControl { true }, Long.MAX_VALUE, 0L) { _, _ -> })
+        val terminal = done ?: checkNotNull(
+            invocation.runSlice(ExecutionControl { true }, Long.MAX_VALUE, 0L) { _, _ -> },
+        )
+        if (pendingTrace != null) {
+            pendingTraceLimited = !invocation.visitPendingRegions { condition ->
+                if (pendingTrace.size == MAX_BRANCH_TRACE_EVENTS || stop()) {
+                    false
+                } else {
+                    pendingTrace += condition
+                    true
+                }
+            }
+        }
+        terminal
     }
     println("c branchReplayNs=${started.elapsedNow().inWholeNanoseconds}")
     val openWork = result.stats.openTheory
@@ -143,6 +172,18 @@ internal fun runNumericalBranchingReplay(
     if (trace != null) {
         println("c branchTraceLimited=$traceLimited")
         for ((index, query) in trace.withIndex()) println("c branchTraceQuery${index + 1}=$query")
+    }
+    if (workTrace != null) {
+        println("c branchTraceWorkLimited=$workTraceLimited")
+        for ((index, work) in workTrace.withIndex()) {
+            println("c branchTraceWork${index + 1}=$work")
+        }
+    }
+    if (pendingTrace != null) {
+        println("c branchTracePendingLimited=$pendingTraceLimited")
+        for ((index, condition) in pendingTrace.withIndex()) {
+            println("c branchTracePending${index + 1}=${scopeCondition(condition)}")
+        }
     }
     result.bound?.let {
         check(verifier.verify(it, stop) == SourceEvidenceCheck.Checked)
@@ -180,6 +221,15 @@ private fun branchTraceQuery(query: LinearAuthorityCapturedQuery, segment: Long)
     bound?.let { put("bound", it.toString()) }
     put("refutation", query.refutation != null)
     query.incumbent?.let { put("incumbent", it.toString()) }
+}
+
+private fun branchTraceWork(work: LinearRegionWork, segment: Long): JsonObject = buildJsonObject {
+    put("segment", segment + 1)
+    put("scope", scopeCondition(work.condition))
+    put("activity", work.activity.name)
+    put("workBefore", work.workBefore)
+    put("work", work.work)
+    put("allocation", work.allocation)
 }
 
 private fun scopeCondition(condition: SourceCondition): JsonObject = buildJsonObject {

@@ -58,6 +58,16 @@ import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
+internal enum class LinearRegionActivity { QueryCompleted, QueryPaused, CutoffCheck, CutoffClosed }
+
+internal data class LinearRegionWork(
+    val condition: SourceCondition,
+    val activity: LinearRegionActivity,
+    val workBefore: Long,
+    val work: Long,
+    val allocation: Long,
+)
+
 internal class LinearAuthorityTraversal(
     private val source: SourceProofContext,
     private val budget: SourceLpBudget,
@@ -87,6 +97,7 @@ internal class LinearAuthorityTraversal(
     private val guideIncumbent: Boolean = false,
     private val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
     private val peekIncumbent: () -> Sample? = { null },
+    private val onRegionWork: ((LinearRegionWork) -> Unit)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val gapEnabled = gap != null ||
@@ -151,6 +162,9 @@ internal class LinearAuthorityTraversal(
         if (ownsAuthority) authority.close()
     }
     private val root = CoverageNode(source.scope.condition)
+
+    fun visitPendingRegions(visit: (SourceCondition) -> Boolean): Boolean = root.visitPendingRegions(visit)
+
     private val path = arrayListOf(0 to root)
     private val current: CoverageNode get() = path.last().second
     private var queriedNode: CoverageNode? = null
@@ -467,6 +481,25 @@ internal class LinearAuthorityTraversal(
         while (path.last().first > decisionLevel) path.removeAt(path.lastIndex)
     }
 
+    private inline fun <T> measureRegionWork(
+        activity: (T) -> LinearRegionActivity,
+        execute: () -> T,
+    ): T {
+        val observeWork = onRegionWork ?: return execute()
+        val funding = budget.funding ?: return execute()
+        val condition = current.condition
+        val workBefore = funding.spent
+        val allocationBefore = funding.allocated
+        val result = execute()
+        val kind = activity(result)
+        val work = funding.spent - workBefore
+        val allocation = funding.allocated - allocationBefore
+        if (kind != LinearRegionActivity.CutoffCheck || work != 0L || allocation != 0L) {
+            observeWork(LinearRegionWork(condition, kind, workBefore, work, allocation))
+        }
+        return result
+    }
+
     override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
         if (cancellation()) return SearchNodeDisposition.Indeterminate
         if (resourceStopped) return SearchNodeDisposition.Pause
@@ -514,10 +547,13 @@ internal class LinearAuthorityTraversal(
             return SearchNodeDisposition.Expand
         }
         activeRows?.release()
-        if (closeCurrentBound()) return SearchNodeDisposition.Prune
-        if (inheritBounds && current.result == null && current.split == null && closeInheritedBound()) {
-            return SearchNodeDisposition.Prune
+        val cutoff = measureRegionWork({
+            if (it) LinearRegionActivity.CutoffClosed else LinearRegionActivity.CutoffCheck
+        }) {
+            closeCurrentBound() ||
+                (inheritBounds && current.result == null && current.split == null && closeInheritedBound())
         }
+        if (cutoff) return SearchNodeDisposition.Prune
         current.result?.let {
             return when {
                 it.evidence != null || current.coveredBound != null -> SearchNodeDisposition.Prune
@@ -542,9 +578,14 @@ internal class LinearAuthorityTraversal(
                 queriedNode = current
                 queriedSource = it
             }
-        val queried = if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
-        else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
-        else authority.check(branch, cancellation)
+        val queried = measureRegionWork({
+            if (it.paused || it.callerAllocationDeclined) LinearRegionActivity.QueryPaused
+            else LinearRegionActivity.QueryCompleted
+        }) {
+            if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
+            else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
+            else authority.check(branch, cancellation)
+        }
         if (queried.callerAllocationDeclined) {
             allocationStop = TerminationReason.BudgetExhausted
             return SearchNodeDisposition.Pause
@@ -865,6 +906,15 @@ private class CoverageNode(val condition: SourceCondition) {
     var partialBound: SourceEvidence? = null
     var partialCutFamilies: Set<CutFamily> = emptySet()
     var coveredCutFamilies: Set<CutFamily> = emptySet()
+
+    fun visitPendingRegions(visit: (SourceCondition) -> Boolean): Boolean {
+        if (coveredBound != null) return true
+        val children = split
+        if (children != null) {
+            return children.below.visitPendingRegions(visit) && children.above.visitPendingRegions(visit)
+        }
+        return result?.evidence != null || visit(condition)
+    }
 
     fun cutFamilies(bound: SourceEvidence): Set<CutFamily> = when {
         bound === coveredBound -> coveredCutFamilies
