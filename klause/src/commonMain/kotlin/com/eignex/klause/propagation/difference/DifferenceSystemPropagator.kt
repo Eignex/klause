@@ -86,6 +86,7 @@ internal class DifferenceSystemPropagator(
         var assertVersion: Int = 0
         var sweptVersion: Int = -1
         var sweptDecisions: Int = -1
+        var remainingOpenHeads = HEAD_SWEEP_BUDGET
 
         // Tails of the edges asserted since the last sweep.
         val newTails = IntArrayList()
@@ -239,10 +240,13 @@ internal class DifferenceSystemPropagator(
             session.newTails.clear()
             return true
         }
-        // At most one sweep per decision, since the fixpoint wakes this propagator many times per node.
-        // Deferring a refutation never drops it: the edge stays open for the Boolean layer. Assertion and
-        // retraction stay eager because a negative cycle must be seen on the trail that produced it.
-        if (state.numDecisions == session.sweptDecisions && !session.retractedSinceSweep) return true
+        val continuing = state.numDecisions == session.sweptDecisions && !session.retractedSinceSweep
+        if (continuing) {
+            // Linked dimensions can move origins and activate more edges within the same fixpoint.
+            if (!changed || state.incremental || extentsByHead.isEmpty() || session.remainingOpenHeads == 0) return true
+        } else {
+            session.remainingOpenHeads = HEAD_SWEEP_BUDGET
+        }
         if (changed || !descended || session.retractedSinceSweep) {
             // A route through the constant can shorten outside row-only reachability, so it widens the
             // scheduled heads. Retraction can release implied guards even on a sibling at the same depth.
@@ -307,13 +311,12 @@ internal class DifferenceSystemPropagator(
     // Edge `x → y` of weight w closes a negative cycle exactly when the shortest asserted path `y ⇝ x` has
     // weight d with d + w < 0, so one search out of y decides every open edge with head y.
     private fun refuteOpenEdges(state: PropagationState, session: Session): Boolean {
-        var openHeads = 0
-        while (!session.heads.isEmpty() && openHeads < HEAD_SWEEP_BUDGET) {
+        while (!session.heads.isEmpty() && session.remainingOpenHeads > 0) {
             val v = session.nextHead()
             collectOpenEdges(state, session, v)
             val extents = if (state.incremental) emptyList() else extentsByHead[v].orEmpty()
             if (session.pending.size == 0 && extents.isEmpty()) continue
-            if (session.pending.size > 0) openHeads++
+            if (session.pending.size > 0) session.remainingOpenHeads--
             val open = refuteViaHub(state, session, v)
             if (open == HUB_REFUTATION_FAILED) return false
             if (open == 0 && extents.isEmpty()) continue

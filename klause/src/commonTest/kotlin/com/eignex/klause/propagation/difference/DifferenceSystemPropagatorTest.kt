@@ -128,6 +128,41 @@ class DifferenceSystemPropagatorTest {
     }
 
     @Test
+    fun `a new edge should refute an open guard within the same Diffn decision`() {
+        val input = parseFlatZinc(
+            """
+                var 0..14: start;
+                var 0..30: middle;
+                var 0..30: finish;
+                var 2..30: width;
+                var bool: first;
+                var bool: second;
+                var bool: narrow;
+                constraint int_lin_eq([1,1,-1], [start,width,finish], 0);
+                constraint int_lin_le_reif([1,-1], [start,middle], -5, first);
+                constraint int_lin_le_reif([1,-1], [middle,finish], -6, second);
+                constraint int_lin_le_reif([1,-1], [finish,start], 10, narrow);
+                constraint fzn_diffn([start,15], [0,0], [width,2], [2,2]);
+                solve satisfy;
+            """.trimIndent(),
+        )
+        val first = input.boolVarsByName.getValue("first")
+        val second = input.boolVarsByName.getValue("second")
+        val narrow = input.boolVarsByName.getValue("narrow")
+        val problem = input.problem.bake().withDifferenceSystem()
+        val state = stateOf(problem, Lit.make(first, true))
+        state.levelToDecisionVar.add(first)
+        assertTrue(runSystem(problem, state))
+        assertEquals(null, state.boolValues[narrow])
+
+        assertTrue(state.pinBool(second, true))
+        assertTrue(runSystem(problem, state))
+
+        assertEquals(false, state.boolValues[narrow])
+        assertEquals(setOf(Lit.make(first, false), Lit.make(second, false)), state.boolAntecedents[narrow]?.toSet())
+    }
+
+    @Test
     fun `a relative extent sweep should retry an interrupted head`() {
         val input = relativeExtent()
         val problem = input.problem.bake().withDifferenceSystem()
