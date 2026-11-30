@@ -344,6 +344,10 @@ internal class LinearReliabilityBranching(
         observe("ProbeChildren", metrics.completed.toLong())
         if (metrics.checkpointWork > 0L) observe("ProbeCheckpointWork", metrics.checkpointWork)
         if (metrics.checkpointGain) observe("ProbeCheckedCheckpoints", 1L)
+        if (metrics.checkpointTarget > 0L) {
+            observe("ProbeCheckpointTarget", metrics.checkpointTarget)
+            observe("ProbeCheckpointPivots", metrics.numerical?.pivots?.toLong() ?: 0L)
+        }
         metrics.fixedPointCheckpoint?.let {
             observe("ProbeCheckpointFixed" + it.outcome, 1L)
             observe("ProbeCheckpointFixedWork", it.work)

@@ -75,6 +75,7 @@ internal data class LpProbeMetrics(
     val checkpointGain: Boolean = false,
     val fixedPointCheckpoint: LpProbeCheckpointReceipt? = null,
     val rationalCheckpoint: LpProbeCheckpointReceipt? = null,
+    val checkpointTarget: Long = 0L,
 ) {
     val work: Long get() = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
 }
@@ -320,11 +321,15 @@ internal class LpDirectionalProbes(
         // Keep capacity for retiring factors after a stopped or cancelled solve.
         val availableSolve = offered - entries
         // A checkpoint needs room for both the transpose solve and a separate exact check.
-        val certifyReserve = (availableSolve / 4L).takeIf {
-            checkpointReference != null && it >= matrixEntries + child.numVars
-        } ?: 0L
+        val fixedUnits = checkpointReference != null &&
+            checkNotNull(child.exactState).model.objective.fixedCheckpointUnits
+        val certifyReserve = if (checkpointReference == null) 0L
+        else checkpointReserve(child, matrixEntries, availableSolve, fixedUnits)
         val solveGrant = availableSolve - certifyReserve
-        val checkpoint = if (certifyReserve > 0L) solveGrant - maxOf(1L, solveGrant / 8L) else 0L
+        val checkpoint = if (certifyReserve > 0L) {
+            val snapshot = if (fixedUnits) matrixEntries + 2L * child.m else solveGrant / 8L
+            (solveGrant - maxOf(1L, snapshot)).coerceAtLeast(0L)
+        } else 0L
         if (entries <= 0L || solveGrant <= 0L) return budget.stop(LpProbeDecline.ALLOWANCE)
         if (token()) return budget.stop(LpProbeDecline.CANCELLED)
         val solver = if (existing != null) {
@@ -343,6 +348,7 @@ internal class LpDirectionalProbes(
             }
         }
         solver.boundProbeWork(solveGrant, checkpoint)
+        budget.checkpointTarget = checkpoint
         var recorded = false
         try {
             try {
@@ -382,6 +388,18 @@ internal class LpDirectionalProbes(
         }
     }
 
+    private fun checkpointReserve(child: LpModel, matrixEntries: Long, available: Long, fixedUnits: Boolean): Long {
+        val share = available / 4L
+        if (share < matrixEntries + child.numVars) return 0L
+        if (!fixedUnits) return share
+        // The linear scan includes admission, rounded multipliers, RHS, columns, and nonzeros.
+        val scan = 10L + 6L * child.n + 19L * child.m + 4L * matrixEntries
+        return minOf(share, scan + 256L)
+    }
+
+    private val ExactLpObjective.fixedCheckpointUnits: Boolean
+        get() = scale.value == BigFraction.ONE && externalConstant.value.isZero
+
     private fun checkedCheckpointGain(
         child: LpModel,
         duals: DoubleArray,
@@ -397,7 +415,7 @@ internal class LpDirectionalProbes(
                 CHECKPOINT_BYTES_PER_WORK,
         ), budget)
         val objective = checkNotNull(child.exactState).model.objective
-        val fixed = if (objective.scale.value == BigFraction.ONE && objective.externalConstant.value.isZero) {
+        val fixed = if (objective.fixedCheckpointUnits) {
             val checked = certifyLpIntegerBoundOnly(child, duals, allowance.limits, token, allowMixed = true)
             allowance.gain(objective, checked, parentObjective, token).also {
                 budget.fixedPointCheckpoint = it.receipt
@@ -474,6 +492,7 @@ internal class LpDirectionalProbes(
         var checkpointGain = false
         var fixedPointCheckpoint: LpProbeCheckpointReceipt? = null
         var rationalCheckpoint: LpProbeCheckpointReceipt? = null
+        var checkpointTarget = 0L
         var decline: LpProbeDecline? = null
         var preflight: LpProbePreflight? = null
         var numerical: LpProbeNumerical? = null
@@ -516,13 +535,14 @@ internal class LpDirectionalProbes(
         fun publish(observe: (LpProbeMetrics) -> Unit, gainSample: LpProbeGainSample? = null) {
             val metrics = LpProbeMetrics(preparation - reportedPreparation, solving - reportedSolving,
                 completed - reportedCompleted, decline, preflight, numerical, gainSample,
-                checkpointWork, checkpointGain, fixedPointCheckpoint, rationalCheckpoint)
+                checkpointWork, checkpointGain, fixedPointCheckpoint, rationalCheckpoint, checkpointTarget)
             preflight = null
             numerical = null
             checkpointWork = 0L
             checkpointGain = false
             fixedPointCheckpoint = null
             rationalCheckpoint = null
+            checkpointTarget = 0L
             reportedPreparation = preparation
             reportedSolving = solving
             reportedCompleted = completed

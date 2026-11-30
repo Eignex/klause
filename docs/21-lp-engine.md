@@ -51,6 +51,8 @@ duals at a completed dual iteration before the hard work limit. Its exact bound 
 checked against that child's model, using fixed-point arithmetic for supported
 integral data and rational reconstruction within the remaining allowance. The
 bound is compared with the current numerical parent objective for ranking.
+The fixed-point path reserves work from the matrix shape for the check and
+the transpose solve, leaving the rest of the numerical grant for dual progress.
 Probe results supply no pruning or certificate authority.
 Projection, construction, scaling, floating solves and checkpoint checks share one
 positive caller allowance; an exhausted grant is never passed on as the floating
