@@ -78,6 +78,7 @@ internal class LinearAuthorityInvocation(
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     allowCutoffProofUnits: Boolean = true,
+    withholdInfeasibleProofUnits: Boolean = false,
     private val learnedSurvivorPriority: FrontierPriorityInheritance? = null,
     skipLearnedRefutedSibling: Boolean = false,
     learnedUnitMode: LinearLearnedUnitMode = LinearLearnedUnitMode.Opaque,
@@ -161,6 +162,7 @@ internal class LinearAuthorityInvocation(
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent, proofLearning = params.sourceProofLearning,
         allowCutoffProofUnits = allowCutoffProofUnits,
+        withholdInfeasibleProofUnits = withholdInfeasibleProofUnits,
         skipLearnedRefutedSibling = boundOrdered && skipLearnedRefutedSibling,
         learnedUnitMode = if (boundOrdered) learnedUnitMode else LinearLearnedUnitMode.Opaque)
     private val nameIntegerBranches = params.sourceRefutationPropagation ||

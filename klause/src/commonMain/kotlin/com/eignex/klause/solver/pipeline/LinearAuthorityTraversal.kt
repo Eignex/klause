@@ -84,6 +84,7 @@ internal class LinearAuthorityTraversal(
     private val guideIncumbent: Boolean = false,
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
     private val allowCutoffProofUnits: Boolean = true,
+    private val withholdInfeasibleProofUnits: Boolean = false,
     private val skipLearnedRefutedSibling: Boolean = false,
     private val learnedUnitMode: LinearLearnedUnitMode = LinearLearnedUnitMode.Opaque,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
@@ -774,6 +775,10 @@ internal class LinearAuthorityTraversal(
             return null
         }
         val missing = match.missing
+        if (withholdInfeasibleProofUnits && missing != null && match.evidence.claim == SourceClaim.Refutation) {
+            observe("numericalProofLearningWithheldUnits")
+            return null
+        }
         val closed = if (missing == null) current else {
             if (!reserveSplit(required = false)) return null
             val threshold = if (missing.upper) missing.endpoint else missing.endpoint - BigFraction.ONE

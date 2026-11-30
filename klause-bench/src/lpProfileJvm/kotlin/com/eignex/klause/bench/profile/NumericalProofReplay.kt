@@ -115,12 +115,14 @@ internal fun runNumericalProofReplay(
         "WholeCutoffRetainPriority" -> FrontierPriorityInheritance.RankAndFifo
         "WholeCutoffRetainRank" -> FrontierPriorityInheritance.Rank
         "WholeCutoffRetainFifo", "WholeCutoffFifoSkipRefuted", "WholeCutoffFifoNamed", "WholeCutoffFifoTrail",
-        "WholeCutoffNamedWithheld", "WholeCutoffFifoTrailWithheld" -> FrontierPriorityInheritance.Fifo
+        "WholeCutoffNamedWithheld", "WholeCutoffFifoTrailWithheld",
+        "WholeCutoffFifoTrailUnitsWithheld" -> FrontierPriorityInheritance.Fifo
         else -> null
     }
     val unitMode = when (mode) {
         "WholeCutoffFifoNamed", "WholeCutoffNamedWithheld" -> LinearLearnedUnitMode.Named
-        "WholeCutoffFifoTrail", "WholeCutoffFifoTrailWithheld" -> LinearLearnedUnitMode.Trail
+        "WholeCutoffFifoTrail", "WholeCutoffFifoTrailWithheld",
+        "WholeCutoffFifoTrailUnitsWithheld" -> LinearLearnedUnitMode.Trail
         else -> LinearLearnedUnitMode.Opaque
     }
     val wholeCutoff = mode == "WholeCutoff" || mode == "WholeCutoffWithheld" || priority != null
@@ -155,6 +157,7 @@ internal fun runNumericalProofReplay(
         onIncumbentImport = { importedAfter += slices },
         onIncumbentUse = { consumedAfter += slices },
         observeExternalIncumbents = true, useSourceGap = false, allowCutoffProofUnits = !wholeCutoff,
+        withholdInfeasibleProofUnits = mode == "WholeCutoffFifoTrailUnitsWithheld",
         learnedSurvivorPriority = priority, learnedUnitMode = unitMode,
         skipLearnedRefutedSibling = mode == "WholeCutoffFifoSkipRefuted" || unitMode != LinearLearnedUnitMode.Opaque,
     ).use { invocation ->
