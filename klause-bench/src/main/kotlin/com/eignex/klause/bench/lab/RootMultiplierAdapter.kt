@@ -46,7 +46,8 @@ internal object RootMultiplierAdapter : BenchSuite {
             require(case.parameters.getValue("gc") == "default")
             if (producer == "checkpoint-replay") {
                 require(case.attributes["format"] == "MPS" && case.parameters["exact"] == "true")
-                require(case.parameters["param.checkpoint-mode"] in setOf("stock", "checkpoint", "factors"))
+                val mode = case.parameters["param.checkpoint-mode"]
+                require(mode in setOf("stock", "checkpoint", "factors", "factor-only"))
                 require(!case.parameters["param.checkpoint-schedule"].isNullOrBlank())
             }
         }

@@ -57,6 +57,27 @@ class LpScopedSolverTest {
     }
 
     @Test
+    fun `a factor-only checkpoint should restore in the same solver after a bound query`() {
+        LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
+            assertNotNull(owner.solve())
+            val owners = owner.metrics.createdOwners
+            assertNotNull(owner.captureNumericalCheckpoint(
+                LpNumericalCheckpointMode.FactorOnly, ExecutionControl.Never) { _, _ -> true }).use { saved ->
+                assertTrue(owner.push())
+                assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 0L))
+                assertEquals(BigFraction.ofLong(3L), assertNotNull(owner.solve()).lowerBound)
+                assertTrue(owner.pop(0))
+
+                val restored = owner.restoreNumericalCheckpoint(saved, ExecutionControl.Never, 100_000L, 100_000L)
+
+                assertEquals(LpNumericalRestore.FactorOnlyRestored, restored)
+                assertEquals(owners, owner.metrics.createdOwners)
+                assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
+            }
+        }
+    }
+
+    @Test
     fun `unfunded factor restoration should preserve the live basis`() {
         LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
             assertNotNull(owner.solve())

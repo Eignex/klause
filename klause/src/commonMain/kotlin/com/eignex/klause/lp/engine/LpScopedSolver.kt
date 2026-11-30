@@ -8,11 +8,11 @@ import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
 
-internal enum class LpNumericalCheckpointMode { Disabled, Headings, Factors }
+internal enum class LpNumericalCheckpointMode { Disabled, Headings, Factors, FactorOnly }
 
 internal sealed class LpNumericalCheckpoint(val state: LpExactState) : AutoCloseable {
     class Headings(state: LpExactState, val basis: Basis) : LpNumericalCheckpoint(state) {
-        override fun close() {}
+        override fun close() = Unit
     }
 
     class Factors(state: LpExactState, private var owner: RevisedSimplex?) : LpNumericalCheckpoint(state) {
@@ -21,10 +21,21 @@ internal sealed class LpNumericalCheckpoint(val state: LpExactState) : AutoClose
             takeOwner()?.close()
         }
     }
+
+    class FactorOnly(state: LpExactState, val saved: RevisedSimplex.FactorCheckpoint) :
+        LpNumericalCheckpoint(state) {
+        override fun close() = saved.close()
+    }
 }
 
 internal enum class LpNumericalRestore {
-    Restored, CopyRestored, LayoutDeclined, FundingDeclined, SeatsDeclined, FactorDeclined,
+    Restored,
+    CopyRestored,
+    FactorOnlyRestored,
+    LayoutDeclined,
+    FundingDeclined,
+    SeatsDeclined,
+    FactorDeclined,
 }
 
 @Suppress("TooGenericExceptionCaught") // Ownership boundaries preserve arbitrary primary and cleanup failures.
@@ -669,6 +680,11 @@ internal class LpScopedSolver(
                 LpNumericalCheckpoint.Factors(state, it)
             }
         }
+        if (mode == LpNumericalCheckpointMode.FactorOnly) {
+            return (current as? RevisedSimplex)?.copyCheckpointFactors(token, reserve)?.let {
+                LpNumericalCheckpoint.FactorOnly(state, it)
+            }
+        }
         val view = state.ownerWorkingModel(LpProjectionMeter(1L, 0L, token)) ?: return null
         val size = view.numVars.toLong()
         val rows = view.m.toLong()
@@ -693,6 +709,8 @@ internal class LpScopedSolver(
             is LpNumericalCheckpoint.Headings -> restoreCheckpointHeadings(checkpoint, token, permittedWork,
                 permittedAllocation)
             is LpNumericalCheckpoint.Factors -> restoreCheckpointFactors(checkpoint, token, permittedWork,
+                permittedAllocation)
+            is LpNumericalCheckpoint.FactorOnly -> restoreOnlyFactors(checkpoint, token, permittedWork,
                 permittedAllocation)
         }
     }
@@ -767,6 +785,30 @@ internal class LpScopedSolver(
             recordPendingAppendSolve(previous)
         } finally {
             closeOwner(previous)
+        }
+    }
+
+    private fun restoreOnlyFactors(
+        checkpoint: LpNumericalCheckpoint.FactorOnly,
+        token: ExecutionControl,
+        permittedWork: Long,
+        permittedAllocation: Long,
+    ): LpNumericalRestore {
+        val current = (solver as? RevisedSimplex)?.takeIf { it === checkpoint.saved.owner }
+            ?: return LpNumericalRestore.LayoutDeclined
+        val size = state.model.numVars.toLong()
+        val rows = state.model.m.toLong()
+        val work = 7L * size + 12L * rows + 64L
+        val bytes = 256L + 32L * size + 24L * rows
+        if (work >= permittedWork || bytes >= permittedAllocation) return LpNumericalRestore.FundingDeclined
+        preparationWork = saturatedAdd(preparationWork, work)
+        preparationAllocation = saturatedAdd(preparationAllocation, bytes)
+        val basis = checkpoint.saved.basis.extended(checkpoint.state.model, state.model)
+            ?: return LpNumericalRestore.SeatsDeclined
+        return if (current.restoreCheckpointFactors(checkpoint.saved, state, basis, token)) {
+            LpNumericalRestore.FactorOnlyRestored
+        } else {
+            LpNumericalRestore.FactorDeclined
         }
     }
 

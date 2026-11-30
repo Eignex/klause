@@ -91,6 +91,7 @@ internal fun runNumericalCheckpointReplay(
         "stock" -> LpNumericalCheckpointMode.Disabled
         "checkpoint" -> LpNumericalCheckpointMode.Headings
         "factors" -> LpNumericalCheckpointMode.Factors
+        "factor-only" -> LpNumericalCheckpointMode.FactorOnly
         else -> error("Unknown checkpoint mode")
     }
     var offered: Sample? = null

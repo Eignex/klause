@@ -608,6 +608,10 @@ internal class KotlinBasisSolver private constructor(
         override val additionalWork: Long = 56L * n +
             2L * (observed.factors.lower.nnz.toLong() + observed.factors.upper.nnz) +
             4L * observed.ft.updateCount + 64L
+        // The LU values stay shared. Lower reach views copy row indices; each owner has its own scratch.
+        override val additionalAllocation: Long = 2_048L + 384L * n +
+            4L * (observed.factors.lower.nnz.toLong() + observed.factors.lowerTranspose.nnz) +
+            64L * observed.ft.updateCount
 
         override fun create(
             columns: IntArray,

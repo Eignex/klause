@@ -315,6 +315,9 @@ grant. The LP owner accepts the replacement only on a matching matrix with
 a prepared basis and keeps its live factors on a decline. A checkpoint can
 copy the retained factors while sharing immutable scaled matrix arrays. Its
 private workspace is released if the frontier abandons the checkpoint.
+When the originating solver and scaled matrix are both live, a factor
+checkpoint can replace the kernel within that solver after validating the
+reseated headings against the receiving exact state.
 Certificates are checked against the receiving scope.
 
 Immutable row addresses, forms and Boolean dependencies can be shared by fresh

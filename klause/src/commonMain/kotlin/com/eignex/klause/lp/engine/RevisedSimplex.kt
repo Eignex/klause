@@ -12,6 +12,7 @@ import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.BasisUpdate
 import com.eignex.klause.simplex.basis.IndexedVector
+import com.eignex.klause.simplex.basis.LuPivotPolicy
 import com.eignex.klause.simplex.basis.MAX_SCALAR_COLUMN_ENTRIES
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.SymbolicLu
@@ -739,10 +740,16 @@ internal class RevisedSimplex(
     }
 
     private fun installRecoveredBasis(recovered: EngineBasisState) {
-        recovered.headings.copyInto(basicVar)
-        recovered.statuses.copyInto(status)
-        basisLifecycle.columns = recovered.ownerColumns
-        basisLifecycle.unitRows = recovered.ownerUnitRows
+        installPreparedHeadings(recovered.headings, recovered.statuses, recovered.ownerColumns, recovered.ownerUnitRows)
+    }
+
+    private fun installPreparedHeadings(
+        headings: IntArray, statuses: Array<VarStatus>, ownerColumns: IntArray, ownerUnits: IntArray,
+    ) {
+        headings.copyInto(basicVar)
+        statuses.copyInto(status)
+        basisLifecycle.columns = ownerColumns
+        basisLifecycle.unitRows = ownerUnits
         basisLifecycle.factorized = true
         nnzB = 0
         for (slot in 0 until m) nnzB += columnNnz(basicVar[slot])
@@ -2185,6 +2192,63 @@ internal class RevisedSimplex(
     private fun probeFactorCopy(): BasisFactorCopy? = if (basisSolverFactory == null && basisLifecycle.factorized) {
         basisLifecycle.current?.factorCopy?.takeIf { it.dimension == m }
     } else null
+
+    internal class FactorCheckpoint(
+        val owner: RevisedSimplex,
+        val matrix: SparseMatrix,
+        val basis: Basis,
+        val columns: IntArray,
+        val unitRows: IntArray,
+        private var solver: BasisSolver?,
+    ) : AutoCloseable {
+        fun take(): BasisSolver? = solver.also { solver = null }
+        override fun close() {
+            take()?.close()
+        }
+    }
+
+    internal fun copyCheckpointFactors(
+        token: ExecutionControl,
+        reserve: (work: Long, bytes: Long) -> Boolean,
+    ): FactorCheckpoint? {
+        if (activeSolve != null || artificialBounds.active || !basisLifecycle.kept || token()) return null
+        val copy = probeFactorCopy() ?: return null
+        val work = copy.additionalWork + 6L * numVars + 8L * m + 64L
+        val allocation = copy.additionalAllocation + 12L * numVars + 32L * m + 256L
+        if (!reserve(work, allocation) || token()) return null
+        val basis = continuationBasis(model)?.takeIf { it.basicVars.contentEquals(basicVar) } ?: return null
+        val headings = basisLifecycle.columns.copyOf()
+        val unitRows = basisLifecycle.unitRows.copyOf()
+        var copying: ExecutionControl? = token
+        val fresh = try {
+            copy.create(headings, unitRows, LuPivotPolicy(maxEntries = pricing.basisEntryLimit,
+                maxWork = pricing.basisWorkLimit, cancelled = { (copying ?: cancellation)() }), copy.additionalWork)
+        } finally {
+            copying = null
+        } ?: return null
+        return FactorCheckpoint(this, columns, basis, headings, unitRows, fresh)
+    }
+
+    internal fun restoreCheckpointFactors(
+        saved: FactorCheckpoint, target: LpExactState, basis: Basis, token: ExecutionControl,
+    ): Boolean {
+        if (saved.owner !== this || saved.matrix !== columns || model.exactState !== target ||
+            activeSolve != null || artificialBounds.active || token()
+        ) return false
+        if (!saved.basis.basicVars.contentEquals(basis.basicVars) ||
+            rejectedExactBasis?.contentEquals(basis.basicVars) == true ||
+            !basisStatusConsistent(model, basis.basicVars, basis.status) || token()
+        ) return false
+        val held = saved.take() ?: return false
+        val cleanup = basisLifecycle.retire()
+        basisLifecycle.installCopy(held, saved.columns, saved.unitRows)
+        continuationAvailable = false
+        stoppedContinuationBasis = null
+        installPreparedHeadings(basis.basicVars, basis.status, saved.columns, saved.unitRows)
+        recordFactorization(held, basisChanged = true)
+        cleanup?.let { throw it }
+        return true
+    }
 
     internal fun copyNumericalCheckpoint(
         token: ExecutionControl,
