@@ -294,7 +294,7 @@ internal class LinearAuthoritySession(
         val current = owner ?: return null
         val pointModel = current.state.ownerWorkingModel(LpProjectionMeter(1L, 0L, cancellation)) ?: return null
         return current.directionalGains(pointModel, columns, splits, allowance, cancellation, roundoffUlps,
-            useRetainedBasis = true, observe = observe)
+            retainedAllowance = allowance / 2L, observe = observe)
     }
 
     fun directionalGain(

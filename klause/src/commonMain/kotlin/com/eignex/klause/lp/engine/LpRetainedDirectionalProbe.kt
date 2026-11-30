@@ -11,6 +11,7 @@ internal class LpRetainedDirectionalProbe(
     private val model: LpModel,
     private val scaling: LpScalingView,
     private val matrix: SparseMatrix,
+    private val columnPointers: IntArray,
     private val factors: BasisSolver,
     private val basic: IntArray,
     private val status: Array<VarStatus>,
@@ -150,18 +151,27 @@ internal class LpRetainedDirectionalProbe(
 
     private fun gainForColumn(slot: Int, change: Double, entering: Int, ratio: Double): Double? {
         decline = null
-        if (!reserve(factorWork + 3L * model.m + matrix.values.size)) return null
+        val entries = (columnPointers[entering + 1] - columnPointers[entering]).toLong()
+        if (!reserve(entries + 4L)) return null
+        val coefficient = row.dotColumn(matrix, entering)
+        val magnitude = abs(coefficient)
+        if (magnitude <= tolerance) return declined(LpRetainedProbeOutcome.PIVOT)
+        val range = scaling.boundRangeD(entering)
+        // Any accepted forward pivot must agree with the transpose row within the solve tolerance.
+        if (tolerance < 1.0 && abs(change) / range > maxOf(magnitude + tolerance, magnitude / (1.0 - tolerance))) {
+            return declined(LpRetainedProbeOutcome.ENTERING_INTERVAL)
+        }
+        if (!reserve(factorWork + 3L * model.m + entries)) return null
         spike.scatterColumn(matrix, entering)
         factors.ftran(spike, expectedDensity = 1.0)
         val pivot = spike[slot]
         if (!pivot.isFinite() || abs(pivot) <= tolerance) return declined(LpRetainedProbeOutcome.PIVOT)
-        val coefficient = row.dotColumn(matrix, entering)
         if (abs(pivot - coefficient) > tolerance * maxOf(1.0, abs(pivot))) {
             return declined(LpRetainedProbeOutcome.PIVOT)
         }
         val movement = -change / pivot
         if (!movement.isFinite() || (movement < 0.0) != (status[entering] == VarStatus.AT_UPPER) ||
-            abs(movement) > scaling.boundRangeD(entering)
+            abs(movement) > range
         ) return declined(LpRetainedProbeOutcome.ENTERING_INTERVAL)
         // The cheapest dual ratio prices the branch only if this single move reaches the new bound.
         for (i in basic.indices) {

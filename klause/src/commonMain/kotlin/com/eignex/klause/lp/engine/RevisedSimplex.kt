@@ -2268,7 +2268,7 @@ internal class RevisedSimplex(
         if (!reserve(12L * m + 64L)) {
             return decline(if (unfunded) LpRetainedProbeOutcome.ALLOWANCE else LpRetainedProbeOutcome.CANCELLED)
         }
-        val probe = LpRetainedDirectionalProbe(model, numerical, this.columns, factors, basicVar, status, beta,
+        val probe = LpRetainedDirectionalProbe(model, numerical, this.columns, colPtr, factors, basicVar, status, beta,
             point, scale, tolerance, token, ::reserve) { cost(it) - columnDot(dualValues, it) }
         val result = try {
             val gains = ArrayList<LpDirectionalGain>(columns.size)
