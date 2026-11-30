@@ -232,7 +232,9 @@ internal class FiniteNumericalCompanions private constructor(
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
                 }, observeExternalIncumbents = true, sharedCompletions = completionSharing,
                 incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = repairGuidance,
-                gap = gap, useSourceGap = false)
+                gap = gap, useSourceGap = false).also { observer ->
+                limits.sourceInstalledCutoffAudit?.let { observer.auditInstalledCutoffs(it.split(';')) }
+            }
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
