@@ -198,6 +198,37 @@ internal class LinearAuthorityTraversal(
         }
             ?: emptyMap()) + refutations?.observations().orEmpty()
 
+    private var branchingTraceOrdinal = 0
+
+    private fun branchingTraceScope(condition: SourceCondition): String = buildString {
+        for ((id, value) in condition.bools.entries.sortedBy { it.key }) append("B${id}_${value},")
+        val order = compareBy<SourceCoordinate>({ it.kind }, { it.id })
+        for ((coordinate, value) in condition.lower.entries.sortedWith(compareBy(order) { it.key })) {
+            append("L${coordinate.kind}${coordinate.id}_${value},")
+        }
+        for ((coordinate, value) in condition.upper.entries.sortedWith(compareBy(order) { it.key })) {
+            append("U${coordinate.kind}${coordinate.id}_${value},")
+        }
+        append("Rows${condition.integerRows.size}")
+    }
+
+    private fun <T> traceBranching(
+        policy: LinearReliabilityBranching, candidates: List<LinearFractionalCoordinate>, run: () -> T,
+    ): T {
+        if (branchingTraceOrdinal >= 128) return run()
+        val prefix = "numericalReliabilityTrace${++branchingTraceOrdinal}" +
+            "@${branchingTraceScope(current.condition)}@"
+        for ((coordinate, value) in candidates) {
+            observations[prefix + "Point${coordinate.id}_$value"] = 1L
+        }
+        policy.trace = { stage, value -> observations[prefix + stage] = value }
+        return try {
+            run()
+        } finally {
+            policy.trace = null
+        }
+    }
+
     private fun observe(stage: String) {
         observations[stage] = (observations[stage] ?: 0L) + 1L
     }
@@ -321,6 +352,9 @@ internal class LinearAuthorityTraversal(
                 val split = current.split as? CoverageSplit.Integer ?: return ComponentResult.Indeterminate
                 check(split.coordinate == bound.coordinate && split.threshold == bound.threshold)
                 split.reliabilityAdviceApplied?.let { applied ->
+                    val scope = branchingTraceScope(current.condition)
+                    val mode = if (applied) "Changed" else "Withheld"
+                    observations["numericalReliabilityTraceCommit@$scope@$mode"] = split.coordinate.id.toLong()
                     observe(if (applied) "numericalReliabilityCommittedChanges"
                     else "numericalReliabilityCommittedWithheld")
                     split.reliabilityAdviceApplied = null
@@ -613,7 +647,7 @@ internal class LinearAuthorityTraversal(
                                 token.includingStop(probeStop), report)
                         }
                     } else null
-                    policy.recommend(result.fractional, probe)
+                    traceBranching(policy, result.fractional) { policy.recommend(result.fractional, probe) }
                 }
             } else null
             if (cancellation()) return SearchNodeDisposition.Indeterminate

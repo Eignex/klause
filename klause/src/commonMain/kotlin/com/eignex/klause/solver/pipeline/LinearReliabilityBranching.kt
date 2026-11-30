@@ -40,6 +40,7 @@ internal class LinearReliabilityBranching(
     private val cancellation: ExecutionControl,
     private val observe: (String, Long) -> Unit,
 ) {
+    var trace: ((String, Long) -> Unit)? = null
     private class Direction {
         val checked = LpDirectionalSamples()
         val probed = LpDirectionalSamples()
@@ -127,6 +128,9 @@ internal class LinearReliabilityBranching(
                 }
             }
         }
+        trace?.invoke("BaselineKnown", if (baselineForecast == null) 0L else 1L)
+        best?.let { trace?.invoke("ChallengerKnown", it.first.id.toLong()) }
+        cold?.let { trace?.invoke("ChallengerCold", it.first.id.toLong()) }
         val measured = probe?.let {
             if (bestForecast?.separatedFrom(baselineForecast) == true) return@let null
             val missingBaseline = baselineForecast == null
@@ -146,7 +150,10 @@ internal class LinearReliabilityBranching(
                 bestForecast = forecast
             }
         }
+        trace?.invoke("BaselineAfter", if (baselineForecast == null) 0L else 1L)
+        best?.let { trace?.invoke("ChallengerAfter", it.first.id.toLong()) }
         if (bestForecast?.separatedFrom(baselineForecast) != true || cancellation()) return null
+        trace?.invoke("Separated", 1L)
         observe(if (measured == null) "RecommendationsFromHistory" else "RecommendationsAfterProbe", 1L)
         return best
     }
@@ -179,10 +186,13 @@ internal class LinearReliabilityBranching(
         if (probeBatches >= MAX_PROBE_BATCHES || !budget.optionalOperationAvailable || cancellation()) return null
         val allocationCapacity = funding.remainingAllocation / PROBE_BYTES_PER_WORK / 8L
         val allowance = minOf(MAX_PROBE_WORK, funding.availableWork / 8L, allocationCapacity)
+        trace?.invoke("PairOffered", allowance)
+        trace?.invoke("PairMinimum", MIN_PROBE_WORK)
         if (allowance < MIN_PROBE_WORK) return null
         val allocation = allowance * PROBE_BYTES_PER_WORK
         if (!pay(8L, allocation)) return null
         probeBatches++
+        trace?.invoke("PairAdmitted", 1L)
         observe("ProbeBatches", 1L)
         observe("ProbeAllocation", allocation)
         return budget.runPairing(emptyList(), 0, cancellation) { token ->
