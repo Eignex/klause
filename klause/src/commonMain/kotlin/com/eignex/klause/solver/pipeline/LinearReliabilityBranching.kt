@@ -97,6 +97,9 @@ internal class LinearReliabilityBranching(
 
         fun direction(upper: Boolean): Direction = if (upper) down else up
 
+        fun hasPositiveCheckedPair(stamp: Long): Boolean =
+            down.checkedReliable(stamp) && up.checkedReliable(stamp) && down.checked.gain > 0.0 && up.checked.gain > 0.0
+
         fun missingSide(stamp: Long): Boolean? = when {
             down.checkedReliable(stamp) && up.canProbe(stamp) -> false
             up.checkedReliable(stamp) && down.canProbe(stamp) -> true
@@ -112,6 +115,7 @@ internal class LinearReliabilityBranching(
         val candidate: LinearFractionalCoordinate,
         val fromSideProbe: Boolean,
         val fromReferenceProbe: Boolean,
+        val fromCheckedFallback: Boolean = false,
     )
 
     private val history = MutableIntObjectMap<History>()
@@ -161,8 +165,12 @@ internal class LinearReliabilityBranching(
         val baselineFraction = fraction(baseline)
         if (!validFraction(baselineFraction)) return null
         var baselineForecast = prediction(baseline.first, baselineFraction)
+        val allowCheckedFallback = baselineForecast == null && !probeAvailable
+        val baselineBalance = minOf(baselineFraction, 1.0 - baselineFraction)
         var best: LinearFractionalCoordinate? = null
         var bestForecast: Forecast? = null
+        var checkedFallback: LinearFractionalCoordinate? = null
+        var checkedFloor = 0.0
         var cold: LinearFractionalCoordinate? = null
         var coldBalance = 0.0
         for (index in 1 until minOf(candidates.size, MAX_CANDIDATES)) {
@@ -171,18 +179,30 @@ internal class LinearReliabilityBranching(
             val fraction = fraction(candidate)
             if (!validFraction(fraction)) continue
             val forecast = prediction(candidate.first, fraction)
+            val balance = minOf(fraction, 1.0 - fraction)
             if (forecast != null) {
                 if (forecast.floor > (bestForecast?.floor ?: Double.NEGATIVE_INFINITY)) {
                     best = candidate
                     bestForecast = forecast
                 }
+                if (allowCheckedFallback && balance >= baselineBalance && forecast.floor > checkedFloor &&
+                    history[candidate.first.id]?.hasPositiveCheckedPair(stamp) == true
+                ) {
+                    checkedFallback = candidate
+                    checkedFloor = forecast.floor
+                }
             } else {
-                val balance = minOf(fraction, 1.0 - fraction)
                 if (balance > coldBalance) {
                     cold = candidate
                     coldBalance = balance
                 }
             }
+        }
+        if (checkedFallback != null) {
+            if (!pay(1L, 64L)) return null
+            observe("RecommendationsFromCheckedFallback", 1L)
+            return Recommendation(checkedFallback, fromSideProbe = false, fromReferenceProbe = false,
+                fromCheckedFallback = true)
         }
         fun refreshForecast(candidate: LinearFractionalCoordinate) {
             val forecast = prediction(candidate.first, fraction(candidate)) ?: return

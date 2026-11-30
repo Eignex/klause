@@ -45,6 +45,7 @@ import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.solver.search.SearchNodePolicy
+import com.eignex.klause.solver.search.SearchRunObserver
 import com.eignex.klause.solver.search.SearchTheoryAtom
 import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.solver.search.SourceBoundAtom
@@ -87,7 +88,7 @@ internal class LinearAuthorityTraversal(
     private val guideIncumbent: Boolean = false,
     private val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
     private val peekIncumbent: () -> Sample? = { null },
-) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
+) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, SearchRunObserver, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val gapEnabled = gap != null ||
         (useSourceGap && gapTolerance?.isExact == false)
@@ -351,19 +352,6 @@ internal class LinearAuthorityTraversal(
                 } else decision.decision as? IntegerAlternative ?: return ComponentResult.Indeterminate
                 val split = current.split as? CoverageSplit.Integer ?: return ComponentResult.Indeterminate
                 check(split.coordinate == bound.coordinate && split.threshold == bound.threshold)
-                split.reliabilityAdviceApplied?.let { applied ->
-                    observe(if (applied) "numericalReliabilityCommittedChanges"
-                    else "numericalReliabilityCommittedWithheld")
-                    if (split.reliabilitySideAdvice) {
-                        observe(if (applied) "numericalReliabilityCommittedSideChanges"
-                        else "numericalReliabilityCommittedSideWithheld")
-                    }
-                    if (split.reliabilityReferenceAdvice) {
-                        observe(if (applied) "numericalReliabilityCommittedReferenceChanges"
-                        else "numericalReliabilityCommittedReferenceWithheld")
-                    }
-                    split.reliabilityAdviceApplied = null
-                }
                 if (bound.upper) split.below else split.above
             }
             else -> return ComponentResult.Indeterminate
@@ -371,6 +359,26 @@ internal class LinearAuthorityTraversal(
         child.assertion = decision
         path += context.decisionLevel to child
         return ComponentResult.Consistent
+    }
+
+    override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+        if (reliability == null || current.assertion != decision || path.last().first != decisionLevel) return
+        val split = path.getOrNull(path.lastIndex - 1)?.second?.split as? CoverageSplit.Integer ?: return
+        val applied = split.reliabilityAdviceApplied ?: return
+        observe(if (applied) "numericalReliabilityCommittedChanges" else "numericalReliabilityCommittedWithheld")
+        if (split.reliabilitySideAdvice) {
+            observe(if (applied) "numericalReliabilityCommittedSideChanges"
+            else "numericalReliabilityCommittedSideWithheld")
+        }
+        if (split.reliabilityReferenceAdvice) {
+            observe(if (applied) "numericalReliabilityCommittedReferenceChanges"
+            else "numericalReliabilityCommittedReferenceWithheld")
+        }
+        if (split.reliabilityCheckedFallback) {
+            observe(if (applied) "numericalReliabilityCommittedCheckedFallback"
+            else "numericalReliabilityWithheldCheckedFallback")
+        }
+        split.reliabilityAdviceApplied = null
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
@@ -685,6 +693,7 @@ internal class LinearAuthorityTraversal(
                     split.reliabilityAdviceApplied = applied
                     split.reliabilitySideAdvice = recommendation.fromSideProbe
                     split.reliabilityReferenceAdvice = recommendation.fromReferenceProbe
+                    split.reliabilityCheckedFallback = recommendation.fromCheckedFallback
                 }
             }
             observe("numericalFractionalSplits")
@@ -940,5 +949,6 @@ private sealed class CoverageSplit(below: SourceCondition, above: SourceConditio
         var reliabilityAdviceApplied: kotlin.Boolean? = null
         var reliabilitySideAdvice = false
         var reliabilityReferenceAdvice = false
+        var reliabilityCheckedFallback = false
     }
 }

@@ -205,6 +205,12 @@ Replayed decisions charge the ordinary work and
 decision allowances; the retained queue is capped at 4,096 alternatives. A failed
 required check or exhausted queue allowance withholds completion.
 
+Numerical branching uses stable directional gains from scoped checked bounds and
+bounded private probes. When the source-order split has no reliable forecast and
+pair probing has retired, a candidate with stable positive checked gains in both
+directions may take precedence if it is at least as far from integrality. Checked
+history and private probe work stay within the containing numerical invocation.
+
 The numerical consumer keeps source conditions and derivations in a separate
 coverage tree. Global bounds combine every remaining alternative, including
 unvisited siblings and refuted regions; a region without a bound or refutation

@@ -170,7 +170,7 @@ internal class LinearAuthorityInvocation(
     private val run = if (boundOrdered) null else session.openRun(context.coordinates.count {
         it.kind == com.eignex.klause.solver.evidence.SourceCoordinate.Kind.Boolean
     }, SearchSolveParams(state.remainingDecisions()), decisionBudget = state.decisionBudget,
-        booleanBranching = branching, nodePolicy = component)
+        booleanBranching = branching, observer = component, nodePolicy = component)
     private val frontier = if (!boundOrdered) null else SearchFrontierRun(
         session, SearchSolveParams(state.remainingDecisions()), branching, component, state.decisionBudget,
         ::frontierRank, Comparator { left, right ->
@@ -182,7 +182,7 @@ internal class LinearAuthorityInvocation(
                 right.second == null -> 1
                 else -> requireNotNull(left.second).compareTo(requireNotNull(right.second))
             }
-        }, ::paused, { incumbentRevision },
+        }, ::paused, { incumbentRevision }, observer = component,
     )
 
     private fun frontierRank(): Pair<Int, BigFraction?> {
