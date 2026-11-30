@@ -225,14 +225,11 @@ internal class LpDirectionalProbes(
                 downFirst, budget, token, value = mapping.value)
                 ?: return@query null
             budget.publish(observe)
+            if (mapping.reportFirstChild) budget.rememberFirstChild(index, downFirst, first)
             val second = childValue(columns[index], if (downFirst) ceil else floor,
                 !downFirst, budget, token, value = mapping.value)
-            if (second == null) {
-                if (mapping.reportFirstChild && budget.decline == LpProbeDecline.ALLOWANCE && !token()) {
-                    budget.firstChild = LpProbeFirstChild(index, downFirst, first)
-                }
-                return@query null
-            }
+                ?: return@query null
+            budget.clearFirstChild()
             val pair = if (downFirst) mapping.pair(first, second) else mapping.pair(second, first)
             budget.publish(observe, mapping.gainSample?.invoke(index, pair))
             results.add(pair)
@@ -537,7 +534,9 @@ internal class LpDirectionalProbes(
         var childFailure: LpProbeChildFailure? = null
         var rejectedGainUlps = 0L
         var roundoffGain = false
-        var firstChild: LpProbeFirstChild? = null
+        private var firstChildCandidate = -1
+        private var firstChildUpper = false
+        private var firstChildGain = 0.0
         var decline: LpProbeDecline? = null
         var preflight: LpProbePreflight? = null
         var numerical: LpProbeNumerical? = null
@@ -577,7 +576,19 @@ internal class LpDirectionalProbes(
             return null
         }
 
+        fun rememberFirstChild(candidate: Int, upper: Boolean, gain: Double) {
+            firstChildCandidate = candidate
+            firstChildUpper = upper
+            firstChildGain = gain
+        }
+
+        fun clearFirstChild() {
+            firstChildCandidate = -1
+        }
+
         fun publish(observe: (LpProbeMetrics) -> Unit, gainSample: LpProbeGainSample? = null) {
+            val firstChild = if (decline == LpProbeDecline.ALLOWANCE && firstChildCandidate >= 0)
+                LpProbeFirstChild(firstChildCandidate, firstChildUpper, firstChildGain) else null
             val metrics = LpProbeMetrics(preparation - reportedPreparation, solving - reportedSolving,
                 completed - reportedCompleted, decline, preflight, numerical, gainSample,
                 checkpointWork, checkpointGain, fixedPointCheckpoint, rationalCheckpoint, checkpointTarget,
@@ -592,7 +603,7 @@ internal class LpDirectionalProbes(
             childFailure = null
             rejectedGainUlps = 0L
             roundoffGain = false
-            firstChild = null
+            if (decline != null) clearFirstChild()
             reportedPreparation = preparation
             reportedSolving = solving
             reportedCompleted = completed
