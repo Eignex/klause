@@ -163,7 +163,7 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
                 retracting?.invoke(v)
                 recheckRetractedLearning(boolReason[v])
                 noteLearnedBoolReason(boolReason[v], -1)
-                boolValues[v] = null
+                clearBoolValue(v)
                 boolLevel[v] = -1
                 boolReason[v] = -1
                 boolAntecedents[v] = null

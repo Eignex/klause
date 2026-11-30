@@ -85,6 +85,14 @@ class PropagationState private constructor(
     // undo writes mirror the canonical bits: 0 is open, 1 is false, and 2 is true.
     internal val nativeBoolTruth: ByteArray? = if (usesNativeSat) ByteArray(problem.numBoolVars) else null
 
+    internal var hasDirectBoolWrites: Boolean = false
+        private set
+
+    internal fun clearBoolValue(v: Int) {
+        boolAssigned.clear(v)
+        nativeBoolTruth?.set(v, 0)
+    }
+
     /** Indexable view of the Boolean assignment: reads `null` when unassigned, and writing `null` unassigns. */
     inner class BoolView {
         /** Number of Boolean variables. */
@@ -98,9 +106,9 @@ class PropagationState private constructor(
 
         /** Assign bool `v` to [value], or null to unassign. */
         operator fun set(v: Int, value: Boolean?) {
+            hasDirectBoolWrites = true
             if (value == null) {
-                boolAssigned.clear(v)
-                nativeBoolTruth?.set(v, 0)
+                clearBoolValue(v)
                 return
             }
             if (value) boolValueBits.set(v) else boolValueBits.clear(v)

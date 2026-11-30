@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.CrossFactorPropagator
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.collectLevelsForVars
 import com.eignex.klause.util.ExecutionControl
@@ -15,6 +16,7 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntObjectMap
 
 // Open heads per sweep, each costing at most one shortest-path search. Deferred heads stay queued; a
 // delayed refutation leaves its edge open for Boolean search, so soundness is unaffected.
@@ -65,10 +67,36 @@ internal class DifferenceSystemPropagator(
     // Reverse index over every edge, narrowing a sweep to the heads an assertion could have moved.
     private val revStart: IntArray
     private val revEdge: IntArray
+    private val booleanGuards: BooleanGuardIndex?
 
-    // Per-solve state lives on refPayload because one propagator instance backs every portfolio arm. No
-    // undo is needed: edge activity is re-read on every fire, and a potential feasible for a set stays
-    // feasible for any subset.
+    private class BooleanGuardIndex(guards: IntArray) {
+        val edges = MutableIntObjectMap<IntArrayList>()
+        var count = 0
+            private set
+        var lastVariable = -1
+            private set
+
+        init {
+            for (e in guards.indices) {
+                val guard = guards[e]
+                if (guard == DifferenceEdge.ALWAYS) continue
+                edges.getOrPut(guard) { IntArrayList(1) }.add(e)
+                count++
+                lastVariable = maxOf(lastVariable, Lit.variable(guard))
+            }
+        }
+    }
+
+    private class GuardPins(state: PropagationState, val index: BooleanGuardIndex) {
+        val cursor = RevInt(state, 0)
+        var scannedUntil = 0
+        var initialized = false
+        var recheck = false
+        val active = IntArrayDeque()
+        val pending = IntArray(index.count)
+    }
+
+    // A potential feasible for a set stays feasible for any subset, so only the pin cursor needs a trail.
     private class Session(
         numVertices: Int,
         tail: IntArray,
@@ -76,6 +104,7 @@ internal class DifferenceSystemPropagator(
         bound: LongArray,
         hub: BooleanArray,
         val guards: IntArray,
+        var pins: GuardPins?,
     ) {
         val graph = IncrementalDifferenceGraph(numVertices, tail, head, bound, hub)
         val pending = IntArrayList()
@@ -169,6 +198,7 @@ internal class DifferenceSystemPropagator(
             bound[i] = e.bound
             hub[i] = e.domainBound
         }
+        booleanGuards = if (indexGuards.isEmpty()) BooleanGuardIndex(guards) else null
 
         val counts = IntArray(nodes.size + 2)
         var guarded = 0
@@ -222,16 +252,16 @@ internal class DifferenceSystemPropagator(
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        val session = (state.refPayload[factorId] as? Session)
-            ?: Session(numVertices, tail, head, bound, hub, resolveGuards(state))
+        val session = (state.refPayload[factorId] as? Session) ?: run {
+            val pins = booleanGuards?.takeIf { it.lastVariable < state.problem.numBoolVars }
+                ?.let { GuardPins(state, it) }
+            Session(numVertices, tail, head, bound, hub, resolveGuards(state), pins)
                 .also { state.refPayload[factorId] = it }
+        }
         session.reason = null
         val graph = session.graph
         if (!graph.usable) return true
-        // Retraction must complete before any assertion: an edge held by a branch the search has left
-        // would otherwise contribute a path that the current state does not contain.
-        retractReleasedEdges(state, session)
-        if (!assertHeldEdges(state, session)) return false
+        if (!syncGuardEdges(state, session)) return false
         // Completed heads need no revisit on descent while their asserted paths and implied pins survive.
         val descended = state.numDecisions >= session.sweptDecisions
         val changed = session.assertVersion != session.sweptVersion
@@ -268,6 +298,73 @@ internal class DifferenceSystemPropagator(
         }
     }
 
+    private fun syncGuardEdges(state: PropagationState, session: Session): Boolean {
+        // Direct BoolView writes bypass the pin order, including reassignments of a trailed variable.
+        if (state.hasDirectBoolWrites) session.pins = null
+        val pins = session.pins
+        if (pins == null) {
+            retractReleasedEdges(state, session)
+            return assertHeldEdges(state, session)
+        }
+        // A restored cursor identifies a changed prefix even when a sibling fills the same pin slots.
+        // Remove released paths before considering any assertion under the new prefix.
+        state.work += pins.active.size.toLong()
+        if (pins.recheck || pins.cursor.value != pins.scannedUntil) reconcileActiveEdges(state, session, pins)
+        val end = state.boolPinOrder.size
+        val consistent = if (pins.initialized) {
+            assertNewPins(state, session, pins, end)
+        } else {
+            assertHeldEdges(state, session)
+        }
+        pins.recheck = !consistent
+        if (!consistent) return false
+        pins.initialized = true
+        pins.scannedUntil = end
+        pins.cursor.set(end)
+        return true
+    }
+
+    private fun reconcileActiveEdges(state: PropagationState, session: Session, pins: GuardPins) {
+        repeat(pins.active.size) {
+            val e = pins.active.removeFirst()
+            val lit = session.guards[e]
+            val v = Lit.variable(lit)
+            if (state.boolAssignedAt(v) && state.boolValueAt(v) == Lit.isPositive(lit)) {
+                pins.active.addLast(e)
+            } else {
+                session.graph.retract(e)
+                session.retractedSinceSweep = true
+            }
+        }
+    }
+
+    private fun assertNewPins(state: PropagationState, session: Session, pins: GuardPins, end: Int): Boolean {
+        val inactive = pins.index.count - pins.active.size
+        var size = 0
+        for (i in pins.cursor.value until end) {
+            val v = state.boolPinOrder[i]
+            if (v >= state.problem.numBoolVars) continue
+            val edges = pins.index.edges[Lit.make(v, state.boolValueAt(v))] ?: continue
+            for (j in 0 until edges.size) {
+                val e = edges[j]
+                if (!session.graph.isActive(e)) pins.pending[size++] = e
+            }
+        }
+        pins.pending.sort(0, size)
+        for (i in 0 until size) {
+            val e = pins.pending[i]
+            if (assertEdge(session, e)) continue
+            // Preserve guard visit charges, including the prefix reached by a failed assertion.
+            state.work += i
+            for (prior in 0..e) {
+                if (session.guards[prior] != DifferenceEdge.ALWAYS && !session.graph.isActive(prior)) state.work++
+            }
+            return false
+        }
+        state.work += inactive
+        return true
+    }
+
     private fun resolveGuards(state: PropagationState): IntArray {
         if (indexGuards.isEmpty()) return guards
         return guards.copyOf().also { resolved ->
@@ -291,13 +388,20 @@ internal class DifferenceSystemPropagator(
         val graph = session.graph
         for (e in session.guards.indices) {
             if (graph.isActive(e) || !asserted(state, session, e)) continue
-            val cycle = graph.assertEdge(e)
-            session.assertVersion++
-            session.newTails.add(tail[e])
-            if (cycle == null) continue
+            if (!assertEdge(session, e)) return false
+        }
+        return true
+    }
+
+    private fun assertEdge(session: Session, edge: Int): Boolean {
+        val cycle = session.graph.assertEdge(edge)
+        session.assertVersion++
+        session.newTails.add(tail[edge])
+        if (cycle != null) {
             session.reason = blockingClause(session, cycle)
             return false
         }
+        if (session.guards[edge] != DifferenceEdge.ALWAYS) session.pins?.active?.addLast(edge)
         return true
     }
 
