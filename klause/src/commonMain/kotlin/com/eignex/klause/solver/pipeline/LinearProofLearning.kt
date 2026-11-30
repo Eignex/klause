@@ -145,13 +145,21 @@ internal class LinearProofLearning(
         val shape = 1L + 3L * source.coordinateCount + premises.work
         if (!pay(shape, 48L * shape)) return false
         observe("numericalProofLearningScopeChecks")
-        val projection = SourceProofContext(proof.scope, source.coordinates, premises.rows,
+        val coordinates = source.coordinates
+        val projection = SourceProofContext(proof.scope, coordinates, premises.rows,
             source.objective.takeIf { source.affineObjectiveAvailable }, source.objectiveConstant,
-            semantics = source.semantics).withLinearAuthority()
+            semantics = source.semantics)
         val maxPolls = minOf(4_096L, funding.availableWork / 8L)
         var polls = 0L
-        val checked = SourceEvidenceVerifier(projection, maximumSteps = 4_096).verify(proof,
-            ExecutionControl { ++polls > maxPolls || !pay(1L) })
+        val checking = ExecutionControl { ++polls > maxPolls || !pay(1L) }
+        val checked = if (proof.scope.condition.integerRows.isEmpty() &&
+            (proof.claim == SourceClaim.Refutation || source.affineObjectiveAvailable) &&
+            coordinates.none { it.kind == SourceCoordinate.Kind.Boolean }) {
+            // The reduced affine derivation already targets this projection when no substitution is needed.
+            observe("numericalProofLearningDirectScopeChecks")
+            SourceEvidenceVerifier(projection, maximumSteps = 4_096).verify(
+                proof.copy(derivation = reduced.affineDerivation), checking)
+        } else SourceEvidenceVerifier(projection.withLinearAuthority(), maximumSteps = 4_096).verify(proof, checking)
         if (checked is SourceEvidenceCheck.Rejected) {
             entry.rejected = true
             entry.unchecked = null

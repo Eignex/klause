@@ -13,6 +13,7 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 
 internal class ReducedLinearProof(
     val evidence: SourceEvidence,
+    val affineDerivation: SourceDerivation,
     private var captured: CapturedPremises?,
     private var deferred: Set<String>?,
 ) {
@@ -126,5 +127,5 @@ internal fun reduceLinearProofScope(
             else true
         }) return null
     val captured = premises?.let { ReducedLinearProof.CapturedPremises(it, premiseWork) }
-    return ReducedLinearProof(evidence.copy(scope = scope.copy(condition = condition)), captured, deferred)
+    return ReducedLinearProof(evidence.copy(scope = scope.copy(condition = condition)), proof, captured, deferred)
 }
