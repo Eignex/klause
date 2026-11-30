@@ -64,6 +64,29 @@ class LpDirectionalProbesTest {
     }
 
     @Test
+    fun `retained pricing tries another equally priced move when the first violates a bound`() {
+        val builder = LpBuilder()
+        val split = builder.addVar(0, 1)
+        val restrictedMove = builder.addVar(0, 1, cost = 1)
+        val feasibleMove = builder.addVar(0, 1, cost = 1)
+        val upperMove = builder.addVar(0, 1, cost = 3)
+        builder.addRow(intArrayOf(split, restrictedMove, feasibleMove, upperMove),
+            longArrayOf(2, 2, 2, -2), Relation.EQ, 1)
+        builder.addRow(intArrayOf(restrictedMove), longArrayOf(4), Relation.LE, 1)
+        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            .ownerWorkingModel())
+        RevisedSimplex(model).use { solver ->
+            assertEquals(0.5, assertNotNull(solver.solve()).primal[split], 1e-8)
+
+            val retained = assertNotNull(solver.retainedDirectionalGains(model, intArrayOf(split), longArrayOf(0),
+                100_000, ExecutionControl.Never) {}).single()
+
+            assertEquals(0.5, retained.down, 1e-8)
+            assertEquals(1.5, retained.up, 1e-8)
+        }
+    }
+
+    @Test
     fun `a gain pair should accept only the requested negative roundoff`() {
         val builder = LpBuilder()
         builder.addVar(0, 1)

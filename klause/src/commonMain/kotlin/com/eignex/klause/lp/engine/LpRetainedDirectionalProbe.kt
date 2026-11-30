@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.koblas.SparseMatrix
+import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
 
 internal class LpRetainedDirectionalProbe(
@@ -23,6 +24,8 @@ internal class LpRetainedDirectionalProbe(
 ) {
     private val row = IndexedVector(model.m)
     private val spike = IndexedVector(model.m)
+    private val downEntering = EnteringColumns()
+    private val upEntering = EnteringColumns()
     private val factorWork = 2L * factors.nnz + 6L * model.m
     var decline: LpRetainedProbeOutcome? = null
         private set
@@ -35,6 +38,8 @@ internal class LpRetainedDirectionalProbe(
     }
 
     fun gains(column: Int, split: Long): LpDirectionalGain? {
+        decline = null
+        declinedDown = null
         if (column !in point.indices || split !in -EXACT_INTEGER_LIMIT until EXACT_INTEGER_LIMIT) {
             return declined(LpRetainedProbeOutcome.CANDIDATE)
         }
@@ -46,17 +51,17 @@ internal class LpRetainedDirectionalProbe(
         if (slot < 0 || !down.isFinite() || !up.isFinite() || down <= tolerance || up <= tolerance) {
             return declined(LpRetainedProbeOutcome.CANDIDATE)
         }
-        if (!reserve(factorWork + 2L * matrix.values.size + model.numVars)) return null
+        if (!reserve(factorWork + 2L * matrix.values.size + 3L * model.numVars)) return null
         row.unit(slot)
         factors.btran(row, expectedDensity = 1.0)
         if (token()) return null
-        val ratios = limits() ?: return null
-        val downGain = gain(slot, -down, ratios.down, ratios.downRatio)
+        if (!collectEnteringColumns()) return null
+        val downGain = gain(slot, -down, downEntering)
         if (downGain == null) {
             declinedDown = true
             return null
         }
-        val upGain = gain(slot, up, ratios.up, ratios.upRatio)
+        val upGain = gain(slot, up, upEntering)
         if (upGain == null) {
             declinedDown = false
             return null
@@ -64,49 +69,87 @@ internal class LpRetainedDirectionalProbe(
         return LpDirectionalGain(downGain, upGain)
     }
 
-    private class Ratios(
-        var down: Int = -1,
-        var downRatio: Double = Double.POSITIVE_INFINITY,
-        var up: Int = -1,
-        var upRatio: Double = Double.POSITIVE_INFINITY,
-    )
+    private class EnteringColumns {
+        val columns = IntArrayList()
+        var ratio = Double.POSITIVE_INFINITY
+            private set
+        var strongest = -1
+            private set
+        private var magnitude = 0.0
 
-    private fun limits(): Ratios? {
-        val ratios = Ratios()
+        fun clear() {
+            columns.clear()
+            ratio = Double.POSITIVE_INFINITY
+            strongest = -1
+            magnitude = 0.0
+        }
+
+        fun offer(column: Int, price: Double, pivotMagnitude: Double) {
+            if (!price.isFinite() || price > ratio) return
+            if (price < ratio) {
+                clear()
+                ratio = price
+            }
+            columns.add(column)
+            if (pivotMagnitude > magnitude) {
+                strongest = column
+                magnitude = pivotMagnitude
+            }
+        }
+    }
+
+    private fun collectEnteringColumns(): Boolean {
+        downEntering.clear()
+        upEntering.clear()
         for (j in status.indices) {
-            if (j % 256 == 0 && token()) return null
+            if (j % 256 == 0 && token()) return false
             if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
             val coefficient = row.dotColumn(matrix, j)
             val cost = reducedCost(j)
-            if (!coefficient.isFinite() || !cost.isFinite()) return declined(LpRetainedProbeOutcome.ARITHMETIC)
+            if (!coefficient.isFinite() || !cost.isFinite()) {
+                decline = LpRetainedProbeOutcome.ARITHMETIC
+                return false
+            }
             if (status[j] == VarStatus.FREE) {
-                if (coefficient != 0.0 || abs(cost) > tolerance) return declined(LpRetainedProbeOutcome.FREE_DIRECTION)
+                if (coefficient != 0.0 || abs(cost) > tolerance) {
+                    decline = LpRetainedProbeOutcome.FREE_DIRECTION
+                    return false
+                }
                 continue
             }
-            if (status[j] != VarStatus.AT_LOWER && status[j] != VarStatus.AT_UPPER) {
-                return declined(LpRetainedProbeOutcome.DUAL_FEASIBILITY)
-            }
             val sign = if (status[j] == VarStatus.AT_UPPER) -1.0 else 1.0
-            if (sign * cost < -tolerance) return declined(LpRetainedProbeOutcome.DUAL_FEASIBILITY)
+            if ((status[j] != VarStatus.AT_LOWER && status[j] != VarStatus.AT_UPPER) || sign * cost < -tolerance) {
+                decline = LpRetainedProbeOutcome.DUAL_FEASIBILITY
+                return false
+            }
             val effect = sign * coefficient
             if (effect == 0.0) continue
             val ratio = maxOf(0.0, sign * cost) / abs(effect)
-            if (effect > 0.0 && ratio < ratios.downRatio) {
-                ratios.down = j
-                ratios.downRatio = ratio
-            } else if (effect < 0.0 && ratio < ratios.upRatio) {
-                ratios.up = j
-                ratios.upRatio = ratio
-            }
+            val entering = if (effect > 0.0) downEntering else upEntering
+            entering.offer(j, ratio, abs(effect))
         }
-        if (ratios.down < 0 || ratios.up < 0) {
-            if ((ratios.down < 0) != (ratios.up < 0)) declinedDown = ratios.down < 0
-            return declined(LpRetainedProbeOutcome.MISSING_RATIO)
-        }
-        return ratios
+        val missingDown = downEntering.strongest < 0
+        val missingUp = upEntering.strongest < 0
+        if (!missingDown && !missingUp) return true
+        if (missingDown != missingUp) declinedDown = missingDown
+        decline = LpRetainedProbeOutcome.MISSING_RATIO
+        return false
     }
 
-    private fun gain(slot: Int, change: Double, entering: Int, ratio: Double): Double? {
+    private fun gain(slot: Int, change: Double, candidates: EnteringColumns): Double? {
+        gainForColumn(slot, change, candidates.strongest, candidates.ratio)?.let { return it }
+        if (decline == null) return null
+        for (index in 0 until candidates.columns.size) {
+            val entering = candidates.columns[index]
+            if (entering == candidates.strongest) continue
+            gainForColumn(slot, change, entering, candidates.ratio)?.let { return it }
+            if (decline == null) return null
+        }
+        return null
+    }
+
+    private fun gainForColumn(slot: Int, change: Double, entering: Int, ratio: Double): Double? {
+        decline = null
         if (!reserve(factorWork + 3L * model.m + matrix.values.size)) return null
         spike.scatterColumn(matrix, entering)
         factors.ftran(spike, expectedDensity = 1.0)

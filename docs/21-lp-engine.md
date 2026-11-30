@@ -41,9 +41,10 @@ the optimum untouched.
 Explicit directional probes compare the floating objective increase at the two
 adjacent integer bounds of at most two structural columns. Numerical frontier
 probing can first price a pair through the retained optimal factors. A transpose
-solve finds the cheapest directional reduced-cost ratio, and a forward solve
-checks whether its attaining nonbasic movement reaches the child bound while
-preserving every basic interval. Both alternatives must pass for the pair to
+solve finds the cheapest directional reduced-cost ratio. Charged forward solves
+try columns at that ratio, starting with the largest pivot magnitude. The move
+must reach the child bound while preserving every basic and entering interval.
+Both alternatives must pass for the pair to
 supply advice. An unavailable pair leaves the remaining allowance for private
 child solves.
 
