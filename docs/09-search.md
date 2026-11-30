@@ -727,6 +727,11 @@ excluded before all discrete columns are fixed. A consistent graph supplies no m
 source checks remain. See
 [finite real propagation](17-theories.md#finite-real-propagation).
 
+For Boolean guards, a trailed cursor selects newly pinned literals. Their edges
+enter the graph in edge order. Retraction checks the held edges when the cursor
+rewinds. Selector atoms and direct writes to the Boolean assignment view require
+the full guard scan.
+
 At a finite sweep head, a path from a rectangle's linked finish to its origin
 bounds their difference before either endpoint is fixed. The defining affine row
 turns that bound into a live minimum dimension. Other columns with an exact affine

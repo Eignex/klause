@@ -339,6 +339,36 @@ class DifferenceSystemPropagatorTest {
     }
 
     @Test
+    fun `a sibling can assert the opposite guard after a failed pin batch`() {
+        val problem = triangle()
+        val state = stateOf(problem)
+        check(runSystem(problem, state))
+        val root = state.mark()
+        for (v in 0..2) check(state.pinLit(Lit.make(v, true)))
+        check(!runSystem(problem, state))
+
+        state.undoTo(root)
+        state.currentLevel = 1
+        check(state.pinLit(Lit.make(0, false)))
+
+        assertTrue(runSystem(problem, state))
+    }
+
+    @Test
+    fun `clearing a guard through the assignment view should release its edge`() {
+        val problem = triangle()
+        val state = stateOf(problem, Lit.make(0, true))
+        check(runSystem(problem, state))
+        check(state.pinLit(Lit.make(1, true)))
+        check(runSystem(problem, state))
+
+        state.boolValues[0] = null
+        check(state.pinLit(Lit.make(2, true)))
+
+        assertTrue(runSystem(problem, state))
+    }
+
+    @Test
     fun `a false aux should assert the row's negation`() {
         // `¬(x1 − x0 ≤ −5)` is `x1 − x0 ≥ −4`, which the second row's `x1 − x0 ≤ −9` contradicts.
         val problem = problemOf(numBools = 2, numInts = 2, rows = listOf(row(0, 1, 0, -5L), row(1, 1, 0, -9L)))
