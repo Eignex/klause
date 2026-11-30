@@ -1,0 +1,150 @@
+package com.eignex.klause.bench.profile
+
+import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.formats.mps.MpsCompiled
+import com.eignex.klause.formats.mps.checkMpsWitness
+import com.eignex.klause.formats.mps.toLinearSourceProblem
+import com.eignex.klause.formats.mps.toProblem
+import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceMagnitudes
+import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.optimization.withLinearAuthority
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceDerivation
+import com.eignex.klause.solver.evidence.SourceEvidence
+import com.eignex.klause.solver.evidence.SourceEvidenceCheck
+import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
+import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.solver.pipeline.LinearAuthorityInvocation
+import com.eignex.klause.solver.pipeline.LinearInvocationResult
+import com.eignex.klause.solver.pipeline.SourceProofLearning
+import com.eignex.klause.solver.pipeline.TheoryParams
+import com.eignex.klause.solver.pipeline.linearAuthorityContext
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.parseBigInt
+import com.eignex.util.numbers.toLongExact
+import kotlin.time.TimeSource.Monotonic
+
+internal fun runNumericalProofReplay(
+    text: String,
+    identity: String,
+    options: Map<String, String>,
+    stop: ExecutionControl,
+) {
+    val policy = SemanticOverrides(feasibilityTolerance = SourceTolerance(SemanticRational.ZERO),
+        optimalityTolerance = OptimalityTolerance(),
+        magnitudes = SourceMagnitudes(SemanticRational.of(parseBigInt("100000000000000000000"))),
+    )
+    val parsed = Mps.parse(text, policy)
+    val source = checkNotNull(parsed.toLinearSourceProblem(policy, stop))
+    val compiled = parsed.toProblem(semanticOverrides = policy)
+    require(compiled.sourceExact && compiled.model.numBoolVars == 0)
+    val objective = checkNotNull(compiled.objective).toLinearObjective()
+    val minimized = if (compiled.maximize) objective.negated() else objective
+    val context = checkNotNull(compiled.model.linearAuthorityContext(
+        minimized, ObjectiveSense.MINIMIZE, stop, numericalIndicators = true,
+    ))
+    val verifier = SourceEvidenceVerifier(context.withLinearAuthority())
+    val schedule = options.getValue("proof-incumbents").lineSequence().filter(String::isNotBlank).map {
+        val work = it.substringBefore('|').toLong()
+        work to replaySample(it.substringAfter('|'), compiled, source, stop)
+    }.toList()
+    require(schedule.isNotEmpty() && schedule.first().first == 0L)
+    require(schedule.zipWithNext().all { (first, second) -> first.first < second.first })
+    for ((_, sample) in schedule) {
+        val check = verifier.verify(SourceEvidence(context.scope, SourceClaim.Witness(sample),
+            SourceDerivation.SourceWitness), stop)
+        require(check == SourceEvidenceCheck.Checked) { "Replay publication rejected by the frontier scope: $check" }
+    }
+    val nodes = options.getValue("nodes").toLong()
+    val params = TheoryParams(nodeBudget = NodeBudget(nodes), maxDecisions = nodes,
+        openWorkLimit = options.getValue("proof-work").toLong(),
+        sourceLpWorkLimit = options.getValue("producer-work").toLong(), randomSeed = options.getValue("seed").toLong(),
+        sourceProofLearning = SourceProofLearning.valueOf(options.getValue("proof-mode")), cancellation = stop,
+    )
+    println("c sourceSha256=$identity")
+    println("c sourcePolicy=exact")
+    println("c maximize=${compiled.maximize}")
+    var publication = 0
+    var offered: Sample? = null
+    val observed = ArrayList<Long>()
+    val started = Monotonic.markNow()
+    val result = LinearAuthorityInvocation(context, params, external = { offered.also { offered = null } },
+        boundOrdered = true,
+        observeExternalIncumbents = true, useSourceGap = false).use { invocation ->
+        var done: LinearInvocationResult?
+        do {
+            val work = invocation.work
+            if (publication < schedule.size && schedule[publication].first <= work) {
+                offered = schedule[publication++].second
+                observed += work
+            }
+            val slice = schedule.getOrNull(publication)?.let { (it.first - work).coerceIn(1L, 64L) } ?: 64L
+            done = invocation.runSlice(stop, Long.MAX_VALUE, slice) { _, _ -> }
+        } while (done == null)
+        done
+    }
+    println("c proofReplayNs=${started.elapsedNow().inWholeNanoseconds}")
+    println("c proofReplayActualWork=${observed.joinToString(",")}")
+    println("c proofReplayTermination=${result.reason}")
+    for ((key, count) in result.stats.smt.completeSearchStages.orEmpty()) println("c $key=$count")
+    result.bound?.let { check(verifier.verify(it, stop) == SourceEvidenceCheck.Checked) }
+    result.terminal?.let { check(verifier.verify(it, stop) == SourceEvidenceCheck.Checked) }
+    result.incumbent?.let { sample ->
+        val values = compiled.columns.map { column ->
+            if (column.real) checkNotNull(sample.exactReals)[column.id]
+            else BigFraction.of(sample.exactIntValue(column.id), BIG_ONE)
+        }
+        val witness = checkNotNull(source.checkMpsWitness(values, stop))
+        println("o ${checkNotNull(witness.objective)}")
+        println(compiled.columns.zip(witness.values).joinToString(" ", prefix = "v ") { (column, value) ->
+            "${column.name}=$value"
+        })
+    }
+    println("s " + when (result.terminal?.claim) {
+        is SourceClaim.Optimal -> "OPTIMUM FOUND"
+        SourceClaim.Refutation -> "UNSATISFIABLE"
+        else -> if (result.incumbent != null) "SATISFIABLE" else "UNKNOWN"
+    })
+}
+
+private fun replaySample(
+    line: String,
+    compiled: MpsCompiled,
+    source: LinearSourceProblem,
+    stop: ExecutionControl,
+): Sample {
+    require(line.startsWith("v "))
+    val values = line.removePrefix("v ").trim().split(' ').associate {
+        val value = it.substringAfter('=')
+        val numerator = parseBigInt(value.substringBefore('/'))
+        val denominator = value.substringAfter('/', "").takeIf(String::isNotEmpty)?.let(::parseBigInt) ?: BIG_ONE
+        it.substringBefore('=') to BigFraction.of(numerator, denominator)
+    }
+    require(values.size == compiled.columns.size)
+    val checked = checkNotNull(source.checkMpsWitness(compiled.columns.map { values.getValue(it.name) }, stop))
+    val ints = LongArray(compiled.model.numIntVars)
+    val reals = MutableList(compiled.model.numRealVars) { BigFraction.ZERO }
+    for ((column, value) in compiled.columns.zip(checked.values)) {
+        if (column.real) reals[column.id] = value else {
+            require(value.den == BIG_ONE)
+            ints[column.id] = value.num.toLongExact()
+        }
+    }
+    val originalReals = compiled.columns.filter { it.real }.map { it.id }.toSet()
+    val derived = reals.indices.filterNot(originalReals::contains)
+    require(derived.size <= 1)
+    // The exact MPS compilation may represent a mixed objective by a defining real column.
+    derived.singleOrNull()?.let { id ->
+        reals[id] = checkNotNull(checked.objective) * BigFraction.ofLong(compiled.objectiveScale)
+    }
+    return Sample(BooleanArray(0), ints, DoubleArray(reals.size) { reals[it].toDouble() }, reals)
+}
