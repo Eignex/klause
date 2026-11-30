@@ -108,13 +108,20 @@ internal class GccAssignmentReplay(variableCount: Int, valueCount: Int) {
         for (k in lo.indices) flow.fillMinimum(minimum[k], aboveMinimum[k], remainingTotal)
     }
 
-    fun setCountCapacities(flow: GccFlowBuilder, lo: IntArray, hi: IntArray, remaining: Int): Boolean {
+    fun setCountCapacities(
+        flow: GccFlowBuilder,
+        lo: IntArray,
+        hi: IntArray,
+        remaining: Int,
+        fullyAssigned: Boolean,
+    ): Boolean {
+        val fullFlow = if (fullyAssigned) this else null
         for (k in lo.indices) {
-            if (!flow.setCapacity(minimum[k], lo[k]) ||
-                !flow.setCapacity(aboveMinimum[k], hi[k] - lo[k])
+            if (!flow.setCapacity(minimum[k], lo[k], fullFlow) ||
+                !flow.setCapacity(aboveMinimum[k], hi[k] - lo[k], fullFlow)
             ) return false
         }
-        return flow.setCapacity(remainingTotal, remaining)
+        return flow.setCapacity(remainingTotal, remaining, fullFlow)
     }
 
     fun countCapacitiesMatch(flow: GccFlowBuilder, lo: IntArray, hi: IntArray, remaining: Int): Boolean {

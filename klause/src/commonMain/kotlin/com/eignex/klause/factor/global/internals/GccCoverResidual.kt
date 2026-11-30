@@ -69,56 +69,69 @@ internal class GccCoverResidual private constructor(
 
     fun componentOf(k: Int): Int = component[k]
 
-    // A full flow saturates every supply and drain. Paths between choice endpoints therefore use
-    // only choices and surplus edges. Enumerate them in graph order for the residual BFS.
+    // A full assignment saturates every supply. The shared sink and the drain can still route
+    // between values when count capacities grow. Visit their arcs in the order of the full graph.
     @Suppress("LongParameterList")
-    fun findChoiceRepair(
+    fun findRepair(
         flow: GccFlowBuilder,
-        countEdges: IntArray,
-        variable: Int,
-        value: Int,
+        replay: GccAssignmentReplay,
+        source: Int,
+        target: Int,
+        excluded: Int,
         parent: IntArray,
         queue: IntArray,
         work: FinitePropagationWork,
     ): Boolean {
         val firstValue = 2 + variables
-        val target = firstValue + value
+        val drain = firstValue + values + 1
         var head = 0
         var tail = 1
-        queue[0] = 2 + variable
+        queue[0] = source
         unreachedValues.fill(-1L)
 
-        fun discoverValue(k: Int, edge: Int) {
-            val word = k ushr 6
-            unreachedValues[word] = unreachedValues[word] and bit(k).inv()
-            parent[firstValue + k] = edge
-            queue[tail++] = firstValue + k
+        fun markValueReached(node: Int) {
+            val k = node - firstValue
+            if (k in 0 until values) {
+                val word = k ushr 6
+                unreachedValues[word] = unreachedValues[word] and bit(k).inv()
+            }
         }
 
+        fun discover(node: Int, edge: Int) {
+            if (parent[node] != -1 || edge == excluded || edge == (excluded xor 1)) return
+            parent[node] = edge
+            queue[tail++] = node
+            markValueReached(node)
+        }
+
+        fun visitCount(node: Int, edge: Int) {
+            work.check()
+            if (flow.hasResidual(edge)) discover(node, edge)
+        }
+
+        markValueReached(source)
         while (head < tail && parent[target] < 0) {
             val node = queue[head++]
             when {
-                node == 1 -> for (k in 0 until values) {
-                    work.check()
-                    val edge = countEdges[k] xor 1
-                    if (parent[firstValue + k] < 0 && flow.hasResidual(edge)) discoverValue(k, edge)
+                node == 1 -> {
+                    for (k in 0 until values) visitCount(firstValue + k, replay.aboveMinimum[k] xor 1)
+                    visitCount(drain, replay.remainingTotal)
                 }
 
-                node < firstValue -> visitUnreachedChoices(node - 2, work) { k, edge -> discoverValue(k, edge) }
+                node == drain -> {
+                    visitCount(1, replay.remainingTotal xor 1)
+                    for (k in 0 until values) visitCount(firstValue + k, replay.minimum[k] xor 1)
+                }
+
+                node < firstValue -> visitUnreachedChoices(node - 2, work) { k, edge ->
+                    discover(firstValue + k, edge)
+                }
 
                 else -> {
                     val k = node - firstValue
-                    visitAssigned(k, work) { i ->
-                        if (parent[2 + i] == -1) {
-                            parent[2 + i] = edges[i * values + k] xor 1
-                            queue[tail++] = 2 + i
-                        }
-                    }
-                    val edge = countEdges[k]
-                    if (parent[1] < 0 && flow.hasResidual(edge)) {
-                        parent[1] = edge
-                        queue[tail++] = 1
-                    }
+                    visitAssigned(k, work) { i -> discover(2 + i, edges[i * values + k] xor 1) }
+                    visitCount(1, replay.aboveMinimum[k])
+                    visitCount(drain, replay.minimum[k])
                 }
             }
         }

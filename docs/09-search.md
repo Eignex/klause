@@ -656,10 +656,11 @@ on the cover values and the sink. Every variable has one incoming residual choic
 from its assigned value. A two-edge path through a variable becomes an arc from
 the assigned value to an alternative. Value reachability is unchanged, so an
 alternative is supported when it can return to the assigned value. The full
-residual graph supplies the cut explanations. With saturated supplies and drains,
-single-choice repair can enumerate the same residual neighbors from packed domain
-choices and inverse assignment sets. The choices and both assignment directions
-are trailed with the flow.
+residual graph supplies the cut explanations. With saturated supplies, single-unit
+repairs enumerate residual neighbors from packed domain choices and inverse assignment
+sets. The repair keeps the minimum and surplus arcs so it can traverse residual
+capacity at the drains during count changes. The choices and both assignment
+directions are trailed with the flow.
 
 Global cardinality retains a previous variable-to-value flow assignment. When the
 network needs a new flow, a surviving assignment seeds one unit along its recorded

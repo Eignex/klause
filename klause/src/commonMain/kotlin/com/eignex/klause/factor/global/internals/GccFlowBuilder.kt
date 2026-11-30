@@ -105,11 +105,11 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
 
     // Repair a displaced unit along a residual cycle. Bulk displacement uses the blocking-flow
     // solve instead of searching the graph separately for each unit.
-    fun setCapacity(edge: Int, capacity: Int): Boolean {
+    fun setCapacity(edge: Int, capacity: Int, fullFlow: GccAssignmentReplay?): Boolean {
         val reverse = edge xor 1
         var carried = capGet(reverse)
         if (carried > capacity) {
-            if (carried - capacity > 1 || !rerouteUnit(edgeTo[reverse], edgeTo[edge], edge)) return false
+            if (carried - capacity > 1 || !rerouteUnit(edge, fullFlow)) return false
             carried = capacity
             capSet(reverse, capacity)
         }
@@ -128,27 +128,26 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
         parentEdge[source] = -2
     }
 
-    fun repairChoice(replay: GccAssignmentReplay, variable: Int, value: Int, choice: Int): Boolean {
-        val cover = coverResidual ?: return setCapacity(choice, 0)
-        val source = edgeTo[choice xor 1]
+    private fun rerouteUnit(edge: Int, fullFlow: GccAssignmentReplay?): Boolean {
+        val source = edgeTo[edge xor 1]
+        val target = edgeTo[edge]
         prepareRepair(source)
-        if (!cover.findChoiceRepair(
-                this, replay.aboveMinimum, variable, value, parentEdge, bfsQueue, work,
-            )
-        ) return false
-        pushRepairPath(source, edgeTo[choice])
-        capSet(choice xor 1, 0)
-        capSet(choice, 0)
-        return true
+        val cover = coverResidual
+        val found = if (cover != null && fullFlow != null) {
+            cover.findRepair(this, fullFlow, source, target, edge, parentEdge, bfsQueue, work)
+        } else {
+            findGraphRepair(source, target, edge)
+        }
+        if (found) pushRepairPath(source, target)
+        return found
     }
 
-    private fun rerouteUnit(s: Int, t: Int, ex: Int): Boolean {
-        prepareRepair(s)
+    private fun findGraphRepair(source: Int, target: Int, excluded: Int): Boolean {
         val parent = parentEdge
         val q = bfsQueue
         var h = 0
         var tl = 0
-        q[tl++] = s
+        q[tl++] = source
         var found = false
         var inspected = 0
         while (h < tl && !found) {
@@ -160,11 +159,11 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
                     inspected = 0
                 }
                 val e = neigh[k]
-                if (e == ex || e == (ex xor 1)) continue
+                if (e == excluded || e == (excluded xor 1)) continue
                 val v = edgeTo[e]
                 if (parent[v] != -1 || capGet(e) <= 0) continue
                 parent[v] = e
-                if (v == t) {
+                if (v == target) {
                     found = true
                     break
                 }
@@ -172,9 +171,7 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
             }
         }
         if (inspected > 0) work.checkNow(inspected)
-        if (!found) return false
-        pushRepairPath(s, t)
-        return true
+        return found
     }
 
     private fun pushRepairPath(source: Int, target: Int) {
