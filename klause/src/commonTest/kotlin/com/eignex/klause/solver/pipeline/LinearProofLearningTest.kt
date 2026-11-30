@@ -96,24 +96,29 @@ class LinearProofLearningTest {
     }
 
     @Test
-    fun `a proof should offer one unit while preserving whole region reuse`() {
-        val local = SourceProofContext(scope, setOf(x, y), emptyMap(), mapOf(x to one))
+    fun `a refutation should offer one unit while preserving whole region reuse`() {
+        val local = SourceProofContext(scope, setOf(x, y), mapOf(
+            "sum" to SourcePremise(SourceInequality(mapOf(x to one, y to one), zero)),
+        ))
         val policy = learning(local)
-        val condition = scope.condition.bound(x, one, upper = false).bound(y, zero, upper = true)
-        val claim = SourceClaim.Bound(SourceValue.Rational(one))
-        val proof = LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))
-        policy.retain(SourceEvidence(scope.copy(condition = condition), claim, proof))
-        val stronger = scope.condition.bound(x, one, upper = false)
-        assertNull(assertNotNull(policy.find(stronger) { one }).missing)
+        val region = scope.condition.bound(x, one, upper = false)
+        val whole = region.bound(y, zero, upper = false)
+        val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(one, SourceDerivation.Premise("sum")),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(x, upper = false)),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(y, upper = false)),
+        )))
+        policy.retain(SourceEvidence(scope.copy(condition = whole), SourceClaim.Refutation, proof))
+        assertNull(assertNotNull(policy.find(whole) { null }).missing)
 
-        assertNotNull(policy.find(scope.condition) { one }?.missing)
+        assertNotNull(policy.find(region) { null }?.missing)
 
-        assertNull(policy.find(scope.condition) { one })
-        assertNull(assertNotNull(policy.find(stronger) { one }).missing)
+        assertNull(policy.find(region) { null })
+        assertNull(assertNotNull(policy.find(whole) { null }).missing)
     }
 
     @Test
-    fun `a cutoff proof should match a whole region before it offers a unit`() {
+    fun `a reused cutoff proof should close only whole regions`() {
         val local = SourceProofContext(scope, setOf(x, y), emptyMap(), mapOf(x to one))
         val policy = learning(local)
         val stronger = scope.condition.bound(x, one, upper = false)
@@ -125,7 +130,7 @@ class LinearProofLearningTest {
         assertNull(policy.find(scope.condition) { one })
         assertNull(assertNotNull(policy.find(stronger) { one }).missing)
 
-        assertNotNull(policy.find(scope.condition) { one }?.missing)
+        assertNull(policy.find(scope.condition) { one })
     }
 
     @Test
