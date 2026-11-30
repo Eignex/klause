@@ -78,6 +78,9 @@ internal class LinearAuthority(
             metrics.phase == LpSolvePhase.BOUND_CERTIFICATE) {
             cutLifecycle.shared("${metrics.phase.name}_Nanos", metrics.nanos)
         }
+        if (metrics.phase == LpSolvePhase.BOUND_DUAL_MATRIX_SUPPORT) {
+            cutLifecycle.shared("${metrics.phase.name}_ActiveEntries", metrics.steps.toLong())
+        }
         if (metrics.phase.name.startsWith("CLAIM_")) {
             val key = "Certification" + metrics.phase.name
             observePrimal(key + "Calls")

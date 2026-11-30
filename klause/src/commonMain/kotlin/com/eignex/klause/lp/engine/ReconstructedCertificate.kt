@@ -1048,6 +1048,30 @@ private fun certifyLpBoundOnlyWithin(
             LpCertifierCost.Metered(metrics.basisWork))
     }
     timer.finish(metrics.decline?.name ?: if (accepted != null) "BOUND" else "REFUSED", metrics.work)
+    if (limits.reuseAdmittedMatrix && accepted != null && observer != null) {
+        observeBoundDualMatrixSupport(model, accepted, observer)
+    }
     return ReconstructedCertificate(null, accepted, null, null, false, false, metrics,
         boundUsesBasis = accepted != null && checked.boundUsesBasis)
+}
+
+private fun observeBoundDualMatrixSupport(
+    model: LpModel,
+    bound: CertifiedLpBound,
+    observer: LpCertificationObserver,
+) {
+    val exact = model.exactState?.model ?: return
+    val multipliers = bound.dualMultipliers ?: return
+    var entries = 0L
+    var activeEntries = 0
+    for (column in 0 until exact.n) {
+        val coefficients = exact.columnEntries(column)
+        entries += coefficients.size
+        for (entry in coefficients) {
+            if (!multipliers[entry.row].isZero) activeEntries++
+        }
+    }
+    observer.observePhase(LpPhaseMetrics(
+        LpSolvePhase.BOUND_DUAL_MATRIX_SUPPORT, "Accepted", 0L, entries, steps = activeEntries,
+    ))
 }
