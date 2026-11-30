@@ -1,7 +1,9 @@
 package com.eignex.klause.propagation.difference
 
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -49,6 +51,24 @@ class IncrementalDifferenceGraphTest {
     }
 
     @Test
+    fun `an interrupted hub refresh should still report the change on retry`() {
+        val g = graph(3, Triple(2, 0, 8L), Triple(2, 0, 3L))
+        assertNull(g.assertEdge(0))
+        assertTrue(g.refreshZeroDistances(2))
+        assertNull(g.assertEdge(1))
+        var visits = 0
+
+        assertFailsWith<FinitePropagationInterrupted> {
+            g.refreshZeroDistances(2) {
+                if (++visits == 4) throw FinitePropagationInterrupted()
+            }
+        }
+
+        assertTrue(g.refreshZeroDistances(2))
+        assertEquals(3L, g.distanceFromZeroTo(0))
+    }
+
+    @Test
     fun `the assertion closing a negative cycle should report the full cycle at any length`() {
         val cases = listOf(
             2 to arrayOf(Triple(0, 1, -1L), Triple(1, 0, -1L)),
@@ -80,6 +100,41 @@ class IncrementalDifferenceGraphTest {
     }
 
     @Test
+    fun `a negative cycle should remain detectable after repeated retractions`() {
+        val weight = -(Long.MAX_VALUE / 48L)
+        val g = graph(5, Triple(0, 1, weight), Triple(1, 0, weight), Triple(0, 2, weight), Triple(2, 0, weight))
+        repeat(48) { i ->
+            val edge = i % 2
+            assertNull(g.assertEdge(edge))
+            g.retract(edge)
+        }
+        assertNull(g.assertEdge(2))
+
+        val cycle = assertNotNull(g.assertEdge(3))
+
+        assertEquals(setOf(2, 3), cycle.toSet())
+    }
+
+    @Test
+    fun `an interrupted repair should restore the feasible graph`() {
+        val g = graph(4, Triple(1, 2, -4L), Triple(2, 3, -4L), Triple(0, 1, -2L))
+        assertNull(g.assertEdge(0))
+        assertNull(g.assertEdge(1))
+        val before = (0..3).map(g::potentialOf)
+        var visits = 0
+
+        assertFailsWith<FinitePropagationInterrupted> {
+            g.assertEdge(2) {
+                if (++visits == 3) throw FinitePropagationInterrupted()
+            }
+        }
+
+        assertFalse(g.isActive(2))
+        assertEquals(before, (0..3).map(g::potentialOf))
+        assertNull(g.assertEdge(2))
+    }
+
+    @Test
     fun `a shortest path over negative weights should be measured exactly with its path`() {
         val g = graph(3, Triple(0, 1, -5L), Triple(1, 2, -4L), Triple(0, 2, -2L))
         for (e in 0..2) assertNull(g.assertEdge(e))
@@ -103,6 +158,7 @@ class IncrementalDifferenceGraphTest {
             graph(2, Triple(0, 1, Long.MAX_VALUE / 2), Triple(1, 0, Long.MAX_VALUE / 2)).usable,
             "a potential over these weights would wrap",
         )
+        assertFalse(graph(2, Triple(0, 1, Long.MIN_VALUE)).usable)
         assertTrue(graph(2, Triple(0, 1, 5L)).usable)
     }
 
