@@ -38,6 +38,27 @@ class LinearProofLearningTest {
     private val one = BigFraction.ONE
 
     @Test
+    fun `a checked refutation should fit the original proof depth at its exact receiving scope`() {
+        val local = SourceProofContext(scope, setOf(x, y), mapOf(
+            "lower" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
+        ))
+        val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(one, SourceDerivation.Premise("lower")),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(x, upper = true)),
+        )))
+        val receiver = scope.condition.bound(x, zero, upper = true)
+        val original = receiver.bound(y, zero, upper = false)
+        val policy = learning(local)
+        policy.retain(SourceEvidence(scope.copy(condition = original), SourceClaim.Refutation, proof))
+
+        val match = assertNotNull(policy.find(receiver) { null })
+
+        val checker = local.withLinearAuthority().atScope(scope.copy(condition = receiver))
+        val verified = SourceEvidenceVerifier(checker, maximumDepth = 1).verify(match.evidence)
+        assertEquals(SourceEvidenceCheck.Checked, verified)
+    }
+
+    @Test
     fun `a checked refutation should close a stronger region after an unrelated decision retracts`() {
         val opening = scope.condition.bound(y, zero, upper = false)
         val local = SourceProofContext(scope.copy(condition = opening), setOf(x, y, guard), mapOf(

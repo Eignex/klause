@@ -285,7 +285,11 @@ internal class LinearProofLearning(
     }
 
     private fun match(condition: SourceCondition, entry: Entry, missing: Restriction?): Match? {
-        val bytes = 192L + 64L * condition.coordinateRestrictionCount + if (missing == null) 0L else 128L
+        val sameRegion = missing == null && entry.kind == LearnedKind.SourceRefutation &&
+            condition == entry.proof.scope.condition
+        val bytes = if (sameRegion) 64L else {
+            192L + 64L * condition.coordinateRestrictionCount + if (missing == null) 0L else 128L
+        }
         val metrics = if (entry.kind == LearnedKind.SourceCutoff) cutoffRetention else infeasibilityRetention
         val cached = entry.checked
         val before = spent
@@ -293,10 +297,15 @@ internal class LinearProofLearning(
         metrics.scopeWork += spent - before
         if (!checked || !pay(1L, bytes)) return null
         if (cached) metrics.cachedMatches++
-        val derivation = if (entry.kind == LearnedKind.SourceCutoff) SourceBoundImport(entry.proof)
-        else SourceDerivation.Import(entry.proof)
-        val proved = missing?.let { condition.bound(it.coordinate, it.endpoint, it.upper) } ?: condition
-        val evidence = SourceEvidence(source.scope.copy(condition = proved), entry.proof.claim, derivation)
+        val evidence = if (sameRegion) {
+            observe("numericalProofLearningExactRefutationReuse")
+            entry.proof
+        } else {
+            val derivation = if (entry.kind == LearnedKind.SourceCutoff) SourceBoundImport(entry.proof)
+            else SourceDerivation.Import(entry.proof)
+            val proved = missing?.let { condition.bound(it.coordinate, it.endpoint, it.upper) } ?: condition
+            SourceEvidence(source.scope.copy(condition = proved), entry.proof.claim, derivation)
+        }
         if (missing != null) entry.unitOffered = true
         lifecycle.note(entry.kind, LearnedStage.Asserted)
         return Match(entry.kind, evidence, missing)
