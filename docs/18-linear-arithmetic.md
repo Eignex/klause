@@ -296,6 +296,12 @@ scale and offset when comparing the gap. Lowered linear sources carry the absolu
 gap in working objective units separately from their original source semantics.
 Exact feasibility keeps exact termination.
 
+When a stronger incumbent closes a region through a checked frontier bound,
+proof learning can offer that bound from its original scope. The traversal
+funds one offer per retained bound. Reuse checks the cutoff and verifies
+support for the receiving region. Infeasibility consequences stay independent
+of the incumbent.
+
 ### State and resources
 
 Source LP slices use the cumulative [invocation ledger](06-sessions.md#native-arithmetic-allowances).
