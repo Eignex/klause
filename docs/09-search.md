@@ -208,8 +208,10 @@ and can reuse the explanation while every premise is active. Both children
 remain in the coverage tree.
 A surviving alternative that needs a queue entry keeps its parent's tie-break
 order and takes its rank from the current checked bounds.
-Incumbent-relative proofs can close only
-whole regions to which their checked bound and cutoff apply.
+Incumbent-relative proofs can close only whole regions to which their checked
+bound and cutoff apply. The proof index tests a bound anchor before matching
+the rest of the scope. Infeasibility units may have one missing bound and use
+two anchors when available.
 Replayed decisions charge the ordinary work and
 decision allowances; the retained queue is capped at 4,096 alternatives. A failed
 required check or exhausted queue allowance withholds completion.

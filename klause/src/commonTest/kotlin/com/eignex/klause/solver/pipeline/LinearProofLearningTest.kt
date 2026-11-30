@@ -80,7 +80,7 @@ class LinearProofLearningTest {
             val policy = learning(local)
             policy.retain(SourceEvidence(scope.copy(condition = original), SourceClaim.Refutation, proof))
             assertNull(policy.observations()["learningSourceRefutationAdmitted"])
-            val region = scope.condition.bound(known, zero, upper = true)
+            val region = scope.condition.bound(missing, one, upper = true).bound(known, zero, upper = true)
             val match = assertNotNull(policy.find(region) { null })
 
             assertEquals(missing, match.missing?.coordinate)
@@ -187,7 +187,7 @@ class LinearProofLearningTest {
         )))
 
     @Test
-    fun `a failed learned proof lookup should charge one pass over the candidate scope`() {
+    fun `a failed cutoff anchor should leave the candidate scope unscanned`() {
         val opening = scope.condition.bound(y, zero, upper = false)
         val local = SourceProofContext(scope.copy(condition = opening), setOf(x, y), emptyMap(), mapOf(x to one))
         val policy = learning(local)
@@ -201,7 +201,7 @@ class LinearProofLearningTest {
         assertNull(policy.find(weak, allowUnit = false) { one })
 
         val after = policy.observations().getValue("numericalProofLearningWork")
-        assertEquals(6L, after - before)
+        assertEquals(4L, after - before)
     }
 
     @Test
