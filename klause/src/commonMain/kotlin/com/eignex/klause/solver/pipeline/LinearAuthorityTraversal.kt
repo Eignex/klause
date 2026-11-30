@@ -83,6 +83,7 @@ internal class LinearAuthorityTraversal(
     private val guideIncumbent: Boolean = false,
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
     nameLearnedBranches: Boolean = false,
+    private val trailLearnedUnits: Boolean = false,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val nameIntegerBranches = propagateRefutations || nameLearnedBranches
@@ -339,7 +340,7 @@ internal class LinearAuthorityTraversal(
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
-        if (!propagateRefutations) return ComponentResult.Consistent
+        if (!propagateRefutations && !trailLearnedUnits) return ComponentResult.Consistent
         while (!cancellation() && !pause()) {
             val node = current
             val replay = node.unit
@@ -348,7 +349,7 @@ internal class LinearAuthorityTraversal(
                     if (cancellation() || budget.funding?.paused == true) break
                     return ComponentResult.Indeterminate
                 }
-                observe("numericalRefutationUnitReplays")
+                observe(if (trailLearnedUnits) "numericalProofTrailReplays" else "numericalRefutationUnitReplays")
                 continue
             }
             if (node.pending || node.result != null || node.split != null ||
@@ -487,7 +488,7 @@ internal class LinearAuthorityTraversal(
                 incumbent()?.second
             }
             if (cancellation()) return SearchNodeDisposition.Indeterminate
-            if (learned != null) applyLearned(learned)?.let { return it }
+            if (learned != null) applyLearned(learned, context)?.let { return it }
         }
         if (refutations != null && !current.pending && current.split == null) {
             refutations.find(current.condition, consume = true)?.let { evidence ->
@@ -646,7 +647,7 @@ internal class LinearAuthorityTraversal(
         return SearchNodeDisposition.Indeterminate
     }
 
-    private fun applyLearned(match: LinearProofLearning.Match): SearchNodeDisposition? {
+    private fun applyLearned(match: LinearProofLearning.Match, context: SearchContext): SearchNodeDisposition? {
         if (cancellation()) return null
         if (proofLearning == SourceProofLearning.Withheld) {
             observe("numericalProofLearningWithheld")
@@ -674,8 +675,27 @@ internal class LinearAuthorityTraversal(
         pending--
         checkNotNull(learning).consumed(match)
         observe("numericalClosedLeaves")
-        if (missing == null) observe("numericalAvoidedQueries")
-        return if (missing == null) SearchNodeDisposition.Prune else SearchNodeDisposition.Expand
+        if (missing == null) {
+            observe("numericalAvoidedQueries")
+            return SearchNodeDisposition.Prune
+        }
+        if (trailLearnedUnits && implyLearnedUnit(context, missing)) return beforeBranch(context)
+        return SearchNodeDisposition.Expand
+    }
+
+    private fun implyLearnedUnit(context: SearchContext, missing: LinearProofLearning.Restriction): Boolean {
+        val origin = current
+        val split = origin.split as? CoverageSplit.Integer ?: return false
+        val atom = integerAtom(context, missing.coordinate, split.threshold) ?: return false
+        val survivor = if (missing.upper) atom.negative else atom.positive
+        if (context.boolValue(survivor.literal ushr 1) != null) return false
+        if (!applyUnit(context, survivor)) {
+            if (current !== origin) path.removeAt(path.lastIndex)
+            return false
+        }
+        origin.unit = survivor
+        observe("numericalProofTrailDeductions")
+        return true
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {

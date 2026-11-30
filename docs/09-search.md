@@ -201,10 +201,11 @@ bounds, visiting unbounded alternatives first. It keeps both children of every
 split, including unresolved leaves. Improved checked incumbents reawaken those
 leaves for dominance closure. An ancestor bound can close a queued child after
 its derivation checks in the child's source scope, without another LP query.
-When a learned infeasibility proof excludes one side of an integer split, the
-surviving alternative retains the parent entry's tie-break order and takes its
-rank from the current checked bounds. Both children remain in the coverage tree.
-The checked refuted child needs no queue entry.
+A learned infeasibility proof can imply the surviving bound at the current
+trail level. The explanation names active premises, and replay restores the
+consequence under the same premises. Both children remain in the coverage tree.
+A surviving alternative that needs a queue entry keeps its parent's tie-break
+order and takes its rank from the current checked bounds.
 Incumbent-relative proofs can close only
 whole regions to which their checked bound and cutoff apply.
 Replayed decisions charge the ordinary work and

@@ -488,7 +488,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `skipping a refuted sibling should preserve a checked optimum within the decision limit`() {
+    fun `a learned trail implication should preserve a checked optimum within the decision limit`() {
         val y = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
         val z = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
         val slack = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
@@ -514,7 +514,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val source = SourceProofContext(scope, setOf(integer, y, z, real, slack),
             rows.mapValues { SourcePremise(it.value) },
             mapOf(real to BigFraction.ofLong(10), y to one, z to quarter, integer to half.negated()))
-        val params = TheoryParams(sourceCuts = false, maxDecisions = 9L)
+        val params = TheoryParams(sourceCuts = false, maxDecisions = 8L)
 
         val result = LinearAuthorityInvocation(source, params, boundOrdered = true).use { it.run { _, _ -> } }
 
