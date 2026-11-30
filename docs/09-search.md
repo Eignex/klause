@@ -739,6 +739,8 @@ definition from the same endpoints share the path. Path guards explain each
 tightening, and the corresponding defining rows remain premises of conflict cores.
 Extents share the guarded edge queries. Only heads with open guards consume the
 guard-head allowance.
+A reversible sweep stamp lets a linked bound be derived after rollback when its
+separation guard is asserted again before the graph sees the retraction.
 
 ### Selected propagation projections
 
