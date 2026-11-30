@@ -67,6 +67,7 @@ internal object PrivateCompanionFrameReplay {
     private const val ASPIRATION = "5105731590215866269/8796093022208000"
     private const val SELECTOR_EXPANSION = "selector-expansion"
     private const val ARCHIVE_POSES = "archive-poses"
+    private const val RADIUS_REPLAY = "radius-replay"
     private val cutoff = BigFraction.of(bigIntOf(2553121107218655L), bigIntOf(4398046511104L))
 
     @JvmStatic
@@ -79,8 +80,9 @@ internal object PrivateCompanionFrameReplay {
             require(poses.size == 2 &&
                 poses[0].matches(Regex("[a-f0-9]{64}")) && poses[1].matches(Regex("[01]{55}:[01]{55}")))
         } else {
-            require(args.size <= 1 &&
-                mode in setOf(null, "fixed-poses", "fixed-poses-sparse", "single-pin-neighbors", SELECTOR_EXPANSION))
+            require(args.size <= 1 && mode in setOf(
+                null, "fixed-poses", "fixed-poses-sparse", "single-pin-neighbors", SELECTOR_EXPANSION, RADIUS_REPLAY,
+            ))
         }
         val reference = Catalog.uncapped("miplib3").problems.single { it.name == "egout" }
         val bytes = CorpusFiles.open(CorpusFetcher.resolve(reference.source)).use { it.readNBytes(1_048_577) }
@@ -140,7 +142,7 @@ internal object PrivateCompanionFrameReplay {
         val neighbors = fixedPoseMode == "single-pin-neighbors"
         if (fixedPoseMode != null) {
             require(frameDigest == "566284096c771be87d94fcd0daa0cdce9260c786d305f347304ab284720e70e4")
-            val binaryIds = if (neighbors || fixedPoseMode in setOf(SELECTOR_EXPANSION, ARCHIVE_POSES))
+            val binaryIds = if (neighbors || fixedPoseMode in setOf(SELECTOR_EXPANSION, ARCHIVE_POSES, RADIUS_REPLAY))
                 CENTER.indices.toList()
             else listOf(0, 14)
             for (id in binaryIds) requireBinary(working, id)
@@ -169,8 +171,9 @@ internal object PrivateCompanionFrameReplay {
             put("optimalityAbsoluteTolerance", "1/10000000")
             put("optimalityRelativeTolerance", "1/10000")
         }.toString())
-        if (fixedPoseMode == SELECTOR_EXPANSION) {
-            runExpansion(out, working, receiving, center, request, stop, originalCheck, prepared.reconstruct)
+        if (fixedPoseMode == SELECTOR_EXPANSION || fixedPoseMode == RADIUS_REPLAY) {
+            runExpansion(out, working, receiving, center, request, stop, originalCheck, prepared.reconstruct,
+                compareRadius = fixedPoseMode == RADIUS_REPLAY)
             return
         }
         if (fixedPoseMode == ARCHIVE_POSES) {
@@ -265,6 +268,7 @@ internal object PrivateCompanionFrameReplay {
         stop: ExecutionControl,
         originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
         lift: (Sample) -> Sample,
+        compareRadius: Boolean,
     ) {
         val funding: SourceLpFunding = poseFunding(request)
         funding.grant(20_000_000L)
@@ -326,6 +330,21 @@ internal object PrivateCompanionFrameReplay {
             condition.lower.all { (id, value) -> coordinates[id] == value })
         val pins = condition.lower.toSourcePins()
         val expanded = working.atScope(working.scope.copy(condition = SourceCondition(lower = pins, upper = pins)))
+        if (compareRadius) {
+            require(free == listOf(0, 3, 6, 10, 14, 19))
+            val control = "selector-expansion" to expanded
+            val wider = "radius-only" to working
+            out.resolve("radius-pairs.jsonl").bufferedWriter().use { report ->
+                for ((repeat, order) in listOf(listOf(control, wider), listOf(wider, control)).withIndex()) {
+                    for ((name, scope) in order) {
+                        report.appendLine(runArm(working, scope, center, request, stop, cuts = false, repeat,
+                            originalCheck, lift, label = name))
+                        report.flush()
+                    }
+                }
+            }
+            return
+        }
         out.resolve("expanded-query.json").writeText(
             runArm(working, expanded, center, request, stop, cuts = false, repeat = 0, originalCheck, lift))
         if (free.size > IncumbentProximity.radius(center.numIntVars)) return
@@ -364,6 +383,7 @@ internal object PrivateCompanionFrameReplay {
         repeat: Int,
         originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
         lift: (Sample) -> Sample,
+        label: String = if (cuts) "generated-rows" else "original-rows",
     ): String {
         val started = System.nanoTime()
         val stop = ExecutionControl.after(4_000.milliseconds) or containingStop
@@ -448,10 +468,11 @@ internal object PrivateCompanionFrameReplay {
         val counters = search.stats.smt.completeSearchStages.orEmpty().toSortedMap()
         return buildJsonObject {
             put("repeat", repeat)
-            put("arm", if (cuts) "generated-rows" else "original-rows")
+            put("arm", label)
             put("archivedProposal", 4)
             put("archivedQuery", 4)
             put("cuts", cuts)
+            put("receivingPins", receiving.scope.condition.lower.size)
             put("disposition", disposition)
             put("scopeObjective", requireNotNull(query.scope.objective).sense.name)
             put("affineObjective", "working-source-objective")
