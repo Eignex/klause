@@ -73,6 +73,10 @@ internal object RootMultiplierProfile {
         val bytes = File(options.getValue("source")).readBytes()
         val sha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
         require(sha256 == options.getValue("sha256")) { "source identity differs" }
+        if (options.getValue("producer") == "branch-replay") {
+            runNumericalBranchingReplay(bytes.decodeToString(), sha256, options, containing)
+            return
+        }
         val started = Monotonic.markNow()
         val input = parse(options.getValue("format"), bytes.decodeToString(), options.getValue("mps-policy"))
         val relaxation = CpToLpRelaxation(input.problem, input.objective).build(RootDomains(input.problem),

@@ -7,6 +7,7 @@ import com.eignex.klause.bench.metric.SolveEvidence
 import com.eignex.klause.bench.metric.SolveRecord
 import com.eignex.klause.bench.metric.SolverInvocation
 import com.eignex.klause.bench.metric.runtimeOptions
+import com.eignex.klause.bench.metric.sha256
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
 import com.eignex.klause.bench.source.CorpusFetcher
@@ -36,13 +37,18 @@ internal object RootMultiplierAdapter : BenchSuite {
 
     override fun plan(request: BenchRequest): List<BenchCase> {
         val producer = request.parameters["param.multiplier-producer"]
-        require(producer in setOf("census", "simplex", "pdhg"))
+        require(producer in setOf("census", "simplex", "pdhg", "branch-replay"))
         val planner = if ("cases" in request.parameters) FrozenSourceSuite else KlauseLabSuite
         return planner.plan(request).onEach { case ->
             require(case.attributes["format"] in setOf("MPS", "OPB", "XCSP3") && case.resources.cpus == 1)
             require(case.inputs.size == 1 && case.inputs.single().role == "model")
             require(case.parameters["measurement"] == "resources")
             require(case.parameters.getValue("gc") == "default")
+            if (producer == "branch-replay") {
+                require(case.attributes["format"] == "MPS" && case.parameters["exact"] == "true")
+                require(case.parameters["param.branch-replay-policy"] in setOf("Automatic", "SourceOrder", "Withheld"))
+                require(!case.parameters["param.branch-replay-incumbents"].isNullOrBlank())
+            }
         }
     }
 
@@ -87,18 +93,25 @@ internal object RootMultiplierAdapter : BenchSuite {
             "seed" to parameters.getValue("seed"),
             "format" to format.name,
             "mps-policy" to (parameters["param.multiplier-mps-policy"] ?: "exact"),
-        )
+        ) + if (producer == "branch-replay") mapOf(
+            "branch-policy" to parameters.getValue("param.branch-replay-policy"),
+            "branch-incumbents" to parameters.getValue("param.branch-replay-incumbents"),
+            "branch-work" to parameters.getValue("param.branch-replay-work"),
+            "branch-slice-work" to parameters.getValue("param.branch-replay-slice-work"),
+            "branch-segments" to parameters.getValue("param.branch-replay-segments"),
+        ) else emptyMap()
         val baseCommand = listOf(javaHome.resolve("bin/java").absolutePath) + javaOptions + listOf(
             "-cp", (listOf(solver, classes) + libraries).joinToString(File.pathSeparator) { it.absolutePath },
             "com.eignex.klause.bench.profile.RootMultiplierProfile",
         )
         val invocation = invoke(input, budget, case, report.toFile(), environment, baseCommand, settings)
         val controls = KlauseLabSuite.comparisonControls(case) + mapOf(
-            "series" to "root-multipliers-v1",
+            "series" to if (producer == "branch-replay") "numerical-branch-replay-v1" else "root-multipliers-v1",
             "runtimeFingerprint" to ComparisonProvenance.runtimeFingerprint(provenance),
             "harnessFingerprint" to identities.harnessFingerprint,
             "libraryFingerprint" to identities.libraryFingerprint,
-        ) + settings.filterKeys { it != "producer" }
+        ) + settings.filterKeys { it !in setOf("producer", "branch-policy", "branch-incumbents") } +
+            settings["branch-incumbents"]?.let { mapOf("branchIncumbentsSha256" to sha256(it.toByteArray())) }.orEmpty()
         val reportedHash = invocation.stats["sourceSha256"]
         val resources = LabRuntime.resourceMetrics(report)
         val measured = resources.associate { it.name to it.value.toString() }
