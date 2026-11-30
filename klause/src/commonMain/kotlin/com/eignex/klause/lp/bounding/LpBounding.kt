@@ -655,6 +655,7 @@ internal fun LpEngine.sparseSafePrune(
     )
     if (lower == null) {
         noteOrdinaryCutoffRoute("LowerUnavailable")
+        noteOrdinaryCutoffStall(boundRel, bound, simplex, missingLower = true)
         val prune = rowMeter != null &&
             applyMixedRowBounds(boundRel, session, sink, learn, cancellation, rowMeter, relaxer) { optimalBasis = null }
         return LpNodeOutcome(prune, if (prune) null else optimalBasis)

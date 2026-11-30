@@ -18,6 +18,7 @@ internal class OrdinaryCutoffJournal(
     private var open = 0L
     private var scopeCandidates = 0L
     private var stalls = 0
+    private var lowerDeclines = 0
     private val routes = linkedMapOf<String, Long>()
 
     fun route(stage: String) {
@@ -53,9 +54,15 @@ internal class OrdinaryCutoffJournal(
     fun observeStall(
         stall: LpEngine.CutoffStall, depth: Int, pruned: Boolean, prefix: () -> List<SearchDecision>,
     ) {
-        if (stalls++ >= 12) return
+        val event = if (stall.missingLower) {
+            if (lowerDeclines++ >= 128) return
+            "LOWER_DECLINE"
+        } else {
+            if (stalls++ >= 12) return
+            "STALL"
+        }
         val scope = condition(depth, prefix()) ?: "unsupported"
-        emit("FINITE_CUT_ORDINARY_THRESHOLD_STALL cutoff=${stall.cutoff} termination=${stall.termination} " +
+        emit("FINITE_CUT_ORDINARY_THRESHOLD_$event cutoff=${stall.cutoff} termination=${stall.termination} " +
             "pivots=${stall.pivots} work=${stall.work} pruned=$pruned depth=$depth condition=$scope")
     }
 

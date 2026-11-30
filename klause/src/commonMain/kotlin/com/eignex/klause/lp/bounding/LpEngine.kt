@@ -1400,12 +1400,16 @@ internal class LpEngine(
         val termination: String?,
         val pivots: Int,
         val work: Long,
+        val missingLower: Boolean,
     )
 
-    internal fun noteOrdinaryCutoffStall(relaxation: LpRelaxation, bound: Double, solver: LpSolver) {
+    internal fun noteOrdinaryCutoffStall(
+        relaxation: LpRelaxation, bound: Double, solver: LpSolver, missingLower: Boolean = false,
+    ) {
         if (!captureOrdinaryCutoff || !bound.isFinite()) return
         ordinaryCutoffStall = CutoffStall(
             sourceObjectiveCutoff(relaxation, bound), solver.lastTermination?.name, solver.lastPivots, solver.lastWorkOps,
+            missingLower,
         )
     }
 
