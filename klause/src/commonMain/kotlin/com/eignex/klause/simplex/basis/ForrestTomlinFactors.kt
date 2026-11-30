@@ -43,30 +43,20 @@ internal class ForrestTomlinFactors private constructor(
 
     fun fork(cancelled: () -> Boolean): ForrestTomlinFactors? {
         if (cancelled()) return null
-        val copiedOrder = upper.order.copyOf()
-        if (!copiedOrder.contentEquals(transpose.order)) return null
-        return try {
-            fun copy(columns: Array<BasisSlice>): Array<BasisSlice> = Array(columns.size) { i ->
-                if (i % 128 == 0 && cancelled()) throw CopyStopped()
-                columns[i]
-            }
-            val copiedUpper = BasisTriangularMatrix(copy(upper.columns), copiedOrder)
-            val copiedTranspose = BasisTriangularMatrix(copy(transpose.columns), copiedOrder)
-            val copiedTransforms = mutableListOf<ForrestTomlinRow>()
-            for (i in transforms.indices) {
-                if (i % 128 == 0 && cancelled()) return null
-                val transform = transforms[i]
-                copiedTransforms.add(ForrestTomlinRow(transform.pivot, transform.entries))
-            }
-            if (cancelled()) return null
-            ForrestTomlinFactors(copiedUpper, copiedTranspose, initialEntries,
-                copiedTransforms, upperEntries, transformEntries)
-        } catch (_: CopyStopped) {
-            null
+        val order = upper.order
+        if (!order.contentEquals(transpose.order)) return null
+        val copiedTransforms = mutableListOf<ForrestTomlinRow>()
+        for (i in transforms.indices) {
+            if (i % 128 == 0 && cancelled()) return null
+            val transform = transforms[i]
+            copiedTransforms.add(ForrestTomlinRow(transform.pivot, transform.entries))
         }
+        if (cancelled()) return null
+        return ForrestTomlinFactors(
+            BasisTriangularMatrix(upper.columns, order), BasisTriangularMatrix(transpose.columns, order),
+            initialEntries, copiedTransforms, upperEntries, transformEntries,
+        )
     }
-
-    private class CopyStopped : RuntimeException()
 
     fun forward(work: BasisWorkspace): Long {
         lastSolveEntries = 0
@@ -154,12 +144,10 @@ internal class ForrestTomlinFactors private constructor(
             entries,
             transformEntries + transform.entries.count,
         )
-        // Forks retain published slices, so updates replace buffers after all checked arithmetic succeeds.
+        // Forks borrow published arrays, so updates replace buffers after all checked arithmetic succeeds.
         transforms.add(transform)
-        upper.columns = columns
-        transpose.columns = rows
-        upper.order = nextOrder
-        transpose.order = nextOrder
+        upper.replace(columns, nextOrder)
+        transpose.replace(rows, nextOrder)
         upperEntries = entries
         transformEntries = report.transformEntries
         lastUpdateWork = report

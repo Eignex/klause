@@ -408,6 +408,10 @@ replacement, retention and support scoring to the same cumulative source funding
 source-order branching and every complementary alternative.
 Point-based source separation debits its scoring and projection storage to that
 same ledger; its extra relaxation receives no renewed work or allocation ceiling.
+Numerical reliability branching charges history operations and probe allocation
+to the same ledger. Each paired probe batch spends an operation admission and
+charges completed, declined and interrupted numerical work. Probes respect the
+current slice and leave an operation available for committed search.
 
 Each retained sparse query takes its numerical lifetime from the caller's
 remaining cumulative work, with a proportional pivot allowance. Slice grants limit

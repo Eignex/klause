@@ -7,6 +7,7 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
+import kotlin.math.ulp
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -15,6 +16,31 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpDirectionalProbesTest {
+    @Test
+    fun `a gain pair should accept only the requested negative roundoff`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 1)
+        val priced = builder.addVar(0, 2, cost = 1L)
+        builder.addRow(intArrayOf(priced), longArrayOf(1L), Relation.GE, 1L)
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val model = assertNotNull(state.ownerWorkingModel())
+        val ulp = 1.0.ulp
+
+        RevisedSimplex(model).use { parent ->
+            val basis = assertNotNull(parent.solve()).basis
+            for ((deficit, allowance) in listOf(2 to 2, 2 to 0, 3 to 2)) {
+                val probes = LpDirectionalProbes(state, basis, 1.0 + deficit * ulp) { child, work, _, view ->
+                    RevisedSimplex(child, workLimit = work, initialScaling = view)
+                }
+
+                val result = probes.run(intArrayOf(0), longArrayOf(0), 100_000L, ExecutionControl.Never, allowance) {}
+
+                val expected = if (deficit <= allowance) listOf(LpDirectionalGain(2 * ulp, 2 * ulp)) else null
+                assertEquals(expected, result)
+            }
+        }
+    }
+
     @Test
     fun `cancellation after a seeded child withholds advice and retains work`() {
         val n = 12
@@ -379,19 +405,147 @@ class LpDirectionalProbesTest {
             val point = assertNotNull(owner.state.ownerWorkingModel())
             var decline: LpProbeDecline? = null
             var completed = 0
+            val pairs = mutableListOf<Pair<Int, LpDirectionalGain>>()
 
             val gains = owner.directionalGains(point, intArrayOf(0, 1), longArrayOf(0, 0),
                 1_000_000L, ExecutionControl.Never) {
                 decline = it.decline
                 completed += it.completed
+                it.gainSample?.let { sample -> pairs += sample.candidate to sample.gain }
             }
 
             assertNotNull(gains, decline.toString())
             assertEquals(4, completed)
+            assertEquals(gains.mapIndexed { index, gain -> index to gain }, pairs)
             assertEquals(1.5, gains[0].down, 1e-7)
             assertEquals(0.5, gains[0].up, 1e-7)
             assertEquals(2.5, gains[1].down, 1e-7)
             assertEquals(0.5, gains[1].up, 1e-7)
+        }
+    }
+
+    @Test
+    fun `numerical probes should finish the nearer side before a farther infeasible side`() {
+        val model = nearSideModel()
+        RevisedSimplex(model).use { solver ->
+            assertTrue(assertNotNull(solver.solve()).optimal)
+            var completed = 0
+
+            val gains = solver.directionalGains(model, intArrayOf(0), longArrayOf(0L),
+                100_000L, ExecutionControl.Never) { completed += it.completed }
+
+            assertNull(gains)
+            assertEquals(1, completed)
+        }
+    }
+
+    @Test
+    fun `a requested sibling can report its gain when the other sibling is infeasible`() {
+        val model = nearSideModel()
+        RevisedSimplex(model).use { solver ->
+            assertTrue(assertNotNull(solver.solve()).optimal)
+            val before = solver.lastMetrics
+            var completed = 0
+            var charged = 0L
+
+            val gain = solver.directionalGain(model, LpProbeBranch(0, 0L, upper = false),
+                100_000L, ExecutionControl.Never) {
+                completed += it.completed
+                charged += it.work
+            }
+
+            assertEquals(0.25, assertNotNull(gain), 1e-7)
+            assertEquals(1, completed)
+            assertTrue(charged in 1L..100_000L)
+            assertEquals(before, solver.lastMetrics)
+        }
+    }
+
+    @Test
+    fun `a stopped sibling can report a checked gain in source units`() {
+        val n = 8
+        val rhs = 13L
+        val builder = LpBuilder()
+        repeat(n) { builder.addVar(0, 1, cost = 2L * rhs) }
+        repeat(n) { row ->
+            builder.addRow(IntArray(n) { it }, LongArray(n) { if (it == row) 12L else 2L }, Relation.GE, rhs)
+        }
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val objective = trail.state.model.objective
+        assertTrue(trail.replaceObjective(ExactLpObjective(List(objective.size) { objective.cost(it) },
+            scale = ExactLpNumber.of(4L), externalConstant = ExactLpNumber.of(1L shl 60))))
+        val model = assertNotNull(trail.state.ownerWorkingModel())
+        RevisedSimplex(model).use { solver ->
+            assertTrue(assertNotNull(solver.solve()).optimal)
+            val before = solver.lastMetrics
+            val receipts = ArrayList<LpProbeMetrics>()
+            val allowance = 5_500L
+
+            val gain = solver.directionalGain(model, LpProbeBranch(0, 0L, upper = true),
+                allowance, ExecutionControl.Never, receipts::add)
+
+            assertEquals(16.25, assertNotNull(gain), 1e-7)
+            val checkpoint = receipts.single { it.checkpointGain }
+            assertEquals(LpFloatTermination.WORK, checkpoint.numerical?.termination)
+            assertNull(checkpoint.fixedPointCheckpoint)
+            assertTrue(checkpoint.checkpointWork in 1L..checkpoint.preparationWork)
+            assertTrue(receipts.sumOf { it.work } in 1L..allowance)
+            assertEquals(before, solver.lastMetrics)
+        }
+    }
+
+    @Test
+    fun `a stopped mixed sibling uses its exact integral data for a checked gain`() {
+        val n = 8
+        val builder = LpBuilder()
+        repeat(n - 1) { builder.addVar(0, 1, cost = 26L) }
+        builder.addRealVar(0.0, 1.0, cost = 26.0)
+        repeat(n) { row ->
+            builder.addRow(IntArray(n) { it }, LongArray(n) { if (it == row) 12L else 2L }, Relation.GE, 13L)
+        }
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val model = assertNotNull(state.ownerWorkingModel())
+        RevisedSimplex(model).use { solver ->
+            assertTrue(assertNotNull(solver.solve()).optimal)
+            val receipts = ArrayList<LpProbeMetrics>()
+            val allowance = 5_500L
+
+            val gain = solver.directionalGain(model, LpProbeBranch(0, 0L, upper = true),
+                allowance, ExecutionControl.Never, receipts::add)
+
+            assertEquals(65.0, assertNotNull(gain), 1e-4)
+            val checkpoint = receipts.single { it.checkpointGain }
+            assertEquals(LpFloatTermination.WORK, checkpoint.numerical?.termination)
+            assertNull(checkpoint.rationalCheckpoint)
+            assertTrue(receipts.sumOf { it.work } in 1L..allowance)
+        }
+    }
+
+    private fun nearSideModel(): LpModel {
+        val builder = LpBuilder()
+        val column = builder.addVar(0, 2, cost = 1L)
+        builder.addRow(intArrayOf(column), longArrayOf(4L), Relation.GE, 3L)
+        return assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            .ownerWorkingModel())
+    }
+
+    @Test
+    fun `probing the up side first should preserve both directional gain labels`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(0, 2)
+        val deviation = builder.addVar(0, 8, cost = 1L)
+        builder.addRow(intArrayOf(x, deviation), longArrayOf(4L, 1L), Relation.GE, 3L)
+        builder.addRow(intArrayOf(x, deviation), longArrayOf(-4L, 1L), Relation.GE, -3L)
+        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            .ownerWorkingModel())
+        RevisedSimplex(model).use { solver ->
+            assertTrue(assertNotNull(solver.solve()).optimal)
+
+            val gains = assertNotNull(solver.directionalGains(model, intArrayOf(x), longArrayOf(0L),
+                100_000L, ExecutionControl.Never) {}).single()
+
+            assertEquals(3.0, gains.down, 1e-7)
+            assertEquals(1.0, gains.up, 1e-7)
         }
     }
 
@@ -436,6 +590,34 @@ class LpDirectionalProbesTest {
     }
 
     @Test
+    fun `a work limited sibling should report the completed direction without a pair`() {
+        val builder = LpBuilder()
+        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
+        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val model = assertNotNull(state.ownerWorkingModel())
+        RevisedSimplex(model).use { parent ->
+            val optimum = assertNotNull(parent.solve())
+            var children = 0
+            var observation: LpProbeFirstChild? = null
+            val probes = LpDirectionalProbes(state, optimum.basis, 4.5) { child, grant, _, view ->
+                val work = if (++children == 2) 1L else grant
+                RevisedSimplex(child, workLimit = work, initialScaling = view)
+            }
+
+            val pair = probes.run(intArrayOf(0), longArrayOf(0), 1_000_000L, ExecutionControl.Never) {
+                it.firstChild?.let { sample -> observation = sample }
+            }
+
+            assertNull(pair)
+            val first = assertNotNull(observation)
+            assertEquals(0, first.candidate)
+            assertTrue(first.upper)
+            assertEquals(1.5, first.gain, 1e-7)
+        }
+    }
+
+    @Test
     fun `cancelled comparisons with a completed child withhold all gains`() {
         for (valueMode in listOf(false, true)) {
             val builder = LpBuilder()
@@ -457,10 +639,11 @@ class LpDirectionalProbesTest {
                 val observe: (LpProbeMetrics) -> Unit = {
                     work += it.work
                     completed += it.completed
+                    assertNull(it.firstChild)
                 }
                 val gains = if (valueMode) {
                     probes.runValues(intArrayOf(0, 1), longArrayOf(0, 0), 1_000_000L, token, observe)
-                } else probes.run(intArrayOf(0, 1), longArrayOf(0, 0), 1_000_000L, token, observe)
+                } else probes.run(intArrayOf(0, 1), longArrayOf(0, 0), 1_000_000L, token, observe = observe)
 
                 assertNull(gains)
                 assertEquals(1, completed)
@@ -579,7 +762,10 @@ class LpDirectionalProbesTest {
                 val gains = if (valueMode) {
                     solver.directionalValues(LpProbeSource(model, point.basis), intArrayOf(0, 1), longArrayOf(0, 0),
                         1_000_000L, token, observe)
-                } else solver.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0), 1_000_000L, token, observe)
+                } else {
+                    solver.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0),
+                        1_000_000L, token, observe = observe)
+                }
 
                 assertNull(gains)
                 assertTrue(created > beforeCreated)
@@ -614,7 +800,7 @@ class LpDirectionalProbesTest {
                     solver.directionalValues(LpProbeSource(model, point.basis), intArrayOf(0, 1), longArrayOf(0, 0),
                         100L, ExecutionControl.Never, observe)
                 } else solver.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0),
-                    100L, ExecutionControl.Never, observe)
+                    100L, ExecutionControl.Never, observe = observe)
 
                 assertNull(gains)
                 assertTrue(work in 1L..100L)

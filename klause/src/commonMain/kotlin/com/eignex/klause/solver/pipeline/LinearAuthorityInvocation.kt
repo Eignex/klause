@@ -151,7 +151,8 @@ internal class LinearAuthorityInvocation(
         aggregateCuts = boundOrdered && params.sourceAggregateCuts, latestFeedback = latestFeedback,
         feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
-        guideIncumbent = guideIncumbent)
+        guideIncumbent = guideIncumbent, reliabilityBranching = params.sourceReliabilityBranching,
+        peekIncumbent = { incumbent })
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
             context.coordinates.filter {

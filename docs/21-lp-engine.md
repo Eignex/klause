@@ -42,12 +42,27 @@ Explicit directional probes compare the floating objective increase at the two
 adjacent integer bounds of at most two structural columns. Each child is an immutable
 bound-state fork of the parent; one private owner adopts the siblings in turn,
 starting from the parent basis and sharing its immutable CSC and row views, and
-declines unsafe refreshes instead of rebuilding the shared matrix. The parent state,
-optimum and factors stay untouched. Every direction needs a complete optimal solve
-and a finite nonnegative gain, or the whole comparison is withheld. These estimates
-train no history and supply no pruning or certificate authority. Projection,
-construction, scaling and the floating solves share one positive caller allowance;
-an exhausted grant is never passed on as the floating API's unbounded zero.
+declines unsafe refreshes instead of rebuilding the shared matrix. The factor
+fork borrows the published triangular arrays and replaces them on its own updates.
+Refactorization scratch is allocated when the fork needs a new factorization.
+The parent state, optimum and factors stay untouched. A caller that already has one direction can
+request just the missing sibling at the same current optimum. Every requested
+direction in a paired probe needs a complete optimal solve and a finite nonnegative
+gain. A gain query whose second sibling exhausts its allowance can report the
+completed first sibling as an advisory observation. A private gain solve
+accumulates the objective without its common constant
+while building the optimal result. This avoids a second walk over the same basis
+and seats. A single-sibling query can spend part of its allowance capturing and checking
+duals at a completed dual iteration before the hard work limit. Its exact bound is
+checked against that child's model, using fixed-point arithmetic for supported
+integral data and rational reconstruction within the remaining allowance. The
+bound is compared with the current numerical parent objective for ranking.
+The fixed-point path reserves work from the matrix shape for the check and
+the transpose solve, leaving the rest of the numerical grant for dual progress.
+Probe results supply no pruning or certificate authority.
+Projection, construction, scaling, floating solves and checkpoint checks share one
+positive caller allowance; an exhausted grant is never passed on as the floating
+API's unbounded zero.
 Child-value consultations instead accept a completed current iterate and report
 child objectives in minimized source units without a parent-optimum claim.
 
@@ -507,9 +522,25 @@ A checked incumbent can close a numerical node whose scoped bound excludes a bet
 objective, including a bound retained from a paused query after the incumbent
 improves; a global optimum still requires the checked root witness and the complete
 composed bound. Fractional branching keeps every eligible exact integer coordinate
-in source order. An internal opt-in history of checked immediate-child bound gains
-can choose the coordinate instead, and an internal aggregate branch policy, disabled
-by default, can split on a primitive integer direction from paired active rows whose
+in source order. Reliability branching can choose the coordinate using a history
+of checked immediate-child bound gains. A funded probe can fill missing gain
+history. An observation from an incomplete pair requires a compatible checked
+gain in the same direction from a distinct parent before it can fill a direction.
+When neither candidate has recent checked history, one candidate's work grant
+funds the comparison. Exhausting that grant leaves the invocation on source
+order until checked history becomes available. The traversal prefers a
+challenger with checked history and breaks ties by fractionality.
+When a history-backed pair would compete with a checked one-sided candidate,
+the invocation funds the missing direction before opening the pair.
+When a fixed-grant batch funds only its first pair, the invocation retains that
+pair and reserves subsequent pair grants for comparisons with an available
+forecast. If a history-backed probe exhausts its grant before completing a child,
+a local reference comparison waits for a recent checked child bound on the
+source-order coordinate and uses the exhausted work to estimate a grant for
+both directions. While the source-order coordinate has no checked history,
+a challenger with reliable checked gain estimates in both directions can guide
+the split after probe exhaustion. An internal aggregate branch policy, disabled by default, can split on
+a primitive integer direction from paired active rows whose
 feasible activity lies strictly between adjacent integers. The two aggregate split
 restrictions stay in the coverage tree and the original-source checker; neither
 policy supplies pruning or proof authority.

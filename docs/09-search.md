@@ -210,6 +210,15 @@ coverage tree. Global bounds combine every remaining alternative, including
 unvisited siblings and refuted regions; a region without a bound or refutation
 withholds a global bound. Queue rank alone supplies no proof authority.
 
+Reliability branching retains charged child query work alongside checked gains
+at the original source split. A suspended query contributes its charges when
+the same child completes and provides a checked bound. When both candidate pairs
+have reliable ordinary child observations, the policy compares directional
+bound gains per funded work. Private probes still fund cold comparisons and
+use their bound gains. After probes exhaust, a challenger can guide a cold
+source-order choice only with reliable cost and positive checked gain in both
+directions. A comparison that cannot separate the candidates keeps source order.
+
 An opt-in sparse source consultation checks fully established active rows before
 Boolean completion, using a zero objective. A source-checked contradiction closes
 the current coverage leaf through ordinary traversal. Unchanged active rows and

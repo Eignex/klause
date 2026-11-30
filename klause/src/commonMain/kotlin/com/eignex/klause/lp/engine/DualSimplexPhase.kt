@@ -107,7 +107,7 @@ internal class DualSimplexPhase(
                 )
             }
             // Checked before the iteration that would exceed it.
-            if (control.workExhausted()) {
+            if (control.workExhausted() || (haveBeta && control.probeCheckpointReached())) {
                 return stop(LpFloatTermination.WORK, haveBeta)
             }
             // β = B⁻¹ (b − Σ_{j nonbasic at upper} A_j·u_j)

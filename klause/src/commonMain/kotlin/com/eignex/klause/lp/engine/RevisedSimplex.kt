@@ -86,6 +86,7 @@ internal class RevisedSimplex(
     private val initialOrder: SymbolicLu? = null,
     private var initialFactorCopy: SimplexFactorCopy? = null,
     private val reuseProbeValues: Boolean = true,
+    private val captureProbeObjective: Boolean = false,
 ) : TableauCutSolver,
     PersistentLpSolver,
     ResumableLpSolver,
@@ -569,10 +570,15 @@ internal class RevisedSimplex(
     internal fun probeBasisBuild(): BasisBuildWork? =
         basisLifecycle.current?.basisWork?.build
 
+    private var probeCheckpoint: ProbeCheckpoint? = null
+
+    private class ProbeCheckpoint(val state: LpExactState, val duals: DoubleArray)
+
     @Suppress("TooGenericExceptionCaught")
     override fun close() {
         initialFactorCopy = null
         pendingProbeValues = false
+        probeCheckpoint = null
         val pending = activeSolve
         activeSolve = null
         var cleanup: Throwable? = null
@@ -1255,6 +1261,7 @@ internal class RevisedSimplex(
     override fun takePendingPreparationWork(): Long = pendingNumericalWork.ops.also { pendingNumericalWork.reset() }
 
     private fun clearNumericalPublication() {
+        probeCheckpoint = null
         solvedExactState = null
         optimalBasis = null
         optimalPrimal = null
@@ -1387,6 +1394,7 @@ internal class RevisedSimplex(
         }
         val result = if (model.exactState != null && cancellation()) {
             observations.termination = LpFloatTermination.CANCELLED
+            probeCheckpoint = null
             solvedExactState = null
             optimalBasis = null
             optimalPrimal = null
@@ -1469,6 +1477,7 @@ internal class RevisedSimplex(
     private fun resetSolveState(warmAttempted: Boolean) {
         factorCopyFailed = false
         hasImportedParentValues = false
+        probeCheckpoint = null
         progressTrace?.let { progressTrace = SimplexProgressTrace(it.profile) }
         solveStarted = true
         artificialBounds.clear()
@@ -1628,10 +1637,23 @@ internal class RevisedSimplex(
                 solvedExactState = model.exactState
                 stopped(LpFloatTermination.INFEASIBLE_CANDIDATE)
             }
-            DualPhaseResult.STOPPED -> stopped(
-                checkNotNull(dualPhase.termination), if (dualPhase.publishStoppedBound) boundOnly(beta) else null,
-            )
+            DualPhaseResult.STOPPED -> stopDual(beta)
         }
+    }
+
+    private fun stopDual(beta: DoubleArray): FloatLpResult? {
+        val reason = checkNotNull(dualPhase.termination)
+        if (!dualPhase.publishStoppedBound) return stopped(reason)
+        if (solveControl.probeCheckpointWork == 0L) return stopped(reason, boundOnly(beta))
+        val owner = model.exactState
+        if (owner != null && reason == LpFloatTermination.WORK && !artificialBounds.active &&
+            !solveControl.workExhausted() && !cancellation()
+        ) {
+            work.add(2L * m)
+            val y = duals()
+            probeCheckpoint = ProbeCheckpoint(owner, DoubleArray(m) { numerical.sourceDual(it, y[it]) })
+        }
+        return stopped(reason)
     }
 
     @Suppress("ReturnCount")
@@ -1995,13 +2017,24 @@ internal class RevisedSimplex(
         // Re-add the lower-bound shift the model folded out (c·lo), so [FloatLpResult.objective] is the
         // objective in original coordinates — matching the exact certify.
         var obj = model.objConstantD
+        var probeObjective = 0.0
         for (j in 0 until numVars) {
             val c = cost(j)
-            if (c != 0.0 && status[j] != VarStatus.BASIC) obj += c * seat(numerical, status[j], j)
+            if ((c == 0.0 && !captureProbeObjective) || status[j] == VarStatus.BASIC) continue
+            val term = c * seat(numerical, status[j], j)
+            if (c != 0.0) obj += term
+            if (captureProbeObjective) probeObjective += term
         }
         for (i in 0 until m) {
             val c = cost(basicVar[i])
-            if (c != 0.0) obj += c * beta[i]
+            if (c == 0.0 && !captureProbeObjective) continue
+            val term = c * beta[i]
+            if (c != 0.0) obj += term
+            if (captureProbeObjective) probeObjective += term
+        }
+        if (captureProbeObjective) {
+            work.add(numVars.toLong() + m)
+            optimalProbeObjective = probeObjective
         }
         val primal = DoubleArray(n)
         for (j in 0 until n) {
@@ -2140,6 +2173,9 @@ internal class RevisedSimplex(
     private var optimalBasis: Basis? = null
 
     private var optimalPrimal: DoubleArray? = null
+    private var optimalProbeObjective = Double.NaN
+
+    internal fun probeObjectiveReadWork(): Long = if (captureProbeObjective) 1L else 2L * numVars + m + 1L
 
     internal fun probeObjective(token: ExecutionControl): Double? {
         val values = basicValueCache.values ?: return null
@@ -2150,6 +2186,7 @@ internal class RevisedSimplex(
         }
         val scale = model.exactState?.model?.objective?.scale?.approximation ?: return null
         if (!scale.isFinite() || scale <= 0.0) return null
+        if (captureProbeObjective) return (optimalProbeObjective / scale).takeIf { it.isFinite() && !token() }
         var objective = 0.0
         for (j in 0 until numVars) {
             if (j % 256 == 0 && token()) return null
@@ -2214,9 +2251,33 @@ internal class RevisedSimplex(
         splits: LongArray,
         allowance: Long,
         token: ExecutionControl,
+        roundoffUlps: Int,
         observe: (LpProbeMetrics) -> Unit,
-    ): List<LpDirectionalGain>? {
-        fun decline(reason: LpProbeDecline): List<LpDirectionalGain>? {
+    ): List<LpDirectionalGain>? = queryDirectionalGains(
+        pointModel, columns, splits, allowance, token, observe,
+    ) { probes, available ->
+        probes.run(columns, splits, available, token, roundoffUlps, observe)
+    }
+
+    override fun directionalGain(
+        pointModel: LpModel,
+        branch: LpProbeBranch,
+        allowance: Long,
+        token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+    ): Double? = queryDirectionalGains(pointModel, intArrayOf(branch.column), longArrayOf(branch.split),
+        allowance, token, observe) { probes, available -> probes.runSide(branch, available, token, observe) }
+
+    private fun <T> queryDirectionalGains(
+        pointModel: LpModel,
+        columns: IntArray,
+        splits: LongArray,
+        allowance: Long,
+        token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+        run: (LpDirectionalProbes, Long) -> T?,
+    ): T? {
+        fun decline(reason: LpProbeDecline): T? {
             observe(LpProbeMetrics(0L, 0L, 0, reason))
             return null
         }
@@ -2231,14 +2292,18 @@ internal class RevisedSimplex(
             columns.size != splits.size || columns.any { it !in 0 until n } ||
             (columns.size == 2 && columns[0] == columns[1])
         ) return decline(LpProbeDecline.SPLIT)
+        val preferUp = BooleanArray(columns.size)
         for (index in columns.indices) {
             val split = splits[index]
-            if (split == Long.MAX_VALUE || !(split.toDouble() < point[columns[index]] &&
-                    point[columns[index]] < (split + 1L).toDouble())
-            ) return decline(LpProbeDecline.SPLIT)
+            if (split == Long.MAX_VALUE) return decline(LpProbeDecline.SPLIT)
+            val value = point[columns[index]]
+            val down = value - split.toDouble()
+            val up = (split + 1L).toDouble() - value
+            if (!(down > 0.0 && up > 0.0)) return decline(LpProbeDecline.SPLIT)
+            preferUp[index] = up < down
         }
         val factorCopy = probeFactorCopy()
-        val scan = 2L * numVars + m + 1L + if (factorCopy != null) m.toLong() else 0L
+        val scan = 2L * numVars + m + 1L + columns.size + if (factorCopy != null) m.toLong() else 0L
         if (scan >= allowance) return decline(LpProbeDecline.ALLOWANCE)
         observe(LpProbeMetrics(scan, 0L, 0))
         val parentObjective = probeObjective(token) ?: return decline(
@@ -2250,12 +2315,12 @@ internal class RevisedSimplex(
         val copyWork = copy?.let { it.additionalWork + 6L * m + 64L } ?: 0L
         val valueWork = if (copy != null) probeValueWork(pointModel, basis, columns) else 0L
         val sourceNumerical = numerical
-        return LpDirectionalProbes(state, basis, parentObjective,
+        val probes = LpDirectionalProbes(state, basis, parentObjective,
             sourceView = sourceNumerical, orderPreparation = orderWork, factorPreparation = copyWork,
             factorEntries = copy?.entries ?: 0L,
             factorEntryLimit = pricing.basisEntryLimit,
             parentValuePreparation = valueWork,
-            sharedBasisSource = copy?.sharesSource == true) { child, work, entries, view ->
+            sharedBasisSource = copy?.sharesSource == true, preferUp = preferUp) { child, work, entries, view ->
             val order = if (orderWork > 0L) basisLifecycle.current?.orderHint() else null
             val factors = copy?.let {
                 SimplexFactorCopy(probeMatrix.columns, it, basis.basicVars,
@@ -2267,16 +2332,26 @@ internal class RevisedSimplex(
                 primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps, phaseOneIncrementalValues,
                 singletonStart, initialScaling = view, initialMatrix = probeMatrix.takeIf { view != null },
                 allowUnscaledFallback = view == null, initialOrder = order, initialFactorCopy = factors,
-                reuseProbeValues = reuseProbeValues).also {
+                reuseProbeValues = reuseProbeValues, captureProbeObjective = true).also {
+                it.deferUnscaledSourceDiagnostics()
                 if (valueWork > 0L) it.seedProbeValues(this@RevisedSimplex, pointModel, sourceNumerical, basis)
             }
-        }.run(columns, splits, allowance - scan, token, observe)
+        }
+        return run(probes, allowance - scan)
     }
 
-    internal fun boundProbeWork(allowance: Long) {
+    internal fun boundProbeWork(allowance: Long, checkpoint: Long = 0L) {
         require(allowance > 0L)
+        require(checkpoint in 0L until allowance)
         check(activeSolve == null) { "LP solve is suspended" }
         solveControl.strictProbeWorkLimit = allowance
+        solveControl.probeCheckpointWork = checkpoint
+    }
+
+    internal fun takeProbeCheckpoint(child: LpModel): DoubleArray? {
+        val checkpoint = probeCheckpoint
+        probeCheckpoint = null
+        return checkpoint?.takeIf { it.state === child.exactState && lastTermination == LpFloatTermination.WORK }?.duals
     }
 
     override fun directionalValues(

@@ -25,6 +25,18 @@ enum class OpenBranching(
     }
 }
 
+/** Integer branching policy for the source-owned numerical traversal. */
+enum class SourceReliabilityBranching {
+    /** Use paid reliability advice when it distinguishes two candidates. */
+    Automatic,
+
+    /** Keep source order without collecting reliability advice. */
+    SourceOrder,
+
+    /** Pay for advice and keep source order. */
+    Withheld,
+}
+
 internal const val DEFAULT_HINT_MIN_SPLITS = 128L
 
 /** Cooperative limits shared by complete open-model theories. */
@@ -109,6 +121,8 @@ data class TheoryParams(
     val sourceCutBranching: Boolean = false,
     /** Move a pre-incumbent joint repair center using paid conditional refutation advice. */
     val sourceRefutationCenterStep: Boolean = false,
+    /** Admission and consumption of integer branching advice in numerical optimization. */
+    val sourceReliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
 ) {
     init {
         require(!sourceRefutationResolution) { "source-refutation-resolution has been removed" }

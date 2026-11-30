@@ -67,7 +67,7 @@ class LpScopedSolverProgressTest {
 
     @Test
     fun `child gains are withheld when observation changes the parent`() {
-        for (n in listOf(3, 12)) {
+        for ((n, single) in listOf(3 to false, 12 to false, 3 to true)) {
             val builder = LpBuilder()
             repeat(n) { builder.addVar(0, 1, cost = if (n == 3) longArrayOf(3L, 2L, 4L)[it] else 38L) }
             repeat(n) { row ->
@@ -85,21 +85,28 @@ class LpScopedSolverProgressTest {
                 var work = 0L
                 var seeded = false
                 var decline: LpProbeDecline? = null
+                val expected = if (single) 1 else 4
 
-                val gains = owner.directionalGains(point, intArrayOf(0, 1), longArrayOf(0, 0),
-                    1_000_000L, ExecutionControl.Never) {
+                val observe: (LpProbeMetrics) -> Unit = {
                     work += it.work
                     completed += it.completed
                     decline = it.decline
                     seeded = seeded || it.numerical?.parentValues == true
-                    if (it.completed > 0 && completed == 4) {
+                    if (it.completed > 0 && completed == expected) {
                         assertTrue(owner.push())
                         assertTrue(owner.assertBound(0, true, ExactLpSide(ExactLpNumber.of(0L)), 1L))
                     }
                 }
+                val gains = if (single) {
+                    owner.directionalGain(point, LpProbeBranch(0, 0L, upper = true),
+                        1_000_000L, ExecutionControl.Never, observe)
+                } else {
+                    owner.directionalGains(point, intArrayOf(0, 1), longArrayOf(0, 0),
+                        1_000_000L, ExecutionControl.Never, observe = observe)
+                }
 
                 assertNull(gains)
-                assertEquals(4, completed)
+                assertEquals(expected, completed)
                 assertEquals(n == 12, seeded)
                 assertEquals(LpProbeDecline.STALE_POINT, decline)
                 assertTrue(work in 1L..1_000_000L)

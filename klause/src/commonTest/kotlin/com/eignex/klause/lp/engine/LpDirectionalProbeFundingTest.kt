@@ -417,7 +417,7 @@ class LpDirectionalProbeFundingTest {
                     val gains = if (valueMode) {
                         solver.directionalValues(LpProbeSource(point, pointResult.basis), columns, splits,
                             allowance, token, observe)
-                    } else solver.directionalGains(point, columns, splits, allowance, token, observe)
+                    } else solver.directionalGains(point, columns, splits, allowance, token, observe = observe)
 
                     assertNull(gains, decline)
                     assertEquals(0L, work, decline)

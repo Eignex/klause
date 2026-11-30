@@ -92,7 +92,7 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
 
     private val source = ownedSource.matrix
     val dimension: Int = source.rows
-    private val buffers = LuBuffers(dimension)
+    private val buffers by lazy(LazyThreadSafetyMode.NONE) { LuBuffers(dimension) }
 
     fun fork(): BasisFactors = BasisFactors(ownedSource)
 

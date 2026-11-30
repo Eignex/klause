@@ -20,6 +20,8 @@ import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpPhaseMetrics
+import com.eignex.klause.lp.engine.LpProbeBranch
+import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpRootGuidancePhase
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveMetrics
@@ -82,6 +84,16 @@ internal class LinearAuthorityLp(
     val preparations: Long get() = session?.preparations ?: 0L
     val reuses: Long get() = session?.reuses ?: 0L
     val callerAllocationDeclined: Boolean get() = session?.callerAllocationDeclined == true
+    fun directionalGains(
+        columns: IntArray, splits: LongArray, allowance: Long, cancellation: ExecutionControl,
+        roundoffUlps: Int, observe: (LpProbeMetrics) -> Unit,
+    ) = session?.directionalGains(columns, splits, allowance, cancellation, roundoffUlps, observe)
+
+    fun directionalGain(
+        branch: LpProbeBranch, allowance: Long, cancellation: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+    ) = session?.directionalGain(branch, allowance, cancellation, observe)
+
     fun invalidateGuidance() = session?.invalidateGuidance() ?: Unit
     private val observer = object : LpCertificationObserver {
         override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {

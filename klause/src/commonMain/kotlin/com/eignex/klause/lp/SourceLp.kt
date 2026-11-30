@@ -80,6 +80,7 @@ internal class SourceLpBudget(
         private set
     var operationDenied = false
         private set
+    val optionalOperationAvailable: Boolean get() = operations < maxOperations - 1 && !paused
     var reservedWork: Long = 0L
         private set
     var reservedAllocation: Long = 0L
