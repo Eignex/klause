@@ -58,6 +58,8 @@ internal class LinearProofLearning(
         var declinedReductions = 0L
         var duplicateEntries = 0L
         var indexedEntries = 0L
+        var scopeWork = 0L
+        var cachedMatches = 0L
 
         fun counts(kind: String): Map<String, Long> {
             val prefix = "numericalProofLearning" + kind
@@ -67,6 +69,8 @@ internal class LinearProofLearning(
                 (prefix + "DeclinedReductions") to declinedReductions,
                 (prefix + "DuplicateEntries") to duplicateEntries,
                 (prefix + "IndexedEntries") to indexedEntries,
+                (prefix + "ScopeWork") to scopeWork,
+                (prefix + "CachedMatches") to cachedMatches,
             )
         }
     }
@@ -76,12 +80,13 @@ internal class LinearProofLearning(
     private val lifecycle = LearnedLifecycle()
     private val minimizes = source.scope.objective?.sense == ObjectiveSense.MINIMIZE
     private var spent = 0L
+    private var matchWork = 0L
     private var lookup = 0L
     private val cutoffRetention = RetentionMetrics()
     private val infeasibilityRetention = RetentionMetrics()
 
     fun observations(): Map<String, Long> = lifecycle.snapshot() +
-        mapOf("numericalProofLearningWork" to spent) +
+        mapOf("numericalProofLearningWork" to spent, "numericalProofLearningMatchWork" to matchWork) +
         cutoffRetention.counts("Cutoff") + infeasibilityRetention.counts("Infeasibility")
 
     fun retain(evidence: SourceEvidence) {
@@ -184,6 +189,17 @@ internal class LinearProofLearning(
     }
 
     fun find(condition: SourceCondition, allowUnit: Boolean = true, incumbent: () -> BigFraction?): Match? {
+        val before = spent
+        val priorScopeWork = cutoffRetention.scopeWork + infeasibilityRetention.scopeWork
+        try {
+            return findMatch(condition, allowUnit, incumbent)
+        } finally {
+            val scopeWork = cutoffRetention.scopeWork + infeasibilityRetention.scopeWork - priorScopeWork
+            matchWork += spent - before - scopeWork
+        }
+    }
+
+    private fun findMatch(condition: SourceCondition, allowUnit: Boolean, incumbent: () -> BigFraction?): Match? {
         val root = source.scope.condition
         if (entries.isEmpty() || !pay(1L + condition.coordinateRestrictionCount)) return null
         lookup++
@@ -262,7 +278,13 @@ internal class LinearProofLearning(
 
     private fun match(condition: SourceCondition, entry: Entry, missing: Restriction?): Match? {
         val bytes = 192L + 64L * condition.coordinateRestrictionCount + if (missing == null) 0L else 128L
-        if (!checkScope(entry) || !pay(1L, bytes)) return null
+        val metrics = if (entry.kind == LearnedKind.SourceCutoff) cutoffRetention else infeasibilityRetention
+        val cached = entry.checked
+        val before = spent
+        val checked = checkScope(entry)
+        metrics.scopeWork += spent - before
+        if (!checked || !pay(1L, bytes)) return null
+        if (cached) metrics.cachedMatches++
         val derivation = if (entry.kind == LearnedKind.SourceCutoff) SourceBoundImport(entry.proof)
         else SourceDerivation.Import(entry.proof)
         val proved = missing?.let { condition.bound(it.coordinate, it.endpoint, it.upper) } ?: condition
