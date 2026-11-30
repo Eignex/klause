@@ -27,6 +27,7 @@ import com.eignex.klause.solver.evidence.SourceIntegerAggregateSplit
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solver.evidence.checkWitness
 import com.eignex.klause.solver.evidence.adjacentIntegerAbove
 import com.eignex.klause.solver.evidence.integerPinBounds
 import com.eignex.klause.solver.objective.OptimalityGap
@@ -83,6 +84,7 @@ internal class LinearAuthorityTraversal(
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
     private val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
+    private val peekIncumbent: () -> Sample? = { null },
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val gapEnabled = gap != null ||
@@ -197,6 +199,32 @@ internal class LinearAuthorityTraversal(
                 "numericalSupportSelections" to it.selections, "numericalSupportFallbacks" to it.fallbacks)
         }
             ?: emptyMap()) + refutations?.observations().orEmpty()
+
+    private fun observeReferenceIncumbent(
+        candidate: LinearFractionalCoordinate, available: Long, token: ExecutionControl,
+    ): Long {
+        val sample = peekIncumbent() ?: run {
+            observe("numericalReliabilityReferenceIncumbentAbsent")
+            return 0L
+        }
+        val limit = minOf(256L, available / 64L)
+        var polls = 0L
+        val check = current.condition.checkWitness(sample, ExecutionControl {
+            token() || ++polls > limit
+        })
+        val work = minOf(polls, limit)
+        budget.observe(preparation = work)
+        val (coordinate, threshold) = candidate.floorSplit()
+        val outcome = when {
+            check is SourceEvidenceCheck.Rejected -> "Outside"
+            check != SourceEvidenceCheck.Checked || token() || coordinate.id !in 0 until sample.numIntVars ->
+                "Unavailable"
+            BigFraction.of(sample.exactIntValue(coordinate.id), BIG_ONE) <= threshold -> "Below"
+            else -> "Above"
+        }
+        observe("numericalReliabilityReferenceIncumbent" + outcome)
+        return work
+    }
 
     private fun observe(stage: String) {
         observations[stage] = (observations[stage] ?: 0L) + 1L
@@ -618,8 +646,12 @@ internal class LinearAuthorityTraversal(
                     val canProbe = !pointCuts && !pause()
                     val probe: LinearDirectionalProbe? = if (canProbe) {
                         { candidates, work, token, roundoffUlps, report ->
-                            authority.directionalGains(branch, useGuidance && useCuts, candidates, work,
-                                token.includingStop(probeStop), roundoffUlps, report)
+                            val stop = token.includingStop(probeStop)
+                            val scopedCheckWork = if (roundoffUlps > 0) {
+                                observeReferenceIncumbent(candidates.single(), work, stop)
+                            } else 0L
+                            authority.directionalGains(branch, useGuidance && useCuts, candidates,
+                                work - scopedCheckWork, stop, roundoffUlps, report)
                         }
                     } else null
                     val sideProbe: LinearSideProbe? = if (canProbe) {
