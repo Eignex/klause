@@ -18,6 +18,7 @@ import com.eignex.klause.lp.engine.LpDirectionalGain
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpNumericalCheckpoint
 import com.eignex.klause.lp.engine.LpProbeBranch
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpProjectionMeter
@@ -282,7 +283,18 @@ internal class LinearAuthoritySession(
         }
     }
 
-    fun resetNumerical() = owner?.resetNumerical() == true
+    fun captureNumericalCheckpoint(cancellation: ExecutionControl): LpNumericalCheckpoint? {
+        val funding = budget.funding ?: return null
+        return owner?.captureNumericalCheckpoint(cancellation) { work, bytes ->
+            if (work > funding.availableWork || !funding.reserveAllocation(bytes)) false else {
+                budget.observe(preparation = work)
+                true
+            }
+        }
+    }
+
+    fun resetNumerical(checkpoint: LpNumericalCheckpoint?, observeWarm: ((Boolean) -> Unit)?) =
+        owner?.resetNumerical(checkpoint, observeWarm) == true
 
     fun <T> withGuidance(cancellation: ExecutionControl, block: (ExecutionControl) -> T?): T? {
         val reservation = admission ?: return null

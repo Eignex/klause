@@ -8,6 +8,8 @@ import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
 
+internal class LpNumericalCheckpoint(val state: LpExactState, val basis: Basis)
+
 @Suppress("TooGenericExceptionCaught") // Ownership boundaries preserve arbitrary primary and cleanup failures.
 internal class LpScopedSolver(
     initial: LpExactState,
@@ -30,6 +32,8 @@ internal class LpScopedSolver(
     internal val pointRecoveryCache = LpRefinementCache()
     private var trail = LpBoundTrail(initial)
     private var solver: RetainedLpSolver? = null
+    private class WarmPreparation(val checkpoint: LpNumericalCheckpoint, val observe: (Boolean) -> Unit)
+    private var warmPreparation: WarmPreparation? = null
     private class PendingFloat(val cursor: LpSolveCursor<FloatLpResult?>, var allowance: LpFloatAllowance) {
         var reported = LpSolveMetrics()
     }
@@ -125,8 +129,17 @@ internal class LpScopedSolver(
             workLimit <= 0L -> workAllowance
             else -> minOf(workLimit, workAllowance)
         }
-        solver = prepared(state, token, workBudget = available)?.first ?: return false
-        return true
+        val warm = warmPreparation
+        warmPreparation = null
+        val basis = warm?.checkpoint?.takeIf { it.state.sameMatrix(state) }?.basis
+        val prepared = prepared(state, token, warm = basis, workBudget = available)
+        solver = prepared?.first
+        if (warm != null) {
+            warm.observe(basis != null && prepared != null &&
+                prepared.second.basicVars.contentEquals(basis.basicVars) &&
+                prepared.first.lastMetrics.warmStartRefactorizations > 0)
+        }
+        return prepared != null
     }
 
     fun pausedDualProposal(token: ExecutionControl): DoubleArray? {
@@ -654,11 +667,25 @@ internal class LpScopedSolver(
         closeOwner(current)
     }
 
-    fun resetNumerical(): Boolean {
+    fun captureNumericalCheckpoint(
+        token: ExecutionControl, reserve: (work: Long, bytes: Long) -> Boolean,
+    ): LpNumericalCheckpoint? {
+        requireAvailable()
+        val current = solver ?: return null
+        if (closed || pendingFloat != null || token()) return null
+        val view = state.ownerWorkingModel(LpProjectionMeter(1L, 0L, token)) ?: return null
+        val size = view.numVars.toLong()
+        val rows = view.m.toLong()
+        if (!reserve(4L * size + 3L * rows, 128L + 8L * size + 80L * rows)) return null
+        return current.continuationBasis(view)?.let { LpNumericalCheckpoint(state, it) }
+    }
+
+    fun resetNumerical(checkpoint: LpNumericalCheckpoint?, observeWarm: ((Boolean) -> Unit)?): Boolean {
         requireAvailable()
         if (closed || solver == null) return false
         discardFloatProgress()
         retireNumerical()
+        warmPreparation = if (checkpoint == null) null else WarmPreparation(checkpoint, checkNotNull(observeWarm))
         return true
     }
 
@@ -1081,6 +1108,7 @@ internal class LpScopedSolver(
     override fun close() {
         requireAvailable()
         if (closed) return
+        warmPreparation = null
         discardFloatProgress()
         closed = true
         continuationCache.clear()

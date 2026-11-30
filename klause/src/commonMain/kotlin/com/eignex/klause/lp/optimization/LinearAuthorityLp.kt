@@ -19,6 +19,7 @@ import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpNumericalCheckpoint
 import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpProbeBranch
 import com.eignex.klause.lp.engine.LpProbeMetrics
@@ -95,7 +96,10 @@ internal class LinearAuthorityLp(
     ) = session?.directionalGain(branch, allowance, cancellation, observe)
 
     fun invalidateGuidance() = session?.invalidateGuidance() ?: Unit
-    fun resetNumerical() = session?.resetNumerical() == true
+    fun captureNumericalCheckpoint(cancellation: ExecutionControl) = session?.captureNumericalCheckpoint(cancellation)
+
+    fun resetNumerical(checkpoint: LpNumericalCheckpoint?, observeWarm: ((Boolean) -> Unit)?) =
+        session?.resetNumerical(checkpoint, observeWarm) == true
     private val observer = object : LpCertificationObserver {
         override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
             onCutMetric("${certifier.name}_${if (success) "CERTIFIED" else "DECLINED"}", 1L)

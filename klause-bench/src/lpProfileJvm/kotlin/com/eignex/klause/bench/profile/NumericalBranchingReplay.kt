@@ -109,7 +109,9 @@ internal fun runNumericalBranchingReplay(
     var slices = 0L
     val traceEnabled = options.getValue("branch-trace").toBooleanStrict()
     val resetBeforeQuery = options["branch-reset-before-query"]?.toLong()?.takeUnless { it == 0L }
+    val saveBeforeQuery = options["branch-save-before-query"]?.toLong()?.takeUnless { it == 0L }
     require(resetBeforeQuery == null || (resetBeforeQuery > 1L && traceEnabled))
+    require(saveBeforeQuery == null || (resetBeforeQuery != null && saveBeforeQuery in 2L until resetBeforeQuery))
     val trace = if (traceEnabled) ArrayList<JsonObject>() else null
     val workTrace = if (traceEnabled) ArrayList<JsonObject>() else null
     val pendingTrace = if (traceEnabled) ArrayList<SourceCondition>() else null
@@ -122,6 +124,7 @@ internal fun runNumericalBranchingReplay(
         onIncumbentImport = { importedAfter += slices }, onIncumbentUse = { usedAfter += slices },
         observeExternalIncumbents = true,
         resetNumericalBeforeQuery = resetBeforeQuery,
+        saveNumericalBeforeQuery = saveBeforeQuery,
         onRegionWork = workTrace?.let { events ->
             { work ->
                 if (events.size < MAX_BRANCH_TRACE_EVENTS) {

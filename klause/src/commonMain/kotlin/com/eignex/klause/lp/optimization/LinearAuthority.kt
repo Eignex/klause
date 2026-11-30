@@ -7,6 +7,7 @@ import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpDirectionalGain
+import com.eignex.klause.lp.engine.LpNumericalCheckpoint
 import com.eignex.klause.lp.engine.LpProbeBranch
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
@@ -179,7 +180,10 @@ internal class LinearAuthority(
         lp.invalidateGuidance()
     }
 
-    fun resetNumerical() = lp.resetNumerical()
+    fun captureNumericalCheckpoint(cancellation: ExecutionControl) = lp.captureNumericalCheckpoint(cancellation)
+
+    fun resetNumerical(checkpoint: LpNumericalCheckpoint?, observeWarm: ((Boolean) -> Unit)?) =
+        lp.resetNumerical(checkpoint, observeWarm)
 
     override fun close() {
         replayCuts = null

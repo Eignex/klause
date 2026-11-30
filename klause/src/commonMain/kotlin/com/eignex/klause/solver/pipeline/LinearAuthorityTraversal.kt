@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.LpNumericalCheckpoint
 import com.eignex.klause.lp.optimization.LinearActiveRows
 import com.eignex.klause.lp.optimization.LinearApproach
 import com.eignex.klause.lp.optimization.LinearAuthority
@@ -58,7 +59,7 @@ import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
-internal enum class LinearRegionActivity { QueryCompleted, QueryPaused, CutoffCheck, CutoffClosed }
+internal enum class LinearRegionActivity { QueryCompleted, QueryPaused, CutoffCheck, CutoffClosed, WarmCheckpoint }
 
 internal data class LinearRegionWork(
     val condition: SourceCondition,
@@ -100,6 +101,7 @@ internal class LinearAuthorityTraversal(
     private val peekIncumbent: () -> Sample? = { null },
     private val onRegionWork: ((LinearRegionWork) -> Unit)? = null,
     resetNumericalBeforeQuery: Long? = null,
+    saveNumericalBeforeQuery: Long? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val gapEnabled = gap != null ||
@@ -152,6 +154,8 @@ internal class LinearAuthorityTraversal(
     }
     private val probeStop = cancellation.includingStop(ExecutionControl { pause() })
     private var resetNumericalBeforeQuery = resetNumericalBeforeQuery
+    private var saveNumericalBeforeQuery = saveNumericalBeforeQuery
+    private var numericalCheckpoint: LpNumericalCheckpoint? = null
 
     fun captureTo(journal: LinearAuthorityCapture) {
         authority.capture = journal
@@ -159,6 +163,7 @@ internal class LinearAuthorityTraversal(
     }
 
     override fun close() {
+        numericalCheckpoint = null
         activeRows?.close()
         feedback?.detach(authority)
         refutations?.clear()
@@ -598,6 +603,7 @@ internal class LinearAuthorityTraversal(
         val parentSplit = if (reliability == null) null
         else path.getOrNull(path.lastIndex - 1)?.second?.split as? CoverageSplit.Integer
         val reliabilityParent = parentSplit?.reliabilityParent
+        captureNumericalCheckpoint()
         val childFunding = budget.funding.takeIf { reliabilityParent != null }
         val workBefore = childFunding?.spent ?: 0L
         val queried = measureRegionWork({
@@ -606,7 +612,13 @@ internal class LinearAuthorityTraversal(
         }) {
             val reset = resetNumericalBeforeQuery
             if (reset != null && !current.pending && reset == (observations["numericalChecks"] ?: 0L) + 1L) {
-                check(authority.resetNumerical()) { "No retained numerical state at the requested query" }
+                val saved = numericalCheckpoint
+                numericalCheckpoint = null
+                check(authority.resetNumerical(saved, saved?.let {
+                    { restored ->
+                        observe(if (restored) "numericalReplayWarmRestored" else "numericalReplayWarmDeclined")
+                    }
+                })) { "No retained numerical state at the requested query" }
                 resetNumericalBeforeQuery = null
                 observe("numericalReplayResets")
             }
@@ -789,6 +801,17 @@ internal class LinearAuthorityTraversal(
             }
         }
         return SearchNodeDisposition.Indeterminate
+    }
+
+    private fun captureNumericalCheckpoint() {
+        val capture = saveNumericalBeforeQuery ?: return
+        if (current.pending || capture != (observations["numericalChecks"] ?: 0L) + 1L) return
+        saveNumericalBeforeQuery = null
+        measureRegionWork({ LinearRegionActivity.WarmCheckpoint }) {
+            val checkpoint = authority.captureNumericalCheckpoint(cancellation)
+            numericalCheckpoint = checkpoint
+            observe(if (checkpoint == null) "numericalReplayWarmCaptureDeclined" else "numericalReplayWarmSaved")
+        }
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
