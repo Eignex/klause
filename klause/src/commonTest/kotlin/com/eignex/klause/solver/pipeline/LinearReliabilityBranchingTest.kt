@@ -252,6 +252,33 @@ class LinearReliabilityBranchingTest {
         assertEquals(challenger, policy.recommend(candidates, reference)?.candidate)
     }
 
+    @Test
+    fun `a costly first child stop should defer an underfunded reference pair`() {
+        val policy = policy()
+        val challenger = candidates[1]
+        val exhausted: LinearDirectionalProbe = { _, _, _, _, report ->
+            report(LpProbeMetrics(20_000L, 80_000L, 0, LpProbeDecline.ALLOWANCE))
+            null
+        }
+        policy.beginObservation()
+        policy.recommend(candidates, exhausted)
+        repeat(2) {
+            policy.beginObservation()
+            observeChild(policy, challenger, upper = true, 3L)
+            observeChild(policy, challenger, upper = false, 3L)
+        }
+        policy.beginObservation()
+        var started = false
+        val reference: LinearDirectionalProbe = { _, _, _, _, _ ->
+            started = true
+            null
+        }
+
+        policy.recommend(candidates, reference)
+
+        assertFalse(started)
+    }
+
     private fun observeChild(
         policy: LinearReliabilityBranching, candidate: LinearFractionalCoordinate, upper: Boolean, value: Long,
         parent: LinearReliabilityBranching.Parent? = null,

@@ -158,6 +158,7 @@ internal class LinearReliabilityBranching(
     private var twoCandidateProbeAvailable = true
     private var coldBootstrapAvailable = true
     private var referenceProbeUsed = false
+    private var retiredFirstChildWork = 0L
     private var probeWork = 0L
     private var policyWork = 0L
 
@@ -472,6 +473,7 @@ internal class LinearReliabilityBranching(
             observe("ProbeColdBootstrapRetired", 1L)
         } else if (decline == LpProbeDecline.ALLOWANCE && partial.isEmpty()) {
             probeAvailable = false
+            if (completedChildren == 0) retiredFirstChildWork = minOf(charged, childAllowance)
             observe("ProbesRetired", 1L)
         }
         when (decline) {
@@ -484,8 +486,10 @@ internal class LinearReliabilityBranching(
         }
     }
 
-    private fun measureReference(baseline: LinearFractionalCoordinate, probe: LinearDirectionalProbe): Forecast? =
-        fundedProbe(MIN_PROBE_WORK_PER_CANDIDATE, ProbeKind.Reference) { available, token ->
+    private fun measureReference(baseline: LinearFractionalCoordinate, probe: LinearDirectionalProbe): Forecast? {
+        // A reference comparison must measure both children from the same scoped parent.
+        val minimumWork = maxOf(MIN_PROBE_WORK_PER_CANDIDATE, ADMISSION_WORK + 2L * retiredFirstChildWork)
+        return fundedProbe(minimumWork, ProbeKind.Reference) { available, token ->
             var completedChildren = 0
             val gain = probe(listOf(baseline), available, token, REFERENCE_ROUNDOFF_ULPS) { metrics ->
                 val stage = if (completedChildren == 0) "ReferenceProbeFirst" else "ReferenceProbeSecond"
@@ -499,6 +503,7 @@ internal class LinearReliabilityBranching(
             observe("ReferenceProbeCompleted", 1L)
             Forecast(value, value)
         }
+    }
 
     private fun observeDirectionalChild(metrics: LpProbeMetrics, stage: String) {
         observeProbe(metrics)
@@ -540,7 +545,12 @@ internal class LinearReliabilityBranching(
         val ordinaryWork = funding.spent - probeWork - policyWork
         val credit = ordinaryWork / WORK_PER_PROBE_CREDIT - probeWork
         val allowance = minOf(cap, funding.availableWork / 8L, allocationCapacity, credit)
-        if (allowance < minimumWork) return null
+        if (allowance < minimumWork) {
+            if (kind == ProbeKind.Reference && allowance >= MIN_PROBE_WORK_PER_CANDIDATE) {
+                observe("ReferenceProbeDeferredByCost", 1L)
+            }
+            return null
+        }
         val allocation = allowance * PROBE_BYTES_PER_WORK
         if (!pay(8L, allocation)) return null
         probeBatches++
