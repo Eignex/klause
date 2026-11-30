@@ -127,26 +127,29 @@ class DifferenceSystemPropagatorTest {
         assertEquals(previousLongest, session.intDomain(longest))
     }
 
+    private fun linkedWidthOrders(declaredMinimum: Int, rootConstraint: String = "") = parseFlatZinc(
+        """
+            var 0..1000: left;
+            var 0..1000: right;
+            var 0..1000: leftEnd;
+            var 0..1000: rightEnd;
+            var $declaredMinimum..20: leftWidth;
+            var $declaredMinimum..20: rightWidth;
+            var bool: forward;
+            var bool: reverse;
+            constraint int_lin_eq([1,1,-1], [left,leftWidth,leftEnd], 0);
+            constraint int_lin_eq([1,1,-1], [right,rightWidth,rightEnd], 0);
+            constraint int_lin_le_reif([1,-1], [leftEnd,right], 0, forward);
+            constraint int_lin_le_reif([1,-1], [rightEnd,left], 0, reverse);
+            constraint fzn_diffn([left,right], [0,20], [leftWidth,rightWidth], [2,2]);
+            $rootConstraint
+            solve satisfy;
+        """.trimIndent(),
+    )
+
     @Test
     fun `declared linked widths should refute a reverse order before either origin is fixed`() {
-        val input = parseFlatZinc(
-            """
-                var 0..1000: left;
-                var 0..1000: right;
-                var 0..1000: leftEnd;
-                var 0..1000: rightEnd;
-                var 2..20: leftWidth;
-                var 2..20: rightWidth;
-                var bool: forward;
-                var bool: reverse;
-                constraint int_lin_eq([1,1,-1], [left,leftWidth,leftEnd], 0);
-                constraint int_lin_eq([1,1,-1], [right,rightWidth,rightEnd], 0);
-                constraint int_lin_le_reif([1,-1], [leftEnd,right], 0, forward);
-                constraint int_lin_le_reif([1,-1], [rightEnd,left], 0, reverse);
-                constraint fzn_diffn([left,right], [0,20], [leftWidth,rightWidth], [2,2]);
-                solve satisfy;
-            """.trimIndent(),
-        )
+        val input = linkedWidthOrders(2)
         val forward = input.boolVarsByName.getValue("forward")
         val reverse = input.boolVarsByName.getValue("reverse")
         val problem = input.problem.bake().withDifferenceSystem()
@@ -156,6 +159,21 @@ class DifferenceSystemPropagatorTest {
 
         assertEquals(false, state.boolValues[reverse])
         assertEquals(listOf(Lit.make(forward, false)), state.boolAntecedents[reverse]?.toList())
+    }
+
+    @Test
+    fun `a folded linked width should require support from its root constraint`() {
+        val input = linkedWidthOrders(0, "constraint int_le(2, leftWidth);")
+        val forward = input.boolVarsByName.getValue("forward")
+        val reverse = input.boolVarsByName.getValue("reverse")
+        val problem = input.problem.bake().withDifferenceSystem()
+        val width = input.intVarsByName.getValue("leftWidth")
+        assertEquals(2L, problem.rootIntDomain(width).min)
+        val state = stateOf(problem, Lit.make(forward, true))
+
+        assertTrue(runSystem(problem, state))
+
+        assertEquals(null, state.boolValues[reverse])
     }
 
     @Test

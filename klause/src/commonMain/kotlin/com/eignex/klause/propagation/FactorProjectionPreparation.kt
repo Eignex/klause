@@ -70,7 +70,9 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
         for ((index, edge) in system.edges.withIndex()) {
             if (edge.source != DifferenceFragment.ZERO) vertices.add(edge.source)
             if (edge.target != DifferenceFragment.ZERO) vertices.add(edge.target)
-            if (edge.guard == DifferenceEdge.ALWAYS && index !in system.indexGuards) {
+            if (edge.source != DifferenceFragment.ZERO && edge.target != DifferenceFragment.ZERO &&
+                edge.guard == DifferenceEdge.ALWAYS && index !in system.indexGuards
+            ) {
                 val key = edge.source to edge.target
                 unconditional[key] = minOf(unconditional[key] ?: Long.MAX_VALUE, edge.bound)
             }
@@ -78,10 +80,12 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
         }
         val room = IncrementalDifferenceGraph.weightRoom(vertices.size + 1)
         val tighter = LinkedHashMap<Pair<Int, Int>, DifferenceEdge>()
-        for (link in diffnExtentLinks) {
-            yield(Unit)
+        val bounds = problem.intBounds
+        for ((index, link) in diffnExtentLinks.withIndex()) {
+            if ((index + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
             if (link.finish !in vertices || link.origin !in vertices) continue
-            val minimum = problem.intDomainOrNull(link.dimension)?.min ?: continue
+            if (!bounds.hasLower(link.dimension)) continue
+            val minimum = bounds.lower(link.dimension)
             val bound = subExactOrNull(link.offset, minimum) ?: continue
             if (bound < -room || bound > room) continue
             val key = link.finish to link.origin
