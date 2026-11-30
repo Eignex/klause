@@ -1167,6 +1167,9 @@ class PropagationState private constructor(
         // A learned non-clause constraint lives in the learned store; read its footprint off the propagator.
         fid >= baseFactorCount && !incremental && f is LearnedPropagator -> maxLevelForVars(f.boolVars, f.intVars)
 
+        fid < baseFactorCount && !incremental && f is CrossFactorPropagator ->
+            maxLevelForVars(problem.factors[fid].boolVars, f.premiseIntVars)
+
         else -> {
             // A mid-life presolve factor reads its vars from [MidlifeFactors.factors].
             val factor = if (fid < baseFactorCount) problem.factors[fid] else midlife.factors[fid - baseFactorCount]

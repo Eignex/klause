@@ -1,13 +1,85 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.table.internals.MddTransitionIndex
 import com.eignex.klause.factor.table.internals.TableGroupCache
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.difference.DifferenceExtentLink
+import com.eignex.klause.propagation.difference.DifferenceSystem
 
-internal class FactorProjectionPreparation {
+internal class FactorProjectionPreparation(private val stableSource: Problem?) {
     private val tables = HashMap<TableRelation, TableGroupCache>()
     private val diagrams = HashMap<DiagramRelation, MddTransitionIndex>()
+    private var diffnEndIndex: DiffnEndIndex? = null
+    private var diffnExtentLinks: List<DifferenceExtentLink> = emptyList()
+
+    fun prepareDiffnEndIndex(): Sequence<Unit> = sequence {
+        val problem = stableSource ?: return@sequence
+        if (diffnEndIndex != null) return@sequence
+        val index = DiffnEndIndex()
+        var useDifferencePaths = false
+        val variableRectangles = ArrayList<Diffn>()
+        for ((id, factor) in problem.factors.withIndex()) {
+            when (factor) {
+                is Diffn -> {
+                    index.addRectangles(factor)
+                    if (factor.varSize) variableRectangles.add(factor)
+                }
+                is DifferenceSystem -> useDifferencePaths = useDifferencePaths || !factor.privateVertices
+            }
+            if ((id + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
+        }
+        if (variableRectangles.isEmpty()) {
+            diffnEndIndex = index
+            return@sequence
+        }
+        for ((id, factor) in problem.factors.withIndex()) {
+            if (factor is Linear) index.addRow(id, factor)
+            if ((id + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
+        }
+        if (useDifferencePaths) {
+            val extents = LinkedHashSet<DifferenceExtentLink>()
+            for ((id, factor) in variableRectangles.withIndex()) {
+                index.links(factor)?.let { ends ->
+                    appendExtents(extents, factor.xs, factor.widthVars, ends.x)
+                    appendExtents(extents, factor.ys, factor.heightVars, ends.y)
+                }
+                if ((id + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
+            }
+            yieldAll(index.prepareExtentAliases(problem, extents))
+            diffnExtentLinks = extents.toList()
+        }
+        diffnEndIndex = index
+    }
+
+    private fun appendExtents(
+        out: MutableSet<DifferenceExtentLink>,
+        origins: IntArray,
+        dimensions: IntArray?,
+        ends: Array<DiffnEndBounds?>,
+    ) {
+        if (dimensions == null) return
+        for (slot in ends.indices) {
+            val end = ends[slot]?.linked ?: continue
+            out.add(DifferenceExtentLink(
+                origins[slot], end.variable, dimensions[slot], end.cellOffset + 1, end.sumFactor, end.offsetFactor,
+            ))
+        }
+    }
+
+    fun diffnExtents(): List<DifferenceExtentLink> {
+        if (diffnEndIndex == null) prepareDiffnEndIndex().forEach { }
+        return diffnExtentLinks
+    }
+
+    fun diffnEnds(factor: Diffn): DiffnEnds? {
+        if (stableSource == null || !factor.varSize) return null
+        if (diffnEndIndex == null) prepareDiffnEndIndex().forEach { }
+        return checkNotNull(diffnEndIndex).links(factor)
+    }
 
     fun tableCache(table: Table): TableGroupCache = tables.getOrPut(
         TableRelation(table.arity, table.tuples, table.hi),
