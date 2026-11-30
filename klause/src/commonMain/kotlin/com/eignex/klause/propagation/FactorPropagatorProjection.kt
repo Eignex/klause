@@ -68,6 +68,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         if (privateVertices) edges else preparation?.differenceEdges(this) ?: edges,
         indexGuards, intVars,
         if (privateVertices) emptyList() else preparation?.diffnExtents().orEmpty(),
+        originalEdgeCount = edges.size,
     )
 
     is Diffn -> DiffnPropagator(

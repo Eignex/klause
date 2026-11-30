@@ -135,6 +135,7 @@ class DifferenceSystemPropagatorTest {
             var 0..1000: rightEnd;
             var $declaredMinimum..20: leftWidth;
             var $declaredMinimum..20: rightWidth;
+            var 0..40: score;
             var bool: forward;
             var bool: reverse;
             constraint int_lin_eq([1,1,-1], [left,leftWidth,leftEnd], 0);
@@ -142,6 +143,7 @@ class DifferenceSystemPropagatorTest {
             constraint int_lin_le_reif([1,-1], [leftEnd,right], 0, forward);
             constraint int_lin_le_reif([1,-1], [rightEnd,left], 0, reverse);
             constraint fzn_diffn([left,right], [0,20], [leftWidth,rightWidth], [2,2]);
+            constraint int_lin_eq([1,1,-1], [leftWidth,rightWidth,score], 0);
             $rootConstraint
             solve satisfy;
         """.trimIndent(),
@@ -154,6 +156,7 @@ class DifferenceSystemPropagatorTest {
         val reverse = input.boolVarsByName.getValue("reverse")
         val problem = input.problem.bake().withDifferenceSystem()
         val state = stateOf(problem, Lit.make(forward, true))
+        state.objectiveCutoffAsserted = true
 
         assertTrue(runSystem(problem, state))
 
@@ -170,10 +173,29 @@ class DifferenceSystemPropagatorTest {
         val width = input.intVarsByName.getValue("leftWidth")
         assertEquals(2L, problem.rootIntDomain(width).min)
         val state = stateOf(problem, Lit.make(forward, true))
+        state.objectiveCutoffAsserted = true
 
         assertTrue(runSystem(problem, state))
 
         assertEquals(null, state.boolValues[reverse])
+    }
+
+    @Test
+    fun `linked minima should wake with a held order after an objective cutoff`() {
+        val input = linkedWidthOrders(2)
+        val forward = input.boolVarsByName.getValue("forward")
+        val reverse = input.boolVarsByName.getValue("reverse")
+        val score = input.intVarsByName.getValue("score")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        assertIs<PropagationResult.Implied>(session.pinBool(forward, true))
+        assertEquals(null, session.explanationState.boolValues[reverse])
+        session.popLast()
+
+        assertIs<PropagationResult.Implied>(session.assertObjectiveBound(score, 20L, atMost = true))
+        assertIs<PropagationResult.Implied>(session.pinBool(forward, true))
+
+        assertEquals(false, session.explanationState.boolValues[reverse])
     }
 
     @Test

@@ -38,6 +38,7 @@ internal class DifferenceSystemPropagator(
     private val indexGuards: Map<Int, DifferenceIndexGuard>,
     intVars: IntArray,
     extentLinks: List<DifferenceExtentLink>,
+    private val originalEdgeCount: Int = edges.size,
 ) : CrossFactorPropagator {
 
     private val guards: IntArray
@@ -280,7 +281,7 @@ internal class DifferenceSystemPropagator(
     // The scans over every edge are separate methods so each compiles apart from the rest of the fixpoint step.
     private fun retractReleasedEdges(state: PropagationState, session: Session) {
         val graph = session.graph
-        for (e in session.guards.indices) {
+        for (e in 0 until originalEdgeCount) {
             if (!graph.isActive(e) || asserted(state, session, e)) continue
             graph.retract(e)
             session.retractedSinceSweep = true
@@ -289,7 +290,9 @@ internal class DifferenceSystemPropagator(
 
     private fun assertHeldEdges(state: PropagationState, session: Session): Boolean {
         val graph = session.graph
-        for (e in session.guards.indices) {
+        val edgeLimit = if (state.objectiveCutoffAsserted) session.guards.size else originalEdgeCount
+        if (edgeLimit > originalEdgeCount && !graph.isActive(originalEdgeCount)) session.sweptDecisions = -1
+        for (e in 0 until edgeLimit) {
             if (graph.isActive(e) || !asserted(state, session, e)) continue
             val cycle = graph.assertEdge(e)
             session.assertVersion++

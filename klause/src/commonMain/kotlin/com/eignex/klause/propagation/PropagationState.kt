@@ -316,6 +316,9 @@ class PropagationState private constructor(
 
     internal var work: Long = 0L
     internal var workLimit: Long = Long.MAX_VALUE
+
+    // Permanent objective units enable redundant graph work for subsequent optimization.
+    internal var objectiveCutoffAsserted: Boolean = false
     internal var preparationIndexWork: Long = 0L
 
     internal fun preparationStatistics(): Map<String, Long> = if (preparationIndexWork == 0L) emptyMap()
