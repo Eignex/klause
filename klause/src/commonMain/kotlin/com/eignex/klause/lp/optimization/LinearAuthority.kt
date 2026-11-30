@@ -16,6 +16,7 @@ import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
+import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.ExecutionControl
@@ -147,9 +148,16 @@ internal class LinearAuthority(
     private var cutoffReplayAtScope = false
     private var requestedCutoffScopes = emptyMap<String, String>()
     private val capturedCutoffScopes = linkedMapOf<String, CapturedCutoffScope>()
+    private data class MaskCount(val firstIds: List<Int>, var rootQueries: Int = 0, var queries: Int = 0)
+    private var installedMaskCensus: MutableMap<Set<Pair<CutFamily, SourceInequality>>, MaskCount>? = null
+    private var omittedMasks = 0
 
     internal fun auditInstalledCutoffs(scopes: List<String>, atScope: Boolean) {
         require(scopes.size in 1..256 && scopes.all { it.isNotBlank() })
+        if (scopes.singleOrNull() == "?") {
+            installedMaskCensus = linkedMapOf()
+            return
+        }
         cutoffReplayScopes = scopes.toList()
         cutoffReplayAtScope = atScope
         if (atScope) requestedCutoffScopes = scopes.associateBy { it.split(' ')[2] }
@@ -181,6 +189,22 @@ internal class LinearAuthority(
         deferAggregatePreparation = false
         primalAttempt = null
         cutLifecycle.containing("RETIREMENT") { lp.close() }
+        installedMaskCensus?.let { census ->
+            println("FINITE_CUT_MASK_CENSUS masks=${census.size} omitted=$omittedMasks")
+            for ((index, entry) in census.entries.withIndex()) {
+                val (active, count) = entry
+                println("FINITE_CUT_MASK mask=$index selected=${active.size} ids=${count.firstIds.joinToString(",")} " +
+                    "queries=${count.queries} roots=${count.rootQueries}")
+                for ((family, row) in active) {
+                    val terms = row.coefficients.entries
+                        .sortedWith(compareBy({ it.key.kind.ordinal }, { it.key.id }))
+                        .joinToString(",") { (coordinate, value) -> "${coordinate.kind}/${coordinate.id}:$value" }
+                    println("FINITE_CUT_MASK_ROW mask=$index family=${family.name} rhs=${row.rhs} " +
+                        "strict=${row.strict} terms=$terms")
+                }
+            }
+            installedMaskCensus = null
+        }
         if (cutoffReplayScopes.isNotEmpty()) {
             val stages = linkedMapOf<String, Long>()
             val stop = ExecutionControl.after(30.seconds)
@@ -211,6 +235,21 @@ internal class LinearAuthority(
             cutoffReplayScopes = emptyList()
             capturedCutoffScopes.clear()
         }
+    }
+
+    private fun countInstalledMask(prepared: LinearAuthorityQuery, condition: SourceCondition) {
+        val census = installedMaskCensus ?: return
+        val cuts = template?.cuts?.rows.orEmpty()
+        val ids = prepared.installedCuts
+            .filter { cuts[it].family == CutFamily.SOURCE_AGGREGATION || cuts[it].family == CutFamily.AGGREGATION_MIR }
+            .sorted()
+        val current = ids.mapTo(linkedSetOf()) { cuts[it].family to cuts[it].inequality }
+        val entry = census[current] ?: if (census.size == 256) {
+            omittedMasks++
+            return
+        } else MaskCount(ids).also { census[current] = it }
+        entry.queries++
+        if (condition == SourceCondition()) entry.rootQueries++
     }
 
     private fun retainCutoffScope(
@@ -763,6 +802,7 @@ internal class LinearAuthority(
         }
         if (guide?.paused == true) return LinearAuthorityResult(paused = true)
         guide?.coordinateConflictWeights?.let { weights ->
+            countInstalledMask(prepared, source.scope.condition)
             val evidence = checked(SourceClaim.Refutation, LinearPinnedRefutation(derivation(weights)))
             conflictFamilies = if (evidence != null) supportedFamilies(weights) else emptySet()
             return LinearAuthorityResult(evidence = evidence, coordinateConflict = evidence != null,
@@ -771,6 +811,7 @@ internal class LinearAuthority(
         val solved = guide?.result ?: lp.solve(closureRows, costs, constant, cancellation, inactive,
             claim = LpClaim.ATTAINED_OPTIMUM)
             ?: return LinearAuthorityResult(paused = budget.paused)
+        countInstalledMask(prepared, source.scope.condition)
         pointListener?.let { listener ->
             val point = guide?.point ?: solved.result.exactPrimal?.take(coordinates.size)
             if (point != null && point.size == coordinates.size) listener(prepared, point)
