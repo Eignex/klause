@@ -603,7 +603,8 @@ internal class LinearAuthorityTraversal(
             }
         }
         if (learning != null && !current.pending && current.split == null) {
-            val learned = learning.find(current.condition, allowUnit = allowLearnedUnits && !current.learnedUnitSurvivor) {
+            val allowUnit = allowLearnedUnits && !current.learnedUnitSurvivor
+            val learned = learning.find(current.condition, allowUnit = allowUnit) {
                 incumbent()?.second
             }
             if (cancellation()) return SearchNodeDisposition.Indeterminate
