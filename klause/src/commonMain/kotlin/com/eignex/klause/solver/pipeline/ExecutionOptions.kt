@@ -162,6 +162,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** Advisory integer branching from installed checked numerical cut supports. */
         val sourceCutBranching: ExecutionOption<Boolean> = ExecutionOption("source-cut-branching", ValueKind.BOOLEAN)
 
+        /** Enable, disable or withhold learned numerical-search deductions. */
+        val sourceProofLearning: ExecutionOption<String> = ExecutionOption("source-proof-learning", ValueKind.STRING)
+
         /** Bounded numerical source-bound aggregation control. */
         val sourceAggregateCuts: ExecutionOption<Boolean> = ExecutionOption("source-aggregate-cuts", ValueKind.BOOLEAN)
 
@@ -642,7 +645,8 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 presolveAbortFraction, presolveMaxRounds,
                 presolveProbePerVar, presolveProbeTotal,
                 nodeLimit, openWorkLimit, sourceLpWorkLimit, sourceLpAllocationLimit, sourceLpOperations, sourceCuts,
-                sourcePointCuts, sourceCutBranching, sourceAggregateCuts, sourceIncumbentCompletion,
+                sourcePointCuts, sourceCutBranching, sourceProofLearning, sourceAggregateCuts,
+                sourceIncumbentCompletion,
                 sourceRefutationCenterStep,
                 sourceRefutationReuse,
                 sourceRefutationPropagation,
