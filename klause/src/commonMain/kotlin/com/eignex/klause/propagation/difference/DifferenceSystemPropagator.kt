@@ -151,6 +151,7 @@ internal class DifferenceSystemPropagator(
     private class UpperSync(state: PropagationState, count: Int) {
         val maxima = LongArray(count)
         val pending = IntArrayList()
+
         // A repair or hub refresh finishes as one graph update. Poll the wall token inside it and
         // debit every visit, so a logical work slice can resume at the next update.
         val visit: () -> Unit = {
