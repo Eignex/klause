@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.CrossFactorPropagator
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
+import com.eignex.klause.propagation.RevLong
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.collectLevelsForVars
 import com.eignex.klause.util.ExecutionControl
@@ -105,6 +106,7 @@ internal class DifferenceSystemPropagator(
         hub: BooleanArray,
         val guards: IntArray,
         var pins: GuardPins?,
+        private val linkedSweepTrail: RevLong?,
     ) {
         val graph = IncrementalDifferenceGraph(numVertices, tail, head, bound, hub)
         val pending = IntArrayList()
@@ -115,6 +117,14 @@ internal class DifferenceSystemPropagator(
         var assertVersion: Int = 0
         var sweptVersion: Int = -1
         var sweptDecisions: Int = -1
+
+        private var linkedSweepSerial = 0L
+        val linkedSweepRolledBack: Boolean get() = linkedSweepTrail?.let { it.value != linkedSweepSerial } ?: false
+
+        fun recordLinkedSweep() {
+            val trail = linkedSweepTrail ?: return
+            trail.set(++linkedSweepSerial)
+        }
 
         // Tails of the edges asserted since the last sweep.
         val newTails = IntArrayList()
@@ -255,29 +265,32 @@ internal class DifferenceSystemPropagator(
         val session = (state.refPayload[factorId] as? Session) ?: run {
             val pins = booleanGuards?.takeIf { it.lastVariable < state.problem.numBoolVars }
                 ?.let { GuardPins(state, it) }
-            Session(numVertices, tail, head, bound, hub, resolveGuards(state), pins)
+            val linkedSweepTrail = if (extentsByHead.isEmpty() || state.incremental) null else RevLong(state, 0L)
+            Session(numVertices, tail, head, bound, hub, resolveGuards(state), pins, linkedSweepTrail)
                 .also { state.refPayload[factorId] = it }
         }
         session.reason = null
         val graph = session.graph
         if (!graph.usable) return true
         if (!syncGuardEdges(state, session)) return false
+        // A guard can return in the same pin slot while the bounds from its earlier sweep remain undone.
+        val replayHeads = session.retractedSinceSweep || session.linkedSweepRolledBack
         // Completed heads need no revisit on descent while their asserted paths and implied pins survive.
         val descended = state.numDecisions >= session.sweptDecisions
         val changed = session.assertVersion != session.sweptVersion
-        if (!changed && descended && !session.retractedSinceSweep && session.heads.isEmpty()) {
+        if (!changed && descended && !replayHeads && session.heads.isEmpty()) {
             session.newTails.clear()
             return true
         }
         // At most one sweep per decision, since the fixpoint wakes this propagator many times per node.
         // Deferring a refutation never drops it: the edge stays open for the Boolean layer. Assertion and
         // retraction stay eager because a negative cycle must be seen on the trail that produced it.
-        if (state.numDecisions == session.sweptDecisions && !session.retractedSinceSweep) return true
-        if (changed || !descended || session.retractedSinceSweep) {
+        if (state.numDecisions == session.sweptDecisions && !replayHeads) return true
+        if (changed || !descended || replayHeads) {
             // A route through the constant can shorten outside row-only reachability, so it widens the
-            // scheduled heads. Retraction can release implied guards even on a sibling at the same depth.
+            // scheduled heads. Undo can release bounds and implied guards on a sibling at the same depth.
             val hubMoved = graph.refreshZeroDistances(zeroVertex)
-            val heads = if (descended && !hubMoved && !session.retractedSinceSweep) {
+            val heads = if (descended && !hubMoved && !replayHeads) {
                 headsToSweep(session)
             } else {
                 bucketVertex
@@ -288,6 +301,7 @@ internal class DifferenceSystemPropagator(
             session.sweptVersion = session.assertVersion
         }
         session.sweptDecisions = state.numDecisions
+        if (!session.heads.isEmpty()) session.recordLinkedSweep()
         return try {
             refuteOpenEdges(state, session)
         } catch (interrupted: FinitePropagationInterrupted) {

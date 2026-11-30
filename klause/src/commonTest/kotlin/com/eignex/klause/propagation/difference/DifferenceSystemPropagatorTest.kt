@@ -32,6 +32,28 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DifferenceSystemPropagatorTest {
+    @Test
+    fun `a relative extent should be restored when its guard is replayed after rollback`() {
+        val input = relativeExtent()
+        val width = input.intVarsByName.getValue("width")
+        val first = input.boolVarsByName.getValue("first")
+        val second = input.boolVarsByName.getValue("second")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        assertIs<PropagationResult.Implied>(session.pinBool(first, true))
+        assertIs<PropagationResult.Implied>(session.pinBool(second, true))
+        assertEquals(11L, session.intDomain(width).min)
+        session.popLast()
+        assertEquals(2L, session.intDomain(width).min)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(second, true))
+
+        assertEquals(11L, session.intDomain(width).min)
+        val state = session.explanationState
+        val reason = assertNotNull(state.reasonOf(state.intMinAntecedents[width]))
+        assertEquals(setOf(Lit.make(first, false), Lit.make(second, false)), reason.toSet())
+    }
+
     private fun relativeExtent(widthMax: Long = 30) = parseFlatZinc(
         """
             var 0..14: start;
