@@ -53,6 +53,20 @@ class LinearReliabilityBranchingTest {
     }
 
     @Test
+    fun `a cold probe should use its earned allowance below the regular pair floor`() {
+        val policy = policy(ordinaryWork = 1_600_000L, checkedReference = false)
+        var allowance: Long? = null
+        val record: LinearDirectionalProbe = { _, work, _, _, _ ->
+            allowance = work
+            null
+        }
+
+        policy.recommend(candidates, record)
+
+        assertEquals(48_976L, allowance)
+    }
+
+    @Test
     fun `an exhausted cold bootstrap should wait for checked history before retry`() {
         val policy = policy(checkedReference = false)
         var attempts = 0

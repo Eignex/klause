@@ -27,6 +27,7 @@ private const val MAX_PROBE_WORK = 131_072L
 private const val MAX_LOCAL_PROBE_WORK = 262_144L
 private const val REFERENCE_ROUNDOFF_ULPS = 2
 private const val MIN_PROBE_WORK_PER_CANDIDATE = 65_536L
+private const val MIN_COLD_PROBE_WORK = 40_000L
 private const val WORK_PER_PROBE_CREDIT = 32L
 private const val PROBE_BYTES_PER_WORK = 32L
 private const val ADMISSION_WORK = 1_024L
@@ -472,7 +473,7 @@ internal class LinearReliabilityBranching(
         probe: LinearDirectionalProbe,
         coldBootstrap: Boolean,
     ): Measurement? = fundedProbe(
-        if (coldBootstrap) MIN_PROBE_WORK_PER_CANDIDATE else MIN_PROBE_WORK_PER_CANDIDATE * candidates.size,
+        if (coldBootstrap) MIN_COLD_PROBE_WORK else MIN_PROBE_WORK_PER_CANDIDATE * candidates.size,
         if (coldBootstrap) ProbeKind.ColdPair else ProbeKind.Pair,
         if (coldBootstrap) MIN_PROBE_WORK_PER_CANDIDATE else MAX_PROBE_WORK,
     ) { childAllowance, token, storage ->
