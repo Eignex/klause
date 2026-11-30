@@ -46,6 +46,7 @@ internal class LinearReliabilityBranching(
     private val budget: SourceLpBudget,
     private val funding: SourceLpFunding,
     private val cancellation: ExecutionControl,
+    allowColdBootstrap: Boolean = true,
     private val observe: (String, Long) -> Unit,
 ) {
     var trace: ((String, Long) -> Unit)? = null
@@ -159,7 +160,7 @@ internal class LinearReliabilityBranching(
     private var probeBatches = 0
     private var probeAvailable = true
     private var twoCandidateProbeAvailable = true
-    private var coldBootstrapAvailable = true
+    private var coldBootstrapAvailable = allowColdBootstrap
     private var referenceProbeUsed = false
     private var retiredFirstChildWork = 0L
     private var probeWork = 0L

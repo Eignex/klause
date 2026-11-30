@@ -133,7 +133,7 @@ internal class LinearAuthorityTraversal(
             !useSupportBranching && source.scope.objective != null &&
             source.coordinates.asSequence().filter { it.kind == SourceCoordinate.Kind.Integer }.take(2).count() == 2
     }?.let { funding ->
-        LinearReliabilityBranching(source.scope, budget, funding, cancellation) { stage, count ->
+        LinearReliabilityBranching(source.scope, budget, funding, cancellation, allowColdBootstrap = false) { stage, count ->
             val key = "numericalReliability$stage"
             observations[key] = (observations[key] ?: 0L) + count
         }
