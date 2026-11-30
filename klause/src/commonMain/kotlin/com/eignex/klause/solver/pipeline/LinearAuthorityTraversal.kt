@@ -689,7 +689,6 @@ internal class LinearAuthorityTraversal(
             val standing = incumbent()?.second
             val reachesIncumbent = standing != null &&
                 if (minimizes) after >= standing else after <= standing
-            if (reachesIncumbent && result.evidence?.claim != SourceClaim.Refutation) learning?.retain(result.bound)
             if (result.evidence == null) {
                 val comparison = when {
                     standing == null -> "WithoutIncumbent"
