@@ -1927,11 +1927,14 @@ internal class LpEngine(
                 nodeQueryFunding.observeWork(totalSolveWork())
                 nodeQueryFunding.observeNode()
             }
+            // Keep a fixed offer clock for this lab experiment while retaining query work limits.
+            val interval = if (usesNodeCredit) 400 else params.lpPlan.boundEvery
+            val offset = if (usesNodeCredit) 0 else 1
             if (!params.lpPlan.realResidual && (
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
-                        ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
-                        (usesNodeCredit && !nodeQueryFunding.available) ||
-                        !componentNodeCadence.shouldRun(automaticNodeComponentOwner(session), effectiveBound) ||
+                        (lpCheckCounter++ + offset) % interval != 0 ||
+                        (!usesNodeCredit &&
+                            !componentNodeCadence.shouldRun(automaticNodeComponentOwner(session), effectiveBound)) ||
                         !lpLadder.shouldRun()
                     )
             ) {
