@@ -51,7 +51,9 @@ import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.explainAtoms
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -208,11 +210,12 @@ internal class LinearAuthorityTraversal(
             return 0L
         }
         val limit = minOf(256L, available / 64L)
-        var polls = 0L
-        val check = current.condition.checkWitness(sample, ExecutionControl {
-            token() || ++polls > limit
-        })
-        val work = minOf(polls, limit)
+        var work = 0L
+        val scopedCheck = ExecutionControl(
+            Cancellation { token() || work >= limit },
+            WorkMeter { work += it },
+        )
+        val check = current.condition.checkWitness(sample, scopedCheck)
         budget.observe(preparation = work)
         val (coordinate, threshold) = candidate.floorSplit()
         val outcome = when {
