@@ -6,7 +6,10 @@ import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.reconstructRational
+import com.eignex.klause.lp.lattice.SparseIntRow
+import com.eignex.klause.lp.lattice.bareissEchelon
 import com.eignex.klause.lp.satisfiesSourceRows
+import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -19,9 +22,13 @@ import com.eignex.klause.solver.evidence.SourcePremise
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.div
+import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.parseBigInt
+import com.eignex.util.numbers.times
 import kotlin.time.TimeSource.Monotonic
 
 internal class InstalledCutCutoffReplay(
@@ -154,7 +161,7 @@ internal class InstalledCutCutoffReplay(
             observe("CutFreeConflict", 1)
             return
         }
-        val point = recoverParent(parent, cutoff, installed, opposite.point, "Full")
+        val point = recoverParent(parent, cutoff, installed, opposite.point, scope, "Full")
         if (point != null) {
             recordParent(observation, condition, point)
             return
@@ -178,34 +185,91 @@ internal class InstalledCutCutoffReplay(
             observe("CutFreeConflict", 1)
             return
         }
-        val reduced = recoverParent(reducedParent, cutoff, installed, guidance.point, "Supporting")
+        val reduced = recoverParent(reducedParent, cutoff, installed, guidance.point, supportingContext.scope, "Supporting")
         if (reduced == null) observe("ParentPointUnavailable", 1)
         else recordParent(observation, supporting, reduced)
     }
 
     private fun recoverParent(
         parent: List<Side>, cutoff: SourceInequality, installed: List<Side>, candidate: List<BigFraction>?,
-        label: String,
+        scope: SourceScope, label: String,
     ): List<BigFraction>? {
-        if (candidate == null || candidate.size != query.coordinates.size || stop()) return null
-        observe("Raw${label}Parent", 1)
-        val rows = (parent.map { it.row } + cutoff).map { it.row(template.indices) }
+        if (stop()) return null
+        val columns = query.coordinates.size
+        val originalRows = parent.map { it.row.row(template.indices) }
+        val rows = originalRows + cutoff.row(template.indices)
         val installedRows = installed.map { it.row.row(template.indices) }
-        val point = exactRationalPoint(candidate, stop) { proposed ->
-            budget.observe(refinement = proposed.size + rows.sumOf { 1L + it.columns.size })
-            proposed.satisfiesSourceRows(rows, stop) &&
+        val equalities = exactOppositeRows(originalRows, stop) ?: return null
+        val solveEqualities = exactEqualityProjection(equalities.toList(), columns, stop) ?: return null
+        observe("EqualityRows", equalities.size.toLong())
+        val verificationWork = columns + rows.sumOf { 1L + it.columns.size }
+        fun accepts(proposed: List<BigFraction>): Boolean {
+            budget.observe(refinement = verificationWork)
+            return proposed.satisfiesSourceRows(rows, stop) &&
                 !proposed.satisfiesSourceRows(installedRows, stop) && !stop()
         }
-        if (point == null && !stop()) println("FINITE_CUT_CUTOFF_NATIVE_PARENT label=$label point=${renderPoint(candidate)}")
-        return point
+        fun recover(proposal: List<BigFraction>?, origin: String): List<BigFraction>? {
+            if (proposal == null || proposal.size != columns || stop()) return null
+            observe("${origin}${label}Parent", 1)
+            val point = exactRationalPoint(proposal, stop, project = solveEqualities, verify = ::accepts)
+            if (point != null && !stop()) {
+                val violated = installedRows.indices.filter { !point.satisfiesSourceRows(listOf(installedRows[it]), stop) }
+                if (stop()) return null
+                val cutIds = violated.joinToString(",") { installed[it].cut.toString() }
+                println("FINITE_CUT_CUTOFF_PARENT_ACCEPTED label=$label proposal=$origin violated=$cutIds")
+            } else if (!stop()) {
+                val projected = solveEqualities(proposal) ?: return null
+                val violations = rows.indices.filter { !projected.satisfiesSourceRows(listOf(rows[it]), stop) }
+                println("FINITE_CUT_CUTOFF_NATIVE_PARENT label=$label proposal=$origin " +
+                    "violations=${violations.size} first=${violations.take(8).joinToString(",")} " +
+                    "objective=${objective(projected)} point=${renderPoint(proposal)}")
+            }
+            return point.takeUnless { stop() }
+        }
+        recover(candidate, "Raw")?.let { return it }
+        if (stop()) return null
+        var tightened = 0L
+        val buffered = originalRows.mapIndexed { index, row ->
+            val premise = parent[index].proof as? SourceDerivation.Premise
+            if (premise?.id?.startsWith("factor/") != true || row in equalities ||
+                row.columns.none { query.coordinates[it].kind == SourceCoordinate.Kind.Real }) row else {
+                tightened++
+                ExactRationalInequality(row.columns, row.coefficients, row.rhs - PARENT_BUFFER, row.strict)
+            }
+        }
+        observe("BufferedRows", tightened)
+        if (tightened == 0L) return null
+        return recover(bufferedParent(buffered, scope), "Buffered")
+    }
+
+    private fun bufferedParent(rows: List<ExactRationalInequality>, scope: SourceScope): List<BigFraction>? {
+        val owner = LinearAuthorityLp(budget, retain = true, guidancePolicy = policy)
+        try {
+            repeat(20) {
+                if (stop()) return null
+                val guide = owner.advance(rows, query.costs, query.constant, scope, stop, emptySet(),
+                    unconditionalRows = true) ?: return null
+                guide.point?.let { return it }
+                if (!guide.paused) {
+                    guide.termination?.let { observe("BufferedTermination${it.name}", 1) }
+                    return null
+                }
+            }
+            observe("BufferedQuantumLimit", 1)
+        } finally {
+            budget.closeOwner(owner)
+        }
+        return null
     }
 
     private fun recordParent(observation: Observation, condition: SourceCondition, point: List<BigFraction>) {
         observe("NovelRefutation", 1)
-        val objective = point.indices.fold(query.constant) { total, i -> total + query.costs[i] * point[i] }
         println("FINITE_CUT_CUTOFF_PARENT ${observation.trace} cutoff=${observation.cutoff} " +
-            "support=${render(condition)} objective=$objective point=${renderPoint(point)}")
+            "support=${render(condition)} objective=${objective(point)} point=${renderPoint(point)}")
     }
+
+    private fun objective(point: List<BigFraction>) =
+        point.indices.fold(query.constant) { total, i -> total + query.costs[i] * point[i] }
 
     private fun renderPoint(point: List<BigFraction>) = query.coordinates.indices.joinToString(",") {
         val coordinate = query.coordinates[it]
@@ -304,6 +368,7 @@ internal class InstalledCutCutoffReplay(
 
     private companion object {
         const val CUTOFF = "diagnostic/strict-objective-cutoff"
+        val PARENT_BUFFER = BigFraction.ofLong(20_000_000).reciprocal()
         val RGN_THRESHOLDS = listOf(
             "2 4635484149223721830 15:u:0,24:u:0,31:u:0,34:u:0,40:u:0,41:u:0,42:u:0,43:u:0,44:u:0,46:u:0,47:u:0,48:u:0,49:u:0,65:u:0,66:u:0,67:u:0,68:u:0,69:u:0,70:l:1,71:u:0,72:u:0,73:u:0,74:u:0,90:u:0,91:u:0,93:u:0,95:u:0,96:u:0 5783732286851943/70368744177664",
         )
@@ -311,10 +376,13 @@ internal class InstalledCutCutoffReplay(
 }
 
 internal fun exactRationalPoint(
-    candidate: List<BigFraction>, cancellation: ExecutionControl, verify: (List<BigFraction>) -> Boolean,
+    candidate: List<BigFraction>, cancellation: ExecutionControl,
+    project: (List<BigFraction>) -> List<BigFraction>? = { it },
+    verify: (List<BigFraction>) -> Boolean,
 ): List<BigFraction>? {
     if (cancellation()) return null
     if (verify(candidate) && !cancellation()) return candidate
+    project(candidate)?.let { if (verify(it) && !cancellation()) return it }
     for (tolerance in listOf(1e-10, 1e-9, 1e-8, 1e-7, 1e-6, 1e-5, 1e-4)) {
         val proposed = candidate.map { value ->
             if (cancellation()) return null
@@ -326,6 +394,62 @@ internal fun exactRationalPoint(
             }
         }
         if (verify(proposed) && !cancellation()) return proposed
+        project(proposed)?.let { if (verify(it) && !cancellation()) return it }
     }
     return null
+}
+
+internal fun exactEqualityProjection(
+    equalities: List<ExactRationalInequality>, columns: Int, stop: ExecutionControl,
+): ((List<BigFraction>) -> List<BigFraction>?)? {
+    if (stop()) return null
+    if (equalities.isEmpty()) return { it }
+    val matrix = ArrayList<SparseIntRow>()
+    val rhs = equalities.map { row ->
+        if (stop()) return null
+        val nonzero = row.coefficients.indices.reversed().filter { !row.coefficients[it].isZero }
+        val values = nonzero.map { row.coefficients[it] }
+        val scale = values.fold(row.rhs.den) { common, value -> (common / common.gcd(value.den)) * value.den }
+        val indices = IntArray(nonzero.size) { columns - 1 - row.columns[nonzero[it]] }
+        matrix += SparseIntRow(indices, Array(values.size) { values[it].num * (scale / values[it].den) })
+        row.rhs.num * (scale / row.rhs.den)
+    }
+    // Lowering puts the auxiliary objective column last. Resolve it before moving original coordinates.
+    val echelon = bareissEchelon(matrix, columns, rhs.toTypedArray(), stop)
+    if (stop() || echelon.inconsistent) return null
+    return projection@{ point ->
+        if (point.size != columns) return@projection null
+        val repaired = point.toMutableList()
+        for (i in echelon.rows.indices.reversed()) {
+            if (stop()) return@projection null
+            val row = echelon.rows[i]
+            var remainder = BigFraction.of(echelon.rhs[i], BIG_ONE)
+            for (entry in 1 until row.index.size) {
+                remainder -= BigFraction.of(row.value[entry], BIG_ONE) * repaired[columns - 1 - row.index[entry]]
+            }
+            repaired[columns - 1 - echelon.pivots[i]] = remainder * BigFraction.of(BIG_ONE, row.value[0])
+        }
+        repaired
+    }
+}
+
+private data class EqualityKey(val terms: List<Pair<Int, BigFraction>>, val rhs: BigFraction) {
+    fun opposite() = EqualityKey(terms.map { (column, value) -> column to value.negated() }, rhs.negated())
+}
+
+internal fun exactOppositeRows(
+    rows: List<ExactRationalInequality>, stop: ExecutionControl,
+): Set<ExactRationalInequality>? {
+    val keys = rows.map { row ->
+        if (stop()) return null
+        val lead = row.coefficients.firstOrNull { !it.isZero }
+        if (lead == null || row.strict) null else {
+            val scale = (if (lead < BigFraction.ZERO) lead.negated() else lead).reciprocal()
+            val terms = row.columns.indices.filter { !row.coefficients[it].isZero }
+                .map { row.columns[it] to row.coefficients[it] * scale }
+            EqualityKey(terms, row.rhs * scale)
+        }
+    }
+    val present = keys.filterNotNull().toHashSet()
+    return rows.indices.filter { keys[it]?.opposite() in present }.mapTo(linkedSetOf()) { rows[it] }
 }
