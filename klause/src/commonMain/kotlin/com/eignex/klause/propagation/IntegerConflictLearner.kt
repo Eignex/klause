@@ -107,7 +107,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         factorId: Int,
         trail: Int = state.undo.size,
         forBoundReason: Boolean = false,
-    ): IntegerSourceRow? = sources.source(factorId, trail, forBoundReason)
+        marker: IntArray? = null,
+    ): IntegerSourceRow? = sources.source(factorId, trail, forBoundReason, marker)
 
     private fun reason(row: IntegerConflictRow, used: Set<Pair<Int, Int>>): BoundEvent? {
         var candidates: LongArray? = null
@@ -170,6 +171,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             }
             return recorded[2]
         }
+        if (state.factorAt(factorId) is EnclosurePropagator) return null
         budget.spend(bytes = 48)
         val key = variable to lower
         if (eagerMarkers.containsKey(key)) return eagerMarkers[key]?.get(2)
@@ -228,7 +230,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         state.arithmeticLearningTrace?.marker(variable, lower, marker)
         val factorId = marker[1]
         val key = variable to if (lower) marker[2] else marker[2].inv()
-        val source = sourceFactor(factorId, marker[2], forBoundReason = true)
+        val source = sourceFactor(factorId, marker[2], forBoundReason = true, marker = marker)
         if (source == null) {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.source", factorId.toLong())
             return null

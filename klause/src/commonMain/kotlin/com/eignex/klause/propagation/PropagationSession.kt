@@ -1081,6 +1081,10 @@ class PropagationSession private constructor(
      * [PropagationResult.Unsat] when the bound is infeasible at the root.
      */
     fun assertObjectiveBound(v: Int, bound: Long, atMost: Boolean): PropagationResult {
+        val domain = state.intDomains[v]
+        if ((atMost && bound < domain.max) || (!atMost && bound > domain.min)) {
+            state.objectiveCutoffAsserted = true
+        }
         val atom = if (atMost) state.atomVarLe(v, bound) else state.atomVarGe(v, bound)
         return addLearnedClause(Clause(intArrayOf(Lit.make(atom, true))), lbd = 1, permanent = true)
     }

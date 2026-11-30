@@ -742,6 +742,12 @@ guard-head allowance.
 A reversible sweep stamp lets a linked bound be derived after rollback when its
 separation guard is asserted again before the graph sees the retraction.
 
+When a linear row adds two extent maxima and their absolute difference with
+the same coefficient, the sum is twice the larger maximum. After a strict
+permanent objective cutoff, the stable propagation projection also tightens
+from both implied linear bounds. Their proof premises include the
+absolute-value factor and its unconditional difference definition.
+
 ### Selected propagation projections
 
 `PropagationProjectionProvider` selects a source-bound factory and its filtering and
