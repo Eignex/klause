@@ -103,7 +103,7 @@ import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
-private const val APPLY_CHECKED_SOURCE_CUTOFF = false
+private const val APPLY_CHECKED_SOURCE_CUTOFF = true
 
 /** One step of [ResumableMinimize.runUntilEvent]: a new incumbent, the terminal verdict, or a
  *  slice-boundary pause (only in pausable mode). */
