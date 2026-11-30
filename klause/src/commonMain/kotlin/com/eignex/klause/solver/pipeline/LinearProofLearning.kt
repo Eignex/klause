@@ -126,6 +126,10 @@ internal class LinearProofLearning(
         val entry = Entry(proof, kind, value, anchors, reduced)
         entries.addLast(entry)
         metrics.indexedEntries++
+        if (reduced.needsImplicitPins) {
+            observe(if (kind == LearnedKind.SourceCutoff) "numericalProofLearningCutoffImplicitPins"
+            else "numericalProofLearningInfeasibilityImplicitPins")
+        }
         for (anchor in anchors) {
             val bucket = indexed[anchor] ?: arrayListOf<Entry>().also { indexed.put(anchor, it) }
             bucket += entry

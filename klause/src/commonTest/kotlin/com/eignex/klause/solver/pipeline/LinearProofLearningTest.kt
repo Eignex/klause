@@ -259,6 +259,31 @@ class LinearProofLearningTest {
             SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence))
     }
 
+    @Test
+    fun `implicit pin premise collection should wait for a matching scope`() {
+        val premises = mapOf(
+            "x-low" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), zero)),
+            "x-high" to SourcePremise(SourceInequality(mapOf(x to one), zero)),
+            "guarded" to SourcePremise(SourceInequality(mapOf(y to BigFraction.MINUS_ONE),
+                BigFraction.MINUS_ONE), emptyMap(), mapOf(x to zero)),
+        )
+        val region = scope.condition.bound(y, zero, upper = true)
+        val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(one, SourceDerivation.Premise("guarded")),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(y, upper = true)),
+        )))
+        val evidence = SourceEvidence(scope.copy(condition = region.bound(y, zero, upper = false)),
+            SourceClaim.Refutation, proof)
+        val costs = listOf(premises, premises + ("unrelated" to SourcePremise(SourceInequality(mapOf(y to one), one))))
+            .map { rows ->
+                val policy = learning(SourceProofContext(scope, setOf(x, y), rows))
+                policy.retain(evidence)
+                policy.observations().getValue("numericalProofLearningInfeasibilityRetentionWork")
+            }
+
+        assertEquals(costs.first(), costs.last())
+    }
+
     private fun learning(
         local: SourceProofContext, stop: ExecutionControl = ExecutionControl.Never,
     ): LinearProofLearning {

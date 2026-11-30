@@ -15,23 +15,43 @@ internal class ReducedLinearProof(
     val evidence: SourceEvidence,
     private var captured: CapturedPremises?,
     private var deferred: Set<String>?,
+    private var implicitPins: Set<SourceCoordinate>,
 ) {
     internal class CapturedPremises(val rows: Map<String, SourcePremise>, val work: Long)
 
+    val needsImplicitPins: Boolean get() = implicitPins.isNotEmpty()
+
     fun capture(source: SourceProofContext, pay: (Long, Long) -> Boolean): CapturedPremises? {
-        captured?.let { return it }
+        val cited = captured
+        if (cited != null && implicitPins.isEmpty()) return cited
         val rows = linkedMapOf<String, SourcePremise>()
-        var work = 0L
-        for (id in checkNotNull(deferred)) {
-            val premise = source.premise(id) ?: return null
+        var work = cited?.work ?: 0L
+        if (cited != null) {
+            val size = cited.rows.size.toLong()
+            if (!pay(size, 64L * size)) return null
+            rows.putAll(cited.rows)
+        }
+        fun captureRow(id: String, premise: SourcePremise): Boolean {
+            if (id in rows) return true
             val size = premise.captureWork()
-            if (!pay(size, 192L + 32L * size)) return null
+            if (!pay(size, 192L + 32L * size)) return false
             rows[id] = premise
             work += size
+            return true
         }
+        for (id in deferred.orEmpty()) {
+            if (!captureRow(id, source.premise(id) ?: return null)) return null
+        }
+        if (implicitPins.isNotEmpty() && !source.allPremises { id, premise ->
+                if (!pay(1L, 0L)) false
+                else if (premise.integerPinCount == 0 && premise.inequality.supportSize == 1 &&
+                    premise.inequality.coefficients.keys.single() in implicitPins) captureRow(id, premise)
+                else true
+            }) return null
         return CapturedPremises(rows, work).also {
             captured = it
             deferred = null
+            implicitPins = emptySet()
         }
     }
 }
@@ -119,12 +139,6 @@ internal fun reduceLinearProofScope(
     var condition = root.condition.copy(bools = scope.condition.bools, lower = lower, upper = upper)
     for (row in rows) condition = condition.integerBound(row)
     if (condition == scope.condition) return null
-    if (implicitPins.isNotEmpty() && !source.allPremises { id, premise ->
-            if (!pay(1L, 0L)) false
-            else if (premise.integerPinCount == 0 && premise.inequality.supportSize == 1 &&
-                premise.inequality.coefficients.keys.single() in implicitPins) retainPremise(id, premise)
-            else true
-        }) return null
     val captured = premises?.let { ReducedLinearProof.CapturedPremises(it, premiseWork) }
-    return ReducedLinearProof(evidence.copy(scope = scope.copy(condition = condition)), captured, deferred)
+    return ReducedLinearProof(evidence.copy(scope = scope.copy(condition = condition)), captured, deferred, implicitPins)
 }
