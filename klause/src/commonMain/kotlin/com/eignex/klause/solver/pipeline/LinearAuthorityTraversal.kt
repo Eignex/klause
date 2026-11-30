@@ -590,7 +590,7 @@ internal class LinearAuthorityTraversal(
         current.result?.let {
             return when {
                 it.evidence != null || current.coveredBound != null -> SearchNodeDisposition.Prune
-                current.split != null -> SearchNodeDisposition.Expand
+                current.split != null -> splitDisposition()
                 else -> SearchNodeDisposition.Indeterminate
             }
         }
@@ -722,7 +722,7 @@ internal class LinearAuthorityTraversal(
             if (row != null && reserveSplit(256L + 128L * row.supportSize, required = false)) {
                 current.split = CoverageSplit.Aggregate(row, current.condition)
                 observe("numericalAggregateSplits")
-                return if (resourceStopped) SearchNodeDisposition.Pause else SearchNodeDisposition.Expand
+                return splitDisposition()
             }
             val candidate = if (supportBranching != null && numericalFeedback != null)
                 supportBranching.select(numericalFeedback, result.fractional, cancellation)
@@ -734,9 +734,7 @@ internal class LinearAuthorityTraversal(
             if (!reserveSplit()) return SearchNodeDisposition.Pause
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition)
             observe("numericalFractionalSplits")
-            return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
-                SearchNodeDisposition.Pause
-            else SearchNodeDisposition.Expand
+            return splitDisposition()
         }
         if (result.evidence != null) return SearchNodeDisposition.Prune
         val guarded = branch.premises.values.filter { it.integerPins.isNotEmpty() }
@@ -750,12 +748,19 @@ internal class LinearAuthorityTraversal(
                 if (!reserveSplit()) return SearchNodeDisposition.Pause
                 current.split = CoverageSplit.Integer(coordinate, threshold, current.condition)
                 observe("numericalIndicatorSplits")
-                return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
-                    SearchNodeDisposition.Pause
-                else SearchNodeDisposition.Expand
+                return splitDisposition()
             }
         }
         return SearchNodeDisposition.Indeterminate
+    }
+
+    private fun splitDisposition(): SearchNodeDisposition {
+        if (resourceStopped) return SearchNodeDisposition.Pause
+        if (nameIntegerBranches && current.split is CoverageSplit.Integer && budget.funding?.paused == true) {
+            observe("numericalNamedSplitGrantPauses")
+            return SearchNodeDisposition.Pause
+        }
+        return SearchNodeDisposition.Expand
     }
 
     private fun applyLearned(match: LinearProofLearning.Match, context: SearchContext): SearchNodeDisposition? {
@@ -791,7 +796,7 @@ internal class LinearAuthorityTraversal(
             return SearchNodeDisposition.Prune
         }
         if (trailLearnedUnits && implyLearnedUnit(context, missing, evidence)) return beforeBranch(context)
-        return SearchNodeDisposition.Expand
+        return splitDisposition()
     }
 
     private fun implyLearnedUnit(

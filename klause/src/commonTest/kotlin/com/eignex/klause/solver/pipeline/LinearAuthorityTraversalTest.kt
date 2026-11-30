@@ -272,6 +272,35 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a named split should wait when the completed query spends the current grant`() {
+        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
+        val scope = SourceScope(SourceRevision("grant-pause", "exact-affine"),
+            objective = SourceObjective("x", ObjectiveSense.MINIMIZE))
+        val source = SourceProofContext(scope, setOf(integer), mapOf("lower" to SourcePremise(
+            SourceInequality(mapOf(integer to BigFraction.ofLong(-2)), BigFraction.MINUS_ONE))),
+            mapOf(integer to BigFraction.ONE))
+        val funding = SourceLpFunding(1_000_000L, 1_000_000L).apply { grant(1_000_000L) }
+        val budget = SourceLpBudget(funding = funding)
+        LinearAuthorityTraversal(source, budget, ExecutionControl.Never, { false }, {}, {
+            funding.grant(0L)
+            null
+        }, nameLearnedBranches = true, trailLearnedUnits = true).use { component ->
+            val session = SearchComponentSet(listOf(component)).session(atoms = SearchAtomRegistry(0))
+            assertEquals(ComponentResult.Consistent, session.initialize())
+
+            assertEquals(SearchNodeDisposition.Pause, component.beforeBranch(session))
+            val operations = budget.operations
+            funding.grant(1_000_000L)
+            assertEquals(SearchNodeDisposition.Expand, component.beforeBranch(session))
+            val alternatives = assertNotNull(component.nextBranch(session))
+
+            assertEquals(2, alternatives.size)
+            assertTrue(alternatives.all { session.atomLiteral(it) != null })
+            assertEquals(operations, budget.operations)
+        }
+    }
+
+    @Test
     fun `nonterminal bounds should distinguish the standing incumbent comparison`() {
         for (sense in ObjectiveSense.entries) {
             for ((value, comparison) in listOf(null to "WithoutIncumbent",
