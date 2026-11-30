@@ -103,12 +103,29 @@ class LinearProofLearningTest {
         val claim = SourceClaim.Bound(SourceValue.Rational(one))
         val proof = LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))
         policy.retain(SourceEvidence(scope.copy(condition = condition), claim, proof))
+        val stronger = scope.condition.bound(x, one, upper = false)
+        assertNull(assertNotNull(policy.find(stronger) { one }).missing)
 
         assertNotNull(policy.find(scope.condition) { one }?.missing)
 
         assertNull(policy.find(scope.condition) { one })
-        val stronger = scope.condition.bound(x, one, upper = false)
         assertNull(assertNotNull(policy.find(stronger) { one }).missing)
+    }
+
+    @Test
+    fun `a cutoff proof should match a whole region before it offers a unit`() {
+        val local = SourceProofContext(scope, setOf(x, y), emptyMap(), mapOf(x to one))
+        val policy = learning(local)
+        val stronger = scope.condition.bound(x, one, upper = false)
+        val original = stronger.bound(y, zero, upper = true)
+        val claim = SourceClaim.Bound(SourceValue.Rational(one))
+        val proof = LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))
+        policy.retain(SourceEvidence(scope.copy(condition = original), claim, proof))
+
+        assertNull(policy.find(scope.condition) { one })
+        assertNull(assertNotNull(policy.find(stronger) { one }).missing)
+
+        assertNotNull(policy.find(scope.condition) { one }?.missing)
     }
 
     @Test
