@@ -435,6 +435,38 @@ class LpDirectionalProbesTest {
         }
     }
 
+    @Test
+    fun `a stopped sibling can report a checked gain in source units`() {
+        val n = 8
+        val rhs = 13L
+        val builder = LpBuilder()
+        repeat(n) { builder.addVar(0, 1, cost = 2L * rhs) }
+        repeat(n) { row ->
+            builder.addRow(IntArray(n) { it }, LongArray(n) { if (it == row) 12L else 2L }, Relation.GE, rhs)
+        }
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val objective = trail.state.model.objective
+        assertTrue(trail.replaceObjective(ExactLpObjective(List(objective.size) { objective.cost(it) },
+            scale = ExactLpNumber.of(4L), externalConstant = ExactLpNumber.of(1L shl 60))))
+        val model = assertNotNull(trail.state.ownerWorkingModel())
+        RevisedSimplex(model).use { solver ->
+            assertTrue(assertNotNull(solver.solve()).optimal)
+            val before = solver.lastMetrics
+            val receipts = ArrayList<LpProbeMetrics>()
+            val allowance = 5_500L
+
+            val gain = solver.directionalGain(model, LpProbeBranch(0, 0L, upper = true),
+                allowance, ExecutionControl.Never, receipts::add)
+
+            assertEquals(16.25, assertNotNull(gain), 1e-7)
+            val checkpoint = receipts.single { it.checkpointGain }
+            assertEquals(LpFloatTermination.WORK, checkpoint.numerical?.termination)
+            assertTrue(checkpoint.checkpointWork in 1L..checkpoint.preparationWork)
+            assertTrue(receipts.sumOf { it.work } in 1L..allowance)
+            assertEquals(before, solver.lastMetrics)
+        }
+    }
+
     private fun nearSideModel(): LpModel {
         val builder = LpBuilder()
         val column = builder.addVar(0, 2, cost = 1L)

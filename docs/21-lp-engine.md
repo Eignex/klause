@@ -45,10 +45,14 @@ starting from the parent basis and sharing its immutable CSC and row views, and
 declines unsafe refreshes instead of rebuilding the shared matrix. The parent state,
 optimum and factors stay untouched. A caller that already has one direction can
 request just the missing sibling at the same current optimum. Every requested
-direction needs a complete optimal solve and a finite nonnegative gain. These estimates
-train no history and supply no pruning or certificate authority. Projection,
-construction, scaling and the floating solves share one positive caller allowance;
-an exhausted grant is never passed on as the floating API's unbounded zero.
+direction in a paired probe needs a complete optimal solve and a finite nonnegative
+gain. A single-sibling query can spend part of its allowance capturing and checking
+duals at a completed dual iteration before the hard work limit. Its exact bound is
+checked against that child's model and compared with the current numerical parent
+objective for ranking. Probe results supply no pruning or certificate authority.
+Projection, construction, scaling, floating solves and checkpoint checks share one
+positive caller allowance; an exhausted grant is never passed on as the floating
+API's unbounded zero.
 Child-value consultations instead accept a completed current iterate and report
 child objectives in minimized source units without a parent-optimum claim.
 

@@ -569,10 +569,15 @@ internal class RevisedSimplex(
     internal fun probeBasisBuild(): BasisBuildWork? =
         basisLifecycle.current?.basisWork?.build
 
+    private var probeCheckpoint: ProbeCheckpoint? = null
+
+    private class ProbeCheckpoint(val state: LpExactState, val duals: DoubleArray)
+
     @Suppress("TooGenericExceptionCaught")
     override fun close() {
         initialFactorCopy = null
         pendingProbeValues = false
+        probeCheckpoint = null
         val pending = activeSolve
         activeSolve = null
         var cleanup: Throwable? = null
@@ -1255,6 +1260,7 @@ internal class RevisedSimplex(
     override fun takePendingPreparationWork(): Long = pendingNumericalWork.ops.also { pendingNumericalWork.reset() }
 
     private fun clearNumericalPublication() {
+        probeCheckpoint = null
         solvedExactState = null
         optimalBasis = null
         optimalPrimal = null
@@ -1387,6 +1393,7 @@ internal class RevisedSimplex(
         }
         val result = if (model.exactState != null && cancellation()) {
             observations.termination = LpFloatTermination.CANCELLED
+            probeCheckpoint = null
             solvedExactState = null
             optimalBasis = null
             optimalPrimal = null
@@ -1469,6 +1476,7 @@ internal class RevisedSimplex(
     private fun resetSolveState(warmAttempted: Boolean) {
         factorCopyFailed = false
         hasImportedParentValues = false
+        probeCheckpoint = null
         progressTrace?.let { progressTrace = SimplexProgressTrace(it.profile) }
         solveStarted = true
         artificialBounds.clear()
@@ -1628,10 +1636,23 @@ internal class RevisedSimplex(
                 solvedExactState = model.exactState
                 stopped(LpFloatTermination.INFEASIBLE_CANDIDATE)
             }
-            DualPhaseResult.STOPPED -> stopped(
-                checkNotNull(dualPhase.termination), if (dualPhase.publishStoppedBound) boundOnly(beta) else null,
-            )
+            DualPhaseResult.STOPPED -> stopDual(beta)
         }
+    }
+
+    private fun stopDual(beta: DoubleArray): FloatLpResult? {
+        val reason = checkNotNull(dualPhase.termination)
+        if (!dualPhase.publishStoppedBound) return stopped(reason)
+        if (solveControl.probeCheckpointWork == 0L) return stopped(reason, boundOnly(beta))
+        val owner = model.exactState
+        if (owner != null && reason == LpFloatTermination.WORK && !artificialBounds.active &&
+            !solveControl.workExhausted() && !cancellation()
+        ) {
+            work.add(2L * m)
+            val y = duals()
+            probeCheckpoint = ProbeCheckpoint(owner, DoubleArray(m) { numerical.sourceDual(it, y[it]) })
+        }
+        return stopped(reason)
     }
 
     @Suppress("ReturnCount")
@@ -2301,10 +2322,18 @@ internal class RevisedSimplex(
         return run(probes, allowance - scan)
     }
 
-    internal fun boundProbeWork(allowance: Long) {
+    internal fun boundProbeWork(allowance: Long, checkpoint: Long = 0L) {
         require(allowance > 0L)
+        require(checkpoint in 0L until allowance)
         check(activeSolve == null) { "LP solve is suspended" }
         solveControl.strictProbeWorkLimit = allowance
+        solveControl.probeCheckpointWork = checkpoint
+    }
+
+    internal fun takeProbeCheckpoint(child: LpModel): DoubleArray? {
+        val checkpoint = probeCheckpoint
+        probeCheckpoint = null
+        return checkpoint?.takeIf { it.state === child.exactState && lastTermination == LpFloatTermination.WORK }?.duals
     }
 
     override fun directionalValues(

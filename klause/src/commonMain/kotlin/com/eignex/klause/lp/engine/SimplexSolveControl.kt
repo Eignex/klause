@@ -18,6 +18,7 @@ internal class SimplexSolveControl(
     var floatAllowance: LpFloatAllowance? = null
     var retainFundingStop = false
     var strictProbeWorkLimit = 0L
+    var probeCheckpointWork = 0L
     var stopToken = token
         set(value) {
             field = value
@@ -74,6 +75,8 @@ internal class SimplexSolveControl(
     }
 
     fun workExhausted(): Boolean = effectiveWorkLimit > 0L && work.ops >= effectiveWorkLimit
+
+    fun probeCheckpointReached(): Boolean = probeCheckpointWork > 0L && work.ops >= probeCheckpointWork
 
     fun iterationsRemain(progress: SolveProgress): Boolean = retainFundingStop || progress.iterations < maxIterations
 }

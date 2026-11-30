@@ -314,9 +314,9 @@ measured solve work.
 A probe that exhausts its grant without a completed pair retires pair
 probing for the invocation. A later candidate with one reliable checked
 direction can probe its other side after a first checked observation in
-that direction. A complete probe from a distinct query can corroborate
-that observation within the same cumulative allowance. The search funds
-at most one probe per checked observation. Two distinct parent
+that direction. A complete probe or a checked private child bound from a distinct
+query can corroborate that observation within the same cumulative allowance. The
+search funds at most one probe per checked observation. Two distinct parent
 observations are required for a stable direction. The policy changes the split
 when the challenger’s estimated lower score exceeds the baseline’s estimated
 upper score. The regular traversal owns each child's coverage, strict source
