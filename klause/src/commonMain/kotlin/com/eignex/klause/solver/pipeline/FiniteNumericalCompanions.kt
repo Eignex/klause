@@ -102,17 +102,17 @@ internal class FiniteNumericalCompanions private constructor(
     val incumbents = PortfolioIncumbents.exact(objective)
     var objectiveBound: SourceEvidence? = null
         private set
-    private var controlledReceiver: (() -> Unit)? = null
+    private var controlledReceiver: ((Boolean) -> Unit)? = null
     private val receiverMode = params.sourceInstalledCutoffAudit?.takeIf { it.startsWith("receiver/") && '|' in it }
         ?.substringBefore('|')?.removePrefix("receiver/")
         ?.takeIf { it in setOf("no-cut", "ordinary", "projection", "receipt", "prune") }
 
-    fun finishControlledReceiver() {
+    fun finishControlledReceiver(numericalLp: Boolean) {
         val mode = receiverMode ?: return
         val receiver = controlledReceiver
         controlledReceiver = null
         if (receiver == null) println("FINITE_CUT_CONTROLLED_RECEIVER mode=$mode route=ProofUnavailable")
-        else receiver()
+        else receiver(numericalLp)
     }
 
     private val completionSharing = if (params.sourceIncumbentCompletion && incumbentCompletionCheck != null)
@@ -252,9 +252,9 @@ internal class FiniteNumericalCompanions private constructor(
                     observer.auditInstalledCutoffs(scopes.removePrefix("@").split(';'), scopes.startsWith("@"),
                         mode?.let { selected ->
                             { source, evidence, operand, projection ->
-                                controlledReceiver = {
+                                controlledReceiver = { numericalLp ->
                                     controlledFiniteCutReplay(model, objective, source, evidence, operand,
-                                        limits.randomSeed, selected, projection)
+                                        limits.randomSeed, selected, numericalLp, projection)
                                 }
                             }
                         })

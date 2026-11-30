@@ -27,7 +27,8 @@ import kotlin.time.Duration.Companion.seconds
 
 internal fun controlledFiniteCutReplay(
     model: BakedProblem, objective: LinearObjective, source: SourceProofContext, evidence: SourceEvidence,
-    operand: Double, seed: Long, mode: String, project: (ExecutionControl) -> List<SourceEvidence>,
+    operand: Double, seed: Long, mode: String, numericalLp: Boolean,
+    project: (ExecutionControl) -> List<SourceEvidence>,
 ) {
     val bound = ((evidence.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
     val condition = evidence.scope.condition
@@ -61,12 +62,20 @@ internal fun controlledFiniteCutReplay(
         lpConfig = if (mode == "no-cut")
             LpConfig(lp.emphasis, lp.overrides + (LpTechnique.CUTS to false), lp.sourcePreparation) else lp)
     val replay = ControlledOrdinaryCutoff(condition, bound, mode == "receipt" || mode == "prune", mode == "prune")
-    val solver = BacktrackSolver(model, LpSolveContext.finite(numerical = false), controlledOrdinaryCutoff = replay)
-    val terminal = solver.resumable(objective, params).use { search ->
-        search.runSlice(stop, 12_000L, 50_000L) {}
+    val solver = BacktrackSolver(model, LpSolveContext.finite(numericalLp), controlledOrdinaryCutoff = replay)
+    solver.resumable(objective, params).use { search ->
+        var terminal = search.runSlice(stop, 12_000L, 50_000L) {}
+        var slices = 1
+        while (terminal == null && replay.awaitingCutoff && !stop()) {
+            terminal = search.runSlice(stop, 12_000L, 50_000L) {}
+            slices++
+        }
+        val stats = search.stats.search
+        println("FINITE_CUT_CONTROLLED_RECEIVER mode=$mode bound=$bound operandBits=${operand.toBits()} " +
+            "sides=${condition.lower.size + condition.upper.size} ${replay.observation} " +
+            "projections=${projected.size} projectedClauses=$projectedClauses " +
+            "terminal=${terminal?.let { it::class.simpleName }} stopped=${stop()} numericalLp=$numericalLp " +
+            "slices=$slices work=${search.work} nodes=${stats.nodes.sum.toLong()} " +
+            "preparing=${search.preparationPending} rootWork=${stats.rootPropagationWork.sum.toLong()}")
     }
-    println("FINITE_CUT_CONTROLLED_RECEIVER mode=$mode bound=$bound operandBits=${operand.toBits()} " +
-        "sides=${condition.lower.size + condition.upper.size} ${replay.observation} " +
-        "projections=${projected.size} projectedClauses=$projectedClauses " +
-        "terminal=${terminal?.let { it::class.simpleName }} stopped=${stop()}")
 }
