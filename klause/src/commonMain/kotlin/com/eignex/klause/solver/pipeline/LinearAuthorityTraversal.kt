@@ -27,8 +27,8 @@ import com.eignex.klause.solver.evidence.SourceIntegerAggregateSplit
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.evidence.checkWitness
 import com.eignex.klause.solver.evidence.adjacentIntegerAbove
+import com.eignex.klause.solver.evidence.checkWitness
 import com.eignex.klause.solver.evidence.integerPinBounds
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.closesDeclaredGap
