@@ -19,6 +19,10 @@ import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.times
 import kotlin.math.abs
 
+internal val CutFamily.isSourceAggregate: Boolean
+    get() = this == CutFamily.SOURCE_AGGREGATION || this == CutFamily.AGGREGATION_MIR ||
+        this == CutFamily.SOURCE_ZERO_HALF
+
 internal class LinearAuthorityCut(
     val owner: Int,
     val inequality: SourceInequality,
