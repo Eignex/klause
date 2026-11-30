@@ -42,11 +42,7 @@ internal fun verifyOpenWitness(
     if (sample.numBoolVars != model.numBoolVars || sample.numIntVars != model.numIntVars) {
         return Verification.Rejected("assignment does not cover the model's discrete variables")
     }
-    when (val verdict = verifyRealCoordinates(model, sample, cancellation)) {
-        is Verification.Rejected -> return verdict
-        is Verification.Indeterminate -> return verdict
-        is Verification.Accepted -> Unit
-    }
+    // Declared ranges need no real coordinate, so a point outside one is rejected even when its reals are uncertified.
     val bounds = model.intBounds
     for (v in 0 until model.numIntVars) {
         cancellation.charge(1L)
@@ -58,6 +54,11 @@ internal fun verifyOpenWitness(
         if (model.intDomainOrNull(v)?.let { x !in it } == true) {
             return Verification.Rejected("int $v = $x is outside its declared values")
         }
+    }
+    when (val verdict = verifyRealCoordinates(model, sample, cancellation)) {
+        is Verification.Rejected -> return verdict
+        is Verification.Indeterminate -> return verdict
+        is Verification.Accepted -> Unit
     }
     val retained = ArrayList<Int>()
     for (id in model.factors.indices) {
