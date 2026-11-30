@@ -151,8 +151,9 @@ internal class ResumableMinimize(
 
     init {
         val source = problem.semantics.effective
-        require(params0.optimalityGap == null ||
-            (source.optimalityTolerance?.isExact != true && source.feasibilityTolerance?.isExact != true)) {
+        val envelopeGap = problem.semantics.usesFeasibilityEnvelope && source.optimalityTolerance?.isExact == false
+        require(params0.optimalityGap == null || (source.optimalityTolerance?.isExact != true &&
+            (source.feasibilityTolerance?.isExact != true || envelopeGap))) {
             "an exact source closes its objective bound exactly"
         }
     }

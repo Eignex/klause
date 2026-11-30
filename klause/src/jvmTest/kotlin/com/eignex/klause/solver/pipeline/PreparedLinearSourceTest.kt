@@ -40,6 +40,31 @@ class PreparedLinearSourceTest(private val sense: ObjectiveSense) {
     }
 
     @Test
+    fun `finite backtracking should solve an absolute envelope with a source objective gap`() {
+        val source = LinearSourceProblem(
+            listOf(
+                LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE),
+                LinearSourceVariable("r", false, SemanticRational.ONE, SemanticRational.ofLong(2)),
+            ),
+            emptyList(),
+            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.of(BIG_ONE, bigIntOf(2))),
+                LinearSourceTerm(1, SemanticRational.ONE)), sense = sense),
+            SourceSemantics(SourceFormat.MPS,
+                feasibilityTolerance = SourceTolerance(SemanticRational.of(BIG_ONE, bigIntOf(8))),
+                optimalityTolerance = OptimalityTolerance(SemanticRational.of(BIG_ONE, bigIntOf(16)))).resolve(),
+        )
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
+            maximize = sense == ObjectiveSense.MAXIMIZE, linearToleranceEnvelope = true))
+
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation,
+            ExecutionOptions(ExecutionOption.nodeLimit(128)), presolveConfig = PresolveConfig.NONE))
+
+        val expected = if (sense == ObjectiveSense.MINIMIZE) 7L else 21L
+        assertEquals(BigFraction.of(bigIntOf(expected), bigIntOf(8)), result.linearSource?.incumbent?.objective)
+    }
+
+    @Test
     fun `a lowered fractional objective should close its source gap before integer branching`() {
         val sign = if (sense == ObjectiveSense.MINIMIZE) 1L else -1L
         val policy = OptimalityTolerance(SemanticRational.of(BIG_ONE, bigIntOf(20)))

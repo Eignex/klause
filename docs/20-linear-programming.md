@@ -566,6 +566,7 @@ side widened by the captured absolute feasibility slack before lowering and sepa
 It preserves missing sides, exact integrality, indicator activation and the original
 objective. Relative feasibility tolerance is unsupported. Its working model requires
 exact deductions and exact leaf completion, so no second band enlarges the accepted set.
+Ordinary backtracking uses the numerical source's declared objective gap over those exact working bounds.
 Source publication still checks the original decimal source. Bound metadata identifies
 the accepted-set envelope separately from nominal-source bounds; neither establishes
 independent proof validation. Exact source requests retain their original model.

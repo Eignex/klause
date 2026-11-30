@@ -307,6 +307,8 @@ class EffectiveSourceSemantics internal constructor(
     val declared: SourceSemantics,
     /** Semantics used to lower and check this source. */
     val effective: SourceSemantics,
+    // The working source represents a positive feasibility tolerance with exact widened sides.
+    internal val usesFeasibilityEnvelope: Boolean = false,
 ) {
     /** Whether caller policy changed any part of the source interpretation. */
     val hasOverrides: Boolean get() = declared != effective
