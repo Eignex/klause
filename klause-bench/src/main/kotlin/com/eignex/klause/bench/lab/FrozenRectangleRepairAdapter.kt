@@ -1,0 +1,314 @@
+package com.eignex.klause.bench.lab
+
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.bench.catalog.Category
+import com.eignex.klause.bench.catalog.Expected
+import com.eignex.klause.bench.catalog.Format
+import com.eignex.klause.bench.catalog.ProblemRef
+import com.eignex.klause.bench.catalog.ProblemSource
+import com.eignex.klause.bench.metric.SolveEvidence
+import com.eignex.klause.bench.metric.sha256
+import com.eignex.klause.bench.runner.MiniZincRunner
+import com.eignex.klause.ir.Factor
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.formats.flatzinc.FlatZincArray
+import com.eignex.klause.formats.flatzinc.FlatZincProgram
+import com.eignex.klause.formats.flatzinc.OznApplier
+import com.eignex.klause.formats.flatzinc.SolveDirective
+import com.eignex.klause.formats.flatzinc.linearObjective
+import com.eignex.klause.formats.flatzinc.parseFlatZinc
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.localsearch.DefinitionalSweep
+import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.portfolio.BacktrackCatalog
+import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.FinitePipeline
+import com.eignex.klause.solver.pipeline.FinitePipelineRequest
+import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.lab.bench.BenchArtifact
+import com.eignex.lab.bench.BenchCase
+import com.eignex.lab.bench.BenchCli
+import com.eignex.lab.bench.BenchContext
+import com.eignex.lab.bench.BenchDescriptor
+import com.eignex.lab.bench.BenchInput
+import com.eignex.lab.bench.BenchInputRoot
+import com.eignex.lab.bench.BenchMetric
+import com.eignex.lab.bench.BenchProtocol
+import com.eignex.lab.bench.BenchRequest
+import com.eignex.lab.bench.BenchResources
+import com.eignex.lab.bench.BenchResult
+import com.eignex.lab.bench.BenchSuite
+import java.util.Base64
+import java.util.zip.GZIPInputStream
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+fun main(args: Array<String>) {
+    val protocolOutput = System.out
+    System.setOut(System.err)
+    configureLabPaths()
+    BenchCli.execute(FrozenRectangleRepair, args, stdout = protocolOutput)
+}
+
+@Serializable
+private data class Order(val axis: String, val before: Int, val after: Int, val gap: Long) {
+    fun resolve(program: FlatZincProgram): Placement {
+        require(axis == "x" || axis == "y")
+        require(before > 0 && after > 0 && before != after && gap > 0)
+        return Placement(
+            program.intArray("c${axis}_max")[before - 1],
+            program.intArray("c${axis}_min")[after - 1],
+            gap,
+        )
+    }
+}
+
+@Serializable
+private data class RepairChoice(val released: Order, val replacement: Order)
+
+private data class Placement(val end: Int, val origin: Int, val gap: Long) {
+    fun holds(sample: Sample): Boolean = Math.subtractExact(sample.intValue(origin), sample.intValue(end)) >= gap
+    fun row() = Linear(longArrayOf(1L, -1L), intArrayOf(end, origin), LinearOp.LE, -gap)
+    fun complement() = Linear(longArrayOf(-1L, 1L), intArrayOf(end, origin), LinearOp.LE, gap - 1L)
+}
+
+
+private fun FlatZincProgram.intArray(name: String): IntArray {
+    val array = arraysByName.getValue(name) as FlatZincArray.Vars
+    require(array.elementKind == FlatZincArray.Vars.ElementKind.Int)
+    return array.varIds
+}
+
+private object FrozenRectangleRepair : BenchSuite {
+    override fun describe() = BenchDescriptor("frozen-rectangle-repair", "Paired seeded orientation repair")
+
+    override fun plan(request: BenchRequest): List<BenchCase> {
+        val p = request.parameters
+        require(p.getValue("policy") in setOf("free", "coupled"))
+        val inputs = listOf("model", "data").map { role ->
+            val identity = p.getValue("$role-sha")
+            require(identity.matches(Regex("[0-9a-f]{64}")))
+            BenchInput(p.getValue("$role-path"), BenchInputRoot.CORPUS, role, identity)
+        }
+        val wall = p.getValue("timeout-ms").toLong()
+        require(wall > 0 && p.getValue("work-per-trial").toLong() > 0)
+        val source = p.getValue("problem")
+        return p.getValue("seeds").split(',').map(String::toLong).distinct().map { seed ->
+            val key = "$source/$seed/0"
+            BenchCase(
+                id = "rectangle-repair/$key",
+                parameters = p - "seeds" + ("seed" to "$seed"),
+                resources = BenchResources(cpus = 1, memoryMiB = 16_384, timeoutSeconds = wall / 1000 + 360L),
+                inputs = inputs,
+                attributes = mapOf(
+                    "suite" to "rectangle-repair", "problem" to source, "seed" to "$seed",
+                    "repeat" to "0", "pairKey" to key, "comparisonKey" to key,
+                    "recordSchema" to "rectangle-repair-v1", "format" to "MINIZINC",
+                ),
+            )
+        }
+    }
+
+    override fun run(case: BenchCase, context: BenchContext): BenchResult {
+        LabInputs.verify(case, context)
+        val p = case.parameters
+        val out = context.outputDirectory.toFile().apply { mkdirs() }
+        val sources = case.inputs.associate { it.role to LabInputs.path(it, context).toFile() }
+        val hashes = sources.mapValues { (_, file) -> sha256(file.readBytes()) }
+        val ref = ProblemRef(
+            p.getValue("problem"), Format.MINIZINC, ProblemSource.Prepared(sources.getValue("model")),
+            Category.OPTIMIZATION, Expected.Unknown, data = ProblemSource.Prepared(sources.getValue("data")),
+        )
+        val prep = TimeSource.Monotonic.markNow()
+        val runner = MiniZincRunner(timeoutSec = 300)
+        val fzn = runner.compileFzn(ref)
+        val raw = fzn.readBytes()
+        val program = parseFlatZinc(raw.decodeToString())
+        val render = OznApplier(runner.outputFile(fzn).readText())
+        val cases = decodeChoices(program, p)
+        val centerBytes = GZIPInputStream(Base64.getDecoder().decode(p.getValue("center")).inputStream()).use {
+            it.readNBytes(128 * 1024 + 1)
+        }
+        require(centerBytes.size <= 128 * 1024 && sha256(centerBytes) == p.getValue("center-sha"))
+        val original = program.problem.bake()
+        val centerBudget = NodeBudget(1000L)
+        val center = seedPoint(program, original, centerBytes.decodeToString(), centerBudget)
+        val objective = requireNotNull(program.linearObjective())
+        val starting = p.getValue("center-score").toLong()
+        require(objective.evaluateLong(center) == starting)
+        val retained = decodeOrders(program, p.getValue("retained"))
+        require(retained.all { it.holds(center) })
+        require(cases.all { (released, added) -> released in retained && !added.holds(center) })
+        require(holds(original, center, ExecutionControl.Never)) { "Center does not satisfy the compiled original" }
+        val preparationMs = prep.elapsedNow().inWholeMilliseconds
+        val guard = ExecutionControl.after(p.getValue("timeout-ms").toLong().milliseconds)
+        val timer = TimeSource.Monotonic.markNow()
+        val seed = p.getValue("seed").toLong()
+        val cap = p.getValue("work-per-trial").toLong()
+        val coupled = p.getValue("policy") == "coupled"
+        val artifacts = ArrayList<BenchArtifact>()
+        val reports = ArrayList<kotlinx.serialization.json.JsonObject>()
+        var best = starting
+        var spent = 0L
+
+        fun offer(sample: Sample?, scope: List<Placement>, released: Placement?, name: String) {
+            if (sample == null) return
+            val score = objective.evaluateLong(sample)
+            if (score >= best) return
+            check(scope.all { it.holds(sample) } && released?.holds(sample) != true)
+            check(holds(original, sample, ExecutionControl.Never)) { "Improvement violates the compiled original" }
+            val path = "$name-$score.dzn"
+            out.resolve(path).writeText(render.render(program, sample))
+            artifacts.add(BenchArtifact(path, description = "Scoped native witness for original-source checking"))
+            best = score
+        }
+
+        for ((index, choice) in cases.withIndex()) {
+            if (guard()) break
+            val scope = if (coupled) retained.filter { it != choice.first } + choice.second else emptyList()
+            val released = choice.first.takeIf { coupled }
+            val trial = TimeSource.Monotonic.markNow()
+            val scoped = program.problem.addRows(scope.map(Placement::row) + listOfNotNull(released?.complement()))
+            val limit = NodeBudget(cap)
+            val descent = LocalSearchSolver(
+                scoped.bake(guard),
+                definitionalSweep = DefinitionalSweep.fromSource(scoped, program.definitionHints, guard),
+                perMoveInvariants = true,
+            ).minimize(objective, LocalSearchParams(
+                maxFlips = p.getValue("seeded-moves").toLong(), nodeBudget = limit,
+                randomSeed = seed + index, cancellation = guard, initialAssignment = center,
+            ))
+            offer(descent.assignment, scope, released, "trial-$index-seeded")
+            val descentWork = limit.spent
+            val prepare = TimeSource.Monotonic.markNow()
+            val cutoff = Math.subtractExact(best, 1L)
+            val prepared = if (guard() || limit.exhausted()) null else {
+                val objectiveId = program.intVarsByName.getValue((program.solve as SolveDirective.Minimize).objVar)
+                val strict = Linear(longArrayOf(1L), intArrayOf(objectiveId), LinearOp.LE, cutoff)
+                FinitePipeline.prepare(FinitePipelineRequest(
+                    scoped.addRows(listOf(strict)), FiniteEngine.BACKTRACK, objective,
+                    cancellation = guard, randomSeed = seed + index,
+                ))
+            }
+            val preparation = prepare.elapsedNow().inWholeMilliseconds
+            val presolveInfeasible = prepared?.presolve?.infeasible == true
+            val result = if (prepared == null || presolveInfeasible || guard()) null else {
+                val recipe = BacktrackCatalog.byLabel("lp-lbtree").build(seed + index, null)
+                BacktrackSolver(prepared.problem.bake(guard)).minimize(
+                    requireNotNull(prepared.objective),
+                    recipe.copy(nodeBudget = limit, cancellation = guard),
+                )
+            }
+            offer(result?.assignment?.let { requireNotNull(prepared).reconstruct(it) }, scope, released, "trial-$index-complete")
+            spent += limit.spent
+            reports.add(buildJsonObject {
+                put("trial", index)
+                put("scopeSize", scope.size + if (released == null) 0 else 1)
+                put("seed", seed + index)
+                put("work", limit.spent)
+                put("seededWork", descentWork)
+                put("seededVerdict", descent.verdict())
+                put("completeVerdict", if (presolveInfeasible) "scoped-presolve-infeasible" else result?.verdict() ?: "skipped")
+                put("completeCutoff", cutoff)
+                (result as? MinimizeResult.Optimal)?.gapBound?.let { put("completeGapBound", it) }
+                result?.stats?.search?.propagationWork?.sum?.let { put("completePropagationWork", it) }
+                put("preparationMs", preparation)
+                put("elapsedMs", trial.elapsedNow().inWholeMilliseconds)
+                put("bestObserved", best)
+            })
+        }
+        val elapsed = timer.elapsedNow().inWholeMilliseconds
+        return BenchResult(
+            caseId = case.id,
+            metrics = listOf(BenchMetric("searchWork", spent.toDouble(), "decision-equivalents")),
+            artifacts = artifacts,
+            details = buildJsonObject {
+                put("policy", p.getValue("policy"))
+                put("sourceModelSha256", hashes.getValue("model"))
+                put("sourceDataSha256", hashes.getValue("data"))
+                put("compiledSha256", sha256(raw))
+                put("compiledContentSha256", SolveEvidence.flatZincContentHash(fzn))
+                put("centerSha256", sha256(centerBytes))
+                put("centerScore", starting)
+                put("centerCompletionWork", centerBudget.spent)
+                put("observedBestScore", best)
+                put("preparationMs", preparationMs)
+                put("elapsedMs", elapsed)
+                put("wallLimitMs", p.getValue("timeout-ms").toLong())
+                put("wallLimitReached", guard())
+                put("completedTrials", reports.size)
+                put("searchWork", spent)
+                put("trials", JsonArray(reports))
+            },
+        )
+    }
+}
+
+private fun decodeOrders(program: FlatZincProgram, input: String): List<Placement> =
+    BenchProtocol.json.decodeFromString<List<Order>>(input).map { it.resolve(program) }.also {
+        require(it.isNotEmpty() && it.distinct().size == it.size)
+    }
+
+private fun decodeChoices(program: FlatZincProgram, p: Map<String, String>): List<Pair<Placement, Placement>> =
+    BenchProtocol.json.decodeFromString<List<RepairChoice>>(p.getValue("choices"))
+        .map { it.released.resolve(program) to it.replacement.resolve(program) }
+        .also { require(it.isNotEmpty() && it.distinct().size == it.size) }
+
+private fun seedPoint(program: FlatZincProgram, original: BakedProblem, dzn: String, budget: NodeBudget): Sample {
+    require(original.numRealVars == 0)
+    val pins = LinkedHashMap<Int, Long>()
+    for (name in listOf("x", "y", "cx_min", "cy_min", "cx_max", "cy_max")) {
+        val values = Regex("^$name = \\[(.*)];$", RegexOption.MULTILINE).findAll(dzn).single()
+            .groupValues[1].split(',').map { it.trim().toLong() }
+        val ids = program.intArray(name)
+        require(ids.size == values.size)
+        for ((index, id) in ids.withIndex()) {
+            val value = values[index]
+            require(pins.put(id, value)?.let { it == value } ?: true)
+        }
+    }
+    val stop = ExecutionControl.after(30.seconds)
+    val result = BacktrackSolver(original).solve(BacktrackParams(
+        assumptions = Assumptions(ints = pins), nodeBudget = budget, cancellation = stop, randomSeed = 1L,
+    ))
+    require(result is SolveResult.Sat) { "Unable to complete the checked imported geometry: ${result::class.simpleName}" }
+    val center = result.assignment
+    require(pins.all { (id, value) -> center.intValue(id) == value })
+    return center
+}
+
+private fun holds(problem: BakedProblem, sample: Sample, stop: ExecutionControl): Boolean {
+    val pins = Assumptions(
+        bools = (0 until sample.numBoolVars).associateWith(sample::boolValue),
+        ints = (0 until sample.numIntVars).associateWith(sample::intValue),
+    )
+    return PropagationSession(problem, stop, nativeSat = true).seed(pins) is PropagationResult.Implied
+}
+
+private fun Problem.addRows(rows: List<Factor>): Problem =
+    if (rows.isEmpty()) this else withFactors(factors.toList() + rows,
+        impliedFactorMask?.copyOf(factors.size + rows.size))
+
+private fun MinimizeResult.verdict(): String = when (this) {
+    is MinimizeResult.Infeasible -> "scoped-infeasible"
+    is MinimizeResult.Optimal -> "scoped-optimal"
+    is MinimizeResult.BestFound -> "best-found"
+    else -> "unknown"
+}
