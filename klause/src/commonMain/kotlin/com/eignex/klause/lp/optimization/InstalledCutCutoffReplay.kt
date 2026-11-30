@@ -4,9 +4,14 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.ExactBasisLimits
+import com.eignex.klause.lp.engine.LpRefinementLimits
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.lp.sourceLpPoint
+import com.eignex.klause.simplex.basis.RationalBasisLimits
+import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
@@ -43,6 +48,22 @@ internal class InstalledCutCutoffReplay(
     private val source = query.context
     private val funding = SourceLpFunding(160_000_000L, 192L * 1024 * 1024)
     private val budget = SourceLpBudget(maxOperations = 64, funding = funding)
+    private val pointContext = LpSolveContext.Production.copy(
+        refinementLimits = LpRefinementLimits(maxRounds = 0),
+        basisLimits = ExactBasisLimits(
+            factor = RationalBasisLimits(dimension = 768, work = 32_000_000L, fill = 65_536,
+                allocationBytes = 64L * 1024 * 1024),
+            verification = ReconstructionLimits(maxCoordinates = 4096, maxEntries = 131_072,
+                maxWork = 16_000_000L, maxAllocation = 64L * 1024 * 1024),
+        ),
+        exactContinuationLimits = ExactContinuationLimits(maxCells = 1_000_000,
+            maxWork = 32_000_000L, maxAllocation = 64L * 1024 * 1024, startArbitraryPrecision = true),
+    )
+    private val pointBudget = SourceLpBudget(maxOperations = 8, funding = funding, solveContext = { pointContext },
+        onBasisVerification = { metrics ->
+            observe("ParentBasis${metrics.decline?.name ?: "Checked"}", 1)
+            observe("ParentBasisWork", metrics.work)
+        })
     private val stop = cancellation or ExecutionControl { funding.paused }
     private val policy = SparseSourceLpPolicy(quantum = 1_000_000L,
         certificate = ReconstructionLimits(maxCoordinates = Int.MAX_VALUE, maxEntries = Int.MAX_VALUE,
@@ -182,10 +203,21 @@ internal class InstalledCutCutoffReplay(
     private fun recoverParent(
         parent: List<Side>, cutoff: SourceInequality, condition: SourceCondition, installed: List<Side>,
     ): List<BigFraction>? {
-        val rows = (parent.map { it.row } + cutoff).map { it.row(template.indices) }
-        val point = compactPoint(rows, condition)
-            ?: compactPoint(rows, condition, margin = true)?.also { observe("MarginParent", 1) }
-            ?: if (!stop()) sourceLpPoint(rows, query.coordinates.size, budget, stop) else null
+        val original = parent.map { it.row.row(template.indices) }
+        val rows = original + cutoff.row(template.indices)
+        var point: List<BigFraction>? = null
+        for (denominator in listOf(16L, 1024L)) {
+            if (stop()) return null
+            val closed = SourceInequality(cutoff.coefficients,
+                cutoff.rhs - BigFraction.ofLong(denominator).reciprocal())
+            val tightened = original + closed.row(template.indices)
+            observe("ExactParentQueries", 1)
+            point = compactPoint(tightened, condition)
+            if (point != null) break
+        }
+        if (point == null && !stop()) {
+            point = compactPoint(rows, condition, margin = true)?.also { observe("MarginParent", 1) }
+        }
         if (point == null || !point.satisfiesSourceRows(rows, stop) || stop()) return null
         if (point.satisfiesSourceRows(installed.map { it.row.row(template.indices) }, stop) || stop()) return null
         return point
@@ -231,7 +263,10 @@ internal class InstalledCutCutoffReplay(
             }?.rhs
             if (low != null && low == high) fixed[template.indices.getValue(coordinate)] = low
         }
-        if (fixed.isEmpty()) return null
+        if (fixed.isEmpty()) {
+            val working = if (margin) marginRows(rows) ?: return null else rows
+            return sourceLpPoint(working, query.coordinates.size, pointBudget, stop)
+        }
         val columns = query.coordinates.indices.filter { it !in fixed }
         val remap = IntArray(query.coordinates.size) { -1 }
         columns.forEachIndexed { index, original -> remap[original] = index }
@@ -253,7 +288,7 @@ internal class InstalledCutCutoffReplay(
             } else ExactRationalInequality(kept.toIntArray(), coefficients, rhs, row.strict)
         }
         val working = if (margin) marginRows(compact) ?: return null else compact
-        val point = if (columns.isEmpty()) emptyList() else sourceLpPoint(working, columns.size, budget, stop)
+        val point = if (columns.isEmpty()) emptyList() else sourceLpPoint(working, columns.size, pointBudget, stop)
             ?: return null
         return query.coordinates.indices.map { fixed[it] ?: point[remap[it]] }
     }
