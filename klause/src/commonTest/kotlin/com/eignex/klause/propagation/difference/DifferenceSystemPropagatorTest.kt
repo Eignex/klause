@@ -23,6 +23,7 @@ import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.seedConflictFactor
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solver.differenceFragmentOf
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -32,6 +33,47 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DifferenceSystemPropagatorTest {
+    @Test
+    fun `a cycle of linked rectangle orders should conflict without traversing the origin span`() {
+        val source = buildString {
+            for (box in 0..2) {
+                appendLine("var 0..1000000: x$box;")
+                appendLine("var 0..1000000: y$box;")
+                appendLine("var 0..1000003: right$box;")
+                appendLine("var 0..1000003: top$box;")
+                appendLine("var 1..3: w$box;")
+                appendLine("var 1..3: h$box;")
+                appendLine("var bool: reverse$box;")
+            }
+            for (box in 0..2) {
+                val next = (box + 1) % 3
+                appendLine("constraint int_lin_eq([1,1,-1],[x$box,w$box,right$box],0);")
+                appendLine("constraint int_lin_eq([1,1,-1],[y$box,h$box,top$box],0);")
+                appendLine("constraint int_lin_le([1,-1],[x$next,right$box],-1);")
+                appendLine("constraint int_lin_le([1,-1],[x$box,right$next],-1);")
+                appendLine("constraint int_lin_le_reif([1,-1],[y$box,top$next],-1,reverse$box);")
+                appendLine("constraint fzn_diffn([x$box,x$next],[y$box,y$next],[w$box,w$next],[h$box,h$next]);")
+            }
+            appendLine("solve satisfy;")
+        }
+        val input = parseFlatZinc(source)
+        val guards = (0..2).map { input.boolVarsByName.getValue("reverse$it") }
+        var polls = 0
+        val stop = ExecutionControl { ++polls >= 64 }
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), stop, nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        for (guard in guards.take(2)) {
+            polls = 0
+            assertIs<PropagationResult.Implied>(session.pinBool(guard, true))
+        }
+
+        polls = 0
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(guards.last(), true))
+
+        assertFalse(session.explanationState.runCancelled)
+        assertTrue(guards.all { it in conflict.conflictBools })
+    }
+
     @Test
     fun `a forced rectangle order should follow its live linked end after a bound wake`() {
         val input = relativeLinkedOrder()

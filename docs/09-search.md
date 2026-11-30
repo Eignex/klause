@@ -930,8 +930,10 @@ overlap.
 The finite difference sweep checks linked end-to-origin paths for variable-size
 Diffn pairs. When only one separation direction survives, the order tightens the
 following origin and preceding linked end. The session retains the rejected
-directions' premises and validates them on endpoint wakes. A non-strict pair
-enters the check when both rectangles have positive live minima on each axis.
+directions' premises and validates them on endpoint wakes. A cycle of linked
+orders conflicts when every live minimum along it is nonnegative and at least
+one is positive. A non-strict pair enters the check when both rectangles have
+positive live minima on each axis.
 
 An unconditional unit-coefficient row can express an axis end as an affine
 view of a variable or bound the sum of its origin and size directly. The stable
