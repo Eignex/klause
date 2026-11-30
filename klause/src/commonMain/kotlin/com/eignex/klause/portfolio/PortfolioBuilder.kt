@@ -1,6 +1,7 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.backtrack.OrdinarySourceCutoff
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.InvariantNetworkPreparation
@@ -104,6 +105,7 @@ object PortfolioBuilder {
         acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
         onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
         onSession: ((String, PropagationSession) -> Unit)? = null,
+        ordinarySourceCutoff: (() -> OrdinarySourceCutoff?)? = null,
     ): List<FinitePortfolioFactory> {
         val facts = ProblemFacts.of(problem, profile, scenario.lpCeiling, objective) { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
@@ -137,6 +139,7 @@ object PortfolioBuilder {
             objective,
             clausePeers = (0 until count).count { configs[it % configs.size] is BacktrackWorkerConfig } > 1,
             acceptedIncumbents = acceptedIncumbents,
+            ordinarySourceCutoff = ordinarySourceCutoff,
         )
         return configs.mapIndexed { armId, config ->
             val family = when (config) {
@@ -331,6 +334,7 @@ object PortfolioBuilder {
         objective: LinearObjective?,
         clausePeers: Boolean,
         acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
+        ordinarySourceCutoff: (() -> OrdinarySourceCutoff?)? = null,
     ): SharedPools? {
         if (scenario.engine == EngineMix.LOCAL_SEARCH) return null
         val identity = ModelIdentity.of(problem, objective)
@@ -372,6 +376,7 @@ object PortfolioBuilder {
             ),
             identity = identity,
             acceptedIncumbents = acceptedIncumbents,
+            ordinarySourceCutoff = ordinarySourceCutoff,
         )
     }
 }

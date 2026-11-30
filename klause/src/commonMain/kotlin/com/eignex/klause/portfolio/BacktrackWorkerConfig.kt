@@ -248,7 +248,8 @@ internal class BacktrackWorkerConfig(
         val context = onLpQuery?.let { observer ->
             finite.copy(onQuery = { observer(workerLabel, observedCutoff, it) })
         } ?: finite
-        val solver = BacktrackSolver(problem, context, matchedPools?.nativeProjection)
+        val sourceCutoff = matchedPools?.ordinarySourceCutoff?.takeIf { params.captureOrdinaryCutoffs }
+        val solver = BacktrackSolver(problem, context, matchedPools?.nativeProjection, sourceCutoff)
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(
             workerLabel,

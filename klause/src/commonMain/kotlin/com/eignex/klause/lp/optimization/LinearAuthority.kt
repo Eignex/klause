@@ -204,9 +204,11 @@ internal class LinearAuthority(
             }
         }
         if (pointPolicy != null) {
-            InstalledCutCutoffReplay(prepared, family, cancellation) { stage, count ->
+            val replay = InstalledCutCutoffReplay(prepared, family, cancellation) { stage, count ->
                 pointPolicy?.observe("FiniteCutCutoffReplay$stage", count)
-            }.inspect()
+            }
+            replay.inspect()
+            replay.checkedBound?.let(result::add)
         }
         return result
     }

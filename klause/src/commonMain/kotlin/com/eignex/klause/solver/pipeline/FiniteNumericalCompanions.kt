@@ -255,8 +255,12 @@ internal class FiniteNumericalCompanions private constructor(
                 onRootConditionalCuts = if (params.sourceAggregateCuts && params.sourcePointCuts &&
                     params.sourceCuts && cutBinding != null && cutOrigin >= 0 && cutPool != null) {
                     { cuts, budget, stop ->
+                        val scopedBound = cuts.lastOrNull()?.takeIf { limits.sourceDenseRootCutTrial &&
+                            it.claim is SourceClaim.Bound }
+                        scopedBound?.let { cutBinding.offerCutoff(model, context, it, budget, stop) }
                         val published = FiniteSourceCutClauses(cutBinding, model, context, budget, stop,
-                            requireNotNull(cutPool), cutOrigin).publish(cuts)
+                            requireNotNull(cutPool), cutOrigin).publish(
+                            if (scopedBound == null) cuts else cuts.dropLast(1))
                         if (limits.sourceJointDistanceRepair) {
                             repairGuidance?.settleFiniteCut(context,
                                 (published["SourceCutClausePublished"] ?: 0L) > 0L, budget, stop)

@@ -47,6 +47,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.SingleIntObjective
+import com.eignex.klause.solver.objective.floorDouble
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SearchEvent
@@ -101,6 +102,8 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
+
+private const val APPLY_CHECKED_SOURCE_CUTOFF = false
 
 /** One step of [ResumableMinimize.runUntilEvent]: a new incumbent, the terminal verdict, or a
  *  slice-boundary pause (only in pausable mode). */
@@ -1653,6 +1656,25 @@ internal class ResumableMinimize(
 
     /** Refutes LP-dominated partial assignments through the shared frame stack. */
     private inner class LpNodePolicy : SearchNodePolicy {
+        private var receivedSourceCutoff = false
+
+        private fun selectedCutoff(threshold: BigFraction, lower: BigFraction, depth: Int): BigFraction? {
+            if (problem !== solver.problem || cutoffJournal == null) return null
+            val offer = solver.ordinarySourceCutoff?.invoke() ?: return null
+            if (!receivedSourceCutoff) {
+                receivedSourceCutoff = true
+                println("FINITE_CUT_RECEIVER_RECEIVED worker=bt/lp-default cutoff=${offer.bound}")
+            }
+            if (lower >= threshold || threshold > offer.bound || params.cancellation()) return null
+            val prefix = searchSession.decisionPrefix(0)
+            lpEngine.noteNodeOverhead(1L + prefix.size)
+            if (prefix.size != depth || !offer.matches(threshold, prefix, params.cancellation)) return null
+            val event = if (APPLY_CHECKED_SOURCE_CUTOFF) "PRUNED" else "ELIGIBLE"
+            println("FINITE_CUT_RECEIVER_$event worker=bt/lp-default depth=$depth cutoff=$threshold " +
+                "ordinary=$lower bound=${offer.bound}")
+            return offer.bound.takeIf { APPLY_CHECKED_SOURCE_CUTOFF }
+        }
+
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
             slice.charge()
             if (pausable && slice.workExpired()) return SearchNodeDisposition.Pause
@@ -1695,14 +1717,21 @@ internal class ResumableMinimize(
                 sink.lp.observePrimalPhase("PRIMAL_COMPONENT_ORDER", "NODE_QUERY_DEFERRED", 0L)
             }
             if (cutoffJournal != null) lpEngine.captureOrdinaryCutoff = true
-            val pruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1,
+            val ordinaryPruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1,
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)
             if (lpBound.isFinite()) cutoffJournal?.route(lpEngine.ordinaryCutoffRoute)
+            var sourcePruned = false
             lpEngine.ordinaryCutoffComparison?.let { (lower, threshold) ->
-                cutoffJournal?.observe(lpBound, lower, threshold, context.decisionLevel, pruned) {
+                cutoffJournal?.observe(lpBound, lower, threshold, context.decisionLevel, ordinaryPruned) {
                     searchSession.decisionPrefix(0)
                 }
+                if (!ordinaryPruned) selectedCutoff(threshold, lower, context.decisionLevel)?.let { checked ->
+                    lpEngine.recordPruneBound(checked.floorDouble())
+                    sink.lp.observePrune()
+                    sourcePruned = true
+                }
             }
+            val pruned = ordinaryPruned || sourcePruned
             lpEngine.fixingCutoff = Double.NaN
             lpHints?.finishNode(lpEngine.cpAdapter.currentModel?.exactState)
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on
@@ -1718,6 +1747,7 @@ internal class ResumableMinimize(
             if (!pruned) {
                 return SearchNodeDisposition.Expand
             }
+            if (sourcePruned) return SearchNodeDisposition.Prune
             val learned = cp.mappedLearnedConstraint(lpEngine.lastBackjump())
             return if (learned != null &&
                 learned.asserting &&

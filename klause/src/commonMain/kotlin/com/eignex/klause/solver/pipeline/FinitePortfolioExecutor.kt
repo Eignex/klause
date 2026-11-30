@@ -141,6 +141,8 @@ internal fun FinitePipeline.portfolioExecutor(
             IncumbentSource { canonical.projected()?.takeIf { it.objective.isFinite() } }
         },
         onGuidance = onGuidance, onSession = onSession,
+        ordinarySourceCutoff = cutBinding?.takeIf { numericalCompanions?.sourceDenseRootCutTrial == true }
+            ?.let { it::cutoff },
     ).map { factory ->
         PortfolioArmFactory(preparedPlan, factory.armId, factory.family, binding = { worker ->
             SourceWorkerBinding(

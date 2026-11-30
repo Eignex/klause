@@ -51,6 +51,8 @@ internal class InstalledCutCutoffReplay(
     private val policy = SparseSourceLpPolicy(quantum = 1_000_000L,
         certificate = ReconstructionLimits(maxCoordinates = Int.MAX_VALUE, maxEntries = Int.MAX_VALUE,
             maxWork = 5_000_000L, maxAllocation = 48L * 1024 * 1024, maxAttempts = 1))
+    var checkedBound: SourceEvidence? = null
+        private set
 
     fun inspect(frozen: List<String>? = null) {
         val started = Monotonic.markNow()
@@ -163,7 +165,7 @@ internal class InstalledCutCutoffReplay(
         }
         val point = recoverParent(parent, cutoff, installed, opposite.point, scope, "Full")
         if (point != null) {
-            recordParent(observation, condition, point)
+            recordParent(observation, condition, point, selected.derivation)
             return
         }
         val proof = selected.derivation ?: return
@@ -187,7 +189,7 @@ internal class InstalledCutCutoffReplay(
         }
         val reduced = recoverParent(reducedParent, cutoff, installed, guidance.point, supportingContext.scope, "Supporting")
         if (reduced == null) observe("ParentPointUnavailable", 1)
-        else recordParent(observation, supporting, reduced)
+        else recordParent(observation, supporting, reduced, proof)
     }
 
     private fun recoverParent(
@@ -276,10 +278,27 @@ internal class InstalledCutCutoffReplay(
         return null
     }
 
-    private fun recordParent(observation: Observation, condition: SourceCondition, point: List<BigFraction>) {
+    private fun recordParent(observation: Observation, condition: SourceCondition, point: List<BigFraction>,
+        proof: SourceDerivation.Combination?,
+    ) {
         observe("NovelRefutation", 1)
         println("FINITE_CUT_CUTOFF_PARENT ${observation.trace} cutoff=${observation.cutoff} " +
             "support=${render(condition)} objective=${objective(point)} point=${renderPoint(point)}")
+        val terms = proof?.terms ?: return
+        val guarded = terms.lastOrNull() ?: return
+        if (guarded.weight != BigFraction.ONE || guarded.derivation != SourceDerivation.Premise(CUTOFF)) return
+        val scope = source.scope.copy(condition = condition)
+        val evidence = SourceEvidence(scope, SourceClaim.Bound(observation.cutoff),
+            SourceDerivation.Combination(terms.dropLast(1)))
+        val checking = stop or ExecutionControl {
+            budget.observe(boundCertification = 1L)
+            false
+        }
+        if (SourceEvidenceVerifier(source.atScope(scope)).verify(evidence, checking) == SourceEvidenceCheck.Checked &&
+            !stop()) {
+            observe("ScopedBoundChecked", 1)
+            checkedBound = evidence
+        }
     }
 
     private fun objective(point: List<BigFraction>) =

@@ -1,7 +1,32 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.solver.evidence.SourceCondition
+import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+
+internal data class OrdinarySourceCutoff(val bound: BigFraction, val condition: SourceCondition) {
+    fun matches(threshold: BigFraction, prefix: List<SearchDecision>, stop: ExecutionControl): Boolean {
+        if (threshold > bound || stop()) return false
+        var live = SourceCondition()
+        fun integer(id: Int) = SourceCoordinate(SourceCoordinate.Kind.Integer, id)
+        for (decision in prefix) {
+            if (stop()) return false
+            live = when (decision) {
+                is SearchDecision.IntAtMost -> live.bound(integer(decision.variable),
+                    BigFraction.ofLong(decision.upper), upper = true)
+                is SearchDecision.IntAtLeast -> live.bound(integer(decision.variable),
+                    BigFraction.ofLong(decision.lower), upper = false)
+                is SearchDecision.IntEqual -> live.bound(integer(decision.variable),
+                    BigFraction.ofLong(decision.value), upper = false)
+                    .bound(integer(decision.variable), BigFraction.ofLong(decision.value), upper = true)
+                else -> return false
+            }
+        }
+        return live.implies(condition) && !stop()
+    }
+}
 
 internal class OrdinaryCutoffJournal(
     private val emit: (String) -> Unit = ::println,

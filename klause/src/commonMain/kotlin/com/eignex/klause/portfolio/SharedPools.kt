@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.OrdinarySourceCutoff
 import com.eignex.klause.localsearch.InvariantNetworkPreparation
 import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.propagation.PropagationProblem
@@ -38,6 +39,7 @@ internal class SharedPools(
     val localSearchInvariants: InvariantNetworkPreparation? = null,
     val identity: ModelIdentity? = null,
     val acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
+    val ordinarySourceCutoff: (() -> OrdinarySourceCutoff?)? = null,
 ) {
     fun offerSolution(
         model: ModelIdentity,
