@@ -243,8 +243,9 @@ internal object PrivateCompanionFrameReplay {
         val funding: SourceLpFunding = poseFunding(request)
         out.resolve("archive-poses.jsonl").bufferedWriter().use { report ->
             for ((index, bits) in signatures.split(':').withIndex()) {
-                val fixed = bits.indices.associate { integerCoordinate(it) to BigFraction.ofLong(
-                    bits[it].digitToInt().toLong()) }
+                val fixed = bits.indices.associate { id ->
+                    integerCoordinate(id) to BigFraction.ofLong(bits[id].digitToInt().toLong())
+                }
                 val changed = bits.indices.filter { bits[it] != CENTER[it] }
                 val label = buildJsonObject {
                     put("reference", index)
@@ -286,7 +287,8 @@ internal object PrivateCompanionFrameReplay {
         val pair = selector.advisoryNeighborhood(coordinates, root, cutoff, budget, stop)
             as JointRepairNeighborhood.AdvisorySelection.Ready
         require(pair.kind == JointRepairNeighborhood.AdvisorySelection.Kind.Pair && !pair.closed)
-        require(pair.condition.lower.toSourcePins().entries.toList() == receiving.scope.condition.lower.entries.toList())
+        val reproducedPins = pair.condition.lower.toSourcePins()
+        require(reproducedPins.entries.toList() == receiving.scope.condition.lower.entries.toList())
         require(pair.condition.upper == pair.condition.lower && pair.condition.bools.isEmpty() &&
             pair.condition.cutoff == cutoff && selector.visitedEntries == 421L)
         val pairVisits = selector.visitedEntries
@@ -444,7 +446,8 @@ internal object PrivateCompanionFrameReplay {
                             budget.observe(boundCertification = units)
                         }
                     }
-                    val evidence = SourceEvidence(query.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
+                    val evidence =
+                        SourceEvidence(query.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
                     val queryCheck = verification.verify(evidence, checking)
                     workingCheck = if (queryCheck == SourceEvidenceCheck.Checked)
                         publicationVerifier.verify(evidence.copy(scope = working.scope), checking) else queryCheck
