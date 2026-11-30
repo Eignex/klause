@@ -192,7 +192,11 @@ internal class InstalledCutCutoffReplay(
         val selected = if (checkedRows != null && checkedWeights != null) {
             checkContrast(checkedRows, checkedWeights, cutoffProof, context, observation, "Selected") ?: return
         } else assess(strengthened, cutoff, cutoffProof, context, observation, "Selected")
-        if (!selected.checked || stop()) return
+        if (stop()) return
+        if (!selected.checked) {
+            certifySelectedPoint(strengthened, cutoff, selected.point, observation)
+            return
+        }
         if (selected.supported.isEmpty()) {
             observe("CutFreeConflict", 1)
             return
@@ -230,6 +234,28 @@ internal class InstalledCutCutoffReplay(
         val reduced = recoverParent(reducedParent, cutoff, installed, guidance.point, supportingContext.scope, "Supporting")
         if (reduced == null) observe("ParentPointUnavailable", 1)
         else recordParent(observation, supporting, reduced)
+    }
+
+    private fun certifySelectedPoint(
+        sides: List<Side>, cutoff: SourceInequality, candidate: List<BigFraction>?, observation: Observation,
+    ) {
+        val rows = sides.map { it.row.row(template.indices) } + cutoff.row(template.indices)
+        val columns = query.coordinates.size
+        fun accepts(point: List<BigFraction>): Boolean {
+            if (point.size != columns || stop()) return false
+            budget.observe(refinement = columns.toLong() + rows.sumOf { 1L + it.columns.size })
+            return point.satisfiesSourceRows(rows, stop) && !stop()
+        }
+        val point = candidate?.takeIf(::accepts)
+            ?: sourceLpPoint(rows, columns, budget, stop)?.takeIf(::accepts)
+            ?: candidate?.takeIf { it.size == columns }?.let { recoverScaledParent(it, rows, ::accepts) }
+        if (point == null || stop()) {
+            observe("SelectedExactPointUnavailable", 1)
+            return
+        }
+        observe("SelectedExactPoint", 1)
+        println("FINITE_CUT_CUTOFF_FEASIBLE ${observation.trace} objective=${objective(point)} " +
+            "point=${renderPoint(point)}")
     }
 
     private fun recoverParent(
@@ -415,10 +441,6 @@ internal class InstalledCutCutoffReplay(
                     val point = result.point
                     if (point != null && point.satisfiesSourceRows(rows + cutoff.row(template.indices), stop) && !stop()) {
                         observe("${arm}Feasible", 1)
-                        if (arm == "Selected") {
-                            println("FINITE_CUT_CUTOFF_FEASIBLE ${observation.trace} objective=${objective(point)} " +
-                                "point=${renderPoint(point)}")
-                        }
                     }
                     return Contrast(false, point = latestPoint)
                 }
