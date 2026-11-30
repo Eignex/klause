@@ -32,7 +32,13 @@ internal class InstalledCutCutoffReplay(
 ) {
     private data class Observation(val cutoff: BigFraction, val condition: SourceCondition, val trace: String)
     private data class Side(val row: SourceInequality, val proof: SourceDerivation, val cut: Int? = null)
-    private data class Contrast(val checked: Boolean, val supported: List<Pair<Int, BigFraction>> = emptyList())
+    private data class Contrast(
+        val checked: Boolean, val supported: List<Pair<Int, BigFraction>> = emptyList(),
+        val derivation: SourceDerivation.Combination? = null,
+    )
+    private data class MarginKey(val columns: List<Int>, val coefficients: List<BigFraction>, val rhs: BigFraction) {
+        fun opposite() = MarginKey(columns, coefficients.map { it.negated() }, rhs.negated())
+    }
 
     private val source = query.context
     private val funding = SourceLpFunding(160_000_000L, 192L * 1024 * 1024)
@@ -87,7 +93,6 @@ internal class InstalledCutCutoffReplay(
         val integers = query.coordinates.count { it.kind == SourceCoordinate.Kind.Integer }
         val reals = query.coordinates.size - integers
         return when (integers to reals) {
-            55 to 87 -> EGOUT_THRESHOLDS
             100 to 81 -> RGN_THRESHOLDS
             else -> null
         }
@@ -127,12 +132,7 @@ internal class InstalledCutCutoffReplay(
 
     private fun probe(observation: Observation, originals: List<Side>, installed: List<Side>) {
         val condition = observation.condition
-        val branches = (condition.lower.map { Triple(it.key, it.value, false) } +
-            condition.upper.map { Triple(it.key, it.value, true) }).map { (coordinate, endpoint, upper) ->
-            val sign = if (upper) BigFraction.ONE else BigFraction.MINUS_ONE
-            Side(SourceInequality(mapOf(coordinate to sign), endpoint * sign),
-                SourceDerivation.Assumption(coordinate, upper))
-        }
+        val branches = branchSides(condition)
         val root = source.scope
         val scope = root.copy(revision = root.revision.copy(identity = "${root.revision.identity}/diagnostic/" +
             observation.cutoff), condition = condition)
@@ -157,24 +157,65 @@ internal class InstalledCutCutoffReplay(
             observe("CutFreeConflict", 1)
             return
         }
-        val parentRows = (parent.map { it.row } + cutoff).map { it.row(template.indices) }
-        val point = compactPoint(parentRows, condition)
-            ?: if (!stop()) sourceLpPoint(parentRows, query.coordinates.size, budget, stop) else null
-        if (point == null || !point.satisfiesSourceRows(parentRows, stop) || stop()) {
+        val point = recoverParent(originals + branches, cutoff, condition, installed)
+        if (point != null) {
+            recordParent(observation, condition, point)
+            return
+        }
+        val proof = selected.derivation ?: return
+        val supporting = proof.terms.mapNotNull { it.derivation as? SourceDerivation.Assumption }
+            .fold(SourceCondition()) { reduced, cited ->
+                val endpoint = condition.boundValue(cited.coordinate, cited.upper) ?: return
+                reduced.bound(cited.coordinate, endpoint, cited.upper)
+            }
+        if (supporting == condition || stop() || !checkProof(context.atScope(scope.copy(condition = supporting)), proof)) {
             observe("ParentPointUnavailable", 1)
             return
         }
-        if (point.satisfiesSourceRows(installed.map { it.row.row(template.indices) }, stop) || stop()) return
+        observe("SupportingRefutationChecked", 1)
+        println("FINITE_CUT_CUTOFF_SUPPORT ${observation.trace} support=${render(supporting)}")
+        val reduced = recoverParent(originals + branchSides(supporting), cutoff, supporting, installed)
+        if (reduced == null) observe("ParentPointUnavailable", 1)
+        else recordParent(observation, supporting, reduced)
+    }
+
+    private fun recoverParent(
+        parent: List<Side>, cutoff: SourceInequality, condition: SourceCondition, installed: List<Side>,
+    ): List<BigFraction>? {
+        val rows = (parent.map { it.row } + cutoff).map { it.row(template.indices) }
+        val point = compactPoint(rows, condition)
+            ?: compactPoint(rows, condition, margin = true)?.also { observe("MarginParent", 1) }
+            ?: if (!stop()) sourceLpPoint(rows, query.coordinates.size, budget, stop) else null
+        if (point == null || !point.satisfiesSourceRows(rows, stop) || stop()) return null
+        if (point.satisfiesSourceRows(installed.map { it.row.row(template.indices) }, stop) || stop()) return null
+        return point
+    }
+
+    private fun recordParent(observation: Observation, condition: SourceCondition, point: List<BigFraction>) {
         observe("NovelRefutation", 1)
         val coordinates = query.coordinates.indices.joinToString(",") {
             val coordinate = query.coordinates[it]
             "${coordinate.kind.name}/${coordinate.id}:${point[it]}"
         }
-        println("FINITE_CUT_CUTOFF_PARENT ${observation.trace} cutoff=${observation.cutoff} point=$coordinates")
+        val objective = point.indices.fold(query.constant) { total, i -> total + query.costs[i] * point[i] }
+        println("FINITE_CUT_CUTOFF_PARENT ${observation.trace} cutoff=${observation.cutoff} " +
+            "support=${render(condition)} objective=$objective point=$coordinates")
     }
+
+    private fun branchSides(condition: SourceCondition) =
+        (condition.lower.map { Triple(it.key, it.value, false) } +
+            condition.upper.map { Triple(it.key, it.value, true) }).map { (coordinate, endpoint, upper) ->
+            val sign = if (upper) BigFraction.ONE else BigFraction.MINUS_ONE
+            Side(SourceInequality(mapOf(coordinate to sign), endpoint * sign), SourceDerivation.Assumption(coordinate, upper))
+        }
+
+    private fun render(condition: SourceCondition) =
+        (condition.lower.map { "${it.key.id}:l:${it.value}" } + condition.upper.map { "${it.key.id}:u:${it.value}" })
+            .sorted().joinToString(",").ifEmpty { "root" }
 
     private fun compactPoint(
         rows: List<ExactRationalInequality>, condition: SourceCondition,
+        margin: Boolean = false,
     ): List<BigFraction>? {
         val fixed = HashMap<Int, BigFraction>()
         val lower = condition.lower
@@ -211,9 +252,31 @@ internal class InstalledCutCutoffReplay(
                 null
             } else ExactRationalInequality(kept.toIntArray(), coefficients, rhs, row.strict)
         }
-        val point = if (columns.isEmpty()) emptyList() else sourceLpPoint(compact, columns.size, budget, stop)
+        val working = if (margin) marginRows(compact) ?: return null else compact
+        val point = if (columns.isEmpty()) emptyList() else sourceLpPoint(working, columns.size, budget, stop)
             ?: return null
         return query.coordinates.indices.map { fixed[it] ?: point[remap[it]] }
+    }
+
+    private fun marginRows(rows: List<ExactRationalInequality>): List<ExactRationalInequality>? {
+        val keys = rows.map { row ->
+            if (stop()) return null
+            val lead = row.coefficients.firstOrNull { !it.isZero }
+            if (row.strict || row.columns.size < 2 || lead == null) null else {
+                val work = row.columns.size.toLong() + 1L
+                budget.observe(preparation = work)
+                funding.charge(0L, 128L + 64L * work)
+                val inverse = if (lead < BigFraction.ZERO) lead.negated().reciprocal() else lead.reciprocal()
+                MarginKey(row.columns.toList(), row.coefficients.map { it * inverse }, row.rhs * inverse)
+            }
+        }
+        val equalities = keys.filterNotNull().toHashSet()
+        observe("MarginQueries", 1)
+        return rows.mapIndexed { i, row ->
+            val key = keys[i]
+            if (key == null || key.opposite() in equalities) row
+            else ExactRationalInequality(row.columns, row.coefficients, row.rhs, strict = true)
+        }
     }
 
     private fun assess(
@@ -259,12 +322,8 @@ internal class InstalledCutCutoffReplay(
             if (weight.isZero) null else SourceDerivation.Combination.Term(weight, sides[index].proof)
         }.toMutableList()
         if (cutoffProof != null) terms += SourceDerivation.Combination.Term(BigFraction.ONE, cutoffProof)
-        val artifact = SourceEvidence(context.scope, SourceClaim.Refutation, SourceDerivation.Combination(terms))
-        val checker = stop or ExecutionControl {
-            budget.observe(conflictCertification = 1L)
-            false
-        }
-        if (SourceEvidenceVerifier(context).verify(artifact, checker) != SourceEvidenceCheck.Checked || stop()) {
+        val proof = SourceDerivation.Combination(terms)
+        if (!checkProof(context, proof)) {
             observe("${arm}CertificateDeclined", 1)
             return null
         }
@@ -285,38 +344,22 @@ internal class InstalledCutCutoffReplay(
         val cutWeights = advertised.joinToString(",") { "${it.first}:${it.second}" }
         println("FINITE_CUT_CUTOFF_CONFLICT ${observation.trace} arm=$arm usesCutoff=${cutoffProof != null} " +
             "cutWeights=$cutWeights proof=$names")
-        return Contrast(true, advertised)
+        return Contrast(true, advertised, proof)
+    }
+
+    private fun checkProof(context: SourceProofContext, proof: SourceDerivation): Boolean {
+        val artifact = SourceEvidence(context.scope, SourceClaim.Refutation, proof)
+        val checker = stop or ExecutionControl {
+            budget.observe(conflictCertification = 1L)
+            false
+        }
+        return SourceEvidenceVerifier(context).verify(artifact, checker) == SourceEvidenceCheck.Checked && !stop()
     }
 
     private companion object {
         const val CUTOFF = "diagnostic/strict-objective-cutoff"
-        val EGOUT_THRESHOLDS = listOf(
-            "1 4648977937952711254 0:u:0,10:u:0,14:u:0,15:l:1,16:l:1,19:u:0,20:l:1,23:l:1,24:l:1,25:u:0,30:u:0,31:l:1,32:l:1,33:u:0,34:l:1,35:u:0,36:l:1,50:u:0,51:u:0,53:l:1,54:l:1,6:u:0 5766722133729879/8796093022208",
-            "1 4648977937952711254 0:u:0,10:u:0,14:u:0,15:l:1,16:l:1,19:u:0,20:l:1,23:l:1,24:l:1,25:u:0,30:u:0,31:l:1,32:l:1,33:u:0,34:l:1,35:u:0,36:l:1,50:u:0,51:u:0,54:l:1,6:u:0 5766722133729879/8796093022208",
-            "1 4648977937952711254 0:u:0,10:u:0,14:u:0,15:l:1,16:l:1,19:u:0,20:l:1,24:l:1,25:u:0,30:u:0,31:l:1,32:l:1,33:u:0,34:l:1,35:u:0,36:l:1,50:u:0,51:u:0,54:l:1,6:u:0 5766722133729879/8796093022208",
-            "1 4648977937952711254 10:u:0,14:u:0,15:l:1,19:u:0,20:l:1,24:l:1,25:u:0,30:u:0,32:l:1,33:u:0,34:l:1,35:u:0,50:u:0,51:u:0,54:l:1,6:u:0 5766722133729879/8796093022208",
-            "1 4648977937952711254 10:u:0,14:u:0,19:u:0,20:l:1,24:l:1,25:u:0,30:u:0,32:l:1,33:u:0,34:l:1,35:u:0,50:u:0,51:u:0,54:l:1,6:u:0 5766722133729879/8796093022208",
-            "1 4648977937952711254 10:u:0,14:u:0,19:u:0,20:l:1,25:u:0,30:u:0,32:l:1,33:u:0,34:l:1,35:u:0,50:u:0,51:u:0,54:l:1,6:u:0 5766722133729879/8796093022208",
-            "1 4648977937952711254 10:u:0,14:u:0,19:u:0,20:l:1,25:u:0,30:u:0,33:u:0,34:l:1,35:u:0,50:u:0,51:u:0,54:l:1,6:u:0 5766722133729879/8796093022208",
-            "1 4648977937952711254 10:u:0,14:u:0,19:u:0,20:l:1,25:u:0,30:u:0,33:u:0,35:u:0,50:u:0,51:u:0,54:l:1,6:u:0 5766722133729879/8796093022208",
-        )
         val RGN_THRESHOLDS = listOf(
-            "1 4635484149223721829 0:u:0,15:l:1,16:u:0,18:u:0,24:u:0,42:u:0,48:l:1,67:u:0,69:l:1,70:u:0,73:u:0,74:u:0,99:l:1 2891866143425971/35184372088832",
-            "1 4635484149223721829 15:u:0,16:u:0,17:u:0,19:u:0,20:u:0,22:u:0,23:u:0,40:u:0,41:u:0,42:u:0,43:u:0,44:u:0,45:u:0,46:l:1,47:u:0,48:u:0,49:u:0,91:u:0,92:u:0 2891866143425971/35184372088832",
-            "1 4635484149223721829 15:u:0,16:u:0,17:u:0,19:u:0,20:u:0,22:u:0,23:u:0,40:u:0,41:u:0,42:u:0,43:u:0,44:u:0,45:u:0,46:l:1,47:u:0,48:u:0,49:u:0 2891866143425971/35184372088832",
             "2 4635484149223721830 15:u:0,24:u:0,31:u:0,34:u:0,40:u:0,41:u:0,42:u:0,43:u:0,44:u:0,46:u:0,47:u:0,48:u:0,49:u:0,65:u:0,66:u:0,67:u:0,68:u:0,69:u:0,70:l:1,71:u:0,72:u:0,73:u:0,74:u:0,90:u:0,91:u:0,93:u:0,95:u:0,96:u:0 5783732286851943/70368744177664",
-            "1 4635484149223721829 0:u:0,15:u:0,16:u:0,18:u:0,19:l:1,21:u:0,24:u:0,42:u:0,48:l:1,65:u:0,67:u:0,68:u:0,69:u:0,70:u:0,73:u:0,74:u:0,99:l:1 2891866143425971/35184372088832",
-            "2 4635484149223721830 0:u:0,15:u:0,16:l:1,18:u:0,19:u:0,21:u:0,22:u:0,40:u:0,43:u:0,49:u:0,73:l:1,97:l:1,98:u:0,99:u:0 5783732286851943/70368744177664",
-            "1 4635484149223721829 0:u:0,15:u:0,16:u:0,18:u:0,21:u:0,24:u:0,42:u:0,48:l:1,65:u:0,67:u:0,68:u:0,69:u:0,70:u:0,73:u:0,74:u:0,99:l:1 2891866143425971/35184372088832",
-            "2 4635484149223721830 15:u:0,24:u:0,31:u:0,34:u:0,40:u:0,41:u:0,42:u:0,43:u:0,44:u:0,46:u:0,47:u:0,48:u:0,49:u:0,65:u:0,66:u:0,67:u:0,68:u:0,69:u:0,71:u:0,72:u:0,73:u:0,74:l:1,90:u:0,91:u:0,93:u:0,95:u:0,96:u:0 5783732286851943/70368744177664",
-            "2 4635484149223721830 15:u:0,24:u:0,31:u:0,34:u:0,40:u:0,41:u:0,42:u:0,43:u:0,44:u:0,46:u:0,47:u:0,48:u:0,49:u:0,65:u:0,66:u:0,67:u:0,68:u:0,69:u:0,71:u:0,72:u:0,73:u:0,74:u:0,90:u:0,91:u:0,93:u:0,95:u:0,96:u:0 5783732286851943/70368744177664",
-            "1 4635484149223721829 15:u:0,16:u:0,17:u:0,19:u:0,20:u:0,22:u:0,23:u:0,40:u:0,41:u:0,42:u:0,43:u:0,44:u:0,45:u:0,47:u:0,48:u:0,49:u:0 2891866143425971/35184372088832",
-            "2 4635484149223721830 0:u:0,15:u:0,16:u:0,18:u:0,19:u:0,21:u:0,22:u:0,40:u:0,41:u:0,43:u:0,49:u:0,73:l:1,97:l:1,98:u:0,99:u:0 5783732286851943/70368744177664",
-            "2 4635484149223721830 15:u:0,24:u:0,34:u:0,40:u:0,41:u:0,42:u:0,43:u:0,44:u:0,46:u:0,47:u:0,48:u:0,49:u:0,65:u:0,66:u:0,67:u:0,68:u:0,69:u:0,71:u:0,72:u:0,90:u:0,91:u:0,93:u:0,95:u:0,96:u:0 5783732286851943/70368744177664",
-            "1 4635484149223721829 0:u:0,16:u:0,18:u:0,24:u:0,42:u:0,48:l:1,67:u:0,69:l:1,70:u:0,73:u:0,74:u:0,99:l:1 2891866143425971/35184372088832",
-            "2 4635484149223721830 15:u:0,24:u:0,40:u:0,41:u:0,42:u:0,43:u:0,44:u:0,46:u:0,47:u:0,48:u:0,49:u:0,65:u:0,66:u:0,67:u:0,68:u:0,69:u:0,71:u:0,72:u:0,90:u:0,91:u:0,93:u:0,95:u:0,96:u:0 5783732286851943/70368744177664",
-            "2 4635484149223721830 15:u:0,24:u:0,40:u:0,41:u:0,42:u:0,43:u:0,44:u:0,46:u:0,47:u:0,48:u:0,49:u:0,65:u:0,66:u:0,67:u:0,68:u:0,69:u:0,71:u:0,72:u:0,90:u:0,91:u:0,93:u:0,96:u:0 5783732286851943/70368744177664",
-            "1 4635484149223721829 0:u:0,24:u:0,42:u:0,48:l:1,67:u:0,69:l:1,70:u:0,73:u:0,74:u:0,99:l:1 2891866143425971/35184372088832",
         )
     }
 }
