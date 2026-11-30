@@ -104,7 +104,7 @@ sealed interface PortfolioEvent {
         val arm: Int,
         /** Worker recipe label. */
         val worker: String,
-        /** Offered node-equivalent work. */
+        /** Offered node-equivalent work, negative for an unbounded whole segment. */
         val allowance: Long,
     ) : PortfolioEvent
 
