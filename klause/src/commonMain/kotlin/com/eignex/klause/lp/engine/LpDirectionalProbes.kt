@@ -163,7 +163,7 @@ internal class LpDirectionalProbes(
             observe(LpProbeMetrics(0L, 0L, 0, decline))
             return null
         }
-        val budget = ProbeSession(allowance, 2 * columns.size)
+        val budget = ProbeSession(allowance, 2 * columns.size, deferRefactors = mapping.gainSample != null)
         try {
             budget.use {
                 val results = ArrayList<T>(columns.size)
@@ -263,8 +263,9 @@ internal class LpDirectionalProbes(
         val entries = if (existing == null) minOf(factorEntryLimit,
             maxOf(factorEntries, (offered + orderPreparation + factorPreparation) / budget.remainingChildren / 4L))
         else budget.entryLimit
-        // Keep capacity for retiring factors after a stopped or cancelled solve.
-        val solveGrant = offered - entries
+        val deferredRefactorWork = if (budget.deferRefactors && existing != null) entries else 0L
+        // A retained numerical owner charges the entry capacity before each new build.
+        val solveGrant = if (deferredRefactorWork > 0L) offered else offered - entries
         if (entries <= 0L || solveGrant <= 0L) return budget.stop(LpProbeDecline.ALLOWANCE)
         if (token()) return budget.stop(LpProbeDecline.CANCELLED)
         val solver = if (existing != null) {
@@ -282,7 +283,7 @@ internal class LpDirectionalProbes(
                 }
             }
         }
-        solver.boundProbeWork(solveGrant)
+        solver.boundProbeWork(solveGrant, deferredRefactorWork)
         var recorded = false
         try {
             try {
@@ -316,7 +317,11 @@ internal class LpDirectionalProbes(
         }
     }
 
-    private class ProbeSession(private val allowance: Long, private val queries: Int) : AutoCloseable {
+    private class ProbeSession(
+        private val allowance: Long,
+        private val queries: Int,
+        val deferRefactors: Boolean,
+    ) : AutoCloseable {
         private var preparation = 0L
         private var solving = 0L
         private var reportedPreparation = 0L
@@ -350,7 +355,9 @@ internal class LpDirectionalProbes(
             val construction = maxOf(metrics.preparationOps, solver.scalingMetrics.work)
             if (construction <= scaling) preparation -= scaling - construction
             else prepare(construction - scaling)
-            prepare(if (metrics.basisBuildUnmeasured > 0L) entries else minOf(entries, metrics.factorEntriesBuilt))
+            if (initial || !deferRefactors) {
+                prepare(if (metrics.basisBuildUnmeasured > 0L) entries else minOf(entries, metrics.factorEntriesBuilt))
+            }
             solving += minOf(metrics.workOps, Long.MAX_VALUE - solving)
         }
 

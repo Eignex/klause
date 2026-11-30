@@ -19,6 +19,21 @@ internal class LpWork {
         ops = if (n > Long.MAX_VALUE - ops) Long.MAX_VALUE else ops + n
     }
 
+    fun hold(units: Long): Long {
+        require(units >= 0L)
+        if (units == 0L) return 0L
+        check(limit > 0L)
+        if (units >= limit - ops) throw LpWorkExhausted()
+        return limit.also { limit -= units }
+    }
+
+    fun settle(outerLimit: Long, used: Long) {
+        if (outerLimit == 0L) return
+        check(used in 0L..(outerLimit - limit))
+        limit = outerLimit
+        add(used)
+    }
+
     fun reset(limit: Long = 0L) {
         require(limit >= 0L)
         ops = 0L

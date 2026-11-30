@@ -48,6 +48,10 @@ and a finite nonnegative gain, or the whole comparison is withheld. These estima
 train no history and supply no pruning or certificate authority. Projection,
 construction, scaling and the floating solves share one positive caller allowance;
 an exhausted grant is never passed on as the floating API's unbounded zero.
+When a numerical probe already has private factors, it can use the full remaining
+grant for the solve. A rebuild reserves factor capacity before starting. It charges
+the installed entries on measured success and retains the reservation charge when
+the build stops or cannot report its work.
 Child-value consultations instead accept a completed current iterate and report
 child objectives in minimized source units without a parent-optimum claim.
 

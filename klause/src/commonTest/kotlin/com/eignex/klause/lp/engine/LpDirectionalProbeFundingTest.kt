@@ -13,6 +13,72 @@ import kotlin.test.assertTrue
 
 class LpDirectionalProbeFundingTest {
     @Test
+    fun `a retained sibling can spend unused factor work on its solve`() {
+        val model = triangleProbeModel()
+        RevisedSimplex(model, refactorUpdateLimit = 64).use { parent ->
+            assertNotNull(parent.solve())
+            val before = parent.lastMetrics
+            val grant = 1_350L
+            var spent = 0L
+
+            val gains = parent.directionalGains(model, intArrayOf(0), longArrayOf(0L), grant, ExecutionControl.Never) {
+                spent += it.work
+            }
+
+            assertEquals(LpDirectionalGain(1.5, 0.5), assertNotNull(gains).single())
+            assertTrue(spent in 1L..grant)
+            assertEquals(before, parent.lastMetrics)
+        }
+    }
+
+    @Test
+    fun `a retained sibling with insufficient build work withholds its gains`() {
+        val model = triangleProbeModel()
+        RevisedSimplex(model, refactorUpdateLimit = 1).use { parent ->
+            assertNotNull(parent.solve())
+            val grant = 1_200L
+            var spent = 0L
+            var completed = 0
+            var finalSolve: LpProbeNumerical? = null
+
+            val gains = parent.directionalGains(model, intArrayOf(0), longArrayOf(0L), grant, ExecutionControl.Never) {
+                spent += it.work
+                completed += it.completed
+                it.numerical?.let { solve -> finalSolve = solve }
+            }
+
+            assertNull(gains)
+            assertEquals(1, completed)
+            val sibling = assertNotNull(finalSolve)
+            assertEquals(LpFloatTermination.WORK, sibling.termination)
+            assertEquals(1, sibling.pivots)
+            assertEquals(0L, sibling.factorEntriesBuilt)
+            assertTrue(spent in 1L..grant)
+        }
+    }
+
+    @Test
+    fun `a measured sibling rebuild releases unused entry work`() {
+        val model = triangleProbeModel()
+        RevisedSimplex(model, refactorUpdateLimit = 1).use { parent ->
+            assertNotNull(parent.solve())
+            val grant = 1_260L
+            var spent = 0L
+            var finalSolve: LpProbeNumerical? = null
+
+            val gains = parent.directionalGains(model, intArrayOf(0), longArrayOf(0L), grant, ExecutionControl.Never) {
+                spent += it.work
+                it.numerical?.let { solve -> finalSolve = solve }
+            }
+
+            assertEquals(LpDirectionalGain(1.5, 0.5), assertNotNull(gains).single())
+            val sibling = assertNotNull(finalSolve)
+            assertTrue(sibling.factorEntriesBuilt in 1L until sibling.entryLimit)
+            assertTrue(spent in 1L..grant)
+        }
+    }
+
+    @Test
     fun `funded parent values reduce complete query work without changing values`() {
         for (rowScale in listOf(1L, 1_000_000L)) {
             val n = 12
@@ -272,11 +338,8 @@ class LpDirectionalProbeFundingTest {
 
     @Test
     fun `a shared allowance admits a first child requiring a larger numerical grant`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        val model = assertNotNull(state.ownerWorkingModel())
+        val model = triangleProbeModel()
+        val state = assertNotNull(model.exactState)
         RevisedSimplex(model).use { parent ->
             val point = assertNotNull(parent.solve())
             val probes = LpDirectionalProbes(state, point.basis, 4.5,
@@ -314,6 +377,14 @@ class LpDirectionalProbeFundingTest {
             assertTrue(spent in 1L..6_000L)
             assertEquals(4.5, assertNotNull(parent.resolveBounds()).objective, 1e-7)
         }
+    }
+
+    private fun triangleProbeModel(): LpModel {
+        val builder = LpBuilder()
+        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
+        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        return assertNotNull(state.ownerWorkingModel())
     }
 
     @Test

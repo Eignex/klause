@@ -289,6 +289,7 @@ internal class RevisedSimplex(
 
     private val basicValueCache = SimplexBasicValues()
     private var pendingProbeValues = false
+    private var probeRefactorWork = 0L
 
     private val work = solveControl.work
 
@@ -646,7 +647,26 @@ internal class RevisedSimplex(
         for (t in 0 until m) nnzB += columnNnz(basicVar[t])
         // The entries the elimination reads, not the fill it produces.
         work.add(nnzB)
-        val solver = solver()
+        val entryHold = work.hold(probeRefactorWork)
+        var entryWork = probeRefactorWork
+        try {
+            val solver = solver()
+            refactorUsing(solver) { measured ->
+                if (entryHold != 0L && measured && basisLifecycle.factorized) {
+                    val installed = solver.nnz.toLong()
+                    if (installed !in 0L..probeRefactorWork) throw LpWorkExhausted()
+                    entryWork = installed
+                }
+            }
+        } finally {
+            work.settle(entryHold, entryWork)
+        }
+    }
+
+    private inline fun refactorUsing(
+        solver: BasisSolver,
+        recordEntryWork: (Boolean) -> Unit,
+    ): SimplexBasisRefactor {
         val buildBefore = operationWork(solver)
         try {
             basisLifecycle.factorized = try {
@@ -679,7 +699,7 @@ internal class RevisedSimplex(
                     repairCallbackFailure = control.callbackFailure
                     if (repairStop != null) observations.termination = repairTermination()
                 }
-                return@profiled when (recovery) {
+                return when (recovery) {
                     is BasisRecoveryResult.Failed -> {
                         numericalFailure = true
                         if (recovery.decline == BasisRepairDecline.CANCELLED) {
@@ -700,13 +720,14 @@ internal class RevisedSimplex(
             basisLifecycle.columns = basicVar.copyOf()
             basisLifecycle.unitRows = IntArray(m) { -1 }
             recordFactorization(solver, basisChanged = false)
-            return@profiled SimplexBasisRefactor.UNCHANGED
+            return SimplexBasisRefactor.UNCHANGED
         } finally {
             val buildAfter = operationWork(solver)
             val measured = if (buildBefore == null || buildAfter == null ||
                 buildAfter.refactorization.attempts <= buildBefore.refactorization.attempts
             ) null else operationDelta(buildBefore, buildAfter) { it.refactorization.mergedWith(it.repair) }
             if (measured == null) observations.basisBuildUnmeasured++ else observations.basisBuildWork += measured
+            recordEntryWork(measured != null)
             if (buildBefore != null && buildAfter != null) {
                 observations.basisBuildDeclines += maxOf(0L,
                     buildAfter.refactorization.declines - buildBefore.refactorization.declines) + maxOf(0L,
@@ -2277,10 +2298,11 @@ internal class RevisedSimplex(
         }.run(columns, splits, allowance - scan, token, observe)
     }
 
-    internal fun boundProbeWork(allowance: Long) {
-        require(allowance > 0L)
+    internal fun boundProbeWork(allowance: Long, refactorWork: Long = 0L) {
+        require(allowance > 0L && refactorWork >= 0L)
         check(activeSolve == null) { "LP solve is suspended" }
         solveControl.strictProbeWorkLimit = allowance
+        probeRefactorWork = refactorWork
     }
 
     override fun directionalValues(
