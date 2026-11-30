@@ -32,6 +32,7 @@ import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.IncumbentProximity
+import com.eignex.klause.solver.pipeline.JointRepairNeighborhood
 import com.eignex.klause.solver.pipeline.LinearAuthorityInvocation
 import com.eignex.klause.solver.pipeline.OpenTheorySolveState
 import com.eignex.klause.solver.pipeline.SourceAttachment
@@ -51,6 +52,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.times
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -62,13 +64,16 @@ internal object PrivateCompanionFrameReplay {
     private const val PIN_SHA = "764bf08c95902b0682beb86a7a92d3498072957d7a6448114df46fd36e07334e"
     private const val CENTER = "1001001011011101111101111011110110101111101111111100111"
     private const val ASPIRATION = "5105731590215866269/8796093022208000"
+    private const val SELECTOR_EXPANSION = "selector-expansion"
     private val cutoff = BigFraction.of(bigIntOf(2553121107218655L), bigIntOf(4398046511104L))
 
     @JvmStatic
     fun main(args: Array<String>) {
         configureLabPaths()
         val out = File(requireNotNull(System.getenv("OUT"))).apply { mkdirs() }
-        require(args.size <= 1 && args.all { it in setOf("fixed-poses", "fixed-poses-sparse", "single-pin-neighbors") })
+        require(args.size <= 1 && args.all {
+            it in setOf("fixed-poses", "fixed-poses-sparse", "single-pin-neighbors", SELECTOR_EXPANSION)
+        })
         val reference = Catalog.uncapped("miplib3").problems.single { it.name == "egout" }
         val bytes = CorpusFiles.open(CorpusFetcher.resolve(reference.source)).use { it.readNBytes(1_048_577) }
         inspect(bytes, out, fixedPoseMode = args.singleOrNull())
@@ -124,7 +129,8 @@ internal object PrivateCompanionFrameReplay {
         val neighbors = fixedPoseMode == "single-pin-neighbors"
         if (fixedPoseMode != null) {
             require(frameDigest == "566284096c771be87d94fcd0daa0cdce9260c786d305f347304ab284720e70e4")
-            val binaryIds = if (neighbors) CENTER.indices.toList() else listOf(0, 14)
+            val binaryIds = if (neighbors || fixedPoseMode == SELECTOR_EXPANSION) CENTER.indices.toList()
+            else listOf(0, 14)
             for (id in binaryIds) requireBinary(working, id)
         }
         out.resolve("working-frame.txt").writeText(frame)
@@ -151,6 +157,10 @@ internal object PrivateCompanionFrameReplay {
             put("optimalityAbsoluteTolerance", "1/10000000")
             put("optimalityRelativeTolerance", "1/10000")
         }.toString())
+        if (fixedPoseMode == SELECTOR_EXPANSION) {
+            runExpansion(out, working, receiving, center, request, stop, originalCheck, prepared.reconstruct)
+            return
+        }
         if (fixedPoseMode != null) {
             val changedPins: List<SourceCoordinate?> = if (neighbors) pins.keys.toList() else listOf(null)
             val funding: SourceLpFunding? = if (neighbors) poseFunding(request) else null
@@ -161,9 +171,21 @@ internal object PrivateCompanionFrameReplay {
                             val admissionClosed = funding?.exhausted == true ||
                                 System.nanoTime() - started >= 26_000_000_000L
                             if (neighbors && admissionClosed) return
-                            result.appendLine(runPose(receiving, center, request, stop, value0, value14,
+                            val fixed = receiving.scope.condition.lower.toMutableMap()
+                            changedPin?.let { fixed[it] = BigFraction.ONE - fixed.getValue(it) }
+                            fixed[integerCoordinate(0)] = BigFraction.ofLong(value0)
+                            fixed[integerCoordinate(14)] = BigFraction.ofLong(value14)
+                            val label = buildJsonObject {
+                                put("integer0", value0)
+                                put("integer14", value14)
+                                changedPin?.let {
+                                    put("changedPin", it.id)
+                                    put("changedPinValue", fixed.getValue(it).toString())
+                                }
+                            }
+                            result.appendLine(runPose(receiving, center, request, stop, fixed, label,
                                 originalCheck, prepared.reconstruct, sparse = fixedPoseMode != "fixed-poses",
-                                changedPin = changedPin, sharedFunding = funding))
+                                sharedFunding = funding))
                             result.flush()
                         }
                     }
@@ -181,6 +203,104 @@ internal object PrivateCompanionFrameReplay {
             }
         }
     }
+
+    private fun runExpansion(
+        out: File,
+        working: SourceProofContext,
+        receiving: SourceProofContext,
+        center: Sample,
+        request: SourceExecutionRequest,
+        stop: ExecutionControl,
+        originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
+        lift: (Sample) -> Sample,
+    ) {
+        val funding: SourceLpFunding = poseFunding(request)
+        funding.grant(20_000_000L)
+        val budget = SourceLpBudget(maxOperations = request.theory.sourceLpOperations, funding = funding)
+        val construction = object : ExecutionControl() {
+            override fun isCancelled(): Boolean = stop() || funding.paused
+            override fun deadline() = stop.deadline()
+            override val accounting = WorkMeter { units -> budget.observe(preparation = units) }
+        }
+        val selector = requireNotNull(JointRepairNeighborhood.prepare(
+            working, center.numIntVars, center.numRealVars, construction, privateObjective = true))
+        // Root rank is unavailable without the archived LP point. Selection uses the root coordinate.
+        val root = (0 until selector.advisoryRoots).single { selector.advisoryRoot(it) == 14 }
+        val coordinates = center.ints.map { BigFraction.ofLong(it) }
+        val pair = selector.advisoryNeighborhood(coordinates, root, cutoff, budget, stop)
+            as JointRepairNeighborhood.AdvisorySelection.Ready
+        require(pair.kind == JointRepairNeighborhood.AdvisorySelection.Kind.Pair && !pair.closed)
+        require(pair.condition.lower.toSourcePins().entries.toList() == receiving.scope.condition.lower.entries.toList())
+        require(pair.condition.upper == pair.condition.lower && pair.condition.bools.isEmpty() &&
+            pair.condition.cutoff == cutoff && selector.visitedEntries == 421L)
+        val pairVisits = selector.visitedEntries
+        val expansion = selector.advisoryNeighborhood(coordinates, root, cutoff, budget, stop,
+            expand = true, previous = pair.condition)
+        val condition = (expansion as? JointRepairNeighborhood.AdvisorySelection.Ready)?.condition
+        val free = coordinates.indices.filter { condition != null && it !in condition.lower }
+        val released = free.filter { it in pair.condition.lower }
+        val repinned = condition?.lower?.keys.orEmpty().filter { it !in pair.condition.lower }
+        val selected = expansion is JointRepairNeighborhood.AdvisorySelection.Ready && released.isNotEmpty()
+        out.resolve("selection.json").writeText(buildJsonObject {
+            put("rootCoordinate", 14)
+            put("archivedRootIndex", 0)
+            put("replayRootIndex", root)
+            put("pairVisits", pairVisits)
+            put("expansionVisits", selector.visitedEntries - pairVisits)
+            when (expansion) {
+                is JointRepairNeighborhood.AdvisorySelection.Ready -> {
+                    put("disposition", if (selected) "selected" else "repeated-or-narrower")
+                    put("kind", expansion.kind.name)
+                    put("closed", expansion.closed)
+                }
+                is JointRepairNeighborhood.AdvisorySelection.Declined -> {
+                    put("disposition", expansion.limit.name)
+                    put("row", expansion.row)
+                    put("column", expansion.column)
+                    put("peer", expansion.peer)
+                    put("declinedFreePrefix", JsonArray(expansion.freed.map(::JsonPrimitive)))
+                }
+                JointRepairNeighborhood.AdvisorySelection.Unavailable -> put("disposition", "unavailable")
+            }
+            put("free", JsonArray(free.map(::JsonPrimitive)))
+            put("releasedArchivedPins", JsonArray(released.map(::JsonPrimitive)))
+            put("repinnedArchivedFree", JsonArray(repinned.map(::JsonPrimitive)))
+            put("remainingPins", condition?.lower?.entries?.joinToString(",") { (id, value) -> "$id=$value" })
+            put("fundedWork", funding.spent)
+            put("fundedAllocation", funding.allocated)
+        }.toString())
+        if (condition == null || released.size < 2) return
+        require(condition.cutoff == cutoff && condition.bools.isEmpty() && condition.upper == condition.lower &&
+            condition.lower.all { (id, value) -> coordinates[id] == value })
+        val pins = condition.lower.toSourcePins()
+        val expanded = working.atScope(working.scope.copy(condition = SourceCondition(lower = pins, upper = pins)))
+        out.resolve("expanded-query.json").writeText(
+            runArm(working, expanded, center, request, stop, cuts = false, repeat = 0, originalCheck, lift))
+        if (free.size > IncumbentProximity.radius(center.numIntVars)) return
+        out.resolve("expanded-poses.jsonl").bufferedWriter().use { report ->
+            for (mask in 0 until (1 shl free.size)) {
+                if (funding.exhausted || stop()) break
+                val fixed = pins.toMutableMap()
+                for ((position, id) in free.withIndex()) {
+                    fixed[integerCoordinate(id)] = BigFraction.ofLong((mask shr position and 1).toLong())
+                }
+                val label = buildJsonObject {
+                    put("mask", mask)
+                    put("flippedArchivedPins", JsonArray(released.filter { id ->
+                        fixed.getValue(integerCoordinate(id)) != pair.condition.lower.getValue(id)
+                    }.map(::JsonPrimitive)))
+                }
+                report.appendLine(runPose(expanded, center, request, stop, fixed, label, originalCheck, lift,
+                    sparse = true, sharedFunding = funding))
+                report.flush()
+            }
+        }
+    }
+
+    private fun integerCoordinate(id: Int): SourceCoordinate = SourceCoordinate(SourceCoordinate.Kind.Integer, id)
+
+    private fun Map<Int, BigFraction>.toSourcePins(): Map<SourceCoordinate, BigFraction> =
+        mapKeys { (id, _) -> integerCoordinate(id) }
 
     private fun runArm(
         working: SourceProofContext,
@@ -211,7 +331,8 @@ internal object PrivateCompanionFrameReplay {
         val authority = LinearAuthority(budget, retainLp = true, aggregateCuts = params.sourceAggregateCuts)
         val checksStarted = System.nanoTime()
         val consultations = mutableListOf<String>()
-        val verification = SourceEvidenceVerifier(working.withLinearAuthority())
+        val verification = SourceEvidenceVerifier(query.withLinearAuthority())
+        val publicationVerifier = SourceEvidenceVerifier(working.withLinearAuthority())
         val search = LinearAuthorityInvocation(query, params, state = state, borrowedAuthority = authority,
             boundOrdered = true, guidance = true, funding = funding, cuts = cuts, useSourceGap = false,
             guideIncumbent = false, proximityCenter = center, proximityRounding = true,
@@ -251,9 +372,10 @@ internal object PrivateCompanionFrameReplay {
                             budget.observe(boundCertification = units)
                         }
                     }
-                    val evidence = SourceEvidence(working.scope, SourceClaim.Witness(sample),
-                        SourceDerivation.SourceWitness)
-                    workingCheck = verification.verify(evidence, checking)
+                    val evidence = SourceEvidence(query.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
+                    val queryCheck = verification.verify(evidence, checking)
+                    workingCheck = if (queryCheck == SourceEvidenceCheck.Checked)
+                        publicationVerifier.verify(evidence.copy(scope = working.scope), checking) else queryCheck
                     originalChecked = workingCheck == SourceEvidenceCheck.Checked && value < cutoff &&
                         originalCheck(sample, value, checking) && !checking()
                     publicationNanos = System.nanoTime() - checkStarted
@@ -354,12 +476,11 @@ internal object PrivateCompanionFrameReplay {
         center: Sample,
         request: SourceExecutionRequest,
         containingStop: ExecutionControl,
-        value0: Long,
-        value14: Long,
+        pins: Map<SourceCoordinate, BigFraction>,
+        label: JsonObject,
         originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
         lift: (Sample) -> Sample,
         sparse: Boolean,
-        changedPin: SourceCoordinate?,
         sharedFunding: SourceLpFunding?,
     ): String {
         val started = System.nanoTime()
@@ -369,10 +490,6 @@ internal object PrivateCompanionFrameReplay {
         val startAllocation = funding.allocated
         val budget = SourceLpBudget(maxOperations = request.theory.sourceLpOperations, funding = funding)
         funding.grant(funding.remainingWork)
-        val pins = receiving.scope.condition.lower.toMutableMap()
-        changedPin?.let { pins[it] = BigFraction.ONE - pins.getValue(it) }
-        pins[SourceCoordinate(SourceCoordinate.Kind.Integer, 0)] = BigFraction.ofLong(value0)
-        pins[SourceCoordinate(SourceCoordinate.Kind.Integer, 14)] = BigFraction.ofLong(value14)
         require(pins.size == center.numIntVars)
         val condition = receiving.scope.condition.copy(lower = pins, upper = pins)
         val preparationCharge = 1L + condition.coordinateRestrictionCount
@@ -434,12 +551,7 @@ internal object PrivateCompanionFrameReplay {
         val checkNanos = System.nanoTime() - checkStarted
         val lifted = if (originalChecked) lift(requireNotNull(sample)) else null
         return buildJsonObject {
-            put("integer0", value0)
-            put("integer14", value14)
-            changedPin?.let {
-                put("changedPin", it.id)
-                put("changedPinValue", pins.getValue(it).toString())
-            }
+            label.forEach { (name, value) -> put(name, value) }
             put("queryPrepared", query != null)
             put("route", if (sparse) "sparse" else "dense")
             put("consultations", consultations)
