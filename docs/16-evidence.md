@@ -217,6 +217,11 @@ Independent acceptance additionally needs original source bytes, declared semant
 caller conditions and actual claims. Runtime provenance or missing checker reports
 cannot substitute for mathematical verification.
 
+A retained rational objective bound can support a weaker bound in a covered
+region. This use checks the objective direction and strictness, the source revision
+and objective, and that the current restrictions imply the imported proof's
+restrictions. The imported bound is checked in its own scope.
+
 ---
 
 Previous: [15. Portfolio scheduling and workers](15-portfolio-scheduling.md) · [Contents](README.md) · Next: [17. Theory services and difference logic](17-theories.md)

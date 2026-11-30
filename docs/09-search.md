@@ -201,6 +201,17 @@ bounds, visiting unbounded alternatives first. It keeps both children of every
 split, including unresolved leaves. Improved checked incumbents reawaken those
 leaves for dominance closure. An ancestor bound can close a queued child after
 its derivation checks in the child's source scope, without another LP query.
+A learned infeasibility proof can imply the surviving bound at the current
+trail level. The atom registry checks the active path assertions directly to
+form the explanation. Replay restores the consequence under the same premises
+and can reuse the explanation while every premise is active. Both children
+remain in the coverage tree.
+A surviving alternative that needs a queue entry keeps its parent's tie-break
+order and takes its rank from the current checked bounds.
+Incumbent-relative proofs can close only whole regions to which their checked
+bound and cutoff apply. The proof index tests a bound anchor before matching
+the rest of the scope. Infeasibility units may have one missing bound and use
+two anchors when available.
 Replayed decisions charge the ordinary work and
 decision allowances; the retained queue is capped at 4,096 alternatives. A failed
 required check or exhausted queue allowance withholds completion.
@@ -219,6 +230,35 @@ retraction and numerical-owner release; they retain no point or proof. Feasible
 partial points supply no model or bound, so complete queries remain required.
 Preparation, numerical work and source checking
 share the containing cumulative source LP allowances.
+
+Numerical integer search can learn from a checked infeasibility proof or from a
+checked objective bound that reaches the incumbent. The traversal keeps the
+opening conditions, the Boolean substitution and the bound sides named by the
+proof. An index by bound side finds candidates before a queued region opens a
+numerical query. One comparison of the candidate restrictions identifies both
+complete matches and possible unit splits. The invocation restrictions are
+checked before a match publishes evidence. An objective-bound candidate keeps
+the cited premise identifiers and captures their rows on its first applicable
+lookup. Proofs that retain the full branch scope are discarded before
+collecting source premises for implicit pins. A retained candidate pays
+for a reduced-scope check over the cited source
+premises on that lookup. A successful check is reused on subsequent matches.
+The traversal closes a region that implies the retained scope. Two indexed
+sides keep an infeasibility proof visible when one integral bound is absent.
+Such a proof can partition the region once and close its proved child.
+The surviving child can close directly on a matching proof or reach a
+numerical query before an additional learned unit split applies. A checked
+objective bound closes a whole matching region for an incumbent it
+dominates. Infeasibility applies independently of the incumbent. Both
+proof kinds supply imports for the coverage tree.
+
+An infeasibility unit can retain a trail reason whose active named bounds,
+opening conditions and excluded alternative imply the checked proof scope.
+The traversal uses the full named prefix if these bounds cannot establish
+the scope, and checks that each cited literal is active on replay.
+The invocation reuses the source-session names when the same integer coordinate
+and threshold appear in different queued regions. The names carry the exact
+complementary predicates and remain valid across backtracking.
 
 Opt-in numerical refutation propagation names integer alternatives with source-bound
 atoms. At a Boolean-complete prefix, one missing integral restriction in a retained

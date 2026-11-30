@@ -34,7 +34,6 @@ import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
-import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchBranchProposal
 import com.eignex.klause.solver.search.SearchBrancher
@@ -49,8 +48,10 @@ import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
-import com.eignex.klause.solver.search.explainAtoms
+import com.eignex.klause.solver.search.explainFlatAtoms
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
@@ -81,8 +82,18 @@ internal class LinearAuthorityTraversal(
     private val useSourceGap: Boolean = true,
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
+    private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
+    nameLearnedBranches: Boolean = false,
+    private val trailLearnedUnits: Boolean = false,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
+    private val learnedBranchNames =
+        if (nameLearnedBranches && !propagateRefutations) {
+            MutableIntObjectMap<MutableMap<BigFraction, SearchTheoryAtom>>()
+        } else null
+    private var branchNameContext: SearchContext? = null
+
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
+    private val nameIntegerBranches = propagateRefutations || nameLearnedBranches
     private val gapEnabled = gap != null ||
         (useSourceGap && gapTolerance?.isExact == false)
 
@@ -109,6 +120,10 @@ internal class LinearAuthorityTraversal(
         LinearActiveRows(source, budget, composeBranches = composeBooleanBranches) else null
     private val refutations = if (useRefutationReuse || propagateRefutations)
         LinearRefutationReuse(source, budget, cancellation) else null
+    private val learning = budget.funding?.takeIf {
+        proofLearning != SourceProofLearning.Disabled && borrowedAuthority == null && refutations == null &&
+            source.coordinates.any { it.kind == SourceCoordinate.Kind.Integer }
+    }?.let { LinearProofLearning(source, budget, it, cancellation, ::observe) }
 
     // A callback without an explicit request receives the full projection.
     private val feedback = if (useSupportBranching || onNumericalFeedback != null) {
@@ -128,14 +143,31 @@ internal class LinearAuthorityTraversal(
     }
 
     override fun close() {
+        learnedBranchNames?.clear()
+        branchNameContext = null
         activeRows?.close()
         feedback?.detach(authority)
         refutations?.clear()
+        learning?.clear()
         if (ownsAuthority) authority.close()
     }
     private val root = CoverageNode(source.scope.condition)
     private val path = arrayListOf(0 to root)
     private val current: CoverageNode get() = path.last().second
+
+    fun inheritLearnedOrder(decision: SearchDecision): Boolean {
+        val alternative = (decision as? SearchDecision.Theory)?.decision
+        val upper = when (alternative) {
+            is IntegerAlternative -> alternative.upper
+            is RegisteredTheoryDecision -> (alternative.payload as? SourceBoundPredicate)?.sourceBound?.upper
+            else -> null
+        } ?: return false
+        val split = current.split as? CoverageSplit.Integer ?: return false
+        val child = if (upper) split.below else split.above
+        return child.learnedUnitSurvivor.also {
+            if (it) observe("numericalProofPriorityReused")
+        }
+    }
     private var queriedNode: CoverageNode? = null
     private var queriedSource: SourceProofContext? = null
     private val proofSource by lazy { source.withLinearAuthority() }
@@ -183,7 +215,7 @@ internal class LinearAuthorityTraversal(
             mapOf("numericalSupportConsultations" to it.consultations,
                 "numericalSupportSelections" to it.selections, "numericalSupportFallbacks" to it.fallbacks)
         }
-            ?: emptyMap()) + refutations?.observations().orEmpty()
+            ?: emptyMap()) + refutations?.observations().orEmpty() + learning?.observations().orEmpty()
 
     private fun observe(stage: String) {
         observations[stage] = (observations[stage] ?: 0L) + 1L
@@ -266,7 +298,7 @@ internal class LinearAuthorityTraversal(
         val child = when (decision) {
             is SearchDecision.Bool -> {
                 val id = Lit.variable(decision.literal)
-                if (propagateRefutations) {
+                if (nameIntegerBranches) {
                     if (source.coordinates.none { it.kind == SourceCoordinate.Kind.Boolean && it.id == id } ||
                         current.condition.bools[id] == Lit.isPositive(decision.literal)
                     ) return ComponentResult.Consistent
@@ -317,16 +349,22 @@ internal class LinearAuthorityTraversal(
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
-        if (!propagateRefutations) return ComponentResult.Consistent
+        if (!propagateRefutations && !trailLearnedUnits) return ComponentResult.Consistent
         while (!cancellation() && !pause()) {
             val node = current
             val replay = node.unit
             if (replay != null) {
-                if (!applyUnit(context, replay)) {
+                val cached = replay.explanation?.takeIf { activeUnitExplanation(context, replay.decision, it) }
+                val explanation = cached ?: unitExplanation(context, replay.decision)
+                if (explanation == null || !applyUnit(context, replay.decision, explanation)) {
                     if (cancellation() || budget.funding?.paused == true) break
                     return ComponentResult.Indeterminate
                 }
-                observe("numericalRefutationUnitReplays")
+                if (cached != null) {
+                    observe("numericalProofCachedExplanationReplays")
+                    if (replay.scoped) observe("numericalProofScopedTrailReplays")
+                }
+                observe(if (trailLearnedUnits) "numericalProofTrailReplays" else "numericalRefutationUnitReplays")
                 continue
             }
             if (node.pending || node.result != null || node.split != null ||
@@ -350,7 +388,7 @@ internal class LinearAuthorityTraversal(
             val rejected = if (exclusion.upper) split.below else split.above
             rejected.result = LinearAuthorityResult(evidence = exclusion.evidence)
             node.split = split
-            node.unit = survivor
+            node.unit = CoverageUnit(survivor, null)
             pending--
             observe("numericalClosedLeaves")
             observe("numericalRefutationUnitDeductions")
@@ -369,26 +407,122 @@ internal class LinearAuthorityTraversal(
     ): SearchExplanation? {
         if (path.size > 4096 || cancellation() || budget.funding?.paused == true) return null
         budget.observe(conflictCertification = 1L + path.size)
-        budget.funding?.charge(0L, 256L + 64L * path.size)
+        budget.funding?.charge(0L, 144L + 32L * path.size)
         if (cancellation() || budget.funding?.paused == true) return null
-        val premises = path.drop(1).map { SearchAtomPremise.Asserted(it.second.assertion ?: return null) }
-        return context.explainAtoms(SearchAtomPremise.All(premises), SearchDecision.Theory(conclusion))
+        val explanation = context.explainFlatAtoms(SearchDecision.Theory(conclusion), path.lastIndex) { index ->
+            if (index and 255 == 0 && cancellation()) null
+            else path[path.lastIndex - index].second.assertion
+        }
+        return explanation.takeUnless { cancellation() }
+    }
+
+    private fun scopedUnitExplanation(
+        context: SearchContext, conclusion: RegisteredTheoryDecision, required: SourceCondition,
+        missing: LinearProofLearning.Restriction,
+    ): SearchExplanation? {
+        val funding = budget.funding ?: return null
+        val opening = source.scope.condition
+        val work = 1L + required.coordinateRestrictionCount + required.integerRowStorageEntries
+        val bytes = 144L + 64L * required.coordinateRestrictionCount
+        // Leave the full-prefix reason affordable if no smaller named reason can be completed.
+        val attemptAndFallbackWork = work + required.coordinateRestrictionCount + 2L * path.size
+        val attemptAndFallbackBytes = bytes + 144L + 32L * path.size
+        if (path.lastIndex == 0 || cancellation() || attemptAndFallbackWork >= funding.availableWork ||
+            attemptAndFallbackBytes >= funding.remainingAllocation) return null
+        budget.observe(conflictCertification = work)
+        if (!opening.impliesBooleanAndRows(required)) return null
+        funding.charge(0L, bytes)
+        val needed = MutableLongObjectMap<BigFraction>()
+        fun side(coordinate: SourceCoordinate, upper: Boolean): Long =
+            2L * coordinate.id + if (upper) 1L else 0L
+        fun entails(actual: BigFraction, endpoint: BigFraction, upper: Boolean): Boolean =
+            if (upper) actual <= endpoint else actual >= endpoint
+        required.forEachNumericBound { coordinate, endpoint, upper ->
+            val root = opening.boundValue(coordinate, upper)
+            if (root != null && entails(root, endpoint, upper)) return@forEachNumericBound
+            if (coordinate.kind != SourceCoordinate.Kind.Integer) return null
+            // The conclusion negates the excluded integer side, so it supplies that side in the refutation.
+            if (coordinate == missing.coordinate && upper == missing.upper &&
+                entails(missing.endpoint, endpoint, upper)) return@forEachNumericBound
+            needed.put(side(coordinate, upper), endpoint)
+        }
+        val premises = ArrayList<SearchDecision>(needed.size)
+        for (index in path.lastIndex downTo 1) {
+            if (needed.size == 0) break
+            if (cancellation() || funding.availableWork <= 1L) return null
+            budget.observe(conflictCertification = 1L)
+            val split = path[index - 1].second.split as? CoverageSplit.Integer ?: continue
+            val child = path[index].second
+            val upper = child === split.below
+            if (!upper && child !== split.above) continue
+            val key = side(split.coordinate, upper)
+            val endpoint = needed[key] ?: continue
+            val actual = if (upper) split.threshold else split.threshold + BigFraction.ONE
+            if (!entails(actual, endpoint, upper)) continue
+            premises += child.assertion ?: continue
+            needed.remove(key)
+        }
+        if (needed.size != 0 || premises.size >= path.lastIndex || cancellation() ||
+            premises.size.toLong() >= funding.availableWork) return null
+        budget.observe(conflictCertification = premises.size.toLong())
+        return context.explainFlatAtoms(SearchDecision.Theory(conclusion), premises.size, premises::get)
+            ?.takeUnless { cancellation() }
+    }
+
+    private fun activeUnitExplanation(
+        context: SearchContext, conclusion: RegisteredTheoryDecision, explanation: SearchExplanation,
+    ): Boolean {
+        val literals = explanation.literals
+        if (literals.firstOrNull() != conclusion.literal || cancellation() || budget.funding?.paused == true) {
+            return false
+        }
+        budget.observe(conflictCertification = 1L + literals.size)
+        if (budget.funding?.paused == true) return false
+        for (index in 1 until literals.size) {
+            if (index and 255 == 0 && cancellation()) return false
+            val literal = literals[index]
+            if (context.boolValue(Lit.variable(literal)) != !Lit.isPositive(literal)) return false
+        }
+        return !cancellation()
     }
 
     private fun integerAtom(
         context: SearchContext, coordinate: SourceCoordinate, threshold: BigFraction,
     ): SearchTheoryAtom? {
-        if (cancellation() || budget.funding?.paused == true) return null
+        val funding = budget.funding
+        if (cancellation() || funding?.paused == true) return null
         // Registration is atomic; a spent grant pauses before the next node can query the source.
         budget.observe(conflictCertification = 1L)
-        budget.funding?.charge(0L, 384L)
+        val names = learnedBranchNames
+        if (names != null && branchNameContext !== context) {
+            names.clear()
+            branchNameContext = context
+        }
+        val thresholds = names?.get(coordinate.id)
+        thresholds?.get(threshold)?.let {
+            if (cancellation()) return null
+            observe("numericalProofReusedBranchNames")
+            return it
+        }
+        funding?.charge(0L, 384L)
         if (cancellation()) return null
-        return SourceBoundAtom.integerSplit(context,
-            listOf(SourceBoundTerm(SearchIntValue(coordinate.id), BigFraction.ONE)), threshold)
+        val atom = SourceBoundAtom.integerSplit(context,
+            listOf(SourceBoundTerm(SearchIntValue(coordinate.id), BigFraction.ONE)), threshold) ?: return null
+        if (names != null) {
+            val bytes = if (thresholds == null) 192L else 64L
+            if (funding?.reserveAllocation(bytes) != false) {
+                val stored = thresholds ?: HashMap<BigFraction, SearchTheoryAtom>().also {
+                    names.put(coordinate.id, it)
+                }
+                stored[threshold] = atom
+            }
+        }
+        return atom
     }
 
-    private fun applyUnit(context: SearchContext, survivor: RegisteredTheoryDecision): Boolean {
-        val explanation = unitExplanation(context, survivor) ?: return false
+    private fun applyUnit(
+        context: SearchContext, survivor: RegisteredTheoryDecision, explanation: SearchExplanation,
+    ): Boolean {
         val split = current.split as? CoverageSplit.Integer ?: return false
         val atom = (survivor.payload as? SourceBoundPredicate)?.sourceBound ?: return false
         val child = if (atom.upper) split.below else split.above
@@ -409,7 +543,7 @@ internal class LinearAuthorityTraversal(
             updateGlobalBound()
             if (gapBound() != null && !cancellation()) return SearchNodeDisposition.Pause
         }
-        if (pause() || (propagateRefutations && budget.funding?.paused == true)) return SearchNodeDisposition.Pause
+        if (pause() || (nameIntegerBranches && budget.funding?.paused == true)) return SearchNodeDisposition.Pause
         if (current.unit != null) {
             if (propagate(context) !is ComponentResult.Consistent) return SearchNodeDisposition.Indeterminate
             if (cancellation()) return SearchNodeDisposition.Indeterminate
@@ -456,9 +590,16 @@ internal class LinearAuthorityTraversal(
         current.result?.let {
             return when {
                 it.evidence != null || current.coveredBound != null -> SearchNodeDisposition.Prune
-                current.split != null -> SearchNodeDisposition.Expand
+                current.split != null -> splitDisposition()
                 else -> SearchNodeDisposition.Indeterminate
             }
+        }
+        if (learning != null && !current.pending && current.split == null) {
+            val learned = learning.find(current.condition, allowUnit = !current.learnedUnitSurvivor) {
+                incumbent()?.second
+            }
+            if (cancellation()) return SearchNodeDisposition.Indeterminate
+            if (learned != null) applyLearned(learned, context)?.let { return it }
         }
         if (refutations != null && !current.pending && current.split == null) {
             refutations.find(current.condition, consume = true)?.let { evidence ->
@@ -517,7 +658,10 @@ internal class LinearAuthorityTraversal(
         val numericalFeedback = feedback?.consume(branch)?.also { onNumericalFeedback?.invoke(it) }
         val lateFeedback = feedback != null && feedback.lateCollections != lateBefore
         observe("numericalChecks")
-        result.evidence?.takeIf { it.claim == SourceClaim.Refutation }?.let { refutations?.retain(it) }
+        result.evidence?.takeIf { it.claim == SourceClaim.Refutation }?.let {
+            refutations?.retain(it)
+            learning?.retain(it)
+        }
         if (result.evidence?.claim == SourceClaim.Refutation) {
             authority.observeCutConsumption(result.cutConflictFamilies, "CONFLICT_PRUNE")
         }
@@ -536,9 +680,10 @@ internal class LinearAuthorityTraversal(
             val after = (bound.value as SourceValue.Rational).value
             val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
             val standing = incumbent()?.second
+            val reachesIncumbent = standing != null &&
+                if (minimizes) after >= standing else after <= standing
+            if (reachesIncumbent && result.evidence?.claim != SourceClaim.Refutation) learning?.retain(result.bound)
             if (result.evidence == null) {
-                val reachesIncumbent = standing != null &&
-                    if (minimizes) after >= standing else after <= standing
                 val comparison = when {
                     standing == null -> "WithoutIncumbent"
                     reachesIncumbent -> "ReachingIncumbent"
@@ -577,7 +722,7 @@ internal class LinearAuthorityTraversal(
             if (row != null && reserveSplit(256L + 128L * row.supportSize, required = false)) {
                 current.split = CoverageSplit.Aggregate(row, current.condition)
                 observe("numericalAggregateSplits")
-                return if (resourceStopped) SearchNodeDisposition.Pause else SearchNodeDisposition.Expand
+                return splitDisposition()
             }
             val candidate = if (supportBranching != null && numericalFeedback != null)
                 supportBranching.select(numericalFeedback, result.fractional, cancellation)
@@ -589,9 +734,7 @@ internal class LinearAuthorityTraversal(
             if (!reserveSplit()) return SearchNodeDisposition.Pause
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition)
             observe("numericalFractionalSplits")
-            return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
-                SearchNodeDisposition.Pause
-            else SearchNodeDisposition.Expand
+            return splitDisposition()
         }
         if (result.evidence != null) return SearchNodeDisposition.Prune
         val guarded = branch.premises.values.filter { it.integerPins.isNotEmpty() }
@@ -605,12 +748,81 @@ internal class LinearAuthorityTraversal(
                 if (!reserveSplit()) return SearchNodeDisposition.Pause
                 current.split = CoverageSplit.Integer(coordinate, threshold, current.condition)
                 observe("numericalIndicatorSplits")
-                return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
-                    SearchNodeDisposition.Pause
-                else SearchNodeDisposition.Expand
+                return splitDisposition()
             }
         }
         return SearchNodeDisposition.Indeterminate
+    }
+
+    private fun splitDisposition(): SearchNodeDisposition {
+        if (resourceStopped) return SearchNodeDisposition.Pause
+        if (nameIntegerBranches && current.split is CoverageSplit.Integer && budget.funding?.paused == true) {
+            observe("numericalNamedSplitGrantPauses")
+            return SearchNodeDisposition.Pause
+        }
+        return SearchNodeDisposition.Expand
+    }
+
+    private fun applyLearned(match: LinearProofLearning.Match, context: SearchContext): SearchNodeDisposition? {
+        if (cancellation()) return null
+        if (proofLearning == SourceProofLearning.Withheld) {
+            observe("numericalProofLearningWithheld")
+            return null
+        }
+        val missing = match.missing
+        val closed = if (missing == null) current else {
+            check(match.evidence.claim == SourceClaim.Refutation)
+            if (!reserveSplit(required = false)) return null
+            val threshold = if (missing.upper) missing.endpoint else missing.endpoint - BigFraction.ONE
+            val split = CoverageSplit.Integer(missing.coordinate, threshold, current.condition)
+            current.result = LinearAuthorityResult()
+            current.split = split
+            val survivor = if (missing.upper) split.above else split.below
+            survivor.learnedUnitSurvivor = true
+            if (missing.upper) split.below else split.above
+        }
+        val evidence = match.evidence
+        if (evidence.claim is SourceClaim.Bound) {
+            closed.result = LinearAuthorityResult(bound = evidence)
+            closed.coveredBound = evidence
+            if (closed === root) rootBound = evidence
+            observe("numericalIncumbentBoundClosures")
+        } else closed.result = LinearAuthorityResult(evidence = evidence)
+        pending--
+        checkNotNull(learning).consumed(match)
+        observe("numericalClosedLeaves")
+        if (missing == null) {
+            observe("numericalAvoidedQueries")
+            return SearchNodeDisposition.Prune
+        }
+        if (trailLearnedUnits && implyLearnedUnit(context, missing, evidence)) return beforeBranch(context)
+        return splitDisposition()
+    }
+
+    private fun implyLearnedUnit(
+        context: SearchContext, missing: LinearProofLearning.Restriction, evidence: SourceEvidence,
+    ): Boolean {
+        val origin = current
+        val split = origin.split as? CoverageSplit.Integer ?: return false
+        val atom = integerAtom(context, missing.coordinate, split.threshold) ?: return false
+        val survivor = if (missing.upper) atom.negative else atom.positive
+        if (context.boolValue(survivor.literal ushr 1) != null) return false
+        val required = if (evidence.claim == SourceClaim.Refutation) {
+            (evidence.derivation as? SourceDerivation.Import)?.evidence?.scope?.condition
+        } else null
+        val scoped = required?.let { scopedUnitExplanation(context, survivor, it, missing) }
+        val explanation = scoped ?: unitExplanation(context, survivor) ?: return false
+        if (!applyUnit(context, survivor, explanation)) {
+            if (current !== origin) path.removeAt(path.lastIndex)
+            return false
+        }
+        val bytes = 64L + 4L * explanation.literals.size
+        val retainedExplanation = explanation.takeIf { bytes <= MAX_RETAINED_COVERAGE_BYTES - retainedCoverageBytes }
+        if (retainedExplanation != null) retainedCoverageBytes += bytes
+        origin.unit = CoverageUnit(survivor, retainedExplanation, scoped != null)
+        if (scoped != null) observe("numericalProofScopedTrailExplanations")
+        observe("numericalProofTrailDeductions")
+        return true
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
@@ -618,6 +830,23 @@ internal class LinearAuthorityTraversal(
             return listOf(true, false).map { SearchDecision.Theory(AggregateAlternative(split.row, it)) }
         }
         val split = current.split as? CoverageSplit.Integer ?: return null
+        if (inheritBounds) {
+            val upper = when {
+                split.below.learnedUnitSurvivor &&
+                    split.above.result?.evidence?.claim == SourceClaim.Refutation -> true
+                split.above.learnedUnitSurvivor &&
+                    split.below.result?.evidence?.claim == SourceClaim.Refutation -> false
+                else -> null
+            }
+            if (upper != null) {
+                // The opposite child still contributes its refutation to global proof coverage.
+                observe("numericalProofRefutedSiblingSkipped")
+                val atom = if (nameIntegerBranches) integerAtom(context, split.coordinate, split.threshold) else null
+                val decision = atom?.let { if (upper) it.positive else it.negative }
+                    ?: IntegerAlternative(split.coordinate, split.threshold, upper)
+                return listOf(SearchDecision.Theory(decision))
+            }
+        }
         val preferUpper = if (guideIncumbent && !cancellation() &&
             (budget.funding?.availableWork ?: Long.MAX_VALUE) > 1L) {
             budget.observe(preparation = 1L)
@@ -628,7 +857,7 @@ internal class LinearAuthorityTraversal(
             } ?: false
         } else false
         if (preferUpper) observe("numericalIncumbentBranchPreferences")
-        if (propagateRefutations) {
+        if (nameIntegerBranches) {
             return integerAtom(context, split.coordinate, split.threshold)?.alternatives()?.let {
                 if (preferUpper) it.asReversed() else it
             }
@@ -746,9 +975,14 @@ private data class IntegerAlternative(
 
 private data class AggregateAlternative(val row: SourceInequality, val upper: Boolean) : SearchTheoryDecision
 
+private class CoverageUnit(
+    val decision: RegisteredTheoryDecision, val explanation: SearchExplanation?, val scoped: Boolean = false,
+)
+
 private class CoverageNode(val condition: SourceCondition) {
     var assertion: SearchDecision? = null
-    var unit: RegisteredTheoryDecision? = null
+    var unit: CoverageUnit? = null
+    var learnedUnitSurvivor = false
     var split: CoverageSplit? = null
     var result: LinearAuthorityResult? = null
     var coveredBound: SourceEvidence? = null

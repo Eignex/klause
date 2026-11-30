@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.search
 
-internal enum class LearnedKind { Clause, Pb, Integer, SourceRefutation }
+internal enum class LearnedKind { Clause, Pb, Integer, SourceRefutation, SourceCutoff }
 
 internal enum class LearnedStage { Constructed, Admitted, Asserted, Consumed, Retired }
 
