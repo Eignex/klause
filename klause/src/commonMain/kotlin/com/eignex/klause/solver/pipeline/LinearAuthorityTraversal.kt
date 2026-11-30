@@ -5,6 +5,7 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.LpNumericalCheckpoint
+import com.eignex.klause.lp.engine.LpNumericalRestore
 import com.eignex.klause.lp.optimization.LinearActiveRows
 import com.eignex.klause.lp.optimization.LinearApproach
 import com.eignex.klause.lp.optimization.LinearAuthority
@@ -614,11 +615,9 @@ internal class LinearAuthorityTraversal(
             if (reset != null && !current.pending && reset == (observations["numericalChecks"] ?: 0L) + 1L) {
                 val saved = numericalCheckpoint
                 numericalCheckpoint = null
-                check(authority.resetNumerical(saved, saved?.let {
-                    { restored ->
-                        observe(if (restored) "numericalReplayWarmRestored" else "numericalReplayWarmDeclined")
-                    }
-                })) { "No retained numerical state at the requested query" }
+                check(authority.resetNumerical(saved, ::observeWarmRestore)) {
+                    "No retained numerical state at the requested query"
+                }
                 resetNumericalBeforeQuery = null
                 observe("numericalReplayResets")
             }
@@ -812,6 +811,11 @@ internal class LinearAuthorityTraversal(
             numericalCheckpoint = checkpoint
             observe(if (checkpoint == null) "numericalReplayWarmCaptureDeclined" else "numericalReplayWarmSaved")
         }
+    }
+
+    private fun observeWarmRestore(result: LpNumericalRestore) {
+        observe("numericalReplayWarm${result.name}")
+        if (result != LpNumericalRestore.Restored) observe("numericalReplayWarmDeclined")
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {

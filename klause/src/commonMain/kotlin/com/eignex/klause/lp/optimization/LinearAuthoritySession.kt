@@ -19,6 +19,7 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpNumericalCheckpoint
+import com.eignex.klause.lp.engine.LpNumericalRestore
 import com.eignex.klause.lp.engine.LpProbeBranch
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpProjectionMeter
@@ -283,18 +284,18 @@ internal class LinearAuthoritySession(
         }
     }
 
-    fun captureNumericalCheckpoint(cancellation: ExecutionControl): LpNumericalCheckpoint? {
-        val funding = budget.funding ?: return null
-        return owner?.captureNumericalCheckpoint(cancellation) { work, bytes ->
-            if (work > funding.availableWork || !funding.reserveAllocation(bytes)) false else {
-                budget.observe(preparation = work)
-                true
-            }
-        }
-    }
+    fun captureNumericalCheckpoint(cancellation: ExecutionControl) =
+        owner?.captureNumericalCheckpoint(cancellation, ::reserveCheckpoint)
 
-    fun resetNumerical(checkpoint: LpNumericalCheckpoint?, observeWarm: ((Boolean) -> Unit)?) =
-        owner?.resetNumerical(checkpoint, observeWarm) == true
+    fun resetNumerical(checkpoint: LpNumericalCheckpoint?, observeWarm: (LpNumericalRestore) -> Unit) =
+        owner?.resetNumerical(checkpoint, ::reserveCheckpoint, observeWarm) == true
+
+    private fun reserveCheckpoint(work: Long, bytes: Long): Boolean {
+        val funding = budget.funding ?: return false
+        if (work >= funding.availableWork || !funding.reserveAllocation(bytes)) return false
+        budget.observe(preparation = work)
+        return true
+    }
 
     fun <T> withGuidance(cancellation: ExecutionControl, block: (ExecutionControl) -> T?): T? {
         val reservation = admission ?: return null

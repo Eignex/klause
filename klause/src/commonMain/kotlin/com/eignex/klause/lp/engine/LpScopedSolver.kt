@@ -10,6 +10,8 @@ import com.eignex.util.numbers.saturatedAdd
 
 internal class LpNumericalCheckpoint(val state: LpExactState, val basis: Basis)
 
+internal enum class LpNumericalRestore { Restored, LayoutDeclined, FundingDeclined, SeatsDeclined, FactorDeclined }
+
 @Suppress("TooGenericExceptionCaught") // Ownership boundaries preserve arbitrary primary and cleanup failures.
 internal class LpScopedSolver(
     initial: LpExactState,
@@ -32,7 +34,11 @@ internal class LpScopedSolver(
     internal val pointRecoveryCache = LpRefinementCache()
     private var trail = LpBoundTrail(initial)
     private var solver: RetainedLpSolver? = null
-    private class WarmPreparation(val checkpoint: LpNumericalCheckpoint, val observe: (Boolean) -> Unit)
+    private class WarmPreparation(
+        val checkpoint: LpNumericalCheckpoint,
+        val reserve: (Long, Long) -> Boolean,
+        val observe: (LpNumericalRestore) -> Unit,
+    )
     private var warmPreparation: WarmPreparation? = null
     private class PendingFloat(val cursor: LpSolveCursor<FloatLpResult?>, var allowance: LpFloatAllowance) {
         var reported = LpSolveMetrics()
@@ -131,14 +137,32 @@ internal class LpScopedSolver(
         }
         val warm = warmPreparation
         warmPreparation = null
-        val basis = warm?.checkpoint?.takeIf { it.state.sameMatrix(state) }?.basis
-        val prepared = prepared(state, token, warm = basis, workBudget = available)
+        if (warm != null) return prepareCheckpoint(warm, token, available)
+        solver = prepared(state, token, workBudget = available)?.first ?: return false
+        return true
+    }
+
+    private fun prepareCheckpoint(warm: WarmPreparation, token: ExecutionControl, available: Long): Boolean {
+        val saved = warm.checkpoint
+        val layout = saved.state.sameMatrix(state)
+        val size = state.model.numVars.toLong()
+        val rows = state.model.m.toLong()
+        val repairWork = 5L * size + 4L * rows
+        val paid = layout && (available <= 0L || repairWork < available) &&
+            warm.reserve(repairWork, 128L + 16L * size + 80L * rows)
+        val basis = if (paid) saved.basis.extended(saved.state.model, state.model) else null
+        val remaining = if (paid && available > 0L) available - repairWork else available
+        val prepared = prepared(state, token, warm = basis, workBudget = remaining)
         solver = prepared?.first
-        if (warm != null) {
-            warm.observe(basis != null && prepared != null &&
-                prepared.second.basicVars.contentEquals(basis.basicVars) &&
-                prepared.first.lastMetrics.warmStartRefactorizations > 0)
+        val result = when {
+            !layout -> LpNumericalRestore.LayoutDeclined
+            !paid -> LpNumericalRestore.FundingDeclined
+            basis == null -> LpNumericalRestore.SeatsDeclined
+            prepared != null && prepared.second.basicVars.contentEquals(basis.basicVars) &&
+                prepared.first.lastMetrics.warmStartRefactorizations > 0 -> LpNumericalRestore.Restored
+            else -> LpNumericalRestore.FactorDeclined
         }
+        warm.observe(result)
         return prepared != null
     }
 
@@ -680,12 +704,15 @@ internal class LpScopedSolver(
         return current.continuationBasis(view)?.let { LpNumericalCheckpoint(state, it) }
     }
 
-    fun resetNumerical(checkpoint: LpNumericalCheckpoint?, observeWarm: ((Boolean) -> Unit)?): Boolean {
+    fun resetNumerical(
+        checkpoint: LpNumericalCheckpoint?, reserve: (Long, Long) -> Boolean,
+        observeWarm: (LpNumericalRestore) -> Unit,
+    ): Boolean {
         requireAvailable()
         if (closed || solver == null) return false
         discardFloatProgress()
         retireNumerical()
-        warmPreparation = if (checkpoint == null) null else WarmPreparation(checkpoint, checkNotNull(observeWarm))
+        warmPreparation = checkpoint?.let { WarmPreparation(it, reserve, observeWarm) }
         return true
     }
 
