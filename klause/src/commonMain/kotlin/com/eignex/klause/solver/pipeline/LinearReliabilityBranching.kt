@@ -343,11 +343,13 @@ internal class LinearReliabilityBranching(
         val partial = ArrayList<LpDirectionalGain>(candidates.size)
         var charged = 0L
         var solveWork = 0L
+        var completedChildren = 0
         var stopAfterPair = false
         var decline: LpProbeDecline? = null
         val probeStop = ExecutionControl { token() || stopAfterPair }
         val complete = probe(candidates, childAllowance, probeStop, 0) { metrics ->
-            observeProbe(metrics)
+            observeDirectionalChild(metrics, "PairProbeChild" + (completedChildren + 1))
+            completedChildren += metrics.completed
             charged += metrics.work
             solveWork += metrics.solveWork
             metrics.gainSample?.let {
@@ -382,7 +384,9 @@ internal class LinearReliabilityBranching(
         fundedProbe(MIN_PROBE_WORK_PER_CANDIDATE, ProbeKind.Reference) { available, token ->
             var completedChildren = 0
             val gain = probe(listOf(baseline), available, token, REFERENCE_ROUNDOFF_ULPS) { metrics ->
-                observeReferenceChild(metrics, completedChildren)
+                val stage = if (completedChildren == 0) "ReferenceProbeFirst" else "ReferenceProbeSecond"
+                observeDirectionalChild(metrics, stage)
+                metrics.decline?.let { observe("ReferenceProbeDeclined" + it.name, 1L) }
                 completedChildren += metrics.completed
             }?.singleOrNull() ?: return@fundedProbe null
             if (token() || gain.down < 0.0 || gain.up < 0.0) return@fundedProbe null
@@ -392,21 +396,30 @@ internal class LinearReliabilityBranching(
             Forecast(value, value)
         }
 
-    private fun observeReferenceChild(metrics: LpProbeMetrics, completedChildren: Int) {
+    private fun observeDirectionalChild(metrics: LpProbeMetrics, stage: String) {
         observeProbe(metrics)
-        val stage = if (completedChildren == 0) "ReferenceProbeFirst" else "ReferenceProbeSecond"
         if (metrics.work > 0L) observe(stage + "Work", metrics.work)
+        if (metrics.preparationWork > 0L) observe(stage + "PreparationWork", metrics.preparationWork)
+        if (metrics.solveWork > 0L) observe(stage + "SolveWork", metrics.solveWork)
         if (metrics.completed > 0) observe(stage + "Completed", metrics.completed.toLong())
-        metrics.preflight?.stop?.let { observe(stage + "Preparation" + it.name, 1L) }
+        metrics.preflight?.let { preflight ->
+            observe(stage + "PreflightOfferedWork", preflight.offeredWork)
+            observe(stage + "PreflightWorkspaceWork", preflight.workspaceWork)
+            observe(stage + "PreflightScalarWork", preflight.scalarWork)
+            observe(stage + "PreflightFactorCopyWork", preflight.factorCopyWork)
+            observe(stage + "PreflightFactorCopyEntries", preflight.factorCopyEntries)
+            preflight.stop?.let { observe(stage + "Preparation" + it.name, 1L) }
+        }
         metrics.childFailure?.let { observe(stage + "Failure" + it.name, 1L) }
         if (metrics.rejectedGainUlps > 0L) observe(stage + "RejectedGainUlps", metrics.rejectedGainUlps)
         if (metrics.roundoffGain) observe(stage + "RoundoffGain", 1L)
         metrics.numerical?.let {
+            observe(stage + "NumericalWorkAllowance", it.workAllowance)
+            observe(stage + "NumericalBasisBuildWork", it.basisBuildWork)
             observe(stage + "Pivots", it.pivots.toLong())
             observe(stage + "Termination" + (it.termination?.name ?: "Unreported"), 1L)
         }
         metrics.decline?.let {
-            observe("ReferenceProbeDeclined" + it.name, 1L)
             observe(stage + "Declined" + it.name, 1L)
             if (metrics.numerical == null) observe(stage + "DeclinedWithoutNumericalStatus", 1L)
         }
