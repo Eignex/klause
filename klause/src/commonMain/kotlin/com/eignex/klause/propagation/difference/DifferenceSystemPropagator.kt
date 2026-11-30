@@ -101,6 +101,24 @@ internal class DifferenceSystemPropagator(
         val pending = IntArray(index.count)
     }
 
+    private class LinkedOrders(state: PropagationState) {
+        val trail = RevLong(state, 0L)
+        var serial = 0L
+        var forced = mutableListOf<DifferenceDiffnOrders.ForcedOrder>()
+        var sweep: DifferenceDiffnOrders.Sweep? = null
+        var version = -1
+        var depth = -1
+        var discoveredVersion = -1
+        var discoveredDepth = -1
+        var positiveDimensions = 0
+        var needsRescan = true
+
+        fun restart() {
+            sweep = null
+            needsRescan = true
+        }
+    }
+
     // A potential feasible for a set stays feasible for any subset, so only the pin cursor needs a trail.
     private class Session(
         numVertices: Int,
@@ -111,7 +129,7 @@ internal class DifferenceSystemPropagator(
         val guards: IntArray,
         var pins: GuardPins?,
         private val linkedSweepTrail: RevLong?,
-        val forcedOrders: MutableList<DifferenceDiffnOrders.ForcedOrder>?,
+        val orders: LinkedOrders?,
     ) {
         val graph = IncrementalDifferenceGraph(numVertices, tail, head, bound, hub)
         val pending = IntArrayList()
@@ -122,7 +140,6 @@ internal class DifferenceSystemPropagator(
         var assertVersion: Int = 0
         var sweptVersion: Int = -1
         var sweptDecisions: Int = -1
-        var positiveDimensions = 0
 
         private var linkedSweepSerial = 0L
         val linkedSweepRolledBack: Boolean get() = linkedSweepTrail?.let { it.value != linkedSweepSerial } ?: false
@@ -276,8 +293,8 @@ internal class DifferenceSystemPropagator(
         val session = (state.refPayload[factorId] as? Session) ?: run {
             val pins = booleanGuards?.takeIf { it.lastVariable < state.problem.numBoolVars }
                 ?.let { GuardPins(state, it) }
-            val linkedSweepTrail = if ((extentsByHead.isEmpty() && !diffnOrders.enabled) || state.incremental) null else RevLong(state, 0L)
-            val orders = if (!diffnOrders.enabled || state.incremental) null else ArrayList<DifferenceDiffnOrders.ForcedOrder>()
+            val linkedSweepTrail = if (extentsByHead.isEmpty() || state.incremental) null else RevLong(state, 0L)
+            val orders = if (!diffnOrders.enabled || state.incremental) null else LinkedOrders(state)
             Session(numVertices, tail, head, bound, hub, resolveGuards(state), pins, linkedSweepTrail, orders)
                 .also { state.refPayload[factorId] = it }
         }
@@ -285,24 +302,25 @@ internal class DifferenceSystemPropagator(
         val graph = session.graph
         if (!graph.usable) return true
         if (!syncGuardEdges(state, session)) return false
-        session.forcedOrders?.let { forced ->
-            diffnOrders.replay(state, forced)?.let { return failOrder(state, session, it) }
-        }
+        if (!propagateGraph(state, session)) return false
+        return propagateOrders(state, session)
+    }
+
+    private fun propagateGraph(state: PropagationState, session: Session): Boolean {
+        val graph = session.graph
         // A guard can return in the same pin slot while the bounds from its earlier sweep remain undone.
         val replayHeads = session.retractedSinceSweep || session.linkedSweepRolledBack
         // Completed heads need no revisit on descent while their asserted paths and implied pins survive.
         val descended = state.numDecisions >= session.sweptDecisions
         val changed = session.assertVersion != session.sweptVersion
-        val positivity = if (session.forcedOrders == null) 0 else diffnOrders.positiveCount(state)
-        val newPositivity = positivity != session.positiveDimensions
-        if (!changed && descended && !replayHeads && !newPositivity && session.heads.isEmpty()) {
+        if (!changed && descended && !replayHeads && session.heads.isEmpty()) {
             session.newTails.clear()
             return true
         }
         // At most one sweep per decision, since the fixpoint wakes this propagator many times per node.
         // Deferring a refutation never drops it: the edge stays open for the Boolean layer. Assertion and
         // retraction stay eager because a negative cycle must be seen on the trail that produced it.
-        if (state.numDecisions == session.sweptDecisions && !replayHeads && !newPositivity) return true
+        if (state.numDecisions == session.sweptDecisions && !replayHeads) return true
         if (changed || !descended || replayHeads) {
             // A route through the constant can shorten outside row-only reachability, so it widens the
             // scheduled heads. Undo can release bounds and implied guards on a sibling at the same depth.
@@ -318,20 +336,43 @@ internal class DifferenceSystemPropagator(
             session.sweptVersion = session.assertVersion
         }
         session.sweptDecisions = state.numDecisions
-        if (!session.heads.isEmpty() || session.forcedOrders != null) session.recordLinkedSweep()
+        if (!session.heads.isEmpty()) session.recordLinkedSweep()
         return try {
-            if (!refuteOpenEdges(state, session)) return false
-            val forced = session.forcedOrders ?: return true
-            val conflict = diffnOrders.discover(state, graph, session.guards, forced)
-            session.positiveDimensions = positivity
-            if (conflict == null) return true
-            failOrder(state, session, conflict)
+            refuteOpenEdges(state, session)
         } catch (interrupted: FinitePropagationInterrupted) {
             // A charged query may stop after dequeuing a head. Reschedule from the surviving assertions.
             session.sweptVersion = -1
             session.sweptDecisions = -1
             throw interrupted
         }
+    }
+
+    private fun propagateOrders(state: PropagationState, session: Session): Boolean {
+        val orders = session.orders ?: return true
+        val version = session.assertVersion
+        val depth = state.numDecisions
+        // A suspended path refers to one graph and trail. A narrowed domain at that trail keeps its premises true.
+        if (orders.trail.value != orders.serial || depth < orders.depth) orders.restart()
+        if (orders.sweep != null && (orders.version != version || orders.depth != depth)) orders.restart()
+        val sweep = orders.sweep ?: run {
+            val rescan = orders.needsRescan || (orders.discoveredVersion != version && orders.discoveredDepth != depth)
+            orders.version = version
+            orders.depth = depth
+            orders.trail.set(++orders.serial)
+            diffnOrders.sweep(state, session.graph, session.guards, orders.forced, orders.positiveDimensions, rescan)
+                .also { orders.sweep = it }
+        }
+        sweep.advance(state)
+        orders.sweep = null
+        orders.needsRescan = false
+        if (sweep.discovered) {
+            orders.discoveredVersion = version
+            orders.discoveredDepth = depth
+            orders.positiveDimensions = sweep.positiveCount
+            orders.forced = sweep.forced
+        }
+        val conflict = sweep.conflict ?: return true
+        return failOrder(state, session, conflict)
     }
 
     private fun failOrder(state: PropagationState, session: Session, reason: IntArray): Boolean {
@@ -377,6 +418,7 @@ internal class DifferenceSystemPropagator(
             } else {
                 session.graph.retract(e)
                 session.retractedSinceSweep = true
+                session.orders?.restart()
             }
         }
     }
@@ -424,6 +466,7 @@ internal class DifferenceSystemPropagator(
             if (!graph.isActive(e) || asserted(state, session, e)) continue
             graph.retract(e)
             session.retractedSinceSweep = true
+            session.orders?.restart()
         }
     }
 

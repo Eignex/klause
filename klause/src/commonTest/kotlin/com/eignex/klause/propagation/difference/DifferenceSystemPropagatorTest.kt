@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation.difference
 
+import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.formats.flatzinc.FlatZincProgram
@@ -30,9 +31,50 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DifferenceSystemPropagatorTest {
+    @Test
+    fun `a suspended rectangle path should resume before a short root slice ends again`() {
+        val pathLength = 96
+        val input = parseFlatZinc(buildString {
+            for (box in 1..2) {
+                appendLine("var 0..100: x$box;")
+                appendLine("var 0..1: y$box;")
+                appendLine("var 0..104: right$box;")
+                appendLine("var 0..5: top$box;")
+                appendLine("var 2..4: w$box;")
+                appendLine("var 2..4: h$box;")
+            }
+            for (step in 0..pathLength) appendLine("var 0..104: path$step;")
+            for (box in 1..2) {
+                appendLine("constraint int_lin_eq([1,1,-1],[x$box,w$box,right$box],0);")
+                appendLine("constraint int_lin_eq([1,1,-1],[y$box,h$box,top$box],0);")
+            }
+            appendLine("constraint fzn_diffn([x1,x2],[y1,y2],[w1,w2],[h1,h2]);")
+            appendLine("constraint int_lin_le([1,-1],[path0,right1],0);")
+            for (step in 1..pathLength) appendLine("constraint int_lin_le([1,-1],[path$step,path${step - 1}],0);")
+            appendLine("constraint int_lin_le([1,-1],[x2,path$pathLength],-1);")
+            appendLine("solve satisfy;")
+        })
+        val base = input.problem
+        val fragment = assertNotNull(differenceFragmentOf(base.factors, base.numIntVars, base.intBounds))
+        val difference = DifferenceSystem(fragment.edges.filterNot(DifferenceEdge::domainBound))
+        val problem = Problem(0, base.numIntVars, base.declaredIntDomains, base.factors + difference)
+        val state = PropagationState(problem, Assumptions.None)
+        state.beginRootFixpoint().forEach { }
+
+        for (slice in 0 until 32) {
+            if (!state.rootFixpointPending) break
+            var polls = 0
+            assertNull(state.advanceRootFixpoint(ExecutionControl { ++polls >= 2 }))
+        }
+
+        assertFalse(state.rootFixpointPending)
+        assertEquals(2L, state.intDomains[input.intVarsByName.getValue("x1")].min)
+    }
+
     @Test
     fun `a cycle of linked rectangle orders should conflict without traversing the origin span`() {
         val source = buildString {

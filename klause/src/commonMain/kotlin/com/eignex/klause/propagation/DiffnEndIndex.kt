@@ -50,6 +50,7 @@ internal class DiffnEndIndex {
         val vars = row.vars
         if (vars.size == 3) {
             val sum = readSum(factorId, row) ?: return
+            // Origins are registered for the whole source before any end definition is admitted.
             if (sum.end in origins || (sum.first !in origins && sum.second !in origins)) return
             sums.getOrPut(key(sum.first, sum.second)) { sum }
             return

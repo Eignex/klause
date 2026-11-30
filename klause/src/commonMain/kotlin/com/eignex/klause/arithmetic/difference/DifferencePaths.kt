@@ -115,27 +115,66 @@ internal fun differenceShortestPaths(
             accounting?.charge(1)
             if (stop()) return DifferencePathCompletion.Abandoned.also { scratch.completion = it }
             val edge = edges.adjacencyEdge[visit]
-            if (!active[edge] || skipped?.get(edge) == true) continue
-            if (edges.weight[edge] == Long.MIN_VALUE) return DifferencePathCompletion.Declined
-            val target = edges.target[edge]
-            if (scratch.settled(target)) continue
-            val first = addExactOrNull(potential[source], edges.weight[edge])
-                ?: return DifferencePathCompletion.Declined
-            val reduced = subExactOrNull(first, potential[target])
-                ?: return DifferencePathCompletion.Declined
-            if (reduced < 0L) return DifferencePathCompletion.Declined
-            val candidate = addExactOrNull(scratch.distance[source], reduced)
-                ?: return DifferencePathCompletion.Declined
-            if (scratch.reached(target) && candidate >= scratch.distance[target]) continue
-            scratch.reach(target)
-            scratch.distance[target] = candidate
-            scratch.predecessor[target] = edge
-            scratch.heap.push(target, candidate, stop)
+            if (!scratch.relaxPathEdge(edges, potential, source, edge, active, skipped, stop)) {
+                return DifferencePathCompletion.Declined
+            }
         }
     }
     val result = if (stop()) DifferencePathCompletion.Abandoned else DifferencePathCompletion.Completed
     scratch.completion = result
     return result
+}
+
+// The caller owns the suspension boundary and invalidates the iterator before changing the graph.
+internal suspend fun SequenceScope<Unit>.differenceSinglePathSteps(
+    edges: DifferencePathEdges,
+    active: BooleanArray,
+    potential: LongArray,
+    origin: Int,
+    endpoint: Int,
+    scratch: DifferencePathScratch,
+    skipped: BooleanArray,
+) {
+    yield(Unit)
+    val stop = ExecutionControl.Never
+    scratch.begin(origin, intArrayOf(endpoint), stop)
+    var reached = false
+    while (!scratch.heap.isEmpty() && !reached) {
+        yield(Unit)
+        val source = scratch.heap.pop()
+        reached = scratch.settle(source)
+        for (visit in edges.adjacencyStart[source] until edges.adjacencyStart[source + 1]) {
+            yield(Unit)
+            val edge = edges.adjacencyEdge[visit]
+            if (!scratch.relaxPathEdge(edges, potential, source, edge, active, skipped, stop)) return
+        }
+    }
+    scratch.completion = DifferencePathCompletion.Completed
+}
+
+private fun DifferencePathScratch.relaxPathEdge(
+    edges: DifferencePathEdges,
+    potential: LongArray,
+    source: Int,
+    edge: Int,
+    active: BooleanArray,
+    skipped: BooleanArray?,
+    stop: ExecutionControl,
+): Boolean {
+    if (!active[edge] || skipped?.get(edge) == true) return true
+    if (edges.weight[edge] == Long.MIN_VALUE) return false
+    val target = edges.target[edge]
+    if (settled(target)) return true
+    val first = addExactOrNull(potential[source], edges.weight[edge]) ?: return false
+    val reduced = subExactOrNull(first, potential[target]) ?: return false
+    if (reduced < 0L) return false
+    val candidate = addExactOrNull(distance[source], reduced) ?: return false
+    if (reached(target) && candidate >= distance[target]) return true
+    reach(target)
+    distance[target] = candidate
+    predecessor[target] = edge
+    heap.push(target, candidate, stop)
+    return true
 }
 
 // Indexed binary min-heap over [Long] keys; `decrease-key` in place so a vertex is queued once.

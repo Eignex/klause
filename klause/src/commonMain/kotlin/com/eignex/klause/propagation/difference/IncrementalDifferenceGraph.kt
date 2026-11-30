@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.difference.DifferencePathCompletion
 import com.eignex.klause.arithmetic.difference.DifferencePathEdges
 import com.eignex.klause.arithmetic.difference.DifferencePathScratch
 import com.eignex.klause.arithmetic.difference.differenceShortestPaths
+import com.eignex.klause.arithmetic.difference.differenceSinglePathSteps
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -51,6 +52,7 @@ internal class IncrementalDifferenceGraph(
 
     private val query = DifferencePathScratch(numNodes)
     private val queryEdges = DifferencePathEdges(source, target, weight, adjStart, adjEdge)
+    private val linkedQuery by lazy(LazyThreadSafetyMode.NONE) { DifferencePathScratch(numNodes) }
 
     // Reverse adjacency, for the search that measures distances *to* the constant node.
     private val radjStart = IntArray(numNodes + 1)
@@ -169,6 +171,24 @@ internal class IncrementalDifferenceGraph(
         differenceShortestPaths(queryEdges, active, potential, origin, needed, query, stop, skipped = hub)
     }
 
+    fun linkedPathSteps(origin: Int, endpoint: Int): Sequence<Unit> = sequence {
+        differenceSinglePathSteps(queryEdges, active, potential, origin, endpoint, linkedQuery, hub)
+    }
+
+    fun mayRefuteLinkedOrder(origin: Int, endpoint: Int, threshold: Long): Boolean =
+        potential[endpoint] - potential[origin] < threshold
+
+    fun linkedDistanceTo(endpoint: Int): Long = distanceTo(linkedQuery, endpoint)
+
+    fun linkedPathTo(endpoint: Int): Sequence<Int> = sequence {
+        var node = endpoint
+        while (node != linkedQuery.origin) {
+            val edge = linkedQuery.predecessor[node]
+            yield(edge)
+            node = source[edge]
+        }
+    }
+
     // A shortest path visits zero at most once, so splitting there keeps deductions exact while per-head
     // searches skip the declared-range edges. Returns whether any distance moved.
     fun refreshZeroDistances(zero: Int): Boolean {
@@ -252,7 +272,9 @@ internal class IncrementalDifferenceGraph(
         return edges.toIntArray()
     }
 
-    fun distanceTo(node: Int): Long {
+    fun distanceTo(node: Int): Long = distanceTo(query, node)
+
+    private fun distanceTo(query: DifferencePathScratch, node: Int): Long {
         if (query.completion != DifferencePathCompletion.Completed || !query.settled(node)) return UNREACHABLE
         return query.distance[node] - potential[query.origin] + potential[node]
     }

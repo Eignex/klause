@@ -7,7 +7,6 @@ import com.eignex.klause.propagation.DiffnEnd
 import com.eignex.klause.propagation.DiffnEnds
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.checkFiniteWork
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -21,6 +20,13 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
     private class Group(val boxes: List<Box>)
     private class Order(val before: Axis, val after: Axis)
     private class DomainRefutation(val before: Int, val minimum: Long, val after: Int, val maximum: Long)
+    private class OriginVertex(val column: Int) {
+        val outgoing = ArrayList<ForcedOrder>()
+        val parents = IntArrayList()
+        var reached = false
+        var nextEdge = 0
+        var component = -1
+    }
     class ForcedOrder(
         val before: Int,
         val after: Int,
@@ -29,6 +35,20 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
         val offset: Long,
         val premises: IntArray,
     )
+    class Sweep {
+        lateinit var steps: Iterator<Unit>
+        var conflict: IntArray? = null
+        var positiveCount = 0
+        var discovered = false
+        lateinit var forced: MutableList<ForcedOrder>
+
+        fun advance(state: PropagationState) {
+            while (steps.hasNext()) {
+                state.checkFiniteWork()
+                steps.next()
+            }
+        }
+    }
 
     private val groups: List<Group>
     val premises: IntArray
@@ -50,20 +70,11 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
                     val x = axis(factor.xs[slot], xDimension, xEnd, nodeOf) ?: continue
                     val yDimension = factor.heightVars?.get(slot) ?: continue
                     val y = axis(factor.ys[slot], yDimension, yEnd, nodeOf) ?: continue
-                    val positive = IntArrayList(2)
-                    if (factor.nonStrict) {
-                        val w = factor.widthVars
-                        if (w == null && factor.widths[slot] <= 0) continue
-                        if (w != null) positive.add(w[slot])
-                        val h = factor.heightVars
-                        if (h == null && factor.heights[slot] <= 0) continue
-                        if (h != null) positive.add(h[slot])
-                    }
                     definitions.add(xEnd.sumFactor)
                     definitions.add(yEnd.sumFactor)
                     if (xEnd.offsetFactor >= 0) definitions.add(xEnd.offsetFactor)
                     if (yEnd.offsetFactor >= 0) definitions.add(yEnd.offsetFactor)
-                    boxes.add(Box(x, y, positive.toIntArray()))
+                    boxes.add(Box(x, y, if (factor.nonStrict) intArrayOf(xDimension, yDimension) else intArrayOf()))
                 }
                 if (boxes.size < 2) continue
                 definitions.add(source.factorId)
@@ -84,45 +95,60 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
         return Axis(origin, end.variable, dimension, originVertex, endVertex, end.cellOffset + 1)
     }
 
-    fun positiveCount(state: PropagationState): Int = positiveDimensions.count { variable ->
-        state.checkFiniteWork()
-        state.intDomains[variable].min > 0L
+    fun sweep(
+        state: PropagationState,
+        graph: IncrementalDifferenceGraph,
+        guards: IntArray,
+        forced: MutableList<ForcedOrder>,
+        previousPositive: Int,
+        rescan: Boolean,
+    ): Sweep = Sweep().also { sweep ->
+        sweep.forced = forced
+        sweep.steps = sequence {
+            for (column in positiveDimensions) {
+                yield(Unit)
+                if (state.intDomains[column].min > 0L) sweep.positiveCount++
+            }
+            sweep.discovered = rescan || previousPositive != sweep.positiveCount
+            if (sweep.discovered) {
+                val discovered = ArrayList<ForcedOrder>()
+                sweep.conflict = discover(state, graph, guards, discovered)
+                if (sweep.conflict != null) return@sequence
+                sweep.forced = discovered
+            } else {
+                validateOrders(state, forced)
+            }
+            sweep.conflict = enforceOrders(state, sweep.forced)
+        }.iterator()
     }
 
-    fun discover(
+    private suspend fun SequenceScope<Unit>.discover(
         state: PropagationState,
         graph: IncrementalDifferenceGraph,
         guards: IntArray,
         forced: MutableList<ForcedOrder>,
     ): IntArray? {
-        forced.clear()
-        if (groups.isEmpty() || state.incremental) return null
-        val visits = ExecutionControl {
-            state.checkFiniteWork()
-            false
-        }
         for (group in groups) {
             for ((i, first) in group.boxes.withIndex()) {
                 for (j in i + 1 until group.boxes.size) {
-                    state.checkFiniteWork()
+                    yield(Unit)
                     val second = group.boxes[j]
                     if (first.dimensions.any { state.intDomains[it].min <= 0L } ||
                         second.dimensions.any { state.intDomains[it].min <= 0L }
                     ) continue
-                    checkPair(state, graph, guards, first, second, visits, forced)?.let { return it }
+                    checkPair(state, graph, guards, first, second, forced)?.let { return it }
                 }
             }
         }
-        return enforceOrders(state, forced)
+        return null
     }
 
-    private fun checkPair(
+    private suspend fun SequenceScope<Unit>.checkPair(
         state: PropagationState,
         graph: IncrementalDifferenceGraph,
         guards: IntArray,
         first: Box,
         second: Box,
-        visits: ExecutionControl,
         forced: MutableList<ForcedOrder>,
     ): IntArray? {
         val domains = ArrayList<DomainRefutation>(3)
@@ -144,11 +170,18 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
                 domains.add(DomainRefutation(before.end, earliest, after.origin, latest))
                 continue
             }
-            if (before.endVertex >= 0 && after.originVertex >= 0) {
-                graph.shortestPathsFrom(before.endVertex, intArrayOf(after.originVertex), visits)
-                val distance = graph.distanceTo(after.originVertex)
+            if (before.endVertex >= 0 && after.originVertex >= 0 &&
+                graph.mayRefuteLinkedOrder(before.endVertex, after.originVertex, before.offset)
+            ) {
+                yieldAll(graph.linkedPathSteps(before.endVertex, after.originVertex))
+                val distance = graph.linkedDistanceTo(after.originVertex)
                 if (distance < before.offset) {
-                    paths.add(graph.pathTo(after.originVertex, visits))
+                    val path = IntArrayList()
+                    for (edge in graph.linkedPathTo(after.originVertex)) {
+                        yield(Unit)
+                        path.add(edge)
+                    }
+                    paths.add(path.toIntArray())
                     continue
                 }
             }
@@ -163,7 +196,7 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
             reasons.add(upper(state, domain.after, domain.maximum))
         }
         for (path in paths) for (edge in path) {
-            visits()
+            yield(Unit)
             val guard = guards[edge]
             if (guard != DifferenceEdge.ALWAYS) reasons.add(Lit.negate(guard))
         }
@@ -177,12 +210,12 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
         return null
     }
 
-    fun replay(state: PropagationState, forced: MutableList<ForcedOrder>): IntArray? {
+    private suspend fun SequenceScope<Unit>.validateOrders(state: PropagationState, forced: MutableList<ForcedOrder>) {
         var index = 0
         while (index < forced.size) {
-            state.checkFiniteWork()
+            yield(Unit)
             val stillProven = forced[index].premises.all { premise ->
-                state.checkFiniteWork()
+                yield(Unit)
                 state.litFalse(premise)
             }
             if (stillProven) {
@@ -193,37 +226,49 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
             forced[index] = forced.last()
             forced.removeAt(forced.lastIndex)
         }
-        return enforceOrders(state, forced)
     }
 
-    private fun enforceOrders(state: PropagationState, forced: List<ForcedOrder>): IntArray? {
+    private suspend fun SequenceScope<Unit>.enforceOrders(state: PropagationState, forced: List<ForcedOrder>): IntArray? {
         positiveCycle(state, forced)?.let { return it }
         for (order in forced) {
-            state.checkFiniteWork()
+            yield(Unit)
             enforce(state, order)?.let { return it }
         }
         return null
     }
 
     // An order contributes its rectangle's live minimum size to the origin-to-origin path.
-    private fun positiveCycle(state: PropagationState, forced: List<ForcedOrder>): IntArray? {
+    private suspend fun SequenceScope<Unit>.positiveCycle(state: PropagationState, forced: List<ForcedOrder>): IntArray? {
         if (forced.isEmpty()) return null
-        val outgoing = MutableIntObjectMap<MutableList<ForcedOrder>>()
-        for (order in forced) {
-            state.checkFiniteWork()
-            if (state.intDomains[order.dimension].min >= 0L) {
-                outgoing.getOrPut(order.before) { ArrayList() }.add(order)
-            }
+        val byColumn = MutableIntObjectMap<OriginVertex>()
+        val vertices = IntArrayList()
+        val positiveOrders = ArrayList<ForcedOrder>()
+        fun vertex(column: Int) = byColumn.getOrPut(column) {
+            vertices.add(column)
+            OriginVertex(column)
         }
-        for (positive in forced) {
-            state.checkFiniteWork()
-            if (state.intDomains[positive.dimension].min <= 0L) continue
-            val path = originPath(state, outgoing, positive.after, positive.before) ?: continue
+        for (order in forced) {
+            yield(Unit)
+            val minimum = state.intDomains[order.dimension].min
+            if (minimum >= 0L) {
+                vertex(order.before).outgoing.add(order)
+                vertex(order.after).parents.add(order.before)
+            }
+            if (minimum > 0L) positiveOrders.add(order)
+        }
+        if (positiveOrders.isEmpty()) return null
+        labelOriginComponents(byColumn, vertices)
+        for (positive in positiveOrders) {
+            yield(Unit)
+            val before = checkNotNull(byColumn[positive.before])
+            val after = checkNotNull(byColumn[positive.after])
+            if (before.component != after.component) continue
+            val path = checkNotNull(originPath(byColumn, positive.after, positive.before))
             val premises = IntHashSet()
             for (order in path + positive) {
-                state.checkFiniteWork()
+                yield(Unit)
                 for (literal in order.premises) {
-                    state.checkFiniteWork()
+                    yield(Unit)
                     premises.add(literal)
                 }
                 val minimum = if (order === positive) 1L else 0L
@@ -234,9 +279,56 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
         return null
     }
 
-    private fun originPath(
-        state: PropagationState,
-        outgoing: MutableIntObjectMap<MutableList<ForcedOrder>>,
+    // Reverse finish order groups exactly the origins that can reach one another on nonnegative arcs.
+    private suspend fun SequenceScope<Unit>.labelOriginComponents(
+        byColumn: MutableIntObjectMap<OriginVertex>,
+        vertices: IntArrayList,
+    ) {
+        val finish = IntArrayList()
+        val stack = ArrayList<OriginVertex>()
+        for (i in 0 until vertices.size) {
+            yield(Unit)
+            val root = checkNotNull(byColumn[vertices[i]])
+            if (root.reached) continue
+            root.reached = true
+            stack.add(root)
+            while (stack.isNotEmpty()) {
+                yield(Unit)
+                val top = stack.last()
+                if (top.nextEdge < top.outgoing.size) {
+                    val child = checkNotNull(byColumn[top.outgoing[top.nextEdge++].after])
+                    if (child.reached) continue
+                    child.reached = true
+                    stack.add(child)
+                } else {
+                    stack.removeAt(stack.lastIndex)
+                    finish.add(top.column)
+                }
+            }
+        }
+
+        for (i in finish.size - 1 downTo 0) {
+            yield(Unit)
+            val root = checkNotNull(byColumn[finish[i]])
+            if (root.component >= 0) continue
+            root.component = i
+            stack.add(root)
+            while (stack.isNotEmpty()) {
+                yield(Unit)
+                val top = stack.removeAt(stack.lastIndex)
+                for (p in 0 until top.parents.size) {
+                    yield(Unit)
+                    val parent = checkNotNull(byColumn[top.parents[p]])
+                    if (parent.component >= 0) continue
+                    parent.component = i
+                    stack.add(parent)
+                }
+            }
+        }
+    }
+
+    private suspend fun SequenceScope<Unit>.originPath(
+        byColumn: MutableIntObjectMap<OriginVertex>,
         start: Int,
         finish: Int,
     ): List<ForcedOrder>? {
@@ -246,21 +338,21 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
         seen.add(start)
         queue.addLast(start)
         while (!queue.isEmpty()) {
-            state.checkFiniteWork()
+            yield(Unit)
             val vertex = queue.removeFirst()
             if (vertex == finish) {
                 val path = ArrayList<ForcedOrder>()
                 var current = finish
                 while (current != start) {
-                    state.checkFiniteWork()
+                    yield(Unit)
                     val order = checkNotNull(via[current])
                     path.add(order)
                     current = order.before
                 }
                 return path
             }
-            for (next in outgoing[vertex].orEmpty()) {
-                state.checkFiniteWork()
+            for (next in checkNotNull(byColumn[vertex]).outgoing) {
+                yield(Unit)
                 if (!seen.add(next.after)) continue
                 via.put(next.after, next)
                 queue.addLast(next.after)
