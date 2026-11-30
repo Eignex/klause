@@ -136,6 +136,24 @@ class LinearProofLearningTest {
     }
 
     @Test
+    fun `a checked cutoff should take precedence within the same anchor`() {
+        val local = SourceProofContext(scope, setOf(x, y), emptyMap(), mapOf(x to one))
+        val policy = learning(local)
+        val region = scope.condition.bound(x, one, upper = false)
+        val original = scope.copy(condition = region.bound(y, zero, upper = true))
+        val strong = SourceClaim.Bound(SourceValue.Rational(one))
+        val weak = SourceClaim.Bound(SourceValue.Rational(zero))
+        val proof = LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))
+        policy.retain(SourceEvidence(original, strong, proof))
+        checkNotNull(policy.find(region) { zero })
+        policy.retain(SourceEvidence(original, weak, proof))
+
+        val match = assertNotNull(policy.find(region) { zero })
+
+        assertEquals(strong, match.evidence.claim)
+    }
+
+    @Test
     fun `an objective bound should be used only under a compatible incumbent cutoff`() {
         val local = SourceProofContext(scope, setOf(x, y),
             mapOf("lower" to SourcePremise(SourceInequality(mapOf(y to BigFraction.MINUS_ONE), zero))),

@@ -82,6 +82,7 @@ internal class LinearProofLearning(
     private var spent = 0L
     private var matchWork = 0L
     private var lookup = 0L
+    private var checkedEntries = 0
     private val cutoffRetention = RetentionMetrics()
     private val infeasibilityRetention = RetentionMetrics()
 
@@ -166,6 +167,7 @@ internal class LinearProofLearning(
         }
         if (checked != SourceEvidenceCheck.Checked || stop()) return false
         entry.unchecked = null
+        checkedEntries++
         lifecycle.note(entry.kind, LearnedStage.Admitted)
         return true
     }
@@ -220,26 +222,32 @@ internal class LinearProofLearning(
             for (index in bucket.lastIndex downTo 0) {
                 val entry = bucket[index]
                 if (entry.visited == lookup || entry.rejected) continue
+                val fallback = selected
+                if (fallback != null && (!entry.checked || entry.kind != fallback.kind)) continue
                 val required = entry.proof.scope.condition
                 if (coordinate != null) {
-                    if (!pay(1L)) return false
+                    if (!pay(1L)) return fallback != null
                     val anchor = checkNotNull(required.boundValue(coordinate, upper))
                     if (if (upper) endpoint > anchor else endpoint < anchor) continue
                 }
                 entry.visited = lookup
                 val work = 1L + required.coordinateRestrictionCount + required.integerRowStorageEntries
-                if (!pay(work)) return false
+                if (!pay(work)) return fallback != null
                 if (entry.kind == LearnedKind.SourceCutoff) {
                     val standing = incumbent() ?: continue
                     val value = checkNotNull(entry.value)
                     if (if (minimizes) value < standing else value > standing) continue
                 }
-                val offerUnit = allowUnit && unit == null && !entry.unitOffered &&
+                val offerUnit = fallback == null && allowUnit && unit == null && !entry.unitOffered &&
                     entry.kind == LearnedKind.SourceRefutation
                 when (val fit = fitRegion(condition, required, offerUnit)) {
                     WholeRegion -> {
                         selected = entry
-                        return true
+                        if (fallback != null) {
+                            val scope = if (entry.kind == LearnedKind.SourceCutoff) "Cutoff" else "Infeasibility"
+                            observe("numericalProofLearningPreferredChecked" + scope)
+                        }
+                        if (entry.checked || checkedEntries == 0) return true
                     }
                     is Restriction -> unit = entry to fit
                     null -> Unit
@@ -325,7 +333,10 @@ internal class LinearProofLearning(
             bucket.removeAt(0)
             if (bucket.isEmpty()) indexed.remove(anchor)
         }
-        if (entry.checked) lifecycle.note(entry.kind, LearnedStage.Retired)
+        if (entry.checked) {
+            checkedEntries--
+            lifecycle.note(entry.kind, LearnedStage.Retired)
+        }
     }
 
     private fun side(coordinate: SourceCoordinate, upper: Boolean): Long =
