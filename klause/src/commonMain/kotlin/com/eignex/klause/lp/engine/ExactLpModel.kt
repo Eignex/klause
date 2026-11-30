@@ -164,7 +164,57 @@ internal class RetainedReconstructionMatrix(
     val columns: List<List<Pair<Int, BigFraction>>>,
     val entries: Int,
     val maxBits: Int,
-)
+) {
+    private val rowIndex = AtomicReference<ReconstructionStructuralRows?>(null)
+
+    fun structuralRows(n: Int, m: Int, meter: ReconstructionMeter): ReconstructionStructuralRows? {
+        rowIndex.load()?.let { return it }
+        val structural = entries - m
+        val work = n.toLong() + 3L * m + 2L * structural
+        val bytes = 128L + 8L * (m + 1L) + 16L * structural
+        if (!meter.canFundOptional(work + 1L, bytes)) return null
+        meter.storage(bytes)
+        val starts = IntArray(m + 1)
+        for (j in 0 until n) {
+            val column = columns[j]
+            meter.step()
+            for ((row, _) in column) {
+                meter.step()
+                starts[row + 1]++
+            }
+        }
+        meter.step(3L * m)
+        for (i in 1..m) starts[i] += starts[i - 1]
+        val next = starts.copyOf()
+        val atColumn = IntArray(starts[m])
+        val coefficients = Array(starts[m]) { BigFraction.ZERO }
+        for (j in 0 until n) {
+            for ((row, coefficient) in columns[j]) {
+                meter.step()
+                val slot = next[row]++
+                atColumn[slot] = j
+                coefficients[slot] = coefficient
+            }
+        }
+        val held = ReconstructionStructuralRows(starts, atColumn, coefficients)
+        meter.poll()
+        return if (rowIndex.compareAndSet(null, held)) held else rowIndex.load()
+    }
+}
+
+internal class ReconstructionStructuralRows(
+    private val starts: IntArray,
+    private val columns: IntArray,
+    private val coefficients: Array<BigFraction>,
+) {
+    val entries: Int get() = columns.size
+
+    fun rowSize(row: Int): Int = starts[row + 1] - starts[row]
+
+    inline fun forEach(row: Int, action: (Int, BigFraction) -> Unit) {
+        for (at in starts[row] until starts[row + 1]) action(columns[at], coefficients[at])
+    }
+}
 
 internal class ExactLpModel private constructor(
     private val matrix: List<List<ExactLpEntry>>,

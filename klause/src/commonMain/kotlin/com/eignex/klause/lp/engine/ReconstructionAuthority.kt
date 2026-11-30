@@ -169,6 +169,9 @@ internal class ReconstructionMeter(
         allocation += bytes
     }
 
+    fun canFundOptional(units: Long, bytes: Long): Boolean =
+        units <= (workLimit - work) / 4L && bytes <= (limits.maxAllocation - allocation) / 4L
+
     fun integer(value: BigInt): BigInt {
         integerBits(value)
         return value
@@ -366,6 +369,23 @@ internal class ReconstructionAuthority private constructor(
         meter.step(premises.size)
         meter.storage(premises.size * 16L)
         for (bound in premises.boundEntries()) meter.fraction(bound.threshold.value)
+    }
+
+    fun sparseRows(multipliers: List<BigFraction>): ReconstructionStructuralRows? {
+        if (!reuseAdmittedMatrix || hasOpenStructuralBounds || n == 0 || m == 0) return null
+        val retained = source?.retainedReconstructionMatrix() ?: return null
+        val selectionWork = 2L * m
+        if (!meter.canFundOptional(selectionWork, 0L)) return null
+        meter.step(m.toLong())
+        val activeRows = multipliers.count { !it.isZero }
+        if (2L * activeRows >= m) return null
+        val rows = retained.structuralRows(n, m, meter) ?: return null
+        meter.step(m.toLong())
+        var activeEntries = 0L
+        for (i in 0 until m) {
+            if (!multipliers[i].isZero) activeEntries += rows.rowSize(i)
+        }
+        return rows.takeIf { activeEntries + selectionWork + m + n < it.entries }
     }
 
     fun support(y: List<BigFraction>, selected: List<ExactSimplexBound>): LpExactSupport? {

@@ -251,6 +251,9 @@ required bound sides and source support stay part of the complete check in both
 fixed-width and arbitrary precision. With an open structural side, every required
 side is checked before the objective terms accumulate. A bound frontier that
 can reuse admitted coefficients adds or subtracts signed unit terms directly.
+It can also fund an immutable row index when the multipliers are sparse.
+Each checked column accumulates its nonzero terms in row order before checking
+the current bound side and including it in the source support.
 Claim-phase costs are inclusive and overlap the certifier ledger. A successful
 check alone is not consumption: separate observations count accepted leaf packages and actual bound or
 conflict pruning. Heuristic LP seeding consumes floating coordinates directly and

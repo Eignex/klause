@@ -15,6 +15,39 @@ import kotlin.test.assertTrue
 
 class ReconstructedCertificateTest {
     @Test
+    fun `a sparse checked dual should revisit fewer matrix entries on the same row index`() {
+        val source = assertNotNull(LpBuilder().apply {
+            repeat(16) { addVar(0L, 4L, cost = 1L) }
+            repeat(64) { addRow(IntArray(16) { it }, LongArray(16) { 2L }, Relation.LE, 10L) }
+        }.build(Sense.MINIMIZE).authoritativeModel())
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val duals = DoubleArray(64).also { it[1] = -0.5 }
+        val limits = ReconstructionLimits(maxAttempts = 0)
+        var inputWork = 0L
+        val observer = object : LpCertificationObserver {
+            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
+            override fun observeExactInput(accepted: Boolean) = Unit
+            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+            override fun observePhase(metrics: LpPhaseMetrics) {
+                if (metrics.phase == LpSolvePhase.BOUND_RECONSTRUCTION_INPUT) inputWork = metrics.work
+            }
+        }
+        val supplied = certifyLpBoundOnly(model, duals, limits, observer = observer)
+        val suppliedVerification = supplied.metrics.work - inputWork
+        val retaining = limits.copy(reuseAdmittedMatrix = true)
+        assertNotNull(certifyLpBoundOnly(model, duals, retaining).bound)
+
+        val reused = certifyLpBoundOnly(model, duals, retaining, observer = observer)
+
+        val before = assertNotNull(supplied.bound)
+        val after = assertNotNull(reused.bound)
+        assertEquals(before.value, after.value)
+        assertEquals(before.support?.sides, after.support?.sides)
+        assertEquals(before.support?.rows, after.support?.rows)
+        assertTrue(reused.metrics.work - inputWork + 512L < suppliedVerification)
+    }
+
+    @Test
     fun `signed unit entries should reduce exact bound verification work`() {
         val source = assertNotNull(LpBuilder().apply {
             addVar(0L, 4L, cost = 1L)
