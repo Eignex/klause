@@ -136,10 +136,21 @@ internal class LinearProofLearning(
     private fun checkScope(entry: Entry): Boolean {
         if (entry.rejected) return false
         val reduced = entry.unchecked ?: return true
+        fun cutoffMetric(stage: String) {
+            if (entry.kind == LearnedKind.SourceCutoff) observe("numericalProofLearningCutoff" + stage)
+        }
+        cutoffMetric("Applicable")
         val proof = entry.proof
-        val premises = reduced.capture(source, ::pay) ?: return false
+        val premises = reduced.capture(source, ::pay) ?: run {
+            cutoffMetric("CaptureDeclined")
+            return false
+        }
         val shape = 1L + 3L * source.coordinateCount + premises.work
-        if (!pay(shape, 48L * shape)) return false
+        if (!pay(shape, 48L * shape)) {
+            cutoffMetric("ScopeFundingDeclined")
+            return false
+        }
+        cutoffMetric("ScopeChecks")
         observe("numericalProofLearningScopeChecks")
         val projection = SourceProofContext(proof.scope, source.coordinates, premises.rows,
             source.objective.takeIf { source.affineObjectiveAvailable }, source.objectiveConstant,
@@ -151,6 +162,9 @@ internal class LinearProofLearning(
         if (checked is SourceEvidenceCheck.Rejected) {
             entry.rejected = true
             entry.unchecked = null
+            cutoffMetric("ScopeRejected")
+        } else if (checked != SourceEvidenceCheck.Checked) {
+            cutoffMetric("ScopeIncomplete")
         }
         if (checked != SourceEvidenceCheck.Checked || stop()) return false
         entry.unchecked = null
