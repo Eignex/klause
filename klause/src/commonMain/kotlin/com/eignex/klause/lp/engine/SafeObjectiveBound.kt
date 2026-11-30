@@ -45,7 +45,9 @@ private fun safeObjectiveLowerBoundUnchecked(model: LpModel, y: DoubleArray, sca
     return exact.lowerBoundDouble()
 }
 
-internal fun BigFraction.lowerBoundDouble(compare: (BigFraction, BigFraction) -> Int = BigFraction::compareTo): Double? {
+internal fun BigFraction.lowerBoundDouble(
+    compare: (BigFraction, BigFraction) -> Int = BigFraction::compareTo,
+): Double? {
     var candidate = toDouble()
     if (!candidate.isFinite()) return null
     // The quotient conversion itself may round twice. The comparison, not a rounding estimate, accepts it.

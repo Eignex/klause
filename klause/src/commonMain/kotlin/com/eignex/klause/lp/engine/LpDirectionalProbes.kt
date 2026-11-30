@@ -487,7 +487,8 @@ internal class LpDirectionalProbes(
 
         fun publish(observe: (LpProbeMetrics) -> Unit, gainSample: LpProbeGainSample? = null) {
             val metrics = LpProbeMetrics(preparation - reportedPreparation, solving - reportedSolving,
-                completed - reportedCompleted, decline, preflight, numerical, gainSample, checkpointWork, checkpointGain)
+                completed - reportedCompleted, decline, preflight, numerical, gainSample,
+                checkpointWork, checkpointGain)
             preflight = null
             numerical = null
             checkpointWork = 0L
