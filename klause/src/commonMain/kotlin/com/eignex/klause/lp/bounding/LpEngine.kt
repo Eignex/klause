@@ -1389,6 +1389,8 @@ internal class LpEngine(
     // objective bound, the pruning cutoff where the arm records nothing tighter.
     internal var lastPruneBound = Double.NaN
         private set
+    internal var captureOrdinaryCutoff = false
+    internal var ordinaryCutoffComparison: Pair<BigFraction, BigFraction>? = null
 
     internal fun recordPruneBound(bound: Double) {
         lastPruneBound = bound

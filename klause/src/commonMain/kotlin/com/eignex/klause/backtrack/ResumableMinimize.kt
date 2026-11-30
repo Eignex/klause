@@ -304,6 +304,10 @@ internal class ResumableMinimize(
     // Built once and kept across slices, so warm starts roll forward. Always constructed so the linear lower bound
     // runs even with every LP feature off.
     private lateinit var lpEngine: LpEngine
+    private val cutoffJournal = if (solver.observeOrdinaryCutoffs && !rebindable && problem === solver.problem &&
+        params.assumptions.isEmpty && params.assumptions.deductions.isEmpty &&
+        problem.numBoolVars == 0 && problem.numIntVars > 0 && problem.numRealVars > 0) OrdinaryCutoffJournal()
+    else null
     private var leafSolver: LeafRealSolver? = null
     private var pendingRealLeaf: LpSolveCursor<LeafRealResult>? = null
     private var pendingRealResult: LeafRealResult? = null
@@ -895,6 +899,7 @@ internal class ResumableMinimize(
     override fun close() {
         if (closed) return
         closed = true
+        cutoffJournal?.finish()
         installation = null
         lpHints?.resetHistory()
         resources.close()
@@ -1794,8 +1799,17 @@ internal class ResumableMinimize(
                 val stage = if (directRootValue) "PRIMAL_VALUE_GUIDANCE" else "PRIMAL_COMPONENT_ORDER"
                 sink.lp.observePrimalPhase(stage, "NODE_QUERY_DEFERRED", 0L)
             }
+            if (cutoffJournal != null) {
+                lpEngine.captureOrdinaryCutoff = true
+                lpEngine.ordinaryCutoffComparison = null
+            }
             val pruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1,
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)
+            if (cutoffJournal != null) lpEngine.ordinaryCutoffComparison?.let { (lower, threshold) ->
+                cutoffJournal.observe(lpBound, lower, threshold, context.decisionLevel, pruned) {
+                    searchSession.decisionPrefix(0)
+                }
+            }
             lpEngine.fixingCutoff = Double.NaN
             lpHints?.finishNode(lpEngine.cpAdapter.currentModel?.exactState)
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on

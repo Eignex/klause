@@ -105,6 +105,7 @@ internal class LinearAuthorityTraversal(
         } else if (!shape.admitted) observe("numericalLpShapesOutsideDimensionGuard")
     }, retainLp = true, aggregateCuts = aggregateCuts)
     private val initialCutObservations = authority.cutObservations()
+    private val observedSelectedBounds = HashSet<Pair<SourceCondition, BigFraction>>()
     private val activeRows = if (useActiveRows || composeBooleanBranches)
         LinearActiveRows(source, budget, composeBranches = composeBooleanBranches) else null
     private val refutations = if (useRefutationReuse || propagateRefutations)
@@ -494,6 +495,7 @@ internal class LinearAuthorityTraversal(
             cutBoundFamilies = if (strongestBound != null && strongestBound === current.partialBound) {
                 current.partialCutFamilies
             } else queried.cutBoundFamilies)
+        observeSelectedFrontierBound(result)
         for ((stage, count) in result.primalStages) {
             val key = "numerical$stage"
             val previous = observations[key] ?: 0L
@@ -641,6 +643,26 @@ internal class LinearAuthorityTraversal(
         return (if (preferUpper) listOf(false, true) else listOf(true, false)).map {
             SearchDecision.Theory(IntegerAlternative(split.coordinate, split.threshold, it))
         }
+    }
+
+    private fun observeSelectedFrontierBound(result: LinearAuthorityResult) {
+        if (observedSelectedBounds.size >= 256 || cancellation()) return
+        val proof = result.bound ?: return
+        val claim = proof.claim as? SourceClaim.Bound ?: return
+        val value = (claim.value as? SourceValue.Rational)?.value ?: return
+        val families = result.cutBoundFamilies.filter {
+            it == CutFamily.SOURCE_AGGREGATION || it == CutFamily.AGGREGATION_MIR
+        }
+        if (families.isEmpty()) return
+        val condition = proof.scope.condition
+        if (condition.bools.isNotEmpty() || condition.integerRows.isNotEmpty() ||
+            condition.lower.keys.any { it.kind != SourceCoordinate.Kind.Integer } ||
+            condition.upper.keys.any { it.kind != SourceCoordinate.Kind.Integer }) return
+        if (!observedSelectedBounds.add(condition to value)) return
+        val restrictions = (condition.lower.map { "${it.key.id}:l:${it.value}" } +
+            condition.upper.map { "${it.key.id}:u:${it.value}" }).sorted().joinToString(",").ifEmpty { "root" }
+        val supported = families.map { it.name }.sorted().joinToString(",")
+        println("FINITE_CUT_CURRENT_FRONTIER_BOUND value=$value families=$supported condition=$restrictions")
     }
 
     private fun closeCurrentBound(): Boolean {
