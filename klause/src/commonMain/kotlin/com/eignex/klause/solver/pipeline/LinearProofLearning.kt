@@ -197,7 +197,10 @@ internal class LinearProofLearning(
         return if (second == NO_BOUND_ANCHOR) longArrayOf(NO_BOUND_ANCHOR) else longArrayOf(first, second)
     }
 
-    fun find(condition: SourceCondition, allowUnit: Boolean = true, incumbent: () -> BigFraction?): Match? {
+    fun find(
+        condition: SourceCondition, allowUnit: Boolean = true, allowCutoffUnit: Boolean = true,
+        incumbent: () -> BigFraction?,
+    ): Match? {
         val root = source.scope.condition
         if (entries.isEmpty() || !pay(1L + condition.coordinateRestrictionCount)) return null
         lookup++
@@ -217,7 +220,7 @@ internal class LinearProofLearning(
                     if (if (minimizes) value < standing else value > standing) continue
                 }
                 val offerUnit = allowUnit && unit == null && !entry.unitOffered &&
-                    (entry.kind == LearnedKind.SourceRefutation || entry.wholeMatched)
+                    (entry.kind == LearnedKind.SourceRefutation || (allowCutoffUnit && entry.wholeMatched))
                 when (val fit = fitRegion(condition, required, offerUnit)) {
                     WholeRegion -> {
                         selected = entry

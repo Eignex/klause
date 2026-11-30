@@ -125,6 +125,7 @@ class LinearProofLearningTest {
         assertNull(policy.find(scope.condition) { one })
         assertNull(assertNotNull(policy.find(stronger) { one }).missing)
 
+        assertNull(policy.find(scope.condition, allowCutoffUnit = false) { one })
         assertNotNull(policy.find(scope.condition) { one }?.missing)
     }
 

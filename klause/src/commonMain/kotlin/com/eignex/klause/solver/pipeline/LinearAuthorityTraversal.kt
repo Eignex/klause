@@ -82,6 +82,7 @@ internal class LinearAuthorityTraversal(
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
+    private val allowCutoffProofUnits: Boolean = true,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val gapEnabled = gap != null ||
@@ -140,6 +141,8 @@ internal class LinearAuthorityTraversal(
         if (ownsAuthority) authority.close()
     }
     private val root = CoverageNode(source.scope.condition)
+
+    fun visitPendingRegions(visit: (SourceCondition) -> Boolean): Boolean = root.visitPendingRegions(visit)
     private val path = arrayListOf(0 to root)
     private val current: CoverageNode get() = path.last().second
     private var queriedNode: CoverageNode? = null
@@ -467,7 +470,8 @@ internal class LinearAuthorityTraversal(
             }
         }
         if (learning != null && !current.pending && current.split == null) {
-            val learned = learning.find(current.condition, allowUnit = !current.learnedUnitSurvivor) {
+            val learned = learning.find(current.condition, allowUnit = !current.learnedUnitSurvivor,
+                allowCutoffUnit = allowCutoffProofUnits) {
                 incumbent()?.second
             }
             if (cancellation()) return SearchNodeDisposition.Indeterminate
@@ -805,6 +809,15 @@ private class CoverageNode(val condition: SourceCondition) {
     var partialBound: SourceEvidence? = null
     var partialCutFamilies: Set<CutFamily> = emptySet()
     var coveredCutFamilies: Set<CutFamily> = emptySet()
+
+    fun visitPendingRegions(visit: (SourceCondition) -> Boolean): Boolean {
+        if (coveredBound != null) return true
+        val children = split
+        if (children != null) {
+            return children.below.visitPendingRegions(visit) && children.above.visitPendingRegions(visit)
+        }
+        return result?.evidence != null || visit(condition)
+    }
 
     fun cutFamilies(bound: SourceEvidence): Set<CutFamily> = when {
         bound === coveredBound -> coveredCutFamilies

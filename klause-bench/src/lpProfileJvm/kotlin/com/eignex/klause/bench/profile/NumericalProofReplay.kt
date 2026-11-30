@@ -16,10 +16,12 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
+import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.LinearAuthorityInvocation
 import com.eignex.klause.solver.pipeline.LinearInvocationResult
@@ -29,7 +31,10 @@ import com.eignex.klause.solver.pipeline.linearAuthorityContext
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.parseBigInt
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -69,10 +74,13 @@ internal fun runNumericalProofReplay(
         require(check == SourceEvidenceCheck.Checked) { "Replay publication rejected by the frontier scope: $check" }
     }
     val nodes = options.getValue("nodes").toLong()
+    val mode = options.getValue("proof-mode")
+    val wholeCutoff = mode == "WholeCutoff"
     val params = TheoryParams(nodeBudget = NodeBudget(nodes), maxDecisions = nodes,
         openWorkLimit = options.getValue("proof-work").toLong(),
         sourceLpWorkLimit = options.getValue("producer-work").toLong(), randomSeed = options.getValue("seed").toLong(),
-        sourceProofLearning = SourceProofLearning.valueOf(options.getValue("proof-mode")), cancellation = stop,
+        sourceProofLearning = if (wholeCutoff) SourceProofLearning.Automatic else SourceProofLearning.valueOf(mode),
+        cancellation = stop,
     )
     println("c sourceSha256=$identity")
     println("c sourcePolicy=exact")
@@ -81,9 +89,11 @@ internal fun runNumericalProofReplay(
     var offered: Sample? = null
     val observed = ArrayList<Long>()
     val started = Monotonic.markNow()
-    val result = LinearAuthorityInvocation(context, params, external = { offered.also { offered = null } },
-        boundOrdered = true,
-        observeExternalIncumbents = true, useSourceGap = false).use { invocation ->
+    var solveNs = 0L
+    val (result, pendingMass) = LinearAuthorityInvocation(
+        context, params, external = { offered.also { offered = null } }, boundOrdered = true,
+        observeExternalIncumbents = true, useSourceGap = false, allowCutoffProofUnits = !wholeCutoff,
+    ).use { invocation ->
         var done: LinearInvocationResult?
         do {
             val work = invocation.work
@@ -94,13 +104,20 @@ internal fun runNumericalProofReplay(
             val slice = schedule.getOrNull(publication)?.let { (it.first - work).coerceIn(1L, 64L) } ?: 64L
             done = invocation.runSlice(stop, Long.MAX_VALUE, slice) { _, _ -> }
         } while (done == null)
-        done
+        solveNs = started.elapsedNow().inWholeNanoseconds
+        done to pendingIntegerBoxMass(invocation, compiled, stop)
     }
-    println("c proofReplayNs=${started.elapsedNow().inWholeNanoseconds}")
+    println("c proofReplayNs=$solveNs")
     println("c proofReplayActualWork=${observed.joinToString(",")}")
     println("c proofReplayTermination=${result.reason}")
+    pendingMass?.let { println("c proofReplayPendingIntegerBoxMass=$it") }
     for ((key, count) in result.stats.smt.completeSearchStages.orEmpty()) println("c $key=$count")
-    result.bound?.let { check(verifier.verify(it, stop) == SourceEvidenceCheck.Checked) }
+    result.bound?.let {
+        check(verifier.verify(it, stop) == SourceEvidenceCheck.Checked)
+        val bound = ((it.claim as SourceClaim.Bound).value as SourceValue.Rational).value
+        val units = bound * BigFraction.ofLong(compiled.objectiveScale).reciprocal()
+        println("c proofReplaySourceBound=${if (compiled.maximize) units.negated() else units}")
+    }
     result.terminal?.let { check(verifier.verify(it, stop) == SourceEvidenceCheck.Checked) }
     result.incumbent?.let { sample ->
         val values = compiled.columns.map { column ->
@@ -118,6 +135,42 @@ internal fun runNumericalProofReplay(
         SourceClaim.Refutation -> "UNSATISFIABLE"
         else -> if (result.incumbent != null) "SATISFIABLE" else "UNKNOWN"
     })
+}
+
+private fun pendingIntegerBoxMass(
+    invocation: LinearAuthorityInvocation,
+    compiled: MpsCompiled,
+    stop: ExecutionControl,
+): BigFraction? {
+    val bounds = compiled.model.intBounds
+    val ids = (0 until compiled.model.numIntVars).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
+    if (ids.any { !bounds.hasLower(it.id) || !bounds.hasUpper(it.id) }) return null
+    val limits = ids.map { it to (bigIntOf(bounds.lower(it.id)) to bigIntOf(bounds.upper(it.id))) }
+    var pending = BigFraction.ZERO
+    val measured = invocation.visitPendingRegions { condition ->
+        if (stop() || condition.bools.isNotEmpty() || condition.integerRows.isNotEmpty()) {
+            return@visitPendingRegions false
+        }
+        var mass = BigFraction.ONE
+        for ((id, range) in limits) {
+            val lower = condition.boundValue(id, false)
+            val upper = condition.boundValue(id, true)
+            if (lower == null && upper == null) continue
+            if ((lower != null && lower.den != BIG_ONE) || (upper != null && upper.den != BIG_ONE)) {
+                return@visitPendingRegions false
+            }
+            val lo = maxOf(range.first, lower?.num ?: range.first)
+            val hi = minOf(range.second, upper?.num ?: range.second)
+            if (lo > hi) {
+                mass = BigFraction.ZERO
+                break
+            }
+            mass *= BigFraction.of(hi - lo + BIG_ONE, range.second - range.first + BIG_ONE)
+        }
+        pending += mass
+        true
+    }
+    return pending.takeIf { measured && it <= BigFraction.ONE }
 }
 
 private fun replaySample(
