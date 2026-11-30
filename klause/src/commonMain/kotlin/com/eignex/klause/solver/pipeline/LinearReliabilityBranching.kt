@@ -51,11 +51,28 @@ internal class LinearReliabilityBranching(
             probed.expire(stamp, HISTORY_AGE)
             return probed.takeIf { it.stable }
         }
+
+        fun hasRecentChecked(stamp: Long): Boolean = checked.isRecent(stamp)
+
+        fun hasRecentProbe(stamp: Long): Boolean = probed.isRecent(stamp)
+
+        private fun LpDirectionalSamples.isRecent(stamp: Long): Boolean =
+            stable && stamp - previousStamp <= HISTORY_AGE
     }
 
     private class History {
         val down = Direction()
         val up = Direction()
+
+        fun needsOneSide(stamp: Long): Boolean {
+            val checkedDown = down.hasRecentChecked(stamp)
+            val checkedUp = up.hasRecentChecked(stamp)
+            return when {
+                checkedDown == checkedUp -> false
+                checkedDown -> !up.hasRecentProbe(stamp)
+                else -> !down.hasRecentProbe(stamp)
+            }
+        }
     }
 
     internal class Parent(
@@ -178,13 +195,16 @@ internal class LinearReliabilityBranching(
         candidates: List<LinearFractionalCoordinate>,
         probe: LinearDirectionalProbe,
     ): List<LpDirectionalGain>? {
-        if (!probeAvailable || probeBatches >= MAX_PROBE_BATCHES ||
-            !budget.optionalOperationAvailable || cancellation()) return null
+        if (probeBatches >= MAX_PROBE_BATCHES || !budget.optionalOperationAvailable || cancellation()) return null
         val allocationCapacity = funding.remainingAllocation / PROBE_BYTES_PER_WORK / 8L
         val ordinaryWork = funding.spent - probeWork - policyWork
         val credit = ordinaryWork / WORK_PER_PROBE_CREDIT - probeWork
         val allowance = minOf(MAX_PROBE_WORK, funding.availableWork / 8L, allocationCapacity, credit)
-        if (allowance < MIN_PROBE_WORK_PER_CANDIDATE * candidates.size) return null
+        if (allowance >= MIN_PROBE_WORK_PER_CANDIDATE / 2L) {
+            val oneSide = candidates.count { history[it.first.id]?.needsOneSide(stamp) == true }.toLong()
+            if (oneSide > 0L) observe(if (probeAvailable) "OneCheckedSide" else "OneCheckedSideAfterRetirement", oneSide)
+        }
+        if (!probeAvailable || allowance < MIN_PROBE_WORK_PER_CANDIDATE * candidates.size) return null
         val allocation = allowance * PROBE_BYTES_PER_WORK
         if (!pay(8L, allocation)) return null
         probeBatches++
