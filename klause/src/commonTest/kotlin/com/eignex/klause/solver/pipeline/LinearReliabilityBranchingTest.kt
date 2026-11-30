@@ -279,6 +279,36 @@ class LinearReliabilityBranchingTest {
         assertFalse(started)
     }
 
+    @Test
+    fun `a local reference should wait for a checked source order child`() {
+        val policy = policy(checkedReference = false)
+        val baseline = candidates[0]
+        val challenger = candidates[1]
+        val exhausted: LinearDirectionalProbe = { _, _, _, _, report ->
+            report(LpProbeMetrics(32L, 8_192L, 0, LpProbeDecline.ALLOWANCE))
+            null
+        }
+        policy.beginObservation()
+        observeChild(policy, challenger, upper = true, 3L)
+        policy.recommend(candidates, exhausted)
+        repeat(2) {
+            policy.beginObservation()
+            observeChild(policy, challenger, upper = true, 3L)
+            observeChild(policy, challenger, upper = false, 3L)
+        }
+        val reference: LinearDirectionalProbe = { wanted, _, _, _, report ->
+            assertEquals(listOf(baseline), wanted)
+            report(LpProbeMetrics(32L, 32L, 2))
+            listOf(low)
+        }
+
+        policy.beginObservation()
+        assertNull(policy.recommend(candidates, reference))
+        observeChild(policy, baseline, upper = true, 1L)
+
+        assertEquals(challenger, policy.recommend(candidates, reference)?.candidate)
+    }
+
     private fun observeChild(
         policy: LinearReliabilityBranching, candidate: LinearFractionalCoordinate, upper: Boolean, value: Long,
         parent: LinearReliabilityBranching.Parent? = null,

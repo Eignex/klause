@@ -291,7 +291,9 @@ internal class LinearReliabilityBranching(
         if (baselineForecast == null && (bestForecast?.floor ?: 0.0) > 0.0 &&
             !probeAvailable && !referenceProbeUsed && probe != null
         ) {
-            measureReference(baseline, probe)?.let {
+            if (!hasCheckedHistory(baseline)) {
+                observe("ReferenceProbeDeferredWithoutCheckedHistory", 1L)
+            } else measureReference(baseline, probe)?.let {
                 // These gains compare the siblings of this split only.
                 baselineForecast = it
                 recommendationOrigin = "RecommendationsAfterReferenceProbe"

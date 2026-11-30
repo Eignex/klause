@@ -535,8 +535,9 @@ the invocation funds the missing direction before opening the pair.
 When a fixed-grant batch funds only its first pair, the invocation retains that
 pair and reserves subsequent pair grants for comparisons with an available
 forecast. If a history-backed probe exhausts its grant before completing a child,
-the local reference comparison uses that work to estimate a grant for both
-directions. An internal aggregate branch policy, disabled by default, can split on
+a local reference comparison waits for a recent checked child bound on the
+source-order coordinate and uses the exhausted work to estimate a grant for
+both directions. An internal aggregate branch policy, disabled by default, can split on
 a primitive integer direction from paired active rows whose
 feasible activity lies strictly between adjacent integers. The two aggregate split
 restrictions stay in the coverage tree and the original-source checker; neither
