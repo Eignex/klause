@@ -379,9 +379,10 @@ internal class LinearReliabilityBranching(
 
     private fun measureReference(baseline: LinearFractionalCoordinate, probe: LinearDirectionalProbe): Forecast? =
         fundedProbe(MIN_PROBE_WORK_PER_CANDIDATE, ProbeKind.Reference) { available, token ->
+            var completedChildren = 0
             val gain = probe(listOf(baseline), available, token) { metrics ->
-                observeProbe(metrics)
-                metrics.decline?.let { observe("ReferenceProbeDeclined" + it.name, 1L) }
+                observeReferenceChild(metrics, completedChildren)
+                completedChildren += metrics.completed
             }?.singleOrNull() ?: return@fundedProbe null
             if (token() || gain.down < 0.0 || gain.up < 0.0) return@fundedProbe null
             val value = score(gain.down, gain.up)
@@ -389,6 +390,23 @@ internal class LinearReliabilityBranching(
             observe("ReferenceProbeCompleted", 1L)
             Forecast(value, value)
         }
+
+    private fun observeReferenceChild(metrics: LpProbeMetrics, completedChildren: Int) {
+        observeProbe(metrics)
+        val stage = if (completedChildren == 0) "ReferenceProbeFirst" else "ReferenceProbeSecond"
+        if (metrics.work > 0L) observe(stage + "Work", metrics.work)
+        if (metrics.completed > 0) observe(stage + "Completed", metrics.completed.toLong())
+        metrics.preflight?.stop?.let { observe(stage + "Preparation" + it.name, 1L) }
+        metrics.numerical?.let {
+            observe(stage + "Pivots", it.pivots.toLong())
+            observe(stage + "Termination" + (it.termination?.name ?: "Unreported"), 1L)
+        }
+        metrics.decline?.let {
+            observe("ReferenceProbeDeclined" + it.name, 1L)
+            observe(stage + "Declined" + it.name, 1L)
+            if (metrics.numerical == null) observe(stage + "DeclinedWithoutNumericalStatus", 1L)
+        }
+    }
 
     private fun <T> fundedProbe(
         minimumWork: Long,
