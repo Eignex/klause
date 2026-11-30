@@ -203,6 +203,11 @@ internal class LinearAuthority(
                 if (result.size == 2) break
             }
         }
+        if (pointPolicy != null) {
+            InstalledCutCutoffReplay(prepared, family, cancellation) { stage, count ->
+                pointPolicy?.observe("FiniteCutCutoffReplay$stage", count)
+            }.inspect()
+        }
         return result
     }
 
