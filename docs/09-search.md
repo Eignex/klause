@@ -199,8 +199,10 @@ retirement and engine closure release the pending buffers.
 Numerical frontier traversal orders alternatives by inherited checked objective
 bounds, visiting unbounded alternatives first. It keeps both children of every
 split, including unresolved leaves. Improved checked incumbents reawaken those
-leaves for dominance closure. An ancestor bound can close a queued child after
-its derivation checks in the child's source scope, without another LP query.
+leaves for dominance closure. An ancestor bound can close a queued child without
+another LP query. The traversal can reuse the checked ancestor proof for siblings
+whose scopes imply its assumptions. An import keeps the ancestor scope for final
+verification. A derivation can also check directly in the child's source scope.
 A learned infeasibility proof can imply the surviving bound at the current
 trail level. The atom registry checks the active path assertions directly to
 form the explanation. Replay restores the consequence under the same premises

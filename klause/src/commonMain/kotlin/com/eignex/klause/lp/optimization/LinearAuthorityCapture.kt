@@ -2,6 +2,7 @@ package com.eignex.klause.lp.optimization
 
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.solver.evidence.SourceBoundImport
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
@@ -253,6 +254,16 @@ internal class LinearAuthorityCapture(
                 spend(1L + condition.bools.size, 128L + condition.bools.size * 48L) &&
                     (condition.lower.values + condition.upper.values).all(::scalar) && row(claim.inequality) &&
                     proof(value.evidence.derivation, depth + 1)
+            }
+            is SourceBoundImport -> {
+                val imported = value.evidence
+                val bound = (imported.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational ?: return false
+                val condition = imported.scope.condition
+                val booleans = condition.bools.size
+                spend(1L + booleans, 128L + booleans * 48L) &&
+                    (condition.lower.values + condition.upper.values).all(::scalar) &&
+                    condition.integerRows.all(::row) && scalar(bound.value) &&
+                    proof(imported.derivation, depth + 1)
             }
             is LinearPinnedObjective -> proof(value.bound, depth + 1)
             is LinearPinnedRefutation -> proof(value.conflict, depth + 1)

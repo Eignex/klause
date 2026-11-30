@@ -885,6 +885,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val stages = assertNotNull(result.stats.smt.completeSearchStages)
         assertEquals(2L, stages["numericalChecks"])
         assertEquals(2L, stages["numericalInheritedBoundClosures"])
+        assertEquals(1L, stages["numericalInheritedCutoffProofReuses"])
     }
 
     @Test
