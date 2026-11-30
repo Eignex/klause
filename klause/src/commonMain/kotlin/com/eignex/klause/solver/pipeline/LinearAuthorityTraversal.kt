@@ -87,6 +87,8 @@ internal class LinearAuthorityTraversal(
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
     nameLearnedBranches: Boolean = false,
     private val trailLearnedUnits: Boolean = false,
+    private val withholdRefutation: ((LinearProofLearning.Match) -> Boolean)? = null,
+    private val refutationTrace: ((String, LinearProofLearning.Match, SourceCondition, Long) -> Unit)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     private val learnedBranchNames =
         if (nameLearnedBranches && !propagateRefutations) {
@@ -771,8 +773,11 @@ internal class LinearAuthorityTraversal(
 
     private fun applyLearned(match: LinearProofLearning.Match, context: SearchContext): SearchNodeDisposition? {
         if (cancellation()) return null
-        if (proofLearning == SourceProofLearning.Withheld) {
+        val refutation = match.evidence.claim == SourceClaim.Refutation
+        if (refutation) refutationTrace?.invoke("matched", match, current.condition, budget.funding?.spent ?: 0L)
+        if (proofLearning == SourceProofLearning.Withheld || (refutation && withholdRefutation?.invoke(match) == true)) {
             observe("numericalProofLearningWithheld")
+            if (refutation) refutationTrace?.invoke("withheld", match, current.condition, budget.funding?.spent ?: 0L)
             return null
         }
         val missing = match.missing
@@ -796,6 +801,7 @@ internal class LinearAuthorityTraversal(
         } else closed.result = LinearAuthorityResult(evidence = evidence)
         pending--
         checkNotNull(learning).consumed(match)
+        if (refutation) refutationTrace?.invoke("consumed", match, current.condition, budget.funding?.spent ?: 0L)
         observe("numericalClosedLeaves")
         if (missing == null) {
             observe("numericalAvoidedQueries")

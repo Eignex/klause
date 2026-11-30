@@ -7,6 +7,7 @@ import com.eignex.klause.bench.metric.SolveEvidence
 import com.eignex.klause.bench.metric.SolveRecord
 import com.eignex.klause.bench.metric.SolverInvocation
 import com.eignex.klause.bench.metric.runtimeOptions
+import com.eignex.klause.bench.metric.sha256
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
 import com.eignex.klause.bench.source.CorpusFetcher
@@ -36,13 +37,19 @@ internal object RootMultiplierAdapter : BenchSuite {
 
     override fun plan(request: BenchRequest): List<BenchCase> {
         val producer = request.parameters["param.multiplier-producer"]
-        require(producer in setOf("census", "simplex", "pdhg"))
+        require(producer in setOf("census", "simplex", "pdhg", "proof-replay"))
         val planner = if ("cases" in request.parameters) FrozenSourceSuite else KlauseLabSuite
         return planner.plan(request).onEach { case ->
             require(case.attributes["format"] in setOf("MPS", "OPB", "XCSP3") && case.resources.cpus == 1)
             require(case.inputs.size == 1 && case.inputs.single().role == "model")
             require(case.parameters["measurement"] == "resources")
             require(case.parameters.getValue("gc") == "default")
+            if (producer == "proof-replay") {
+                require(case.attributes["format"] == "MPS" && case.parameters["exact"] == "true")
+                require(case.parameters["param.proof-replay-learning"] in
+                    setOf("Automatic", "Withheld", "UnitsWithheld", "WholeWithheld"))
+                require(!case.parameters["param.proof-replay-incumbents"].isNullOrBlank())
+            }
         }
     }
 
@@ -87,18 +94,31 @@ internal object RootMultiplierAdapter : BenchSuite {
             "seed" to parameters.getValue("seed"),
             "format" to format.name,
             "mps-policy" to (parameters["param.multiplier-mps-policy"] ?: "exact"),
-        )
+        ) + if (producer == "proof-replay") mapOf(
+            "proof-mode" to parameters.getValue("param.proof-replay-learning"),
+            "proof-incumbents" to parameters.getValue("param.proof-replay-incumbents"),
+            "proof-work" to (parameters["param.proof-replay-work"] ?: "200000"),
+            "proof-slice-work" to (parameters["param.proof-replay-slice-work"]?.toLong() ?: 64L)
+                .also { require(it > 0L) }.toString(),
+        ) + listOfNotNull(
+            parameters["param.proof-replay-segments"]?.let {
+                "proof-segments" to it.toLong().also { count -> require(count > 0L) }.toString()
+            },
+            parameters["param.proof-replay-slice-offers"]?.let { "proof-slice-offers" to it },
+            parameters["param.proof-replay-slice-stops"]?.let { "proof-slice-stops" to it },
+        ) else emptyMap()
         val baseCommand = listOf(javaHome.resolve("bin/java").absolutePath) + javaOptions + listOf(
             "-cp", (listOf(solver, classes) + libraries).joinToString(File.pathSeparator) { it.absolutePath },
             "com.eignex.klause.bench.profile.RootMultiplierProfile",
         )
         val invocation = invoke(input, budget, case, report.toFile(), environment, baseCommand, settings)
         val controls = KlauseLabSuite.comparisonControls(case) + mapOf(
-            "series" to "root-multipliers-v1",
+            "series" to if (producer == "proof-replay") "numerical-proof-replay-v1" else "root-multipliers-v1",
             "runtimeFingerprint" to ComparisonProvenance.runtimeFingerprint(provenance),
             "harnessFingerprint" to identities.harnessFingerprint,
             "libraryFingerprint" to identities.libraryFingerprint,
-        ) + settings.filterKeys { it != "producer" }
+        ) + settings.filterKeys { it != "producer" && it != "proof-mode" && it != "proof-incumbents" } +
+            settings["proof-incumbents"]?.let { mapOf("proofIncumbentsSha256" to sha256(it.toByteArray())) }.orEmpty()
         val reportedHash = invocation.stats["sourceSha256"]
         val resources = LabRuntime.resourceMetrics(report)
         val measured = resources.associate { it.name to it.value.toString() }

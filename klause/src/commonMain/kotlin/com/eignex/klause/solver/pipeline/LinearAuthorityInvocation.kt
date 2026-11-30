@@ -14,6 +14,7 @@ import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceDerivation
+import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
@@ -73,6 +74,8 @@ internal class LinearAuthorityInvocation(
     useSourceGap: Boolean = true,
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
+    withholdRefutation: ((LinearProofLearning.Match) -> Boolean)? = null,
+    refutationTrace: ((String, LinearProofLearning.Match, SourceCondition, Long) -> Unit)? = null,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -156,7 +159,8 @@ internal class LinearAuthorityInvocation(
         feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent, proofLearning = params.sourceProofLearning,
-        nameLearnedBranches = nameLearnedBranches, trailLearnedUnits = nameLearnedBranches)
+        nameLearnedBranches = nameLearnedBranches, trailLearnedUnits = nameLearnedBranches,
+        withholdRefutation = withholdRefutation, refutationTrace = refutationTrace)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation || nameLearnedBranches) SearchAtomRegistry(
             context.coordinates.filter {
@@ -203,11 +207,19 @@ internal class LinearAuthorityInvocation(
         }
     }
 
-    @Suppress("TooGenericExceptionCaught") // Callback failure retires the invocation and preserves cleanup failures.
     fun runSlice(
         cancellation: ExecutionControl,
         millis: Long,
         work: Long,
+        onIncumbent: (Sample, BigFraction) -> Unit,
+    ): LinearInvocationResult? = runSliceWithGrant(cancellation, millis, work, work, onIncumbent)
+
+    @Suppress("TooGenericExceptionCaught") // Callback failure retires the invocation and preserves cleanup failures.
+    fun runSliceWithGrant(
+        cancellation: ExecutionControl,
+        millis: Long,
+        work: Long,
+        offeredWork: Long,
         onIncumbent: (Sample, BigFraction) -> Unit,
     ): LinearInvocationResult? {
         result?.let { return it }
@@ -221,7 +233,7 @@ internal class LinearAuthorityInvocation(
             if (!context.affineObjectiveAvailable || !context.linearCoordinatesSupported()) {
                 return finish(null, TerminationReason.Unsupported)
             }
-            funding.grant(maxOf(SOURCE_LP_WORK_QUANTUM, work.coerceIn(0L, 150_000L) * LP_WORK_PER_NODE))
+            funding.grant(maxOf(SOURCE_LP_WORK_QUANTUM, offeredWork.coerceIn(0L, 150_000L) * LP_WORK_PER_NODE))
             external()?.takeUnless { it === incumbent }?.let { sample ->
                 val before = incumbentRevision
                 val completed = if (completion != null)
