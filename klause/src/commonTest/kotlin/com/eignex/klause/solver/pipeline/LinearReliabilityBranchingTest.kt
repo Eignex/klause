@@ -136,6 +136,38 @@ class LinearReliabilityBranchingTest {
         assertEquals(1, attempts)
     }
 
+    @Test
+    fun `a missing side probe should measure the challenger with the strongest checked gains`() {
+        val policy = policy()
+        val baseline = candidates[0]
+        val balanced = candidates[1]
+        val challenger = SourceCoordinate(SourceCoordinate.Kind.Integer, 2) to half * half
+        val ranked = candidates + challenger
+        val exhausted: LinearDirectionalProbe = { _, _, _, report ->
+            report(LpProbeMetrics(32L, 8_192L, 0, LpProbeDecline.ALLOWANCE))
+            null
+        }
+        policy.beginObservation()
+        policy.recommend(ranked, exhausted)
+        repeat(2) {
+            policy.beginObservation()
+            observeChild(policy, baseline, upper = true, 1L)
+            observeChild(policy, baseline, upper = false, 1L)
+            observeChild(policy, balanced, upper = true, 1L)
+            observeChild(policy, challenger, upper = true, 12L)
+        }
+        observeChild(policy, balanced, upper = false, 1L)
+        observeChild(policy, challenger, upper = false, 4L)
+        policy.beginObservation()
+        val side: LinearSideProbe = { candidate, _, _, _, report ->
+            assertEquals(challenger, candidate)
+            report(LpProbeMetrics(32L, 32L, 1))
+            4.0
+        }
+
+        assertEquals(challenger, policy.recommend(ranked, exhausted, side)?.candidate)
+    }
+
     private fun observeChild(
         policy: LinearReliabilityBranching, candidate: LinearFractionalCoordinate, upper: Boolean, value: Long,
     ) {

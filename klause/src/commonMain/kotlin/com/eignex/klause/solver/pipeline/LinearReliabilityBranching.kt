@@ -46,6 +46,8 @@ internal class LinearReliabilityBranching(
     private val cancellation: ExecutionControl,
     private val observe: (String, Long) -> Unit,
 ) {
+    private enum class Corroboration { Accepted, Stale, ZeroMismatch, Disagreement }
+
     private class Direction {
         val checked = LpDirectionalSamples()
         val probed = LpDirectionalSamples()
@@ -70,15 +72,19 @@ internal class LinearReliabilityBranching(
             reliable(stamp) == null && checked.count == 1 && checked.stamp < stamp &&
                 checked.stamp != attemptedCheckedStamp
 
-        fun corroborate(gain: Double, stamp: Long): Boolean {
+        fun corroborate(gain: Double, stamp: Long): Corroboration {
             checked.expire(stamp, HISTORY_AGE)
-            if (checked.count != 1 || checked.stamp != attemptedCheckedStamp || checked.stamp >= stamp) return false
-            if (maxOf(checked.gain, gain) > 2.0 * minOf(checked.gain, gain)) return false
+            if (checked.count != 1 || checked.stamp != attemptedCheckedStamp || checked.stamp >= stamp)
+                return Corroboration.Stale
+            if (maxOf(checked.gain, gain) > 2.0 * minOf(checked.gain, gain)) {
+                return if (checked.gain == 0.0 || gain == 0.0) Corroboration.ZeroMismatch
+                else Corroboration.Disagreement
+            }
             corroborated = LpDirectionalSamples().also {
                 it.add(checked.gain, checked.stamp)
                 it.add(gain, stamp)
             }
-            return true
+            return Corroboration.Accepted
         }
     }
 
@@ -197,7 +203,7 @@ internal class LinearReliabilityBranching(
                         }
                     }
                 } else if (!probeAvailable && sideProbe != null) {
-                    measureSide(wanted, sideProbe)?.let { candidate ->
+                    measureSide(candidates, baselineForecast, bestForecast != null, sideProbe)?.let { candidate ->
                         recommendationOrigin = "RecommendationsAfterSideProbe"
                         fromSideProbe = true
                         refreshForecast(candidate)
@@ -211,23 +217,39 @@ internal class LinearReliabilityBranching(
         return Recommendation(checkNotNull(best), fromSideProbe)
     }
 
+    private fun sideCandidate(
+        candidates: List<LinearFractionalCoordinate>, baseline: Forecast?, hasChallenger: Boolean,
+    ): LinearFractionalCoordinate? {
+        val first = candidates.first()
+        if (baseline == null && hasChallenger && history[first.first.id]?.missingSide(stamp) != null) return first
+        var selected: LinearFractionalCoordinate? = null
+        var selectedScore = baseline?.ceiling ?: 0.0
+        for (index in 1 until minOf(candidates.size, MAX_CANDIDATES)) {
+            if (!pay(8L)) return null
+            val candidate = candidates[index]
+            val entry = history[candidate.first.id] ?: continue
+            if (entry.missingSide(stamp) == null) continue
+            val fraction = fraction(candidate)
+            if (!validFraction(fraction)) continue
+            val estimate = score(entry.down.checked.gain * fraction, entry.up.checked.gain * (1.0 - fraction))
+            if (estimate.isFinite() && estimate > selectedScore) {
+                selected = candidate
+                selectedScore = estimate
+            }
+        }
+        return selected
+    }
+
     private fun measureSide(
         candidates: List<LinearFractionalCoordinate>,
+        baseline: Forecast?,
+        hasChallenger: Boolean,
         probe: LinearSideProbe,
     ): LinearFractionalCoordinate? {
-        var selected: LinearFractionalCoordinate? = null
-        var selectedUpper = false
-        var direction: Direction? = null
-        for (candidate in candidates) {
-            val entry = history[candidate.first.id] ?: continue
-            val upper = entry.missingSide(stamp) ?: continue
-            selected = candidate
-            selectedUpper = upper
-            direction = entry.direction(upper)
-            break
-        }
-        val candidate = selected ?: return null
-        val missing = checkNotNull(direction)
+        val candidate = sideCandidate(candidates, baseline, hasChallenger) ?: return null
+        val entry = checkNotNull(history[candidate.first.id])
+        val selectedUpper = checkNotNull(entry.missingSide(stamp))
+        val missing = entry.direction(selectedUpper)
         val gain = fundedProbe(MIN_PROBE_WORK_PER_CANDIDATE / 2L, side = true) { available, token ->
             if (token()) return@fundedProbe null
             missing.attemptedCheckedStamp = missing.checked.stamp
@@ -241,7 +263,12 @@ internal class LinearReliabilityBranching(
         val normalized = gain / distance
         if (!normalized.isFinite() || normalized < 0.0) return null
         observe("SideProbeSamples", 1L)
-        if (!pay(8L, 64L) || !missing.corroborate(normalized, stamp)) return null
+        if (!pay(8L, 64L)) return null
+        val corroboration = missing.corroborate(normalized, stamp)
+        if (corroboration != Corroboration.Accepted) {
+            observe("SideProbe" + corroboration.name, 1L)
+            return null
+        }
         observe("SideProbeCorroborated", 1L)
         return candidate
     }
