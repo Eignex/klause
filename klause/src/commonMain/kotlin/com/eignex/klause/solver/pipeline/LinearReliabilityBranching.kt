@@ -266,6 +266,13 @@ internal class LinearReliabilityBranching(
         var fromSideProbe = false
         var fromReferenceProbe = false
         var fromCheckedChallenger = false
+        fun corroborateReference(probe: LinearDirectionalProbe) {
+            val forecast = measureReference(baseline, probe) ?: return
+            // These gains compare the siblings of this split only.
+            baselineForecast = forecast
+            recommendationOrigin = "RecommendationsAfterReferenceProbe"
+            fromReferenceProbe = true
+        }
         fun corroborateSide(probe: LinearSideProbe) {
             val candidate = measureSide(candidates, baselineForecast, bestForecast != null, probe) ?: return
             recommendationOrigin = "RecommendationsAfterSideProbe"
@@ -276,7 +283,17 @@ internal class LinearReliabilityBranching(
             refreshForecast(candidate)
             observeSideComparison("After", baselineForecast, bestForecast)
         }
-        if (bestForecast?.separatedFrom(baselineForecast) != true && (probe != null || sideProbe != null)) {
+        var startedReference = false
+        if (probeAvailable && probe != null && !referenceProbeUsed && baselineForecast == null &&
+            bestForecast?.coldCandidate == true && hasCheckedHistory(baseline)
+        ) {
+            corroborateReference(probe)
+            startedReference = referenceProbeUsed
+            if (startedReference) observe("ProbeReferencePrioritized", 1L)
+        }
+        if (!startedReference && bestForecast?.separatedFrom(baselineForecast) != true &&
+            (probe != null || sideProbe != null)
+        ) {
             val missingBaseline = baselineForecast == null
             val challenger = cold
             if (challenger != null || (missingBaseline && best != null)) {
@@ -325,12 +342,7 @@ internal class LinearReliabilityBranching(
                 } else {
                     observe("CheckedChallengerDeferred", 1L)
                 }
-            } else measureReference(baseline, probe)?.let {
-                // These gains compare the siblings of this split only.
-                baselineForecast = it
-                recommendationOrigin = "RecommendationsAfterReferenceProbe"
-                fromReferenceProbe = true
-            }
+            } else corroborateReference(probe)
         }
         val selected = bestForecast ?: return null
         if ((!fromCheckedChallenger && !selected.separatedFrom(baselineForecast)) || cancellation()) return null

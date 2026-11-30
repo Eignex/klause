@@ -309,6 +309,9 @@ projection and certificate meters' storage and a work-proportional charge for
 the other stages. Unused capacity returns to the invocation after the probe.
 When both histories are cold, the challenger goes first because ordinary
 source-order traversal can observe the other candidate.
+When a challenger has reliable positive checked gains in both directions and
+the source-order candidate has only partial checked history, a funded reference
+probe can compare the source-order siblings directly.
 The private solve starts with the closer sibling at the fractional point
 and preserves down and up gain labels when it reuses that owner for the other side.
 Completed pairs supply ranking samples even if a later candidate exhausts the batch.

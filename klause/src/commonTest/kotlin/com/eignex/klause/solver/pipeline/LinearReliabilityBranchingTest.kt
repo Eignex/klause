@@ -278,6 +278,29 @@ class LinearReliabilityBranchingTest {
     }
 
     @Test
+    fun `a checked challenger should spend the next probe on the missing source order comparison`() {
+        val policy = policy()
+        val baseline = candidates[0]
+        val challenger = candidates[1]
+        val cold = SourceCoordinate(SourceCoordinate.Kind.Integer, 2) to half
+        repeat(2) {
+            policy.beginObservation()
+            observeChild(policy, challenger, upper = true, 3L)
+            observeChild(policy, challenger, upper = false, 3L)
+        }
+        policy.beginObservation()
+        val attempted = mutableListOf<List<LinearFractionalCoordinate>>()
+        val compare: LinearDirectionalProbe = { wanted, _, _, _, report ->
+            attempted.add(wanted)
+            report(LpProbeMetrics(32L, 32L, wanted.size * 2))
+            wanted.map { low }
+        }
+
+        assertEquals(challenger, policy.recommend(candidates + cold, compare)?.candidate)
+        assertEquals(listOf(listOf(baseline)), attempted)
+    }
+
+    @Test
     fun `a costly first child stop should defer an underfunded reference pair`() {
         val policy = policy()
         val challenger = candidates[1]
