@@ -24,20 +24,18 @@ class GccFlowBuilderTest {
         repeat(variables) { flow.addEdge(0, 2 + it, 0) }
         for (i in 0 until variables) {
             choices[i * values] = flow.addEdge(2 + i, firstValue, 1)
-            if (i == 0) {
-                choices[1] = flow.addEdge(2 + i, firstValue + 1, 1)
-                choices[2] = flow.addEdge(2 + i, firstValue + 2, 1)
-            }
+            if (i == 0) choices[1] = flow.addEdge(2 + i, firstValue + 1, 1)
         }
-        repeat(values) { replay.aboveMinimum[it] = flow.addEdge(firstValue + it, 1, 1) }
+        repeat(values) { replay.aboveMinimum[it] = flow.addEdge(firstValue + it, 1, if (it < 2) 1 else 0) }
         flow.addEdge(1, 0, 0)
         replay.remainingTotal = flow.addEdge(1, drain, 1)
         repeat(variables) { replay.supply[it] = flow.addEdge(superSource, 2 + it, 1) }
         repeat(values) { replay.minimum[it] = flow.addEdge(firstValue + it, drain, if (it == 0) variables - 1 else 0) }
         check(flow.maxFlow(superSource, drain, variables, repairing = false) == variables)
+        check(flow.flowOf(replay.aboveMinimum[0]) == 1)
         flow.freeze(state, choices, replay, variableCounts = true)
         val lower = intArrayOf(variables - 1, 1, 0)
-        val upper = intArrayOf(variables - 1, 1, 1)
+        val upper = intArrayOf(variables - 1, 1, 0)
 
         replay.growCountCapacities(flow, lower, upper, remaining = 0)
         assertTrue(replay.setCountCapacities(flow, lower, upper, remaining = 0, fullyAssigned = true))
