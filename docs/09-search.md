@@ -732,6 +732,11 @@ enter the graph in edge order. Retraction checks the held edges when the cursor
 rewinds. Selector atoms and direct writes to the Boolean assignment view require
 the full guard scan.
 
+The two searches through the constant reuse their distance and explanation
+paths when graph changes preserve the heap traversal. The prior settlement
+order certifies that a changed arc could not have updated a tentative label.
+A repaired potential or an arc that could change a heap key requires a refresh.
+
 At a finite sweep head, a path from a rectangle's linked finish to its origin
 bounds their difference before either endpoint is fixed. The defining affine row
 turns that bound into a live minimum dimension. Other columns with an exact affine

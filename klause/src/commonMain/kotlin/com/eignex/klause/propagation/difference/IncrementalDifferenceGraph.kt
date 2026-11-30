@@ -61,13 +61,16 @@ internal class IncrementalDifferenceGraph(
     private val outDist = LongArray(numNodes)
     private val outPred = IntArray(numNodes)
     private val outStamp = IntArray(numNodes)
+    private val outOrder = IntArray(numNodes)
     private val inDist = LongArray(numNodes)
     private val inPred = IntArray(numNodes)
     private val inStamp = IntArray(numNodes)
+    private val inOrder = IntArray(numNodes)
     private var zeroStamp = 0
     private var zeroNode = -1
     private val prevOut = LongArray(numNodes) { UNREACHABLE }
     private val prevIn = LongArray(numNodes) { UNREACHABLE }
+    private var zeroDistancesDirty = true
 
     init {
         var maxAbs = 0L
@@ -95,6 +98,7 @@ internal class IncrementalDifferenceGraph(
         private set
 
     fun retract(edge: Int) {
+        if (active[edge]) noteZeroEdgeChange(edge)
         active[edge] = false
     }
 
@@ -105,7 +109,12 @@ internal class IncrementalDifferenceGraph(
         val u = source[edge]
         val v = target[edge]
         active[edge] = true
-        if (potential[u] + weight[edge] - potential[v] >= 0L) return null
+        if (potential[u] + weight[edge] - potential[v] >= 0L) {
+            noteZeroEdgeChange(edge)
+            return null
+        }
+        // A new potential can change reduced heap ordering even at equal original distances.
+        zeroDistancesDirty = true
         touched.clear()
         touchedPotential.clear()
         queued.clear()
@@ -172,10 +181,11 @@ internal class IncrementalDifferenceGraph(
     // A shortest path visits zero at most once, so splitting there keeps deductions exact while per-head
     // searches skip the declared-range edges. Returns whether any distance moved.
     fun refreshZeroDistances(zero: Int): Boolean {
+        if (!zeroDistancesDirty && zeroNode == zero) return false
         zeroStamp++
         zeroNode = zero
-        search(zero, outDist, outPred, outStamp, forward = true)
-        search(zero, inDist, inPred, inStamp, forward = false)
+        search(zero, outDist, outPred, outStamp, outOrder, forward = true)
+        search(zero, inDist, inPred, inStamp, inOrder, forward = false)
         var changed = false
         for (v in 0 until numNodes) {
             val out = distanceFromZeroTo(v)
@@ -189,17 +199,49 @@ internal class IncrementalDifferenceGraph(
                 changed = true
             }
         }
+        zeroDistancesDirty = false
         return changed
     }
 
-    private fun search(origin: Int, d: LongArray, pred: IntArray, seen: IntArray, forward: Boolean) {
+    private fun noteZeroEdgeChange(edge: Int) {
+        if (zeroDistancesDirty) return
+        zeroDistancesDirty = !ignoredAtZeroSearch(edge, forward = true) || !ignoredAtZeroSearch(edge, forward = false)
+    }
+
+    // Preserve the heap visits and explanation paths, even when a new equal-length arc could change
+    // which edge first established a label. The cached predecessor must have set the final label
+    // before this arc is visited, so the arc cannot have changed even a tentative heap key.
+    private fun ignoredAtZeroSearch(edge: Int, forward: Boolean): Boolean {
+        val from = if (forward) source[edge] else target[edge]
+        val to = if (forward) target[edge] else source[edge]
+        val stamp = if (forward) outStamp else inStamp
+        if (stamp[from] != zeroStamp || to == zeroNode) return true
+        if (stamp[to] != zeroStamp) return false
+        val pred = (if (forward) outPred else inPred)[to]
+        val predFrom = if (forward) source[pred] else target[pred]
+        val order = if (forward) outOrder else inOrder
+        if (order[predFrom] > order[from] || (predFrom == from && pred >= edge)) return false
+        val d = if (forward) prevOut else prevIn
+        return d[to] <= d[from] + weight[edge]
+    }
+
+    private fun search(
+        origin: Int,
+        d: LongArray,
+        pred: IntArray,
+        seen: IntArray,
+        order: IntArray,
+        forward: Boolean,
+    ) {
         heap.clear()
         d[origin] = 0L
         pred[origin] = -1
         seen[origin] = zeroStamp
         heap.push(origin, 0L)
+        var settled = 0
         while (!heap.isEmpty()) {
             val s = heap.pop()
+            order[s] = settled++
             val start = if (forward) adjStart[s] else radjStart[s]
             val end = if (forward) adjStart[s + 1] else radjStart[s + 1]
             for (i in start until end) {

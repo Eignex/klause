@@ -49,6 +49,30 @@ class IncrementalDifferenceGraphTest {
     }
 
     @Test
+    fun `an equal distance edge visited earlier should replace the forward explanation path`() {
+        val g = graph(4, Triple(0, 1, 1L), Triple(0, 2, 2L), Triple(2, 3, 1L), Triple(1, 3, 2L))
+        for (edge in 0..2) check(g.assertEdge(edge) == null)
+        g.refreshZeroDistances(0)
+
+        check(g.assertEdge(3) == null)
+        g.refreshZeroDistances(0)
+
+        assertEquals(listOf(3, 0), g.pathFromZeroTo(3).toList())
+    }
+
+    @Test
+    fun `retracting a selected edge should increase the cached backward distance`() {
+        val g = graph(3, Triple(1, 0, 1L), Triple(2, 0, 3L), Triple(2, 1, 1L))
+        for (edge in 0..2) check(g.assertEdge(edge) == null)
+        g.refreshZeroDistances(0)
+
+        g.retract(2)
+        g.refreshZeroDistances(0)
+
+        assertEquals(3L, g.distanceToZeroFrom(2))
+    }
+
+    @Test
     fun `the assertion closing a negative cycle should report the full cycle at any length`() {
         val cases = listOf(
             2 to arrayOf(Triple(0, 1, -1L), Triple(1, 0, -1L)),
