@@ -89,6 +89,7 @@ internal class LinearAuthorityTraversal(
     private val trailLearnedUnits: Boolean = false,
     private val withholdRefutation: ((LinearProofLearning.Match) -> Boolean)? = null,
     private val refutationTrace: ((String, LinearProofLearning.Match, SourceCondition, Long) -> Unit)? = null,
+    private val queryTrace: ((String, SourceCondition, Long) -> Unit)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     private val learnedBranchNames =
         if (nameLearnedBranches && !propagateRefutations) {
@@ -627,9 +628,21 @@ internal class LinearAuthorityTraversal(
                 queriedNode = current
                 queriedSource = it
             }
+        traceQuery(if (current.pending) "resume" else "start")
         val queried = if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
         else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
         else authority.check(branch, cancellation)
+        if (queryTrace != null) {
+            val stage = when {
+                queried.callerAllocationDeclined -> "allocation-declined"
+                queried.paused -> "paused"
+                queried.evidence?.claim == SourceClaim.Refutation -> "refuted"
+                queried.evidence != null -> "evidence"
+                queried.split != null -> "fractional"
+                else -> "settled"
+            }
+            traceQuery(stage)
+        }
         if (queried.callerAllocationDeclined) {
             allocationStop = TerminationReason.BudgetExhausted
             return SearchNodeDisposition.Pause
@@ -741,6 +754,7 @@ internal class LinearAuthorityTraversal(
             }
             if (!reserveSplit()) return SearchNodeDisposition.Pause
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition)
+            if (queryTrace != null) traceQuery("split:${selected.first.kind}:${selected.first.id}:${selected.second}")
             observe("numericalFractionalSplits")
             return splitDisposition()
         }
@@ -760,6 +774,10 @@ internal class LinearAuthorityTraversal(
             }
         }
         return SearchNodeDisposition.Indeterminate
+    }
+
+    private fun traceQuery(stage: String) {
+        queryTrace?.invoke(stage, current.condition, budget.funding?.spent ?: 0L)
     }
 
     private fun splitDisposition(): SearchNodeDisposition {

@@ -133,6 +133,8 @@ internal fun runNumericalProofReplay(
     var slices = 0L
     var reachedHorizon = false
     val refutationEvents = ArrayList<String>()
+    val queryEvents = ArrayList<String>()
+    val queryWindows = linkedMapOf<String, Int>()
     val result = LinearAuthorityInvocation(
         context, params, external = { offered.also { offered = null } }, boundOrdered = true,
         onIncumbentImport = { importedAfter += slices },
@@ -145,6 +147,18 @@ internal fun runNumericalProofReplay(
             val restriction = match.missing?.let { "${it.coordinate}:${it.endpoint}:${it.upper}" }.orEmpty()
             val proof = replayCondition(match.evidence.scope.condition)
             refutationEvents += "$stage|$slices|$work|$restriction|$proof|${replayCondition(receiver)}"
+            if (stage == "consumed" || stage == "withheld") {
+                val kind = if (match.missing == null) "whole" else "unit"
+                queryWindows.putIfAbsent(kind, 12)
+            }
+        },
+        queryTrace = { stage, scope, work ->
+            for ((kind, remaining) in queryWindows) {
+                if (remaining > 0) {
+                    queryEvents += "$kind|$stage|$slices|$work|${replayCondition(scope)}"
+                    queryWindows[kind] = remaining - 1
+                }
+            }
         },
     ).use { invocation ->
         var done: LinearInvocationResult?
@@ -189,6 +203,7 @@ internal fun runNumericalProofReplay(
     println("c proofReplayReachedHorizon=$reachedHorizon")
     println("c proofReplayTermination=${result.reason}")
     for ((index, event) in refutationEvents.withIndex()) println("c proofReplayRefutationTrace$index=$event")
+    for ((index, event) in queryEvents.withIndex()) println("c proofReplayQueryTrace$index=$event")
     for ((key, count) in result.stats.smt.completeSearchStages.orEmpty()) println("c $key=$count")
     result.bound?.let {
         check(verifier.verify(it, stop) == SourceEvidenceCheck.Checked)

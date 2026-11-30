@@ -76,6 +76,7 @@ internal class LinearAuthorityInvocation(
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     withholdRefutation: ((LinearProofLearning.Match) -> Boolean)? = null,
     refutationTrace: ((String, LinearProofLearning.Match, SourceCondition, Long) -> Unit)? = null,
+    queryTrace: ((String, SourceCondition, Long) -> Unit)? = null,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -160,7 +161,7 @@ internal class LinearAuthorityInvocation(
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent, proofLearning = params.sourceProofLearning,
         nameLearnedBranches = nameLearnedBranches, trailLearnedUnits = nameLearnedBranches,
-        withholdRefutation = withholdRefutation, refutationTrace = refutationTrace)
+        withholdRefutation = withholdRefutation, refutationTrace = refutationTrace, queryTrace = queryTrace)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation || nameLearnedBranches) SearchAtomRegistry(
             context.coordinates.filter {
