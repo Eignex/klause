@@ -48,6 +48,8 @@ internal class LinearReliabilityBranching(
     private class Direction {
         val checked = LpDirectionalSamples()
         val probed = LpDirectionalSamples()
+        var attemptedCheckedStamp = -1L
+        private var corroborated: LpDirectionalSamples? = null
 
         fun checkedReliable(stamp: Long): Boolean {
             checked.expire(stamp, HISTORY_AGE)
@@ -57,7 +59,25 @@ internal class LinearReliabilityBranching(
         fun reliable(stamp: Long): LpDirectionalSamples? {
             if (checkedReliable(stamp)) return checked
             probed.expire(stamp, HISTORY_AGE)
-            return probed.takeIf { it.stable }
+            if (probed.stable) return probed
+            val mixed = corroborated ?: return null
+            mixed.expire(stamp, HISTORY_AGE)
+            return mixed.takeIf { it.stable && checked.count == 1 && checked.stamp == it.previousStamp }
+        }
+
+        fun canProbe(stamp: Long): Boolean =
+            reliable(stamp) == null && checked.count == 1 && checked.stamp < stamp &&
+                checked.stamp != attemptedCheckedStamp
+
+        fun corroborate(gain: Double, stamp: Long): Boolean {
+            checked.expire(stamp, HISTORY_AGE)
+            if (checked.count != 1 || checked.stamp != attemptedCheckedStamp || checked.stamp >= stamp) return false
+            if (maxOf(checked.gain, gain) > 2.0 * minOf(checked.gain, gain)) return false
+            corroborated = LpDirectionalSamples().also {
+                it.add(checked.gain, checked.stamp)
+                it.add(gain, stamp)
+            }
+            return true
         }
     }
 
@@ -68,8 +88,8 @@ internal class LinearReliabilityBranching(
         fun direction(upper: Boolean): Direction = if (upper) down else up
 
         fun missingSide(stamp: Long): Boolean? = when {
-            down.checkedReliable(stamp) && up.reliable(stamp) == null -> false
-            up.checkedReliable(stamp) && down.reliable(stamp) == null -> true
+            down.checkedReliable(stamp) && up.canProbe(stamp) -> false
+            up.checkedReliable(stamp) && down.canProbe(stamp) -> true
             else -> null
         }
     }
@@ -196,18 +216,20 @@ internal class LinearReliabilityBranching(
     ): LinearFractionalCoordinate? {
         var selected: LinearFractionalCoordinate? = null
         var selectedUpper = false
-        var bestCount = -1
+        var direction: Direction? = null
         for (candidate in candidates) {
             val entry = history[candidate.first.id] ?: continue
             val upper = entry.missingSide(stamp) ?: continue
-            val samples = entry.direction(upper).probed
-            if (samples.count <= bestCount || (samples.count > 0 && samples.stamp == stamp)) continue
             selected = candidate
             selectedUpper = upper
-            bestCount = samples.count
+            direction = entry.direction(upper)
+            break
         }
         val candidate = selected ?: return null
+        val missing = checkNotNull(direction)
         val gain = fundedProbe(MIN_PROBE_WORK_PER_CANDIDATE / 2L, side = true) { available, token ->
+            if (token()) return@fundedProbe null
+            missing.attemptedCheckedStamp = missing.checked.stamp
             val result = probe(candidate, selectedUpper, available, token) { metrics ->
                 observeProbe(metrics)
                 metrics.decline?.let { observe("ProbeDeclined" + it.name, 1L) }
@@ -216,11 +238,10 @@ internal class LinearReliabilityBranching(
         } ?: return null
         val distance = fraction(candidate).let { if (selectedUpper) it else 1.0 - it }
         val normalized = gain / distance
-        if (!normalized.isFinite() || normalized < 0.0 || !pay(8L)) return null
-        val entry = history[candidate.first.id] ?: return null
-        if (entry.missingSide(stamp) != selectedUpper) return null
-        entry.direction(selectedUpper).probed.add(normalized, stamp)
+        if (!normalized.isFinite() || normalized < 0.0) return null
         observe("SideProbeSamples", 1L)
+        if (!pay(8L, 64L) || !missing.corroborate(normalized, stamp)) return null
+        observe("SideProbeCorroborated", 1L)
         return candidate
     }
 

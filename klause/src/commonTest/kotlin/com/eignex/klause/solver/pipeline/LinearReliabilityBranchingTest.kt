@@ -99,7 +99,7 @@ class LinearReliabilityBranchingTest {
     }
 
     @Test
-    fun `a missing side can change advice after two distinct parents`() {
+    fun `a distinct probe can corroborate a checked missing direction`() {
         val policy = policy()
         val baseline = candidates[0]
         val challenger = candidates[1]
@@ -125,13 +125,15 @@ class LinearReliabilityBranchingTest {
         assertNull(policy.recommend(candidates, exhausted, single))
         policy.beginObservation()
         assertNull(policy.recommend(candidates, exhausted, single))
+        observeChild(policy, challenger, upper = false, 3L)
         assertNull(policy.recommend(candidates, exhausted, single))
+        assertEquals(0, attempts)
         policy.beginObservation()
 
         val advice = assertNotNull(policy.recommend(candidates, exhausted, single))
         assertEquals(challenger, advice.candidate)
         assertEquals(true, advice.fromSideProbe)
-        assertEquals(2, attempts)
+        assertEquals(1, attempts)
     }
 
     private fun observeChild(
