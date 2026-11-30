@@ -51,13 +51,15 @@ internal class InstalledCutCutoffReplay(
 
     private val source = query.context
     private val funding = SourceLpFunding(160_000_000L, 192L * 1024 * 1024)
-    private val budget = SourceLpBudget(maxOperations = 64, funding = funding)
+    private val budget = SourceLpBudget(maxOperations = 512, funding = funding)
     private val stop = cancellation or ExecutionControl { funding.paused }
     private val policy = SparseSourceLpPolicy(quantum = 1_000_000L,
         certificate = ReconstructionLimits(maxCoordinates = Int.MAX_VALUE, maxEntries = Int.MAX_VALUE,
             maxWork = 5_000_000L, maxAllocation = 48L * 1024 * 1024, maxAttempts = 1))
 
-    fun inspect(scopes: List<String>, checkedWeights: List<BigFraction>? = null) {
+    fun inspect(
+        scopes: List<String>, checkedWeights: List<BigFraction>? = null, verifyAtTarget: Boolean = false,
+    ) {
         val started = Monotonic.markNow()
         funding.grant(Long.MAX_VALUE)
         try {
@@ -67,7 +69,7 @@ internal class InstalledCutCutoffReplay(
                 observe("AuthorityUnavailable", 1)
                 return
             }
-            if ((source.scope.condition != SourceCondition() && checkedWeights == null) ||
+            if ((source.scope.condition != SourceCondition() && checkedWeights == null && !verifyAtTarget) ||
                 !source.affineObjectiveAvailable ||
                 source.coordinates != query.coordinates.toSet() ||
                 source.premises.values.any { it.guards.isNotEmpty() || it.integerPins.isNotEmpty() }) {
@@ -108,6 +110,10 @@ internal class InstalledCutCutoffReplay(
                     observe("CapturedScopeMismatch", 1)
                     continue
                 }
+                if (verifyAtTarget && !verifyInstalled(observation, installed)) {
+                    observe("MaskUnavailableAtScope", 1)
+                    continue
+                }
                 observe("Scopes", 1)
                 println("FINITE_CUT_CUTOFF_SCOPE $text cutoff=${observation.cutoff}")
                 probe(observation, originals, installed, checkedRows, checkedWeights)
@@ -118,6 +124,19 @@ internal class InstalledCutCutoffReplay(
             observe("Nanos", started.elapsedNow().inWholeNanoseconds)
             if (stop()) observe("Stopped", 1)
         }
+    }
+
+    private fun verifyInstalled(observation: Observation, installed: List<Side>): Boolean {
+        val target = source.scope.copy(condition = observation.condition)
+        val verifier = SourceEvidenceVerifier(source.atScope(target))
+        val token = stop or ExecutionControl {
+            budget.observe(conflictCertification = 1L)
+            false
+        }
+        return installed.all { cut ->
+            verifier.verify(SourceEvidence(target, SourceClaim.Consequence(cut.row), cut.proof), token) ==
+                SourceEvidenceCheck.Checked
+        } && !stop()
     }
 
     private fun parse(text: String): Observation? {
@@ -396,6 +415,10 @@ internal class InstalledCutCutoffReplay(
                     val point = result.point
                     if (point != null && point.satisfiesSourceRows(rows + cutoff.row(template.indices), stop) && !stop()) {
                         observe("${arm}Feasible", 1)
+                        if (arm == "Selected") {
+                            println("FINITE_CUT_CUTOFF_FEASIBLE ${observation.trace} objective=${objective(point)} " +
+                                "point=${renderPoint(point)}")
+                        }
                     }
                     return Contrast(false, point = latestPoint)
                 }

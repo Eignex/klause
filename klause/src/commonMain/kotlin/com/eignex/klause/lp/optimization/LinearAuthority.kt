@@ -138,6 +138,7 @@ internal class LinearAuthority(
     private var primalAttempt: PrimalAttempt? = null
     private var cutoffReplayScopes: List<String> = emptyList()
     private var cutoffReplayRoot: Pair<LinearAuthorityQuery, LinearAuthorityTemplate>? = null
+    private var cutoffReplayRestricted: Pair<LinearAuthorityQuery, LinearAuthorityTemplate>? = null
     private data class CapturedCutoffScope(
         val query: LinearAuthorityQuery,
         val template: LinearAuthorityTemplate,
@@ -148,7 +149,7 @@ internal class LinearAuthority(
     private val capturedCutoffScopes = linkedMapOf<String, CapturedCutoffScope>()
 
     internal fun auditInstalledCutoffs(scopes: List<String>, atScope: Boolean) {
-        require(scopes.size in 1..8 && scopes.all { it.isNotBlank() })
+        require(scopes.size in 1..256 && scopes.all { it.isNotBlank() })
         cutoffReplayScopes = scopes.toList()
         cutoffReplayAtScope = atScope
         if (atScope) requestedCutoffScopes = scopes.associateBy { it.split(' ')[2] }
@@ -161,7 +162,9 @@ internal class LinearAuthority(
 
     override fun close() {
         val replay = cutoffReplayRoot
+        val restrictedReplay = cutoffReplayRestricted
         cutoffReplayRoot = null
+        cutoffReplayRestricted = null
         replayCuts = null
         template = null
         query = null
@@ -194,7 +197,13 @@ internal class LinearAuthority(
                 }
             } else if (replay != null) {
                 val (root, family) = replay
+                println("FINITE_CUT_CUTOFF_CAPTURE root-mask")
                 InstalledCutCutoffReplay(root, family, stop, observe).inspect(cutoffReplayScopes)
+                restrictedReplay?.let { (restricted, restrictedFamily) ->
+                    println("FINITE_CUT_CUTOFF_CAPTURE restricted-mask")
+                    InstalledCutCutoffReplay(restricted, restrictedFamily, stop, observe)
+                        .inspect(cutoffReplayScopes, verifyAtTarget = true)
+                }
             } else {
                 stages["RootUnavailable"] = 1L
             }
@@ -209,7 +218,15 @@ internal class LinearAuthority(
     ) {
         val family = template ?: return
         if (!cutoffReplayAtScope) {
-            if (condition == SourceCondition()) cutoffReplayRoot = prepared to family
+            if (condition == SourceCondition()) {
+                if (cutoffReplayRoot == null) cutoffReplayRoot = prepared to family
+            } else if (cutoffReplayRestricted == null) {
+                val cuts = family.cuts?.rows.orEmpty()
+                val selected = prepared.installedCuts.count { id ->
+                    cuts[id].family == CutFamily.SOURCE_AGGREGATION || cuts[id].family == CutFamily.AGGREGATION_MIR
+                }
+                if (selected > 1) cutoffReplayRestricted = prepared to family
+            }
             return
         }
         if (weights == null || condition.bools.isNotEmpty() || condition.integerRows.isNotEmpty() ||
@@ -800,7 +817,8 @@ internal class LinearAuthority(
             if (retained != null || guidance) retained else
                 combination(costs.map { it.negated() }, constant - value, false)?.let(::checkBound)
         }
-        if (cutoffReplayScopes.isNotEmpty() && cutoffReplayRoot == null && bound != null &&
+        if (cutoffReplayScopes.isNotEmpty() &&
+            (cutoffReplayAtScope || cutoffReplayRoot == null || cutoffReplayRestricted == null) && bound != null &&
             boundFamilies.any { it == CutFamily.SOURCE_AGGREGATION || it == CutFamily.AGGREGATION_MIR }) {
             retainCutoffScope(prepared, solved.boundWeights, source.scope.condition)
         }
