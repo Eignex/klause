@@ -2,6 +2,7 @@ package com.eignex.klause.lp
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -58,5 +59,31 @@ class SourceLpFundingTest {
             assertTrue(funding.exhausted)
             assertTrue(funding.paused)
         }
+    }
+
+    @Test
+    fun `an allocation reservation should hold capacity until it settles`() {
+        val funding = SourceLpFunding(100L, 100L)
+
+        funding.withAllocationReservation(80L) { settle ->
+            assertFalse(funding.reserveAllocation(21L))
+            assertTrue(funding.reserveAllocation(20L))
+            settle(30L)
+        }
+
+        assertEquals(50L, funding.allocated)
+        assertEquals(50L, funding.remainingAllocation)
+    }
+
+    @Test
+    fun `an interrupted allocation without a receipt should retain its reservation charge`() {
+        val funding = SourceLpFunding(100L, 100L)
+
+        assertFailsWith<IllegalStateException> {
+            funding.withAllocationReservation(80L) { error("interrupted") }
+        }
+
+        assertEquals(80L, funding.allocated)
+        assertEquals(20L, funding.remainingAllocation)
     }
 }

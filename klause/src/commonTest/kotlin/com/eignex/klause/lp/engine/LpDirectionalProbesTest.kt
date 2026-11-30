@@ -405,17 +405,20 @@ class LpDirectionalProbesTest {
             val point = assertNotNull(owner.state.ownerWorkingModel())
             var decline: LpProbeDecline? = null
             var completed = 0
+            var measuredAllocation = 0L
             val pairs = mutableListOf<Pair<Int, LpDirectionalGain>>()
 
             val gains = owner.directionalGains(point, intArrayOf(0, 1), longArrayOf(0, 0),
                 1_000_000L, ExecutionControl.Never) {
                 decline = it.decline
                 completed += it.completed
+                measuredAllocation += it.measuredAllocation
                 it.gainSample?.let { sample -> pairs += sample.candidate to sample.gain }
             }
 
             assertNotNull(gains, decline.toString())
             assertEquals(4, completed)
+            assertTrue(measuredAllocation > 0L)
             assertEquals(gains.mapIndexed { index, gain -> index to gain }, pairs)
             assertEquals(1.5, gains[0].down, 1e-7)
             assertEquals(0.5, gains[0].up, 1e-7)

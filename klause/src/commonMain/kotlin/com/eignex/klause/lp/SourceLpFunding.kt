@@ -15,8 +15,9 @@ internal class SourceLpFunding(
     var allocated: Long = 0
         private set
     private var granted = 0L
+    private var reservedAllocation = 0L
     val remainingWork: Long get() = (workLimit - spent).coerceAtLeast(0L)
-    val remainingAllocation: Long get() = (allocationLimit - allocated).coerceAtLeast(0L)
+    val remainingAllocation: Long get() = (allocationLimit - reservedAllocation - allocated).coerceAtLeast(0L)
     val availableWork: Long get() = minOf(remainingWork, (granted - spent).coerceAtLeast(0L))
     val exhausted: Boolean get() = spent >= workLimit || allocated >= allocationLimit
     val paused: Boolean get() = exhausted || spent >= granted
@@ -37,5 +38,23 @@ internal class SourceLpFunding(
         if (bytes > remainingAllocation) return false
         charge(0L, bytes)
         return true
+    }
+
+    fun <T> withAllocationReservation(bytes: Long, run: ((Long) -> Unit) -> T): T? {
+        require(bytes >= 0L)
+        if (bytes > remainingAllocation) return null
+        reservedAllocation += bytes
+        var settled: Long? = null
+        try {
+            return run { used ->
+                require(used in 0L..bytes)
+                check(settled == null)
+                settled = used
+            }
+        } finally {
+            reservedAllocation -= bytes
+            // An unreported attempt retains the entire admitted charge.
+            charge(0L, settled ?: bytes)
+        }
     }
 }

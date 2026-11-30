@@ -393,10 +393,11 @@ internal class LinearReliabilityBranching(
         val entry = checkNotNull(history[candidate.first.id])
         val selectedUpper = checkNotNull(entry.missingSide(stamp))
         val missing = entry.direction(selectedUpper)
-        val gain = fundedProbe(MIN_PROBE_WORK_PER_CANDIDATE / 2L, ProbeKind.Side) { available, token ->
+        val gain = fundedProbe(MIN_PROBE_WORK_PER_CANDIDATE / 2L, ProbeKind.Side) { available, token, storage ->
             if (token()) return@fundedProbe null
             missing.attemptedCheckedStamp = missing.checked.stamp
             val result = probe(candidate, selectedUpper, available, token) { metrics ->
+                storage.record(metrics)
                 observeProbe(metrics)
                 metrics.decline?.let { observe("ProbeDeclined" + it.name, 1L) }
             }
@@ -466,7 +467,7 @@ internal class LinearReliabilityBranching(
         if (coldBootstrap) MIN_PROBE_WORK_PER_CANDIDATE else MIN_PROBE_WORK_PER_CANDIDATE * candidates.size,
         if (coldBootstrap) ProbeKind.ColdPair else ProbeKind.Pair,
         if (coldBootstrap) MIN_PROBE_WORK_PER_CANDIDATE else MAX_PROBE_WORK,
-    ) { childAllowance, token ->
+    ) { childAllowance, token, storage ->
         val partial = ArrayList<LpDirectionalGain>(candidates.size)
         var charged = 0L
         var solveWork = 0L
@@ -476,6 +477,7 @@ internal class LinearReliabilityBranching(
         var firstChild: LpProbeFirstChild? = null
         val probeStop = ExecutionControl { token() || stopAfterPair }
         val complete = probe(candidates, childAllowance, probeStop, 0) { metrics ->
+            storage.record(metrics)
             observeDirectionalChild(metrics, "PairProbeChild" + (completedChildren + 1))
             completedChildren += metrics.completed
             charged += metrics.work
@@ -525,9 +527,10 @@ internal class LinearReliabilityBranching(
     private fun measureReference(baseline: LinearFractionalCoordinate, probe: LinearDirectionalProbe): Forecast? {
         // A reference comparison must measure both children from the same scoped parent.
         val minimumWork = maxOf(MIN_PROBE_WORK_PER_CANDIDATE, ADMISSION_WORK + 2L * retiredFirstChildWork)
-        return fundedProbe(minimumWork, ProbeKind.Reference) { available, token ->
+        return fundedProbe(minimumWork, ProbeKind.Reference) { available, token, storage ->
             var completedChildren = 0
             val gain = probe(listOf(baseline), available, token, REFERENCE_ROUNDOFF_ULPS) { metrics ->
+                storage.record(metrics)
                 val stage = if (completedChildren == 0) "ReferenceProbeFirst" else "ReferenceProbeSecond"
                 observeDirectionalChild(metrics, stage)
                 metrics.decline?.let { observe("ReferenceProbeDeclined" + it.name, 1L) }
@@ -574,7 +577,7 @@ internal class LinearReliabilityBranching(
         minimumWork: Long,
         kind: ProbeKind,
         cap: Long = MAX_LOCAL_PROBE_WORK,
-        run: (Long, ExecutionControl) -> T?,
+        run: (Long, ExecutionControl, ProbeStorage) -> T?,
     ): T? {
         if (probeBatches >= MAX_PROBE_BATCHES || !budget.optionalOperationAvailable || cancellation()) return null
         val allocationCapacity = funding.remainingAllocation / PROBE_BYTES_PER_WORK / 8L
@@ -587,8 +590,20 @@ internal class LinearReliabilityBranching(
             }
             return null
         }
+        if (!pay(8L)) return null
         val allocation = allowance * PROBE_BYTES_PER_WORK
-        if (!pay(8L, allocation)) return null
+        return funding.withAllocationReservation(allocation) { settle ->
+            runReservedProbe(allowance, allocation, kind, settle, run)
+        }
+    }
+
+    private fun <T> runReservedProbe(
+        allowance: Long,
+        allocation: Long,
+        kind: ProbeKind,
+        settle: (Long) -> Unit,
+        run: (Long, ExecutionControl, ProbeStorage) -> T?,
+    ): T? {
         probeBatches++
         observe("ProbeBatches", 1L)
         when (kind) {
@@ -603,18 +618,40 @@ internal class LinearReliabilityBranching(
                 observe("ReferenceProbeOfferedWork", allowance)
             }
         }
-        observe("ProbeAllocation", allocation)
+        observe("ProbeAllocationReserved", allocation)
+        val storage = ProbeStorage()
         val before = funding.spent
         try {
-            return budget.runPairing(emptyList(), 0, cancellation) { token ->
+            val result = budget.runPairing(emptyList(), 0, cancellation) { token ->
                 budget.observe(preparation = ADMISSION_WORK)
                 observe("ProbeWork", ADMISSION_WORK)
-                run(allowance - ADMISSION_WORK, token)
+                run(allowance - ADMISSION_WORK, token, storage)
             }
+            val charged = storage.settledBytes(funding.spent - before, allocation)
+            settle(charged)
+            observe("ProbeAllocation", charged)
+            return result
         } finally {
             val charged = funding.spent - before
             probeWork += charged
             observe("ProbeCharged" + kind.name, charged)
+        }
+    }
+
+    private class ProbeStorage {
+        private var meteredWork = 0L
+        private var meteredBytes = 0L
+
+        fun record(metrics: LpProbeMetrics) {
+            meteredWork += minOf(metrics.allocationMeasuredWork, Long.MAX_VALUE - meteredWork)
+            meteredBytes += minOf(metrics.measuredAllocation, Long.MAX_VALUE - meteredBytes)
+        }
+
+        fun settledBytes(work: Long, reservation: Long): Long {
+            val exactBytes = minOf(meteredBytes, reservation)
+            val unmeteredWork = (work - meteredWork).coerceAtLeast(0L)
+            val modeledBytes = minOf(unmeteredWork, reservation / PROBE_BYTES_PER_WORK) * PROBE_BYTES_PER_WORK
+            return exactBytes + minOf(modeledBytes, reservation - exactBytes)
         }
     }
 

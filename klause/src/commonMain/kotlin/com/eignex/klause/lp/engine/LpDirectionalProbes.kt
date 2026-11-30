@@ -86,6 +86,8 @@ internal data class LpProbeMetrics(
     val rejectedGainUlps: Long = 0L,
     val roundoffGain: Boolean = false,
     val firstChild: LpProbeFirstChild? = null,
+    val allocationMeasuredWork: Long = 0L,
+    val measuredAllocation: Long = 0L,
 ) {
     val work: Long get() = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
 }
@@ -258,7 +260,7 @@ internal class LpDirectionalProbes(
             observe(LpProbeMetrics(0L, 0L, 0, decline))
             return null
         }
-        val budget = ProbeSession(allowance, children)
+        val budget = ProbeSession(allowance, children, recordAllocation = parentObjective != null)
         try {
             budget.use {
                 val result = solve(budget) ?: return null
@@ -300,7 +302,7 @@ internal class LpDirectionalProbes(
         try {
             child = state.probeBound(column, upper, endpoint, projection)?.ownerWorkingModel(projection)
         } finally {
-            budget.prepare(projection.work)
+            budget.prepareMetered(projection.work, projection.allocation)
         }
         child ?: return budget.stop(LpProbeDecline.CHILD)
         val reusable = sourceView != null
@@ -478,7 +480,7 @@ internal class LpDirectionalProbes(
 
     private class CheckpointAllowance(var limits: ReconstructionLimits, private val budget: ProbeSession) {
         private fun charge(work: Long, allocation: Long) {
-            budget.checkpoint(work)
+            budget.checkpoint(work, allocation)
             limits = limits.copy(maxWork = limits.maxWork - work, maxAllocation = limits.maxAllocation - allocation)
         }
 
@@ -517,12 +519,18 @@ internal class LpDirectionalProbes(
         }
     }
 
-    private class ProbeSession(private val allowance: Long, private val queries: Int) : AutoCloseable {
+    private class ProbeSession(
+        private val allowance: Long,
+        private val queries: Int,
+        private val recordAllocation: Boolean,
+    ) : AutoCloseable {
         private var preparation = 0L
         private var solving = 0L
         private var reportedPreparation = 0L
         private var reportedSolving = 0L
         private var reportedCompleted = 0
+        private var allocationMeasuredWork = 0L
+        private var measuredAllocation = 0L
         var owner: RevisedSimplex? = null
         var entryLimit = 0L
         var completed = 0
@@ -551,8 +559,15 @@ internal class LpDirectionalProbes(
             preparation += minOf(work, Long.MAX_VALUE - preparation)
         }
 
-        fun checkpoint(work: Long) {
+        fun prepareMetered(work: Long, bytes: Long) {
             prepare(work)
+            if (!recordAllocation) return
+            allocationMeasuredWork += minOf(work, Long.MAX_VALUE - allocationMeasuredWork)
+            measuredAllocation += minOf(bytes, Long.MAX_VALUE - measuredAllocation)
+        }
+
+        fun checkpoint(work: Long, bytes: Long) {
+            prepareMetered(work, bytes)
             checkpointWork += work
         }
 
@@ -592,7 +607,7 @@ internal class LpDirectionalProbes(
             val metrics = LpProbeMetrics(preparation - reportedPreparation, solving - reportedSolving,
                 completed - reportedCompleted, decline, preflight, numerical, gainSample,
                 checkpointWork, checkpointGain, fixedPointCheckpoint, rationalCheckpoint, checkpointTarget,
-                childFailure, rejectedGainUlps, roundoffGain, firstChild)
+                childFailure, rejectedGainUlps, roundoffGain, firstChild, allocationMeasuredWork, measuredAllocation)
             preflight = null
             numerical = null
             checkpointWork = 0L
@@ -603,6 +618,8 @@ internal class LpDirectionalProbes(
             childFailure = null
             rejectedGainUlps = 0L
             roundoffGain = false
+            allocationMeasuredWork = 0L
+            measuredAllocation = 0L
             if (decline != null) clearFirstChild()
             reportedPreparation = preparation
             reportedSolving = solving

@@ -75,6 +75,31 @@ class LinearReliabilityBranchingTest {
     }
 
     @Test
+    fun `a declined probe should charge its reported allocation and keep its work debit`() {
+        val ordinaryWork = 8_000_000L
+        val funding = SourceLpFunding(20_000_000L, 100_000_000L).also {
+            it.charge(ordinaryWork)
+            it.grant(10_000_000L)
+        }
+        val observations = mutableMapOf<String, Long>()
+        val policy = LinearReliabilityBranching(scope, SourceLpBudget(funding = funding), funding,
+            ExecutionControl.Never) { stage, value -> observations[stage] = (observations[stage] ?: 0L) + value }
+        val declined: LinearDirectionalProbe = { _, _, _, _, report ->
+            report(LpProbeMetrics(100L, 32L, 0, LpProbeDecline.ALLOWANCE,
+                allocationMeasuredWork = 100L, measuredAllocation = 640L))
+            null
+        }
+        policy.beginObservation()
+
+        policy.recommend(candidates, declined)
+
+        val chargedWork = checkNotNull(observations["ProbeChargedColdPair"])
+        val chargedAllocation = checkNotNull(observations["ProbeAllocation"])
+        assertEquals(640L + 32L * (chargedWork - 100L), chargedAllocation)
+        assertEquals(chargedWork, funding.spent - ordinaryWork - checkNotNull(observations["PolicyWork"]))
+    }
+
+    @Test
     fun `a completed probe should need corroboration from another parent before changing the split`() {
         val policy = policy()
 

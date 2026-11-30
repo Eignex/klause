@@ -304,6 +304,9 @@ two integer alternatives. With insufficient history, a bounded probe can compare
 both sides of a candidate in private floating simplex state at the current query.
 Its cumulative grant earns credit from ordinary numerical work, and includes
 admission, preparation and the completed or interrupted child solves.
+A probe holds its modeled allocation envelope until settlement. It debits the
+projection and certificate meters' storage and a work-proportional charge for
+the other stages. Unused capacity returns to the invocation after the probe.
 When both histories are cold, the challenger goes first because ordinary
 source-order traversal can observe the other candidate.
 The private solve starts with the closer sibling at the fractional point
