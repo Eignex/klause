@@ -75,7 +75,8 @@ internal fun runNumericalProofReplay(
     }
     val nodes = options.getValue("nodes").toLong()
     val mode = options.getValue("proof-mode")
-    val wholeCutoff = mode == "WholeCutoff"
+    val retainPriority = mode == "WholeCutoffRetainPriority"
+    val wholeCutoff = mode == "WholeCutoff" || retainPriority
     val params = TheoryParams(nodeBudget = NodeBudget(nodes), maxDecisions = nodes,
         openWorkLimit = options.getValue("proof-work").toLong(),
         sourceLpWorkLimit = options.getValue("producer-work").toLong(), randomSeed = options.getValue("seed").toLong(),
@@ -93,6 +94,7 @@ internal fun runNumericalProofReplay(
     val (result, pendingMass) = LinearAuthorityInvocation(
         context, params, external = { offered.also { offered = null } }, boundOrdered = true,
         observeExternalIncumbents = true, useSourceGap = false, allowCutoffProofUnits = !wholeCutoff,
+        retainLearnedSurvivorPriority = retainPriority,
     ).use { invocation ->
         var done: LinearInvocationResult?
         do {

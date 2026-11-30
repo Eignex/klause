@@ -75,6 +75,7 @@ internal class LinearAuthorityInvocation(
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     allowCutoffProofUnits: Boolean = true,
+    private val retainLearnedSurvivorPriority: Boolean = false,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -185,10 +186,14 @@ internal class LinearAuthorityInvocation(
                 else -> requireNotNull(left.second).compareTo(requireNotNull(right.second))
             }
         }, ::paused, { incumbentRevision },
+        inheritPriority = if (retainLearnedSurvivorPriority) component::inheritLearnedPriority else null,
     )
 
     private fun frontierRank(): Pair<Int, BigFraction?> {
-        val depth = if (guideIncumbent && incumbent != null) session.decisionLevel else 0
+        val depth = if (guideIncumbent && incumbent != null) {
+            val learnedDepth = if (retainLearnedSurvivorPriority) component.learnedSurvivorDepth() else 0
+            (session.decisionLevel - learnedDepth).coerceAtLeast(0)
+        } else 0
         if (depth > 0) guidedFrontierRanks++
         return -depth to component.frontierRank()
     }
