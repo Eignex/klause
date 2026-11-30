@@ -33,8 +33,46 @@ import kotlin.test.assertTrue
 
 class DifferenceSystemPropagatorTest {
     @Test
-    fun `relative linked ends should force the only surviving rectangle order`() {
-        val input = parseFlatZinc(
+    fun `a forced rectangle order should follow its live linked end after a bound wake`() {
+        val input = relativeLinkedOrder()
+        val firstEnd = input.intVarsByName.getValue("top1")
+        val secondOrigin = input.intVarsByName.getValue("y2")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        val guards = listOf("noRight", "noLeft", "noDown").map(input.boolVarsByName::getValue)
+        for (guard in guards) assertIs<PropagationResult.Implied>(session.pinBool(guard, true))
+        assertEquals(2L, session.intDomain(secondOrigin).min)
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtLeast(firstEnd, 8L))
+
+        assertEquals(8L, session.intDomain(secondOrigin).min)
+        session.popLast()
+        assertEquals(2L, session.intDomain(secondOrigin).min)
+    }
+
+    @Test
+    fun `relative separation should allow a non strict rectangle to vanish`() {
+        val input = relativeLinkedOrder(nonStrict = true)
+        val firstWidth = input.intVarsByName.getValue("w1")
+        val secondOrigin = input.intVarsByName.getValue("y2")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        val guards = listOf("noRight", "noLeft", "noDown").map(input.boolVarsByName::getValue)
+        for (guard in guards) assertIs<PropagationResult.Implied>(session.pinBool(guard, true))
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtLeast(firstWidth, 1L))
+        assertEquals(2L, session.intDomain(secondOrigin).min)
+        session.popLast()
+
+        assertIs<PropagationResult.Implied>(session.pinInt(firstWidth, 0L))
+
+        assertEquals(0L, session.intDomain(secondOrigin).min)
+    }
+
+    private fun relativeLinkedOrder(nonStrict: Boolean = false): FlatZincProgram {
+        val predicate = if (nonStrict) "fzn_diffn_nonstrict" else "fzn_diffn"
+        val minimumWidth = if (nonStrict) 0 else 2
+        return parseFlatZinc(
             """
                 var 0..20: x1;
                 var 0..20: x2;
@@ -44,7 +82,7 @@ class DifferenceSystemPropagatorTest {
                 var 0..24: right2;
                 var 0..24: top1;
                 var 0..24: top2;
-                var 2..4: w1;
+                var $minimumWidth..4: w1;
                 var 2..4: w2;
                 var 2..4: h1;
                 var 2..4: h2;
@@ -58,10 +96,15 @@ class DifferenceSystemPropagatorTest {
                 constraint int_lin_le_reif([1,-1], [x2,right1], -1, noRight);
                 constraint int_lin_le_reif([1,-1], [x1,right2], -1, noLeft);
                 constraint int_lin_le_reif([1,-1], [y1,top2], -1, noDown);
-                constraint fzn_diffn([x1,x2], [y1,y2], [w1,w2], [h1,h2]);
+                constraint $predicate([x1,x2], [y1,y2], [w1,w2], [h1,h2]);
                 solve satisfy;
             """.trimIndent(),
         )
+    }
+
+    @Test
+    fun `relative linked ends should force the only surviving rectangle order`() {
+        val input = relativeLinkedOrder()
         val secondY = input.intVarsByName.getValue("y2")
         val guards = listOf("noRight", "noLeft", "noDown").map(input.boolVarsByName::getValue)
         val session = PropagationSession(input.problem.bake().withDifferenceSystem(), nativeSat = true)

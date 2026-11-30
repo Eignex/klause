@@ -927,6 +927,12 @@ even when neither box has a compulsory part. Strict boxes with a zero dimension
 still require pairwise separation. A zero dimension exempts a non-strict box from
 overlap.
 
+The finite difference sweep checks linked end-to-origin paths for variable-size
+Diffn pairs. When only one separation direction survives, the order tightens the
+following origin and preceding linked end. The session retains the rejected
+directions' premises and validates them on endpoint wakes. A non-strict pair
+enters the check when both rectangles have positive live minima on each axis.
+
 An unconditional unit-coefficient row can express an axis end as an affine
 view of a variable or bound the sum of its origin and size directly. The stable
 propagation projection follows either form through a constant offset on the

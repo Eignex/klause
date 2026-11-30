@@ -19,10 +19,13 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
     private class Group(val boxes: List<Box>)
     private class Order(val before: Axis, val after: Axis)
     private class DomainRefutation(val before: Int, val minimum: Long, val after: Int, val maximum: Long)
+    class ForcedOrder(val after: Int, val end: Int, val offset: Long, val premises: IntArray)
 
     private val groups: List<Group>
     val premises: IntArray
     val variables: IntArray
+    private val positiveDimensions: IntArray
+    val enabled: Boolean get() = groups.isNotEmpty()
 
     init {
         val definitions = IntHashSet()
@@ -57,6 +60,7 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
             }
         }
         premises = definitions.toIntArray()
+        positiveDimensions = groups.flatMap { group -> group.boxes.flatMap { it.dimensions.toList() } }.distinct().toIntArray()
         variables = groups.flatMap { group ->
             group.boxes.flatMap { box -> listOf(box.x.origin, box.x.end, box.y.origin, box.y.end) + box.dimensions.toList() }
         }.distinct().toIntArray()
@@ -69,7 +73,18 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
         return Axis(origin, end.variable, originVertex, endVertex, end.cellOffset + 1)
     }
 
-    fun propagate(state: PropagationState, graph: IncrementalDifferenceGraph, guards: IntArray): IntArray? {
+    fun positiveCount(state: PropagationState): Int = positiveDimensions.count { variable ->
+        state.checkFiniteWork()
+        state.intDomains[variable].min > 0L
+    }
+
+    fun discover(
+        state: PropagationState,
+        graph: IncrementalDifferenceGraph,
+        guards: IntArray,
+        forced: MutableList<ForcedOrder>,
+    ): IntArray? {
+        forced.clear()
         if (groups.isEmpty() || state.incremental) return null
         val visits = ExecutionControl {
             state.checkFiniteWork()
@@ -83,7 +98,7 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
                     if (first.dimensions.any { state.intDomains[it].min <= 0L } ||
                         second.dimensions.any { state.intDomains[it].min <= 0L }
                     ) continue
-                    checkPair(state, graph, guards, first, second, visits)?.let { return it }
+                    checkPair(state, graph, guards, first, second, visits, forced)?.let { return it }
                 }
             }
         }
@@ -97,6 +112,7 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
         first: Box,
         second: Box,
         visits: ExecutionControl,
+        forced: MutableList<ForcedOrder>,
     ): IntArray? {
         val domains = ArrayList<DomainRefutation>(3)
         val paths = ArrayList<IntArray>(3)
@@ -139,22 +155,44 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
         for (dimension in second.dimensions) reasons.add(lower(state, dimension, 1L))
         if (survivor == null) return reasons.toIntArray()
 
-        val before = survivor.before
-        val after = survivor.after
-        val earliest = state.intDomains[before.end].min
-        val nextMin = sum(earliest, before.offset)
-        if (nextMin != null && nextMin > state.intDomains[after.origin].min) {
-            val reason = reasons.toIntArray() + lower(state, before.end, earliest)
-            if (!state.tightenIntMin(after.origin, nextMin, reason)) {
-                return reason + upper(state, after.origin, state.intDomains[after.origin].max)
+        val order = ForcedOrder(survivor.after.origin, survivor.before.end, survivor.before.offset, reasons.toIntArray())
+        forced.add(order)
+        return enforce(state, order)
+    }
+
+    fun replay(state: PropagationState, forced: MutableList<ForcedOrder>): IntArray? {
+        val iterator = forced.iterator()
+        while (iterator.hasNext()) {
+            state.checkFiniteWork()
+            val order = iterator.next()
+            val stillProven = order.premises.all { premise ->
+                state.checkFiniteWork()
+                state.litTruth(premise) == false
+            }
+            if (!stillProven) {
+                iterator.remove()
+                continue
+            }
+            enforce(state, order)?.let { return it }
+        }
+        return null
+    }
+
+    private fun enforce(state: PropagationState, order: ForcedOrder): IntArray? {
+        val earliest = state.intDomains[order.end].min
+        val nextMin = sum(earliest, order.offset)
+        if (nextMin != null && nextMin > state.intDomains[order.after].min) {
+            val reason = order.premises + lower(state, order.end, earliest)
+            if (!state.tightenIntMin(order.after, nextMin, reason)) {
+                return reason + upper(state, order.after, state.intDomains[order.after].max)
             }
         }
-        val latest = state.intDomains[after.origin].max
-        val endMax = difference(latest, before.offset)
-        if (endMax != null && endMax < state.intDomains[before.end].max) {
-            val reason = reasons.toIntArray() + upper(state, after.origin, latest)
-            if (!state.tightenIntMax(before.end, endMax, reason)) {
-                return reason + lower(state, before.end, state.intDomains[before.end].min)
+        val latest = state.intDomains[order.after].max
+        val endMax = difference(latest, order.offset)
+        if (endMax != null && endMax < state.intDomains[order.end].max) {
+            val reason = order.premises + upper(state, order.after, latest)
+            if (!state.tightenIntMax(order.end, endMax, reason)) {
+                return reason + lower(state, order.end, state.intDomains[order.end].min)
             }
         }
         return null
