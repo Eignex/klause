@@ -2237,24 +2237,37 @@ internal class RevisedSimplex(
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalGain>? {
-        val point = optimalPrimal ?: return null
-        val beta = basicValueCache.values ?: return null
-        val factors = basisLifecycle.current ?: return null
-        val state = model.exactState ?: return null
+        fun decline(reason: LpRetainedProbeOutcome): List<LpDirectionalGain>? {
+            observe(LpProbeMetrics(0L, 0L, 0, retainedProbe = reason))
+            return null
+        }
+        val point = optimalPrimal ?: return decline(LpRetainedProbeOutcome.OWNER)
+        val beta = basicValueCache.values ?: return decline(LpRetainedProbeOutcome.OWNER)
+        val factors = basisLifecycle.current ?: return decline(LpRetainedProbeOutcome.OWNER)
+        val state = model.exactState ?: return decline(LpRetainedProbeOutcome.OWNER)
         val scale = state.model.objective.scale.approximation
-        if (columns.isEmpty() || columns.size > 2 || columns.size != splits.size || allowance <= 0L ||
-            (columns.size == 2 && columns[0] == columns[1]) ||
-            token() || activeSolve != null || optimalBasis == null || !basisLifecycle.factorized ||
+        if (columns.isEmpty() || columns.size > 2 || columns.size != splits.size ||
+            (columns.size == 2 && columns[0] == columns[1])
+        ) return decline(LpRetainedProbeOutcome.CANDIDATE)
+        if (token()) return decline(LpRetainedProbeOutcome.CANCELLED)
+        if (activeSolve != null || optimalBasis == null || !basisLifecycle.factorized ||
             artificialBounds.active || pointModel.exactState !== state || basicValueCache.model !== model ||
             basicValueCache.numerical !== numerical || basicValueCache.primalOnly || !scale.isFinite() || scale <= 0.0
-        ) return null
+        ) return decline(LpRetainedProbeOutcome.OWNER)
         var spent = 0L
+        var unfunded = false
         fun reserve(work: Long): Boolean {
-            if (token() || work > allowance - spent) return false
+            if (token()) return false
+            if (work > allowance - spent) {
+                unfunded = true
+                return false
+            }
             spent += work
             return true
         }
-        if (!reserve(12L * m + 64L)) return null
+        if (!reserve(12L * m + 64L)) {
+            return decline(if (unfunded) LpRetainedProbeOutcome.ALLOWANCE else LpRetainedProbeOutcome.CANCELLED)
+        }
         val probe = LpRetainedDirectionalProbe(model, numerical, this.columns, factors, basicVar, status, beta,
             point, scale, tolerance, token, ::reserve) { cost(it) - columnDot(dualValues, it) }
         val result = try {
@@ -2264,8 +2277,14 @@ internal class RevisedSimplex(
         } catch (_: ArithmeticException) {
             null
         }
-        val outcome = if (result == null) LpRetainedProbeOutcome.UNAVAILABLE else LpRetainedProbeOutcome.COMPLETE
-        observe(LpProbeMetrics(spent, 0L, 2 * (result?.size ?: 0), retainedProbe = outcome))
+        val outcome = when {
+            result != null -> LpRetainedProbeOutcome.COMPLETE
+            unfunded -> LpRetainedProbeOutcome.ALLOWANCE
+            token() -> LpRetainedProbeOutcome.CANCELLED
+            else -> probe.decline ?: LpRetainedProbeOutcome.ARITHMETIC
+        }
+        observe(LpProbeMetrics(spent, 0L, 2 * (result?.size ?: 0), retainedProbe = outcome,
+            retainedDown = probe.declinedDown))
         return result.takeUnless { token() }
     }
 

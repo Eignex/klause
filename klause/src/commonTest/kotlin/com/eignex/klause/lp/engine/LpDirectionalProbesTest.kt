@@ -54,9 +54,12 @@ class LpDirectionalProbesTest {
             .ownerWorkingModel())
         RevisedSimplex(model).use { solver ->
             assertEquals(0.5, assertNotNull(solver.solve()).primal[split], 1e-8)
+            var receipt: LpProbeMetrics? = null
 
             assertNull(solver.retainedDirectionalGains(model, intArrayOf(split), longArrayOf(0),
-                100_000, ExecutionControl.Never) {})
+                100_000, ExecutionControl.Never) { receipt = it })
+            assertEquals(LpRetainedProbeOutcome.BASIC_INTERVAL, receipt?.retainedProbe)
+            assertEquals(true, receipt?.retainedDown)
         }
     }
 

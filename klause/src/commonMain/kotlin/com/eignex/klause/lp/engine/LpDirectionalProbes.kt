@@ -36,7 +36,20 @@ internal enum class LpProbeReuse { INDEPENDENT, IDENTITY, SCALED }
 
 internal enum class LpProbePreparationStop { WORKSPACE, SCALARS, FACTORS }
 
-internal enum class LpRetainedProbeOutcome { COMPLETE, UNAVAILABLE }
+internal enum class LpRetainedProbeOutcome {
+    COMPLETE,
+    OWNER,
+    CANDIDATE,
+    ALLOWANCE,
+    CANCELLED,
+    FREE_DIRECTION,
+    DUAL_FEASIBILITY,
+    MISSING_RATIO,
+    PIVOT,
+    ENTERING_INTERVAL,
+    BASIC_INTERVAL,
+    ARITHMETIC,
+}
 
 internal data class LpProbePreflight(
     val workspaceWork: Long,
@@ -86,6 +99,7 @@ internal data class LpProbeMetrics(
     val rejectedGainUlps: Long = 0L,
     val roundoffGain: Boolean = false,
     val retainedProbe: LpRetainedProbeOutcome? = null,
+    val retainedDown: Boolean? = null,
 ) {
     val work: Long get() = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
 }

@@ -7,6 +7,7 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpDirectionalGain
 import com.eignex.klause.lp.engine.LpProbeDecline
 import com.eignex.klause.lp.engine.LpProbeMetrics
+import com.eignex.klause.lp.engine.LpRetainedProbeOutcome
 import com.eignex.klause.lp.optimization.floorSplit
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
@@ -471,7 +472,12 @@ internal class LinearReliabilityBranching(
         observe("ProbeWork", metrics.work)
         observe("ProbeChildren", metrics.completed.toLong())
         metrics.retainedProbe?.let {
-            observe("RetainedPair" + it.name, 1L)
+            if (it == LpRetainedProbeOutcome.COMPLETE) observe("RetainedPairCOMPLETE", 1L)
+            else {
+                if (metrics.work > 0L) observe("RetainedPairUNAVAILABLE", 1L)
+                val side = metrics.retainedDown?.let { down -> if (down) "Down" else "Up" }.orEmpty()
+                observe("RetainedPairDeclined" + side + it.name, 1L)
+            }
             observe("RetainedPairWork", metrics.work)
         }
         if (metrics.checkpointWork > 0L) observe("ProbeCheckpointWork", metrics.checkpointWork)
