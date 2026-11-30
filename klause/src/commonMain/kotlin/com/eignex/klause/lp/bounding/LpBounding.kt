@@ -442,6 +442,7 @@ internal fun LpEngine.sparseSafePrune(
         }
     }
     val relaxation = nodeRelaxation(relaxer, session) ?: return LpNodeOutcome(false, null)
+    observeOrdinaryCutoffRoute("RelaxationReady")
     activateCutAttribution(relaxation)
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     if (relaxation.model.n == 0 && relaxation.model.m == 0 && cutPool.size == 0) return LpNodeOutcome(false, null)
@@ -463,6 +464,7 @@ internal fun LpEngine.sparseSafePrune(
     }
     val attempted = solveNode(model, warm, cancellation)
     if (attempted == null) {
+        observeOrdinaryCutoffRoute("SolveUnavailable")
         sink.lp.observeEngineCost(LpRoute.NODE, propagator.lastMetrics)
         noteSolveOps(propagator.lastMetrics.workOps)
         observeNodePause()
@@ -486,6 +488,7 @@ internal fun LpEngine.sparseSafePrune(
     }
     if (floatResult == null) observeNodeWorkStop(simplex)
     val result = floatResult ?: run {
+        observeOrdinaryCutoffRoute("NoPrimal")
         if (pruneWithComponentBound(relaxation, simplex, bound, sink, cancellation)) {
             return LpNodeOutcome(true, null)
         }
@@ -509,6 +512,7 @@ internal fun LpEngine.sparseSafePrune(
         }
         return LpNodeOutcome(false, null)
     }
+    observeOrdinaryCutoffRoute("PrimalAvailable")
     if (session.decisionLevel == 0) recordRootQueryBound(relaxation, result)
     sink.lp.observeLuFill(result.luMaxFill, result.luMaxDensity, result.luMaxDim)
     // The scoped owner carries appended-row bases itself; the hint is only for external fresh solves.
@@ -704,6 +708,7 @@ internal fun LpEngine.sparseSafePrune(
         solveContext.certificationPolicy,
     )
     if (lower == null) {
+        observeOrdinaryCutoffRoute("LowerUnavailable")
         val prune = rowMeter != null &&
             applyMixedRowBounds(boundRel, session, sink, learn, cancellation, rowMeter, relaxer) { optimalBasis = null }
         return LpNodeOutcome(prune, if (prune) null else optimalBasis)
@@ -875,6 +880,7 @@ internal fun LpEngine.sparseCertifiedPrune(
         ?: return LpNodeOutcome(false, null)
     val cutoff = sourceObjectiveCutoff(relaxation, bound) ?: return LpNodeOutcome(false, null)
     val full = checkNotNull(BigFraction.ofDouble(lb)) + BigFraction.ofLong(relaxation.objectiveConstant)
+    observeOrdinaryCutoff(full, cutoff)
     return if (full >= cutoff) {
         recordPruneBound(full.floorDouble())
         sink.lp.observePrune()

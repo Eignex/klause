@@ -537,8 +537,13 @@ internal fun LpEngine.sourceObjectiveCutoff(
     sourceRange: LongRange? = sourceObjectiveRange(relaxation),
 ): BigFraction? {
     if (sourceRange != null) return enclosingCutoff(bound)
-    if (!bound.isFinite() || !relaxation.model.finiteExactInput()) return null
+    if (!bound.isFinite()) return null
+    if (!relaxation.model.finiteExactInput()) {
+        observeOrdinaryCutoffRoute("NoExactInput")
+        return null
+    }
     return if (relaxation.model.hasIntegralObjective()) {
+        observeOrdinaryCutoffRoute("NoIntegralRange")
         null
     } else {
         // A continuous incumbent can lie above its Double rounding in any bin; the upper neighbor encloses it.
