@@ -93,6 +93,14 @@ internal class LinearReliabilityBranching(
             return checked.count == 1 && checkedParentStamp != firstChildStamp && checked.stamp != firstChildStamp
         }
 
+        fun checkedHistoryAt(parent: Long, now: Long): String {
+            if (checked.count == 0) return "Missing"
+            if (now - checked.stamp > HISTORY_AGE) return "Expired"
+            if (checked.count > 1 && now - checked.previousStamp <= HISTORY_AGE) return "Multiple"
+            if (checkedParentStamp == parent) return "SameParent"
+            return if (checked.stamp == parent) "SameObservation" else "Independent"
+        }
+
         fun corroborateFirstChild(): Corroboration {
             val stamp = firstChildStamp
             firstChildStamp = -1L
@@ -179,6 +187,11 @@ internal class LinearReliabilityBranching(
         direction.checked.expire(stamp, HISTORY_AGE)
         direction.checked.add(gain, stamp)
         direction.checkedParentStamp = parent.stamp
+        if (direction.firstChildStamp >= 0) {
+            val arrival = if (stamp - direction.firstChildStamp > HISTORY_AGE) "Expired"
+            else direction.checkedHistoryAt(direction.firstChildStamp, stamp)
+            observe("ProbeFirstChildLater" + arrival, 1L)
+        }
         corroborateFirstChild(direction)
         observe(if (upper) "BoundDown" else "BoundUp", 1L)
     }
@@ -383,8 +396,11 @@ internal class LinearReliabilityBranching(
         val fraction = fraction(candidate)
         val gain = sample.gain / if (sample.upper) fraction else 1.0 - fraction
         if (!gain.isFinite() || gain < 0.0 || !pay(8L)) return false
-        val direction = entry(candidate.first)?.direction(sample.upper) ?: return false
+        val history = entry(candidate.first) ?: return false
+        val direction = history.direction(sample.upper)
         if (direction.firstChildStamp == stamp) return false
+        observe("ProbeFirstChildExisting" + direction.checkedHistoryAt(stamp, stamp), 1L)
+        observe("ProbeFirstChildOpposite" + history.direction(!sample.upper).checkedHistoryAt(stamp, stamp), 1L)
         direction.checked.expire(stamp, HISTORY_AGE)
         direction.firstChildStamp = stamp
         direction.firstChildGain = gain
