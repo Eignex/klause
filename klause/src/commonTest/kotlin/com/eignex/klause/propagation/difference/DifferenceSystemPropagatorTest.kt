@@ -163,6 +163,31 @@ class DifferenceSystemPropagatorTest {
     }
 
     @Test
+    fun `an interrupted linked continuation should preserve the next ordinary sweep`() {
+        val input = relativeExtent()
+        val first = input.boolVarsByName.getValue("first")
+        val second = input.boolVarsByName.getValue("second")
+        val width = input.intVarsByName.getValue("width")
+        val problem = input.problem.bake().withDifferenceSystem()
+        val state = stateOf(problem, Lit.make(first, true))
+        state.levelToDecisionVar.add(first)
+        assertTrue(runSystem(problem, state))
+        assertTrue(state.pinBool(second, true))
+        state.currentFactor = systemId(problem)
+        state.workLimit = state.work + 1
+
+        assertFailsWith<FinitePropagationInterrupted> { runSystem(problem, state) }
+        assertEquals(2L, state.intDomains[width].min)
+
+        state.workLimit = Long.MAX_VALUE
+        state.currentLevel = 2
+        state.levelToDecisionVar.add(problem.numBoolVars + width)
+        assertTrue(state.tightenIntMax(width, 29L))
+        assertTrue(runSystem(problem, state))
+        assertEquals(11L, state.intDomains[width].min)
+    }
+
+    @Test
     fun `a relative extent sweep should retry an interrupted head`() {
         val input = relativeExtent()
         val problem = input.problem.bake().withDifferenceSystem()

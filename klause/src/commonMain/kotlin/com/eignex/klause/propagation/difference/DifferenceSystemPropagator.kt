@@ -87,9 +87,12 @@ internal class DifferenceSystemPropagator(
         var sweptVersion: Int = -1
         var sweptDecisions: Int = -1
         var remainingOpenHeads = HEAD_SWEEP_BUDGET
+        var nextLinkedTail = 0
 
         // Tails of the edges asserted since the last sweep.
         val newTails = IntArrayList()
+        val newLinkedTails = IntArrayList()
+        val continuedHeads = IntHashSet()
 
         val heads = IntArrayDeque()
         private val queuedHeads = BooleanArray(numVertices)
@@ -123,6 +126,12 @@ internal class DifferenceSystemPropagator(
         fun wasReached(v: Int): Boolean = reached[v] == stamp
 
         fun traversalQueue(): IntArrayList = queue
+
+        fun clearNewTails() {
+            newTails.clear()
+            newLinkedTails.clear()
+            nextLinkedTail = 0
+        }
     }
 
     init {
@@ -237,16 +246,17 @@ internal class DifferenceSystemPropagator(
         val descended = state.numDecisions >= session.sweptDecisions
         val changed = session.assertVersion != session.sweptVersion
         if (!changed && descended && !session.retractedSinceSweep && session.heads.isEmpty()) {
-            session.newTails.clear()
+            session.clearNewTails()
             return true
         }
-        val continuing = state.numDecisions == session.sweptDecisions && !session.retractedSinceSweep
-        if (continuing) {
-            // Linked dimensions can move origins and activate more edges within the same fixpoint.
-            if (!changed || state.incremental || extentsByHead.isEmpty() || session.remainingOpenHeads == 0) return true
-        } else {
-            session.remainingOpenHeads = HEAD_SWEEP_BUDGET
+        // Each decision has one ordinary sweep. A later assertion from a linked finish can also
+        // reach its own extent or refute a guard returning to that finish, without refreshing the hub.
+        if (state.numDecisions == session.sweptDecisions && !session.retractedSinceSweep) {
+            if (session.nextLinkedTail == session.newLinkedTails.size || session.remainingOpenHeads == 0) return true
+            return continueLinkedHeads(state, session)
         }
+        session.remainingOpenHeads = HEAD_SWEEP_BUDGET
+        session.continuedHeads.clear()
         if (changed || !descended || session.retractedSinceSweep) {
             // A route through the constant can shorten outside row-only reachability, so it widens the
             // scheduled heads. Retraction can release implied guards even on a sibling at the same depth.
@@ -257,7 +267,7 @@ internal class DifferenceSystemPropagator(
                 bucketVertex
             }
             session.queueHeads(heads)
-            session.newTails.clear()
+            session.clearNewTails()
             session.retractedSinceSweep = false
             session.sweptVersion = session.assertVersion
         }
@@ -270,6 +280,30 @@ internal class DifferenceSystemPropagator(
             session.sweptDecisions = -1
             throw interrupted
         }
+    }
+
+    private fun continueLinkedHeads(state: PropagationState, session: Session): Boolean {
+        val visits = ExecutionControl {
+            state.checkFiniteWork()
+            false
+        }
+        while (session.nextLinkedTail < session.newLinkedTails.size && session.remainingOpenHeads > 0) {
+            state.checkFiniteWork()
+            val source = session.newLinkedTails[session.nextLinkedTail++]
+            if (!session.continuedHeads.add(source)) continue
+            val extents = extentsByHead.getValue(source)
+            session.remainingOpenHeads--
+            // The ordinary sweep still owns incomplete queries. An interruption here consumes this
+            // optional attempt and leaves the new tail available to the next ordinary sweep.
+            collectOpenEdges(state, session, source, visits)
+            for (extent in extents) {
+                state.checkFiniteWork()
+                session.pendingTails.add(extent.origin)
+            }
+            if (!refuteBySearch(state, session, source, visits)) return false
+            if (!tightenExtents(state, session, extents, visits)) return false
+        }
+        return true
     }
 
     private fun resolveGuards(state: PropagationState): IntArray {
@@ -297,7 +331,9 @@ internal class DifferenceSystemPropagator(
             if (graph.isActive(e) || !asserted(state, session, e)) continue
             val cycle = graph.assertEdge(e)
             session.assertVersion++
-            session.newTails.add(tail[e])
+            val source = tail[e]
+            session.newTails.add(source)
+            if (!state.incremental && source in extentsByHead) session.newLinkedTails.add(source)
             if (cycle == null) continue
             session.reason = blockingClause(session, cycle)
             return false
@@ -370,11 +406,17 @@ internal class DifferenceSystemPropagator(
     }
 
     // A head's stages are separate methods so each JIT-compiles apart from the whole sweep.
-    private fun collectOpenEdges(state: PropagationState, session: Session, v: Int) {
+    private fun collectOpenEdges(
+        state: PropagationState,
+        session: Session,
+        v: Int,
+        visits: ExecutionControl = ExecutionControl.Never,
+    ) {
         val graph = session.graph
         session.pending.clear()
         session.pendingTails.clear()
         for (i in bucketStart[v] until bucketStart[v + 1]) {
+            if (visits !== ExecutionControl.Never) visits()
             val e = bucketEdge[i]
             if (graph.isActive(e) || state.litTruth(session.guards[e]) != null) continue
             session.pending.add(e)

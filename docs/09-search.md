@@ -733,8 +733,9 @@ turns that bound into a live minimum dimension. Other columns with an exact affi
 definition from the same endpoints share the path. Path guards explain each
 tightening, and the corresponding defining rows remain premises of conflict cores.
 Extents share the guarded edge queries. Only heads with open guards consume the
-guard-head allowance. In a finite sweep with linked dimensions, a later assertion
-can use any remaining allowance at the same decision to revisit affected heads.
+guard-head allowance during the ordinary sweep. A later assertion from a linked
+finish can spend the remaining allowance at that decision to revisit that head
+without traversing the declared-range hub.
 
 ### Selected propagation projections
 
