@@ -44,6 +44,35 @@ class SourceEvidenceVerifierTest {
     }
 
     @Test
+    fun `bound import coverage should preserve the original proof depth in either branch order`() {
+        val first = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
+        val second = SourceCoordinate(SourceCoordinate.Kind.Boolean, 1)
+        val source = SourceProofContext(scope, setOf(x, first, second), premises, mapOf(x to BigFraction.ONE))
+        val claim = SourceClaim.Bound(BigFraction.ONE)
+        val leaf = SourceBoundImport(SourceEvidence(scope, claim, SourceDerivation.Premise("lower")))
+        val deeper = SourceDerivation.BooleanSplit(second.id, leaf, leaf)
+
+        for ((below, above) in listOf(leaf to deeper, deeper to leaf)) {
+            val proof = SourceEvidence(scope, claim, SourceDerivation.BooleanSplit(first.id, below, above))
+
+            assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source, maximumDepth = 4).verify(proof))
+        }
+    }
+
+    @Test
+    fun `a shallow bound import should preserve the depth limit of a later deeper import`() {
+        val first = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
+        val second = SourceCoordinate(SourceCoordinate.Kind.Boolean, 1)
+        val source = SourceProofContext(scope, setOf(x, first, second), premises, mapOf(x to BigFraction.ONE))
+        val claim = SourceClaim.Bound(BigFraction.ONE)
+        val leaf = SourceBoundImport(SourceEvidence(scope, claim, SourceDerivation.Premise("lower")))
+        val deeper = SourceDerivation.BooleanSplit(second.id, leaf, leaf)
+        val proof = SourceEvidence(scope, claim, SourceDerivation.BooleanSplit(first.id, leaf, deeper))
+
+        assertIs<SourceEvidenceCheck.Unavailable>(SourceEvidenceVerifier(source, maximumDepth = 3).verify(proof))
+    }
+
+    @Test
     fun `context should reject an undeclared inequality coordinate`() {
         for (kind in SourceCoordinate.Kind.entries) {
             val undeclared = SourceCoordinate(kind, 1)

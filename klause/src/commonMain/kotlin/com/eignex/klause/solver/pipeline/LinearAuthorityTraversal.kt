@@ -673,6 +673,7 @@ internal class LinearAuthorityTraversal(
             val value = (claim.value as? SourceValue.Rational)?.value ?: continue
             if (if (minimizes) value < standing else value > standing) continue
             val scope = source.scope.copy(condition = current.condition)
+            val retainedCutoff = ancestor.checkedCutoff
             val evidence = inheritedCutoff(ancestor, inherited, scope) ?: continue
             if (cancellation()) return false
             authority.invalidateGuidance()
@@ -683,6 +684,7 @@ internal class LinearAuthorityTraversal(
             authority.observeCutConsumption(current.coveredCutFamilies, "INHERITED_BOUND_PRUNE")
             pending--
             observe("numericalInheritedBoundClosures")
+            if (evidence.derivation === retainedCutoff) observe("numericalInheritedCutoffProofReuses")
             observe("numericalClosedLeaves")
             return true
         }
@@ -695,10 +697,7 @@ internal class LinearAuthorityTraversal(
             !scope.condition.implies(original.condition)
         ) return null
         val checked = owner.checkedCutoff
-        if (checked?.evidence === bound) {
-            observe("numericalInheritedCutoffProofReuses")
-            return SourceEvidence(scope, bound.claim, checked)
-        }
+        if (checked?.evidence === bound) return SourceEvidence(scope, bound.claim, checked)
         if (SourceEvidenceVerifier(proofSource.atScope(original)).verify(bound, cancellation) ==
             SourceEvidenceCheck.Checked
         ) {

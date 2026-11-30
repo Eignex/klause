@@ -166,6 +166,7 @@ class SourceEvidenceVerifier(
         private val premises by lazy { context.premises }
         private val objectiveCoefficients by lazy { context.objective }
         private var lastCheckedBound: SourceEvidence? = null
+        private var lastCheckedBoundDepth = 0
 
         private fun step(depth: Int) {
             if (cancellation() || !allowance.consume(depth)) {
@@ -202,9 +203,16 @@ class SourceEvidenceVerifier(
             if (comparison < 0 || (comparison == 0 && requested.strict && !retained.strict)) {
                 return reject("retained bound does not imply the requested value")
             }
-            if (lastCheckedBound === imported) return SourceEvidenceCheck.Checked
-            return verify(imported, imported.scope, depth).also {
-                if (it == SourceEvidenceCheck.Checked) lastCheckedBound = imported
+            if (lastCheckedBound === imported && depth <= lastCheckedBoundDepth) return SourceEvidenceCheck.Checked
+            // The import replaces an original leaf at the same coverage depth. Nested wrappers must add depth.
+            if (imported.derivation is SourceBoundImport || !validCondition(imported.scope.condition)) {
+                return reject("bound import requires an original derivation and declared source coordinates")
+            }
+            return claim(retained, imported.derivation, imported.scope, depth).also {
+                if (it == SourceEvidenceCheck.Checked) {
+                    lastCheckedBound = imported
+                    lastCheckedBoundDepth = depth
+                }
             }
         }
 
@@ -262,7 +270,7 @@ class SourceEvidenceVerifier(
                     }
                 }
                 is SourceIntegerRowAssumption -> Unit
-                is SourceBoundImport -> return boundImport(claim, derivation.evidence, scope, depth + 1)
+                is SourceBoundImport -> return boundImport(claim, derivation.evidence, scope, depth)
                 is SourceDerivation.Extension -> {
                     if (scope.condition.integerRows.isNotEmpty() &&
                         context.semanticsChecker !is SourceIntegerAggregateSemantics) {
