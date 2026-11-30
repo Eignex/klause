@@ -183,6 +183,30 @@ class SourceEvidenceVerifier(
             return claim(evidence.claim, evidence.derivation, expected, depth + 1).also { step(depth) }
         }
 
+        private fun checkedBoundImport(
+            claim: SourceClaim, derivation: SourceBoundImport, scope: SourceScope, depth: Int,
+        ): SourceEvidenceCheck {
+            val evidence = derivation.evidence
+            val requested = claim as? SourceClaim.Bound ?: return reject("bound import requires an objective claim")
+            val retained = evidence.claim as? SourceClaim.Bound ?: return reject("import has no checked bound")
+            val target = (requested.value as? SourceValue.Rational)?.value
+                ?: return reject("bound import requires a rational objective value")
+            val proof = (retained.value as? SourceValue.Rational)?.value
+                ?: return reject("bound import requires a rational source bound")
+            val objective = scope.objective ?: return reject("bound import has no source objective")
+            if (evidence.scope.revision != scope.revision || evidence.scope.objective != objective ||
+                !scope.condition.implies(evidence.scope.condition)) {
+                return reject("bound import has a foreign source, objective or stronger assumptions")
+            }
+            val comparison = if (objective.sense == ObjectiveSense.MINIMIZE) {
+                proof.compareTo(target)
+            } else target.compareTo(proof)
+            if (comparison < 0 || (comparison == 0 && requested.strict && !retained.strict)) {
+                return reject("retained bound does not imply the requested value")
+            }
+            return verify(evidence, evidence.scope, depth)
+        }
+
         private fun validCondition(condition: SourceCondition): Boolean =
             condition.bools.keys.all { SourceCoordinate(SourceCoordinate.Kind.Boolean, it) in coordinates } &&
                 (condition.lower.keys + condition.upper.keys).all { it in coordinates } &&
@@ -237,6 +261,7 @@ class SourceEvidenceVerifier(
                     }
                 }
                 is SourceIntegerRowAssumption -> Unit
+                is SourceBoundImport -> return checkedBoundImport(claim, derivation, scope, depth + 1)
                 is SourceDerivation.Extension -> {
                     if (scope.condition.integerRows.isNotEmpty() &&
                         context.semanticsChecker !is SourceIntegerAggregateSemantics) {

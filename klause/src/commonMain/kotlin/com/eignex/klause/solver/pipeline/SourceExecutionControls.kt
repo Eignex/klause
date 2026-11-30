@@ -218,6 +218,13 @@ private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionRead
     sourceCuts = reader[ExecutionOption.sourceCuts] ?: sourceCuts,
     sourcePointCuts = reader[ExecutionOption.sourcePointCuts] ?: sourcePointCuts,
     sourceCutBranching = reader[ExecutionOption.sourceCutBranching] ?: sourceCutBranching,
+    sourceProofLearning = when (val policy = reader[ExecutionOption.sourceProofLearning]) {
+        null -> sourceProofLearning
+        "automatic" -> SourceProofLearning.Automatic
+        "disabled" -> SourceProofLearning.Disabled
+        "withheld" -> SourceProofLearning.Withheld
+        else -> pipelineConfigError("engine param source-proof-learning has unknown value " + policy)
+    },
     sourceAggregateCuts = reader[ExecutionOption.sourceAggregateCuts] ?: sourceAggregateCuts,
     sourceIncumbentCompletion = reader[ExecutionOption.sourceIncumbentCompletion]
         ?: sourceIncumbentCompletion,
@@ -273,7 +280,7 @@ private fun FiniteSolveRequest.withSourceControls(
 
 private fun ExecutionOptions.withoutSourceCompanionControls(): ExecutionOptions = without(
     "source-lp-work-limit", "source-lp-allocation-limit", "source-lp-operations",
-    "source-cuts", "source-point-cuts", "source-cut-branching", "source-aggregate-cuts",
+    "source-cuts", "source-point-cuts", "source-cut-branching", "source-aggregate-cuts", "source-proof-learning",
     "source-refutation-reuse", "source-refutation-propagation",
     "source-incumbent-completion", "source-refutation-center-step",
 )
