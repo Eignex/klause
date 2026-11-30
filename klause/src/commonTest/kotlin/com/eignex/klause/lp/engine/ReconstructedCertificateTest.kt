@@ -15,6 +15,36 @@ import kotlin.test.assertTrue
 
 class ReconstructedCertificateTest {
     @Test
+    fun `signed unit entries should reduce exact bound verification work`() {
+        val source = assertNotNull(LpBuilder().apply {
+            addVar(0L, 4L, cost = 1L)
+            addVar(0L, 4L, cost = 1L)
+            addRow(intArrayOf(0, 1), longArrayOf(1L, -1L), Relation.LE, 4L)
+            addRow(intArrayOf(0, 1), longArrayOf(-1L, 2L), Relation.LE, 4L)
+        }.build(Sense.MINIMIZE).authoritativeModel())
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        var inputWork = 0L
+        val observer = object : LpCertificationObserver {
+            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
+            override fun observeExactInput(accepted: Boolean) = Unit
+            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+            override fun observePhase(metrics: LpPhaseMetrics) {
+                if (metrics.phase == LpSolvePhase.BOUND_RECONSTRUCTION_INPUT) inputWork = metrics.work
+            }
+        }
+        val duals = doubleArrayOf(-0.5, -0.5)
+        val supplied = certifyLpBoundOnly(model, duals, ReconstructionLimits(), observer = observer)
+        val suppliedVerification = supplied.metrics.work - inputWork
+
+        val reused = certifyLpBoundOnly(model, duals, ReconstructionLimits(reuseAdmittedMatrix = true),
+            observer = observer)
+
+        assertEquals(BigFraction.ofLong(-4L), assertNotNull(supplied.bound).value)
+        assertEquals(supplied.bound?.value, assertNotNull(reused.bound).value)
+        assertTrue(reused.metrics.work - inputWork < suppliedVerification)
+    }
+
+    @Test
     fun `warm bound reconstruction should enforce the current matrix bit limit`() {
         val zero = ExactLpNumber.of(0L)
         val source = ExactLpModel(
