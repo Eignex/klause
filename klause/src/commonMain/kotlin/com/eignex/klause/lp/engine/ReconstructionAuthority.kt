@@ -22,6 +22,7 @@ internal data class ReconstructionLimits(
     val maxAttempts: Int = 4,
     val maxBasisDimension: Int = 128,
     val maxBasisFill: Int = 16384,
+    val reuseAdmittedMatrix: Boolean = false,
 ) {
     init {
         require(maxCoordinates >= 0 && maxEntries >= 0 && maxBits >= 24)
@@ -186,9 +187,17 @@ internal class ReconstructionMeter(
     }
 
     fun fraction(value: BigFraction): BigFraction {
-        integerBits(value.num)
-        integerBits(value.den)
+        fractionBits(value)
         return value
+    }
+
+    fun fractionBits(value: BigFraction): Int = maxOf(integerBits(value.num), integerBits(value.den))
+
+    fun admitRetainedMatrix(matrix: RetainedReconstructionMatrix) {
+        step()
+        require(matrix.entries <= limits.maxEntries, ReconstructionDecline.DIMENSION)
+        maxBits = maxOf(maxBits, matrix.maxBits)
+        require(matrix.maxBits <= limits.maxBits, ReconstructionDecline.BITS)
     }
 
     fun fixed(value: Frac128): Frac128 {
@@ -245,9 +254,11 @@ internal class ReconstructionAuthority private constructor(
     private val state: LpExactState?,
     private val floating: LpModel?,
     val meter: ReconstructionMeter,
+    private val reuseAdmittedMatrix: Boolean,
 ) {
-    constructor(model: LpModel, meter: ReconstructionMeter) : this(model.exactState, model, meter)
-    constructor(state: LpExactState, meter: ReconstructionMeter) : this(state, null, meter)
+    constructor(model: LpModel, meter: ReconstructionMeter, reuseAdmittedMatrix: Boolean = false) :
+        this(model.exactState, model, meter, reuseAdmittedMatrix)
+    constructor(state: LpExactState, meter: ReconstructionMeter) : this(state, null, meter, false)
 
     private val source = state?.model
     val n = source?.n ?: requireNotNull(floating).n
@@ -269,35 +280,45 @@ internal class ReconstructionAuthority private constructor(
             throw ReconstructionStop(ReconstructionDecline.DIMENSION)
         }
         meter.storage(size.toLong() * 96L)
-        val captureSize = source?.keySize ?: requireNotNull(floating).let {
-            (it.doubleView?.colVal?.size ?: it.csc.colVal.size).toLong() * 3L
+        val retained = source?.retainedReconstructionMatrix()
+        if (retained == null || !reuseAdmittedMatrix) {
+            val captureSize = source?.keySize ?: requireNotNull(floating).let {
+                (it.doubleView?.colVal?.size ?: it.csc.colVal.size).toLong() * 3L
+            }
+            meter.step(captureSize)
+            meter.storage(captureSize * 8L)
         }
-        meter.step(captureSize)
-        meter.storage(captureSize * 8L)
         if (floating?.finiteExactInput() == false) throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
         var entries = 0
+        var matrixBits = 0
         fun admit(value: BigFraction) {
             if (++entries > meter.limits.maxEntries) throw ReconstructionStop(ReconstructionDecline.DIMENSION)
             meter.storage(32L)
-            meter.fraction(value)
+            matrixBits = maxOf(matrixBits, meter.fractionBits(value))
         }
-        val retained = source?.reconstructionColumns()
-        matrix = if (retained == null) {
-            List(size) { j ->
-                meter.step()
-                val column = ArrayList<Pair<Int, BigFraction>>()
-                forEachColumn(j) { row, value ->
-                    admit(value)
-                    column += row to value
-                }
-                column.toList()
-            }.also { source?.retainReconstructionColumns(it) }
-        } else {
-            for (column in retained) {
-                meter.step()
-                for ((_, value) in column) admit(value)
+        matrix = when {
+            retained == null -> {
+                List(size) { j ->
+                    meter.step()
+                    val column = ArrayList<Pair<Int, BigFraction>>()
+                    forEachColumn(j) { row, value ->
+                        admit(value)
+                        column += row to value
+                    }
+                    column.toList()
+                }.also { source?.retainReconstructionMatrix(RetainedReconstructionMatrix(it, entries, matrixBits)) }
             }
-            retained
+            reuseAdmittedMatrix -> {
+                meter.admitRetainedMatrix(retained)
+                retained.columns
+            }
+            else -> {
+                for (column in retained.columns) {
+                    meter.step()
+                    for ((_, value) in column) admit(value)
+                }
+                retained.columns
+            }
         }
         var openStructuralBounds = false
         bounds = List(size) { j ->
