@@ -1391,8 +1391,23 @@ internal class LpEngine(
         private set
     internal var captureOrdinaryCutoff = false
     internal var ordinaryCutoffComparison: Pair<BigFraction, BigFraction>? = null
+    internal var ordinaryCutoffStall: CutoffStall? = null
     internal var ordinaryCutoffRoute = "NoSimplex"
         private set
+
+    internal data class CutoffStall(
+        val cutoff: BigFraction?,
+        val termination: String?,
+        val pivots: Int,
+        val work: Long,
+    )
+
+    internal fun noteOrdinaryCutoffStall(relaxation: LpRelaxation, bound: Double, solver: LpSolver) {
+        if (!captureOrdinaryCutoff || !bound.isFinite()) return
+        ordinaryCutoffStall = CutoffStall(
+            sourceObjectiveCutoff(relaxation, bound), solver.lastTermination?.name, solver.lastPivots, solver.lastWorkOps,
+        )
+    }
 
     internal fun noteOrdinaryCutoffRoute(stage: String) {
         if (captureOrdinaryCutoff) ordinaryCutoffRoute = stage

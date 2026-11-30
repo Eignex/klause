@@ -438,6 +438,7 @@ internal fun LpEngine.sparseSafePrune(
     if (floatResult == null) observeNodeWorkStop(simplex)
     val result = floatResult ?: run {
         noteOrdinaryCutoffRoute("NoPrimal")
+        noteOrdinaryCutoffStall(relaxation, bound, simplex)
         if (pruneWithComponentBound(relaxation, simplex, bound, sink, cancellation)) {
             return LpNodeOutcome(true, null)
         }
