@@ -214,10 +214,8 @@ internal class LinearReliabilityBranching(
                     measureSide(candidates, baselineForecast, bestForecast != null, sideProbe)?.let { candidate ->
                         recommendationOrigin = "RecommendationsAfterSideProbe"
                         fromSideProbe = true
-                        observe(
-                            if (candidate === baseline) "SideProbeConfirmedBaseline" else "SideProbeConfirmedChallenger",
-                            1L,
-                        )
+                        val role = if (candidate === baseline) "Baseline" else "Challenger"
+                        observe("SideProbeConfirmed" + role, 1L)
                         observeSideComparison("Before", baselineForecast, bestForecast)
                         refreshForecast(candidate)
                         observeSideComparison("After", baselineForecast, bestForecast)
