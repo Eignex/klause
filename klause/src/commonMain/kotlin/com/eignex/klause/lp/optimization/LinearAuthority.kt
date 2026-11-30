@@ -784,10 +784,12 @@ internal class LinearAuthority(
                 fractionalCoordinates.isNotEmpty() -> "PrimalFractional"
                 else -> "PrimalIntegral"
             })
+            val condition = source.scope.condition
             val fractions = fractionalCoordinates.filter { candidate ->
+                val lower = condition.boundValue(candidate.first, upper = false)
+                val upper = condition.boundValue(candidate.first, upper = true)
+                if (lower == null && upper == null) return@filter true
                 val threshold = candidate.floorSplit().second
-                val lower = source.scope.condition.lower[candidate.first]
-                val upper = source.scope.condition.upper[candidate.first]
                 (lower == null || threshold + BigFraction.ONE > lower) &&
                     (upper == null || threshold < upper)
             }
