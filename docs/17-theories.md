@@ -15,11 +15,11 @@ Boolean/integer domains; arithmetic components own open integers and reals.
 | [Linear mixed arithmetic](18-linear-arithmetic.md#linear-mixed-arithmetic) | Coupled linear integer/real constraints | The integer route with real completion and point recovery |
 | [Nonlinear integer arithmetic](19-nonlinear-arithmetic.md) | Polynomial Int/Real/Bool satisfaction and quadratic objectives | Incomplete integer search with exact polynomial real completion |
 | [Polynomial real arithmetic](19-nonlinear-arithmetic.md#polynomial-real-arithmetic) | Polynomial real constraints, optionally beside finite factors | Exact algebraic completion and cylindrical algebraic decomposition |
-| [Transcendental real arithmetic](19-nonlinear-arithmetic.md#transcendental-real-arithmetic) | exp/log/sin/cos constraints with mixed declarations | Certified enclosures, polynomial relaxation and symbolic checks |
+| [Transcendental real arithmetic](19-nonlinear-arithmetic.md#transcendental-real-arithmetic) | exp/log/sin/cos constraints with mixed declarations | Certified incremental linearization and symbolic checks |
 
 Linear integer and mixed services add integrality to the real-linear machinery.
 Nonlinear integer search fixes candidates for polynomial real completion;
-transcendental reasoning weakens functions into polynomial constraints.
+transcendental reasoning refines LP scopes with certified function bounds.
 [Input semantics](03-input-semantics.md#solving-coverage) records route limits.
 
 ## Extension roles and completeness
@@ -102,10 +102,11 @@ encoding consume the same factor while retaining one primary coordinate owner.
 Arithmetic completion waits for authoritative finite choices. Native nonlinear
 snapshots already contain their formulas.
 
-Finite globals remain with their native owner in polynomial and function
-composition. Real-valued factors need complete encodings in the shared arithmetic
-scope; a relaxation is insufficient. Function completion pins all finite Boolean
-and integer choices, and a checked witness must agree with them. An undecided
+Finite globals over bounded coordinates remain with their native owner in
+polynomial and function composition. Factors that read open integer or real
+coordinates need complete encodings in the shared arithmetic scope. Function
+completion pins all finite Boolean and integer choices, and a checked witness
+must agree with them. An undecided
 required completion withholds exhaustion even when the finite search is exhausted.
 
 Polynomial and function preparation share finite-peer eligibility and assembly.

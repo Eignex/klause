@@ -11,6 +11,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.klause.util.cancelledWhen
 
 internal class QuadraticTraversalCursor(
@@ -18,12 +19,17 @@ internal class QuadraticTraversalCursor(
     params: BacktrackParams,
     private val sink: SolveStatsSink,
     private val nativeWork: () -> Long,
-    private val complete: (Sample, ExecutionControl) -> QuadraticBranchResult,
+    private val complete: (Sample, ExecutionControl) -> RetainedArithmeticCursor<QuadraticBranchResult>,
 ) : AutoCloseable {
     private val lifetime = params.cancellation
     private var global = lifetime
     private var closed = false
     private var pending: Sample? = null
+    private var completion: RetainedArithmeticCursor<QuadraticBranchResult>? = null
+    private val completionStop = object : ExecutionControl() {
+        override fun isCancelled(): Boolean = global()
+        override fun deadline() = global.deadline()
+    }
     private var terminal: SearchOutcome? = null
     private var completionWork = 0L
     private val slice: SliceBudget = SliceBudget({
@@ -64,11 +70,14 @@ internal class QuadraticTraversalCursor(
                 }
                 val before = nativeWork()
                 val result = try {
-                    complete(sample, global)
+                    val cursor = completion ?: complete(sample, completionStop).also { completion = it }
+                    cursor.next()
                 } finally {
                     val spent = (nativeWork() - before).coerceAtLeast(0)
                     completionWork += minOf(spent, Long.MAX_VALUE - completionWork)
                 }
+                if (result == null) continue
+                completion = null
                 pending = null
                 if (!onBranch(result)) return null
             }
@@ -84,6 +93,9 @@ internal class QuadraticTraversalCursor(
                 }
             }
         }
+        completion?.close()
+        completion = null
+        pending = null
         terminal = SearchOutcome.BudgetCapped()
         return terminal
     }
@@ -92,6 +104,11 @@ internal class QuadraticTraversalCursor(
         if (closed) return
         closed = true
         pending = null
-        traversal.close()
+        try {
+            completion?.close()
+        } finally {
+            completion = null
+            traversal.close()
+        }
     }
 }

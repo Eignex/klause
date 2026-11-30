@@ -18,6 +18,14 @@ internal sealed class MpsSourceNumber(val double: Double) {
     fun plus(other: MpsSourceNumber): MpsSourceNumber =
         Rational(fraction + other.fraction, double + other.double)
 
+    // Round the sum of binary64 inputs once, even when an intermediate sum exceeds binary64.
+    fun addBinaryCoefficient(other: MpsSourceNumber): MpsSourceNumber {
+        if (this is Ieee && other is Ieee) return IeeePair(double, other.double)
+        val sum = fraction + other.fraction
+        val projection = if (double == 0.0 && other.double == 0.0) double + other.double else sum.toDouble()
+        return Rational(sum, projection)
+    }
+
     fun minus(other: MpsSourceNumber): MpsSourceNumber =
         Rational(fraction - other.fraction, double - other.double)
 
@@ -66,6 +74,14 @@ internal sealed class MpsSourceNumber(val double: Double) {
         }
     }
 
+    // A binary64 addition rounds two inputs correctly. Keep the operands until the row is complete
+    // in case further duplicates require recovering their sum without that rounding.
+    private class IeeePair(private val left: Double, private val right: Double) : MpsSourceNumber(left + right) {
+        override val fraction: BigFraction
+            get() = checkNotNull(BigFraction.ofDouble(left)) + checkNotNull(BigFraction.ofDouble(right))
+        override val sign: Int get() = fraction.signum()
+    }
+
     companion object {
         val ZERO: MpsSourceNumber = Decimal(0L, 0, 0.0)
         val ONE: MpsSourceNumber = Decimal(1L, 0, 1.0)
@@ -87,6 +103,8 @@ internal sealed class MpsSourceNumber(val double: Double) {
             require(value.isFinite()) { "MPS source number must be finite" }
             return Ieee(value, literalBound)
         }
+
+        fun binaryProjection(value: Double): MpsSourceNumber = Ieee(value, literalBound = false)
     }
 }
 

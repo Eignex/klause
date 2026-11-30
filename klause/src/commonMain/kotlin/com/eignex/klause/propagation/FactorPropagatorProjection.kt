@@ -64,25 +64,34 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is Cumulative -> cumulativePropagator()
 
-    is DifferenceSystem -> DifferenceSystemPropagator(edges, indexGuards)
+    is DifferenceSystem -> DifferenceSystemPropagator(
+        edges, indexGuards, intVars,
+        if (privateVertices) emptyList() else preparation?.diffnExtents().orEmpty(),
+    )
 
-    is Diffn -> DiffnPropagator(intVars, xs, ys, widths, heights, widthVars, heightVars, nonStrict, n, varSize)
+    is Diffn -> DiffnPropagator(
+        intVars, xs, ys, widths, heights, widthVars, heightVars, nonStrict, n, varSize, preparation?.diffnEnds(this),
+    )
 
     is Element -> ElementPropagator(boolVars, intVars, idx, result, arr, arrIsVars, indexOffset)
 
     is GaussianXor -> affineSeed?.let { AffineXorPropagator(it) } ?: GaussianXorPropagator(constraints, boolVars)
 
-    is GlobalCardinality -> GlobalCardinalityPropagator(
-        boolVars,
-        intVars,
-        xs,
-        coverGroups,
-        countVars,
-        closed,
-        presents,
-        { idx, state -> OptionalPresence.isDefinitelyPresent(presents, idx, state) },
-        { idx, state -> OptionalPresence.isDefinitelyAbsent(presents, idx, state) },
-    )
+    is GlobalCardinality -> if (!closed && presents.isEmpty() && cover.size == 1 && xs.isNotEmpty()) {
+        SingleValueCountPropagator(this)
+    } else {
+        GlobalCardinalityPropagator(
+            boolVars,
+            intVars,
+            xs,
+            coverGroups,
+            countVars,
+            closed,
+            presents,
+            { idx, state -> OptionalPresence.isDefinitelyPresent(presents, idx, state) },
+            { idx, state -> OptionalPresence.isDefinitelyAbsent(presents, idx, state) },
+        )
+    }
 
     is Increasing -> IncreasingPropagator(xs, gap)
 

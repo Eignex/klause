@@ -89,7 +89,7 @@ data class TheoryParams(
     val sourceLpAllocationLimit: Long = Long.MAX_VALUE,
     /** Optional source LP operation ceiling, independent of cumulative numerical work. */
     val sourceLpOperations: Int = Int.MAX_VALUE,
-    /** Enable checked source-row separation for numerical frontier traversal. */
+    /** Enable checked cuts in numerical frontier traversal and open linear integer feasibility. */
     val sourceCuts: Boolean = true,
     /** Select checked source cuts at completed numerical frontier points. */
     val sourcePointCuts: Boolean = false,

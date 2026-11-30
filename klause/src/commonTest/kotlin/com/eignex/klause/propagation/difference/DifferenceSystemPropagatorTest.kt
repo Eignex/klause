@@ -1,6 +1,9 @@
 package com.eignex.klause.propagation.difference
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.formats.flatzinc.FlatZincProgram
+import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -8,17 +11,188 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.FinitePropagationInterrupted
+import com.eignex.klause.propagation.PropagationProblem
+import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.extractConflictFactors
 import com.eignex.klause.propagation.mark
+import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.seedConflictFactor
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solver.differenceFragmentOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DifferenceSystemPropagatorTest {
+    @Test
+    fun `a relative extent should be restored when its guard is replayed after rollback`() {
+        val input = relativeExtent()
+        val width = input.intVarsByName.getValue("width")
+        val first = input.boolVarsByName.getValue("first")
+        val second = input.boolVarsByName.getValue("second")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        assertIs<PropagationResult.Implied>(session.pinBool(first, true))
+        assertIs<PropagationResult.Implied>(session.pinBool(second, true))
+        assertEquals(11L, session.intDomain(width).min)
+        session.popLast()
+        assertEquals(2L, session.intDomain(width).min)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(second, true))
+
+        assertEquals(11L, session.intDomain(width).min)
+        val state = session.explanationState
+        val reason = assertNotNull(state.reasonOf(state.intMinAntecedents[width]))
+        assertEquals(setOf(Lit.make(first, false), Lit.make(second, false)), reason.toSet())
+    }
+
+    private fun relativeExtent(widthMax: Long = 30) = parseFlatZinc(
+        """
+            var 0..14: start;
+            var 0..30: middle;
+            var 0..30: finish;
+            var 2..$widthMax: width;
+            var bool: first;
+            var bool: second;
+            constraint int_lin_eq([1,1,-1], [start,width,finish], 0);
+            constraint int_lin_le_reif([1,-1], [start,middle], -5, first);
+            constraint int_lin_le_reif([1,-1], [middle,finish], -6, second);
+            constraint fzn_diffn([start,15], [0,0], [width,2], [2,2]);
+            solve satisfy;
+        """.trimIndent(),
+    )
+
+    private fun assertExtentGuards(state: PropagationState, input: FlatZincProgram) {
+        state.undoLogging = true
+        for (name in listOf("first", "second")) {
+            val guard = input.boolVarsByName.getValue(name)
+            state.levelToDecisionVar.add(guard)
+            state.currentLevel = state.levelToDecisionVar.size
+            assertTrue(state.pinBool(guard, true))
+        }
+    }
+
+    @Test
+    fun `a guarded relative extent should narrow a movable Diffn origin`() {
+        val input = relativeExtent()
+        val start = input.intVarsByName.getValue("start")
+        val width = input.intVarsByName.getValue("width")
+        val first = input.boolVarsByName.getValue("first")
+        val second = input.boolVarsByName.getValue("second")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem())
+
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        assertIs<PropagationResult.Implied>(session.pinBool(first, true))
+        assertEquals(2L, session.intDomain(width).min)
+        assertEquals(13L, session.intDomain(start).max)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(second, true))
+
+        assertEquals(11L, session.intDomain(width).min)
+        assertEquals(4L, session.intDomain(start).max)
+        val state = session.explanationState
+        val explanation = assertNotNull(state.reasonOf(state.intMinAntecedents[width]))
+        assertEquals(setOf(Lit.make(first, false), Lit.make(second, false)), explanation.toSet())
+
+        session.popLast()
+        assertEquals(2L, session.intDomain(width).min)
+        assertEquals(13L, session.intDomain(start).max)
+    }
+
+    @Test
+    fun `a guarded relative extent should reach another definition of the same span`() {
+        val input = parseFlatZinc(
+            """
+                var 0..14: start;
+                var 0..30: middle;
+                var 0..30: finish;
+                var 2..30: width;
+                var 0..30: span;
+                var 0..30: longest;
+                var bool: first;
+                var bool: second;
+                constraint int_lin_eq([1,1,-1], [start,width,finish], 0);
+                constraint int_lin_eq([-1,-1,1], [start,span,finish], 2);
+                constraint int_lin_le_reif([1,-1], [start,middle], -5, first);
+                constraint int_lin_le_reif([1,-1], [middle,finish], -6, second);
+                constraint fzn_diffn([start,15], [0,0], [width,2], [2,2]);
+                constraint array_int_maximum(longest, [span,4]);
+                solve satisfy;
+            """.trimIndent(),
+        )
+        val span = input.intVarsByName.getValue("span")
+        val longest = input.intVarsByName.getValue("longest")
+        val first = input.boolVarsByName.getValue("first")
+        val second = input.boolVarsByName.getValue("second")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem())
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        assertIs<PropagationResult.Implied>(session.pinBool(first, true))
+        val previousSpan = session.intDomain(span)
+        val previousLongest = session.intDomain(longest)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(second, true))
+
+        assertEquals(9L, session.intDomain(longest).min)
+        val state = session.explanationState
+        val reason = assertNotNull(state.reasonOf(state.intMinAntecedents[span]))
+        assertEquals(setOf(Lit.make(first, false), Lit.make(second, false)), reason.toSet())
+        session.popLast()
+        assertEquals(previousSpan, session.intDomain(span))
+        assertEquals(previousLongest, session.intDomain(longest))
+    }
+
+    @Test
+    fun `a relative extent sweep should retry an interrupted head`() {
+        val input = relativeExtent()
+        val problem = input.problem.bake().withDifferenceSystem()
+        val projection = PropagationProblem(problem)
+        val state = PropagationState(projection, Assumptions.None)
+        val factor = systemId(problem)
+        val graph = projection.propagators[factor]
+        val width = input.intVarsByName.getValue("width")
+        assertTrue(graph.propagate(state, factor))
+        assertExtentGuards(state, input)
+        state.currentFactor = factor
+        state.workLimit = state.work + 3
+
+        assertFailsWith<FinitePropagationInterrupted> { graph.propagate(state, factor) }
+        assertEquals(2L, state.intDomains[width].min)
+
+        state.workLimit = Long.MAX_VALUE
+        assertTrue(graph.propagate(state, factor))
+        assertEquals(11L, state.intDomains[width].min)
+    }
+
+    @Test
+    fun `a relative extent conflict should retain both guard levels`() {
+        val input = relativeExtent(widthMax = 10)
+        val problem = input.problem.bake().withDifferenceSystem()
+        val projection = PropagationProblem(problem)
+        val state = PropagationState(projection, Assumptions.None)
+        val factor = systemId(problem)
+        val graph = projection.propagators[factor]
+        assertTrue(graph.propagate(state, factor))
+        assertExtentGuards(state, input)
+        state.currentFactor = factor
+
+        assertFalse(graph.propagate(state, factor))
+
+        assertEquals(setOf(1, 2), assertNotNull(state.conflictLevels).toSet())
+        val guards = listOf("first", "second").map { Lit.make(input.boolVarsByName.getValue(it), false) }.toSet()
+        assertEquals(guards, assertNotNull(graph.conflictReason(state, factor)).toSet())
+        state.seedConflictFactor(factor)
+        val definition = problem.factors.indexOfFirst { it is Linear && it.op == LinearOp.EQ }
+        assertTrue(definition in state.extractConflictFactors())
+    }
+
     private fun row(aux: Int, hi: Int, lo: Int, bound: Long) =
         ReifiedLinear(aux, longArrayOf(1, -1), intArrayOf(hi, lo), LinearOp.LE, bound)
 
@@ -184,6 +358,36 @@ class DifferenceSystemPropagatorTest {
         val id = systemId(problem)
         val reason = assertNotNull(problem.propagators[id].conflictReason(state, id))
         assertEquals(setOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false)), reason.toSet())
+    }
+
+    @Test
+    fun `a sibling can assert the opposite guard after a failed pin batch`() {
+        val problem = triangle()
+        val state = stateOf(problem)
+        check(runSystem(problem, state))
+        val root = state.mark()
+        for (v in 0..2) check(state.pinLit(Lit.make(v, true)))
+        check(!runSystem(problem, state))
+
+        state.undoTo(root)
+        state.currentLevel = 1
+        check(state.pinLit(Lit.make(0, false)))
+
+        assertTrue(runSystem(problem, state))
+    }
+
+    @Test
+    fun `clearing a guard through the assignment view should release its edge`() {
+        val problem = triangle()
+        val state = stateOf(problem, Lit.make(0, true))
+        check(runSystem(problem, state))
+        check(state.pinLit(Lit.make(1, true)))
+        check(runSystem(problem, state))
+
+        state.boolValues[0] = null
+        check(state.pinLit(Lit.make(2, true)))
+
+        assertTrue(runSystem(problem, state))
     }
 
     @Test

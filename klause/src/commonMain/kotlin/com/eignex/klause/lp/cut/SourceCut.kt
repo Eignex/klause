@@ -67,7 +67,7 @@ internal fun CutProvenance.retainReferencedDefinitions(additional: CutExpression
             is CutPremise.Integral -> expression(premise.expression)
             is CutPremise.ObjectiveCutoff -> expression(premise.expression)
             is CutPremise.Fixed -> if (premise.source.kind == CutSourceKind.AUXILIARY) referenced.add(premise.source)
-            is CutPremise.Literal, is CutPremise.Excluded -> Unit
+            is CutPremise.Literal, is CutPremise.Excluded, is CutPremise.SchedulingResource -> Unit
         }
     }
     for (rule in rules) for (row in rule.rows) expression(row.row.expression)
@@ -129,6 +129,11 @@ internal class CutMappingLimits(val terms: Int = 4096, val bits: Int = 4096) {
                 is CutPremise.Excluded -> premise.source.kind == CutSourceKind.INTEGER && accepts(premise.value)
 
                 is CutPremise.Literal -> true
+
+                is CutPremise.SchedulingResource -> {
+                    remaining -= premise.taskCount
+                    remaining >= 0
+                }
 
                 is CutPremise.Row -> expression(premise.expression) && accepts(premise.rhs)
 
@@ -237,7 +242,7 @@ internal class SourceCut(
             return CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT)
         }
         if (prepared is PreparedSourceCutProjection && columnBinding?.layoutFor(map) === prepared.layout) {
-            if (original.facts.any { !it.global && !map.isActive(it.premise) }) {
+            if (original.facts.any { it.requiresActiveCheck() && !map.isActive(it.premise) }) {
                 return CutMapping.Declined(CutMappingDecline.INACTIVE_GUARD)
             }
             return CutMapping.Mapped(prepared.cut(original))
@@ -249,17 +254,22 @@ internal class SourceCut(
         }
         val provenance = original.remapSources(mapping)
         val expression = this.expression.remapSources(mapping)
-        if (provenance.facts.any { !it.global && !map.isActive(it.premise) }) {
+        if (provenance.facts.any { it.requiresActiveCheck() && !map.isActive(it.premise) }) {
             return CutMapping.Declined(CutMappingDecline.INACTIVE_GUARD)
         }
         val coefficients = LinkedHashMap<Int, BigFraction>()
         var bound = rhs - expression.constant
         val facts = provenance.facts.toMutableList()
-        val columns = map.columns
+        val structuralScheduling = family == CutFamily.SCHEDULING_COMPLETION
+        val columns = if (structuralScheduling) emptyList() else map.columns
         for ((source, coefficient) in expression.terms) {
-            val col = columns.indexOfFirst { it?.source == source }
+            val col = if (structuralScheduling) {
+                map.columnIndex(source)
+            } else {
+                columns.indexOfFirst { it?.source == source }
+            }
             if (col >= 0) {
-                val definition = checkNotNull(columns[col])
+                val definition = checkNotNull(map.column(col))
                 if (!limits.accepts(definition.scale) || !limits.accepts(definition.offset)) {
                     return CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT)
                 }
@@ -361,6 +371,8 @@ internal class SourceCut(
     }
 }
 
+private fun CutProofFact.requiresActiveCheck(): Boolean = !global || premise is CutPremise.SchedulingResource
+
 private class CutMappingFailure(val reason: CutMappingDecline) : RuntimeException()
 
 private class SourceCutMapper(
@@ -368,7 +380,6 @@ private class SourceCutMapper(
     private val sources: CutSourceMap,
     private val limits: CutMappingLimits,
 ) {
-    private val definitions = sources.columns
     private var remaining = limits.terms
     private fun charge(amount: Int = 1) {
         remaining -= amount
@@ -391,7 +402,7 @@ private class SourceCutMapper(
         for (k in columns.indices) {
             val coefficient = checked(coefficients[k])
             if (coefficient.isZero) continue
-            val definition = definitions.getOrNull(columns[k]) ?: decline(CutMappingDecline.MISSING_SOURCE)
+            val definition = sources.column(columns[k]) ?: decline(CutMappingDecline.MISSING_SOURCE)
             terms[definition.source] = checked(
                 (terms[definition.source] ?: BigFraction.ZERO) + coefficient * checked(definition.scale),
             )
@@ -425,7 +436,11 @@ private class SourceCutMapper(
     }
 
     fun map(cut: Cut): CutMapping<SourceCut> {
-        if (cut.cols.size > limits.terms || model.n > limits.terms) decline(CutMappingDecline.ARITHMETIC_LIMIT)
+        val structuralScheduling = cut.family == CutFamily.SCHEDULING_COMPLETION && cut.tableau == null &&
+            cut.cols.all { it in 0 until model.n }
+        if (cut.cols.size > limits.terms || (model.n > limits.terms && !structuralScheduling)) {
+            decline(CutMappingDecline.ARITHMETIC_LIMIT)
+        }
         val columns = LinkedHashMap<Int, BigFraction>()
         var constant = BigFraction.ZERO
         for (k in cut.cols.indices) {

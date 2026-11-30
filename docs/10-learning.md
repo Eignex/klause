@@ -61,7 +61,7 @@ and a stopped lazy reason is unavailable rather than an empty premise list, so
 conflict analysis discards its unfinished learned result. A completed index stays
 available across retraction and later invocations.
 
-An internal opt-in conflict analysis can retry one unextended ground-table reason,
+An opt-in conflict analysis can retry one unextended ground-table reason,
 within fixed row, cell, column and premise limits, against the frozen literals of the
 ordinary minimized clause that its original reason did not introduce. It keeps
 target-domain scope premises and chooses only blockers present at the deduction's

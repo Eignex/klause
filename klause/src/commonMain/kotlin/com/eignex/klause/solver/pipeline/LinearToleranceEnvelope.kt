@@ -37,6 +37,6 @@ internal fun LinearSourceProblem.absoluteToleranceEnvelope(stop: ExecutionContro
     if (stop()) return null
     // The widened sides already state the accepted set; a second feasibility band would enlarge it again.
     val interpretation = EffectiveSourceSemantics(semantics.declared,
-        semantics.effective.copy(feasibilityTolerance = SourceTolerance()))
+        semantics.effective.copy(feasibilityTolerance = SourceTolerance()), usesFeasibilityEnvelope = true)
     return LinearSourceProblem(variables, rows, objective, interpretation)
 }

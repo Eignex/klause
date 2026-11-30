@@ -67,6 +67,7 @@ sealed interface OpenTheoryAssignment {
      * Exact real value at source variable [id]. Rational routes retain rational or decimal text.
      * An irrational coordinate uses `root(index;[c0,c1,...])`, with rational coefficients in
      * ascending exponent order and a one-based index among distinct ordered real roots.
+     * High-degree definitions use `root(index;{degree:coefficient,...})` with nonzero terms.
      * [algebraicRealValue] provides typed reconstruction metadata for polynomial-real witnesses.
      */
     fun realValue(id: Int): String
@@ -91,8 +92,7 @@ sealed interface OpenTheoryAssignment {
         override fun intValue(id: Int): String = sample.exactIntValue(id).toString()
         override fun realValue(id: Int): String = sample.symbolicReals?.get(id)?.expression?.exactRealText()
             ?: sample.algebraicReals?.get(id)?.let { value ->
-                value.rational?.toString()
-                    ?: "root(${value.rootIndex};[${value.definingCoefficients.joinToString(",")}])"
+                value.toExactString()
             } ?: requireNotNull(sample.exactReals) { "a sampled witness carries certified real values" }[id].toString()
     }
 
@@ -125,8 +125,7 @@ sealed interface OpenTheoryAssignment {
         override fun intValue(id: Int): String = error("exact NRA has no integer variables: $id")
         override fun realValue(id: Int): String {
             val value = assignment.realValue(id)
-            return value.rational?.toString()
-                ?: "root(${value.rootIndex};[${value.definingCoefficients.joinToString(",")}])"
+            return value.toExactString()
         }
     }
 
@@ -430,6 +429,7 @@ class OpenTheoryEngine internal constructor(
                 it.observeCompleteTraversal()
                 it.useMixedPointCompletion()
                 if (params.openLinearIncremental) it.useIncrementalLinearPropagation()
+                if (params.sourceCuts) it.useTableauGmi()
                 if (automaticRealLinear) {
                     it.deferAlternatePartialNumericalChecks()
                 }

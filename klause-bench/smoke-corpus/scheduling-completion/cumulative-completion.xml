@@ -1,0 +1,21 @@
+<instance format="XCSP3" type="COP">
+  <variables>
+    <array id="start" size="[8]"> 0..1000000 </array>
+    <array id="end" size="[8]"> 0..1000000 </array>
+  </variables>
+  <constraints>
+    <cumulative>
+      <origins> start[] </origins>
+      <lengths> 2000 3000 5000 6000 7000 9000 10000 12000 </lengths>
+      <ends> end[] </ends>
+      <heights> 1 1 1 1 1 1 1 1 </heights>
+      <condition> (le,2) </condition>
+    </cumulative>
+  </constraints>
+  <objectives>
+    <minimize type="sum">
+      <list> end[] </list>
+      <coeffs> 2 3 5 6 7 9 10 12 </coeffs>
+    </minimize>
+  </objectives>
+</instance>

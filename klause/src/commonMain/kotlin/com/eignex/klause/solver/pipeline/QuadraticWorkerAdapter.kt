@@ -180,7 +180,7 @@ internal class QuadraticWorkerAdapter(
             params.strategy.backtrack.cancellation.withAccounting(native.polynomial) or native.polynomial,
             minHammingDistance = 0, recentWindow = 0,
         ), sink, { native.work }) { sample, cancellation ->
-            completion.check(sample, condition(sample), cancellation)
+            completion.prepare(sample, condition(sample), cancellation)
         }.also { traversal = it }
         val event = cursor.advance(global, millis, nodes) { result ->
             when (result) {

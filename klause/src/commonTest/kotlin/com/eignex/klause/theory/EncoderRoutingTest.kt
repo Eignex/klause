@@ -660,6 +660,7 @@ class EncoderRoutingTest {
             "ROWS\n N COST\n E LINK\n E FIX\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
                 " X LINK 0.1\n M1 'MARKER' 'INTEND'\n R LINK -0.3\n R FIX 1\n" +
                 "RHS\n B LINK 0\n B FIX 1\nBOUNDS\n LI B X 0\n UI B X 4\n FR B R\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         )
         val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
         val source = parsed.toProblem(semanticOverrides = exact).model

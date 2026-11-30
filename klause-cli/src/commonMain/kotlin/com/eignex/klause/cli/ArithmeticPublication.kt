@@ -46,8 +46,7 @@ internal class ArithmeticPublication(private val output: OutputProtocol) {
 
 internal fun arithmeticObjectiveText(objective: SourceValue): String = when (objective) {
     is SourceValue.Rational -> objective.value.toString()
-    is SourceValue.Algebraic -> objective.value.rational?.toString()
-        ?: "root(${objective.value.rootIndex};[${objective.value.definingCoefficients.joinToString(",")}])"
+    is SourceValue.Algebraic -> objective.value.toExactString()
     is SourceValue.Extension -> error("arithmetic objective requires its source renderer")
 }
 
@@ -60,8 +59,7 @@ private fun sameObjective(first: SourceValue, second: SourceValue?): Boolean {
     val firstRational = rational(first)
     if (firstRational != null) return firstRational == rational(second)
     if (first is SourceValue.Algebraic && second is SourceValue.Algebraic) {
-        return first.value.rootIndex == second.value.rootIndex &&
-            first.value.definingCoefficients == second.value.definingCoefficients
+        return first.value === second.value || first.value.toExactString() == second.value.toExactString()
     }
     return first === second
 }

@@ -16,6 +16,8 @@ internal class Monomial private constructor(private val powers: Map<Int, Int>) :
 
     val variables: List<Int> get() = List(coordinateIds.size) { coordinateIds[coordinateIds.lastIndex - it] }
     val variableCount: Int get() = coordinateIds.size
+    val univariateVariable: Int? get() = coordinateIds.singleOrNull()
+    val univariateDegree: Int get() = degrees.singleOrNull() ?: 0
     fun exponent(variable: Int): Int = powers[variable] ?: 0
 
     fun without(variable: Int): Monomial = of(powers.filterKeys { it != variable })
@@ -71,7 +73,10 @@ internal class Monomial private constructor(private val powers: Map<Int, Int>) :
 
 internal data class PolynomialTerm(val monomial: Monomial, val coefficient: BigFraction)
 
-internal class Polynomial private constructor(private val coefficients: Map<Monomial, BigFraction>) {
+internal class Polynomial private constructor(
+    private val coefficients: Map<Monomial, BigFraction>,
+    val wideUnivariateVariable: Int? = null,
+) {
     val termCount: Int get() = coefficients.size
     val terms: List<PolynomialTerm> get() = coefficients.entries.sortedBy { it.key }
         .map { PolynomialTerm(it.key, it.value) }
@@ -96,10 +101,20 @@ internal class Polynomial private constructor(private val coefficients: Map<Mono
 
         fun of(terms: List<PolynomialTerm>): Polynomial {
             val merged = mutableMapOf<Monomial, BigFraction>()
+            var sawWideTerm = false
             for ((monomial, coefficient) in terms) {
                 merged[monomial] = (merged[monomial] ?: BigFraction.ZERO) + coefficient
+                sawWideTerm = sawWideTerm || monomial.univariateDegree >= DENSE_COEFFICIENT_SLOTS
             }
-            return Polynomial(merged.filterValues { !it.isZero })
+            val nonzero = merged.filterValues { !it.isZero }
+            val univariate = if (sawWideTerm) {
+                val variable = nonzero.keys.firstOrNull { it.univariateDegree >= DENSE_COEFFICIENT_SLOTS }
+                    ?.univariateVariable
+                variable?.takeIf { axis -> nonzero.keys.all { it.variableCount == 0 || it.univariateVariable == axis } }
+            } else {
+                null
+            }
+            return Polynomial(nonzero, univariate)
         }
     }
 }

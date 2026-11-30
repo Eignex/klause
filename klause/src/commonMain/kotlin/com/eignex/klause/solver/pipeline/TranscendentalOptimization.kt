@@ -55,8 +55,9 @@ internal fun optimizeTranscendental(
 ): TranscendentalOptimizationExecution {
     val plan = request.preparedPlan
     val semantics = request.problem.semantics
+    val completion = (plan.execution as? PreparedExecution.Transcendental)?.completion
     if (!plan.capabilities.admission(engine, ExecutionOperation.OPTIMIZE).runnable ||
-        !params.supportsInvocation(engine)
+        !params.supportsInvocation(engine, completion?.finiteMapping != null)
     ) {
         val reason = if (plan.decline == PreparedPlanDecline.RESOURCE) TerminationReason.BudgetExhausted
         else TerminationReason.Unsupported
@@ -64,7 +65,6 @@ internal fun optimizeTranscendental(
             OpenTheoryOptimum.Bounded(null, null, reason, SolveStats.EMPTY, semantics = semantics)), 0L, false)
     }
     val publication = SourcePublicationObserver(onAccepted)
-    val completion = (plan.execution as PreparedExecution.Transcendental).completion
     val objective = request.problem.objective ?: request.problem.objectiveExpression(
         requireNotNull(plan.quadraticObjective ?: plan.objective?.toQuadraticObjectiveSpec()),
     )

@@ -10,10 +10,45 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class QfNraReductionTest {
     private val algebraic = AlgebraicArithmetic()
+
+    @Test
+    fun `a reduced witness should resume through original formula checking`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) (declare-const y Real) (assert (= x (+ y 1)))",
+        )
+
+        val checked = QfNraQuery(source.formula, 0, 2, QfNraParams(), PolynomialCondition()).use { query ->
+            while (!query.probeCompleted) assertNull(query.next())
+            var result = query.next()
+            while (result == null) result = query.next()
+            assertIs<QfNraResult.Satisfiable>(result)
+        }
+
+        val point = checked.assignment
+        assertEquals(BigFraction.ONE, point.realValue(0).rational!! - point.realValue(1).rational!!)
+    }
+
+    @Test
+    fun `cancellation before original formula checking should withhold a reduced witness`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) (declare-const y Real) (assert (= x (+ y 1)))",
+        )
+        var cancelled = false
+        val params = QfNraParams(cancellation = ExecutionControl { cancelled })
+
+        val stopped = QfNraQuery(source.formula, 0, 2, params, PolynomialCondition()).use { query ->
+            while (!query.probeCompleted) assertNull(query.next())
+            cancelled = true
+            assertIs<QfNraResult.Unknown>(query.next())
+        }
+
+        assertEquals(QfNraReason.Interrupted, stopped.reason)
+    }
 
     @Test
     fun `retained equalities reduce projection predicates without removing coordinates`() {

@@ -52,8 +52,8 @@ internal class DiffnInvariant(
 
     private fun overlaps(x1: Long, y1: Long, w1: Long, h1: Long, x2: Long, y2: Long, w2: Long, h2: Long): Boolean {
         if (nonStrict && (w1 == 0L || h1 == 0L || w2 == 0L || h2 == 0L)) return false
-        val xOverlap = !(saturatedAdd(x1, w1) <= x2 || saturatedAdd(x2, w2) <= x1)
-        val yOverlap = !(saturatedAdd(y1, h1) <= y2 || saturatedAdd(y2, h2) <= y1)
+        val xOverlap = beforeDiffnEnd(x1, x2, w2) && beforeDiffnEnd(x2, x1, w1)
+        val yOverlap = beforeDiffnEnd(y1, y2, h2) && beforeDiffnEnd(y2, y1, h1)
         return xOverlap && yOverlap
     }
 

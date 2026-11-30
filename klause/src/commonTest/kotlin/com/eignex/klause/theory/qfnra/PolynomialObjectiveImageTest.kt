@@ -10,6 +10,7 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 
 class PolynomialObjectiveImageTest {
     @Test
@@ -22,6 +23,22 @@ class PolynomialObjectiveImageTest {
         val optimum = assertIs<PolynomialObjectiveResult.Optimum>(result)
         assertEquals(BigFraction.ZERO, optimum.value.rational)
         assertEquals(BigFraction.ZERO, optimum.assignment.realValue(0).rational)
+    }
+
+    @Test
+    fun `resumed objective image should retain its exact optimum and work`() {
+        val source = SmtLibPolynomial.parse("(declare-const x Real) (check-sat)")
+        val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
+
+        val resumed = preparePolynomialObjectiveImage(source.formula, objective, 0, 1).use { pending ->
+            assertNull(pending.next())
+            assertIs<PolynomialObjectiveResult.Optimum>(pending.finish())
+        }
+        val completed = assertIs<PolynomialObjectiveResult.Optimum>(solvePolynomialObjectiveImage(source.formula,
+            objective, 0, 1))
+
+        assertEquals(completed.stats, resumed.stats)
+        assertEquals(completed.value.rational, resumed.value.rational)
     }
 
     @Test

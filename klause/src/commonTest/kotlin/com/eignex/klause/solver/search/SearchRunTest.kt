@@ -19,6 +19,52 @@ import kotlin.test.assertTrue
 
 class SearchRunTest {
     @Test
+    fun `an unfinished assertion should resume before spending its decision`() {
+        var grants = 0
+        var decisions = 0
+        val session = SearchSession(emptyList())
+        session.initialize()
+        val run = session.openRun(1, decisionBudget = SearchDecisionBudget { ++decisions == 1 })
+        run.finishDecision = {
+            if (++grants == 1) ComponentCheck.Paused else ComponentCheck.Feasible
+        }
+        assertEquals(SearchRunEvent.Paused, run.next())
+        assertEquals(0, decisions)
+
+        assertIs<SearchRunEvent.Satisfied>(run.next())
+
+        assertEquals(1, decisions)
+    }
+
+    @Test
+    fun `an undecided resumed assertion should leave its sibling eligible`() {
+        var pending = true
+        val session = SearchSession(emptyList())
+        session.initialize()
+        val run = session.openRun(1, booleanBranching = BooleanBranching { context ->
+            if (context.boolValue(0) == null) {
+                listOf(SearchDecision.Bool(Lit.make(0, false)), SearchDecision.Bool(Lit.make(0, true)))
+            } else null
+        })
+        run.finishDecision = { context ->
+            when {
+                context.boolValue(0) == true -> ComponentCheck.Feasible
+                pending -> {
+                    pending = false
+                    ComponentCheck.Paused
+                }
+                else -> ComponentCheck.Indeterminate
+            }
+        }
+        assertEquals(SearchRunEvent.Paused, run.next())
+
+        val result = assertIs<SearchRunEvent.Satisfied>(run.next())
+
+        assertEquals(true, result.model.valueOf(SearchBoolValue(0)))
+        assertEquals(SearchRunEvent.Indeterminate.Component, run.next())
+    }
+
+    @Test
     fun `cancellation before blocking a retry model should preserve pending coverage`() {
         var checks = 0
         var cancelled = false

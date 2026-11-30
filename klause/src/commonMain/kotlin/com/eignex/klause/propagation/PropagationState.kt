@@ -85,6 +85,14 @@ class PropagationState private constructor(
     // undo writes mirror the canonical bits: 0 is open, 1 is false, and 2 is true.
     internal val nativeBoolTruth: ByteArray? = if (usesNativeSat) ByteArray(problem.numBoolVars) else null
 
+    internal var hasDirectBoolWrites: Boolean = false
+        private set
+
+    internal fun clearBoolValue(v: Int) {
+        boolAssigned.clear(v)
+        nativeBoolTruth?.set(v, 0)
+    }
+
     /** Indexable view of the Boolean assignment: reads `null` when unassigned, and writing `null` unassigns. */
     inner class BoolView {
         /** Number of Boolean variables. */
@@ -98,9 +106,9 @@ class PropagationState private constructor(
 
         /** Assign bool `v` to [value], or null to unassign. */
         operator fun set(v: Int, value: Boolean?) {
+            hasDirectBoolWrites = true
             if (value == null) {
-                boolAssigned.clear(v)
-                nativeBoolTruth?.set(v, 0)
+                clearBoolValue(v)
                 return
             }
             if (value) boolValueBits.set(v) else boolValueBits.clear(v)
@@ -1167,6 +1175,9 @@ class PropagationState private constructor(
         // A learned non-clause constraint lives in the learned store; read its footprint off the propagator.
         fid >= baseFactorCount && !incremental && f is LearnedPropagator -> maxLevelForVars(f.boolVars, f.intVars)
 
+        fid < baseFactorCount && !incremental && f is CrossFactorPropagator ->
+            maxLevelForVars(problem.factors[fid].boolVars, f.premiseIntVars)
+
         else -> {
             // A mid-life presolve factor reads its vars from [MidlifeFactors.factors].
             val factor = if (fid < baseFactorCount) problem.factors[fid] else midlife.factors[fid - baseFactorCount]
@@ -1238,6 +1249,9 @@ class PropagationState private constructor(
         val vars = intEvents.dirtyVars[fid] ?: return
         if (mark.add(v)) vars.add(v)
     }
+
+    internal fun hasIntEventDirtyVars(factorId: Int): Boolean =
+        (intEvents.dirtyVars.getOrNull(factorId)?.size ?: 0) > 0
 
     /**
      * Drain the dirty-variable delta for [factorId]: a superset of the variables changed since its last drain,
