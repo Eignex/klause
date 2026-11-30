@@ -23,7 +23,7 @@ private const val DISTANCE_TOLERANCE = 1e-6
 private const val MAX_CANDIDATES = 64
 private const val MAX_PROBE_BATCHES = 4
 private const val MAX_PROBE_WORK = 131_072L
-private const val MAX_SIDE_PROBE_WORK = 262_144L
+private const val MAX_LOCAL_PROBE_WORK = 262_144L
 private const val MIN_PROBE_WORK_PER_CANDIDATE = 65_536L
 private const val WORK_PER_PROBE_CREDIT = 32L
 private const val PROBE_BYTES_PER_WORK = 32L
@@ -46,6 +46,8 @@ internal class LinearReliabilityBranching(
     private val cancellation: ExecutionControl,
     private val observe: (String, Long) -> Unit,
 ) {
+    private enum class ProbeKind { Pair, Side, Reference }
+
     private enum class Corroboration { Accepted, Stale, ZeroMismatch, Disagreement }
 
     private class Direction {
@@ -105,12 +107,17 @@ internal class LinearReliabilityBranching(
         val coordinate: SourceCoordinate, val value: BigFraction, val fraction: Double,
     )
 
-    internal class Recommendation(val candidate: LinearFractionalCoordinate, val fromSideProbe: Boolean)
+    internal class Recommendation(
+        val candidate: LinearFractionalCoordinate,
+        val fromSideProbe: Boolean,
+        val fromReferenceProbe: Boolean,
+    )
 
     private val history = MutableIntObjectMap<History>()
     private var stamp = 0L
     private var probeBatches = 0
     private var probeAvailable = true
+    private var referenceProbeUsed = false
     private var probeWork = 0L
     private var policyWork = 0L
 
@@ -186,6 +193,7 @@ internal class LinearReliabilityBranching(
         }
         var recommendationOrigin = "RecommendationsFromHistory"
         var fromSideProbe = false
+        var fromReferenceProbe = false
         if (bestForecast?.separatedFrom(baselineForecast) != true && (probe != null || sideProbe != null)) {
             val missingBaseline = baselineForecast == null
             val challenger = cold
@@ -217,10 +225,20 @@ internal class LinearReliabilityBranching(
                 }
             }
         }
+        if (baselineForecast == null && (bestForecast?.floor ?: 0.0) > 0.0 &&
+            !probeAvailable && !referenceProbeUsed && probe != null
+        ) {
+            measureReference(baseline, probe)?.let {
+                // These gains compare the siblings of this split only.
+                baselineForecast = it
+                recommendationOrigin = "RecommendationsAfterReferenceProbe"
+                fromReferenceProbe = true
+            }
+        }
         if (bestForecast?.separatedFrom(baselineForecast) != true || cancellation()) return null
         if (!pay(1L, 64L)) return null
         observe(recommendationOrigin, 1L)
-        return Recommendation(checkNotNull(best), fromSideProbe)
+        return Recommendation(checkNotNull(best), fromSideProbe, fromReferenceProbe)
     }
 
     private fun observeSideComparison(phase: String, baseline: Forecast?, challenger: Forecast?) {
@@ -274,7 +292,7 @@ internal class LinearReliabilityBranching(
         val entry = checkNotNull(history[candidate.first.id])
         val selectedUpper = checkNotNull(entry.missingSide(stamp))
         val missing = entry.direction(selectedUpper)
-        val gain = fundedProbe(MIN_PROBE_WORK_PER_CANDIDATE / 2L, side = true) { available, token ->
+        val gain = fundedProbe(MIN_PROBE_WORK_PER_CANDIDATE / 2L, ProbeKind.Side) { available, token ->
             if (token()) return@fundedProbe null
             missing.attemptedCheckedStamp = missing.checked.stamp
             val result = probe(candidate, selectedUpper, available, token) { metrics ->
@@ -321,7 +339,7 @@ internal class LinearReliabilityBranching(
         candidates: List<LinearFractionalCoordinate>,
         probe: LinearDirectionalProbe,
     ): List<LpDirectionalGain>? = fundedProbe(
-        MIN_PROBE_WORK_PER_CANDIDATE * candidates.size, side = false,
+        MIN_PROBE_WORK_PER_CANDIDATE * candidates.size, ProbeKind.Pair,
     ) { childAllowance, token ->
         val partial = ArrayList<LpDirectionalGain>(candidates.size)
         var charged = 0L
@@ -361,25 +379,46 @@ internal class LinearReliabilityBranching(
         }
     }
 
+    private fun measureReference(baseline: LinearFractionalCoordinate, probe: LinearDirectionalProbe): Forecast? =
+        fundedProbe(MIN_PROBE_WORK_PER_CANDIDATE, ProbeKind.Reference) { available, token ->
+            val gain = probe(listOf(baseline), available, token) { metrics ->
+                observeProbe(metrics)
+                metrics.decline?.let { observe("ReferenceProbeDeclined" + it.name, 1L) }
+            }?.singleOrNull() ?: return@fundedProbe null
+            if (token() || gain.down < 0.0 || gain.up < 0.0) return@fundedProbe null
+            val value = score(gain.down, gain.up)
+            if (!value.isFinite()) return@fundedProbe null
+            observe("ReferenceProbeCompleted", 1L)
+            Forecast(value, value)
+        }
+
     private fun <T> fundedProbe(
         minimumWork: Long,
-        side: Boolean,
+        kind: ProbeKind,
         run: (Long, ExecutionControl) -> T?,
     ): T? {
         if (probeBatches >= MAX_PROBE_BATCHES || !budget.optionalOperationAvailable || cancellation()) return null
         val allocationCapacity = funding.remainingAllocation / PROBE_BYTES_PER_WORK / 8L
         val ordinaryWork = funding.spent - probeWork - policyWork
         val credit = ordinaryWork / WORK_PER_PROBE_CREDIT - probeWork
-        val cap = if (side) MAX_SIDE_PROBE_WORK else MAX_PROBE_WORK
+        val cap = if (kind == ProbeKind.Pair) MAX_PROBE_WORK else MAX_LOCAL_PROBE_WORK
         val allowance = minOf(cap, funding.availableWork / 8L, allocationCapacity, credit)
         if (allowance < minimumWork) return null
         val allocation = allowance * PROBE_BYTES_PER_WORK
         if (!pay(8L, allocation)) return null
         probeBatches++
         observe("ProbeBatches", 1L)
-        if (side) {
-            observe("SideProbeBatches", 1L)
-            observe("SideProbeOfferedWork", allowance)
+        when (kind) {
+            ProbeKind.Pair -> Unit
+            ProbeKind.Side -> {
+                observe("SideProbeBatches", 1L)
+                observe("SideProbeOfferedWork", allowance)
+            }
+            ProbeKind.Reference -> {
+                referenceProbeUsed = true
+                observe("ReferenceProbeBatches", 1L)
+                observe("ReferenceProbeOfferedWork", allowance)
+            }
         }
         observe("ProbeAllocation", allocation)
         val before = funding.spent

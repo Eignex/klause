@@ -168,6 +168,32 @@ class LinearReliabilityBranchingTest {
         assertEquals(challenger, policy.recommend(ranked, exhausted, side)?.candidate)
     }
 
+    @Test
+    fun `a current reference pair can compare a reliable challenger without reference history`() {
+        val policy = policy()
+        val baseline = candidates[0]
+        val challenger = candidates[1]
+        val exhausted: LinearDirectionalProbe = { _, _, _, report ->
+            report(LpProbeMetrics(32L, 8_192L, 0, LpProbeDecline.ALLOWANCE))
+            null
+        }
+        policy.beginObservation()
+        policy.recommend(candidates, exhausted)
+        repeat(2) {
+            policy.beginObservation()
+            observeChild(policy, challenger, upper = true, 3L)
+            observeChild(policy, challenger, upper = false, 3L)
+        }
+        policy.beginObservation()
+        val reference: LinearDirectionalProbe = { wanted, _, _, report ->
+            assertEquals(listOf(baseline), wanted)
+            report(LpProbeMetrics(32L, 32L, 2))
+            listOf(low)
+        }
+
+        assertEquals(challenger, policy.recommend(candidates, reference)?.candidate)
+    }
+
     private fun observeChild(
         policy: LinearReliabilityBranching, candidate: LinearFractionalCoordinate, upper: Boolean, value: Long,
     ) {

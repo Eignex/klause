@@ -327,6 +327,10 @@ internal class LinearAuthorityTraversal(
                         observe(if (applied) "numericalReliabilityCommittedSideChanges"
                         else "numericalReliabilityCommittedSideWithheld")
                     }
+                    if (split.reliabilityReferenceAdvice) {
+                        observe(if (applied) "numericalReliabilityCommittedReferenceChanges"
+                        else "numericalReliabilityCommittedReferenceWithheld")
+                    }
                     split.reliabilityAdviceApplied = null
                 }
                 if (bound.upper) split.below else split.above
@@ -645,6 +649,7 @@ internal class LinearAuthorityTraversal(
                 if (recommendation != null) {
                     split.reliabilityAdviceApplied = applied
                     split.reliabilitySideAdvice = recommendation.fromSideProbe
+                    split.reliabilityReferenceAdvice = recommendation.fromReferenceProbe
                 }
             }
             observe("numericalFractionalSplits")
@@ -899,5 +904,6 @@ private sealed class CoverageSplit(below: SourceCondition, above: SourceConditio
         var reliabilityParent: LinearReliabilityBranching.Parent? = null
         var reliabilityAdviceApplied: kotlin.Boolean? = null
         var reliabilitySideAdvice = false
+        var reliabilityReferenceAdvice = false
     }
 }
