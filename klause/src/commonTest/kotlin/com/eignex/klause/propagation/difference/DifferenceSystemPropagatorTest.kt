@@ -316,6 +316,39 @@ class DifferenceSystemPropagatorTest {
     }
 
     @Test
+    fun `a relative extent cap should finish its sweep across work grants`() {
+        val input = relativeExtent()
+        val problem = input.problem.bake().withDifferenceSystem()
+        val projection = PropagationProblem(problem)
+        val state = PropagationState(projection, Assumptions.None)
+        val factor = systemId(problem)
+        val graph = projection.propagators[factor]
+        val width = input.intVarsByName.getValue("width")
+        val first = input.boolVarsByName.getValue("first")
+        val second = input.boolVarsByName.getValue("second")
+        assertTrue(state.pinBool(first, true))
+        state.currentFactor = factor
+        assertTrue(graph.propagate(state, factor))
+        assertTrue(state.tightenIntMax(width, 10L))
+        var completed = false
+        var pauses = 0
+
+        while (!completed && pauses < 16) {
+            state.workLimit = state.work + 8L
+            try {
+                assertTrue(graph.propagate(state, factor))
+                completed = true
+            } catch (_: FinitePropagationInterrupted) {
+                pauses++
+            }
+        }
+
+        assertTrue(pauses > 0)
+        assertTrue(completed)
+        assertEquals(false, state.boolValues[second])
+    }
+
+    @Test
     fun `rolling back a relative extent upper bound should release a sibling guard`() {
         val input = relativeExtent()
         val width = input.intVarsByName.getValue("width")
