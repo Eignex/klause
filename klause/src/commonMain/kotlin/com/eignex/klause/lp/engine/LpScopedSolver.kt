@@ -12,7 +12,7 @@ internal enum class LpNumericalCheckpointMode { Disabled, Headings, Factors }
 
 internal sealed class LpNumericalCheckpoint(val state: LpExactState) : AutoCloseable {
     class Headings(state: LpExactState, val basis: Basis) : LpNumericalCheckpoint(state) {
-        override fun close() {}
+        override fun close() = Unit
     }
 
     class Factors(state: LpExactState, private var owner: RevisedSimplex?) : LpNumericalCheckpoint(state) {
@@ -24,7 +24,12 @@ internal sealed class LpNumericalCheckpoint(val state: LpExactState) : AutoClose
 }
 
 internal enum class LpNumericalRestore {
-    Restored, CopyRestored, LayoutDeclined, FundingDeclined, SeatsDeclined, FactorDeclined,
+    Restored,
+    CopyRestored,
+    LayoutDeclined,
+    FundingDeclined,
+    SeatsDeclined,
+    FactorDeclined,
 }
 
 @Suppress("TooGenericExceptionCaught") // Ownership boundaries preserve arbitrary primary and cleanup failures.
