@@ -7,6 +7,7 @@ import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpNumericalCheckpoint
+import com.eignex.klause.lp.engine.LpNumericalCheckpointMode
 import com.eignex.klause.lp.engine.LpNumericalRestore
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpVerdict
@@ -143,7 +144,8 @@ internal class LinearAuthority(
         lp.invalidateGuidance()
     }
 
-    fun captureNumericalCheckpoint(cancellation: ExecutionControl) = lp.captureNumericalCheckpoint(cancellation)
+    fun captureNumericalCheckpoint(mode: LpNumericalCheckpointMode, cancellation: ExecutionControl) =
+        lp.captureNumericalCheckpoint(mode, cancellation)
 
     fun requestNumericalRestore(
         scope: SourceScope, checkpoint: LpNumericalCheckpoint, observe: (LpNumericalRestore) -> Unit,

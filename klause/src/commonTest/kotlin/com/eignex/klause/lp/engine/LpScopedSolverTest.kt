@@ -22,7 +22,8 @@ class LpScopedSolverTest {
     fun `a restored checkpoint should certify the target bounds and retract them`() {
         LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
             assertNotNull(owner.solve())
-            val saved = assertNotNull(owner.captureNumericalCheckpoint(ExecutionControl.Never) { _, _ -> true })
+            val saved = assertNotNull(owner.captureNumericalCheckpoint(
+                LpNumericalCheckpointMode.Headings, ExecutionControl.Never) { _, _ -> true })
             assertTrue(owner.push())
             assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 0L))
 
@@ -32,6 +33,45 @@ class LpScopedSolverTest {
             assertEquals(BigFraction.ofLong(3L), assertNotNull(owner.solve()).lowerBound)
             assertTrue(owner.pop(0))
             assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
+        }
+    }
+
+    @Test
+    fun `a factor checkpoint should survive an intervening bound query`() {
+        LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
+            assertNotNull(owner.solve())
+            assertNotNull(owner.captureNumericalCheckpoint(
+                LpNumericalCheckpointMode.Factors, ExecutionControl.Never) { _, _ -> true }).use { saved ->
+                assertTrue(owner.push())
+                assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 0L))
+                assertEquals(BigFraction.ofLong(3L), assertNotNull(owner.solve()).lowerBound)
+                assertTrue(owner.pop(0))
+
+                val restored = owner.restoreNumericalCheckpoint(saved, ExecutionControl.Never, 100_000L, 100_000L)
+
+                assertEquals(LpNumericalRestore.CopyRestored, restored)
+                assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
+                assertEquals(0, owner.lastMetrics.initialRefactorizations + owner.lastMetrics.warmStartRefactorizations)
+            }
+        }
+    }
+
+    @Test
+    fun `unfunded factor restoration should preserve the live basis`() {
+        LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
+            assertNotNull(owner.solve())
+            assertNotNull(owner.captureNumericalCheckpoint(
+                LpNumericalCheckpointMode.Factors, ExecutionControl.Never) { _, _ -> true }).use { saved ->
+                assertTrue(owner.push())
+                assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 0L))
+                assertEquals(BigFraction.ofLong(3L), assertNotNull(owner.solve()).lowerBound)
+
+                val declined = owner.restoreNumericalCheckpoint(saved, ExecutionControl.Never, 1L, 1L)
+
+                assertEquals(LpNumericalRestore.FundingDeclined, declined)
+                assertEquals(BigFraction.ofLong(3L), assertNotNull(owner.solve()).lowerBound)
+                assertEquals(0, owner.lastMetrics.initialRefactorizations + owner.lastMetrics.warmStartRefactorizations)
+            }
         }
     }
 

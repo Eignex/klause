@@ -8,9 +8,24 @@ import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
 
-internal class LpNumericalCheckpoint(val state: LpExactState, val basis: Basis)
+internal enum class LpNumericalCheckpointMode { Disabled, Headings, Factors }
 
-internal enum class LpNumericalRestore { Restored, LayoutDeclined, FundingDeclined, SeatsDeclined, FactorDeclined }
+internal sealed class LpNumericalCheckpoint(val state: LpExactState) : AutoCloseable {
+    class Headings(state: LpExactState, val basis: Basis) : LpNumericalCheckpoint(state) {
+        override fun close() {}
+    }
+
+    class Factors(state: LpExactState, private var owner: RevisedSimplex?) : LpNumericalCheckpoint(state) {
+        fun takeOwner(): RevisedSimplex? = owner.also { owner = null }
+        override fun close() {
+            takeOwner()?.close()
+        }
+    }
+}
+
+internal enum class LpNumericalRestore {
+    Restored, CopyRestored, LayoutDeclined, FundingDeclined, SeatsDeclined, FactorDeclined,
+}
 
 @Suppress("TooGenericExceptionCaught") // Ownership boundaries preserve arbitrary primary and cleanup failures.
 internal class LpScopedSolver(
@@ -641,16 +656,24 @@ internal class LpScopedSolver(
     }
 
     fun captureNumericalCheckpoint(
-        token: ExecutionControl, reserve: (work: Long, bytes: Long) -> Boolean,
+        mode: LpNumericalCheckpointMode,
+        token: ExecutionControl,
+        reserve: (work: Long, bytes: Long) -> Boolean,
     ): LpNumericalCheckpoint? {
         requireAvailable()
         val current = solver ?: return null
         if (closed || pendingFloat != null || token()) return null
+        if (mode == LpNumericalCheckpointMode.Disabled) return null
+        if (mode == LpNumericalCheckpointMode.Factors) {
+            return (current as? RevisedSimplex)?.copyNumericalCheckpoint(token, reserve)?.let {
+                LpNumericalCheckpoint.Factors(state, it)
+            }
+        }
         val view = state.ownerWorkingModel(LpProjectionMeter(1L, 0L, token)) ?: return null
         val size = view.numVars.toLong()
         val rows = view.m.toLong()
         if (!reserve(4L * size + 3L * rows, 128L + 8L * size + 80L * rows)) return null
-        return current.continuationBasis(view)?.let { LpNumericalCheckpoint(state, it) }
+        return current.continuationBasis(view)?.let { LpNumericalCheckpoint.Headings(state, it) }
     }
 
     fun restoreNumericalCheckpoint(
@@ -660,16 +683,30 @@ internal class LpScopedSolver(
         allocation: Long,
     ): LpNumericalRestore {
         requireAvailable()
-        val previous = solver ?: return LpNumericalRestore.LayoutDeclined
+        if (solver == null) return LpNumericalRestore.LayoutDeclined
         if (closed || pendingFloat != null || token() || !checkpoint.state.sameMatrix(state)) {
             return LpNumericalRestore.LayoutDeclined
         }
+        val permittedWork = minOf(work, preparationWorkLimit - preparationWork)
+        val permittedAllocation = minOf(allocation, preparationAllocationLimit - preparationAllocation)
+        return when (checkpoint) {
+            is LpNumericalCheckpoint.Headings -> restoreCheckpointHeadings(checkpoint, token, permittedWork,
+                permittedAllocation)
+            is LpNumericalCheckpoint.Factors -> restoreCheckpointFactors(checkpoint, token, permittedWork,
+                permittedAllocation)
+        }
+    }
+
+    private fun restoreCheckpointHeadings(
+        checkpoint: LpNumericalCheckpoint.Headings,
+        token: ExecutionControl,
+        permittedWork: Long,
+        permittedAllocation: Long,
+    ): LpNumericalRestore {
         val size = state.model.numVars.toLong()
         val rows = state.model.m.toLong()
         val reseatWork = 5L * size + 4L * rows
         val reseatAllocation = 128L + 16L * size + 80L * rows
-        val permittedWork = minOf(work, preparationWorkLimit - preparationWork)
-        val permittedAllocation = minOf(allocation, preparationAllocationLimit - preparationAllocation)
         if (reseatWork >= permittedWork || reseatAllocation >= permittedAllocation) {
             return LpNumericalRestore.FundingDeclined
         }
@@ -685,13 +722,52 @@ internal class LpScopedSolver(
             closeOwner(candidate)
             return LpNumericalRestore.FactorDeclined
         }
+        installNumericalCheckpoint(candidate)
+        return LpNumericalRestore.Restored
+    }
+
+    private fun restoreCheckpointFactors(
+        checkpoint: LpNumericalCheckpoint.Factors,
+        token: ExecutionControl,
+        work: Long,
+        allocation: Long,
+    ): LpNumericalRestore {
+        if (work <= 0L || allocation <= 0L) return LpNumericalRestore.FundingDeclined
+        val projection = LpProjectionMeter(work, allocation, token)
+        val size = state.model.numVars.toLong()
+        val rows = state.model.m.toLong()
+        try {
+            val target = state.ownerWorkingModel(projection) ?: return LpNumericalRestore.LayoutDeclined
+            projection.reserve(6L * rows + 16L * size + 64L, 512L + 8L * rows + 24L * size, matrix = false)
+            val candidate = checkpoint.takeOwner() ?: return LpNumericalRestore.FactorDeclined
+            createdOwners++
+            peakOwners = maxOf(peakOwners, createdOwners - closedOwners)
+            var accepted = false
+            try {
+                if (!candidate.adoptCheckpoint(target, token)) return LpNumericalRestore.FactorDeclined
+                constructionWork = saturatedAdd(constructionWork, candidate.takePendingPreparationWork())
+                accepted = true
+                installNumericalCheckpoint(candidate)
+                return LpNumericalRestore.CopyRestored
+            } finally {
+                if (!accepted) closeOwner(candidate)
+            }
+        } catch (_: LpProjectionStop) {
+            return if (token()) LpNumericalRestore.FactorDeclined else LpNumericalRestore.FundingDeclined
+        } finally {
+            preparationWork = saturatedAdd(preparationWork, projection.work)
+            preparationAllocation = saturatedAdd(preparationAllocation, projection.allocation)
+        }
+    }
+
+    private fun installNumericalCheckpoint(candidate: RetainedLpSolver) {
+        val previous = checkNotNull(solver)
         solver = candidate
         try {
             recordPendingAppendSolve(previous)
         } finally {
             closeOwner(previous)
         }
-        return LpNumericalRestore.Restored
     }
 
     internal fun requireAvailable() {

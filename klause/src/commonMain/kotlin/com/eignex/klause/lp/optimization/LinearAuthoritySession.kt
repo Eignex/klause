@@ -18,6 +18,7 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpNumericalCheckpoint
+import com.eignex.klause.lp.engine.LpNumericalCheckpointMode
 import com.eignex.klause.lp.engine.LpNumericalRestore
 import com.eignex.klause.lp.engine.LpRootGuidance
 import com.eignex.klause.lp.engine.LpScopedSolver
@@ -288,9 +289,11 @@ internal class LinearAuthoritySession(
         }
     }
 
-    fun captureNumericalCheckpoint(cancellation: ExecutionControl): LpNumericalCheckpoint? {
+    fun captureNumericalCheckpoint(
+        mode: LpNumericalCheckpointMode, cancellation: ExecutionControl,
+    ): LpNumericalCheckpoint? {
         val funding = budget.funding ?: return null
-        return owner?.captureNumericalCheckpoint(cancellation) { work, bytes ->
+        return owner?.captureNumericalCheckpoint(mode, cancellation) { work, bytes ->
             if (work >= funding.availableWork || !funding.reserveAllocation(bytes)) false else {
                 budget.observe(preparation = work)
                 true

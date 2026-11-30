@@ -14,6 +14,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.engine.LpNumericalCheckpointMode
 import com.eignex.klause.lp.optimization.LinearAuthorityResult
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
@@ -86,15 +87,19 @@ internal fun runNumericalCheckpointReplay(
         randomSeed = options.getValue("seed").toLong(), cancellation = stop,
     )
     val trace = CheckpointWorkTrace()
-    val mode = options.getValue("checkpoint-mode")
-    require(mode == "checkpoint" || mode == "stock")
+    val mode = when (options.getValue("checkpoint-mode")) {
+        "stock" -> LpNumericalCheckpointMode.Disabled
+        "checkpoint" -> LpNumericalCheckpointMode.Headings
+        "factors" -> LpNumericalCheckpointMode.Factors
+        else -> error("Unknown checkpoint mode")
+    }
     var offered: Sample? = null
     val imported = ArrayList<Int>()
     val consumed = ArrayList<Int>()
     val worked = ArrayList<Long>()
     val result = LinearAuthorityInvocation(context, params, external = { offered }, boundOrdered = true,
         onIncumbentImport = { imported += trace.slice }, onIncumbentUse = { consumed += trace.slice },
-        useSourceGap = false, frontierCheckpoints = mode == "checkpoint", queryObserver = trace,
+        useSourceGap = false, frontierCheckpoints = mode, queryObserver = trace,
     ).use { invocation ->
         for ((index, slice) in slices.withIndex()) {
             trace.slice = index

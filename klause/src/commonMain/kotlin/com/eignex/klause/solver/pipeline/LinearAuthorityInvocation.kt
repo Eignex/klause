@@ -6,6 +6,7 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SOURCE_LP_WORK_QUANTUM
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.engine.LpNumericalCheckpointMode
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
@@ -73,7 +74,12 @@ internal class LinearAuthorityInvocation(
     useSourceGap: Boolean = true,
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
-    frontierCheckpoints: Boolean = boundOrdered && borrowedAuthority == null && !activeRows && !params.sourcePointCuts,
+    frontierCheckpoints: LpNumericalCheckpointMode =
+        if (boundOrdered && borrowedAuthority == null && !activeRows && !params.sourcePointCuts) {
+            LpNumericalCheckpointMode.Headings
+        } else {
+            LpNumericalCheckpointMode.Disabled
+        },
     queryObserver: LinearCheckpointQueryObserver? = null,
 ) : AutoCloseable {
     init {

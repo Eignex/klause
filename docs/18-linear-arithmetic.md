@@ -312,8 +312,10 @@ integer sibling pair reached from a cousin region. When both siblings have
 completed and the queue leaves their common family, it can reseat that basis
 after rebinding the next exact scope. Capture and reseating debit the caller
 grant. The LP owner accepts the replacement only on a matching matrix with
-a prepared basis and keeps its live factors on a decline. Certificates are
-checked against the receiving scope.
+a prepared basis and keeps its live factors on a decline. A checkpoint can
+copy the retained factors while sharing immutable scaled matrix arrays. Its
+private workspace is released if the frontier abandons the checkpoint.
+Certificates are checked against the receiving scope.
 
 Immutable row addresses, forms and Boolean dependencies can be shared by fresh
 components over one canonical fragment. `prepareExactLiraSource` returns an opaque

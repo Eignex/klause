@@ -20,6 +20,7 @@ import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpNumericalCheckpoint
+import com.eignex.klause.lp.engine.LpNumericalCheckpointMode
 import com.eignex.klause.lp.engine.LpNumericalRestore
 import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpRootGuidancePhase
@@ -86,7 +87,8 @@ internal class LinearAuthorityLp(
     val callerAllocationDeclined: Boolean get() = session?.callerAllocationDeclined == true
     fun invalidateGuidance() = session?.invalidateGuidance() ?: Unit
 
-    fun captureNumericalCheckpoint(cancellation: ExecutionControl) = session?.captureNumericalCheckpoint(cancellation)
+    fun captureNumericalCheckpoint(mode: LpNumericalCheckpointMode, cancellation: ExecutionControl) =
+        session?.captureNumericalCheckpoint(mode, cancellation)
 
     fun requestNumericalRestore(
         scope: SourceScope, checkpoint: LpNumericalCheckpoint, observe: (LpNumericalRestore) -> Unit,

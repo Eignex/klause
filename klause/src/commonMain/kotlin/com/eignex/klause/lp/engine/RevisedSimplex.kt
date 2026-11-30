@@ -179,7 +179,7 @@ internal class RevisedSimplex(
     private val constructionState = model.exactState
     private var objectiveCostColumn: Int? = null
     private var numerical = initialScaling?.also {
-        require(it.source === model && (!it.applied || !allowUnscaledFallback))
+        require(it.source === model)
     } ?: LpScalingView.create(model, scalingOptions)
         set(value) {
             if (!field.sharesCostsWith(value)) objectiveCostColumn = null
@@ -1085,7 +1085,8 @@ internal class RevisedSimplex(
             val imported = warm != null && tryWarmStart(warm)
             if (!imported) coldStart()
             var prepared = refactorize(if (imported) LpRefactorReason.WARM_START else LpRefactorReason.INITIAL)
-            if (prepared == SimplexBasisRefactor.FAILED && imported && repairStop == null && !token() &&
+            if (prepared == SimplexBasisRefactor.FAILED && imported && !factorCopyFailed &&
+                repairStop == null && !token() &&
                 (workLimit == 0L || work.ops < workLimit)
             ) {
                 coldStart()
@@ -1153,6 +1154,22 @@ internal class RevisedSimplex(
         ) return false
         val refreshed = source.refresh(next) ?: return false
         if (token()) return false
+        installScopedNumerical(next, refreshed, token)
+        return true
+    }
+
+    internal fun adoptCheckpoint(next: LpModel, token: ExecutionControl): Boolean {
+        val state = next.exactState ?: return false
+        if (activeSolve != null || !basisLifecycle.kept || !basisLifecycle.factorized ||
+            model.exactState?.sameMatrix(state) != true || token()
+        ) return false
+        val refreshed = numerical.refresh(next) ?: return false
+        if (token()) return false
+        installScopedNumerical(next, refreshed, token)
+        return true
+    }
+
+    private fun installScopedNumerical(next: LpModel, refreshed: LpScalingView, token: ExecutionControl) {
         continuationAvailable = false
         stoppedContinuationBasis = null
         model = next
@@ -1165,7 +1182,6 @@ internal class RevisedSimplex(
         infeasibleBasis = null
         infeasibleRow = -1
         infeasibleRay = null
-        return true
     }
 
     private fun installUnscaledFallback(next: LpModel) {
@@ -2169,6 +2185,38 @@ internal class RevisedSimplex(
     private fun probeFactorCopy(): BasisFactorCopy? = if (basisSolverFactory == null && basisLifecycle.factorized) {
         basisLifecycle.current?.factorCopy?.takeIf { it.dimension == m }
     } else null
+
+    internal fun copyNumericalCheckpoint(
+        token: ExecutionControl,
+        reserve: (work: Long, bytes: Long) -> Boolean,
+    ): RevisedSimplex? {
+        if (activeSolve != null || artificialBounds.active || !basisLifecycle.kept || token()) return null
+        val copy = probeFactorCopy() ?: return null
+        val work = copy.additionalWork + nnzB + 16L * numVars + 46L * m + 128L
+        val bytes = 1024L + 96L * numVars + 416L * m + 8L * copy.entries
+        if (!reserve(work, bytes) || token()) return null
+        val basis = continuationBasis(model)?.takeIf { it.basicVars.contentEquals(basicVar) } ?: return null
+        val matrix = matrixView()
+        val factors = SimplexFactorCopy(matrix.columns, copy, basis.basicVars,
+            basisLifecycle.columns, basisLifecycle.unitRows)
+        val checkpoint = RevisedSimplex(model, ExecutionControl.Never, refactorUpdateLimit, iterationLimit,
+            workLimit, trackDegeneracy, pricing = pricing, reuseRationalOrder = reuseRationalOrder,
+            scalingOptions = scalingOptions,
+            primalPricingTolerance = primalPricingTolerance, syntheticWorkEnabled = syntheticWorkEnabled,
+            phaseOneLongSteps = phaseOneLongSteps, phaseOneIncrementalValues = phaseOneIncrementalValues,
+            singletonStart = singletonStart, initialScaling = numerical, initialMatrix = matrix,
+            allowUnscaledFallback = allowUnscaledFallback, initialFactorCopy = factors,
+            reuseProbeValues = reuseProbeValues)
+        var saved = false
+        try {
+            val prepared = checkpoint.prepareBasis(basis, token)
+            if (prepared == null || !checkpoint.hasImportedFactors || token()) return null
+            saved = true
+            return checkpoint
+        } finally {
+            if (!saved) checkpoint.close()
+        }
+    }
 
     private fun currentProbeValues(point: LpModel, basis: Basis): Boolean = reuseProbeValues &&
         point === model && optimalBasis === basis && basicValueCache.model === point &&
