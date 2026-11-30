@@ -13,7 +13,21 @@ internal class OrdinaryCutoffJournal(
         val margin = cutoff - lower
     }
 
+    private data class Query(
+        val depth: Int, val prefix: List<SearchDecision>, val route: String, val cutoff: BigFraction?, val pruned: Boolean,
+    )
+
+    private class IncumbentRead(val incumbent: Double, val operand: Double) {
+        var firstNode: Query? = null
+        var firstAdmission: Query? = null
+    }
+
+    private data class StalledQuery(val stall: LpEngine.CutoffStall, val query: Query)
+
     private val candidates = Array(LIMITS.size) { ArrayList<Entry>() }
+    private val incumbentReads = ArrayList<IncumbentRead>()
+    private val stalledQueries = ArrayList<StalledQuery>()
+    private var bestExternalRead = Double.POSITIVE_INFINITY
     private var comparisons = 0L
     private var open = 0L
     private var scopeCandidates = 0L
@@ -23,6 +37,33 @@ internal class OrdinaryCutoffJournal(
 
     fun route(stage: String) {
         routes[stage] = (routes[stage] ?: 0L) + 1L
+    }
+
+    fun externalRead(incumbent: Double) {
+        if (incumbent.isFinite() && incumbent < bestExternalRead) bestExternalRead = incumbent
+    }
+
+    fun beginNode(incumbent: Double, operand: Double): Boolean {
+        if (!incumbent.isFinite() || !operand.isFinite()) return false
+        val previous = incumbentReads.lastOrNull()
+        if (previous == null || incumbent < previous.incumbent) {
+            incumbentReads += IncumbentRead(incumbent, operand)
+            stalls = 0
+            lowerDeclines = 0
+            return true
+        }
+        return incumbent == previous.incumbent && previous.firstAdmission == null
+    }
+
+    fun finishNode(
+        admitted: Boolean, route: String, cutoff: BigFraction?, depth: Int, pruned: Boolean,
+        prefix: () -> List<SearchDecision>,
+    ) {
+        val read = checkNotNull(incumbentReads.lastOrNull())
+        if (read.firstNode != null && !admitted) return
+        val query = Query(depth, prefix(), route, cutoff, pruned)
+        if (read.firstNode == null) read.firstNode = query
+        if (admitted) read.firstAdmission = query
     }
 
     fun observe(
@@ -36,8 +77,7 @@ internal class OrdinaryCutoffJournal(
             0 -> 0
             in 1..12 -> 1
             in 13..32 -> 2
-            in 33..80 -> 3
-            else -> return
+            else -> 3
         }
         val bucket = candidates[band]
         val replace = if (bucket.size >= LIMITS[band]) bucket.indices.maxWith { left, right ->
@@ -54,16 +94,13 @@ internal class OrdinaryCutoffJournal(
     fun observeStall(
         stall: LpEngine.CutoffStall, depth: Int, pruned: Boolean, prefix: () -> List<SearchDecision>,
     ) {
-        val event = if (stall.missingLower) {
+        if (stall.missingLower) {
             if (lowerDeclines++ >= 128) return
-            "LOWER_DECLINE"
         } else {
             if (stalls++ >= 12) return
-            "STALL"
         }
-        val scope = condition(depth, prefix()) ?: "unsupported"
-        emit("FINITE_CUT_ORDINARY_THRESHOLD_$event cutoff=${stall.cutoff} termination=${stall.termination} " +
-            "pivots=${stall.pivots} work=${stall.work} pruned=$pruned depth=$depth condition=$scope")
+        val route = if (stall.missingLower) "LOWER_DECLINE" else "STALL"
+        stalledQueries += StalledQuery(stall, Query(depth, prefix(), route, stall.cutoff, pruned))
     }
 
     private fun condition(depth: Int, path: List<SearchDecision>): String? {
@@ -82,6 +119,25 @@ internal class OrdinaryCutoffJournal(
 
     fun finish() {
         val ranked = candidates.flatMap { it }.sortedWith { left, right -> left.margin.compareTo(right.margin) }
+        emit("FINITE_CUT_ORDINARY_READS effective=${incumbentReads.size} bestExternal=$bestExternalRead " +
+            "bestExternalBits=${bestExternalRead.toBits()}")
+        for ((index, read) in incumbentReads.withIndex()) {
+            fun report(label: String, query: Query?) {
+                if (query == null) return
+                val scope = condition(query.depth, query.prefix) ?: "unsupported"
+                emit("FINITE_CUT_ORDINARY_$label read=${index + 1} incumbent=${read.incumbent} " +
+                    "incumbentBits=${read.incumbent.toBits()} operandBits=${read.operand.toBits()} " +
+                    "cutoff=${query.cutoff} route=${query.route} pruned=${query.pruned} " +
+                    "depth=${query.depth} condition=$scope")
+            }
+            report("FIRST_NODE", read.firstNode)
+            report("FIRST_LP", read.firstAdmission)
+        }
+        for ((stall, query) in stalledQueries) {
+            val scope = condition(query.depth, query.prefix) ?: "unsupported"
+            emit("FINITE_CUT_ORDINARY_THRESHOLD_${query.route} cutoff=${query.cutoff} termination=${stall.termination} " +
+                "pivots=${stall.pivots} work=${stall.work} pruned=${query.pruned} depth=${query.depth} condition=$scope")
+        }
         emit("FINITE_CUT_ORDINARY_THRESHOLD_COUNTS comparisons=$comparisons open=$open " +
             "retainedCandidates=$scopeCandidates stored=${ranked.size}")
         emit("FINITE_CUT_ORDINARY_THRESHOLD_ROUTES " +

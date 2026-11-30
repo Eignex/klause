@@ -392,6 +392,7 @@ internal fun LpEngine.sparseSafePrune(
         return LpNodeOutcome(false, null)
     }
     noteOrdinaryCutoffRoute("RelaxationReady")
+    if (captureOrdinaryCutoffAdmission) ordinaryCutoffAdmissionCutoff = sourceObjectiveCutoff(relaxation, bound)
     activateCutAttribution(relaxation)
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     if (relaxation.model.n == 0 && relaxation.model.m == 0 && cutPool.size == 0) return LpNodeOutcome(false, null)

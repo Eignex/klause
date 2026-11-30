@@ -270,6 +270,7 @@ internal class ResumableMinimize(
 
     private fun externalCutoff(): Double {
         val bound = params.objectiveBoundSupplier?.invoke() ?: Double.POSITIVE_INFINITY
+        cutoffJournal?.externalRead(bound)
         if (params.branchObserver is PooledGuidanceObserver) observedExternalCutoff = bound
         if (rebindable) {
             require(!bound.isNaN() && bound <= lastExternalCutoff) {
@@ -1803,10 +1804,19 @@ internal class ResumableMinimize(
                 lpEngine.captureOrdinaryCutoff = true
                 lpEngine.ordinaryCutoffComparison = null
                 lpEngine.ordinaryCutoffStall = null
+                lpEngine.captureOrdinaryCutoffAdmission = cutoffJournal.beginNode(effectiveBound, lpBound)
+                lpEngine.ordinaryCutoffAdmitted = false
+                lpEngine.ordinaryCutoffAdmissionCutoff = null
             }
             val pruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1,
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)
             cutoffJournal?.route(if (lpBound.isFinite()) lpEngine.ordinaryCutoffRoute else "NoFiniteCutoff")
+            if (cutoffJournal != null && lpEngine.captureOrdinaryCutoffAdmission) {
+                val cutoff = lpEngine.ordinaryCutoffComparison?.second ?: lpEngine.ordinaryCutoffStall?.cutoff
+                    ?: lpEngine.ordinaryCutoffAdmissionCutoff
+                cutoffJournal.finishNode(lpEngine.ordinaryCutoffAdmitted, lpEngine.ordinaryCutoffRoute, cutoff,
+                    context.decisionLevel, pruned) { searchSession.decisionPrefix(0) }
+            }
             if (cutoffJournal != null) lpEngine.ordinaryCutoffComparison?.let { (lower, threshold) ->
                 cutoffJournal.observe(lpBound, lower, threshold, context.decisionLevel, pruned) {
                     searchSession.decisionPrefix(0)

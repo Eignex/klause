@@ -1390,6 +1390,9 @@ internal class LpEngine(
     internal var lastPruneBound = Double.NaN
         private set
     internal var captureOrdinaryCutoff = false
+    internal var captureOrdinaryCutoffAdmission = false
+    internal var ordinaryCutoffAdmitted = false
+    internal var ordinaryCutoffAdmissionCutoff: BigFraction? = null
     internal var ordinaryCutoffComparison: Pair<BigFraction, BigFraction>? = null
     internal var ordinaryCutoffStall: CutoffStall? = null
     internal var ordinaryCutoffRoute = "NoSimplex"
@@ -1948,6 +1951,7 @@ internal class LpEngine(
             }
             nodeWorkStoppedAfterProgress = false
             noteOrdinaryCutoffRoute("BeforeRelaxation")
+            if (captureOrdinaryCutoffAdmission) ordinaryCutoffAdmitted = true
             val outcome = lpBoundAndFix(
                 lpRelaxerL,
                 session,
