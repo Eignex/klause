@@ -39,13 +39,21 @@ of at most two basic structural columns, funded before allocation; the read leav
 the optimum untouched.
 
 Explicit directional probes compare the floating objective increase at the two
-adjacent integer bounds of at most two structural columns. Each child is an immutable
+adjacent integer bounds of at most two structural columns. Numerical frontier
+probing can first price a pair through the retained optimal factors. A transpose
+solve finds the cheapest directional reduced-cost ratio, and a forward solve
+checks whether its attaining nonbasic movement reaches the child bound while
+preserving every basic interval. Both alternatives must pass for the pair to
+supply advice. An unavailable pair leaves the remaining allowance for private
+child solves.
+
+Each private child is an immutable
 bound-state fork of the parent; one private owner adopts the siblings in turn,
 starting from the parent basis and sharing its immutable CSC and row views, and
 declines unsafe refreshes instead of rebuilding the shared matrix. The parent state,
 optimum and factors stay untouched. A caller that already has one direction can
 request just the missing sibling at the same current optimum. Every requested
-direction in a paired probe needs a complete optimal solve and a finite nonnegative
+direction in a private pair needs a complete optimal solve and a finite nonnegative
 gain. A single-sibling query can spend part of its allowance capturing and checking
 duals at a completed dual iteration before the hard work limit. Its exact bound is
 checked against that child's model, using fixed-point arithmetic for supported

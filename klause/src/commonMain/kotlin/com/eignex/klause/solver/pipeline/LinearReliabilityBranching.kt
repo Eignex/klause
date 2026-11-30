@@ -470,6 +470,10 @@ internal class LinearReliabilityBranching(
         budget.observe(preparation = metrics.preparationWork, floatWork = metrics.solveWork)
         observe("ProbeWork", metrics.work)
         observe("ProbeChildren", metrics.completed.toLong())
+        metrics.retainedProbe?.let {
+            observe("RetainedPair" + it.name, 1L)
+            observe("RetainedPairWork", metrics.work)
+        }
         if (metrics.checkpointWork > 0L) observe("ProbeCheckpointWork", metrics.checkpointWork)
         if (metrics.checkpointGain) observe("ProbeCheckedCheckpoints", 1L)
         if (metrics.checkpointTarget > 0L) {

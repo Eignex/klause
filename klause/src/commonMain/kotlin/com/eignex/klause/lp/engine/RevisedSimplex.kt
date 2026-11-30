@@ -2229,6 +2229,46 @@ internal class RevisedSimplex(
         pendingProbeValues = true
     }
 
+    internal fun retainedDirectionalGains(
+        pointModel: LpModel,
+        columns: IntArray,
+        splits: LongArray,
+        allowance: Long,
+        token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+    ): List<LpDirectionalGain>? {
+        val point = optimalPrimal ?: return null
+        val beta = basicValueCache.values ?: return null
+        val factors = basisLifecycle.current ?: return null
+        val state = model.exactState ?: return null
+        val scale = state.model.objective.scale.approximation
+        if (columns.isEmpty() || columns.size > 2 || columns.size != splits.size || allowance <= 0L ||
+            (columns.size == 2 && columns[0] == columns[1]) ||
+            token() || activeSolve != null || optimalBasis == null || !basisLifecycle.factorized ||
+            artificialBounds.active || pointModel.exactState !== state || basicValueCache.model !== model ||
+            basicValueCache.numerical !== numerical || basicValueCache.primalOnly || !scale.isFinite() || scale <= 0.0
+        ) return null
+        var spent = 0L
+        fun reserve(work: Long): Boolean {
+            if (token() || work > allowance - spent) return false
+            spent += work
+            return true
+        }
+        if (!reserve(12L * m + 64L)) return null
+        val probe = LpRetainedDirectionalProbe(model, numerical, this.columns, factors, basicVar, status, beta,
+            point, scale, tolerance, token, ::reserve) { cost(it) - columnDot(dualValues, it) }
+        val result = try {
+            val gains = ArrayList<LpDirectionalGain>(columns.size)
+            for (index in columns.indices) gains.add(probe.gains(columns[index], splits[index]) ?: break)
+            gains.takeIf { it.size == columns.size && !token() }
+        } catch (_: ArithmeticException) {
+            null
+        }
+        observe(LpProbeMetrics(spent, 0L, 2 * (result?.size ?: 0),
+            retainedProbe = if (result == null) LpRetainedProbeOutcome.UNAVAILABLE else LpRetainedProbeOutcome.COMPLETE))
+        return result.takeUnless { token() }
+    }
+
     override fun directionalGains(
         pointModel: LpModel,
         columns: IntArray,

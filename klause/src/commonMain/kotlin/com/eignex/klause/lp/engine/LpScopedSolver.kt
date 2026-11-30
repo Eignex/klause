@@ -314,9 +314,17 @@ internal class LpScopedSolver(
         allowance: Long,
         token: ExecutionControl,
         roundoffUlps: Int = 0,
+        useRetainedBasis: Boolean = false,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalGain>? = directionalQuery(pointModel, token, observe) {
-        it.directionalGains(pointModel, columns, splits, allowance, token, roundoffUlps, observe)
+        var preparation = 0L
+        val retained = if (useRetainedBasis) (it as? RevisedSimplex)
+            ?.retainedDirectionalGains(pointModel, columns, splits, allowance, token) { metrics ->
+                preparation = metrics.work
+                observe(metrics)
+            } else null
+        retained ?: it.directionalGains(pointModel, columns, splits, allowance - preparation, token,
+            roundoffUlps, observe)
     }
 
     fun directionalGain(

@@ -17,6 +17,50 @@ import kotlin.test.assertTrue
 
 class LpDirectionalProbesTest {
     @Test
+    fun `retained pivot prices match completed private children`() {
+        val builder = LpBuilder()
+        val split = builder.addVar(0, 1)
+        val lowerMove = builder.addVar(0, 1, cost = 1)
+        val upperMove = builder.addVar(0, 1, cost = 3)
+        builder.addRow(intArrayOf(split, lowerMove, upperMove), longArrayOf(2, 2, -2), Relation.EQ, 1)
+        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            .ownerWorkingModel())
+        RevisedSimplex(model).use { solver ->
+            val parent = assertNotNull(solver.solve())
+            assertEquals(0.5, parent.primal[split], 1e-8)
+            val privateGains = assertNotNull(solver.directionalGains(model, intArrayOf(split), longArrayOf(0),
+                100_000, ExecutionControl.Never) {}).single()
+            var paid = 0L
+
+            val retained = assertNotNull(solver.retainedDirectionalGains(model, intArrayOf(split), longArrayOf(0),
+                100_000, ExecutionControl.Never) { paid += it.work }).single()
+
+            assertEquals(privateGains.down, retained.down, 1e-8)
+            assertEquals(privateGains.up, retained.up, 1e-8)
+            assertTrue(paid in 1L..100_000L)
+            assertEquals(parent.objective, assertNotNull(solver.resolveBounds()).objective, 1e-8)
+        }
+    }
+
+    @Test
+    fun `retained pricing declines when the cheapest move violates another bound`() {
+        val builder = LpBuilder()
+        val split = builder.addVar(0, 1)
+        val lowerMove = builder.addVar(0, 1, cost = 1)
+        val upperMove = builder.addVar(0, 1, cost = 3)
+        builder.addRow(intArrayOf(split, lowerMove, upperMove), longArrayOf(2, 2, -2), Relation.EQ, 1)
+        builder.addRow(intArrayOf(lowerMove), longArrayOf(4), Relation.LE, 1)
+        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            .ownerWorkingModel())
+        RevisedSimplex(model).use { solver ->
+            assertEquals(0.5, assertNotNull(solver.solve()).primal[split], 1e-8)
+
+            assertNull(solver.retainedDirectionalGains(model, intArrayOf(split), longArrayOf(0),
+                100_000, ExecutionControl.Never) {})
+        }
+    }
+
+    @Test
     fun `a gain pair should accept only the requested negative roundoff`() {
         val builder = LpBuilder()
         builder.addVar(0, 1)
