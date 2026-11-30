@@ -15,6 +15,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.LinearAuthority
+import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.LinearAuthorityResult
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.withLinearAuthority
@@ -68,6 +69,7 @@ internal object PrivateCompanionFrameReplay {
     private const val SELECTOR_EXPANSION = "selector-expansion"
     private const val ARCHIVE_POSES = "archive-poses"
     private const val RADIUS_REPLAY = "radius-replay"
+    private const val RADIUS_POINTS = "radius-points"
     private val cutoff = BigFraction.of(bigIntOf(2553121107218655L), bigIntOf(4398046511104L))
 
     @JvmStatic
@@ -81,7 +83,8 @@ internal object PrivateCompanionFrameReplay {
                 poses[0].matches(Regex("[a-f0-9]{64}")) && poses[1].matches(Regex("[01]{55}:[01]{55}")))
         } else {
             require(args.size <= 1 && mode in setOf(
-                null, "fixed-poses", "fixed-poses-sparse", "single-pin-neighbors", SELECTOR_EXPANSION, RADIUS_REPLAY,
+                null, "fixed-poses", "fixed-poses-sparse", "single-pin-neighbors", SELECTOR_EXPANSION,
+                RADIUS_REPLAY, RADIUS_POINTS,
             ))
         }
         val reference = Catalog.uncapped("miplib3").problems.single { it.name == "egout" }
@@ -142,9 +145,8 @@ internal object PrivateCompanionFrameReplay {
         val neighbors = fixedPoseMode == "single-pin-neighbors"
         if (fixedPoseMode != null) {
             require(frameDigest == "566284096c771be87d94fcd0daa0cdce9260c786d305f347304ab284720e70e4")
-            val binaryIds = if (neighbors || fixedPoseMode in setOf(SELECTOR_EXPANSION, ARCHIVE_POSES, RADIUS_REPLAY))
-                CENTER.indices.toList()
-            else listOf(0, 14)
+            val binaryIds = if (fixedPoseMode in setOf("fixed-poses", "fixed-poses-sparse")) listOf(0, 14)
+            else CENTER.indices.toList()
             for (id in binaryIds) requireBinary(working, id)
         }
         out.resolve("working-frame.txt").writeText(frame)
@@ -187,6 +189,10 @@ internal object PrivateCompanionFrameReplay {
             runArchivePoses(out, working, center, request, stop, archivedPoses[1], originalCheck, prepared.reconstruct)
             return
         }
+        if (fixedPoseMode == RADIUS_POINTS) {
+            inspectRadiusPoints(out, working, center, request, stop, originalCheck, prepared.reconstruct)
+            return
+        }
         if (fixedPoseMode != null) {
             val changedPins: List<SourceCoordinate?> = if (neighbors) pins.keys.toList() else listOf(null)
             val funding: SourceLpFunding? = if (neighbors) poseFunding(request) else null
@@ -226,6 +232,65 @@ internal object PrivateCompanionFrameReplay {
                         prepared.reconstruct))
                     result.flush()
                 }
+            }
+        }
+    }
+
+    private fun inspectRadiusPoints(
+        out: File,
+        working: SourceProofContext,
+        center: Sample,
+        request: SourceExecutionRequest,
+        stop: ExecutionControl,
+        originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
+        lift: (Sample) -> Sample,
+    ) {
+        val capture = LinearAuthorityCapture(16, 300_000L, 16_777_216L, stop)
+        val trace = runArm(working, working, center, request, stop, cuts = false, repeat = 0,
+            originalCheck, lift, label = "radius-with-point-capture", capture = capture)
+        out.resolve("radius-capture-arm.json").writeText(trace)
+        out.resolve("capture.json").writeText(buildJsonObject {
+            put("attempted", capture.attempted)
+            put("retained", capture.records.size)
+            put("limited", capture.limited)
+            put("entries", capture.entries)
+            put("bytes", capture.bytes)
+        }.toString())
+        val funding: SourceLpFunding = poseFunding(request)
+        val seen = mutableSetOf<String>()
+        out.resolve("point-poses.jsonl").bufferedWriter().use { report ->
+            for (record in capture.records) {
+                if (stop() || funding.exhausted) break
+                val point = record.point ?: continue
+                require(point.keys.containsAll(CENTER.indices.map(::integerCoordinate)))
+                val bits = buildString {
+                    for (id in CENTER.indices) {
+                        val value = point.getValue(integerCoordinate(id)).toDouble()
+                        if (value !in 0.0..1.0) break
+                        append(if (value < 0.5) '0' else if (value > 0.5) '1'
+                        else if (CENTER[id] == '0') '1' else '0')
+                    }
+                }
+                if (bits.length != CENTER.length || !seen.add(bits)) continue
+                val fixed = bits.indices.associate { id ->
+                    integerCoordinate(id) to BigFraction.ofLong(bits[id].digitToInt().toLong())
+                }
+                val changed = bits.indices.filter { bits[it] != CENTER[it] }
+                val label = buildJsonObject {
+                    put("query", record.id)
+                    put("state", record.state)
+                    put("binarySignature", bits)
+                    put("hammingDistance", changed.size)
+                    put("changedCoordinates", JsonArray(changed.map(::JsonPrimitive)))
+                }
+                val condition = record.context.scope.condition
+                require(fixed.all { (coordinate, value) ->
+                    (condition.lower[coordinate]?.let { value >= it } ?: true) &&
+                        (condition.upper[coordinate]?.let { value <= it } ?: true)
+                })
+                report.appendLine(runPose(working, center, request, stop, fixed, label, originalCheck, lift,
+                    sparse = true, sharedFunding = funding))
+                report.flush()
             }
         }
     }
@@ -386,6 +451,7 @@ internal object PrivateCompanionFrameReplay {
         originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
         lift: (Sample) -> Sample,
         label: String = if (cuts) "generated-rows" else "original-rows",
+        capture: LinearAuthorityCapture? = null,
     ): String {
         val started = System.nanoTime()
         val stop = ExecutionControl.after(4_000.milliseconds) or containingStop
@@ -403,6 +469,7 @@ internal object PrivateCompanionFrameReplay {
         funding.charge(0L, 256L * preparationCharge)
         val query = requireNotNull(prepareQuery(receiving, center, budget, stop))
         val authority = LinearAuthority(budget, retainLp = true, aggregateCuts = params.sourceAggregateCuts)
+        authority.capture = capture
         val checksStarted = System.nanoTime()
         val consultations = mutableListOf<String>()
         val verification = SourceEvidenceVerifier(query.withLinearAuthority())
