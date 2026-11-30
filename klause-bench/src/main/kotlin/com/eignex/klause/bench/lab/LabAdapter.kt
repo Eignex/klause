@@ -243,6 +243,7 @@ internal object KlauseLabSuite : BenchSuite {
         }
         put("exact", p["exact"] ?: "false")
         put("deadlinePolicy", "cli-inclusive-v1")
+        p["param.bench-process-cpu-ms"]?.let { put("processCpuBudgetMs", it) }
         put("sourceStaging", p["source-staging"] ?: "cache")
         put("harnessJfr", p["harness-jfr"] ?: "false")
         put("verbose", p["verbose"] ?: "auto")
