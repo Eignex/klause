@@ -643,20 +643,23 @@ Without presence or outside-cover choices, the root graph keeps choice and count
 arcs on a fixed topology. It trails each pair's residual capacities, including
 zero capacity for an excluded choice. Variable count bounds change the capacity
 for each value's minimum and surplus and the total capacity for surplus flow.
-A higher minimum can first take flow from that value's surplus. Residual paths
-repair capacity decreases that displace flow. The path search polls the containing
-stop in bounded batches and applies each completed cycle atomically. An interrupted
-fire revisits the current domains and residual supports before reporting a fixpoint.
-If repair fails, the same graph recomputes a flow with the current capacities.
-Backtracking restores both the capacities and their flow.
+A higher minimum can first take flow from that value's surplus. A single excluded
+assignment can reroute along a residual cycle. Multiple excluded assignments release
+their supply and drain flow together, leaving a partial flow for one blocking-flow
+solve on the same graph. Path searches poll the containing stop and apply each
+completed path atomically. An interrupted fire revisits the current domains and
+completes the flow before filtering supports. Backtracking restores both capacities
+and flow.
 
 For dense variable-count graphs, the residual support check computes components
 on the cover values and the sink. Every variable has one incoming residual choice,
 from its assigned value. A two-edge path through a variable becomes an arc from
 the assigned value to an alternative. Value reachability is unchanged, so an
 alternative is supported when it can return to the assigned value. The full
-residual graph supplies the cut explanations. The choice sets and assignments
-used in the projection are trailed with the flow.
+residual graph supplies the cut explanations. With saturated supplies and drains,
+single-choice repair can enumerate the same residual neighbors from packed domain
+choices and inverse assignment sets. The choices and both assignment directions
+are trailed with the flow.
 
 Global cardinality retains a previous variable-to-value flow assignment. When the
 network needs a new flow, a surviving assignment seeds one unit along its recorded
@@ -674,8 +677,10 @@ cover value. Fixed intervals on repeated entries intersect, and variable entries
 share their bounds because each denotes the same count.
 
 Without presence literals, global cardinality trails definite and possible counts.
-A count delta walks values only when both domain versions fit the walk limit.
-A recount tests cover membership directly for domains above that limit.
+Integer-domain events select the positions to update against their trailed domain
+references. Initialization, repeated positions, aliased count variables and an
+interrupted fire require a full position scan. A changed position walks its values
+when both domain versions fit the walk limit and tests cover membership otherwise.
 
 Shared CP assertions also poll the search context's containing allowance. A cancelled
 assertion retracts to its completed parent and retains the same alternative for a

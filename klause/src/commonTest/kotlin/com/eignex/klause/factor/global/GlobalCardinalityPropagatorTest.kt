@@ -62,6 +62,65 @@ class GlobalCardinalityPropagatorTest {
     }
 
     @Test
+    fun `resumed batch repair should filter once the remaining assignments are restored`() {
+        val n = 72
+        val domains = Array(n + 5) { i ->
+            when (i) {
+                0, 1 -> IntDomain(1, 3)
+                2 -> IntDomain(2, 4)
+                n - 2, n - 1 -> intDomainFromSurvivors(longArrayOf(1, 5))
+                n -> IntDomain(0, 2)
+                in n + 1..n + 3 -> IntDomain(0, 1)
+                n + 4 -> IntDomain(0, n.toLong())
+                else -> IntDomain(5, 5)
+            }
+        }
+        val factor = GlobalCardinality(
+            IntArray(n) { it }, LongArray(5) { it + 1L }, countVars = IntArray(5) { n + it }, closed = true,
+        )
+        val state = PropagationState(Problem(0, n + 5, domains, arrayOf(factor)), Assumptions.None)
+        state.beginRootFixpoint().forEach { }
+        while (state.rootFixpointPending) check(state.advanceRootFixpoint(ExecutionControl.Never) == null)
+        state.undoLogging = true
+        state.currentLevel = 1
+        check(state.setIntMinAsDecision(0, 2) && state.setIntMinAsDecision(1, 2))
+        state.beginSeedFixpoint().forEach { }
+        var polls = 0
+
+        assertNull(state.advanceRootFixpoint(ExecutionControl { ++polls >= 2 }))
+        assertTrue(state.rootFixpointPending)
+        while (state.rootFixpointPending) assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+
+        assertEquals(IntDomain(4, 4), state.intDomains[2])
+    }
+
+    @Test
+    fun `a projected choice repair should restore the opposite sibling support`() {
+        val n = 18
+        val domains = Array(n + 3) { i ->
+            when (i) {
+                0, 2 -> IntDomain(1, 3)
+                1 -> IntDomain(2, 3)
+                n -> IntDomain(0, n - 2L)
+                n + 1, n + 2 -> IntDomain(0, 1)
+                else -> IntDomain(1, 1)
+            }
+        }
+        val factor = GlobalCardinality(
+            IntArray(n) { it }, longArrayOf(1, 2, 3), countVars = IntArray(3) { n + it }, closed = true,
+        )
+        val session = PropagationSession(Problem(0, n + 3, domains, arrayOf(factor)))
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtLeast(0, 2))
+        assertEquals(IntDomain(1, 1), session.intDomain(2))
+
+        session.popToLevel(0)
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 1))
+
+        assertEquals(IntDomain(2, 3), session.intDomain(2))
+    }
+
+    @Test
     fun `an open cover should count a pinned value for both entries`() {
         val factor = GlobalCardinality(
             intArrayOf(0),
@@ -563,6 +622,54 @@ class GlobalCardinalityPropagatorTest {
         assertEquals(optional, session.intDomain(2))
         assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 3))
         assertEquals(IntDomain(1, 1), session.intDomain(2))
+    }
+
+    @Test
+    fun `a dirty variable should update every counted occurrence in each sibling`() {
+        val session = PropagationSession(
+            Problem(
+                numBoolVars = 0,
+                numIntVars = 4,
+                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 3), IntDomain(0, 3)),
+                factors = arrayOf<Factor>(
+                    GlobalCardinality(
+                        xs = intArrayOf(0, 1, 1),
+                        cover = longArrayOf(1, 2),
+                        countVars = intArrayOf(2, 3),
+                    ),
+                ),
+            ),
+        )
+
+        assertIs<PropagationResult.Implied>(session.pinInt(1, 0))
+        assertEquals(IntDomain(0, 1), session.intDomain(2))
+
+        session.popToLevel(0)
+        assertIs<PropagationResult.Implied>(session.pinInt(1, 1))
+        assertEquals(IntDomain(2, 3), session.intDomain(2))
+    }
+
+    @Test
+    fun `a root fire should initialize counts after undoing the first branch fire`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
+            factors = arrayOf<Factor>(
+                GlobalCardinality(xs = intArrayOf(0), cover = longArrayOf(1, 2), countVars = intArrayOf(1, 2)),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        val root = state.mark()
+        state.currentLevel = 1
+        check(state.setIntAsDecision(0, 1))
+        check(state.runToFixpoint(allFactors = true) == null)
+        state.undoTo(root)
+
+        assertNull(state.runToFixpoint(allFactors = true))
+
+        assertEquals(IntDomain(0, 1), state.intDomains[1])
     }
 
     @Test
