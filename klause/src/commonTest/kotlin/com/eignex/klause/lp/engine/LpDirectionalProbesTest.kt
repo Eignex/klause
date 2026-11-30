@@ -7,6 +7,7 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
+import kotlin.math.ulp
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -15,6 +16,31 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpDirectionalProbesTest {
+    @Test
+    fun `a gain pair should accept only the requested negative roundoff`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 1)
+        val priced = builder.addVar(0, 2, cost = 1L)
+        builder.addRow(intArrayOf(priced), longArrayOf(1L), Relation.GE, 1L)
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val model = assertNotNull(state.ownerWorkingModel())
+        val ulp = 1.0.ulp
+
+        RevisedSimplex(model).use { parent ->
+            val basis = assertNotNull(parent.solve()).basis
+            for ((deficit, allowance) in listOf(2 to 2, 2 to 0, 3 to 2)) {
+                val probes = LpDirectionalProbes(state, basis, 1.0 + deficit * ulp) { child, work, _, view ->
+                    RevisedSimplex(child, workLimit = work, initialScaling = view)
+                }
+
+                val result = probes.run(intArrayOf(0), longArrayOf(0), 100_000L, ExecutionControl.Never, allowance) {}
+
+                val expected = if (deficit <= allowance) listOf(LpDirectionalGain(2 * ulp, 2 * ulp)) else null
+                assertEquals(expected, result)
+            }
+        }
+    }
+
     @Test
     fun `cancellation after a seeded child withholds advice and retains work`() {
         val n = 12
@@ -588,7 +614,7 @@ class LpDirectionalProbesTest {
                 }
                 val gains = if (valueMode) {
                     probes.runValues(intArrayOf(0, 1), longArrayOf(0, 0), 1_000_000L, token, observe)
-                } else probes.run(intArrayOf(0, 1), longArrayOf(0, 0), 1_000_000L, token, observe)
+                } else probes.run(intArrayOf(0, 1), longArrayOf(0, 0), 1_000_000L, token, observe = observe)
 
                 assertNull(gains)
                 assertEquals(1, completed)
@@ -707,7 +733,10 @@ class LpDirectionalProbesTest {
                 val gains = if (valueMode) {
                     solver.directionalValues(LpProbeSource(model, point.basis), intArrayOf(0, 1), longArrayOf(0, 0),
                         1_000_000L, token, observe)
-                } else solver.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0), 1_000_000L, token, observe)
+                } else {
+                    solver.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0),
+                        1_000_000L, token, observe = observe)
+                }
 
                 assertNull(gains)
                 assertTrue(created > beforeCreated)
@@ -742,7 +771,7 @@ class LpDirectionalProbesTest {
                     solver.directionalValues(LpProbeSource(model, point.basis), intArrayOf(0, 1), longArrayOf(0, 0),
                         100L, ExecutionControl.Never, observe)
                 } else solver.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0),
-                    100L, ExecutionControl.Never, observe)
+                    100L, ExecutionControl.Never, observe = observe)
 
                 assertNull(gains)
                 assertTrue(work in 1L..100L)

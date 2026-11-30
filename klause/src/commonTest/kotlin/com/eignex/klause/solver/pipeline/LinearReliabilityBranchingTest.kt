@@ -41,7 +41,7 @@ class LinearReliabilityBranchingTest {
             ExecutionControl.Never) { _, _ -> }
     }
 
-    private val probe: LinearDirectionalProbe = { wanted, _, _, report ->
+    private val probe: LinearDirectionalProbe = { wanted, _, _, _, report ->
         report(LpProbeMetrics(32L, 32L, wanted.size * 2))
         wanted.map { (coordinate, _) -> if (coordinate.id == 0) low else high }
     }
@@ -61,13 +61,13 @@ class LinearReliabilityBranchingTest {
     @Test
     fun `a challenger pair should survive the source order probe exhausting its work`() {
         val policy = policy()
-        val partial: LinearDirectionalProbe = { wanted, _, _, report ->
+        val partial: LinearDirectionalProbe = { wanted, _, _, _, report ->
             val gain = if (wanted.first() == candidates[1]) high else low
             report(LpProbeMetrics(32L, 32L, 2, gainSample = LpProbeGainSample(0, gain)))
             report(LpProbeMetrics(32L, 8_192L, 0, LpProbeDecline.ALLOWANCE))
             null
         }
-        val baselineOnly: LinearDirectionalProbe = { wanted, _, _, report ->
+        val baselineOnly: LinearDirectionalProbe = { wanted, _, _, _, report ->
             report(LpProbeMetrics(32L, 32L, 2))
             listOf(low).takeIf { wanted == listOf(candidates[0]) }
         }
@@ -84,7 +84,7 @@ class LinearReliabilityBranchingTest {
     fun `a probe without a completed gain pair should keep later proposals on fallback`() {
         val policy = policy()
         var attempts = 0
-        val exhausted: LinearDirectionalProbe = { _, _, _, report ->
+        val exhausted: LinearDirectionalProbe = { _, _, _, _, report ->
             attempts++
             report(LpProbeMetrics(32L, 8_192L, 1, LpProbeDecline.ALLOWANCE))
             null
@@ -109,7 +109,7 @@ class LinearReliabilityBranchingTest {
             observeChild(policy, baseline, upper = false, 1L)
             observeChild(policy, challenger, upper = true, 3L)
         }
-        val exhausted: LinearDirectionalProbe = { _, _, _, report ->
+        val exhausted: LinearDirectionalProbe = { _, _, _, _, report ->
             report(LpProbeMetrics(32L, 8_192L, 1, LpProbeDecline.ALLOWANCE))
             null
         }
@@ -143,7 +143,7 @@ class LinearReliabilityBranchingTest {
         val balanced = candidates[1]
         val challenger = SourceCoordinate(SourceCoordinate.Kind.Integer, 2) to half * half
         val ranked = candidates + challenger
-        val exhausted: LinearDirectionalProbe = { _, _, _, report ->
+        val exhausted: LinearDirectionalProbe = { _, _, _, _, report ->
             report(LpProbeMetrics(32L, 8_192L, 0, LpProbeDecline.ALLOWANCE))
             null
         }
@@ -173,7 +173,7 @@ class LinearReliabilityBranchingTest {
         val policy = policy()
         val baseline = candidates[0]
         val challenger = candidates[1]
-        val exhausted: LinearDirectionalProbe = { _, _, _, report ->
+        val exhausted: LinearDirectionalProbe = { _, _, _, _, report ->
             report(LpProbeMetrics(32L, 8_192L, 0, LpProbeDecline.ALLOWANCE))
             null
         }
@@ -185,7 +185,7 @@ class LinearReliabilityBranchingTest {
             observeChild(policy, challenger, upper = false, 3L)
         }
         policy.beginObservation()
-        val reference: LinearDirectionalProbe = { wanted, _, _, report ->
+        val reference: LinearDirectionalProbe = { wanted, _, _, _, report ->
             assertEquals(listOf(baseline), wanted)
             report(LpProbeMetrics(32L, 32L, 2))
             listOf(low)
@@ -212,7 +212,7 @@ class LinearReliabilityBranchingTest {
     fun `a paid pair should leave an unfunded second pair unstarted`() {
         val policy = policy()
         var attemptedSecond = false
-        val reportFirst: LinearDirectionalProbe = { _, _, stop, report ->
+        val reportFirst: LinearDirectionalProbe = { _, _, stop, _, report ->
             report(LpProbeMetrics(32L, 70_000L, 2, gainSample = LpProbeGainSample(0, high)))
             attemptedSecond = !stop()
             report(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.CANCELLED))
@@ -229,7 +229,7 @@ class LinearReliabilityBranchingTest {
     fun `a new invocation should keep source order until ordinary work can fund a probe`() {
         val policy = policy(ordinaryWork = 0L)
         var attempts = 0
-        val observe: LinearDirectionalProbe = { _, _, _, _ ->
+        val observe: LinearDirectionalProbe = { _, _, _, _, _ ->
             attempts++
             null
         }

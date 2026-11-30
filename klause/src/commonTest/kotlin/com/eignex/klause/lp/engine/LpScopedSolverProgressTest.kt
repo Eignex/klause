@@ -102,7 +102,7 @@ class LpScopedSolverProgressTest {
                         1_000_000L, ExecutionControl.Never, observe)
                 } else {
                     owner.directionalGains(point, intArrayOf(0, 1), longArrayOf(0, 0),
-                        1_000_000L, ExecutionControl.Never, observe)
+                        1_000_000L, ExecutionControl.Never, observe = observe)
                 }
 
                 assertNull(gains)

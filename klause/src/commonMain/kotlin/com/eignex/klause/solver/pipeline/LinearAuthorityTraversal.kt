@@ -617,9 +617,9 @@ internal class LinearAuthorityTraversal(
                 reliability?.let { policy ->
                     val canProbe = !pointCuts && !pause()
                     val probe: LinearDirectionalProbe? = if (canProbe) {
-                        { candidates, work, token, report ->
+                        { candidates, work, token, roundoffUlps, report ->
                             authority.directionalGains(branch, useGuidance && useCuts, candidates, work,
-                                token.includingStop(probeStop), report)
+                                token.includingStop(probeStop), roundoffUlps, report)
                         }
                     } else null
                     val sideProbe: LinearSideProbe? = if (canProbe) {

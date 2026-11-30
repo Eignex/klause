@@ -313,9 +313,10 @@ internal class LpScopedSolver(
         splits: LongArray,
         allowance: Long,
         token: ExecutionControl,
+        roundoffUlps: Int = 0,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalGain>? = directionalQuery(pointModel, token, observe) {
-        it.directionalGains(pointModel, columns, splits, allowance, token, observe)
+        it.directionalGains(pointModel, columns, splits, allowance, token, roundoffUlps, observe)
     }
 
     fun directionalGain(

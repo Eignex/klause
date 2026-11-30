@@ -82,6 +82,7 @@ internal data class LpProbeMetrics(
     val checkpointTarget: Long = 0L,
     val childFailure: LpProbeChildFailure? = null,
     val rejectedGainUlps: Long = 0L,
+    val roundoffGain: Boolean = false,
 ) {
     val work: Long get() = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
 }
@@ -93,6 +94,7 @@ internal interface LpDirectionalProbeSolver {
         splits: LongArray,
         allowance: Long,
         token: ExecutionControl,
+        roundoffUlps: Int = 0,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalGain>?
 
@@ -143,14 +145,26 @@ internal class LpDirectionalProbes(
         splits: LongArray,
         allowance: Long,
         token: ExecutionControl,
+        roundoffUlps: Int = 0,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalGain>? {
         val reference = parentObjective ?: run {
             observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.NO_OPTIMUM))
             return null
         }
+        require(roundoffUlps >= 0)
         return queryPairs(columns, splits, allowance, token, observe, ResultMapping(
-            value = { objective -> (objective - reference).takeIf { it.isFinite() && it >= 0.0 } },
+            value = { objective ->
+                val gain = objective - reference
+                if (!gain.isFinite()) null
+                else if (gain >= 0.0) gain
+                else if (roundoffUlps == 0) null
+                else {
+                    val roundoff = roundoffUlps * maxOf(reference.ulp, objective.ulp)
+                    // A conservative reference score uses the full allowance.
+                    roundoff.takeIf { -gain <= it }
+                }
+            },
             pair = ::LpDirectionalGain, gainSample = ::LpProbeGainSample))
     }
 
@@ -395,6 +409,7 @@ internal class LpDirectionalProbes(
                     }
                     return budget.stop(LpProbeDecline.CHILD)
                 }
+                budget.roundoffGain = parentObjective?.let { objective < it } == true
                 budget.completed++
                 return estimate
             } finally {
@@ -512,6 +527,7 @@ internal class LpDirectionalProbes(
         var checkpointTarget = 0L
         var childFailure: LpProbeChildFailure? = null
         var rejectedGainUlps = 0L
+        var roundoffGain = false
         var decline: LpProbeDecline? = null
         var preflight: LpProbePreflight? = null
         var numerical: LpProbeNumerical? = null
@@ -555,7 +571,7 @@ internal class LpDirectionalProbes(
             val metrics = LpProbeMetrics(preparation - reportedPreparation, solving - reportedSolving,
                 completed - reportedCompleted, decline, preflight, numerical, gainSample,
                 checkpointWork, checkpointGain, fixedPointCheckpoint, rationalCheckpoint, checkpointTarget,
-                childFailure, rejectedGainUlps)
+                childFailure, rejectedGainUlps, roundoffGain)
             preflight = null
             numerical = null
             checkpointWork = 0L
@@ -565,6 +581,7 @@ internal class LpDirectionalProbes(
             checkpointTarget = 0L
             childFailure = null
             rejectedGainUlps = 0L
+            roundoffGain = false
             reportedPreparation = preparation
             reportedSolving = solving
             reportedCompleted = completed

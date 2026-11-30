@@ -24,6 +24,7 @@ private const val MAX_CANDIDATES = 64
 private const val MAX_PROBE_BATCHES = 4
 private const val MAX_PROBE_WORK = 131_072L
 private const val MAX_LOCAL_PROBE_WORK = 262_144L
+private const val REFERENCE_ROUNDOFF_ULPS = 2
 private const val MIN_PROBE_WORK_PER_CANDIDATE = 65_536L
 private const val WORK_PER_PROBE_CREDIT = 32L
 private const val PROBE_BYTES_PER_WORK = 32L
@@ -32,7 +33,7 @@ private const val ADMISSION_WORK = 1_024L
 internal typealias LinearFractionalCoordinate = Pair<SourceCoordinate, BigFraction>
 
 internal typealias LinearDirectionalProbe = (
-    List<LinearFractionalCoordinate>, Long, ExecutionControl, (LpProbeMetrics) -> Unit,
+    List<LinearFractionalCoordinate>, Long, ExecutionControl, Int, (LpProbeMetrics) -> Unit,
 ) -> List<LpDirectionalGain>?
 
 internal typealias LinearSideProbe = (
@@ -345,7 +346,7 @@ internal class LinearReliabilityBranching(
         var stopAfterPair = false
         var decline: LpProbeDecline? = null
         val probeStop = ExecutionControl { token() || stopAfterPair }
-        val complete = probe(candidates, childAllowance, probeStop) { metrics ->
+        val complete = probe(candidates, childAllowance, probeStop, 0) { metrics ->
             observeProbe(metrics)
             charged += metrics.work
             solveWork += metrics.solveWork
@@ -380,7 +381,7 @@ internal class LinearReliabilityBranching(
     private fun measureReference(baseline: LinearFractionalCoordinate, probe: LinearDirectionalProbe): Forecast? =
         fundedProbe(MIN_PROBE_WORK_PER_CANDIDATE, ProbeKind.Reference) { available, token ->
             var completedChildren = 0
-            val gain = probe(listOf(baseline), available, token) { metrics ->
+            val gain = probe(listOf(baseline), available, token, REFERENCE_ROUNDOFF_ULPS) { metrics ->
                 observeReferenceChild(metrics, completedChildren)
                 completedChildren += metrics.completed
             }?.singleOrNull() ?: return@fundedProbe null
@@ -399,6 +400,7 @@ internal class LinearReliabilityBranching(
         metrics.preflight?.stop?.let { observe(stage + "Preparation" + it.name, 1L) }
         metrics.childFailure?.let { observe(stage + "Failure" + it.name, 1L) }
         if (metrics.rejectedGainUlps > 0L) observe(stage + "RejectedGainUlps", metrics.rejectedGainUlps)
+        if (metrics.roundoffGain) observe(stage + "RoundoffGain", 1L)
         metrics.numerical?.let {
             observe(stage + "Pivots", it.pivots.toLong())
             observe(stage + "Termination" + (it.termination?.name ?: "Unreported"), 1L)
