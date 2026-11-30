@@ -21,6 +21,9 @@ refute a weaker parent invocation.
 An imported refutation can discharge an objective bound only within that compatible
 scope and after its contradiction is freshly checked. It supplies no witness or
 attainment; an optimum still needs both a source witness and complete bound coverage.
+A scoped rational bound import can prove a weaker objective bound in a stronger
+region. The verifier checks the direction, strictness and scope of each import.
+Consecutive uses of the same original proof share its check within one verification.
 
 Opt-in numerical refutation reuse belongs to one immutable traversal invocation.
 Its source rows, semantics and objective remain bound to that opening. A proof's

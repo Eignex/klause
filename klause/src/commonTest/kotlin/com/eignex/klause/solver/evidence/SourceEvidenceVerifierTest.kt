@@ -26,6 +26,24 @@ class SourceEvidenceVerifierTest {
     private val context = SourceProofContext(scope, setOf(x), premises, mapOf(x to BigFraction.ONE))
 
     @Test
+    fun `a closed bound import should establish a weaker strict endpoint`() {
+        val imported = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Premise("lower"))
+        val weaker = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ZERO, strict = true),
+            SourceBoundImport(imported))
+
+        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(context).verify(weaker))
+    }
+
+    @Test
+    fun `a closed bound import should reject strictness at the same endpoint`() {
+        val imported = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Premise("lower"))
+        val strict = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ONE, strict = true),
+            SourceBoundImport(imported))
+
+        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(context).verify(strict))
+    }
+
+    @Test
     fun `context should reject an undeclared inequality coordinate`() {
         for (kind in SourceCoordinate.Kind.entries) {
             val undeclared = SourceCoordinate(kind, 1)

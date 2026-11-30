@@ -165,6 +165,7 @@ class SourceEvidenceVerifier(
         private val coordinates by lazy { context.coordinates }
         private val premises by lazy { context.premises }
         private val objectiveCoefficients by lazy { context.objective }
+        private var lastCheckedBound: SourceEvidence? = null
 
         private fun step(depth: Int) {
             if (cancellation() || !allowance.consume(depth)) {
@@ -181,6 +182,30 @@ class SourceEvidenceVerifier(
                 return reject("invocation references undeclared source coordinates")
             }
             return claim(evidence.claim, evidence.derivation, expected, depth + 1).also { step(depth) }
+        }
+
+        private fun boundImport(
+            claim: SourceClaim, imported: SourceEvidence, scope: SourceScope, depth: Int,
+        ): SourceEvidenceCheck {
+            val requested = claim as? SourceClaim.Bound ?: return reject("bound import requires an objective claim")
+            val retained = imported.claim as? SourceClaim.Bound ?: return reject("import has no objective bound")
+            val target = (requested.value as? SourceValue.Rational)?.value
+                ?: return reject("bound import requires a rational objective value")
+            val proven = (retained.value as? SourceValue.Rational)?.value
+                ?: return reject("bound import requires a rational source bound")
+            val objective = scope.objective ?: return reject("bound import has no source objective")
+            if (imported.scope.revision != scope.revision || imported.scope.objective != objective ||
+                !scope.condition.implies(imported.scope.condition)
+            ) return reject("bound import has a foreign source, objective or stronger assumptions")
+            val comparison = if (objective.sense == ObjectiveSense.MINIMIZE) proven.compareTo(target)
+            else target.compareTo(proven)
+            if (comparison < 0 || (comparison == 0 && requested.strict && !retained.strict)) {
+                return reject("retained bound does not imply the requested value")
+            }
+            if (lastCheckedBound === imported) return SourceEvidenceCheck.Checked
+            return verify(imported, imported.scope, depth).also {
+                if (it == SourceEvidenceCheck.Checked) lastCheckedBound = imported
+            }
         }
 
         private fun validCondition(condition: SourceCondition): Boolean =
@@ -237,6 +262,7 @@ class SourceEvidenceVerifier(
                     }
                 }
                 is SourceIntegerRowAssumption -> Unit
+                is SourceBoundImport -> return boundImport(claim, derivation.evidence, scope, depth + 1)
                 is SourceDerivation.Extension -> {
                     if (scope.condition.integerRows.isNotEmpty() &&
                         context.semanticsChecker !is SourceIntegerAggregateSemantics) {
