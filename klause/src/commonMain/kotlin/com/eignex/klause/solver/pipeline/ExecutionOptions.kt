@@ -647,6 +647,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 nodeLimit, openWorkLimit, sourceLpWorkLimit, sourceLpAllocationLimit, sourceLpOperations, sourceCuts,
                 sourcePointCuts, sourceCutBranching, sourceAggregateCuts, sourceIncumbentCompletion,
                 sourceRefutationCenterStep,
+                sourceInstalledCutoffAudit,
                 sourceRefutationReuse,
                 sourceRefutationPropagation,
                 nraWorkLimit, nraDenseCoefficients, nraMatrixCells, niaCandidates, niaMoves,
