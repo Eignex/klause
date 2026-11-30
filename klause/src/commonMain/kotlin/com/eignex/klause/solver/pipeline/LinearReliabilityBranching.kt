@@ -48,6 +48,7 @@ internal class LinearReliabilityBranching(
     private val cancellation: ExecutionControl,
     private val observe: (String, Long) -> Unit,
 ) {
+    var trace: ((String, Long) -> Unit)? = null
     private enum class ProbeKind { ColdPair, Pair, Side, Reference }
 
     private enum class Corroboration { Accepted, Stale, ZeroMismatch, Disagreement }
@@ -262,6 +263,9 @@ internal class LinearReliabilityBranching(
                 bestForecast = forecast
             }
         }
+        trace?.invoke("BaselineKnown", if (baselineForecast == null) 0L else 1L)
+        best?.let { trace?.invoke("ChallengerKnown", it.first.id.toLong()) }
+        cold?.let { trace?.invoke("ChallengerCold", it.first.id.toLong()) }
         var recommendationOrigin = "RecommendationsFromHistory"
         var fromSideProbe = false
         var fromReferenceProbe = false
@@ -284,6 +288,7 @@ internal class LinearReliabilityBranching(
                 else if (challenger == null) listOf(baseline) else listOf(challenger, baseline)
                 val deferPair = wanted.size == 2 && !twoCandidateProbeAvailable
                 val coldBootstrap = wanted.size == 2 && !coldHasHistory && !hasCheckedHistory(baseline)
+                trace?.invoke("ColdBootstrap", if (coldBootstrap) 1L else 0L)
                 val batchesBeforeSide = probeBatches
                 if (sideProbe != null && wanted.size == 2 && !coldBootstrap && probeAvailable) {
                     corroborateSide(sideProbe)
@@ -332,8 +337,11 @@ internal class LinearReliabilityBranching(
                 fromReferenceProbe = true
             }
         }
+        trace?.invoke("BaselineAfter", if (baselineForecast == null) 0L else 1L)
+        best?.let { trace?.invoke("ChallengerAfter", it.first.id.toLong()) }
         val selected = bestForecast ?: return null
         if ((!fromCheckedChallenger && !selected.separatedFrom(baselineForecast)) || cancellation()) return null
+        trace?.invoke("Separated", 1L)
         if (!pay(1L, 64L)) return null
         observe(recommendationOrigin, 1L)
         return Recommendation(checkNotNull(best), fromSideProbe, fromReferenceProbe,
@@ -584,6 +592,9 @@ internal class LinearReliabilityBranching(
         val ordinaryWork = funding.spent - probeWork - policyWork
         val credit = ordinaryWork / WORK_PER_PROBE_CREDIT - probeWork
         val allowance = minOf(cap, funding.availableWork / 8L, allocationCapacity, credit)
+        trace?.invoke(kind.name + "Offered", allowance)
+        trace?.invoke(kind.name + "Minimum", minimumWork)
+        trace?.invoke(kind.name + "Credit", credit)
         if (allowance < minimumWork) {
             if (kind == ProbeKind.Reference && allowance >= MIN_PROBE_WORK_PER_CANDIDATE) {
                 observe("ReferenceProbeDeferredByCost", 1L)
@@ -605,6 +616,7 @@ internal class LinearReliabilityBranching(
         run: (Long, ExecutionControl, ProbeStorage) -> T?,
     ): T? {
         probeBatches++
+        trace?.invoke(kind.name + "Admitted", 1L)
         observe("ProbeBatches", 1L)
         when (kind) {
             ProbeKind.ColdPair, ProbeKind.Pair -> Unit

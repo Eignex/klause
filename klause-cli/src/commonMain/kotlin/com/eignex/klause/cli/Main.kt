@@ -83,23 +83,11 @@ private fun run(args: Array<String>) {
     } catch (error: IllegalArgumentException) {
         usageError(error.message.orEmpty())
     }
-    val mode = pickMode(common, path)
-    val limit = takeAllowanceSetting(common.engineParams, "bench-process-cpu-ms")
-    if (limit is AllowanceSetting.Remaining) {
-        require(mode == MpsMode && (common.parallel ?: 1) == 1) { "The benchmark CPU limit requires single-core MPS" }
-        withBenchmarkProcessCpuLimit(limit.units) { stop ->
-            common.invocationCpuStop = stop
-            solveLoaded(path, common, mode, sessions.getValue(mode))
-        }
-    } else {
-        solveLoaded(path, common, mode, sessions.getValue(mode))
-    }
-}
-
-private fun solveLoaded(path: String, common: CommonOptions, mode: CliMode, session: ModeSession) {
     // Anchored before parsing so the bake and the solve share one deadline.
     common.deadlineAtMs = common.timeLimitMs?.let { nowMillis() + it }
     common.startDebugStatistics(processProperty("klause.debug") == "true")
+    val mode = pickMode(common, path)
+    val session = sessions.getValue(mode)
     // The sampler cannot see backwards, so it starts before the parse; only for the dry-run diagnostic.
     if (EngineParams(common.engineParams).bool("dry-run-presolve") == true) startHeapPeakSampler()
     common.resetInvocationStatistics()
