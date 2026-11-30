@@ -16,6 +16,11 @@ internal class OrdinaryCutoffJournal(
     private var comparisons = 0L
     private var open = 0L
     private var scopeCandidates = 0L
+    private val routes = linkedMapOf<String, Long>()
+
+    fun route(stage: String) {
+        routes[stage] = (routes[stage] ?: 0L) + 1L
+    }
 
     fun observe(
         operand: Double, lower: BigFraction, cutoff: BigFraction, depth: Int, pruned: Boolean,
@@ -58,6 +63,8 @@ internal class OrdinaryCutoffJournal(
         val ranked = candidates.flatMap { it }.sortedWith { left, right -> left.margin.compareTo(right.margin) }
         emit("FINITE_CUT_ORDINARY_THRESHOLD_COUNTS comparisons=$comparisons open=$open " +
             "retainedCandidates=$scopeCandidates stored=${ranked.size}")
+        emit("FINITE_CUT_ORDINARY_THRESHOLD_ROUTES " +
+            routes.entries.sortedBy { it.key }.joinToString(" ") { "${it.key}=${it.value}" })
         for (entry in ranked) {
             emit("FINITE_CUT_ORDINARY_THRESHOLD worker=bt/lp-default cutoff=${entry.cutoff} " +
                 "lower=${entry.lower} margin=${entry.margin} operandBits=${entry.operandBits} " +
