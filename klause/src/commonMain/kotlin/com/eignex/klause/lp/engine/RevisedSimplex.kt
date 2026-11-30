@@ -2215,8 +2215,10 @@ internal class RevisedSimplex(
         allowance: Long,
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
-    ): List<LpDirectionalGain>? = queryDirectionalGains(pointModel, columns, splits, allowance, token, observe) {
-        probes, available -> probes.run(columns, splits, available, token, observe)
+    ): List<LpDirectionalGain>? = queryDirectionalGains(
+        pointModel, columns, splits, allowance, token, observe,
+    ) { probes, available ->
+        probes.run(columns, splits, available, token, observe)
     }
 
     override fun directionalGain(
