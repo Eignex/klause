@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.difference.DifferenceFragment
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.CrossFactorPropagator
+import com.eignex.klause.propagation.DeclaredExtentFloor
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.checkFiniteWork
@@ -38,6 +39,7 @@ internal class DifferenceSystemPropagator(
     private val indexGuards: Map<Int, DifferenceIndexGuard>,
     intVars: IntArray,
     extentLinks: List<DifferenceExtentLink>,
+    private val rootFloors: List<DeclaredExtentFloor> = emptyList(),
 ) : CrossFactorPropagator {
 
     private val guards: IntArray
@@ -81,6 +83,7 @@ internal class DifferenceSystemPropagator(
         val pending = IntArrayList()
         val pendingTails = IntArrayList()
         var reason: IntArray? = null
+        var nextRootFloor = 0
 
         // Bumped only when an edge is asserted, the one way a path can shorten.
         var assertVersion: Int = 0
@@ -150,8 +153,12 @@ internal class DifferenceSystemPropagator(
             definitions.add(link.definingFactor)
             if (link.offsetFactor >= 0) definitions.add(link.offsetFactor)
         }
+        for (floor in rootFloors) {
+            dimensions.add(floor.variable)
+            for (premise in floor.premises) definitions.add(premise)
+        }
         extentsByHead = paths
-        premiseIntVars = if (paths.isEmpty()) intVars else dimensions.run {
+        premiseIntVars = if (dimensions.size == 0) intVars else dimensions.run {
             for (v in intVars) add(v)
             toIntArray().also { it.sort() }
         }
@@ -226,6 +233,7 @@ internal class DifferenceSystemPropagator(
             ?: Session(numVertices, tail, head, bound, hub, resolveGuards(state))
                 .also { state.refPayload[factorId] = it }
         session.reason = null
+        if (!applyRootFloors(state, session)) return false
         val graph = session.graph
         if (!graph.usable) return true
         // Retraction must complete before any assertion: an edge held by a branch the search has left
@@ -266,6 +274,20 @@ internal class DifferenceSystemPropagator(
             session.sweptDecisions = -1
             throw interrupted
         }
+    }
+
+    private fun applyRootFloors(state: PropagationState, session: Session): Boolean {
+        if (rootFloors.isEmpty() || state.incremental || state.numDecisions != 0) return true
+        while (session.nextRootFloor < rootFloors.size) {
+            state.checkFiniteWork()
+            val floor = rootFloors[session.nextRootFloor]
+            if (!state.tightenIntMin(floor.variable, floor.lower, emptyIntArray())) {
+                session.reason = intArrayOf(Lit.make(state.atomVarGe(floor.variable, floor.lower), true))
+                return false
+            }
+            session.nextRootFloor++
+        }
+        return true
     }
 
     private fun resolveGuards(state: PropagationState): IntArray {

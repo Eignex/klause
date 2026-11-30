@@ -17,7 +17,7 @@ internal class PropagationPreparation(
     private val reasonPreflight: Boolean = false,
     private val retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
 ) {
-    private val projections = PropagationProblem.preparation(problem)
+    private val projections = PropagationProblem.preparation(problem, prepareDeclaredFloors = true)
     private var projection: PropagationProblem? = null
     private var state: PropagationState? = null
     private var states: Iterator<PropagationState?>? = null

@@ -28,11 +28,10 @@ internal class DifferencePathScratch(size: Int) {
     var completion = DifferencePathCompletion.Declined
     private var stamp = 0
 
-    fun begin(source: Int, endpoints: IntArray, stop: ExecutionControl): Int {
-        val accounting = stop.accounting
+    private fun reset(source: Int, stop: ExecutionControl) {
         completion = DifferencePathCompletion.Declined
         if (stamp == Int.MAX_VALUE) {
-            accounting?.charge(reached.size * 3L)
+            stop.accounting?.charge(reached.size * 3L)
             reached.fill(0)
             settled.fill(0)
             needed.fill(0)
@@ -40,18 +39,47 @@ internal class DifferencePathScratch(size: Int) {
         }
         stamp++
         origin = source
-        var pending = 0
-        for (node in endpoints) {
-            accounting?.charge(1)
-            if (needed[node] == stamp) continue
-            needed[node] = stamp
-            pending++
-        }
-        heap.clear(stop)
+    }
+
+    private fun need(node: Int): Boolean {
+        if (needed[node] == stamp) return false
+        needed[node] = stamp
+        return true
+    }
+
+    private fun pushOrigin(source: Int, stop: ExecutionControl) {
         distance[source] = 0L
         predecessor[source] = -1
         reached[source] = stamp
         heap.push(source, 0L, stop)
+    }
+
+    fun begin(source: Int, endpoints: IntArray, stop: ExecutionControl): Int {
+        reset(source, stop)
+        val accounting = stop.accounting
+        var pending = 0
+        for (node in endpoints) {
+            accounting?.charge(1)
+            if (need(node)) pending++
+        }
+        heap.clear(stop)
+        pushOrigin(source, stop)
+        return pending
+    }
+
+    suspend fun SequenceScope<Unit>.beginPreparation(
+        source: Int,
+        endpoints: IntArray,
+        batchSize: Int,
+    ): Int {
+        reset(source, ExecutionControl.Never)
+        var pending = 0
+        for ((index, node) in endpoints.withIndex()) {
+            if (need(node)) pending++
+            if ((index + 1) % batchSize == 0) yield(Unit)
+        }
+        yieldAll(heap.clearPreparation(batchSize))
+        pushOrigin(source, ExecutionControl.Never)
         return pending
     }
 
@@ -116,26 +144,68 @@ internal fun differenceShortestPaths(
             if (stop()) return DifferencePathCompletion.Abandoned.also { scratch.completion = it }
             val edge = edges.adjacencyEdge[visit]
             if (!active[edge] || skipped?.get(edge) == true) continue
-            if (edges.weight[edge] == Long.MIN_VALUE) return DifferencePathCompletion.Declined
-            val target = edges.target[edge]
-            if (scratch.settled(target)) continue
-            val first = addExactOrNull(potential[source], edges.weight[edge])
-                ?: return DifferencePathCompletion.Declined
-            val reduced = subExactOrNull(first, potential[target])
-                ?: return DifferencePathCompletion.Declined
-            if (reduced < 0L) return DifferencePathCompletion.Declined
-            val candidate = addExactOrNull(scratch.distance[source], reduced)
-                ?: return DifferencePathCompletion.Declined
-            if (scratch.reached(target) && candidate >= scratch.distance[target]) continue
-            scratch.reach(target)
-            scratch.distance[target] = candidate
-            scratch.predecessor[target] = edge
-            scratch.heap.push(target, candidate, stop)
+            if (!relaxPath(edges, potential, source, edge, scratch, stop, reversePotential = false)) {
+                return DifferencePathCompletion.Declined
+            }
         }
     }
     val result = if (stop()) DifferencePathCompletion.Abandoned else DifferencePathCompletion.Completed
     scratch.completion = result
     return result
+}
+
+@Suppress("LongParameterList")
+internal fun differenceShortestPathPreparation(
+    edges: DifferencePathEdges,
+    potential: LongArray,
+    origin: Int,
+    needed: IntArray,
+    scratch: DifferencePathScratch,
+    reversePotential: Boolean,
+    batchSize: Int,
+): Sequence<Unit> = sequence {
+    val stop = ExecutionControl.Never
+    var pending = with(scratch) { this@sequence.beginPreparation(origin, needed, batchSize) }
+    var remaining = batchSize
+    while (!scratch.heap.isEmpty() && pending > 0) {
+        val source = scratch.heap.pop(stop)
+        if (scratch.settle(source)) pending--
+        for (visit in edges.adjacencyStart[source] until edges.adjacencyStart[source + 1]) {
+            if (--remaining == 0) {
+                yield(Unit)
+                remaining = batchSize
+            }
+            val edge = edges.adjacencyEdge[visit]
+            if (!relaxPath(edges, potential, source, edge, scratch, stop, reversePotential)) return@sequence
+        }
+    }
+    scratch.completion = DifferencePathCompletion.Completed
+}
+
+@Suppress("LongParameterList", "ReturnCount")
+private fun relaxPath(
+    edges: DifferencePathEdges,
+    potential: LongArray,
+    source: Int,
+    edge: Int,
+    scratch: DifferencePathScratch,
+    stop: ExecutionControl,
+    reversePotential: Boolean,
+): Boolean {
+    val weight = edges.weight[edge]
+    if (weight == Long.MIN_VALUE) return false
+    val target = edges.target[edge]
+    if (scratch.settled(target)) return true
+    val first = addExactOrNull(potential[if (reversePotential) target else source], weight) ?: return false
+    val reduced = subExactOrNull(first, potential[if (reversePotential) source else target]) ?: return false
+    if (reduced < 0L) return false
+    val candidate = addExactOrNull(scratch.distance[source], reduced) ?: return false
+    if (scratch.reached(target) && candidate >= scratch.distance[target]) return true
+    scratch.reach(target)
+    scratch.distance[target] = candidate
+    scratch.predecessor[target] = edge
+    scratch.heap.push(target, candidate, stop)
+    return true
 }
 
 // Indexed binary min-heap over [Long] keys; `decrease-key` in place so a vertex is queued once.
@@ -150,6 +220,14 @@ internal class DifferenceLongHeap(capacity: Int) {
     fun clear(stop: ExecutionControl = ExecutionControl.Never) {
         stop.charge(size.toLong())
         for (i in 0 until size) pos[heap[i]] = -1
+        size = 0
+    }
+
+    fun clearPreparation(batchSize: Int): Sequence<Unit> = sequence {
+        for (i in 0 until size) {
+            pos[heap[i]] = -1
+            if ((i + 1) % batchSize == 0) yield(Unit)
+        }
         size = 0
     }
 

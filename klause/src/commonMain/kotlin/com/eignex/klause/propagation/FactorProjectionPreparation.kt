@@ -10,17 +10,21 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.difference.DifferenceExtentLink
 import com.eignex.klause.propagation.difference.DifferenceSystem
 
-internal class FactorProjectionPreparation(private val stableSource: Problem?) {
+internal class FactorProjectionPreparation(
+    private val stableSource: Problem?,
+    private val prepareDeclaredFloors: Boolean = false,
+) {
     private val tables = HashMap<TableRelation, TableGroupCache>()
     private val diagrams = HashMap<DiagramRelation, MddTransitionIndex>()
     private var diffnEndIndex: DiffnEndIndex? = null
     private var diffnExtentLinks: List<DifferenceExtentLink> = emptyList()
+    private val diffnRootFloors = HashMap<DifferenceSystem, List<DeclaredExtentFloor>>()
 
     fun prepareDiffnEndIndex(): Sequence<Unit> = sequence {
         val problem = stableSource ?: return@sequence
         if (diffnEndIndex != null) return@sequence
         val index = DiffnEndIndex()
-        var useDifferencePaths = false
+        val differenceSystems = ArrayList<DifferenceSystem>()
         val variableRectangles = ArrayList<Diffn>()
         for ((id, factor) in problem.factors.withIndex()) {
             when (factor) {
@@ -28,7 +32,7 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
                     index.addRectangles(factor)
                     if (factor.varSize) variableRectangles.add(factor)
                 }
-                is DifferenceSystem -> useDifferencePaths = useDifferencePaths || !factor.privateVertices
+                is DifferenceSystem -> if (!factor.privateVertices) differenceSystems.add(factor)
             }
             if ((id + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
         }
@@ -40,7 +44,7 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
             if (factor is Linear) index.addRow(id, factor)
             if ((id + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
         }
-        if (useDifferencePaths) {
+        if (differenceSystems.isNotEmpty()) {
             val extents = LinkedHashSet<DifferenceExtentLink>()
             for ((id, factor) in variableRectangles.withIndex()) {
                 index.links(factor)?.let { ends ->
@@ -51,6 +55,16 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
             }
             yieldAll(index.prepareExtentAliases(problem, extents))
             diffnExtentLinks = extents.toList()
+            if (prepareDeclaredFloors) {
+                val rows = DisjunctiveExtentRows()
+                yieldAll(rows.prepare(problem, diffnExtentLinks))
+                for (system in differenceSystems) {
+                    val floors = DeclaredExtentFloorPreparation(problem, system, diffnExtentLinks)
+                    yieldAll(floors.prepare(rows.sources(problem)))
+                    val bounds = floors.bounds()
+                    if (bounds.isNotEmpty()) diffnRootFloors[system] = bounds
+                }
+            }
         }
         diffnEndIndex = index
     }
@@ -73,6 +87,12 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
     fun diffnExtents(): List<DifferenceExtentLink> {
         if (diffnEndIndex == null) prepareDiffnEndIndex().forEach { }
         return diffnExtentLinks
+    }
+
+    fun diffnRootFloors(system: DifferenceSystem): List<DeclaredExtentFloor> {
+        if (!prepareDeclaredFloors) return emptyList()
+        if (diffnEndIndex == null) prepareDiffnEndIndex().forEach { }
+        return diffnRootFloors[system].orEmpty()
     }
 
     fun diffnEnds(factor: Diffn): DiffnEnds? {

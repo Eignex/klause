@@ -734,6 +734,14 @@ tightening, and the corresponding defining rows remain premises of conflict core
 Extents share the guarded edge queries. Only heads with open guards consume the
 guard-head allowance.
 
+Phased root preparation can also bound a packing score using an original Boolean
+clause. Each clause alternative contributes its guarded difference edge to a
+conditional path between a linked finish and origin. The extent bounds from
+that path and the baked root domains support a conditional aggregate floor.
+The smallest floor over the clause alternatives holds at the root. Preparation
+keeps the clause, exact aggregate definitions and linked extent rows as proof
+premises and advances the graph walks in bounded batches.
+
 ### Selected propagation projections
 
 `PropagationProjectionProvider` selects a source-bound factory and its filtering and

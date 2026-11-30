@@ -12,6 +12,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.FinitePropagationInterrupted
+import com.eignex.klause.propagation.PropagationPreparation
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -23,6 +24,7 @@ import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.seedConflictFactor
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solver.differenceFragmentOf
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -56,6 +58,59 @@ class DifferenceSystemPropagatorTest {
             state.currentLevel = state.levelToDecisionVar.size
             assertTrue(state.pinBool(guard, true))
         }
+    }
+
+    @Test
+    fun `the alternatives of a separation clause should raise the root score`() {
+        val input = parseFlatZinc(
+            """
+                var 0..20: a;
+                var 0..20: b;
+                var 0..20: c;
+                var 0..20: d;
+                var 0..20: left;
+                var 0..20: right;
+                var 0..25: leftEnd;
+                var 0..25: rightEnd;
+                var 2..20: leftWidth;
+                var 2..20: rightWidth;
+                var 2..20: maxWidth;
+                var 1..20: height;
+                var 1..20: maxHeight;
+                var -20..20: delta;
+                var 0..20: gap;
+                var 0..80: score;
+                var bool: first;
+                var bool: second;
+                constraint int_lin_eq([1,1,-1], [left,leftWidth,leftEnd], 0);
+                constraint int_lin_eq([1,1,-1], [right,rightWidth,rightEnd], 0);
+                constraint int_lin_le([1,-1], [left,a], 0);
+                constraint int_lin_le([1,-1], [right,a], 0);
+                constraint int_lin_le([1,-1], [b,leftEnd], 0);
+                constraint int_lin_le([1,-1], [b,rightEnd], 0);
+                constraint int_lin_le([1,-1], [left,c], 0);
+                constraint int_lin_le([1,-1], [right,c], 0);
+                constraint int_lin_le([1,-1], [d,leftEnd], 0);
+                constraint int_lin_le([1,-1], [d,rightEnd], 0);
+                constraint int_lin_le_reif([1,-1], [a,b], -5, first);
+                constraint int_lin_le_reif([1,-1], [c,d], -4, second);
+                constraint bool_clause([first,second], []);
+                constraint fzn_diffn([left,right], [0,20], [leftWidth,rightWidth], [2,2]);
+                constraint array_int_maximum(maxWidth, [leftWidth,rightWidth]);
+                constraint array_int_maximum(maxHeight, [height,1]);
+                constraint int_lin_eq([1,-1,-1], [maxWidth,maxHeight,delta], 0);
+                constraint int_abs(delta, gap);
+                constraint int_lin_eq([1,1,1,1,1,-1], [leftWidth,rightWidth,maxWidth,maxHeight,gap,score], 0);
+                solve minimize score;
+            """.trimIndent(),
+        )
+        val score = input.intVarsByName.getValue("score")
+        val problem = input.problem.bake().withDifferenceSystem()
+        val preparation = PropagationPreparation(problem, ExecutionControl.Never, 0, false)
+
+        val session = assertNotNull((0 until 1024).firstNotNullOfOrNull { preparation.advance() })
+
+        assertEquals(16L, session.intDomain(score).min)
     }
 
     @Test

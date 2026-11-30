@@ -180,9 +180,10 @@ class PropagationProblem private constructor(
         fun preparation(
             problem: Problem,
             selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
+            prepareDeclaredFloors: Boolean = false,
         ): Iterator<PropagationProblem?> = sequence {
             selection?.requireSource(problem)
-            val preparation = FactorProjectionPreparation(problem)
+            val preparation = FactorProjectionPreparation(problem, prepareDeclaredFloors)
             val propagators = arrayOfNulls<Propagator>(problem.numFactors)
             val linkedDiffnBoxes = LinkedDiffnBoxes()
             yield(null)

@@ -41,6 +41,36 @@ internal class DifferenceGraph(val numVars: Int) {
         return from.size - 1
     }
 
+    fun potentialPreparation(batchSize: Int): Sequence<Potentials?> = sequence {
+        val values = LongArray(numVars)
+        var remaining = batchSize
+        repeat(numVars) {
+            var changed = false
+            for (edge in 0 until size) {
+                if (--remaining == 0) {
+                    yield(null)
+                    remaining = batchSize
+                }
+                val prior = values[from[edge]]
+                val bound = weight[edge]
+                if (addOverflows(prior, bound)) {
+                    yield(Potentials.Abandoned)
+                    return@sequence
+                }
+                val next = prior + bound
+                val target = to[edge]
+                if (next >= values[target]) continue
+                values[target] = next
+                changed = true
+            }
+            if (!changed) {
+                yield(Potentials.Found(values))
+                return@sequence
+            }
+        }
+        yield(if (numVars == 0) Potentials.Found(values) else Potentials.Infeasible)
+    }
+
     // An edge cycle of negative total weight, or null when the search finds none or [cancelled] stops it.
     // Null reports no deduction; it does not prove consistency.
     fun negativeCycle(active: BooleanArray? = null, cancelled: () -> Boolean = { false }): IntArray? =
