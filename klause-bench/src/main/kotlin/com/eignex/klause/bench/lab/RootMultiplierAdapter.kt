@@ -47,7 +47,8 @@ internal object RootMultiplierAdapter : BenchSuite {
             if (producer == "proof-replay") {
                 require(case.attributes["format"] == "MPS" && case.parameters["exact"] == "true")
                 require(case.parameters["param.proof-replay-learning"] in
-                    setOf("Automatic", "Disabled", "Withheld", "WholeCutoff", "WholeCutoffRetainPriority"))
+                    setOf("Automatic", "Disabled", "Withheld", "WholeCutoff", "WholeCutoffWithheld",
+                        "WholeCutoffRetainPriority", "WholeCutoffRetainRank", "WholeCutoffRetainFifo"))
                 require(!case.parameters["param.proof-replay-incumbents"].isNullOrBlank())
             }
         }

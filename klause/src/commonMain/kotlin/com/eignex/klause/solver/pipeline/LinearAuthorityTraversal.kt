@@ -146,8 +146,6 @@ internal class LinearAuthorityTraversal(
     private val path = arrayListOf(0 to root)
     private val current: CoverageNode get() = path.last().second
 
-    fun learnedSurvivorDepth(): Int = path.count { (_, node) -> node.infeasibilityUnitSurvivor }
-
     fun inheritLearnedPriority(decision: SearchDecision): Boolean {
         val alternative = (decision as? SearchDecision.Theory)?.decision as? IntegerAlternative ?: return false
         val split = current.split as? CoverageSplit.Integer ?: return false

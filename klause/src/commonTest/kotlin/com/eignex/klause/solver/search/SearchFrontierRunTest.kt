@@ -7,7 +7,16 @@ import kotlin.test.assertIs
 
 class SearchFrontierRunTest {
     @Test
-    fun `a surviving child can inherit its parents queue priority`() {
+    fun `a surviving child can inherit its parents bound rank`() {
+        assertEquals(listOf("01", "10", "11", "00"), visitOrder(FrontierPriorityInheritance.Rank, penalizeLeft = true))
+    }
+
+    @Test
+    fun `a surviving child can inherit its parents order at the same rank`() {
+        assertEquals(listOf("01", "00", "10", "11"), visitOrder(FrontierPriorityInheritance.Fifo, penalizeLeft = false))
+    }
+
+    private fun visitOrder(inheritance: FrontierPriorityInheritance, penalizeLeft: Boolean): List<String> {
         val session = SearchSession(emptyList())
         val visited = ArrayList<String>()
         session.initialize()
@@ -20,14 +29,15 @@ class SearchFrontierRunTest {
             }
         }
         val run = SearchFrontierRun(session, SearchSolveParams(), BooleanBranching.SourceOrder(2), policy,
-            SearchDecisionBudget.Unlimited, { if (session.boolValue(0) == false) 10 else 0 },
+            SearchDecisionBudget.Unlimited, { if (penalizeLeft && session.boolValue(0) == false) 10 else 0 },
             Comparator<Int> { left, right -> left.compareTo(right) }, { false },
             inheritPriority = {
-                session.boolValue(0) == false && it == SearchDecision.Bool(Lit.make(1, true))
+                if (session.boolValue(0) == false && it == SearchDecision.Bool(Lit.make(1, true))) inheritance
+                else null
             })
 
         assertIs<SearchRunEvent.Exhausted>(run.next())
-        assertEquals(listOf("01", "10", "11", "00"), visited)
+        return visited
     }
 
     @Test

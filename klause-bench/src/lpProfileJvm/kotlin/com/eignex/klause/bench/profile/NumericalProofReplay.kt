@@ -28,6 +28,7 @@ import com.eignex.klause.solver.pipeline.LinearInvocationResult
 import com.eignex.klause.solver.pipeline.SourceProofLearning
 import com.eignex.klause.solver.pipeline.TheoryParams
 import com.eignex.klause.solver.pipeline.linearAuthorityContext
+import com.eignex.klause.solver.search.FrontierPriorityInheritance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -75,12 +76,22 @@ internal fun runNumericalProofReplay(
     }
     val nodes = options.getValue("nodes").toLong()
     val mode = options.getValue("proof-mode")
-    val retainPriority = mode == "WholeCutoffRetainPriority"
-    val wholeCutoff = mode == "WholeCutoff" || retainPriority
+    val priority = when (mode) {
+        "WholeCutoffRetainPriority" -> FrontierPriorityInheritance.RankAndFifo
+        "WholeCutoffRetainRank" -> FrontierPriorityInheritance.Rank
+        "WholeCutoffRetainFifo" -> FrontierPriorityInheritance.Fifo
+        else -> null
+    }
+    val wholeCutoff = mode == "WholeCutoff" || mode == "WholeCutoffWithheld" || priority != null
+    val proofLearning = when {
+        mode == "WholeCutoffWithheld" -> SourceProofLearning.Withheld
+        wholeCutoff -> SourceProofLearning.Automatic
+        else -> SourceProofLearning.valueOf(mode)
+    }
     val params = TheoryParams(nodeBudget = NodeBudget(nodes), maxDecisions = nodes,
         openWorkLimit = options.getValue("proof-work").toLong(),
         sourceLpWorkLimit = options.getValue("producer-work").toLong(), randomSeed = options.getValue("seed").toLong(),
-        sourceProofLearning = if (wholeCutoff) SourceProofLearning.Automatic else SourceProofLearning.valueOf(mode),
+        sourceProofLearning = proofLearning,
         cancellation = stop,
     )
     println("c sourceSha256=$identity")
@@ -94,7 +105,7 @@ internal fun runNumericalProofReplay(
     val (result, pendingMass) = LinearAuthorityInvocation(
         context, params, external = { offered.also { offered = null } }, boundOrdered = true,
         observeExternalIncumbents = true, useSourceGap = false, allowCutoffProofUnits = !wholeCutoff,
-        retainLearnedSurvivorPriority = retainPriority,
+        learnedSurvivorPriority = priority,
     ).use { invocation ->
         var done: LinearInvocationResult?
         do {

@@ -1,5 +1,9 @@
 package com.eignex.klause.solver.search
 
+internal enum class FrontierPriorityInheritance(val rank: Boolean, val fifo: Boolean) {
+    Rank(true, false), Fifo(false, true), RankAndFifo(true, true),
+}
+
 internal class SearchFrontierRun<K>(
     private val session: SearchSession,
     private val params: SearchSolveParams,
@@ -11,7 +15,7 @@ internal class SearchFrontierRun<K>(
     private val pause: () -> Boolean,
     private val revision: () -> Long = { 0L },
     private val maximumPending: Int = 4096,
-    private val inheritPriority: ((SearchDecision) -> Boolean)? = null,
+    private val inheritPriority: ((SearchDecision) -> FrontierPriorityInheritance?)? = null,
 ) {
     private class Path(val parent: Path?, val decision: SearchDecision) {
         val depth: Int = (parent?.depth ?: 0) + 1
@@ -70,13 +74,13 @@ internal class SearchFrontierRun<K>(
                     var inherited = false
                     for (decision in alternatives) {
                         val child = Path(entry.path, decision)
-                        if (inheritPriority?.invoke(decision) == true) {
+                        val inheritance = inheritPriority?.invoke(decision)
+                        if (inheritance != null) {
                             check(!inherited)
                             inherited = true
-                            enqueue(Entry(child, entry.rank, entry.sequence))
-                        } else {
-                            enqueue(Entry(child, key, sequence++))
                         }
+                        enqueue(Entry(child, if (inheritance?.rank == true) entry.rank else key,
+                            if (inheritance?.fifo == true) entry.sequence else sequence++))
                     }
                     selected = null
                 }
