@@ -252,6 +252,23 @@ class SearchAtomRegistryTest {
     }
 
     @Test
+    fun `a flat explanation should require every antecedent on the current trail`() {
+        val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(2))
+        val atom = assertNotNull(session.registerAtom(Symbol("a"), Symbol("b")))
+        val antecedents = listOf(SearchDecision.Bool(2), SearchDecision.Bool(0), SearchDecision.Bool(2))
+        val conclusion = SearchDecision.Theory(atom.positive)
+        session.push(SearchDecision.Bool(0))
+        session.push(SearchDecision.Bool(2))
+
+        val before = session.explainFlatAtoms(conclusion, antecedents.size, antecedents::get)
+        session.popTo(1)
+        val after = session.explainFlatAtoms(conclusion, antecedents.size, antecedents::get)
+
+        assertContentEquals(intArrayOf(atom.positive.literal, 3, 1), before?.literals)
+        assertNull(after)
+    }
+
+    @Test
     fun `an empty root premise should require one validation visit`() {
         val session = SearchSession(emptyList())
         val premise = SearchAtomPremise.All(emptyList())

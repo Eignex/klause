@@ -202,10 +202,10 @@ split, including unresolved leaves. Improved checked incumbents reawaken those
 leaves for dominance closure. An ancestor bound can close a queued child after
 its derivation checks in the child's source scope, without another LP query.
 A learned infeasibility proof can imply the surviving bound at the current
-trail level. The explanation names active premises, and replay restores the
-consequence under the same premises. Replay can reuse the retained explanation
-when every premise is active on the current trail. Both children remain in the
-coverage tree.
+trail level. The atom registry checks the active path assertions directly to
+form the explanation. Replay restores the consequence under the same premises
+and can reuse the explanation while every premise is active. Both children
+remain in the coverage tree.
 A surviving alternative that needs a queue entry keeps its parent's tie-break
 order and takes its rank from the current checked bounds.
 Incumbent-relative proofs can close only
