@@ -121,7 +121,9 @@ internal fun runNumericalProofReplay(
         done to pendingIntegerBoxMass(invocation, compiled, stop)
     }
     println("c proofReplayNs=$solveNs")
-    println("c proofReplayDecisions=${result.stats.search.nodes.sum.toLong()}")
+    val openWork = result.stats.openTheory
+    val decisions = openWork.openBoolDecisions + openWork.openIntDecisions + openWork.openTheoryDecisions
+    println("c proofReplayDecisions=$decisions")
     println("c proofReplayActualWork=${observed.joinToString(",")}")
     println("c proofReplayTermination=${result.reason}")
     pendingMass?.let { println("c proofReplayPendingIntegerBoxMass=$it") }
