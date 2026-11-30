@@ -76,7 +76,7 @@ internal class LinearAuthorityInvocation(
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     frontierCheckpoints: LpNumericalCheckpointMode =
         if (boundOrdered && borrowedAuthority == null && !activeRows && !params.sourcePointCuts) {
-            LpNumericalCheckpointMode.Headings
+            LpNumericalCheckpointMode.FactorOnly
         } else {
             LpNumericalCheckpointMode.Disabled
         },
