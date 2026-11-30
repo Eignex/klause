@@ -349,10 +349,13 @@ internal class LinearAuthorityTraversal(
             val node = current
             val replay = node.unit
             if (replay != null) {
-                if (!applyUnit(context, replay)) {
+                val cached = replay.explanation?.takeIf { activeUnitExplanation(context, replay.decision, it) }
+                val explanation = cached ?: unitExplanation(context, replay.decision)
+                if (explanation == null || !applyUnit(context, replay.decision, explanation)) {
                     if (cancellation() || budget.funding?.paused == true) break
                     return ComponentResult.Indeterminate
                 }
+                if (cached != null) observe("numericalProofCachedExplanationReplays")
                 observe(if (trailLearnedUnits) "numericalProofTrailReplays" else "numericalRefutationUnitReplays")
                 continue
             }
@@ -377,7 +380,7 @@ internal class LinearAuthorityTraversal(
             val rejected = if (exclusion.upper) split.below else split.above
             rejected.result = LinearAuthorityResult(evidence = exclusion.evidence)
             node.split = split
-            node.unit = survivor
+            node.unit = CoverageUnit(survivor, null)
             pending--
             observe("numericalClosedLeaves")
             observe("numericalRefutationUnitDeductions")
@@ -402,6 +405,23 @@ internal class LinearAuthorityTraversal(
         return context.explainAtoms(SearchAtomPremise.All(premises), SearchDecision.Theory(conclusion))
     }
 
+    private fun activeUnitExplanation(
+        context: SearchContext, conclusion: RegisteredTheoryDecision, explanation: SearchExplanation,
+    ): Boolean {
+        val literals = explanation.literals
+        if (literals.firstOrNull() != conclusion.literal || cancellation() || budget.funding?.paused == true) {
+            return false
+        }
+        budget.observe(conflictCertification = 1L + literals.size)
+        if (budget.funding?.paused == true) return false
+        for (index in 1 until literals.size) {
+            if (index and 255 == 0 && cancellation()) return false
+            val literal = literals[index]
+            if (context.boolValue(Lit.variable(literal)) != !Lit.isPositive(literal)) return false
+        }
+        return !cancellation()
+    }
+
     private fun integerAtom(
         context: SearchContext, coordinate: SourceCoordinate, threshold: BigFraction,
     ): SearchTheoryAtom? {
@@ -414,8 +434,9 @@ internal class LinearAuthorityTraversal(
             listOf(SourceBoundTerm(SearchIntValue(coordinate.id), BigFraction.ONE)), threshold)
     }
 
-    private fun applyUnit(context: SearchContext, survivor: RegisteredTheoryDecision): Boolean {
-        val explanation = unitExplanation(context, survivor) ?: return false
+    private fun applyUnit(
+        context: SearchContext, survivor: RegisteredTheoryDecision, explanation: SearchExplanation,
+    ): Boolean {
         val split = current.split as? CoverageSplit.Integer ?: return false
         val atom = (survivor.payload as? SourceBoundPredicate)?.sourceBound ?: return false
         val child = if (atom.upper) split.below else split.above
@@ -694,11 +715,15 @@ internal class LinearAuthorityTraversal(
         val atom = integerAtom(context, missing.coordinate, split.threshold) ?: return false
         val survivor = if (missing.upper) atom.negative else atom.positive
         if (context.boolValue(survivor.literal ushr 1) != null) return false
-        if (!applyUnit(context, survivor)) {
+        val explanation = unitExplanation(context, survivor) ?: return false
+        if (!applyUnit(context, survivor, explanation)) {
             if (current !== origin) path.removeAt(path.lastIndex)
             return false
         }
-        origin.unit = survivor
+        val bytes = 64L + 4L * explanation.literals.size
+        val retainedExplanation = explanation.takeIf { bytes <= MAX_RETAINED_COVERAGE_BYTES - retainedCoverageBytes }
+        if (retainedExplanation != null) retainedCoverageBytes += bytes
+        origin.unit = CoverageUnit(survivor, retainedExplanation)
         observe("numericalProofTrailDeductions")
         return true
     }
@@ -853,9 +878,11 @@ private data class IntegerAlternative(
 
 private data class AggregateAlternative(val row: SourceInequality, val upper: Boolean) : SearchTheoryDecision
 
+private class CoverageUnit(val decision: RegisteredTheoryDecision, val explanation: SearchExplanation?)
+
 private class CoverageNode(val condition: SourceCondition) {
     var assertion: SearchDecision? = null
-    var unit: RegisteredTheoryDecision? = null
+    var unit: CoverageUnit? = null
     var learnedUnitSurvivor = false
     var infeasibilityUnitSurvivor = false
     var split: CoverageSplit? = null
