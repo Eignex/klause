@@ -67,6 +67,11 @@ internal fun runNumericalProofReplay(
     val verifier = SourceEvidenceVerifier(context.withLinearAuthority())
     val segmentLimit = options["proof-segments"]?.toLong()
     require(segmentLimit == null || segmentLimit > 0L)
+    val sliceOffers = options["proof-slice-offers"]?.let { offers ->
+        Json.parseToJsonElement(offers).jsonArray.map { it.jsonPrimitive.long }.also { work ->
+            require(segmentLimit == work.size.toLong() && work.all { it > 0L })
+        }
+    }
     val schedule = Json.parseToJsonElement(options.getValue("proof-incumbents")).jsonArray.map {
         if (segmentLimit == null) {
             val publication = it.jsonPrimitive.content
@@ -76,8 +81,14 @@ internal fun runNumericalProofReplay(
         } else {
             val publication = it.jsonObject
             val segment = publication.getValue("afterSegments").jsonPrimitive.long
-            val values = publication.getValue("values").jsonArray.map { value ->
-                replayValue(value.jsonPrimitive.content)
+            val namedWitness = publication["witness"]
+            require((namedWitness == null) != (publication["values"] == null))
+            val values = if (namedWitness != null) {
+                namedReplayValues(namedWitness.jsonPrimitive.content, compiled)
+            } else {
+                publication.getValue("values").jsonArray.map { value ->
+                    replayValue(value.jsonPrimitive.content)
+                }
             }
             require(segment in 0 until segmentLimit)
             val expectedObjective = replayValue(publication.getValue("objective").jsonPrimitive.content)
@@ -127,6 +138,8 @@ internal fun runNumericalProofReplay(
     val observed = ArrayList<Long>()
     val offeredAfter = ArrayList<Long>()
     val importedAfter = ArrayList<Long>()
+    val consumedAfter = ArrayList<Long>()
+    val settledWork = ArrayList<Long>()
     val started = Monotonic.markNow()
     var solveNs = 0L
     var slices = 0L
@@ -134,6 +147,7 @@ internal fun runNumericalProofReplay(
     val (result, pendingMass) = LinearAuthorityInvocation(
         context, params, external = { offered.also { offered = null } }, boundOrdered = true,
         onIncumbentImport = { importedAfter += slices },
+        onIncumbentUse = { consumedAfter += slices },
         observeExternalIncumbents = true, useSourceGap = false, allowCutoffProofUnits = !wholeCutoff,
         learnedSurvivorPriority = priority, learnedUnitMode = unitMode,
         skipLearnedRefutedSibling = mode == "WholeCutoffFifoSkipRefuted" || unitMode != LinearLearnedUnitMode.Opaque,
@@ -149,8 +163,9 @@ internal fun runNumericalProofReplay(
             }
             val slice = if (segmentLimit == null) {
                 schedule.getOrNull(publication)?.let { (it.first - work).coerceIn(1L, sliceWork) } ?: sliceWork
-            } else sliceWork
+            } else sliceOffers?.get(slices.toInt()) ?: sliceWork
             done = invocation.runSlice(stop, Long.MAX_VALUE, slice) { _, _ -> }
+            if (sliceOffers != null) settledWork += invocation.work - work
             slices++
             if (done == null && slices == segmentLimit) {
                 reachedHorizon = true
@@ -164,11 +179,16 @@ internal fun runNumericalProofReplay(
     val openWork = result.stats.openTheory
     val decisions = openWork.openBoolDecisions + openWork.openIntDecisions + openWork.openTheoryDecisions
     println("c proofReplayDecisions=$decisions")
-    println("c proofReplaySliceWork=$sliceWork")
+    if (sliceOffers == null) println("c proofReplaySliceWork=$sliceWork")
     println("c proofReplaySlices=$slices")
     println("c proofReplayActualWork=${observed.joinToString(",")}")
     println("c proofReplayOfferedAfterSegments=${offeredAfter.joinToString(",")}")
     println("c proofReplayImportedAfterSegments=${importedAfter.joinToString(",")}")
+    println("c proofReplayConsumedAfterSegments=${consumedAfter.joinToString(",")}")
+    if (sliceOffers != null) {
+        println("c proofReplaySliceOffers=${sliceOffers.joinToString(",")}")
+        println("c proofReplaySettledWork=${settledWork.joinToString(",")}")
+    }
     println("c proofReplayReachedHorizon=$reachedHorizon")
     println("c proofReplayTermination=${result.reason}")
     pendingMass?.let { println("c proofReplayPendingIntegerBoxMass=$it") }
