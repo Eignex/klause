@@ -310,15 +310,50 @@ class LinearReliabilityBranchingTest {
         assertEquals(challenger, policy.recommend(candidates, reference)?.candidate)
     }
 
+    @Test
+    fun `a slower checked pair should keep source order when it gains less per funded work`() {
+        val policy = policy(checkedReference = false)
+        repeat(2) {
+            policy.beginObservation()
+            observeChild(policy, candidates[0], upper = true, 2L, work = 10L)
+            observeChild(policy, candidates[0], upper = false, 2L, work = 10L)
+            observeChild(policy, candidates[1], upper = true, 3L, work = 20L)
+            observeChild(policy, candidates[1], upper = false, 3L, work = 20L)
+        }
+
+        assertNull(policy.recommend(candidates, probe = null))
+    }
+
+    @Test
+    fun `a cold source order split should remain when a checked challenger has one sided gain`() {
+        val policy = policy(checkedReference = false)
+        val challenger = candidates[1]
+        val exhausted: LinearDirectionalProbe = { _, _, _, _, report ->
+            report(LpProbeMetrics(32L, 8_192L, 0, LpProbeDecline.ALLOWANCE))
+            null
+        }
+        policy.beginObservation()
+        observeChild(policy, challenger, upper = true, 0L)
+        policy.recommend(candidates, exhausted)
+        repeat(2) {
+            policy.beginObservation()
+            observeChild(policy, challenger, upper = true, 0L)
+            observeChild(policy, challenger, upper = false, 3L)
+        }
+        policy.beginObservation()
+
+        assertNull(policy.recommend(candidates, exhausted))
+    }
+
     private fun observeChild(
         policy: LinearReliabilityBranching, candidate: LinearFractionalCoordinate, upper: Boolean, value: Long,
-        parent: LinearReliabilityBranching.Parent? = null,
+        parent: LinearReliabilityBranching.Parent? = null, work: Long = 1L,
     ) {
         val coordinate = candidate.first
         val provenance = parent ?: assertNotNull(policy.parent(candidate, bound(coordinate, upper, 0L, scope.condition),
             scope.condition))
         val condition = scope.condition.bound(coordinate, BigFraction.ofLong(if (upper) 0L else 1L), upper)
-        policy.observeChild(provenance, upper, bound(coordinate, upper, value, condition), condition)
+        policy.observeChild(provenance, upper, bound(coordinate, upper, value, condition), condition, work)
     }
 
     private fun bound(coordinate: SourceCoordinate, upper: Boolean, value: Long,
