@@ -118,6 +118,7 @@ internal class LinearReliabilityBranching(
     private var stamp = 0L
     private var probeBatches = 0
     private var probeAvailable = true
+    private var twoCandidateProbeAvailable = true
     private var referenceProbeUsed = false
     private var probeWork = 0L
     private var policyWork = 0L
@@ -201,7 +202,10 @@ internal class LinearReliabilityBranching(
             if (challenger != null || (missingBaseline && best != null)) {
                 val wanted = if (!missingBaseline) listOf(checkNotNull(challenger))
                 else if (challenger == null) listOf(baseline) else listOf(challenger, baseline)
-                if (probeAvailable && probe != null) {
+                val deferPair = wanted.size == 2 && !twoCandidateProbeAvailable
+                if (probeAvailable && probe != null && deferPair) {
+                    observe("ProbeDeferredWithoutReference", 1L)
+                } else if (probeAvailable && probe != null) {
                     measure(wanted, probe)?.let { gains ->
                         recommendationOrigin = "RecommendationsAfterProbe"
                         for (index in 0 until minOf(gains.size, wanted.size)) {
@@ -370,7 +374,11 @@ internal class LinearReliabilityBranching(
         }
         if (token()) return@fundedProbe null
         if (complete != null) return@fundedProbe complete
-        if (stopAfterPair) return@fundedProbe partial
+        if (stopAfterPair) {
+            // Another two-candidate batch would have the same fixed work grant.
+            twoCandidateProbeAvailable = false
+            return@fundedProbe partial
+        }
         if (decline == LpProbeDecline.ALLOWANCE && partial.isEmpty()) {
             probeAvailable = false
             observe("ProbesRetired", 1L)

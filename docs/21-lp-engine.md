@@ -521,8 +521,11 @@ objective, including a bound retained from a paused query after the incumbent
 improves; a global optimum still requires the checked root witness and the complete
 composed bound. Fractional branching keeps every eligible exact integer coordinate
 in source order. An internal opt-in history of checked immediate-child bound gains
-can choose the coordinate instead, and an internal aggregate branch policy, disabled
-by default, can split on a primitive integer direction from paired active rows whose
+can choose the coordinate instead. A funded probe can fill missing gain history.
+When a fixed-grant batch funds only its first pair, the invocation retains that
+pair and reserves subsequent pair grants for comparisons with an available
+forecast. An internal aggregate branch policy, disabled by default, can split on
+a primitive integer direction from paired active rows whose
 feasible activity lies strictly between adjacent integers. The two aggregate split
 restrictions stay in the coverage tree and the original-source checker; neither
 policy supplies pruning or proof authority.

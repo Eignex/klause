@@ -226,6 +226,49 @@ class LinearReliabilityBranchingTest {
     }
 
     @Test
+    fun `an unaffordable second pair should defer another two candidate probe`() {
+        val policy = policy()
+        var attempts = 0
+        val reportFirst: LinearDirectionalProbe = { _, _, stop, _, report ->
+            attempts++
+            report(LpProbeMetrics(32L, 70_000L, 2, gainSample = LpProbeGainSample(0, high)))
+            if (stop()) report(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.CANCELLED))
+            null
+        }
+        policy.beginObservation()
+        policy.recommend(candidates, reportFirst)
+        policy.beginObservation()
+
+        policy.recommend(candidates, reportFirst)
+
+        assertEquals(1, attempts)
+    }
+
+    @Test
+    fun `a checked reference should admit a challenger after a partial pair probe`() {
+        val policy = policy()
+        val baseline = candidates[0]
+        val challenger = candidates[1]
+        val partial: LinearDirectionalProbe = { _, _, _, _, report ->
+            report(LpProbeMetrics(32L, 70_000L, 2, gainSample = LpProbeGainSample(0, high)))
+            report(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.CANCELLED))
+            null
+        }
+        policy.beginObservation()
+        policy.recommend(candidates, partial)
+        repeat(2) {
+            policy.beginObservation()
+            observeChild(policy, baseline, upper = true, 1L)
+            observeChild(policy, baseline, upper = false, 1L)
+        }
+        policy.beginObservation()
+
+        val advice = policy.recommend(candidates, probe)
+
+        assertEquals(challenger, advice?.candidate)
+    }
+
+    @Test
     fun `a new invocation should keep source order until ordinary work can fund a probe`() {
         val policy = policy(ordinaryWork = 0L)
         var attempts = 0
