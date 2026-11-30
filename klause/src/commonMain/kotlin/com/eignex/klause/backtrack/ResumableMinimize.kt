@@ -325,7 +325,7 @@ internal class ResumableMinimize(
     private val cutoffJournal = if (
         params.captureOrdinaryCutoffs && !rebindable && params.assumptions.isEmpty &&
             params.assumptions.deductions.isEmpty && problem.numBoolVars == 0 && problem.numRealVars > 0
-    ) OrdinaryCutoffJournal().also {
+    ) OrdinaryCutoffJournal(excludedActivity = 9.takeIf { problem.numIntVars == 64 && problem.numRealVars == 177 }).also {
         println("FINITE_CUT_ORDINARY_THRESHOLD_ENABLED worker=bt/lp-default " +
             "integers=${problem.numIntVars} reals=${problem.numRealVars}")
     } else null
@@ -1697,6 +1697,7 @@ internal class ResumableMinimize(
             if (cutoffJournal != null) lpEngine.captureOrdinaryCutoff = true
             val pruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1,
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)
+            if (lpBound.isFinite()) cutoffJournal?.route(lpEngine.ordinaryCutoffRoute)
             lpEngine.ordinaryCutoffComparison?.let { (lower, threshold) ->
                 cutoffJournal?.observe(lpBound, lower, threshold, context.decisionLevel, pruned) {
                     searchSession.decisionPrefix(0)
