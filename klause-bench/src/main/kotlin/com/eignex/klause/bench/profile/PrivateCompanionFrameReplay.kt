@@ -15,6 +15,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.LinearAuthority
+import com.eignex.klause.lp.optimization.LinearAuthorityResult
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
@@ -67,13 +68,13 @@ internal object PrivateCompanionFrameReplay {
     fun main(args: Array<String>) {
         configureLabPaths()
         val out = File(requireNotNull(System.getenv("OUT"))).apply { mkdirs() }
-        require(args.isEmpty() || args.contentEquals(arrayOf("fixed-poses")))
+        require(args.size <= 1 && args.all { it == "fixed-poses" || it == "fixed-poses-sparse" })
         val reference = Catalog.uncapped("miplib3").problems.single { it.name == "egout" }
         val bytes = CorpusFiles.open(CorpusFetcher.resolve(reference.source)).use { it.readNBytes(1_048_577) }
-        inspect(bytes, out, fixedPoses = args.isNotEmpty())
+        inspect(bytes, out, fixedPoseMode = args.singleOrNull())
     }
 
-    internal fun inspect(bytes: ByteArray, out: File, fixedPoses: Boolean = false) {
+    internal fun inspect(bytes: ByteArray, out: File, fixedPoseMode: String? = null) {
         require(sha256(bytes) == SOURCE_SHA)
         val started = System.nanoTime()
         val stop = ExecutionControl.after(30_000.milliseconds)
@@ -120,7 +121,7 @@ internal object PrivateCompanionFrameReplay {
         val originalCheck = requireNotNull(invocation.linearSource).incumbentCompletionCheck(prepared.sourceMapping)
         val frame = frameText(working)
         val frameDigest = sha256(frame.encodeToByteArray())
-        if (fixedPoses) {
+        if (fixedPoseMode != null) {
             require(frameDigest == "566284096c771be87d94fcd0daa0cdce9260c786d305f347304ab284720e70e4")
             requireBinary(working, 0)
             requireBinary(working, 14)
@@ -149,12 +150,12 @@ internal object PrivateCompanionFrameReplay {
             put("optimalityAbsoluteTolerance", "1/10000000")
             put("optimalityRelativeTolerance", "1/10000")
         }.toString())
-        if (fixedPoses) {
+        if (fixedPoseMode != null) {
             out.resolve("poses.jsonl").bufferedWriter().use { result ->
                 for (value0 in 0L..1L) {
                     for (value14 in 0L..1L) {
                         result.appendLine(runPose(receiving, center, request, stop, value0, value14,
-                            originalCheck, prepared.reconstruct))
+                            originalCheck, prepared.reconstruct, sparse = fixedPoseMode == "fixed-poses-sparse"))
                         result.flush()
                     }
                 }
@@ -345,6 +346,7 @@ internal object PrivateCompanionFrameReplay {
         value14: Long,
         originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
         lift: (Sample) -> Sample,
+        sparse: Boolean,
     ): String {
         val started = System.nanoTime()
         val stop = ExecutionControl.after(4_000.milliseconds) or containingStop
@@ -361,7 +363,22 @@ internal object PrivateCompanionFrameReplay {
         budget.observe(preparation = 16L * preparationCharge)
         funding.charge(0L, 256L * preparationCharge)
         val query = prepareQuery(receiving.atScope(receiving.scope.copy(condition = condition)), center, budget, stop)
-        val result = LinearAuthority(budget).use { it.check(query, stop) }
+        var consultations = 0
+        val result = LinearAuthority(budget, retainLp = sparse).use { authority ->
+            if (!sparse) {
+                consultations++
+                authority.check(query, stop)
+            } else {
+                var lastWork: Long
+                var progress: LinearAuthorityResult
+                do {
+                    consultations++
+                    lastWork = funding.spent
+                    progress = authority.advance(query, stop)
+                } while (progress.paused && !stop() && !funding.paused && funding.spent > lastWork)
+                progress
+            }
+        }
         val verifier = SourceEvidenceVerifier(query.withLinearAuthority())
         val checkStarted = System.nanoTime()
         var checkWork = 0L
@@ -397,6 +414,10 @@ internal object PrivateCompanionFrameReplay {
         return buildJsonObject {
             put("integer0", value0)
             put("integer14", value14)
+            put("route", if (sparse) "sparse" else "dense")
+            put("consultations", consultations)
+            put("paused", result.paused)
+            put("primalStages", buildJsonObject { result.primalStages.forEach { (key, value) -> put(key, value) } })
             put("disposition", when {
                 refutationCheck == SourceEvidenceCheck.Checked -> "checked-refutation"
                 originalChecked -> "lifted-original-checked"
