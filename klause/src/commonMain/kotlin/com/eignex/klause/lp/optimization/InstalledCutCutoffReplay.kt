@@ -33,15 +33,20 @@ import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times
 import kotlin.time.TimeSource.Monotonic
 
+internal typealias FrozenCutoffReceiver =
+    (SourceProofContext, SourceEvidence, Double, (ExecutionControl) -> List<SourceEvidence>) -> Unit
+
 internal class InstalledCutCutoffReplay(
     private val query: LinearAuthorityQuery,
     private val template: LinearAuthorityTemplate,
     cancellation: ExecutionControl,
     private val observe: (String, Long) -> Unit,
+    private val onFrozenBound: FrozenCutoffReceiver? = null,
 ) {
     private data class FrozenContrast(val weights: Map<String, BigFraction>, val point: List<BigFraction>)
     private data class Observation(
         val cutoff: BigFraction, val condition: SourceCondition, val trace: String, val frozen: FrozenContrast?,
+        val operand: Double,
     )
     private data class Side(
         val row: SourceInequality, val proof: SourceDerivation, val cut: Int? = null,
@@ -145,8 +150,9 @@ internal class InstalledCutCutoffReplay(
     private fun parse(text: String): Observation? {
         val fields = text.split(' ')
         if (fields.size !in 3..4 && fields.size != 6) return null
-        val operand = BigFraction.ofDouble(Double.fromBits(fields[1].toLongOrNull() ?: return null)) ?: return null
-        val value = fields.getOrNull(3)?.let { rational(it) ?: return null } ?: operand
+        val operand = Double.fromBits(fields[1].toLongOrNull() ?: return null)
+        val operandValue = BigFraction.ofDouble(operand) ?: return null
+        val value = fields.getOrNull(3)?.let { rational(it) ?: return null } ?: operandValue
         var condition = SourceCondition()
         if (fields[2] != "root") for (side in fields[2].split(',')) {
             val parts = side.split(':')
@@ -166,7 +172,7 @@ internal class InstalledCutCutoffReplay(
             return null
         }
         val frozen = if (fields.size == 6) parseFrozen(fields[4], fields[5]) ?: return null else null
-        return Observation(value, condition, fields.take(4).joinToString(" "), frozen)
+        return Observation(value, condition, fields.take(4).joinToString(" "), frozen, operand)
     }
 
     private fun rational(value: String): BigFraction? {
@@ -247,6 +253,25 @@ internal class InstalledCutCutoffReplay(
                 !frozen.point.satisfiesSourceRows(supportedRows, stop) && !stop()) {
                 observe("FrozenParentChecked", 1)
                 recordParent(observation, condition, frozen.point)
+                onFrozenBound?.let { receive ->
+                    val originalScope = source.scope.copy(condition = condition)
+                    val derivation = checkNotNull(proof.derivation)
+                    val weightedRows = SourceDerivation.Combination(derivation.terms.dropLast(1))
+                    val bound = SourceEvidence(originalScope, SourceClaim.Bound(observation.cutoff * query.sign),
+                        LinearPinnedObjective(weightedRows))
+                    val target = source.atScope(originalScope)
+                    if (SourceEvidenceVerifier(target).verify(bound, stop) == SourceEvidenceCheck.Checked && !stop()) {
+                        observe("FrozenBoundChecked", 1)
+                        receive(source, bound, observation.operand) { receiverStop ->
+                            val family = template.cuts?.rows.orEmpty()
+                            val projector = RootCutCoverProjection(query, receiverStop,
+                                { work, _ -> receiverStop.charge(work) }, { _, _ -> })
+                            proof.supported.mapNotNull { (id, _) ->
+                                family.getOrNull(id)?.let(projector::project)
+                            }
+                        }
+                    } else observe("FrozenBoundDeclined", 1)
+                }
             } else observe("FrozenParentDeclined", 1)
             return
         }

@@ -7,6 +7,7 @@ import com.eignex.klause.lp.SOURCE_LP_WORK_QUANTUM
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.LinearAuthority
+import com.eignex.klause.lp.optimization.FrozenCutoffReceiver
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
 import com.eignex.klause.lp.optimization.linearCoordinatesSupported
@@ -112,8 +113,9 @@ internal class LinearAuthorityInvocation(
     val hasIncumbent: Boolean get() = incumbent != null
     val incumbentIsImported: Boolean get() = incumbent != null && incumbent === importedIncumbent
     fun captureTo(journal: LinearAuthorityCapture) = component.captureTo(journal)
-    fun auditInstalledCutoffs(scopes: List<String>, atScope: Boolean) =
-        component.auditInstalledCutoffs(scopes, atScope)
+    fun auditInstalledCutoffs(
+        scopes: List<String>, atScope: Boolean, receiver: FrozenCutoffReceiver? = null,
+    ) = component.auditInstalledCutoffs(scopes, atScope, receiver)
     val work: Long get() = state.work.spent.let { it + minOf(funding.spent / LP_WORK_PER_NODE, Long.MAX_VALUE - it) }
     val stats: SolveStats get() = SolveStats(
         run = SolveStats.EMPTY.run.copy(backend = "linear-authority",

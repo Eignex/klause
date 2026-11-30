@@ -48,6 +48,10 @@ internal class FiniteCompanionArms private constructor(
 
     val objectiveBound: (() -> SourceEvidence?)? get() = companions?.let { { it.objectiveBound } }
 
+    fun finishControlledReceiver() {
+        companions?.finishControlledReceiver()
+    }
+
     // The numerical arm first, joint repair after the finite workers.
     fun arrange(plan: PreparedSourcePlan, finite: List<PortfolioArmFactory>): List<PortfolioArmFactory> {
         val additional = companions?.factories(plan, finite.size, gap = gap).orEmpty()

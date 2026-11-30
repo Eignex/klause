@@ -52,6 +52,7 @@ import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.floorDouble
 import com.eignex.klause.solver.objective.SingleIntObjective
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.MinimizeResult
@@ -1800,16 +1801,30 @@ internal class ResumableMinimize(
                 val stage = if (directRootValue) "PRIMAL_VALUE_GUIDANCE" else "PRIMAL_COMPONENT_ORDER"
                 sink.lp.observePrimalPhase(stage, "NODE_QUERY_DEFERRED", 0L)
             }
-            if (cutoffJournal != null) {
+            val controlled = solver.controlledOrdinaryCutoff?.takeIf { it.awaitingCutoff }
+            if (cutoffJournal != null || controlled != null) {
                 lpEngine.captureOrdinaryCutoff = true
                 lpEngine.ordinaryCutoffComparison = null
                 lpEngine.ordinaryCutoffStall = null
-                lpEngine.captureOrdinaryCutoffAdmission = cutoffJournal.beginNode(effectiveBound, lpBound)
+                lpEngine.captureOrdinaryCutoffAdmission = controlled != null ||
+                    cutoffJournal?.beginNode(effectiveBound, lpBound) == true
                 lpEngine.ordinaryCutoffAdmitted = false
                 lpEngine.ordinaryCutoffAdmissionCutoff = null
             }
-            val pruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1,
+            val ordinaryPruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1,
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)
+            val controlledBound = controlled?.observe(session, context.decisionLevel, lpEngine.ordinaryCutoffRoute,
+                lpEngine.ordinaryCutoffComparison?.second ?: lpEngine.ordinaryCutoffStall?.cutoff
+                    ?: lpEngine.ordinaryCutoffAdmissionCutoff, ordinaryPruned)
+            if (controlled != null && cutoffJournal == null) {
+                lpEngine.captureOrdinaryCutoff = false
+                lpEngine.captureOrdinaryCutoffAdmission = false
+            }
+            if (controlledBound != null) {
+                lpEngine.recordPruneBound(controlledBound.floorDouble())
+                sink.lp.observePrune()
+            }
+            val pruned = ordinaryPruned || controlledBound != null
             cutoffJournal?.route(if (lpBound.isFinite()) lpEngine.ordinaryCutoffRoute else "NoFiniteCutoff")
             if (cutoffJournal != null && lpEngine.captureOrdinaryCutoffAdmission) {
                 val cutoff = lpEngine.ordinaryCutoffComparison?.second ?: lpEngine.ordinaryCutoffStall?.cutoff
@@ -1842,6 +1857,7 @@ internal class ResumableMinimize(
             if (!pruned) {
                 return SearchNodeDisposition.Expand
             }
+            if (controlledBound != null) return SearchNodeDisposition.Prune
             val learned = cp.mappedLearnedConstraint(lpEngine.lastBackjump())
             return if (learned != null &&
                 learned.asserting &&

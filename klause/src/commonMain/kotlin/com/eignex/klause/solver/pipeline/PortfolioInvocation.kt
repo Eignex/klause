@@ -85,6 +85,7 @@ internal class PortfolioInvocation(
     preparationStages: Map<String, Long> = emptyMap(),
     private val livePreparationStages: (() -> Map<String, Long>)? = null,
     private val objectiveBound: (() -> SourceEvidence?)? = null,
+    private val afterClose: (() -> Unit)? = null,
     policy: (List<PortfolioWorker>) -> PortfolioInvocationPolicy = { PortfolioInvocationPolicy() },
 ) : PortfolioExecutor {
     init {
@@ -240,5 +241,6 @@ internal class PortfolioInvocation(
             throw failure
         }
         resources.close()
+        afterClose?.invoke()
     }
 }

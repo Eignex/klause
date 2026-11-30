@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.optimization.LinearActiveRows
 import com.eignex.klause.lp.optimization.LinearApproach
 import com.eignex.klause.lp.optimization.LinearAuthority
+import com.eignex.klause.lp.optimization.FrozenCutoffReceiver
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
 import com.eignex.klause.lp.optimization.LinearAuthorityResult
@@ -128,9 +129,11 @@ internal class LinearAuthorityTraversal(
         feedback?.attach(authority)
     }
 
-    fun auditInstalledCutoffs(scopes: List<String>, atScope: Boolean) {
+    fun auditInstalledCutoffs(
+        scopes: List<String>, atScope: Boolean, receiver: FrozenCutoffReceiver?,
+    ) {
         check(ownsAuthority)
-        authority.auditInstalledCutoffs(scopes, atScope)
+        authority.auditInstalledCutoffs(scopes, atScope, receiver)
     }
 
     override fun close() {

@@ -187,6 +187,7 @@ internal fun FinitePipeline.portfolioExecutor(
         preparationStages = companionArms.preparationStages,
         livePreparationStages = companionArms.livePreparationStages,
         objectiveBound = companionArms.objectiveBound,
+        afterClose = companionArms::finishControlledReceiver,
     ) { workers ->
         companionArms.bindWorkers(workers)
         val proofShares = clausalProofShares(scenario, profile, workers.map { it.label }, privateRebuildBudgetOnly)

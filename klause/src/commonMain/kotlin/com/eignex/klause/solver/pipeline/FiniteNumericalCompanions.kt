@@ -102,6 +102,19 @@ internal class FiniteNumericalCompanions private constructor(
     val incumbents = PortfolioIncumbents.exact(objective)
     var objectiveBound: SourceEvidence? = null
         private set
+    private var controlledReceiver: (() -> Unit)? = null
+    private val receiverMode = params.sourceInstalledCutoffAudit?.takeIf { it.startsWith("receiver/") && '|' in it }
+        ?.substringBefore('|')?.removePrefix("receiver/")
+        ?.takeIf { it in setOf("no-cut", "ordinary", "projection", "receipt", "prune") }
+
+    fun finishControlledReceiver() {
+        val mode = receiverMode ?: return
+        val receiver = controlledReceiver
+        controlledReceiver = null
+        if (receiver == null) println("FINITE_CUT_CONTROLLED_RECEIVER mode=$mode route=ProofUnavailable")
+        else receiver()
+    }
+
     private val completionSharing = if (params.sourceIncumbentCompletion && incumbentCompletionCheck != null)
         LinearIncumbentSharing() else null
     private val repairGuidance = if (completionSharing != null) LinearRepairGuidance() else null
@@ -234,7 +247,17 @@ internal class FiniteNumericalCompanions private constructor(
                 incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = repairGuidance,
                 gap = gap, useSourceGap = false).also { observer ->
                 limits.sourceInstalledCutoffAudit?.let {
-                    observer.auditInstalledCutoffs(it.removePrefix("@").split(';'), it.startsWith("@"))
+                    val mode = receiverMode
+                    val scopes = if (mode == null) it else it.substringAfter('|')
+                    observer.auditInstalledCutoffs(scopes.removePrefix("@").split(';'), scopes.startsWith("@"),
+                        mode?.let { selected ->
+                            { source, evidence, operand, projection ->
+                                controlledReceiver = {
+                                    controlledFiniteCutReplay(model, objective, source, evidence, operand,
+                                        limits.randomSeed, selected, projection)
+                                }
+                            }
+                        })
                 }
             }
             private var result: MinimizeResult? = null

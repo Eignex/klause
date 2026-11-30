@@ -1,0 +1,199 @@
+package com.eignex.klause.lp.optimization
+
+import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCoordinate
+import com.eignex.klause.solver.evidence.SourceDerivation
+import com.eignex.klause.solver.evidence.SourceEvidence
+import com.eignex.klause.solver.evidence.SourceInequality
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
+
+internal class RootCutCoverProjection(
+    query: LinearAuthorityQuery,
+    cancellation: ExecutionControl,
+    onCost: (Long, Long) -> Unit,
+    private val observe: (String, Long) -> Unit,
+) {
+    private val meter = AggregateMeter(LinearAuthorityAggregateLimits(), cancellation) { stage, amount ->
+        if (stage == "AggregateWork") {
+            onCost(amount, 0L)
+            observe("DenseFiniteProjectionWork", amount)
+        } else {
+            onCost(0L, amount)
+            observe("DenseFiniteProjectionAllocation", amount)
+        }
+    }
+    private val sides = CutConflictSides(query, meter, observe)
+    private val scope = query.context.scope
+    private var collected = false
+    private var stopped = false
+
+    fun project(cut: LinearAuthorityCut): SourceEvidence? {
+        if (stopped) return null
+        observe("DenseFiniteProjectionAttempts", 1L)
+        return try {
+            projectFunded(cut)
+        } catch (stop: AggregateStop) {
+            observe("DenseFiniteProjection" + stop.reason, 1L)
+            if (stop.reason != "ScalarLimit") stopped = true
+            null
+        }
+    }
+
+    private fun projectFunded(cut: LinearAuthorityCut): SourceEvidence? {
+        val row = cut.inequality
+        meter.reserve(1L + row.supportSize, 256L + row.supportSize * 160L)
+        val activity = row.coefficients
+        val integers = activity.entries.filter { it.key.kind == SourceCoordinate.Kind.Integer }
+        if (integers.isEmpty()) return null
+        // The strongest binary extremes maximize the chance of a short cover.
+        val retaining = if (integers.size <= 8) integers else integers.sortedWith { left, right ->
+            val leftSize = if (left.value < BigFraction.ZERO) left.value.negated() else left.value
+            val rightSize = if (right.value < BigFraction.ZERO) right.value.negated() else right.value
+            meter.arithmetic(leftSize, rightSize)
+            rightSize.compareTo(leftSize)
+        }.take(8)
+        val coefficients = retaining.associate { it.key to meter.number(it.value) }
+        if (!collected) {
+            sides.collect()
+            collected = true
+        }
+        var rhs = meter.number(row.rhs)
+        var strict = row.strict
+        val terms = arrayListOf(SourceDerivation.Combination.Term(BigFraction.ONE, cut.derivation))
+        for ((coordinate, coefficient) in activity) {
+            if (coordinate in coefficients) continue
+            meter.number(coefficient)
+            val side = sides.opposite(coordinate, needsLower = coefficient > BigFraction.ZERO)
+            if (side == null) {
+                observe("DenseFiniteProjectionMissing" + coordinate.kind + "Side", 1L)
+                return null
+            }
+            val weight = meter.multiply(coefficient.negated(), meter.number(side.coefficient.reciprocal()))
+            rhs = meter.add(rhs, meter.multiply(weight, side.rhs))
+            strict = strict || side.strict
+            terms += SourceDerivation.Combination.Term(weight, side.proof)
+        }
+        var extreme = BigFraction.ZERO
+        for (coefficient in coefficients.values) {
+            if (coefficient > BigFraction.ZERO) extreme = meter.add(extreme, coefficient)
+        }
+        meter.arithmetic(extreme, rhs)
+        if (extreme < rhs || (!strict && extreme == rhs)) {
+            observe("DenseFiniteProjectionNoCover", 1L)
+            return null
+        }
+        val scale = integerScale(coefficients.values, meter, { _, _ -> })
+        val normalized = coefficients.mapValues { (_, value) -> meter.multiply(value, scale) }
+        val scaledRhs = meter.multiply(rhs, scale)
+        val rounded = meter.number(if (strict) {
+            BigFraction.of(scaledRhs.ceilInteger(), BIG_ONE) - BigFraction.ONE
+        } else BigFraction.of(scaledRhs.negated().ceilInteger(), BIG_ONE).negated())
+        val combination = SourceDerivation.Combination(terms)
+        val scaled = if (scale == BigFraction.ONE) combination else SourceDerivation.Combination(
+            listOf(SourceDerivation.Combination.Term(scale, combination)))
+        val consequence = SourceClaim.Consequence(SourceInequality(normalized, rounded))
+        observe("DenseFiniteProjectionCovered", 1L)
+        return SourceEvidence(scope, consequence, SourceDerivation.IntegerRounding(scaled))
+    }
+}
+
+private class CutConflictSide(
+    val coefficient: BigFraction,
+    val rhs: BigFraction,
+    val value: BigFraction,
+    val strict: Boolean,
+    val proof: SourceDerivation,
+    val projected: Boolean = false,
+)
+
+private class CutConflictSides(
+    private val query: LinearAuthorityQuery,
+    private val meter: AggregateMeter,
+    private val observe: (String, Long) -> Unit,
+) {
+    private val lower = HashMap<SourceCoordinate, CutConflictSide>()
+    private val upper = HashMap<SourceCoordinate, CutConflictSide>()
+
+    fun collect() {
+        for ((id, entry) in query.cited.withIndex()) {
+            meter.reserve(1L)
+            if (id in query.inactive || id in query.cutFamilies || entry.first.supportSize != 1) continue
+            val row = entry.first
+            val coordinate = checkNotNull(row.singleCoordinate())
+            val coefficient = checkNotNull(row.coefficient(coordinate))
+            meter.number(coefficient)
+            meter.number(row.rhs)
+            meter.arithmetic(row.rhs, coefficient)
+            meter.reserve(1L, 128L)
+            val side = CutConflictSide(coefficient, row.rhs,
+                meter.number(row.rhs * coefficient.reciprocal()), row.strict, entry.second)
+            val sides = if (coefficient < BigFraction.ZERO) lower else upper
+            if (improves(side, sides[coordinate])) {
+                meter.reserve(1L, 64L)
+                sides[coordinate] = side
+            }
+        }
+    }
+
+    fun opposite(coordinate: SourceCoordinate, needsLower: Boolean): CutConflictSide? {
+        val sides = if (needsLower) lower else upper
+        sides[coordinate]?.let { return it }
+        var best: CutConflictSide? = null
+        for ((id, entry) in query.cited.withIndex()) {
+            meter.reserve(1L)
+            val row = entry.first
+            if (id in query.inactive || id in query.cutFamilies || row.supportSize !in 2..128) continue
+            val coefficient = row.coefficient(coordinate) ?: continue
+            meter.number(coefficient)
+            if ((coefficient < BigFraction.ZERO) != needsLower) continue
+            observe("SelectedCutBoundProjectionRows", 1L)
+            var residual = meter.number(row.rhs)
+            var strict = row.strict
+            meter.reserve(row.supportSize.toLong(), 256L + row.supportSize * 64L)
+            val terms = ArrayList<SourceDerivation.Combination.Term>()
+            terms += SourceDerivation.Combination.Term(BigFraction.ONE, entry.second)
+            val complete = row.forEachCoefficient { other, weight ->
+                meter.reserve(1L)
+                if (other == coordinate) return@forEachCoefficient true
+                meter.number(weight)
+                val side = (if (weight > BigFraction.ZERO) lower else upper)[other]
+                if (side == null || side.projected) {
+                    return@forEachCoefficient false
+                }
+                meter.arithmetic(weight, side.coefficient)
+                val multiplier = meter.number(weight.negated() * side.coefficient.reciprocal())
+                residual = meter.add(residual, meter.multiply(multiplier, side.rhs))
+                strict = strict || side.strict
+                terms += SourceDerivation.Combination.Term(multiplier, side.proof)
+                true
+            }
+            if (complete) {
+                meter.arithmetic(residual, coefficient)
+                val projected = CutConflictSide(coefficient, residual,
+                    meter.number(residual * coefficient.reciprocal()), strict,
+                    SourceDerivation.Combination(terms), projected = true)
+                observe("SelectedCutBoundProjectedSides", 1L)
+                if (improves(projected, best)) best = projected
+            }
+        }
+        if (best != null) {
+            meter.reserve(1L, 128L)
+            sides[coordinate] = best
+        }
+        return best
+    }
+
+    private fun improves(candidate: CutConflictSide, previous: CutConflictSide?): Boolean {
+        if (previous == null) return true
+        meter.arithmetic(candidate.value, previous.value)
+        val stronger = if (candidate.coefficient < BigFraction.ZERO) {
+            candidate.value > previous.value
+        } else {
+            candidate.value < previous.value
+        }
+        return stronger ||
+            (candidate.value == previous.value && candidate.strict && !previous.strict)
+    }
+}

@@ -59,6 +59,7 @@ class BacktrackSolver internal constructor(
     internal val lpSolveContext: LpSolveContext,
     private val nativeProjection: PropagationProblem? = null,
     internal val observeOrdinaryCutoffs: Boolean = false,
+    internal val controlledOrdinaryCutoff: ControlledOrdinaryCutoff? = null,
 ) : Solver<BacktrackParams>,
     Optimizer<BacktrackParams>,
     ResumableOptimizer<BacktrackParams>,

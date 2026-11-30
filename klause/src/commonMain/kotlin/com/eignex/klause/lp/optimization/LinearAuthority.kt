@@ -146,13 +146,17 @@ internal class LinearAuthority(
         val weights: List<BigFraction>,
     )
     private var cutoffReplayAtScope = false
+    private var cutoffReplayReceiver: FrozenCutoffReceiver? = null
     private var requestedCutoffScopes = emptyMap<String, String>()
     private val capturedCutoffScopes = linkedMapOf<String, CapturedCutoffScope>()
     private data class MaskCount(val firstIds: List<Int>, var rootQueries: Int = 0, var queries: Int = 0)
     private var installedMaskCensus: MutableMap<Set<Pair<CutFamily, SourceInequality>>, MaskCount>? = null
     private var omittedMasks = 0
 
-    internal fun auditInstalledCutoffs(scopes: List<String>, atScope: Boolean) {
+    internal fun auditInstalledCutoffs(
+        scopes: List<String>, atScope: Boolean,
+        receiver: FrozenCutoffReceiver? = null,
+    ) {
         require(scopes.size in 1..256 && scopes.all { it.isNotBlank() })
         if (scopes.singleOrNull() == "?") {
             installedMaskCensus = linkedMapOf()
@@ -160,6 +164,7 @@ internal class LinearAuthority(
         }
         cutoffReplayScopes = scopes.toList()
         cutoffReplayAtScope = atScope
+        cutoffReplayReceiver = receiver
         if (atScope) requestedCutoffScopes = scopes.associateBy { it.split(' ')[2] }
     }
 
@@ -222,7 +227,7 @@ internal class LinearAuthority(
             } else if (replay != null) {
                 val (root, family) = replay
                 println("FINITE_CUT_CUTOFF_CAPTURE root-mask")
-                InstalledCutCutoffReplay(root, family, stop, observe).inspect(cutoffReplayScopes)
+                InstalledCutCutoffReplay(root, family, stop, observe, cutoffReplayReceiver).inspect(cutoffReplayScopes)
                 restrictedReplay?.let { (restricted, restrictedFamily) ->
                     println("FINITE_CUT_CUTOFF_CAPTURE restricted-mask")
                     InstalledCutCutoffReplay(restricted, restrictedFamily, stop, observe)
@@ -233,6 +238,7 @@ internal class LinearAuthority(
             }
             println("FINITE_CUT_CUTOFF_AUDIT " + stages.entries.joinToString(" ") { "${it.key}=${it.value}" })
             cutoffReplayScopes = emptyList()
+            cutoffReplayReceiver = null
             capturedCutoffScopes.clear()
         }
     }
