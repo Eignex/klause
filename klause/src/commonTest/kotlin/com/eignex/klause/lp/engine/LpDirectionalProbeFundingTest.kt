@@ -186,6 +186,26 @@ class LpDirectionalProbeFundingTest {
     }
 
     @Test
+    fun `a gain query should decline before scanning when its first bound cannot fit`() {
+        val builder = LpBuilder()
+        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
+        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
+        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            .ownerWorkingModel())
+        RevisedSimplex(model).use { parent ->
+            assertNotNull(parent.solve())
+            val receipts = mutableListOf<LpProbeMetrics>()
+
+            val gains = parent.directionalGains(model, intArrayOf(0), longArrayOf(0), 64L,
+                ExecutionControl.Never, observe = receipts::add)
+
+            assertNull(gains)
+            assertEquals(LpProbeDecline.ALLOWANCE, receipts.last().decline)
+            assertEquals(0L, receipts.sumOf { it.work })
+        }
+    }
+
+    @Test
     fun `private query work stays within each positive grant`() {
         for (rowScale in listOf(1L, 1_000_000L)) {
             val builder = LpBuilder()

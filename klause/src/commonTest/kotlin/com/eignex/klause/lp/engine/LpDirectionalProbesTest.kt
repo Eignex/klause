@@ -793,6 +793,7 @@ class LpDirectionalProbesTest {
                 var work = 0L
                 var completed = 0
                 var decline: LpProbeDecline? = null
+                val grant = 250L
 
                 val observe: (LpProbeMetrics) -> Unit = {
                     work += it.work
@@ -801,12 +802,12 @@ class LpDirectionalProbesTest {
                 }
                 val gains = if (valueMode) {
                     solver.directionalValues(LpProbeSource(model, point.basis), intArrayOf(0, 1), longArrayOf(0, 0),
-                        100L, ExecutionControl.Never, observe)
+                        grant, ExecutionControl.Never, observe)
                 } else solver.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0),
-                    100L, ExecutionControl.Never, observe = observe)
+                    grant, ExecutionControl.Never, observe = observe)
 
                 assertNull(gains)
-                assertTrue(work in 1L..100L)
+                assertTrue(work in 1L..grant)
                 assertEquals(0, completed)
                 assertEquals(LpProbeDecline.ALLOWANCE, decline)
                 assertEquals(4.5, assertNotNull(solver.resolveBounds()).objective, 1e-7)

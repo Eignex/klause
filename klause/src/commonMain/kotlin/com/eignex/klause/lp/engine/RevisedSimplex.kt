@@ -2304,7 +2304,9 @@ internal class RevisedSimplex(
         }
         val factorCopy = probeFactorCopy()
         val scan = 2L * numVars + m + 1L + columns.size + if (factorCopy != null) m.toLong() else 0L
-        if (scan >= allowance) return decline(LpProbeDecline.ALLOWANCE)
+        if (scan >= allowance || state.minimumProbeBoundWork() > allowance - scan) {
+            return decline(LpProbeDecline.ALLOWANCE)
+        }
         observe(LpProbeMetrics(scan, 0L, 0))
         val parentObjective = probeObjective(token) ?: return decline(
             if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.NO_OPTIMUM,
