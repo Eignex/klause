@@ -130,11 +130,13 @@ class LinearProofLearningTest {
 
     @Test
     fun `an objective bound should be used only under a compatible incumbent cutoff`() {
-        val local = SourceProofContext(scope, setOf(x, y), emptyMap(), mapOf(x to one))
+        val local = SourceProofContext(scope, setOf(x, y),
+            mapOf("lower" to SourcePremise(SourceInequality(mapOf(y to BigFraction.MINUS_ONE), zero))),
+            mapOf(x to one, y to one))
         val policy = learning(local)
         val condition = scope.condition.bound(x, one, upper = false).bound(y, zero, upper = true)
         val claim = SourceClaim.Bound(SourceValue.Rational(one))
-        val derivation = LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))
+        val derivation = cutoffWithLowerPremise()
         policy.retain(SourceEvidence(scope.copy(condition = condition), claim, derivation))
 
         val region = scope.condition.bound(x, one, upper = false)
@@ -149,6 +151,33 @@ class LinearProofLearningTest {
         assertNull(policy.find(region) { BigFraction.ofLong(2) })
         assertNull(policy.find(region) { null })
     }
+
+    @Test
+    fun `cutoff retention should not pay for unused premise support`() {
+        val z = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
+        val condition = scope.condition.bound(x, one, upper = false).bound(y, zero, upper = true)
+        val evidence = SourceEvidence(scope.copy(condition = condition), SourceClaim.Bound(SourceValue.Rational(one)),
+            cutoffWithLowerPremise())
+        val costs = listOf(listOf(y), listOf(y, z)).map { support ->
+            val lower = SourceInequality(support.associateWith { BigFraction.MINUS_ONE }, zero)
+            val local = SourceProofContext(scope, setOf(x, y, z), mapOf("lower" to SourcePremise(lower)),
+                (support + x).associateWith { one })
+            val policy = learning(local)
+
+            policy.retain(evidence)
+
+            assertEquals(1L, policy.observations().getValue("numericalProofLearningCutoffIndexedEntries"))
+            policy.observations().getValue("numericalProofLearningCutoffReductionWork")
+        }
+
+        assertEquals(costs[0], costs[1])
+    }
+
+    private fun cutoffWithLowerPremise(): LinearPinnedObjective =
+        LinearPinnedObjective(SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(one, SourceDerivation.Premise("lower")),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(x, upper = false)),
+        )))
 
     @Test
     fun `a failed learned proof lookup should charge one pass over the candidate scope`() {

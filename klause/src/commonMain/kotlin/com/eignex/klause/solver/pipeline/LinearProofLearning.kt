@@ -137,10 +137,11 @@ internal class LinearProofLearning(
         if (entry.rejected) return false
         val reduced = entry.unchecked ?: return true
         val proof = entry.proof
-        val shape = 1L + 3L * source.coordinateCount + reduced.premiseWork
+        val premises = reduced.capture(source, ::pay) ?: return false
+        val shape = 1L + 3L * source.coordinateCount + premises.work
         if (!pay(shape, 48L * shape)) return false
         observe("numericalProofLearningScopeChecks")
-        val projection = SourceProofContext(proof.scope, source.coordinates, reduced.premises,
+        val projection = SourceProofContext(proof.scope, source.coordinates, premises.rows,
             source.objective.takeIf { source.affineObjectiveAvailable }, source.objectiveConstant,
             semantics = source.semantics).withLinearAuthority()
         val maxPolls = minOf(4_096L, funding.availableWork / 8L)
