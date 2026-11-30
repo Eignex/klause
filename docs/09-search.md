@@ -256,6 +256,9 @@ An infeasibility unit can retain a trail reason whose active named bounds,
 opening conditions and excluded alternative imply the checked proof scope.
 The traversal uses the full named prefix if these bounds cannot establish
 the scope, and checks that each cited literal is active on replay.
+The invocation reuses the source-session names when the same integer coordinate
+and threshold appear in different queued regions. The names carry the exact
+complementary predicates and remain valid across backtracking.
 
 Opt-in numerical refutation propagation names integer alternatives with source-bound
 atoms. At a Boolean-complete prefix, one missing integral restriction in a retained
