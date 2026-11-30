@@ -98,11 +98,13 @@ class Encoder(
 
     internal fun remapped(mapping: VarRemap): Encoder {
         if (integerConditions.isEmpty() && booleanConditions.isEmpty()) return this
-        return Encoder(support,
-            integerConditions.map { requireNotNull(mapping.int(it)) { "removed encoding condition" } },
-            booleanConditions.mapKeys { requireNotNull(mapping.bool(it.key)) { "removed encoding condition" } },
-            installer,
-        )
+        val integers = integerConditions.map { id ->
+            mapping.int(id) ?: return Encoder(EncoderSupport.UNSUPPORTED)
+        }
+        val booleans = booleanConditions.mapKeys { (id, _) ->
+            mapping.bool(id) ?: return Encoder(EncoderSupport.UNSUPPORTED)
+        }
+        return Encoder(support, integers, booleans, installer)
     }
 
     /** Whether this descriptor enforces the unconditioned source relation. */

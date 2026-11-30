@@ -8,6 +8,7 @@ import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
 import com.eignex.klause.lp.engine.Cut
+import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.FarkasRoute
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -524,7 +525,7 @@ internal fun LpEngine.sparseSafePrune(
             if (fresh.isEmpty() || cutCancellation()) break
             recordSearchCuts(fresh, boundRes.primal, boundRel, session)
             for (c in fresh) {
-                if (!c.global) {
+                if (!c.global && c.family != CutFamily.SCHEDULING_COMPLETION) {
                     SourceCut.fromCut(c, boundRel).orNull()?.let(localCuts::add)
                 }
             }

@@ -1,7 +1,9 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.util.runtime.identityHash
@@ -93,21 +95,21 @@ internal class MpsSourceNumbers(
         return MpsSourceNumbers(nextVariables, nextCoefficients, nextBounds, nextObjective, nextConstant, nextRanges)
             .attachedTo(objective, variables, constraints)
     }
+}
 
-    companion object {
-        fun ieee(
-            objective: MpsObjective,
-            variables: List<MpsVar>,
-            constraints: List<MpsConstraint>,
-        ): MpsSourceNumbers = MpsSourceNumbers(
-            variables.map { variable ->
-                variable.lower.toVariableLowerSource() to variable.upper.toVariableUpperSource()
-            },
-            constraints.map { row -> row.coeffs.map(MpsSourceNumber::ieee) },
-            constraints.map { row -> row.lower.toRowBoundSource() to row.upper.toRowBoundSource() },
-            objective.coeffs.map(MpsSourceNumber::ieee),
-            MpsSourceNumber.ieee(objective.constant),
-        ).attachedTo(objective, variables, constraints)
+internal enum class MpsRangeOrigin { IMPLICIT, PARSED, LITERAL }
+
+internal class MpsBinaryRanges(variables: List<MpsVar>, private val origins: List<MpsRangeOrigin>) {
+    private val variables = variables.toList()
+
+    operator fun get(index: Int): MpsRangeOrigin = origins[index]
+
+    fun reconciled(variables: List<MpsVar>): MpsBinaryRanges {
+        if (variables.size == this.variables.size && variables.indices.all { variables[it] === this.variables[it] }) {
+            return this
+        }
+        val sources = variables.sourceIndicesIn(this.variables)
+        return MpsBinaryRanges(variables, sources.map { origins.getOrElse(it) { MpsRangeOrigin.LITERAL } })
     }
 }
 
@@ -172,17 +174,17 @@ private class MpsEntryIdentity(private val entry: Any) {
 private fun DoubleArray.rawBitsEqual(bits: LongArray): Boolean =
     size == bits.size && indices.all { this[it].toRawBits() == bits[it] }
 
-private fun Double?.toVariableLowerSource(): MpsSourceNumber? = when (this) {
+internal fun Double?.toVariableLowerSource(): MpsSourceNumber? = when (this) {
     null, Double.NEGATIVE_INFINITY -> null
     else -> MpsSourceNumber.ieee(this, literalBound = true)
 }
 
-private fun Double?.toVariableUpperSource(): MpsSourceNumber? = when (this) {
+internal fun Double?.toVariableUpperSource(): MpsSourceNumber? = when (this) {
     null, Double.POSITIVE_INFINITY -> null
     else -> MpsSourceNumber.ieee(this, literalBound = true)
 }
 
-private fun Double?.toRowBoundSource(): MpsSourceNumber? = when {
+internal fun Double?.toRowBoundSource(): MpsSourceNumber? = when {
     this == null || isInfinite() -> null
     else -> MpsSourceNumber.ieee(this)
 }
@@ -249,7 +251,7 @@ class MpsModel(
     /** Linear rows. */
     val constraints: List<MpsConstraint>,
     /** Declared source policy, resolved with caller overrides before lowering. */
-    val semantics: SourceSemantics = mpsSemantics.copy(numericAuthority = NumericAuthority.BINARY64_LITERALS),
+    val semantics: SourceSemantics = mpsSemantics,
 ) {
     init {
         require(semantics.format == SourceFormat.MPS) { "MPS requires MPS source semantics" }
@@ -266,13 +268,33 @@ class MpsModel(
     }
 
     private var parsedSourceNumbers: MpsSourceNumbers? = null
+    private var binaryRanges: MpsBinaryRanges? = null
+    private var parseOverrides: SemanticOverrides? = null
 
-    internal fun sourceNumbers(): MpsSourceNumbers {
-        val current = (parsedSourceNumbers ?: MpsSourceNumbers.ieee(objective, variables, constraints))
-            .reconciled(objective, variables, constraints)
+    internal val captureOverrides: SemanticOverrides get() = parseOverrides ?: SemanticOverrides()
+
+    internal fun resolveCapture(overrides: SemanticOverrides): EffectiveSourceSemantics =
+        semantics.resolve(overrides).also { policy ->
+            require(parseOverrides == null || policy.relaxesFeasibility == (parsedSourceNumbers == null)) {
+                "MPS capture changes feasibility tolerance mode; reparse with the requested SemanticOverrides"
+            }
+        }
+
+    internal fun sourceNumbers(): MpsSourceNumbers? {
+        val current = parsedSourceNumbers?.reconciled(objective, variables, constraints)
         parsedSourceNumbers = current
         return current
     }
+
+    internal fun sourceBinaryRanges(): MpsBinaryRanges? {
+        val current = binaryRanges?.reconciled(variables)
+        binaryRanges = current
+        return current
+    }
+
+    internal fun withParseOverrides(overrides: SemanticOverrides): MpsModel = apply { parseOverrides = overrides }
+
+    internal fun withBinaryRanges(ranges: MpsBinaryRanges): MpsModel = apply { binaryRanges = ranges }
 
     internal fun withSourceNumbers(source: MpsSourceNumbers): MpsModel = apply {
         check(parsedSourceNumbers == null) { "MPS source authority is already attached" }
@@ -292,8 +314,14 @@ class MpsModel(
         constraints: List<MpsConstraint> = this.constraints,
         semantics: SourceSemantics = this.semantics,
     ): MpsModel {
-        val source = sourceNumbers().reconciled(objective, variables, constraints)
-        return MpsModel(name, sense, objective, variables, constraints, semantics).withSourceNumbers(source)
+        require(parseOverrides == null || semantics.numericAuthority == this.semantics.numericAuthority) {
+            "MPS copy cannot change parsed numeric authority; reparse with the requested SemanticOverrides"
+        }
+        val copy = MpsModel(name, sense, objective, variables, constraints, semantics)
+        sourceNumbers()?.reconciled(objective, variables, constraints)?.let(copy::withSourceNumbers)
+        sourceBinaryRanges()?.reconciled(variables)?.let(copy::withBinaryRanges)
+        parseOverrides?.let(copy::withParseOverrides)
+        return copy
     }
 
     operator fun component1(): String = name
@@ -304,7 +332,8 @@ class MpsModel(
 
     override fun equals(other: Any?): Boolean = other is MpsModel &&
         name == other.name && sense == other.sense && objective == other.objective &&
-        variables == other.variables && constraints == other.constraints && semantics == other.semantics
+        variables == other.variables && constraints == other.constraints && semantics == other.semantics &&
+        captureOverrides == other.captureOverrides
 
     override fun hashCode(): Int {
         var result = name.hashCode()
@@ -312,7 +341,8 @@ class MpsModel(
         result = 31 * result + objective.hashCode()
         result = 31 * result + variables.hashCode()
         result = 31 * result + constraints.hashCode()
-        return 31 * result + semantics.hashCode()
+        result = 31 * result + semantics.hashCode()
+        return 31 * result + captureOverrides.hashCode()
     }
 
     override fun toString(): String =

@@ -47,8 +47,7 @@ internal fun ExactRealExpression.exactRealText(): String {
             continue
         }
         text[node] = when (node) {
-            is ExactRealExpression.Algebraic -> node.value.rational?.toString()
-                ?: "root(${node.value.rootIndex};[${node.value.definingCoefficients.joinToString(",")}])"
+            is ExactRealExpression.Algebraic -> node.value.toExactString()
             ExactRealExpression.Pi -> "pi"
             is ExactRealExpression.Function -> "${node.function.name.lowercase()}(${text.getValue(node.argument)})"
             is ExactRealExpression.Sum -> "sum(${children.joinToString(",") { text.getValue(it) }})"

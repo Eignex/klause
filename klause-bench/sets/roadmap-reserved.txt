@@ -30,3 +30,11 @@ klause-generated-4651-v1/thermal-duty
 # #3828 owns these generated source families and their related encodings.
 klause-generated-3828-v1/folio-lines
 klause-generated-3828-v1/district-spectrum
+
+# #4652 owns these branching confirmation families and their related encodings.
+klause-generated-4652-v1/harbor-slotting
+klause-generated-4652-v1/coolant-delivery
+
+# #4653 owns these proof-learning confirmation families and their related encodings.
+klause-generated-4653-v1/relay-budget
+klause-generated-4653-v1/storage-reservation

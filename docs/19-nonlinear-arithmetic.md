@@ -139,11 +139,11 @@ expression DAG with exact rational and algebraic arithmetic; a stop or
 representation decline withholds the witness. Rounding selects proposals; it never
 replaces an exact coordinate.
 
-Only a completed real-relaxation refutation, an empty intersection of proved
-bounds, an empty admitted integer root set or a completed empty residue system
-refutes the whole source. Each applies
-within the caller's Boolean and numeric assumptions. No finite-box exhaustion,
-including exhaustion of nonempty root sets, claims UNSAT.
+Only a completed real-relaxation refutation, an infeasible certified envelope, an
+empty intersection of proved bounds, an empty admitted integer root set, a completed
+empty residue system or an integer-owned Boolean reduction to false refutes the
+whole source. Each applies within the caller's Boolean and numeric assumptions. No
+finite-box exhaustion, including exhaustion of nonempty root sets, claims UNSAT.
 
 With a finite peer, shared traversal can refute the source when every finite
 branch has a proof under its own conditions. An undecided nonlinear completion
@@ -163,6 +163,10 @@ into `i <= k` and `i >= k + 1`. An integral attained real minimum closes its nod
 Bounds prune only against checked incumbents, and pruning supplies no learned
 clause. Exhaustion publishes an optimum, unattained limit or refutation; a stopped
 branch withholds these claims.
+
+An open-integer worker retains an unfinished exact objective image before
+committing the decision that requested it. A scheduling pause preserves that
+assertion and its work, and a local undecided check leaves its sibling eligible.
 
 Resumable traversal forwards its containing deadline and work meter to the shared
 session. Clause maintenance and arithmetic completion debit that same cumulative
@@ -389,6 +393,9 @@ request, finite projection and polynomial formula. Complete CP traversal visits
 every finite assignment and completes its continuous objective exactly; branch
 optima and unattained limits combine in objective order. An unknown branch
 withholds global claims, while one checked unbounded branch proves unboundedness.
+Complete finite traversal retains an unfinished objective image at the same
+assignment between scheduling slices. The native work ledger charges each stage
+and the slice accounts for completed arithmetic work.
 LS and ALNS repair neighborhoods by finite enumeration with exact continuous
 completion. Finite and open-integer quadratic workers compose
 `QuadraticWorkerRuntime` for retained handles, transient publication callbacks,
@@ -444,8 +451,9 @@ describes.
 `QfNraParams.maximumWork` is nullable for unlimited work; zero prevents entry. One
 counted scope spans normalization, probing, projection, lifting, Boolean search and
 the final poll. A stop returns `Unknown` with its reason, never a partial verdict.
-Kernel allocation caps (65,536 dense coefficients and 262,144 matrix cells by
-default) return `Unknown(ResourceLimit)`; see
+Kernel allocation ceilings and unrepresentable dimensions can return
+`Unknown(ResourceLimit)` when they block a required operation. Exact Sylvester
+storage grows with funded elimination updates. See
 [kernel resources](22-exact-arithmetic.md#invocation-resources). A complete
 portfolio worker keeps its root preparation between slices; see
 [portfolio preparation](15-portfolio-scheduling.md#polynomial-root-preparation).
@@ -462,6 +470,24 @@ A conditioned invocation keeps its allowance across queries. A completed witness
 can be reused for a later Boolean-only condition after a charged scan confirms
 every pin; no refutation is reused across conditions. Published algebraic scalars
 outlive the invocation.
+
+A reduced candidate stays with its search snapshot through reconstruction and
+the exact recheck. The caller's remaining work and stop token govern that check.
+Publication waits for completion. An LP point that already passes the source check
+survives a local centering refusal. For quadratic results, final publication can
+reuse the original-source check for the same reduced incumbent. Acceptance of the
+point and authority for an objective bound are checked separately.
+
+Original-source publication retains reconstructed coordinates, completed rounding
+splits and the current neighboring-point traversal between advances. Checks of
+binary64 and decimal coordinates use the same work allowance as reconstruction.
+The optional neighboring-point search has a local stop so recovery can seek a
+different exact point. Its attempts still debit the containing allowance.
+
+Projected source checking retains the completion of any private coordinates
+under the same allowance as the surrounding check. Objective-image traversal
+retains the projection, current fibre and point awaiting exact acceptance. A
+closed check releases the nested query and its scoped relaxation.
 
 ### Implementation
 
@@ -679,7 +705,13 @@ it or every region of an exhaustive split has been refuted.
 
 The exact polynomial kernel also checks mandatory source conjuncts and signed
 polynomial predicates from the active Boolean region. It supplies algebraic
-witnesses and can refute a scope. LP points and rational proposals undergo symbolic repairs. For a
+witnesses and can refute a scope. The source-wide and regional polynomial cursors
+advance alongside the LP search under the same containing allowance. A regional
+cursor retains its premises across LP refinements. If refinement ends without a
+refutation, it advances alongside the later Boolean regions. An LP window that
+reaches a representation limit leaves its regional polynomial cursor available.
+LP points and rational
+proposals undergo symbolic repairs. For a
 conjunctive equality with a variable, or a function of a variable, on one side, the
 repair assigns that variable the exact value of the other side, through the inverse
 function where needed. These proposals carry no refutation authority; each point
@@ -707,19 +739,25 @@ encodings for the remaining real-valued relations in the function formula.
 selection coordinates belong to completion and are excluded from the witness.
 Preparation checks the full encoding scope before installing its relations.
 
-All integer declarations in this composition require finite bounds. Native global
-propagators need no arithmetic encoding. Backtracking combines them with
-`TranscendentalSearchComponent`, whose query conditions follow propagated bounds
-and retraction. A feasible leaf requires fixed native integers and Booleans.
-Local search checks the native point and pins every discrete coordinate before
-function completion; ALNS uses those same checks in finite repair and improvement.
-Each portfolio worker owns its service, with the containing native allowance shared
-across workers. Candidate refutations cannot establish a global refutation.
+Bounded integers enter the compact finite projection with their declared value sets.
+An integer with an open side stays with arithmetic, which enforces its declared
+sides and exact integrality. Native global propagators need no arithmetic
+encoding when all their coordinates belong to the finite projection. Any factor
+that reads an open coordinate needs a complete arithmetic encoding.
 
-Unsupported real factors carry their canonical factor index in the decline.
-Open finite-peer integers and resource
-interruption have separate preparation causes. Native formula execution without a
-finite peer retains its unrestricted integer semantics.
+Backtracking combines the finite propagators with `TranscendentalSearchComponent`,
+whose query conditions follow propagated bounds and retraction. A feasible leaf
+requires fixed finite integers and Booleans. Local search checks the native point
+and pins these coordinates before function completion. ALNS uses the same scope
+for finite repair and improvement. Source assumptions apply in the owning
+coordinate space, and publication restores the original declaration order.
+Each portfolio worker owns its service, with the containing native allowance shared
+across workers. An undecided required completion withholds exhaustion. Candidate
+refutations cannot establish a global refutation.
+
+Unsupported factors carry their canonical factor index in the decline. A factor
+that requires a finite domain for an open integer and resource interruption have
+separate preparation causes.
 
 #### Objective descent
 

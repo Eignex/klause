@@ -118,8 +118,8 @@ declared domains stay intact. Tuple exceptions and tuple reification attributes
 are unsupported and raise `UnsupportedXcsp3Exception`.
 
 Scalar `allDifferent` retains one native relation, including excepted values and
-wide finite domains. Matrix rows and columns use the same span-independent path;
-fewer than two positions impose no constraint.
+wide finite domains. Matrix rows and columns use the same span-independent path.
+A single position imposes no constraint, and an empty list or matrix is rejected.
 
 ### Expressions and selection
 
@@ -543,7 +543,8 @@ zero tolerance requires the exact defining relation and bound together.
 Exact coordinates are emitted as `% klause-exact:` comments beside
 MiniZinc-compatible decimal assignments. Rational coordinates retain their fraction;
 irrational coordinates use `root(index;[c0,c1,...])`, naming the selected real root
-of the rational polynomial in ascending coefficient order. Under a positive feasibility
+of the rational polynomial in ascending coefficient order. High-degree definitions
+use `root(index;{degree:coefficient,...})` with nonzero terms. Under a positive feasibility
 tolerance, decimal assignments are checked jointly against all source real declarations
 and relations, both as binary64 values and as exact decimal text. If nearest rounding
 fails, the writer tries adjacent binary64 values within a bounded publication allowance;

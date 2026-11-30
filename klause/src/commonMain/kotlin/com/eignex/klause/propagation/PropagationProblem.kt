@@ -1,13 +1,17 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.scheduling.Diffn
+import com.eignex.klause.factor.scheduling.DiffnPropagator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.isClausal
 import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntObjectMap
 
 /**
  * Propagation-engine projection of an immutable `Problem`. It owns the propagator table and every
@@ -16,9 +20,11 @@ import com.eignex.util.collections.IntHashSet
 class PropagationProblem private constructor(
     /** Immutable model data compiled by this projection. */
     val problem: Problem,
-    preparedPropagators: Array<out Propagator>?,
+    private val preparedPropagators: Array<out Propagator>?,
     private val preparedIndexes: PropagationIndexes? = null,
     internal val selection: PreparedFactorProjections? = null,
+    private val retainAffineEnds: Boolean = true,
+    private val preparedLinkedDiffnBoxes: LinkedDiffnBoxes? = null,
 ) {
     /** Construct a private propagation projection over [problem]. */
     constructor(problem: Problem) : this(problem, null, null, (problem as? BakedProblem)?.factorProjections)
@@ -46,16 +52,22 @@ class PropagationProblem private constructor(
     val isNativeSatEligible: Boolean = (selection?.nativePropagation != false) &&
         (preparedIndexes?.nativeEligible ?: problem.isClausal())
 
-    /** One propagator per model factor, materialized only by consumers of the general CP lane. */
-    val propagators: Array<out Propagator> by lazy {
-        preparedPropagators ?: run {
-            val preparation = FactorProjectionPreparation()
-            Array(problem.numFactors) {
-                selection?.propagator(it, preparation)
-                    ?: problem.factors[it].propagatorProjection(preparation)
+    private val compiled by lazy {
+        val preparation = FactorProjectionPreparation(problem.takeIf { retainAffineEnds })
+        val linkedDiffnBoxes = LinkedDiffnBoxes()
+        val propagators = Array(problem.numFactors) {
+            val propagator = selection?.propagator(it, preparation)
+                ?: problem.factors[it].propagatorProjection(preparation)
+            if (propagator is DiffnPropagator) {
+                propagator.forEachLinkedEnd { variable, box -> linkedDiffnBoxes.add(variable, propagator, box) }
             }
+            propagator
         }
+        Compiled(propagators, linkedDiffnBoxes)
     }
+
+    /** One propagator per model factor, materialized only by consumers of the general CP lane. */
+    val propagators: Array<out Propagator> get() = preparedPropagators ?: compiled.propagators
 
     private val boolOccurrenceIndex = lazy {
         preparedIndexes?.boolOccurrences ?: run {
@@ -139,20 +151,54 @@ class PropagationProblem private constructor(
 
     internal val unreadColumns: LeafColumns? by lazy { unreadColumnsOf(problem) }
 
+    private class Compiled(val propagators: Array<Propagator>, val linkedDiffnBoxes: LinkedDiffnBoxes)
+
+    private class LinkedDiffnBoxes {
+        private class Box(val propagator: DiffnPropagator, val index: Int)
+
+        private var byEnd: MutableIntObjectMap<MutableList<Box>>? = null
+
+        fun add(variable: Int, propagator: DiffnPropagator, box: Int) {
+            val index = byEnd ?: MutableIntObjectMap<MutableList<Box>>().also { byEnd = it }
+            val boxes = index[variable] ?: ArrayList<Box>().also { index.put(variable, it) }
+            boxes.add(Box(propagator, box))
+        }
+
+        fun hasPositiveArea(state: PropagationState, variable: Int): Boolean =
+            byEnd?.get(variable)?.any { it.propagator.hasPositiveArea(state, it.index) } == true
+    }
+
+    internal fun hasPositiveLinkedDiffnEnd(state: PropagationState, variable: Int): Boolean =
+        (preparedLinkedDiffnBoxes ?: compiled.linkedDiffnBoxes).hasPositiveArea(state, variable)
+
     internal val clauseArena: ClauseArena by lazy { ClauseArena.of(problem) }
 
     internal companion object {
+        fun forMutablePresolve(problem: BakedProblem): PropagationProblem =
+            PropagationProblem(problem, null, selection = problem.factorProjections, retainAffineEnds = false)
+
         fun preparation(
             problem: Problem,
             selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
         ): Iterator<PropagationProblem?> = sequence {
             selection?.requireSource(problem)
-            val preparation = FactorProjectionPreparation()
+            val preparation = FactorProjectionPreparation(problem)
             val propagators = arrayOfNulls<Propagator>(problem.numFactors)
+            val linkedDiffnBoxes = LinkedDiffnBoxes()
             yield(null)
             for (fid in propagators.indices) {
-                propagators[fid] = selection?.propagator(fid, preparation)
-                    ?: problem.factors[fid].propagatorProjection(preparation)
+                val factor = problem.factors[fid]
+                if ((factor is Diffn && factor.varSize) || (factor is DifferenceSystem && !factor.privateVertices)) {
+                    for (step in preparation.prepareDiffnEndIndex()) yield(null)
+                }
+                val propagator = selection?.propagator(fid, preparation)
+                    ?: factor.propagatorProjection(preparation)
+                propagators[fid] = propagator
+                if (propagator is DiffnPropagator) {
+                    propagator.forEachLinkedEnd { variable, box ->
+                        linkedDiffnBoxes.add(variable, propagator, box)
+                    }
+                }
                 if ((fid + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
             @Suppress("UNCHECKED_CAST")
@@ -162,7 +208,8 @@ class PropagationProblem private constructor(
                 if (next != null) indexes = next
                 yield(null)
             }
-            yield(PropagationProblem(problem, ready, checkNotNull(indexes), selection))
+            yield(PropagationProblem(problem, ready, checkNotNull(indexes), selection,
+                preparedLinkedDiffnBoxes = linkedDiffnBoxes))
         }.iterator()
     }
 

@@ -70,8 +70,8 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
         revCap = r
         if (variableCounts) {
             coverResidual =
-                GccCoverResidual.create(state, replay.supply.size, replay.minimum.size, replay.aboveMinimum[0])
-                    ?.also { it.initialize(this, choices) }
+                GccCoverResidual.create(state, replay.supply.size, replay.minimum.size, replay.aboveMinimum[0], choices)
+                    ?.also { it.initialize(this) }
         }
     }
 
@@ -105,11 +105,11 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
 
     // Repair a displaced unit along a residual cycle. Bulk displacement uses the blocking-flow
     // solve instead of searching the graph separately for each unit.
-    fun setCapacity(edge: Int, capacity: Int): Boolean {
+    fun setCapacity(edge: Int, capacity: Int, fullFlow: GccAssignmentReplay?): Boolean {
         val reverse = edge xor 1
         var carried = capGet(reverse)
         if (carried > capacity) {
-            if (carried - capacity > 1 || !rerouteUnit(edgeTo[reverse], edgeTo[edge], edge)) return false
+            if (carried - capacity > 1 || !rerouteUnit(edge, fullFlow)) return false
             carried = capacity
             capSet(reverse, capacity)
         }
@@ -117,20 +117,37 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
         return true
     }
 
-    private fun rerouteUnit(s: Int, t: Int, ex: Int): Boolean {
-        val parent = parentEdge
+    private fun prepareRepair(source: Int) {
         var from = 0
         while (from < numNodes) {
             val count = minOf(numNodes - from, REPAIR_POLL_INTERVAL)
             work.checkNow(count)
-            parent.fill(-1, from, from + count)
+            parentEdge.fill(-1, from, from + count)
             from += count
         }
-        parent[s] = -2
+        parentEdge[source] = -2
+    }
+
+    private fun rerouteUnit(edge: Int, fullFlow: GccAssignmentReplay?): Boolean {
+        val source = edgeTo[edge xor 1]
+        val target = edgeTo[edge]
+        prepareRepair(source)
+        val cover = coverResidual
+        val found = if (cover != null && fullFlow != null) {
+            cover.findRepair(this, fullFlow, source, target, edge, parentEdge, bfsQueue, work)
+        } else {
+            findGraphRepair(source, target, edge)
+        }
+        if (found) pushRepairPath(source, target)
+        return found
+    }
+
+    private fun findGraphRepair(source: Int, target: Int, excluded: Int): Boolean {
+        val parent = parentEdge
         val q = bfsQueue
         var h = 0
         var tl = 0
-        q[tl++] = s
+        q[tl++] = source
         var found = false
         var inspected = 0
         while (h < tl && !found) {
@@ -142,11 +159,11 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
                     inspected = 0
                 }
                 val e = neigh[k]
-                if (e == ex || e == (ex xor 1)) continue
+                if (e == excluded || e == (excluded xor 1)) continue
                 val v = edgeTo[e]
                 if (parent[v] != -1 || capGet(e) <= 0) continue
                 parent[v] = e
-                if (v == t) {
+                if (v == target) {
                     found = true
                     break
                 }
@@ -154,15 +171,17 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
             }
         }
         if (inspected > 0) work.checkNow(inspected)
-        if (!found) return false
+        return found
+    }
+
+    private fun pushRepairPath(source: Int, target: Int) {
         // The search is read-only. Applying its cycle must leave every residual pair in balance.
-        var cur = t
-        while (cur != s) {
-            val e = parent[cur]
+        var cur = target
+        while (cur != source) {
+            val e = parentEdge[cur]
             push(e, 1)
             cur = edgeTo[e xor 1]
         }
-        return true
     }
 
     fun seedAssignment(replay: GccAssignmentReplay, variable: Int, value: Int, choice: Int) {
@@ -180,6 +199,28 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
         }
         push(supply, 1)
         push(choice, 1)
+    }
+
+    fun withdrawChoice(replay: GccAssignmentReplay, variable: Int, value: Int, choice: Int) {
+        val reverse = choice xor 1
+        if (capGet(reverse) > 0) {
+            val surplus = replay.aboveMinimum[value] xor 1
+            // Removing a complete path keeps the remaining flow feasible at its reduced value.
+            if (capGet(surplus) > 0) {
+                push(surplus, 1)
+                push(replay.remainingTotal xor 1, 1)
+            } else {
+                push(replay.minimum[value] xor 1, 1)
+            }
+            push(replay.supply[variable] xor 1, 1)
+            capSet(reverse, 0)
+        }
+        blockUnassignedChoice(variable, value, choice)
+    }
+
+    fun blockUnassignedChoice(variable: Int, value: Int, choice: Int) {
+        capSet(choice, 0)
+        coverResidual?.exclude(variable, value)
     }
 
     private fun push(edge: Int, amount: Int) {
@@ -233,23 +274,25 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
     // residual-SCC filtering that reads the result.
     // Dinitz, "Algorithm for solution of a problem of maximum flow in networks with power estimation",
     // Soviet Math. Doklady 11, 1970.
-    fun maxFlow(source: Int, sink: Int): Int {
+    fun maxFlow(source: Int, sink: Int, required: Int, repairing: Boolean): Int {
         var total = 0
         val srcAdj = adj[source]
         for (k in 0 until srcAdj.size) total += flowOf(srcAdj[k])
         val level = this.level
         val iter = edgeIter
         val queue = bfsQueue
-        while (true) {
+        while (total < required) {
             level.fill(-1, 0, numNodes)
             level[source] = 0
             var qHead = 0
             var qTail = 0
             queue[qTail++] = source
-            while (qHead < qTail) {
+            // By the first sink discovery, every vertex in the preceding layer has a level.
+            while (qHead < qTail && level[sink] < 0) {
                 val u = queue[qHead++]
                 val neigh = adj[u]
                 for (k in 0 until neigh.size) {
+                    if (repairing) work.check()
                     val eIdx = neigh[k]
                     if (capGet(eIdx) <= 0) continue
                     val v = edgeTo[eIdx]
@@ -261,8 +304,8 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
             }
             if (level[sink] < 0) break
             iter.fill(0, 0, numNodes)
-            while (true) {
-                val pushed = blockingDfs(source, sink, Int.MAX_VALUE, level, iter)
+            while (total < required) {
+                val pushed = blockingDfs(source, sink, required - total, level, iter, repairing)
                 if (pushed == 0) break
                 total += pushed
             }
@@ -272,15 +315,17 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
 
     // The per-node cursor skips edges exhausted this phase, keeping the blocking flow linear in the edges.
     // Recursion depth is the level-graph height, a handful for the matching graph.
-    private fun blockingDfs(u: Int, sink: Int, limit: Int, level: IntArray, iter: IntArray): Int {
+    private fun blockingDfs(u: Int, sink: Int, limit: Int, level: IntArray, iter: IntArray, repairing: Boolean): Int {
         if (u == sink) return limit
+        if (level[u] == level[sink]) return 0
         val neigh = adj[u]
         while (iter[u] < neigh.size) {
+            if (repairing) work.check()
             val eIdx = neigh[iter[u]]
             val v = edgeTo[eIdx]
             val ce = capGet(eIdx)
             if (ce > 0 && level[v] == level[u] + 1) {
-                val pushed = blockingDfs(v, sink, if (limit < ce) limit else ce, level, iter)
+                val pushed = blockingDfs(v, sink, minOf(limit, ce), level, iter, repairing)
                 if (pushed > 0) {
                     capSet(eIdx, capGet(eIdx) - pushed)
                     capSet(eIdx xor 1, capGet(eIdx xor 1) + pushed)

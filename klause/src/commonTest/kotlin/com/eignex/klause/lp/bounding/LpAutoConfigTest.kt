@@ -305,14 +305,23 @@ class LpAutoConfigTest {
     }
 
     @Test
-    fun `cumulative should enable energetic reasoning only`() {
+    fun `default LP effort keeps an isolated cumulative on energetic reasoning`() {
         val p = problem(Cumulative(intArrayOf(0, 1, 2), longArrayOf(3, 3, 3), longArrayOf(1, 1, 1), capacity = 1L))
-        val r = LpAutoConfig.recommend(p)
+        val r = LpAutoConfig.resolve(p, LpConfig.AUTO)
         assertTrue(r.energeticReasoning)
         assertFalse(r.bounding)
         assertFalse(r.cuts)
         assertFalse(r.learn)
         assertFalse(r.probe)
+    }
+
+    @Test
+    fun `LP off preserves default numerical settings after resolution`() {
+        val p = problem(Cumulative(intArrayOf(0, 1, 2), longArrayOf(3, 3, 3), longArrayOf(1, 1, 1), capacity = 1L))
+
+        val plan = LpAutoConfig.resolve(p, LpConfig.OFF)
+
+        assertTrue(plan.hasDefaultNumericalSettings())
     }
 
     @Test

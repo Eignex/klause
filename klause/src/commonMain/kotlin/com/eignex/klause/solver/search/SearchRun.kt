@@ -53,6 +53,8 @@ class SearchRun internal constructor(
     private var budgetInterrupted = false
     private val cancellationPoller = SearchCancellationPoller()
     internal var pauseBeforeDecision: () -> Boolean = { false }
+    internal var finishDecision: ((SearchContext) -> ComponentCheck)? = null
+    private var unfinishedDecision: SearchDecision? = null
     private var pendingAdvance = false
     private var surfaceSkip = false
     private var pendingCancellation = false
@@ -483,22 +485,43 @@ class SearchRun internal constructor(
 
     private fun advanceFrame(): Advance {
         val frame = frames.last()
-        while (frame.next < frame.decisions.size) {
+        while (unfinishedDecision != null || frame.next < frame.decisions.size) {
             if (pauseBeforeDecision()) {
                 pendingAdvance = true
                 return Advance.Paused
             }
-            if (decisions == params.maxDecisions) {
-                session.markDecisionBudgetExhausted()
-                return Advance.Budget
+            val decision: SearchDecision
+            var result: ComponentResult
+            val unfinished = unfinishedDecision
+            val level = if (unfinished != null) frame.level else session.decisionLevel
+            if (unfinished != null) {
+                decision = unfinished
+                result = ComponentResult.Consistent
+                unfinishedDecision = null
+            } else {
+                if (decisions == params.maxDecisions) {
+                    session.markDecisionBudgetExhausted()
+                    return Advance.Budget
+                }
+                decision = frame.decisions[frame.next++]
+                if (!decision.tightens(session)) continue
+                if (!session.executionControls.canCommitDecision()) return Advance.Budget
+                branchObserver?.onAttempt(decision, session)
+                result = if (consumedModel) session.pushAfterModelBlock(decision) else session.push(decision)
             }
-            val level = session.decisionLevel
-            val decision = frame.decisions[frame.next++]
-            if (!decision.tightens(session)) continue
-            if (!session.executionControls.canCommitDecision()) return Advance.Budget
-            branchObserver?.onAttempt(decision, session)
-            val assertion = if (consumedModel) session.pushAfterModelBlock(decision) else session.push(decision)
-            when (val result = assertion) {
+            if (result == ComponentResult.Consistent && session.lastPushCreatedLevel()) {
+                when (val checked = finishDecision?.invoke(session)) {
+                    null, ComponentCheck.Feasible -> Unit
+                    is ComponentCheck.Infeasible -> result = ComponentResult.Conflict(checked.explanation)
+                    ComponentCheck.Indeterminate -> result = ComponentResult.Indeterminate
+                    ComponentCheck.Paused -> {
+                        unfinishedDecision = decision
+                        pendingAdvance = true
+                        return Advance.Paused
+                    }
+                }
+            }
+            when (result) {
                 ComponentResult.Consistent -> {
                     if (!session.lastPushCreatedLevel()) continue
                     if (!session.executionControls.recordDecision(decision)) return Advance.Budget
@@ -566,7 +589,7 @@ class SearchRun internal constructor(
     private fun backtrack(): Boolean {
         while (frames.isNotEmpty()) {
             val frame = frames.last()
-            if (session.decisionLevel > frame.level) session.popTo(frame.level)
+            if (unfinishedDecision == null && session.decisionLevel > frame.level) session.popTo(frame.level)
             when (advanceFrame()) {
                 Advance.Expanded -> return true
 
@@ -771,7 +794,8 @@ class SearchRun internal constructor(
         if (modelContinuation != SearchModelContinuation.Chronological || queryRoot != minimumDecisionLevel ||
             !started || terminal != null || sawIndeterminate || leafRetries?.pending == true ||
             pendingModel != null || lastModel != null ||
-            consumedModel || pendingCancellation || pendingCheck || retryingAssertion || learnedPropagationPending ||
+            consumedModel || pendingCancellation || pendingCheck || retryingAssertion || unfinishedDecision != null ||
+            learnedPropagationPending ||
             budgetInterrupted) return false
         val frame = frames.firstOrNull() ?: return false
         if (frame.level != minimumDecisionLevel || session.decisionLevel <= frame.level ||
@@ -815,6 +839,7 @@ class SearchRun internal constructor(
         componentStopReplayed = false
         budgetInterrupted = false
         pendingAdvance = false
+        unfinishedDecision = null
         surfaceSkip = false
         pendingCancellation = false
         pendingCheck = false

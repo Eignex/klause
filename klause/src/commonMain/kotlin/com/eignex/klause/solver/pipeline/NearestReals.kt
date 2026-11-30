@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.narrowToNearestDoubles
+import com.eignex.klause.arithmetic.polynomial.prepareNearestDoubles
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
@@ -42,16 +43,36 @@ internal fun Sample.withNearestReals(
 // acceptance check reads exactly the floats a frontend prints. Unlike [withNearestReals] it narrows under the
 // caller's [control], since the floats decide a verdict, and it is null when a coordinate's nearest value stays
 // unsettled, since no float point is then known.
-internal fun Sample.publishedFloats(control: ExecutionControl, limits: PolynomialLimits): Sample? {
+internal class PublishedFloatPoint(val sample: Sample?)
+
+internal fun Sample.preparePublishedFloats(
+    control: ExecutionControl,
+    limits: PolynomialLimits,
+): Iterator<PublishedFloatPoint?> = sequence {
     val exact = exactReals
     val reals = DoubleArray(numRealVars) { id -> exact?.get(id)?.toDouble() ?: approximateRealValue(id) }
-    val algebraic = algebraicReals ?: return copy(reals = reals)
-    val narrowed = narrowToNearestDoubles(algebraic, control, limits)
-    for (id in narrowed.indices) {
-        if (exact?.get(id) == null) reals[id] = narrowed[id].nearestDouble ?: return null
+    val algebraic = algebraicReals
+    if (algebraic == null) {
+        yield(PublishedFloatPoint(copy(reals = reals)))
+        return@sequence
     }
-    return copy(reals = reals, algebraicReals = narrowed)
-}
+    val pending = prepareNearestDoubles(algebraic, control, limits)
+    var narrowed = pending.next()
+    while (narrowed == null) {
+        yield(null)
+        narrowed = pending.next()
+    }
+    for (id in narrowed.indices) {
+        if (exact?.get(id) != null) continue
+        val nearest = narrowed[id].nearestDouble
+        if (nearest == null) {
+            yield(PublishedFloatPoint(null))
+            return@sequence
+        }
+        reals[id] = nearest
+    }
+    yield(PublishedFloatPoint(copy(reals = reals, algebraicReals = narrowed)))
+}.iterator()
 
 // A private bound on the arithmetic one publication spends narrowing, apart from any search or verdict allowance, so
 // narrowing neither debits a search nor depends on a token that has already stopped.

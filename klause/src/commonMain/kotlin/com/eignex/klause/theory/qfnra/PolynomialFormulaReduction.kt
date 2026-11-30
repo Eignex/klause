@@ -33,6 +33,15 @@ internal class PolynomialFormulaReduction private constructor(
         arithmetic: PolynomialArithmetic,
         algebraic: AlgebraicArithmetic,
     ): Map<Int, AlgebraicReal> {
+        val cursor = prepareReconstruction(assignment, arithmetic, algebraic)
+        while (true) cursor.next()?.let { return it }
+    }
+
+    fun prepareReconstruction(
+        assignment: QfNraAssignment,
+        arithmetic: PolynomialArithmetic,
+        algebraic: AlgebraicArithmetic,
+    ): Iterator<Map<Int, AlgebraicReal>?> = arithmetic.execution.iterator(sequence {
         val point = HashMap<Int, AlgebraicReal>()
         for (id in 0 until assignment.realCount) {
             arithmetic.step()
@@ -43,10 +52,11 @@ internal class PolynomialFormulaReduction private constructor(
             arithmetic.step()
             point[fibre.variable] = algebraic.evaluate(fibre.replacement, point)
             fibre = fibre.previous
+            if (fibre != null) yield(null)
         }
         arithmetic.step()
-        return point
-    }
+        yield(point)
+    }.iterator())
 
     companion object {
         fun prepare(

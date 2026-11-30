@@ -77,8 +77,7 @@ internal class SourceCoordinateWitness(
     override fun intValue(id: Int): String = ints[id].toString()
     override fun realValue(id: Int): String = when (val value = reals[id]) {
         is SourceRealCoordinate.Rational -> value.rational.toString()
-        is SourceRealCoordinate.Algebraic -> value.algebraic.rational?.toString()
-            ?: "root(${value.algebraic.rootIndex};[${value.algebraic.definingCoefficients.joinToString(",")}])"
+        is SourceRealCoordinate.Algebraic -> value.algebraic.toExactString()
         is SourceRealCoordinate.Expression -> value.value.expression.exactRealText()
     }
 

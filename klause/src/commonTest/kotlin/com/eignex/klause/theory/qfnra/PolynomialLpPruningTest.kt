@@ -1,13 +1,86 @@
 package com.eignex.klause.theory.qfnra
 
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.arithmetic.polynomial.PolynomialResource
+import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PolynomialLpPruningTest {
+    @Test
+    fun `a centering refusal should retain the checked source point`() {
+        val source = centeringSource()
+        val work = QfNraWork(QfNraParams())
+        val arithmetic = PolynomialArithmetic(work).also { work.execution = it.execution }
+        val algebraic = AlgebraicArithmetic(arithmetic)
+        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+        val atoms = assertNotNull(formula.forcedAtoms(arithmetic))
+        var rechecked = false
+        PolynomialLpPruning(atoms, source.realCount, arithmetic, work).use { pruning ->
+            val checked = checkedProposal(pruning, formula, arithmetic, algebraic)
+
+            val centered = pruning.centeredWitness(checked, Long.MAX_VALUE) {
+                rechecked = true
+                throw PolynomialResourceLimit(PolynomialResource.DENSE_COEFFICIENTS)
+            }
+
+            assertTrue(rechecked)
+            assertSame(checked, centered)
+        }
+    }
+
+    @Test
+    fun `an exhausted centering allowance should retain the checked source point`() {
+        val source = centeringSource()
+        val work = QfNraWork(QfNraParams())
+        val arithmetic = PolynomialArithmetic(work).also { work.execution = it.execution }
+        val algebraic = AlgebraicArithmetic(arithmetic)
+        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+        val atoms = assertNotNull(formula.forcedAtoms(arithmetic))
+        PolynomialLpPruning(atoms, source.realCount, arithmetic, work).use { pruning ->
+            val checked = checkedProposal(pruning, formula, arithmetic, algebraic)
+            val spent = work.spentWork
+
+            val centered = pruning.centeredWitness(checked, 1) {
+                error("centering should exhaust its allowance")
+            }
+
+            assertEquals(1L, work.spentWork - spent)
+            assertSame(checked, centered)
+        }
+    }
+
+    @Test
+    fun `caller cancellation during centering should withhold the checked source point`() {
+        val source = centeringSource()
+        var cancelled = false
+        val work = QfNraWork(QfNraParams(cancellation = ExecutionControl { cancelled }))
+        val arithmetic = PolynomialArithmetic(work).also { work.execution = it.execution }
+        val algebraic = AlgebraicArithmetic(arithmetic)
+        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+        val atoms = assertNotNull(formula.forcedAtoms(arithmetic))
+        PolynomialLpPruning(atoms, source.realCount, arithmetic, work).use { pruning ->
+            val checked = checkedProposal(pruning, formula, arithmetic, algebraic)
+
+            assertFailsWith<PolynomialInterrupted> {
+                pruning.centeredWitness(checked, Long.MAX_VALUE) {
+                    cancelled = true
+                    arithmetic.checkpoint()
+                    error("centering should stop on caller cancellation")
+                }
+            }
+        }
+    }
+
     @Test
     fun `a spatial refutation should retire both closed children`() {
         val source = SmtLibPolynomial.parse("""
@@ -20,8 +93,10 @@ class PolynomialLpPruningTest {
         val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic).forcedAtoms(arithmetic))
 
         val result = PolynomialLpPruning(atoms, 2, arithmetic, work).use { pruning ->
-            var step = pruning.advance { null }
-            while (step == PolynomialLpStep.Pending) step = pruning.advance { null }
+            var step = pruning.advance(100_000)
+            while (step == PolynomialLpStep.Pending || step is PolynomialLpStep.Proposal) {
+                step = pruning.advance(100_000)
+            }
             step
         }
 
@@ -46,8 +121,10 @@ class PolynomialLpPruningTest {
             val atoms = assertNotNull(formula.forcedAtoms(arithmetic))
 
             val result = PolynomialLpPruning(atoms, source.realCount, arithmetic, work).use { pruning ->
-                var step = pruning.advance { null }
-                while (step == PolynomialLpStep.Pending) step = pruning.advance { null }
+                var step = pruning.advance(100_000)
+                while (step == PolynomialLpStep.Pending || step is PolynomialLpStep.Proposal) {
+                    step = pruning.advance(100_000)
+                }
                 step
             }
 
@@ -94,4 +171,20 @@ class PolynomialLpPruningTest {
 
         assertIs<QfNraResult.Satisfiable>(result)
     }
+
+    private fun checkedProposal(
+        pruning: PolynomialLpPruning,
+        formula: PolynomialFormula,
+        arithmetic: PolynomialArithmetic,
+        algebraic: AlgebraicArithmetic,
+    ): QfNraAssignment {
+        val proposal = assertIs<PolynomialLpStep.Proposal>(pruning.advance(4_096))
+        val point = (0..1).associateWith { algebraic.rational(proposal.point[it]) }
+        return assertNotNull(checkSample(formula, point, 0, arithmetic, algebraic))
+    }
+
+    private fun centeringSource() = SmtLibPolynomial.parse("""
+        (declare-const x Real) (declare-const y Real)
+        (assert (and (= (* x x) 1) (<= 1 x) (<= x 1) (<= 1 y) (<= y 3)))
+    """.trimIndent())
 }

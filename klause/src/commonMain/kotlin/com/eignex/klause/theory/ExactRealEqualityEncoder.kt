@@ -22,10 +22,12 @@ internal fun exactRealEqualityEncoder(factor: ExactRealEquality, target: Encodin
             encoding.polynomial(relation(PolynomialRelation.EQ, rational))
         } else {
             val polynomial = PolynomialExpression.Sum(
-                value.definingCoefficients.mapIndexed { exponent, coefficient ->
-                    PolynomialExpression.Product(
-                        listOf(constant(coefficient), PolynomialExpression.Power(variable, exponent)),
-                    )
+                buildList {
+                    value.definingPolynomial.forEachCoefficient { exponent, coefficient ->
+                        if (!coefficient.isZero) add(PolynomialExpression.Product(
+                            listOf(constant(coefficient), PolynomialExpression.Power(variable, exponent)),
+                        ))
+                    }
                 },
             )
             encoding.polynomial(

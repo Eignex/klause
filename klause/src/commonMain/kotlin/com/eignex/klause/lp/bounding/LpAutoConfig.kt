@@ -29,6 +29,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.ElementLpChoices
 import com.eignex.klause.lp.HullFamily
 import com.eignex.klause.lp.RootBoxes
+import com.eignex.klause.lp.cut.schedulingEndpoint
 import com.eignex.klause.lp.lpHullFamily
 import com.eignex.klause.lp.prepareLpHull
 import com.eignex.klause.lp.prepareRootBoxes
@@ -148,6 +149,7 @@ object LpAutoConfig {
         var globalCardinality = false
         var cumulative = false
         var scheduling = false
+        var completionCuts = false
         var energeticOps = 0L
         var pseudoBoolean = false
         var circuit = false
@@ -215,6 +217,7 @@ object LpAutoConfig {
                 is Cumulative -> {
                     cumulative = true
                     scheduling = true
+                    completionCuts = completionCuts || f.starts.size >= 2
                     // The scan skips factors above its own task cap.
                     val t = f.starts.size.toLong()
                     if (t <= CumulativeEnergeticBound.MAX_TASKS) energeticOps += t * t * t
@@ -273,10 +276,14 @@ object LpAutoConfig {
         val cells = tableauCells(rows, baseCols)
 
         val cutEligible = allDifferent || globalCardinality
+        val schedulingCutEligible = completionCuts && base.schedulingCompletionCuts &&
+            (base.cuts || config.resolved(LpTechnique.CUTS)) && config.resolved(LpTechnique.SCHEDULING_COMPLETION) &&
+            !base.objectiveCone && !base.realResidual && !problem.intBounds.hasOpenSides
         val structApplicable =
             lpEmittable || cutEligible || pseudoBoolean || circuit || constArrayElement ||
                 table || nValue || regular || mdd || gccCount || makespanPlans > 0 || diffnPlans > 0 ||
-                arrayMinMax || product
+                arrayMinMax || product ||
+                (schedulingCutEligible && objective != null && hasSchedulingObjectivePair(problem, objective))
         // An objective-cone request drops the big-M rows and every variable disconnected from the
         // objective, so it is treated as fitting every cap.
         val coneRequested = base.objectiveCone
@@ -321,6 +328,7 @@ object LpAutoConfig {
             sourcePreparation = sourcePreparation,
             bounding = base.bounding || lpActive,
             cuts = base.cuts || cuts,
+            schedulingCompletionCuts = schedulingCutEligible,
             // The objective-bound reason reuses the exact basis certificate the bounding solve computes.
             learn = base.learn || lpActive,
             probe = base.probe || lpActive,
@@ -423,6 +431,36 @@ object LpAutoConfig {
 
     // Size proxy, not an allocation: m rows times n structural columns plus m slacks and the rhs.
     private fun tableauCells(rows: Long, cols: Long): Long = rows * (cols + rows + 1L)
+
+    private suspend fun SequenceScope<Unit>.hasSchedulingObjectivePair(
+        problem: Problem,
+        objective: LinearObjective,
+    ): Boolean {
+        var visits = 0
+        val coefficients = objective.intCoefficientValues
+        for (factor in problem.factors) {
+            if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
+            if (factor !is Cumulative || factor.presents.isNotEmpty()) continue
+            val bounds = problem.intBounds
+            val capacity = if (factor.capacityVar < 0) factor.capacity
+            else bounds.schedulingEndpoint(factor.capacityVar, upper = true) ?: continue
+            if (capacity <= 0L) continue
+            var first = -1
+            for (index in factor.starts.indices) {
+                if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
+                val start = factor.starts[index]
+                if (coefficients.getOrElse(start) { 0L } == 0L || !bounds.hasLower(start)) continue
+                val duration = if (factor.durationVars.isEmpty()) factor.durations[index]
+                else bounds.schedulingEndpoint(factor.durationVars[index]) ?: continue
+                val demand = if (factor.resourceVars.isEmpty()) factor.resources[index]
+                else bounds.schedulingEndpoint(factor.resourceVars[index]) ?: continue
+                if (duration <= 0L || demand <= 0L || demand > capacity) continue
+                if (first >= 0 && first != start) return true
+                first = start
+            }
+        }
+        return false
+    }
 
     private class HullEstimate(
         val key: LpTechnique,

@@ -1,0 +1,12 @@
+; Self-authored guarded integer feasibility control. License: internal.
+(set-logic QF_LIA)
+(set-info :status sat)
+(declare-const g Bool)
+(declare-const x Int)
+(declare-const y Int)
+(declare-const z Int)
+(assert (= (not g) (>= (+ (* 4 x) y (* (- 5) z)) 1)))
+(assert (<= (+ (* 4 x) y (* (- 5) z)) 2))
+(assert (>= (+ (* 4 x) (- y) (* (- 3) z)) 1))
+(assert (<= (+ (* 4 x) (- y) (* (- 3) z)) 2))
+(check-sat)

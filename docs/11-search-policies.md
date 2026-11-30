@@ -330,7 +330,7 @@ and [CLI statistics](24-cli.md#statistics) define the exported fields.
 | `propagationMs` | Fixpoint elapsed time; some counted reason scans are outside it |
 | `openAssertingConflicts` | Shared first-UIP analyses yielding an asserting backjump |
 | `openNonAssertingConflicts` | Sound shared conflicts retaining chronological fallback |
-| `openReductionNs` | Total shared reduction selection and watch-rebuild time; zero when the cap is off |
+| `openReductionNs` | Total time restarts spend on shared reduction: releasing pending retirements and, under a cap, selecting and retiring rows |
 
 ---
 

@@ -625,27 +625,42 @@ scans. Its window scratch belongs to one fire, so interruption discards that scr
 and leaves the factor queued to rebuild it. Completed deductions and their historical
 reasons survive; an incomplete fixpoint supplies no LP rounding witness or refutation.
 
-Global cardinality stores its flow graph in paired forward and reverse edges.
+An open global cardinality with one cover entry and mandatory inputs tracks
+definite and possible occurrences directly. Each distinct input contributes its
+multiplicity when pinned to the value or when its domain still contains the
+value. The count bounds exclude an input when its multiplicity exceeds the
+remaining upper slack and require it when removing that multiplicity would
+violate the lower bound. Integer events update trailed membership and count
+totals. Reasons cite the contributing pins or exclusions and the relevant
+variable-count bound. A suspended fire retains its membership, premise and
+filtering cursors for the next grant. Each integer publication completes its atom
+wakes atomically. Retraction invalidates the suspended cursors.
+
+Flow-based global cardinality stores its graph in paired forward and reverse edges.
 Their residual capacities sum to the current edge capacity, and the reverse
 capacity records the assigned flow. Rebuilt graphs reuse their edge storage.
 Without presence or outside-cover choices, the root graph keeps choice and count
 arcs on a fixed topology. It trails each pair's residual capacities, including
 zero capacity for an excluded choice. Variable count bounds change the capacity
 for each value's minimum and surplus and the total capacity for surplus flow.
-A higher minimum can first take flow from that value's surplus. Residual paths
-repair capacity decreases that displace flow. The path search polls the containing
-stop in bounded batches and applies each completed cycle atomically. An interrupted
-fire revisits the current domains and residual supports before reporting a fixpoint.
-If repair fails, the same graph recomputes a flow with the current capacities.
-Backtracking restores both the capacities and their flow.
+A higher minimum can first take flow from that value's surplus. A single excluded
+assignment can reroute along a residual cycle. Multiple excluded assignments release
+their supply and drain flow together, leaving a partial flow for one blocking-flow
+solve on the same graph. Path searches poll the containing stop and apply each
+completed path atomically. An interrupted fire revisits the current domains and
+completes the flow before filtering supports. Backtracking restores both capacities
+and flow.
 
 For dense variable-count graphs, the residual support check computes components
 on the cover values and the sink. Every variable has one incoming residual choice,
 from its assigned value. A two-edge path through a variable becomes an arc from
 the assigned value to an alternative. Value reachability is unchanged, so an
 alternative is supported when it can return to the assigned value. The full
-residual graph supplies the cut explanations. The choice sets and assignments
-used in the projection are trailed with the flow.
+residual graph supplies the cut explanations. With saturated supplies, single-unit
+repairs enumerate residual neighbors from packed domain choices and inverse assignment
+sets. The repair keeps the minimum and surplus arcs so it can traverse residual
+capacity at the drains during count changes. The choices and both assignment
+directions are trailed with the flow.
 
 Global cardinality retains a previous variable-to-value flow assignment. When the
 network needs a new flow, a surviving assignment seeds one unit along its recorded
@@ -663,8 +678,10 @@ cover value. Fixed intervals on repeated entries intersect, and variable entries
 share their bounds because each denotes the same count.
 
 Without presence literals, global cardinality trails definite and possible counts.
-A count delta walks values only when both domain versions fit the walk limit.
-A recount tests cover membership directly for domains above that limit.
+Integer-domain events select the positions to update against their trailed domain
+references. Initialization, repeated positions, aliased count variables and an
+interrupted fire require a full position scan. A changed position walks its values
+when both domain versions fit the walk limit and tests cover membership otherwise.
 
 Shared CP assertions also poll the search context's containing allowance. A cancelled
 assertion retracts to its completed parent and retains the same alternative for a
@@ -706,9 +723,23 @@ columns act as unary bounds. Finite preparation can also append a redundant
 difference system over exact real rows and real table selections, whose vertices
 are private arithmetic coordinates rather than finite real domains. Source guards
 and table index atoms enter the graph directly, so a contradictory selection is
-excluded before all discrete columns are fixed. A consistent graph supplies no model; all original factors and
-source checks remain. See
-[finite real propagation](17-theories.md#finite-real-propagation).
+excluded before all discrete columns are fixed. A consistent graph supplies no
+model; all original factors and source checks remain.
+
+For Boolean guards, a trailed cursor selects newly pinned literals. Their edges
+enter the graph in edge order. Retraction checks the held edges when the cursor
+rewinds. Selector atoms and direct writes to the Boolean assignment view require
+the full guard scan.
+
+At a finite sweep head, a path from a rectangle's linked finish to its origin
+bounds their difference before either endpoint is fixed. The defining affine row
+turns that bound into a live minimum dimension. Other columns with an exact affine
+definition from the same endpoints share the path. Path guards explain each
+tightening, and the corresponding defining rows remain premises of conflict cores.
+Extents share the guarded edge queries. Only heads with open guards consume the
+guard-head allowance.
+A reversible sweep stamp lets a linked bound be derived after rollback when its
+separation guard is asserted again before the graph sees the retraction.
 
 ### Selected propagation projections
 
@@ -728,6 +759,13 @@ before full matching. Both matching paths collect Hall-set variables with the sa
 forward traversal; matching state and SCC memoization belong to each path.
 Assignment-dependent payloads such as live tuples and diagram reachability stay
 state-owned.
+
+Inverse channels between disjoint arrays of distinct variables represent one
+bipartite graph. A perfect matching supports both directions of each edge, so
+matching filters one side when every domain can be enumerated and mirrors
+deletions with the same Hall explanation. Untrailed root mirrors use compact
+hole history. Value events complete the channel fixpoint. Aliased arrays and
+domains requiring bounds filtering keep both filters.
 
 Unguarded affine integer Distinct projects unit operands onto a shared value graph
 without adding finite coordinates. Exact offsets identify values; a compact
@@ -805,6 +843,12 @@ selectors isolate solves that share a projection.
 Each fresh finite selector receives its native-session attachment before search
 and LP branch proposals; the attachment can precede root initialization.
 
+The SAT-optimized backtrack arm biases its random fallback split in finite
+optimization toward the lower half of an affine end variable when it bounds a
+variable-size Diffn box with positive live minimum dimensions. Propagation
+preparation indexes the linked boxes once. Saved phases, LP proposals and
+incumbent replay keep their priority. Both sides of the split remain available.
+
 Sort computes strongly connected components of the matching intersection graph on
 each fire. Component offsets delimit slices of one member array. The lower-bound
 pass reads each slice in ascending position order and the upper-bound pass reads
@@ -869,10 +913,28 @@ the shared literal. Only identical literals are grouped: complementary and disti
 literals are checked separately. Groups are fixed when the propagator is built, so
 a factor without a repeated literal does no extra work.
 
-Diffn's constant-size sweep filters positive-area compulsory parts. Strict boxes
-with a zero dimension also receive the pairwise separation check, so the sweep's
-empty-area shortcut cannot admit an invalid complete assignment. Non-strict boxes
-with a zero dimension impose no overlap restriction.
+Diffn sweeps both origin axes against positive-area compulsory parts at the live
+minimum dimensions. The variable-size sweep also uses origin ranges that force
+overlap for every placement of an obstacle. This expansion requires fixed values
+for origins with shared roles within a factor. When a forced strict order would
+tighten a shared origin using a bound established by Diffn, the sweep checks
+for a cycle of forced orders. Such a conflict cites the bounds and minimum sizes
+that exclude the other separations. Bound reasons reconstruct the blocked ranges at the
+deduction's trail position and cite the origin bounds and size minima of the moving
+box and its obstacles. The variable-size pairwise check detects forced overlap
+even when neither box has a compulsory part. Strict boxes with a zero dimension
+still require pairwise separation. A zero dimension exempts a non-strict box from
+overlap.
+
+An unconditional unit-coefficient row can express an axis end as an affine
+view of a variable or bound the sum of its origin and size directly. The stable
+propagation projection follows either form through a constant offset on the
+dimension. The sweep uses the strongest end bound available. For the moving
+rectangle, an end bound can rule out finishing before an obstacle. The
+shared-order check also uses end bounds to exclude other separations. End
+variables participate in wakeups, deduction levels and historical explanations.
+Conflict cores retain the defining rows for both linked ends and constant
+floors.
 
 Minimizing a single integer variable over scheduling globals raises its root lower
 bound by a strip-energy floor. Chains of two-variable unit-coefficient rows and

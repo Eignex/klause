@@ -287,8 +287,11 @@ Optimization exhaustion without an incumbent is an original-source refutation on
 when the installed complete worker routes objective cutoffs through the scheduler and
 used no finite shared cutoff. The scheduler retains observed cutoffs for proof
 admission: a finite cutoff supports only its conditional bound, while unrestricted
-exhaustion with a checked incumbent establishes attainment. Heuristic and
-improvement-only arms gain no completion authority from exhaustion.
+exhaustion with a checked incumbent establishes attainment. Heuristic arms gain no
+completion authority from exhaustion. Improvement-only and auxiliary proof arms never
+refute the source or establish attainment by exhaustion alone, but their exhaustion
+under a retained finite cutoff is a checked conditional bound, and that bound closes
+the run with the pooled incumbent as the optimum.
 
 Under an [optimality gap](09-search.md#optimality-gap), backtrack arms on the pooled
 model prune against the gap cutoff of the lower of the shared and their own
