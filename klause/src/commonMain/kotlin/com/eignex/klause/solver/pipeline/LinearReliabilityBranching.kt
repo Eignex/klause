@@ -206,7 +206,11 @@ internal class LinearReliabilityBranching(
                     measureSide(candidates, baselineForecast, bestForecast != null, sideProbe)?.let { candidate ->
                         recommendationOrigin = "RecommendationsAfterSideProbe"
                         fromSideProbe = true
+                        observe(if (candidate === baseline) "SideProbeConfirmedBaseline" else "SideProbeConfirmedChallenger",
+                            1L)
+                        observeSideComparison("Before", baselineForecast, bestForecast)
                         refreshForecast(candidate)
+                        observeSideComparison("After", baselineForecast, bestForecast)
                     }
                 }
             }
@@ -215,6 +219,24 @@ internal class LinearReliabilityBranching(
         if (!pay(1L, 64L)) return null
         observe(recommendationOrigin, 1L)
         return Recommendation(checkNotNull(best), fromSideProbe)
+    }
+
+    private fun observeSideComparison(phase: String, baseline: Forecast?, challenger: Forecast?) {
+        val stage = when {
+            baseline == null && challenger == null -> "Neither"
+            baseline == null -> "MissingBaseline"
+            challenger == null -> "MissingChallenger"
+            challenger.separatedFrom(baseline) -> "Separated"
+            else -> "Overlap"
+        }
+        observe("SideProbe" + phase + stage, 1L)
+        if (baseline != null && challenger != null) {
+            val scale = maxOf(baseline.ceiling, challenger.floor)
+            val margin = if (scale > 0.0) (challenger.floor - baseline.ceiling) / scale else 0.0
+            val magnitude = 10_000.0 * kotlin.math.abs(margin)
+            val direction = if (margin >= 0.0) "Margin" else "Deficit"
+            observe("SideProbe" + phase + direction + "BasisPoints", magnitude.toLong())
+        }
     }
 
     private fun sideCandidate(
