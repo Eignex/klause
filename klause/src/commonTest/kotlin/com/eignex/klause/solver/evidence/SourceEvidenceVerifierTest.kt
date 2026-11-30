@@ -35,7 +35,8 @@ class SourceEvidenceVerifierTest {
             SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("upper")),
         ))
         val leaf = SourceDerivation.Import(SourceEvidence(scope, SourceClaim.Refutation, proof))
-        val coverage = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.BooleanSplit(selector.id, leaf, leaf))
+        val split = SourceDerivation.BooleanSplit(selector.id, leaf, leaf)
+        val coverage = SourceEvidence(scope, SourceClaim.Refutation, split)
         var repeated = 0
 
         val verifier = SourceEvidenceVerifier(source)
