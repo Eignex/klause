@@ -23,7 +23,7 @@ private const val DISTANCE_TOLERANCE = 1e-6
 private const val MAX_CANDIDATES = 64
 private const val MAX_PROBE_BATCHES = 4
 private const val MAX_PROBE_WORK = 131_072L
-private const val MAX_LOCAL_PROBE_WORK = 262_144L
+private const val MAX_SIDE_PROBE_WORK = 262_144L
 private const val REFERENCE_ROUNDOFF_ULPS = 2
 private const val MIN_PROBE_WORK_PER_CANDIDATE = 65_536L
 private const val WORK_PER_PROBE_CREDIT = 32L
@@ -421,7 +421,11 @@ internal class LinearReliabilityBranching(
         val allocationCapacity = funding.remainingAllocation / PROBE_BYTES_PER_WORK / 8L
         val ordinaryWork = funding.spent - probeWork - policyWork
         val credit = ordinaryWork / WORK_PER_PROBE_CREDIT - probeWork
-        val cap = if (kind == ProbeKind.Pair) MAX_PROBE_WORK else MAX_LOCAL_PROBE_WORK
+        val cap = when (kind) {
+            ProbeKind.Pair -> MAX_PROBE_WORK
+            ProbeKind.Side -> MAX_SIDE_PROBE_WORK
+            ProbeKind.Reference -> 2L * MAX_SIDE_PROBE_WORK
+        }
         val allowance = minOf(cap, funding.availableWork / 8L, allocationCapacity, credit)
         if (allowance < minimumWork) return null
         val allocation = allowance * PROBE_BYTES_PER_WORK
