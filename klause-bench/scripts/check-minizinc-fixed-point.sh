@@ -16,7 +16,7 @@ output=$(cd "$output" && pwd)
 verify_bytes() {
     local file=$1 hash=$2
     [[ $hash =~ ^[0-9a-f]{64}$ ]]
-    printf '%s  %s\n' "$hash" "$file" | sha256sum -c --status
+    printf '%s  %s\n' "$hash" "$file" | sha256sum -c >/dev/null
 }
 
 verify_bytes "$compiler" "$(jq -er .compilerSha256 <<< "$request")"
@@ -73,4 +73,6 @@ for index in $(jq -er '.points | keys[]' <<< "$request"); do
 done > "$output/receipts.jsonl"
 
 cd "$output"
-find . -type f -not -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+find . -type f ! -name SHA256SUMS | LC_ALL=C sort | while IFS= read -r file; do
+    sha256sum "$file"
+done > SHA256SUMS
