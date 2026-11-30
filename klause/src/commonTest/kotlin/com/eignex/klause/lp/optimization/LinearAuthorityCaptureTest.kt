@@ -2,6 +2,7 @@ package com.eignex.klause.lp.optimization
 
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.solver.evidence.SourceBoundImport
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -184,6 +185,23 @@ class LinearAuthorityCaptureTest {
         assertEquals(baseline.stats.smt.sourceLp.floatWork, treatment.stats.smt.sourceLp.floatWork)
         assertTrue(capture.records.any { it.parentQuery != null })
         assertTrue(capture.records.any { it.refutation != null })
+    }
+
+    @Test
+    fun `a captured sibling cutoff should keep its original proof scope`() {
+        val capture = LinearAuthorityCapture(2, 10_000L, 1_000_000L, ExecutionControl.Never)
+        val parent = LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
+            authority.capture = capture
+            assertNotNull(authority.advance(source, ExecutionControl.Never, cuts = false).bound)
+        }
+        val sibling = parent.copy(scope = scope.copy(condition = scope.condition.bound(x, BigFraction.ONE, false)),
+            derivation = SourceBoundImport(parent))
+
+        capture.link(scope, scope, sibling, BigFraction.ONE)
+
+        val record = capture.records.single()
+        assertEquals(sibling, record.siblingBound)
+        assertEquals(BigFraction.ONE, record.incumbent)
     }
 
     @Test

@@ -238,9 +238,20 @@ internal class NumericalSelectionSnapshot(private val stop: ExecutionControl) {
                 }
                 is LinearPinnedObjective -> put("bound", proof(value.bound, depth + 1))
                 is LinearPinnedRefutation -> put("conflict", proof(value.conflict, depth + 1))
-                else -> if (value::class.simpleName == "LinearActiveRefutation") {
-                    put("conflict", proof(field(value, "conflict") as SourceDerivation, depth + 1))
-                } else error("unsupported captured numerical derivation: ${value::class.simpleName}")
+                else -> when (value::class.simpleName) {
+                    "LinearActiveRefutation" -> put("conflict", proof(field(value, "conflict") as SourceDerivation,
+                        depth + 1))
+                    "SourceBoundImport" -> {
+                        val imported = field(value, "evidence") as SourceEvidence
+                        val claim = imported.claim as SourceClaim.Bound
+                        put("scope", scope(imported.scope))
+                        put("claim", "Bound")
+                        put("value", (claim.value as SourceValue.Rational).value.toString())
+                        put("strict", claim.strict)
+                        put("derivation", proof(imported.derivation, depth + 1))
+                    }
+                    else -> error("unsupported captured numerical derivation: ${value::class.simpleName}")
+                }
             }
         }
     }
