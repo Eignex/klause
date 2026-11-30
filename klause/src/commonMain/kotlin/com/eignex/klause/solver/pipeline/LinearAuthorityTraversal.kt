@@ -50,6 +50,7 @@ import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.explainFlatAtoms
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -86,6 +87,12 @@ internal class LinearAuthorityTraversal(
     private val skipLearnedRefutedSibling: Boolean = false,
     private val learnedUnitMode: LinearLearnedUnitMode = LinearLearnedUnitMode.Opaque,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
+    private val learnedBranchNames =
+        if (learnedUnitMode != LinearLearnedUnitMode.Opaque && !propagateRefutations) {
+            MutableIntObjectMap<MutableMap<BigFraction, SearchTheoryAtom>>()
+        } else null
+    private var branchNameContext: SearchContext? = null
+
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val nameIntegerBranches = propagateRefutations || learnedUnitMode != LinearLearnedUnitMode.Opaque
     private val trailLearnedUnits = learnedUnitMode == LinearLearnedUnitMode.Trail
@@ -138,6 +145,8 @@ internal class LinearAuthorityTraversal(
     }
 
     override fun close() {
+        learnedBranchNames?.clear()
+        branchNameContext = null
         activeRows?.close()
         feedback?.detach(authority)
         refutations?.clear()
@@ -484,13 +493,33 @@ internal class LinearAuthorityTraversal(
     private fun integerAtom(
         context: SearchContext, coordinate: SourceCoordinate, threshold: BigFraction,
     ): SearchTheoryAtom? {
-        if (cancellation() || budget.funding?.paused == true) return null
+        val funding = budget.funding
+        if (cancellation() || funding?.paused == true) return null
         // Registration is atomic; a spent grant pauses before the next node can query the source.
         budget.observe(conflictCertification = 1L)
-        budget.funding?.charge(0L, 384L)
+        val names = learnedBranchNames
+        if (names != null && branchNameContext !== context) {
+            names.clear()
+            branchNameContext = context
+        }
+        val thresholds = names?.get(coordinate.id)
+        thresholds?.get(threshold)?.let {
+            if (cancellation()) return null
+            observe("numericalProofReusedBranchNames")
+            return it
+        }
+        funding?.charge(0L, 384L)
         if (cancellation()) return null
-        return SourceBoundAtom.integerSplit(context,
-            listOf(SourceBoundTerm(SearchIntValue(coordinate.id), BigFraction.ONE)), threshold)
+        val atom = SourceBoundAtom.integerSplit(context,
+            listOf(SourceBoundTerm(SearchIntValue(coordinate.id), BigFraction.ONE)), threshold) ?: return null
+        if (names != null) {
+            val bytes = if (thresholds == null) 192L else 64L
+            if (funding?.reserveAllocation(bytes) != false) {
+                val stored = thresholds ?: HashMap<BigFraction, SearchTheoryAtom>().also { names.put(coordinate.id, it) }
+                stored[threshold] = atom
+            }
+        }
+        return atom
     }
 
     private fun applyUnit(
