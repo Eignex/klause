@@ -95,6 +95,7 @@ internal class LinearAuthorityLp(
     ) = session?.directionalGain(branch, allowance, cancellation, observe)
 
     fun invalidateGuidance() = session?.invalidateGuidance() ?: Unit
+    fun resetNumerical() = session?.resetNumerical() == true
     private val observer = object : LpCertificationObserver {
         override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
             onCutMetric("${certifier.name}_${if (success) "CERTIFIED" else "DECLINED"}", 1L)

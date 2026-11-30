@@ -654,6 +654,14 @@ internal class LpScopedSolver(
         closeOwner(current)
     }
 
+    fun resetNumerical(): Boolean {
+        requireAvailable()
+        if (closed || solver == null) return false
+        discardFloatProgress()
+        retireNumerical()
+        return true
+    }
+
     internal fun requireAvailable() {
         check(!workingActive) { "source owner is suspended by a working scope" }
     }

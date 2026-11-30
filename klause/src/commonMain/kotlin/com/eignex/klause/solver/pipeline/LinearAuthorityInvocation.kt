@@ -75,6 +75,7 @@ internal class LinearAuthorityInvocation(
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     onRegionWork: ((LinearRegionWork) -> Unit)? = null,
+    resetNumericalBeforeQuery: Long? = null,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -154,7 +155,8 @@ internal class LinearAuthorityInvocation(
         feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent, reliabilityBranching = params.sourceReliabilityBranching,
-        peekIncumbent = { incumbent }, onRegionWork = onRegionWork)
+        peekIncumbent = { incumbent }, onRegionWork = onRegionWork,
+        resetNumericalBeforeQuery = resetNumericalBeforeQuery)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
             context.coordinates.filter {

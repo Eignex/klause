@@ -282,6 +282,8 @@ internal class LinearAuthoritySession(
         }
     }
 
+    fun resetNumerical() = owner?.resetNumerical() == true
+
     fun <T> withGuidance(cancellation: ExecutionControl, block: (ExecutionControl) -> T?): T? {
         val reservation = admission ?: return null
         return budget.resumeSparse(reservation, cancellation) { _, active -> block(active) }

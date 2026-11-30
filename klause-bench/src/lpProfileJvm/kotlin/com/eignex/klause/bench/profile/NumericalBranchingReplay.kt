@@ -108,6 +108,8 @@ internal fun runNumericalBranchingReplay(
     val usedAfter = ArrayList<Long>()
     var slices = 0L
     val traceEnabled = options.getValue("branch-trace").toBooleanStrict()
+    val resetBeforeQuery = options["branch-reset-before-query"]?.toLong()?.takeUnless { it == 0L }
+    require(resetBeforeQuery == null || (resetBeforeQuery > 1L && traceEnabled))
     val trace = if (traceEnabled) ArrayList<JsonObject>() else null
     val workTrace = if (traceEnabled) ArrayList<JsonObject>() else null
     val pendingTrace = if (traceEnabled) ArrayList<SourceCondition>() else null
@@ -119,6 +121,7 @@ internal fun runNumericalBranchingReplay(
         context, params, external = { offered.also { offered = null } }, boundOrdered = true,
         onIncumbentImport = { importedAfter += slices }, onIncumbentUse = { usedAfter += slices },
         observeExternalIncumbents = true,
+        resetNumericalBeforeQuery = resetBeforeQuery,
         onRegionWork = workTrace?.let { events ->
             { work ->
                 if (events.size < MAX_BRANCH_TRACE_EVENTS) {
@@ -164,6 +167,9 @@ internal fun runNumericalBranchingReplay(
     }
     println("c branchReplayNs=${started.elapsedNow().inWholeNanoseconds}")
     val openWork = result.stats.openTheory
+    if (resetBeforeQuery != null) {
+        check(result.stats.smt.completeSearchStages?.get("numericalReplayResets") == 1L)
+    }
     val decisions = openWork.openBoolDecisions + openWork.openIntDecisions + openWork.openTheoryDecisions
     println("c branchReplayDecisions=$decisions")
     println("c branchReplaySlices=$slices")

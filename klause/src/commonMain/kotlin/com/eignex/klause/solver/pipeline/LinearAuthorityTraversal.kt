@@ -99,6 +99,7 @@ internal class LinearAuthorityTraversal(
     private val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
     private val peekIncumbent: () -> Sample? = { null },
     private val onRegionWork: ((LinearRegionWork) -> Unit)? = null,
+    resetNumericalBeforeQuery: Long? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val gapEnabled = gap != null ||
@@ -150,6 +151,7 @@ internal class LinearAuthorityTraversal(
         }
     }
     private val probeStop = cancellation.includingStop(ExecutionControl { pause() })
+    private var resetNumericalBeforeQuery = resetNumericalBeforeQuery
 
     fun captureTo(journal: LinearAuthorityCapture) {
         authority.capture = journal
@@ -602,6 +604,12 @@ internal class LinearAuthorityTraversal(
             if (it.paused || it.callerAllocationDeclined) LinearRegionActivity.QueryPaused
             else LinearRegionActivity.QueryCompleted
         }) {
+            val reset = resetNumericalBeforeQuery
+            if (reset != null && !current.pending && reset == (observations["numericalChecks"] ?: 0L) + 1L) {
+                check(authority.resetNumerical()) { "No retained numerical state at the requested query" }
+                resetNumericalBeforeQuery = null
+                observe("numericalReplayResets")
+            }
             if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
             else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
             else authority.check(branch, cancellation)

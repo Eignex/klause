@@ -179,6 +179,8 @@ internal class LinearAuthority(
         lp.invalidateGuidance()
     }
 
+    fun resetNumerical() = lp.resetNumerical()
+
     override fun close() {
         replayCuts = null
         template = null
