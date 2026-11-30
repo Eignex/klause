@@ -204,6 +204,7 @@ its derivation checks in the child's source scope, without another LP query.
 When a learned infeasibility proof excludes one side of an integer split, the
 surviving alternative retains the parent entry's tie-break order and takes its
 rank from the current checked bounds. Both children remain in the coverage tree.
+The checked refuted child needs no queue entry.
 Incumbent-relative proofs can close only
 whole regions to which their checked bound and cutoff apply.
 Replayed decisions charge the ordinary work and
