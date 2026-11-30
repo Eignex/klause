@@ -10,6 +10,7 @@ import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
@@ -25,6 +26,7 @@ import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
+import kotlin.time.Duration.Companion.seconds
 
 internal data class LinearAuthorityResult(
     val evidence: SourceEvidence? = null,
@@ -134,6 +136,13 @@ internal class LinearAuthority(
         var refinementFinished = false
     }
     private var primalAttempt: PrimalAttempt? = null
+    private var cutoffReplayScopes: List<String> = emptyList()
+    private var cutoffReplayRoot: Pair<LinearAuthorityQuery, LinearAuthorityTemplate>? = null
+
+    internal fun auditInstalledCutoffs(scopes: List<String>) {
+        require(scopes.size in 1..8 && scopes.all { it.isNotBlank() })
+        cutoffReplayScopes = scopes.toList()
+    }
 
     fun invalidateGuidance() {
         pointRound = null
@@ -141,6 +150,8 @@ internal class LinearAuthority(
     }
 
     override fun close() {
+        val replay = cutoffReplayRoot
+        cutoffReplayRoot = null
         replayCuts = null
         template = null
         query = null
@@ -157,6 +168,19 @@ internal class LinearAuthority(
         deferAggregatePreparation = false
         primalAttempt = null
         cutLifecycle.containing("RETIREMENT") { lp.close() }
+        if (cutoffReplayScopes.isNotEmpty()) {
+            val stages = linkedMapOf<String, Long>()
+            if (replay != null) {
+                val (root, family) = replay
+                InstalledCutCutoffReplay(root, family, ExecutionControl.after(30.seconds)) { stage, count ->
+                    stages[stage] = (stages[stage] ?: 0L) + count
+                }.inspect(cutoffReplayScopes)
+            } else {
+                stages["RootUnavailable"] = 1L
+            }
+            println("FINITE_CUT_CUTOFF_AUDIT " + stages.entries.joinToString(" ") { "${it.key}=${it.value}" })
+            cutoffReplayScopes = emptyList()
+        }
     }
 
     fun advanceWithPointCuts(source: SourceProofContext, cancellation: ExecutionControl,
@@ -737,6 +761,11 @@ internal class LinearAuthority(
             val retained = solved.boundWeights?.let(::checkBound)
             if (retained != null || guidance) retained else
                 combination(costs.map { it.negated() }, constant - value, false)?.let(::checkBound)
+        }
+        if (cutoffReplayScopes.isNotEmpty() && cutoffReplayRoot == null && bound != null &&
+            source.scope.condition == SourceCondition() &&
+            boundFamilies.any { it == CutFamily.SOURCE_AGGREGATION || it == CutFamily.AGGREGATION_MIR }) {
+            template?.let { cutoffReplayRoot = prepared to it }
         }
         if (guide != null) {
             var point = guide.point

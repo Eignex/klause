@@ -127,6 +127,11 @@ internal class LinearAuthorityTraversal(
         feedback?.attach(authority)
     }
 
+    fun auditInstalledCutoffs(scopes: List<String>) {
+        check(ownsAuthority)
+        authority.auditInstalledCutoffs(scopes)
+    }
+
     override fun close() {
         activeRows?.close()
         feedback?.detach(authority)

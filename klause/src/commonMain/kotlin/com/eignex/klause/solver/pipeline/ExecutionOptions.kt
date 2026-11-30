@@ -153,6 +153,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** Source LP operation ceiling for controlled comparisons. */
         val sourceLpOperations: ExecutionOption<Int> = ExecutionOption("source-lp-operations", ValueKind.INT)
 
+        internal val sourceInstalledCutoffAudit: ExecutionOption<String> =
+            ExecutionOption("source-installed-cutoff-audit", ValueKind.STRING)
+
         /** Checked source cuts in numerical and open integer feasibility traversal. */
         val sourceCuts: ExecutionOption<Boolean> = ExecutionOption("source-cuts", ValueKind.BOOLEAN)
 
