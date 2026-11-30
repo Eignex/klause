@@ -230,18 +230,14 @@ checked before a match publishes evidence. An objective-bound candidate keeps
 the cited premise identifiers and captures their rows on its first applicable
 lookup. A candidate pays for a reduced-scope check over the cited source
 premises on that lookup. A successful check is reused on subsequent matches.
-Two indexed sides keep a proof
-visible when one bound is absent. The traversal closes a region that implies
-the retained scope or partitions a region with one missing integral bound
-and closes its proved child. The surviving child can close directly on a
-matching proof. It must reach a numerical query before an additional
-learned unit split can apply. An objective-bound proof offers a unit split
-after a checked match has found an applicable whole region. Each retained
-proof offers one unit split and remains available for whole-region closure.
-Both uses wrap the derivation as
-an import for the coverage tree. A learned objective bound can exclude a region only
-for an incumbent it dominates. Infeasibility can exclude a region
-independently of the incumbent.
+The traversal closes a region that implies the retained scope. Two indexed
+sides keep an infeasibility proof visible when one integral bound is absent.
+Such a proof can partition the region once and close its proved child.
+The surviving child can close directly on a matching proof or reach a
+numerical query before an additional learned unit split applies. A checked
+objective bound closes a whole matching region for an incumbent it
+dominates. Infeasibility applies independently of the incumbent. Both
+proof kinds supply imports for the coverage tree.
 
 Opt-in numerical refutation propagation names integer alternatives with source-bound
 atoms. At a Boolean-complete prefix, one missing integral restriction in a retained

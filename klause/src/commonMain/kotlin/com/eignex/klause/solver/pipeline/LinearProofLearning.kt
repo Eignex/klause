@@ -48,7 +48,6 @@ internal class LinearProofLearning(
     ) {
         var rejected = false
         var unitOffered = false
-        var wholeMatched = false
         var visited = 0L
         val checked: Boolean get() = unchecked == null && !rejected
     }
@@ -203,7 +202,7 @@ internal class LinearProofLearning(
                     if (if (minimizes) value < standing else value > standing) continue
                 }
                 val offerUnit = allowUnit && unit == null && !entry.unitOffered &&
-                    (entry.kind == LearnedKind.SourceRefutation || entry.wholeMatched)
+                    entry.kind == LearnedKind.SourceRefutation
                 when (val fit = fitRegion(condition, required, offerUnit)) {
                     WholeRegion -> {
                         selected = entry
@@ -259,7 +258,7 @@ internal class LinearProofLearning(
         else SourceDerivation.Import(entry.proof)
         val proved = missing?.let { condition.bound(it.coordinate, it.endpoint, it.upper) } ?: condition
         val evidence = SourceEvidence(source.scope.copy(condition = proved), entry.proof.claim, derivation)
-        if (missing == null) entry.wholeMatched = true else entry.unitOffered = true
+        if (missing != null) entry.unitOffered = true
         lifecycle.note(entry.kind, LearnedStage.Asserted)
         return Match(entry.kind, evidence, missing)
     }
