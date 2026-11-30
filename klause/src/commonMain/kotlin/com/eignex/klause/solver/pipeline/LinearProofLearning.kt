@@ -53,15 +53,37 @@ internal class LinearProofLearning(
         val checked: Boolean get() = unchecked == null && !rejected
     }
 
+    private class RetentionMetrics {
+        var work = 0L
+        var reductionWork = 0L
+        var declinedReductions = 0L
+        var duplicateEntries = 0L
+        var indexedEntries = 0L
+
+        fun counts(kind: String): Map<String, Long> {
+            val prefix = "numericalProofLearning" + kind
+            return mapOf(
+                (prefix + "RetentionWork") to work,
+                (prefix + "ReductionWork") to reductionWork,
+                (prefix + "DeclinedReductions") to declinedReductions,
+                (prefix + "DuplicateEntries") to duplicateEntries,
+                (prefix + "IndexedEntries") to indexedEntries,
+            )
+        }
+    }
+
     private val entries = ArrayDeque<Entry>()
     private val indexed = MutableLongObjectMap<MutableList<Entry>>()
     private val lifecycle = LearnedLifecycle()
     private val minimizes = source.scope.objective?.sense == ObjectiveSense.MINIMIZE
     private var spent = 0L
     private var lookup = 0L
+    private val cutoffRetention = RetentionMetrics()
+    private val infeasibilityRetention = RetentionMetrics()
 
     fun observations(): Map<String, Long> = lifecycle.snapshot() +
-        mapOf("numericalProofLearningWork" to spent)
+        mapOf("numericalProofLearningWork" to spent) +
+        cutoffRetention.counts("Cutoff") + infeasibilityRetention.counts("Infeasibility")
 
     fun retain(evidence: SourceEvidence) {
         val claim = evidence.claim
@@ -70,21 +92,41 @@ internal class LinearProofLearning(
             is SourceClaim.Bound -> LearnedKind.SourceCutoff
             else -> return
         }
+        val metrics = if (kind == LearnedKind.SourceCutoff) cutoffRetention else infeasibilityRetention
+        val before = spent
+        try {
+            retain(evidence, kind, metrics)
+        } finally {
+            metrics.work += spent - before
+        }
+    }
+
+    private fun retain(evidence: SourceEvidence, kind: LearnedKind, metrics: RetentionMetrics) {
         if (evidence.scope.condition.coordinateRestrictionCount <= source.scope.condition.coordinateRestrictionCount ||
             !pay(1L)) return
         lifecycle.note(kind, LearnedStage.Constructed)
-        val reduced = reduceLinearProofScope(source, evidence, ::pay) ?: return
+        val before = spent
+        val reduced = reduceLinearProofScope(source, evidence, ::pay)
+        metrics.reductionWork += spent - before
+        if (reduced == null) {
+            metrics.declinedReductions++
+            return
+        }
         val proof = reduced.evidence
         val condition = proof.scope.condition
         val restrictionCount = condition.coordinateRestrictionCount
         if (restrictionCount > 40L || !pay(restrictionCount + 1L, 384L + 64L * restrictionCount)) return
-        if (!pay(entries.size * (1L + restrictionCount)) ||
-            entries.any { !it.rejected && it.proof.scope == proof.scope && it.proof.claim == proof.claim }) return
+        if (!pay(entries.size * (1L + restrictionCount))) return
+        if (entries.any { !it.rejected && it.proof.scope == proof.scope && it.proof.claim == proof.claim }) {
+            metrics.duplicateEntries++
+            return
+        }
         val anchors = anchors(condition)
         if (entries.size == MAX_ENTRIES) evict()
-        val value = ((claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
+        val value = ((evidence.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
         val entry = Entry(proof, kind, value, anchors, reduced)
         entries.addLast(entry)
+        metrics.indexedEntries++
         for (anchor in anchors) {
             val bucket = indexed[anchor] ?: arrayListOf<Entry>().also { indexed.put(anchor, it) }
             bucket += entry
