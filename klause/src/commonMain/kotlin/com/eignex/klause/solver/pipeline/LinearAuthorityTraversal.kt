@@ -83,6 +83,7 @@ internal class LinearAuthorityTraversal(
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
     private val frontierCheckpoints: Boolean = false,
+    private val queryObserver: LinearCheckpointQueryObserver? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val gapEnabled = gap != null ||
@@ -476,6 +477,7 @@ internal class LinearAuthorityTraversal(
             if (pause()) return SearchNodeDisposition.Pause
         }
         if (!current.pending && !context.consumeCheck()) return SearchNodeDisposition.Indeterminate
+        if (queryObserver != null) queryObserver.begin(current.condition, current.pending, budget)
         val restore = if (frontierCheckpoints && !current.pending) nextFrontierRestore() else null
         val branch = if (queriedNode === current) checkNotNull(queriedSource) else
             source.atScope(source.scope.copy(condition = current.condition)).also {
@@ -483,6 +485,7 @@ internal class LinearAuthorityTraversal(
                 queriedSource = it
             }
         val queried = queryRegion(branch, restore)
+        if (queryObserver != null) queryObserver.end(queried, budget)
         if (queried.callerAllocationDeclined) {
             allocationStop = TerminationReason.BudgetExhausted
             return SearchNodeDisposition.Pause
