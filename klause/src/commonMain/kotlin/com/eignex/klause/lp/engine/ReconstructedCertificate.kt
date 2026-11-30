@@ -24,6 +24,27 @@ private class ReconstructedDual(
     val strict: Boolean,
 )
 
+private inline fun <reified T : Any> ReconstructionAuthority.sparseReducedCosts(
+    multipliers: List<BigFraction>,
+    costs: (Int) -> T,
+    subtract: (T, BigFraction, Int) -> T,
+): Array<T?>? {
+    val rows = sparseRows(multipliers) ?: return null
+    val bytes = 64L + 8L * n
+    if (!meter.canFundOptional(n.toLong() + m, bytes)) return null
+    meter.storage(bytes)
+    meter.step(n.toLong() + m)
+    val reduced = arrayOfNulls<T>(n)
+    // Visiting rows in order preserves the accumulator order within each column.
+    for (row in multipliers.indices) {
+        if (multipliers[row].isZero) continue
+        rows.forEach(row) { column, coefficient ->
+            reduced[column] = subtract(reduced[column] ?: costs(column), coefficient, row)
+        }
+    }
+    return reduced
+}
+
 private class FixedReconstructionVerifier(
     private val a: ReconstructionAuthority,
     private val meter: ReconstructionMeter,
@@ -164,11 +185,16 @@ private class FixedReconstructionVerifier(
             meter.storage(64L + a.size.toLong() * 8L)
             ArrayList<Frac128>(a.size)
         } else null
+        val sparse = if (ray) null else a.sparseReducedCosts(multipliers, { from(a.costs[it]) }) { d, value, row ->
+            subtractProduct(d, value, y[row])
+        }
         var strict = false
         for (j in 0 until a.size) {
-            var d = if (ray) from(BigFraction.ZERO) else from(a.costs[j])
-            for ((row, coefficient) in a.matrix[j]) {
-                if (y[row].isZero) meter.step() else d = subtractProduct(d, coefficient, y[row])
+            var d = sparse?.getOrNull(j) ?: if (ray) from(BigFraction.ZERO) else from(a.costs[j])
+            if (sparse == null || j >= a.n) {
+                for ((row, coefficient) in a.matrix[j]) {
+                    if (y[row].isZero) meter.step() else d = subtractProduct(d, coefficient, y[row])
+                }
             }
             val sign = sign(d)
             if (sign != 0) {
@@ -289,11 +315,16 @@ private class BigReconstructionVerifier(
         }
         val reduced = ArrayList<BigFraction>(a.size)
         val selected = ArrayList<ExactSimplexBound>()
+        val sparse = if (ray) null else a.sparseReducedCosts(multipliers, { from(a.costs[it]) }) { d, value, row ->
+            subtractProduct(d, value, y[row])
+        }
         var strict = false
         for (j in 0 until a.size) {
-            var d = if (ray) from(BigFraction.ZERO) else from(a.costs[j])
-            for ((row, coefficient) in a.matrix[j]) {
-                if (y[row].isZero) meter.step() else d = subtractProduct(d, coefficient, y[row])
+            var d = sparse?.getOrNull(j) ?: if (ray) from(BigFraction.ZERO) else from(a.costs[j])
+            if (sparse == null || j >= a.n) {
+                for ((row, coefficient) in a.matrix[j]) {
+                    if (y[row].isZero) meter.step() else d = subtractProduct(d, coefficient, y[row])
+                }
             }
             val sign = sign(d)
             if (sign != 0) {
