@@ -184,7 +184,7 @@ class LinearProofLearningTest {
     fun `a failed cutoff anchor should leave the candidate scope unscanned`() {
         val opening = scope.condition.bound(y, zero, upper = false)
         val local = SourceProofContext(scope.copy(condition = opening), setOf(x, y), emptyMap(), mapOf(x to one))
-        val policy = learning(local)
+        val policy = learning(local, allowCutoffUnits = false)
         val original = opening.bound(x, one, upper = false).bound(y, one, upper = false)
         val proof = LinearPinnedObjective(SourceDerivation.Assumption(x, upper = false))
         policy.retain(SourceEvidence(local.scope.copy(condition = original),
@@ -255,8 +255,9 @@ class LinearProofLearningTest {
 
     private fun learning(
         local: SourceProofContext, stop: ExecutionControl = ExecutionControl.Never,
+        allowCutoffUnits: Boolean = true,
     ): LinearProofLearning {
         val funding = SourceLpFunding(1_000_000L, 1_000_000L).also { it.grant(1_000_000L) }
-        return LinearProofLearning(local, SourceLpBudget(funding = funding), funding, stop) {}
+        return LinearProofLearning(local, SourceLpBudget(funding = funding), funding, stop, allowCutoffUnits) {}
     }
 }

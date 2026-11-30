@@ -27,6 +27,7 @@ internal class LinearProofLearning(
     private val budget: SourceLpBudget,
     private val funding: SourceLpFunding,
     private val stop: ExecutionControl,
+    private val allowCutoffUnits: Boolean,
     private val observe: (String) -> Unit,
 ) {
     internal class Match internal constructor(
@@ -193,8 +194,8 @@ internal class LinearProofLearning(
                 }
             }
         }
-        // Whole-region cutoffs must satisfy even a single anchor. An infeasibility unit may miss one.
-        if (kind == LearnedKind.SourceCutoff) return longArrayOf(first)
+        // Whole-region cutoffs must satisfy even a single anchor. A unit may miss one.
+        if (kind == LearnedKind.SourceCutoff && !allowCutoffUnits) return longArrayOf(first)
         return if (second == NO_BOUND_ANCHOR) longArrayOf(NO_BOUND_ANCHOR) else longArrayOf(first, second)
     }
 
@@ -229,7 +230,8 @@ internal class LinearProofLearning(
                     if (if (minimizes) value < standing else value > standing) continue
                 }
                 val offerUnit = allowUnit && unit == null && !entry.unitOffered &&
-                    (entry.kind == LearnedKind.SourceRefutation || (allowCutoffUnit && entry.wholeMatched))
+                    (entry.kind == LearnedKind.SourceRefutation ||
+                        (allowCutoffUnits && allowCutoffUnit && entry.wholeMatched))
                 when (val fit = fitRegion(condition, required, offerUnit)) {
                     WholeRegion -> {
                         selected = entry

@@ -117,7 +117,7 @@ internal class LinearAuthorityTraversal(
     private val learning = budget.funding?.takeIf {
         proofLearning != SourceProofLearning.Disabled && borrowedAuthority == null && refutations == null &&
             source.coordinates.any { it.kind == SourceCoordinate.Kind.Integer }
-    }?.let { LinearProofLearning(source, budget, it, cancellation, ::observe) }
+    }?.let { LinearProofLearning(source, budget, it, cancellation, allowCutoffProofUnits, ::observe) }
 
     // A callback without an explicit request receives the full projection.
     private val feedback = if (useSupportBranching || onNumericalFeedback != null) {
@@ -511,8 +511,7 @@ internal class LinearAuthorityTraversal(
             }
         }
         if (learning != null && !current.pending && current.split == null) {
-            val learned = learning.find(current.condition, allowUnit = !current.learnedUnitSurvivor,
-                allowCutoffUnit = allowCutoffProofUnits) {
+            val learned = learning.find(current.condition, allowUnit = !current.learnedUnitSurvivor) {
                 incumbent()?.second
             }
             if (cancellation()) return SearchNodeDisposition.Indeterminate
