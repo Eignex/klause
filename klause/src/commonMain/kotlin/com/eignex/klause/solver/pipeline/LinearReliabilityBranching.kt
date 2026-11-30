@@ -495,7 +495,9 @@ internal class LinearReliabilityBranching(
             metrics.gainSample?.let {
                 if (it.candidate == partial.size) {
                     partial.add(it.gain)
-                    if (partial.size < candidates.size && childAllowance - charged < solveWork) {
+                    trace?.invoke("PairGain${it.candidate}_${it.gain.down}_${it.gain.up}", 1L)
+                    val nextWork = if (coldBootstrap) metrics.solveWork else solveWork
+                    if (partial.size < candidates.size && childAllowance - charged < nextWork) {
                         stopAfterPair = true
                         observe("ProbeStoppedAfterPair", 1L)
                     }
