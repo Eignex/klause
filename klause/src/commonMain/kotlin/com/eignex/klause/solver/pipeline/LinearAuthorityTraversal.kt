@@ -88,6 +88,7 @@ internal class LinearAuthorityTraversal(
     private val guideIncumbent: Boolean = false,
     private val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
     private val peekIncumbent: () -> Sample? = { null },
+    private val queryObserver: LinearCheckpointQueryObserver? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val gapEnabled = gap != null ||
@@ -572,6 +573,7 @@ internal class LinearAuthorityTraversal(
             if (pause()) return SearchNodeDisposition.Pause
         }
         if (!current.pending && !context.consumeCheck()) return SearchNodeDisposition.Indeterminate
+        if (queryObserver != null) queryObserver.begin(current.condition, current.pending, budget)
         val branch = if (queriedNode === current) checkNotNull(queriedSource) else
             source.atScope(source.scope.copy(condition = current.condition)).also {
                 queriedNode = current
@@ -586,6 +588,7 @@ internal class LinearAuthorityTraversal(
         else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
         else authority.check(branch, cancellation)
         if (childFunding != null) current.childQueryWork += childFunding.spent - workBefore
+        if (queryObserver != null) queryObserver.end(queried, budget)
         if (queried.callerAllocationDeclined) {
             allocationStop = TerminationReason.BudgetExhausted
             return SearchNodeDisposition.Pause
