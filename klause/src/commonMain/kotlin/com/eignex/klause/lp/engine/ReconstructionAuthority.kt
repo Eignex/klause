@@ -254,7 +254,7 @@ internal class ReconstructionAuthority private constructor(
     private val state: LpExactState?,
     private val floating: LpModel?,
     val meter: ReconstructionMeter,
-    private val reuseAdmittedMatrix: Boolean,
+    val reuseAdmittedMatrix: Boolean,
 ) {
     constructor(model: LpModel, meter: ReconstructionMeter, reuseAdmittedMatrix: Boolean = false) :
         this(model.exactState, model, meter, reuseAdmittedMatrix)

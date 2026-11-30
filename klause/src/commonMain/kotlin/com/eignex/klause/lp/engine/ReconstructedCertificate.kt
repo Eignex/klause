@@ -96,6 +96,16 @@ private class FixedReconstructionVerifier(
     }
     private fun compare(x: Frac128, y: Frac128): Int = sign(minus(x, y))
 
+    private fun subtractProduct(reduced: Frac128, coefficient: BigFraction, multiplier: Frac128): Frac128 {
+        if (a.reuseAdmittedMatrix) {
+            when (coefficient) {
+                BigFraction.ONE -> return minus(reduced, multiplier)
+                BigFraction.MINUS_ONE -> return plus(reduced, multiplier)
+            }
+        }
+        return minus(reduced, times(multiplier, from(coefficient)))
+    }
+
     fun point(primal: List<BigFraction>): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
         val x = primal.map { from(it) }.toMutableList()
@@ -158,7 +168,7 @@ private class FixedReconstructionVerifier(
         for (j in 0 until a.size) {
             var d = if (ray) from(BigFraction.ZERO) else from(a.costs[j])
             for ((row, coefficient) in a.matrix[j]) {
-                if (y[row].isZero) meter.step() else d = minus(d, times(y[row], from(coefficient)))
+                if (y[row].isZero) meter.step() else d = subtractProduct(d, coefficient, y[row])
             }
             val sign = sign(d)
             if (sign != 0) {
@@ -214,6 +224,16 @@ private class BigReconstructionVerifier(
         return x.signum()
     }
     private fun compare(x: BigFraction, y: BigFraction): Int = sign(minus(x, y))
+
+    private fun subtractProduct(reduced: BigFraction, coefficient: BigFraction, multiplier: BigFraction): BigFraction {
+        if (a.reuseAdmittedMatrix) {
+            when (coefficient) {
+                BigFraction.ONE -> return minus(reduced, multiplier)
+                BigFraction.MINUS_ONE -> return plus(reduced, multiplier)
+            }
+        }
+        return minus(reduced, times(multiplier, from(coefficient)))
+    }
 
     fun point(primal: List<BigFraction>): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
@@ -273,7 +293,7 @@ private class BigReconstructionVerifier(
         for (j in 0 until a.size) {
             var d = if (ray) from(BigFraction.ZERO) else from(a.costs[j])
             for ((row, coefficient) in a.matrix[j]) {
-                if (y[row].isZero) meter.step() else d = minus(d, times(y[row], from(coefficient)))
+                if (y[row].isZero) meter.step() else d = subtractProduct(d, coefficient, y[row])
             }
             val sign = sign(d)
             if (sign != 0) {

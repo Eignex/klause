@@ -249,9 +249,10 @@ Exact dual checks validate the complete input before skipping products with exac
 zero multipliers, right-hand sides or selected endpoints; reduced-cost signs,
 required bound sides and source support stay part of the complete check in both
 fixed-width and arbitrary precision. With an open structural side, every required
-side is checked before the objective terms accumulate. Claim-phase costs are
-inclusive and overlap the certifier ledger. A successful check alone is not
-consumption: separate observations count accepted leaf packages and actual bound or
+side is checked before the objective terms accumulate. A bound frontier that
+can reuse admitted coefficients adds or subtracts signed unit terms directly.
+Claim-phase costs are inclusive and overlap the certifier ledger. A successful
+check alone is not consumption: separate observations count accepted leaf packages and actual bound or
 conflict pruning. Heuristic LP seeding consumes floating coordinates directly and
 requests no certificate.
 Exact point reconstruction checks every bound. It skips matrix products for zero
