@@ -7,6 +7,8 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.table.internals.MddTransitionIndex
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.difference.DiffnCutoffModel
+import com.eignex.klause.propagation.difference.DiffnCutoffPreparation
 import com.eignex.klause.propagation.difference.DifferenceExtentLink
 import com.eignex.klause.propagation.difference.DifferenceSystem
 
@@ -15,18 +17,19 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
     private val diagrams = HashMap<DiagramRelation, MddTransitionIndex>()
     private var diffnEndIndex: DiffnEndIndex? = null
     private var diffnExtentLinks: List<DifferenceExtentLink> = emptyList()
+    private var diffnCutoffModel: DiffnCutoffModel? = null
 
     fun prepareDiffnEndIndex(): Sequence<Unit> = sequence {
         val problem = stableSource ?: return@sequence
         if (diffnEndIndex != null) return@sequence
         val index = DiffnEndIndex()
         var useDifferencePaths = false
-        val variableRectangles = ArrayList<Diffn>()
+        val variableRectangles = ArrayList<IndexedValue<Diffn>>()
         for ((id, factor) in problem.factors.withIndex()) {
             when (factor) {
                 is Diffn -> {
                     index.addRectangles(factor)
-                    if (factor.varSize) variableRectangles.add(factor)
+                    if (factor.varSize) variableRectangles.add(IndexedValue(id, factor))
                 }
                 is DifferenceSystem -> useDifferencePaths = useDifferencePaths || !factor.privateVertices
             }
@@ -42,7 +45,8 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
         }
         if (useDifferencePaths) {
             val extents = LinkedHashSet<DifferenceExtentLink>()
-            for ((id, factor) in variableRectangles.withIndex()) {
+            for ((id, rectangle) in variableRectangles.withIndex()) {
+                val factor = rectangle.value
                 index.links(factor)?.let { ends ->
                     appendExtents(extents, factor.xs, factor.widthVars, ends.x)
                     appendExtents(extents, factor.ys, factor.heightVars, ends.y)
@@ -51,6 +55,9 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
             }
             yieldAll(index.prepareExtentAliases(problem, extents))
             diffnExtentLinks = extents.toList()
+            val cutoff = DiffnCutoffPreparation()
+            yieldAll(cutoff.prepare(problem, variableRectangles, index::links))
+            diffnCutoffModel = cutoff.model
         }
         diffnEndIndex = index
     }
@@ -73,6 +80,11 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
     fun diffnExtents(): List<DifferenceExtentLink> {
         if (diffnEndIndex == null) prepareDiffnEndIndex().forEach { }
         return diffnExtentLinks
+    }
+
+    fun diffnCutoff(): DiffnCutoffModel? {
+        if (diffnEndIndex == null) prepareDiffnEndIndex().forEach { }
+        return diffnCutoffModel
     }
 
     fun diffnEnds(factor: Diffn): DiffnEnds? {

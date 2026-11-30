@@ -6,6 +6,7 @@ import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAnteced
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.CrossFactorPropagator
 import com.eignex.klause.propagation.FinitePropagationInterrupted
+import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevLong
@@ -41,7 +42,9 @@ internal class DifferenceSystemPropagator(
     private val indexGuards: Map<Int, DifferenceIndexGuard>,
     intVars: IntArray,
     extentLinks: List<DifferenceExtentLink>,
+    cutoffModel: DiffnCutoffModel? = null,
 ) : CrossFactorPropagator {
+    private val cutoffProof = cutoffModel?.let { DiffnCutoffProof(it, edges) }
 
     private val guards: IntArray
     private val tail: IntArray
@@ -64,6 +67,7 @@ internal class DifferenceSystemPropagator(
 
     override val premiseIntVars: IntArray
     override val premiseFactors: IntArray
+    override val initialIntEventWatches: IntArray?
 
     // Reverse index over every edge, narrowing a sweep to the heads an assertion could have moved.
     private val revStart: IntArray
@@ -107,6 +111,7 @@ internal class DifferenceSystemPropagator(
         val guards: IntArray,
         var pins: GuardPins?,
         private val linkedSweepTrail: RevLong?,
+        val cutoff: CutoffWork?,
     ) {
         val graph = IncrementalDifferenceGraph(numVertices, tail, head, bound, hub)
         val pending = IntArrayList()
@@ -163,6 +168,21 @@ internal class DifferenceSystemPropagator(
         fun traversalQueue(): IntArrayList = queue
     }
 
+    private class CutoffWork(state: PropagationState) {
+        val trail = RevLong(state, 0L)
+        var serial = 0L
+        var version = -1
+        var depth = -1
+        var objective = -1
+        var limit = Long.MAX_VALUE
+        var search: DiffnCutoffProof.Search? = null
+
+        fun invalidate() {
+            version = -1
+            search = null
+        }
+    }
+
     init {
         // Numbered over every endpoint, including those only a domain edge mentions, so the vertex space
         // does not depend on which edges the graph ends up holding.
@@ -190,7 +210,12 @@ internal class DifferenceSystemPropagator(
             if (link.offsetFactor >= 0) definitions.add(link.offsetFactor)
         }
         extentsByHead = paths
-        premiseIntVars = if (paths.isEmpty()) intVars else dimensions.run {
+        val extra = cutoffProof?.watched ?: emptyIntArray()
+        val extraWatches = extra.filter { it !in intVars }.toIntArray()
+        initialIntEventWatches = if (extraWatches.isEmpty()) null else IntEvent.boundEventWatches(extraWatches)
+        for (variable in extra) dimensions.add(variable)
+        cutoffProof?.definitions?.forEach { definitions.add(it) }
+        premiseIntVars = if (dimensions.size == 0) intVars else dimensions.run {
             for (v in intVars) add(v)
             toIntArray().also { it.sort() }
         }
@@ -266,13 +291,56 @@ internal class DifferenceSystemPropagator(
             val pins = booleanGuards?.takeIf { it.lastVariable < state.problem.numBoolVars }
                 ?.let { GuardPins(state, it) }
             val linkedSweepTrail = if (extentsByHead.isEmpty() || state.incremental) null else RevLong(state, 0L)
-            Session(numVertices, tail, head, bound, hub, resolveGuards(state), pins, linkedSweepTrail)
+            val cutoff = if (cutoffProof == null || state.incremental) null else CutoffWork(state)
+            Session(numVertices, tail, head, bound, hub, resolveGuards(state), pins, linkedSweepTrail, cutoff)
                 .also { state.refPayload[factorId] = it }
         }
         session.reason = null
         val graph = session.graph
         if (!graph.usable) return true
+        if (canResumeCutoff(state, session)) return propagateCutoff(state, session)
         if (!syncGuardEdges(state, session)) return false
+        if (!propagateGraph(state, session)) return false
+        return propagateCutoff(state, session)
+    }
+
+    private fun canResumeCutoff(state: PropagationState, session: Session): Boolean {
+        val work = session.cutoff ?: return false
+        val pins = session.pins ?: return false
+        return work.search != null && work.trail.value == work.serial && work.depth == state.numDecisions &&
+            work.objective == state.objectiveUpperCutoffColumn && work.limit == state.intDomains[work.objective].max &&
+            !state.hasDirectBoolWrites && !pins.recheck && pins.scannedUntil == state.boolPinOrder.size &&
+            pins.cursor.value == pins.scannedUntil
+    }
+
+    private fun propagateCutoff(state: PropagationState, session: Session): Boolean {
+        val proof = cutoffProof ?: return true
+        val work = session.cutoff ?: return true
+        val objective = state.objectiveUpperCutoffColumn
+        if (objective !in proof.objectives) return true
+        val limit = state.intDomains[objective].max
+        val same = work.trail.value == work.serial && work.depth == state.numDecisions &&
+            work.version == session.assertVersion && work.objective == objective && work.limit == limit
+        if (!same) {
+            work.trail.set(++work.serial)
+            work.depth = state.numDecisions
+            work.version = session.assertVersion
+            work.objective = objective
+            work.limit = limit
+            work.search = proof.start(state, objective, limit, session.guards)
+        }
+        val search = work.search ?: return true
+        val reason = search.advance(state)
+        work.search = null
+        if (reason == null) return true
+        session.reason = reason
+        val vars = IntArray(reason.size) { Lit.variable(reason[it]) }
+        state.conflictLevels = state.collectLevelsForVars(vars, premiseIntVars)
+        return false
+    }
+
+    private fun propagateGraph(state: PropagationState, session: Session): Boolean {
+        val graph = session.graph
         // A guard can return in the same pin slot while the bounds from its earlier sweep remain undone.
         val replayHeads = session.retractedSinceSweep || session.linkedSweepRolledBack
         // Completed heads need no revisit on descent while their asserted paths and implied pins survive.
@@ -348,6 +416,7 @@ internal class DifferenceSystemPropagator(
             } else {
                 session.graph.retract(e)
                 session.retractedSinceSweep = true
+                session.cutoff?.invalidate()
             }
         }
     }
@@ -395,6 +464,7 @@ internal class DifferenceSystemPropagator(
             if (!graph.isActive(e) || asserted(state, session, e)) continue
             graph.retract(e)
             session.retractedSinceSweep = true
+            session.cutoff?.invalidate()
         }
     }
 

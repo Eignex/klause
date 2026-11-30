@@ -33,6 +33,103 @@ import kotlin.test.assertTrue
 
 class DifferenceSystemPropagatorTest {
     @Test
+    fun `a rectangle separation should explain a conflicting score cutoff`() {
+        val input = cutoffPacking()
+        val width = input.intVarsByName.getValue("wa")
+        val guard = input.boolVarsByName.getValue("noReverse")
+        val score = input.intVarsByName.getValue("score")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        assertIs<PropagationResult.Implied>(session.assertObjectiveBound(score, 11L, atMost = true))
+        assertIs<PropagationResult.Implied>(session.pinIntAtLeast(width, 2L))
+
+        val contradiction = assertIs<PropagationResult.Unsat>(session.pinBool(guard, true))
+
+        assertTrue(1 in contradiction.conflictLevels)
+        assertTrue(guard in contradiction.conflictBools)
+    }
+
+    @Test
+    fun `undo should release the width premise of a rectangle score conflict`() {
+        val input = cutoffPacking()
+        val width = input.intVarsByName.getValue("wa")
+        val guard = input.boolVarsByName.getValue("noReverse")
+        val score = input.intVarsByName.getValue("score")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        assertIs<PropagationResult.Implied>(session.assertObjectiveBound(score, 11L, atMost = true))
+        assertIs<PropagationResult.Implied>(session.pinIntAtLeast(width, 2L))
+        assertIs<PropagationResult.Unsat>(session.pinBool(guard, true))
+
+        session.popLast()
+
+        assertEquals(1L, session.intDomain(width).min)
+        assertIs<PropagationResult.Implied>(session.pinBool(guard, true))
+    }
+
+    @Test
+    fun `a non strict rectangle that can vanish should retain the score branch`() {
+        val input = cutoffPacking(nonStrict = true)
+        val guard = input.boolVarsByName.getValue("noReverse")
+        val score = input.intVarsByName.getValue("score")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        assertIs<PropagationResult.Implied>(session.assertObjectiveBound(score, 11L, atMost = true))
+        assertIs<PropagationResult.Implied>(session.pinIntAtLeast(input.intVarsByName.getValue("wa"), 2L))
+
+        assertIs<PropagationResult.Implied>(session.pinBool(guard, true))
+
+        assertIs<PropagationResult.Implied>(session.pinInt(input.intVarsByName.getValue("ha"), 0L))
+    }
+
+    private fun cutoffPacking(nonStrict: Boolean = false): FlatZincProgram {
+        val height = if (nonStrict) 0 else 1
+        val predicate = if (nonStrict) "fzn_diffn_nonstrict" else "fzn_diffn"
+        return parseFlatZinc(
+            """
+                var 0..20: ax;
+                var 0..20: bx;
+                var 0..20: cx;
+                var 0..20: af;
+                var 0..20: bf;
+                var 0..20: cf;
+                var 0..20: dx;
+                var 0..20: df;
+                var 1..5: wa;
+                var 2..5: wb;
+                var 1..5: wc;
+                var 1..5: wd;
+                var 1..5: maxw;
+                var 2..4: ay;
+                var 2..4: by;
+                var $height..3: ha;
+                var 1..3: hb;
+                var 3..5: ayf;
+                var 3..5: byf;
+                var 2..20: score;
+                var bool: noReverse;
+                constraint int_lin_eq([1,1,-1],[ax,wa,af],0);
+                constraint int_lin_eq([1,1,-1],[bx,wb,bf],0);
+                constraint int_lin_eq([1,1,-1],[cx,wc,cf],0);
+                constraint int_lin_eq([1,1,-1],[dx,wd,df],0);
+                constraint int_lin_eq([1,1,-1],[ay,ha,ayf],0);
+                constraint int_lin_eq([1,1,-1],[by,hb,byf],0);
+                constraint int_lin_le([1,-1],[cx,ax],0);
+                constraint int_lin_le([1,-1],[bx,cf],0);
+                constraint int_lin_le([1,-1],[dx,ax],0);
+                constraint int_lin_le([1,-1],[bx,df],0);
+                constraint int_lin_le([1,-1],[ay,by],0);
+                constraint int_lin_le([1,-1],[by,ay],0);
+                constraint int_lin_le_reif([1,-1],[ax,bf],-1,noReverse);
+                constraint array_int_maximum(maxw,[wa,wb,wc,wd]);
+                constraint int_lin_eq([1,1,1,1,2,-1],[wa,wb,wc,wd,maxw,score],0);
+                constraint $predicate([ax,bx],[ay,by],[wa,wb],[ha,hb]);
+                solve minimize score;
+            """.trimIndent(),
+        )
+    }
+
+    @Test
     fun `a relative extent should be restored when its guard is replayed after rollback`() {
         val input = relativeExtent()
         val width = input.intVarsByName.getValue("width")

@@ -937,6 +937,15 @@ variables participate in wakeups, deduction levels and historical explanations.
 Conflict cores retain the defining rows for both linked ends and constant
 floors.
 
+After a permanent objective upper bound, an integer difference system can
+check linked variable-size rectangles against an affine score. A stable
+projection reads the score equality, span definitions and maximum factors.
+The difference closure bounds live spans, including under each separation
+of a rectangle pair. When every separation either closes a negative cycle
+or exceeds the objective upper bound, the pair explains a conflict. The
+reason uses the cutoff, active path guards and historical size and coordinate
+bounds.
+
 Minimizing a single integer variable over scheduling globals raises its root lower
 bound by a strip-energy floor. Chains of two-variable unit-coefficient rows and
 maximum results prove which tasks end by the objective. Their energy from the
