@@ -110,17 +110,18 @@ internal fun runNumericalProofReplay(
         "WholeCutoffRetainPriority" -> FrontierPriorityInheritance.RankAndFifo
         "WholeCutoffRetainRank" -> FrontierPriorityInheritance.Rank
         "WholeCutoffRetainFifo", "WholeCutoffFifoSkipRefuted", "WholeCutoffFifoNamed", "WholeCutoffFifoTrail",
-        "WholeCutoffNamedWithheld" -> FrontierPriorityInheritance.Fifo
+        "WholeCutoffNamedWithheld", "WholeCutoffFifoTrailWithheld" -> FrontierPriorityInheritance.Fifo
         else -> null
     }
     val unitMode = when (mode) {
         "WholeCutoffFifoNamed", "WholeCutoffNamedWithheld" -> LinearLearnedUnitMode.Named
-        "WholeCutoffFifoTrail" -> LinearLearnedUnitMode.Trail
+        "WholeCutoffFifoTrail", "WholeCutoffFifoTrailWithheld" -> LinearLearnedUnitMode.Trail
         else -> LinearLearnedUnitMode.Opaque
     }
     val wholeCutoff = mode == "WholeCutoff" || mode == "WholeCutoffWithheld" || priority != null
     val proofLearning = when {
-        mode == "WholeCutoffWithheld" || mode == "WholeCutoffNamedWithheld" -> SourceProofLearning.Withheld
+        mode == "WholeCutoffWithheld" || mode == "WholeCutoffNamedWithheld" ||
+            mode == "WholeCutoffFifoTrailWithheld" -> SourceProofLearning.Withheld
         wholeCutoff -> SourceProofLearning.Automatic
         else -> SourceProofLearning.valueOf(mode)
     }
