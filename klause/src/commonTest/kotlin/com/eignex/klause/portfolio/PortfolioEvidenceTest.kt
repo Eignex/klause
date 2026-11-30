@@ -51,6 +51,31 @@ class PortfolioEvidenceTest {
     }
 
     @Test
+    fun `improvement-only exhaustion under the pooled cutoff should close the run as optimal`() {
+        val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), emptyArray())
+        val objective = LinearObjective(intCoefficients = longArrayOf(1), constant = 7)
+        val identity = ModelIdentity.of(source, objective)
+        val invocation = EngineInvocation(source.prepareExecutionPlan(objective), identity, objective)
+        val point = Sample(booleanArrayOf(), longArrayOf(0))
+        val finder = PortfolioWorker.ofMinimize("finder", 0) { _, _, _, _ ->
+            sequenceOf(MinimizeResult.BestFound(point, 7.0, TerminationReason.BudgetExhausted))
+        }.bindSource(SourceWorkerBinding(invocation, sharingInvocation = invocation))
+        val prover = PortfolioWorker.ofMinimize("prover", 1) { bound, _, _, _ ->
+            val reason = if (bound().isFinite()) TerminationReason.SearchExhausted else TerminationReason.BudgetExhausted
+            sequenceOf(MinimizeResult.Unknown(reason))
+        }.bindSource(SourceWorkerBinding(invocation, sharingInvocation = invocation)).also {
+            it.controlsObjectiveCutoff = true
+            it.improvementOnly = true
+        }
+
+        val result = Portfolio.thompson(listOf(finder, prover)).use { it.minimize() }
+
+        val optimum = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(point, optimum.sample)
+        assertEquals(7.0, optimum.objective)
+    }
+
+    @Test
     fun `unrestricted exhaustion should retain refutation only for a complete bound worker`() {
         val source = Problem(
             0,
