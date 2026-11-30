@@ -226,9 +226,9 @@ share the containing cumulative source LP allowances.
 Numerical integer search can learn from a checked infeasibility proof or from a
 checked objective bound that reaches the incumbent. The traversal keeps the
 opening conditions, the Boolean substitution and the bound sides named by the
-proof. An index by bound side finds candidates before a queued region opens a
-numerical query. One comparison of the candidate restrictions identifies both
-complete matches and possible unit splits. The invocation restrictions are
+proof. An index by bound side tests an exact anchor before matching the full
+scope. Infeasibility units can miss one bound and use two anchors when
+available. The invocation restrictions are
 checked before a match publishes evidence. An objective-bound candidate keeps
 the cited premise identifiers and captures their rows on its first applicable
 lookup. A candidate pays for a reduced-scope check over the cited source

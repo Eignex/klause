@@ -121,7 +121,7 @@ internal class LinearProofLearning(
             metrics.duplicateEntries++
             return
         }
-        val anchors = anchors(condition)
+        val anchors = anchors(condition, kind)
         if (entries.size == MAX_ENTRIES) evict()
         val value = ((evidence.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
         val entry = Entry(proof, kind, value, anchors, reduced)
@@ -172,7 +172,7 @@ internal class LinearProofLearning(
         return true
     }
 
-    private fun anchors(condition: SourceCondition): LongArray {
+    private fun anchors(condition: SourceCondition, kind: LearnedKind): LongArray {
         val root = source.scope.condition
         var first = NO_BOUND_ANCHOR
         var second = NO_BOUND_ANCHOR
@@ -193,7 +193,8 @@ internal class LinearProofLearning(
                 }
             }
         }
-        // A one-side gap can miss one of two anchors. Single-side proofs never require an anchor.
+        // Whole-region cutoffs must satisfy even a single anchor. An infeasibility unit may miss one.
+        if (kind == LearnedKind.SourceCutoff) return longArrayOf(first)
         return if (second == NO_BOUND_ANCHOR) longArrayOf(NO_BOUND_ANCHOR) else longArrayOf(first, second)
     }
 
@@ -206,12 +207,20 @@ internal class LinearProofLearning(
         lookup++
         var selected: Entry? = null
         var unit: Pair<Entry, Restriction>? = null
-        fun scan(bucket: List<Entry>): Boolean {
+        fun scan(
+            bucket: List<Entry>, coordinate: SourceCoordinate? = null,
+            endpoint: BigFraction = BigFraction.ZERO, upper: Boolean = false,
+        ): Boolean {
             for (index in bucket.lastIndex downTo 0) {
                 val entry = bucket[index]
                 if (entry.visited == lookup || entry.rejected) continue
-                entry.visited = lookup
                 val required = entry.proof.scope.condition
+                if (coordinate != null) {
+                    if (!pay(1L)) return false
+                    val anchor = checkNotNull(required.boundValue(coordinate, upper))
+                    if (if (upper) endpoint > anchor else endpoint < anchor) continue
+                }
+                entry.visited = lookup
                 val work = 1L + required.coordinateRestrictionCount + required.integerRowStorageEntries
                 if (!pay(work)) return false
                 if (entry.kind == LearnedKind.SourceCutoff) {
@@ -234,10 +243,10 @@ internal class LinearProofLearning(
         }
         val unanchored = indexed[NO_BOUND_ANCHOR]
         if (unanchored != null && !scan(unanchored)) return null
-        condition.forEachNumericBound { coordinate, _, upper ->
+        condition.forEachNumericBound { coordinate, endpoint, upper ->
             if (selected == null) {
                 val bucket = indexed[side(coordinate, upper)]
-                if (bucket != null && !scan(bucket)) return null
+                if (bucket != null && !scan(bucket, coordinate, endpoint, upper)) return null
             }
         }
         val selectedEntry = selected ?: unit?.first ?: return null
