@@ -31,6 +31,9 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.toLongExact
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.TimeSource.Monotonic
 
 internal fun runNumericalProofReplay(
@@ -53,10 +56,11 @@ internal fun runNumericalProofReplay(
         minimized, ObjectiveSense.MINIMIZE, stop, numericalIndicators = true,
     ))
     val verifier = SourceEvidenceVerifier(context.withLinearAuthority())
-    val schedule = options.getValue("proof-incumbents").lineSequence().filter(String::isNotBlank).map {
-        val work = it.substringBefore('|').toLong()
-        work to replaySample(it.substringAfter('|'), compiled, source, stop)
-    }.toList()
+    val schedule = Json.parseToJsonElement(options.getValue("proof-incumbents")).jsonArray.map {
+        val publication = it.jsonPrimitive.content
+        val work = publication.substringBefore('|').toLong()
+        work to replaySample(publication.substringAfter('|'), compiled, source, stop)
+    }
     require(schedule.isNotEmpty() && schedule.first().first == 0L)
     require(schedule.zipWithNext().all { (first, second) -> first.first < second.first })
     for ((_, sample) in schedule) {
