@@ -704,6 +704,43 @@ internal class LpScopedSolver(
         return current.continuationBasis(view)?.let { LpNumericalCheckpoint(state, it) }
     }
 
+    fun restoreNumericalCheckpoint(
+        checkpoint: LpNumericalCheckpoint,
+        token: ExecutionControl,
+        work: Long,
+        allocation: Long,
+    ): LpNumericalRestore {
+        requireAvailable()
+        val previous = solver ?: return LpNumericalRestore.LayoutDeclined
+        if (closed || pendingFloat != null || token() || !checkpoint.state.sameMatrix(state)) {
+            return LpNumericalRestore.LayoutDeclined
+        }
+        val size = state.model.numVars.toLong()
+        val rows = state.model.m.toLong()
+        val reseatWork = 5L * size + 4L * rows
+        val reseatAllocation = 128L + 16L * size + 80L * rows
+        if (reseatWork >= work || reseatAllocation >= allocation) return LpNumericalRestore.FundingDeclined
+        preparationWork = saturatedAdd(preparationWork, reseatWork)
+        preparationAllocation = saturatedAdd(preparationAllocation, reseatAllocation)
+        val basis = checkpoint.basis.extended(checkpoint.state.model, state.model)
+            ?: return LpNumericalRestore.SeatsDeclined
+        val (candidate, preparedBasis) = prepared(state, token, warm = basis, workBudget = work - reseatWork,
+            allocationBudget = allocation - reseatAllocation) ?: return LpNumericalRestore.FactorDeclined
+        if (token() || !preparedBasis.basicVars.contentEquals(basis.basicVars) ||
+            candidate.lastMetrics.warmStartRefactorizations == 0
+        ) {
+            closeOwner(candidate)
+            return LpNumericalRestore.FactorDeclined
+        }
+        solver = candidate
+        try {
+            recordPendingAppendSolve(previous)
+        } finally {
+            closeOwner(previous)
+        }
+        return LpNumericalRestore.Restored
+    }
+
     fun resetNumerical(
         checkpoint: LpNumericalCheckpoint?, reserve: (Long, Long) -> Boolean,
         observeWarm: (LpNumericalRestore) -> Unit,
@@ -1013,6 +1050,7 @@ internal class LpScopedSolver(
         warm: Basis? = null,
         workBudget: Long = workLimit,
         allowComponents: Boolean = componentSplit,
+        allocationBudget: Long = Long.MAX_VALUE,
     ): Pair<RetainedLpSolver, Basis>? {
         preparationAttempts++
         var candidate: RetainedLpSolver? = null
@@ -1021,7 +1059,8 @@ internal class LpScopedSolver(
         val projection = LpProjectionMeter(
             workLimit = minOf(if (workBudget > 0L) workBudget else Long.MAX_VALUE,
                 (preparationWorkLimit - preparationWork).coerceAtLeast(0L)),
-            allocationLimit = (preparationAllocationLimit - preparationAllocation).coerceAtLeast(0L),
+            allocationLimit = minOf(allocationBudget,
+                (preparationAllocationLimit - preparationAllocation).coerceAtLeast(0L)),
             cancellation = token,
         )
         var constructionBound = 0L

@@ -36,6 +36,12 @@ internal class LinearAuthoritySession(
     private val onLifecycle: (String, Long) -> Unit = { _, _ -> },
 ) : AutoCloseable {
     private data class Query(val scope: SourceScope, val columns: List<ExactLpColumn>, val inactive: Set<Int>)
+    private class CheckpointRequest(
+        val scope: SourceScope,
+        val checkpoint: LpNumericalCheckpoint,
+        val observe: (LpNumericalRestore) -> Unit,
+    )
+    private var checkpointRequest: CheckpointRequest? = null
     private var rows: List<ExactRationalInequality> = emptyList()
     private var owner: LpScopedSolver? = null
     private var objective: ExactLpObjective? = null
@@ -242,6 +248,7 @@ internal class LinearAuthoritySession(
                 }
                 completed = null
             }
+            restoreCheckpoint(scope, current, profile, token)
             val quantum = minOf(policy.quantum, funding?.availableWork ?: policy.quantum)
             if (quantum <= 0L) return@resumeSparse null
             val preparation = current.metrics.preparationWork
@@ -286,6 +293,35 @@ internal class LinearAuthoritySession(
 
     fun captureNumericalCheckpoint(cancellation: ExecutionControl) =
         owner?.captureNumericalCheckpoint(cancellation, ::reserveCheckpoint)
+
+    fun requestNumericalRestore(
+        scope: SourceScope, checkpoint: LpNumericalCheckpoint, observe: (LpNumericalRestore) -> Unit,
+    ) {
+        check(checkpointRequest == null)
+        checkpointRequest = CheckpointRequest(scope, checkpoint, observe)
+    }
+
+    fun clearNumericalRestore() {
+        checkpointRequest = null
+    }
+
+    private fun restoreCheckpoint(
+        scope: SourceScope, current: LpScopedSolver, profile: LpFloatAllowance, token: ExecutionControl,
+    ) {
+        val request = checkpointRequest?.takeIf { it.scope == scope } ?: return
+        val funding = budget.funding ?: return
+        checkpointRequest = null
+        val before = current.metrics
+        val result = try {
+            current.restoreNumericalCheckpoint(request.checkpoint, token,
+                minOf(profile.work, funding.availableWork), funding.remainingAllocation)
+        } finally {
+            val after = current.metrics
+            budget.observe(preparation = after.preparationWork - before.preparationWork)
+            check(funding.reserveAllocation(after.preparationAllocation - before.preparationAllocation))
+        }
+        request.observe(result)
+    }
 
     fun resetNumerical(checkpoint: LpNumericalCheckpoint?, observeWarm: (LpNumericalRestore) -> Unit) =
         owner?.resetNumerical(checkpoint, ::reserveCheckpoint, observeWarm) == true
@@ -333,6 +369,7 @@ internal class LinearAuthoritySession(
     }
 
     override fun close() {
+        clearNumericalRestore()
         retireOwner()
         rows = emptyList()
         objective = null

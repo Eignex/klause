@@ -99,6 +99,16 @@ internal class LinearAuthorityLp(
     fun invalidateGuidance() = session?.invalidateGuidance() ?: Unit
     fun captureNumericalCheckpoint(cancellation: ExecutionControl) = session?.captureNumericalCheckpoint(cancellation)
 
+    fun requestNumericalRestore(
+        scope: SourceScope, checkpoint: LpNumericalCheckpoint, observe: (LpNumericalRestore) -> Unit,
+    ) {
+        session?.requestNumericalRestore(scope, checkpoint, observe)
+    }
+
+    fun clearNumericalRestore() {
+        session?.clearNumericalRestore()
+    }
+
     fun resetNumerical(checkpoint: LpNumericalCheckpoint?, observeWarm: (LpNumericalRestore) -> Unit) =
         session?.resetNumerical(checkpoint, observeWarm) == true
     private val observer = object : LpCertificationObserver {

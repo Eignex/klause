@@ -183,6 +183,12 @@ internal class LinearAuthority(
 
     fun captureNumericalCheckpoint(cancellation: ExecutionControl) = lp.captureNumericalCheckpoint(cancellation)
 
+    fun requestNumericalRestore(
+        scope: SourceScope, checkpoint: LpNumericalCheckpoint, observe: (LpNumericalRestore) -> Unit,
+    ) = lp.requestNumericalRestore(scope, checkpoint, observe)
+
+    fun clearNumericalRestore() = lp.clearNumericalRestore()
+
     fun resetNumerical(checkpoint: LpNumericalCheckpoint?, observeWarm: (LpNumericalRestore) -> Unit) =
         lp.resetNumerical(checkpoint, observeWarm)
 

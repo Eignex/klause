@@ -102,6 +102,7 @@ internal object RootMultiplierAdapter : BenchSuite {
             "branch-trace" to (parameters["param.branch-replay-trace"] ?: "false"),
             "branch-reset-before-query" to (parameters["param.branch-replay-reset-before-query"] ?: "0"),
             "branch-save-before-query" to (parameters["param.branch-replay-save-before-query"] ?: "0"),
+            "branch-frontier-checkpoints" to (parameters["param.branch-replay-frontier-checkpoints"] ?: "false"),
         ) else emptyMap()
         val baseCommand = listOf(javaHome.resolve("bin/java").absolutePath) + javaOptions + listOf(
             "-cp", (listOf(solver, classes) + libraries).joinToString(File.pathSeparator) { it.absolutePath },
@@ -115,7 +116,7 @@ internal object RootMultiplierAdapter : BenchSuite {
             "libraryFingerprint" to identities.libraryFingerprint,
         ) + settings.filterKeys {
             it !in setOf("producer", "branch-policy", "branch-incumbents",
-                "branch-reset-before-query", "branch-save-before-query")
+                "branch-reset-before-query", "branch-save-before-query", "branch-frontier-checkpoints")
         } +
             settings["branch-incumbents"]?.let { mapOf("branchIncumbentsSha256" to sha256(it.toByteArray())) }.orEmpty()
         val reportedHash = invocation.stats["sourceSha256"]

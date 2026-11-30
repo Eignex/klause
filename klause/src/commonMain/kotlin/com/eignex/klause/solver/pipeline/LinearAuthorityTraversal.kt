@@ -103,6 +103,7 @@ internal class LinearAuthorityTraversal(
     private val onRegionWork: ((LinearRegionWork) -> Unit)? = null,
     resetNumericalBeforeQuery: Long? = null,
     saveNumericalBeforeQuery: Long? = null,
+    private val frontierCheckpoints: Boolean = false,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val gapEnabled = gap != null ||
@@ -157,6 +158,7 @@ internal class LinearAuthorityTraversal(
     private var resetNumericalBeforeQuery = resetNumericalBeforeQuery
     private var saveNumericalBeforeQuery = saveNumericalBeforeQuery
     private var numericalCheckpoint: LpNumericalCheckpoint? = null
+    private var frontierCheckpoint: FrontierCheckpoint? = null
 
     fun captureTo(journal: LinearAuthorityCapture) {
         authority.capture = journal
@@ -165,6 +167,7 @@ internal class LinearAuthorityTraversal(
 
     override fun close() {
         numericalCheckpoint = null
+        frontierCheckpoint = null
         activeRows?.close()
         feedback?.detach(authority)
         refutations?.clear()
@@ -596,6 +599,7 @@ internal class LinearAuthorityTraversal(
             if (pause()) return SearchNodeDisposition.Pause
         }
         if (!current.pending && !context.consumeCheck()) return SearchNodeDisposition.Indeterminate
+        val restore = if (frontierCheckpoints && !current.pending) nextFrontierRestore() else null
         val branch = if (queriedNode === current) checkNotNull(queriedSource) else
             source.atScope(source.scope.copy(condition = current.condition)).also {
                 queriedNode = current
@@ -621,9 +625,16 @@ internal class LinearAuthorityTraversal(
                 resetNumericalBeforeQuery = null
                 observe("numericalReplayResets")
             }
-            if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
-            else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
-            else authority.check(branch, cancellation)
+            if (restore == null) {
+                queryRegion(branch)
+            } else {
+                authority.requestNumericalRestore(branch.scope, restore, ::observeWarmRestore)
+                try {
+                    queryRegion(branch)
+                } finally {
+                    authority.clearNumericalRestore()
+                }
+            }
         }
         if (childFunding != null) current.childQueryWork += childFunding.spent - workBefore
         if (queried.callerAllocationDeclined) {
@@ -800,6 +811,47 @@ internal class LinearAuthorityTraversal(
             }
         }
         return SearchNodeDisposition.Indeterminate
+    }
+
+    private fun queryRegion(branch: SourceProofContext): LinearAuthorityResult =
+        if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
+        else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
+        else authority.check(branch, cancellation)
+
+    private fun nextFrontierRestore(): LpNumericalCheckpoint? {
+        val parentIndex = path.lastIndex - 1
+        val parent = path.getOrNull(parentIndex)?.second
+        frontierCheckpoint?.let { saved ->
+            if (parent === saved.parent && current === saved.secondChild) return null
+            frontierCheckpoint = null
+            if (saved.secondChild.result != null && path.getOrNull(saved.parentIndex - 1)?.second !== saved.family) {
+                observe("numericalFrontierCheckpointReturns")
+                return saved.basis
+            }
+        }
+        val group = parent ?: return null
+        val grandparent = path.getOrNull(parentIndex - 1)?.second ?: return null
+        val family = grandparent.split as? CoverageSplit.Integer ?: return null
+        val preceding = when (group) {
+            family.below -> family.above
+            family.above -> family.below
+            else -> return null
+        }
+        val previous = queriedNode?.takeIf { it.result != null } ?: return null
+        val previousChildren = preceding.split as? CoverageSplit.Integer ?: return null
+        if (previous !== previousChildren.below && previous !== previousChildren.above) return null
+        val children = group.split as? CoverageSplit.Integer ?: return null
+        val other = if (current === children.below) children.above else children.below
+        if (other.result != null || other.pending) return null
+        measureRegionWork({ LinearRegionActivity.WarmCheckpoint }) {
+            observe("numericalFrontierCheckpointCandidates")
+            val basis = authority.captureNumericalCheckpoint(cancellation)
+            if (basis != null) {
+                frontierCheckpoint = FrontierCheckpoint(grandparent, group, parentIndex, other, basis)
+                observe("numericalReplayWarmSaved")
+            } else observe("numericalReplayWarmCaptureDeclined")
+        }
+        return null
     }
 
     private fun captureNumericalCheckpoint() {
@@ -1039,6 +1091,14 @@ private class CoverageNode(val condition: SourceCondition) {
         }
     }
 }
+
+private class FrontierCheckpoint(
+    val family: CoverageNode,
+    val parent: CoverageNode,
+    val parentIndex: Int,
+    val secondChild: CoverageNode,
+    val basis: LpNumericalCheckpoint,
+)
 
 private class BoundCoverage(val value: BigFraction?, val proof: SourceDerivation)
 
