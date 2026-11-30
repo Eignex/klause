@@ -79,7 +79,7 @@ internal fun runNumericalProofReplay(
     val priority = when (mode) {
         "WholeCutoffRetainPriority" -> FrontierPriorityInheritance.RankAndFifo
         "WholeCutoffRetainRank" -> FrontierPriorityInheritance.Rank
-        "WholeCutoffRetainFifo" -> FrontierPriorityInheritance.Fifo
+        "WholeCutoffRetainFifo", "WholeCutoffFifoSkipRefuted" -> FrontierPriorityInheritance.Fifo
         else -> null
     }
     val wholeCutoff = mode == "WholeCutoff" || mode == "WholeCutoffWithheld" || priority != null
@@ -105,7 +105,7 @@ internal fun runNumericalProofReplay(
     val (result, pendingMass) = LinearAuthorityInvocation(
         context, params, external = { offered.also { offered = null } }, boundOrdered = true,
         observeExternalIncumbents = true, useSourceGap = false, allowCutoffProofUnits = !wholeCutoff,
-        learnedSurvivorPriority = priority,
+        learnedSurvivorPriority = priority, skipLearnedRefutedSibling = mode == "WholeCutoffFifoSkipRefuted",
     ).use { invocation ->
         var done: LinearInvocationResult?
         do {
@@ -121,6 +121,7 @@ internal fun runNumericalProofReplay(
         done to pendingIntegerBoxMass(invocation, compiled, stop)
     }
     println("c proofReplayNs=$solveNs")
+    println("c proofReplayDecisions=${result.stats.search.nodes.sum.toLong()}")
     println("c proofReplayActualWork=${observed.joinToString(",")}")
     println("c proofReplayTermination=${result.reason}")
     pendingMass?.let { println("c proofReplayPendingIntegerBoxMass=$it") }

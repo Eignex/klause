@@ -83,6 +83,7 @@ internal class LinearAuthorityTraversal(
     private val guideIncumbent: Boolean = false,
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
     private val allowCutoffProofUnits: Boolean = true,
+    private val skipLearnedRefutedSibling: Boolean = false,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val gapEnabled = gap != null ||
@@ -680,6 +681,20 @@ internal class LinearAuthorityTraversal(
             return listOf(true, false).map { SearchDecision.Theory(AggregateAlternative(split.row, it)) }
         }
         val split = current.split as? CoverageSplit.Integer ?: return null
+        if (skipLearnedRefutedSibling) {
+            val upper = when {
+                split.below.infeasibilityUnitSurvivor &&
+                    split.above.result?.evidence?.claim == SourceClaim.Refutation -> true
+                split.above.infeasibilityUnitSurvivor &&
+                    split.below.result?.evidence?.claim == SourceClaim.Refutation -> false
+                else -> null
+            }
+            if (upper != null) {
+                // The opposite child still contributes its refutation to global proof coverage.
+                observe("numericalProofRefutedSiblingSkipped")
+                return listOf(SearchDecision.Theory(IntegerAlternative(split.coordinate, split.threshold, upper)))
+            }
+        }
         val preferUpper = if (guideIncumbent && !cancellation() &&
             (budget.funding?.availableWork ?: Long.MAX_VALUE) > 1L) {
             budget.observe(preparation = 1L)
