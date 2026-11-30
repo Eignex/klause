@@ -108,6 +108,7 @@ internal object RootMultiplierAdapter : BenchSuite {
                 "proof-segments" to it.toLong().also { count -> require(count > 0L) }.toString()
             },
             parameters["param.proof-replay-slice-offers"]?.let { "proof-slice-offers" to it },
+            parameters["param.proof-replay-slice-stops"]?.let { "proof-slice-stops" to it },
         ) else emptyMap()
         val baseCommand = listOf(javaHome.resolve("bin/java").absolutePath) + javaOptions + listOf(
             "-cp", (listOf(solver, classes) + libraries).joinToString(File.pathSeparator) { it.absolutePath },

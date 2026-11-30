@@ -72,6 +72,11 @@ internal fun runNumericalProofReplay(
             require(segmentLimit == work.size.toLong() && work.all { it > 0L })
         }
     }
+    val sliceStops = options["proof-slice-stops"]?.let { stops ->
+        Json.parseToJsonElement(stops).jsonArray.map { it.jsonPrimitive.long }.also {
+            require(sliceOffers != null && it.size == sliceOffers.size && it.all { work -> work > 0L })
+        }
+    }
     val schedule = Json.parseToJsonElement(options.getValue("proof-incumbents")).jsonArray.map {
         if (segmentLimit == null) {
             val publication = it.jsonPrimitive.content
@@ -165,7 +170,8 @@ internal fun runNumericalProofReplay(
             val slice = if (segmentLimit == null) {
                 schedule.getOrNull(publication)?.let { (it.first - work).coerceIn(1L, sliceWork) } ?: sliceWork
             } else sliceOffers?.get(slices.toInt()) ?: sliceWork
-            done = invocation.runSlice(stop, Long.MAX_VALUE, slice) { _, _ -> }
+            val stopWork = sliceStops?.get(slices.toInt()) ?: slice
+            done = invocation.runSliceWithGrant(stop, Long.MAX_VALUE, stopWork, slice) { _, _ -> }
             if (sliceOffers != null) settledWork += invocation.work - work
             slices++
             if (done == null && slices == segmentLimit) {
@@ -190,6 +196,7 @@ internal fun runNumericalProofReplay(
         println("c proofReplaySliceOffers=${sliceOffers.joinToString(",")}")
         println("c proofReplaySettledWork=${settledWork.joinToString(",")}")
     }
+    sliceStops?.let { println("c proofReplaySliceStops=${it.joinToString(",")}") }
     println("c proofReplayReachedHorizon=$reachedHorizon")
     println("c proofReplayTermination=${result.reason}")
     pendingMass?.let { println("c proofReplayPendingIntegerBoxMass=$it") }
