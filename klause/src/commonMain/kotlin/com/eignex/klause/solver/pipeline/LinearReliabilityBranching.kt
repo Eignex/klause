@@ -68,6 +68,8 @@ internal class LinearReliabilityBranching(
             return checked.stable
         }
 
+        fun hasFreshCheckedHistory(stamp: Long): Boolean = checked.count > 0 && stamp - checked.stamp <= HISTORY_AGE
+
         fun reliable(stamp: Long): LpDirectionalSamples? {
             if (checkedReliable(stamp)) return checked
             probed.expire(stamp, HISTORY_AGE)
@@ -127,6 +129,9 @@ internal class LinearReliabilityBranching(
         val up = Direction()
 
         fun direction(upper: Boolean): Direction = if (upper) down else up
+
+        fun hasFreshCheckedHistory(stamp: Long): Boolean =
+            down.hasFreshCheckedHistory(stamp) || up.hasFreshCheckedHistory(stamp)
 
         fun missingSide(stamp: Long): Boolean? = when {
             down.checkedReliable(stamp) && up.canProbe(stamp) -> false
@@ -200,6 +205,7 @@ internal class LinearReliabilityBranching(
         var bestForecast: Forecast? = null
         var cold: LinearFractionalCoordinate? = null
         var coldBalance = 0.0
+        var coldHasHistory = false
         for (index in 1 until minOf(candidates.size, MAX_CANDIDATES)) {
             if (!pay(8L)) return null
             val candidate = candidates[index]
@@ -213,9 +219,11 @@ internal class LinearReliabilityBranching(
                 }
             } else {
                 val balance = minOf(fraction, 1.0 - fraction)
-                if (balance > coldBalance) {
+                val hasHistory = hasCheckedHistory(candidate)
+                if (if (hasHistory == coldHasHistory) balance > coldBalance else hasHistory) {
                     cold = candidate
                     coldBalance = balance
+                    coldHasHistory = hasHistory
                 }
             }
         }
@@ -237,7 +245,10 @@ internal class LinearReliabilityBranching(
                 val wanted = if (!missingBaseline) listOf(checkNotNull(challenger))
                 else if (challenger == null) listOf(baseline) else listOf(challenger, baseline)
                 val deferPair = wanted.size == 2 && !twoCandidateProbeAvailable
-                if (probeAvailable && probe != null && deferPair) {
+                val missingHistory = wanted.size == 2 && !coldHasHistory && !hasCheckedHistory(baseline)
+                if (probeAvailable && probe != null && missingHistory) {
+                    observe("ProbeDeferredWithoutCheckedHistory", 1L)
+                } else if (probeAvailable && probe != null && deferPair) {
                     observe("ProbeDeferredWithoutReference", 1L)
                 } else if (probeAvailable && probe != null) {
                     measure(wanted, probe)?.let { measurement ->
@@ -596,6 +607,9 @@ internal class LinearReliabilityBranching(
 
     private fun fraction(candidate: LinearFractionalCoordinate): Double =
         (candidate.second - candidate.floorSplit().second).toDouble()
+
+    private fun hasCheckedHistory(candidate: LinearFractionalCoordinate): Boolean =
+        history[candidate.first.id]?.hasFreshCheckedHistory(stamp) == true
 
     private fun validFraction(fraction: Double): Boolean =
         fraction > DISTANCE_TOLERANCE && fraction < 1.0 - DISTANCE_TOLERANCE

@@ -33,18 +33,42 @@ class LinearReliabilityBranchingTest {
     private val scope = SourceScope(SourceRevision("branches", "exact"),
         objective = SourceObjective("cost", ObjectiveSense.MINIMIZE))
 
-    private fun policy(ordinaryWork: Long = 8_000_000L): LinearReliabilityBranching {
+    private fun policy(ordinaryWork: Long = 8_000_000L, checkedReference: Boolean = true): LinearReliabilityBranching {
         val funding = SourceLpFunding(20_000_000L, 100_000_000L).also {
             it.charge(ordinaryWork)
             it.grant(10_000_000L)
         }
         return LinearReliabilityBranching(scope, SourceLpBudget(funding = funding), funding,
-            ExecutionControl.Never) { _, _ -> }
+            ExecutionControl.Never) { _, _ -> }.also { policy ->
+            if (checkedReference) {
+                policy.beginObservation()
+                observeChild(policy, candidates[0], upper = true, 1L)
+            }
+        }
     }
 
     private val probe: LinearDirectionalProbe = { wanted, _, _, _, report ->
         report(LpProbeMetrics(32L, 32L, wanted.size * 2))
         wanted.map { (coordinate, _) -> if (coordinate.id == 0) low else high }
+    }
+
+    @Test
+    fun `a pair comparison should wait for checked history on at least one candidate`() {
+        val policy = policy(checkedReference = false)
+        var attempts = 0
+        val recorded: LinearDirectionalProbe = { _, _, _, _, _ ->
+            attempts++
+            null
+        }
+        policy.beginObservation()
+        policy.recommend(candidates, recorded)
+        assertEquals(0, attempts)
+        observeChild(policy, candidates[0], upper = true, 1L)
+        policy.beginObservation()
+
+        policy.recommend(candidates, recorded)
+
+        assertEquals(1, attempts)
     }
 
     @Test
