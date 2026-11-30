@@ -49,7 +49,8 @@ internal object RootMultiplierAdapter : BenchSuite {
                 require(case.parameters["param.proof-replay-learning"] in
                     setOf("Automatic", "Disabled", "Withheld", "WholeCutoff", "WholeCutoffWithheld",
                         "WholeCutoffRetainPriority", "WholeCutoffRetainRank", "WholeCutoffRetainFifo",
-                        "WholeCutoffFifoSkipRefuted"))
+                        "WholeCutoffFifoSkipRefuted", "WholeCutoffFifoNamed", "WholeCutoffFifoTrail",
+                        "WholeCutoffNamedWithheld"))
                 require(!case.parameters["param.proof-replay-incumbents"].isNullOrBlank())
             }
         }

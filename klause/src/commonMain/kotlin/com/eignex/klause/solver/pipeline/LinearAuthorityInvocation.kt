@@ -38,6 +38,8 @@ import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
+internal enum class LinearLearnedUnitMode { Opaque, Named, Trail }
+
 internal data class LinearInvocationResult(
     val terminal: SourceEvidence?,
     val bound: SourceEvidence?,
@@ -78,6 +80,7 @@ internal class LinearAuthorityInvocation(
     allowCutoffProofUnits: Boolean = true,
     private val learnedSurvivorPriority: FrontierPriorityInheritance? = null,
     skipLearnedRefutedSibling: Boolean = false,
+    learnedUnitMode: LinearLearnedUnitMode = LinearLearnedUnitMode.Opaque,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -158,9 +161,12 @@ internal class LinearAuthorityInvocation(
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent, proofLearning = params.sourceProofLearning,
         allowCutoffProofUnits = allowCutoffProofUnits,
-        skipLearnedRefutedSibling = boundOrdered && skipLearnedRefutedSibling)
+        skipLearnedRefutedSibling = boundOrdered && skipLearnedRefutedSibling,
+        learnedUnitMode = if (boundOrdered) learnedUnitMode else LinearLearnedUnitMode.Opaque)
+    private val nameIntegerBranches = params.sourceRefutationPropagation ||
+        (boundOrdered && learnedUnitMode != LinearLearnedUnitMode.Opaque)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
-        atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
+        atoms = if (nameIntegerBranches) SearchAtomRegistry(
             context.coordinates.filter {
                 it.kind == com.eignex.klause.solver.evidence.SourceCoordinate.Kind.Boolean
             }.maxOfOrNull { it.id + 1 } ?: 0) else null).also {

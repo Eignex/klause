@@ -25,6 +25,7 @@ import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.LinearAuthorityInvocation
 import com.eignex.klause.solver.pipeline.LinearInvocationResult
+import com.eignex.klause.solver.pipeline.LinearLearnedUnitMode
 import com.eignex.klause.solver.pipeline.SourceProofLearning
 import com.eignex.klause.solver.pipeline.TheoryParams
 import com.eignex.klause.solver.pipeline.linearAuthorityContext
@@ -79,12 +80,18 @@ internal fun runNumericalProofReplay(
     val priority = when (mode) {
         "WholeCutoffRetainPriority" -> FrontierPriorityInheritance.RankAndFifo
         "WholeCutoffRetainRank" -> FrontierPriorityInheritance.Rank
-        "WholeCutoffRetainFifo", "WholeCutoffFifoSkipRefuted" -> FrontierPriorityInheritance.Fifo
+        "WholeCutoffRetainFifo", "WholeCutoffFifoSkipRefuted", "WholeCutoffFifoNamed", "WholeCutoffFifoTrail",
+        "WholeCutoffNamedWithheld" -> FrontierPriorityInheritance.Fifo
         else -> null
+    }
+    val unitMode = when (mode) {
+        "WholeCutoffFifoNamed", "WholeCutoffNamedWithheld" -> LinearLearnedUnitMode.Named
+        "WholeCutoffFifoTrail" -> LinearLearnedUnitMode.Trail
+        else -> LinearLearnedUnitMode.Opaque
     }
     val wholeCutoff = mode == "WholeCutoff" || mode == "WholeCutoffWithheld" || priority != null
     val proofLearning = when {
-        mode == "WholeCutoffWithheld" -> SourceProofLearning.Withheld
+        mode == "WholeCutoffWithheld" || mode == "WholeCutoffNamedWithheld" -> SourceProofLearning.Withheld
         wholeCutoff -> SourceProofLearning.Automatic
         else -> SourceProofLearning.valueOf(mode)
     }
@@ -105,7 +112,8 @@ internal fun runNumericalProofReplay(
     val (result, pendingMass) = LinearAuthorityInvocation(
         context, params, external = { offered.also { offered = null } }, boundOrdered = true,
         observeExternalIncumbents = true, useSourceGap = false, allowCutoffProofUnits = !wholeCutoff,
-        learnedSurvivorPriority = priority, skipLearnedRefutedSibling = mode == "WholeCutoffFifoSkipRefuted",
+        learnedSurvivorPriority = priority, learnedUnitMode = unitMode,
+        skipLearnedRefutedSibling = mode == "WholeCutoffFifoSkipRefuted" || unitMode != LinearLearnedUnitMode.Opaque,
     ).use { invocation ->
         var done: LinearInvocationResult?
         do {
