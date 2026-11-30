@@ -61,8 +61,12 @@ class PortfolioEvidenceTest {
             sequenceOf(MinimizeResult.BestFound(point, 7.0, TerminationReason.BudgetExhausted))
         }.bindSource(SourceWorkerBinding(invocation, sharingInvocation = invocation))
         val prover = PortfolioWorker.ofMinimize("prover", 1) { bound, _, _, _ ->
-            val reason = if (bound().isFinite()) TerminationReason.SearchExhausted else TerminationReason.BudgetExhausted
-            sequenceOf(MinimizeResult.Unknown(reason))
+            val conditioned = bound().isFinite()
+            sequenceOf(
+                MinimizeResult.Unknown(
+                    if (conditioned) TerminationReason.SearchExhausted else TerminationReason.BudgetExhausted,
+                ),
+            )
         }.bindSource(SourceWorkerBinding(invocation, sharingInvocation = invocation)).also {
             it.controlsObjectiveCutoff = true
             it.improvementOnly = true
