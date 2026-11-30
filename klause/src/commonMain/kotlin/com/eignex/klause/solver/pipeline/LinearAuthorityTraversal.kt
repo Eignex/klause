@@ -688,7 +688,9 @@ internal class LinearAuthorityTraversal(
             val standing = incumbent()?.second
             val reachesIncumbent = standing != null &&
                 if (minimizes) after >= standing else after <= standing
-            if (reachesIncumbent && result.evidence?.claim != SourceClaim.Refutation) learning?.retain(result.bound)
+            if (reachesIncumbent && result.evidence?.claim != SourceClaim.Refutation) {
+                offerCutoff(current, result.bound)
+            }
             if (result.evidence == null) {
                 val comparison = when {
                     standing == null -> "WithoutIncumbent"
@@ -772,6 +774,7 @@ internal class LinearAuthorityTraversal(
     private fun applyLearned(match: LinearProofLearning.Match, context: SearchContext): SearchNodeDisposition? {
         if (cancellation()) return null
         if (proofLearning == SourceProofLearning.Withheld) {
+            if (match.activatedCutoff) observe("numericalProofLearningActivatedCutoffWithheld")
             observe("numericalProofLearningWithheld")
             return null
         }
@@ -873,6 +876,13 @@ internal class LinearAuthorityTraversal(
         }
     }
 
+    private fun offerCutoff(owner: CoverageNode, bound: SourceEvidence, activated: Boolean = false) {
+        val learner = learning ?: return
+        if (owner.offeredCutoff !== bound && learner.retain(bound, activatedCutoff = activated)) {
+            owner.offeredCutoff = bound
+        }
+    }
+
     private fun closeCurrentBound(): Boolean {
         if (current.split != null || current.coveredBound != null || current.result?.evidence != null) return false
         val retained = current.result
@@ -894,6 +904,7 @@ internal class LinearAuthorityTraversal(
         pending--
         observe("numericalIncumbentBoundClosures")
         observe("numericalClosedLeaves")
+        offerCutoff(current, bound, activated = true)
         return true
     }
 
@@ -918,6 +929,7 @@ internal class LinearAuthorityTraversal(
             pending--
             observe("numericalInheritedBoundClosures")
             observe("numericalClosedLeaves")
+            offerCutoff(ancestor, inherited, activated = true)
             return true
         }
         return false
@@ -992,6 +1004,7 @@ private class CoverageNode(val condition: SourceCondition) {
     var split: CoverageSplit? = null
     var result: LinearAuthorityResult? = null
     var coveredBound: SourceEvidence? = null
+    var offeredCutoff: SourceEvidence? = null
     var pending: Boolean = false
     var partialBound: SourceEvidence? = null
     var partialCutFamilies: Set<CutFamily> = emptySet()

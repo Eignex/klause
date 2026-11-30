@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.RuntimeInitializedTest
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
@@ -8,6 +9,7 @@ import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
@@ -21,6 +23,7 @@ import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponentSet
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -32,6 +35,50 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
+    @Test
+    fun `a newly useful ancestor cutoff should be offered once across sibling closures`() {
+        val integers = List(3) { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
+        val (x, y, z) = integers
+        val guard = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
+        val bounds = integers.fold(SourceCondition()) { condition, coordinate ->
+            condition.bound(coordinate, BigFraction.ZERO, upper = false)
+                .bound(coordinate, BigFraction.ONE, upper = true)
+        }
+        val scope = SourceScope(SourceRevision("activated-cutoff", "exact-affine"),
+            objective = SourceObjective("sum", ObjectiveSense.MINIMIZE), condition = bounds)
+        val cover = listOf(x to y, y to z, z to x).withIndex().associate { (index, pair) ->
+            "cover$index" to SourcePremise(SourceInequality(mapOf(
+                pair.first to BigFraction.MINUS_ONE, pair.second to BigFraction.MINUS_ONE,
+            ), BigFraction.MINUS_ONE), mapOf(0 to false))
+        }
+        val source = SourceProofContext(scope, integers.toSet() + guard, cover + mapOf(
+            "lower" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE),
+                BigFraction.MINUS_ONE), mapOf(0 to true)),
+        ), integers.associateWith { BigFraction.ONE })
+        val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
+        var standing: Pair<Sample, BigFraction>? = null
+        LinearAuthorityTraversal(source, SourceLpBudget(funding = funding), ExecutionControl.Never,
+            { false }, {}, { standing }, inheritBounds = true, useGuidance = true, useCuts = false,
+            proofLearning = SourceProofLearning.Automatic).use { component ->
+            val session = SearchComponentSet(listOf(component)).session()
+            assertEquals(ComponentResult.Consistent, session.initialize())
+            assertEquals(ComponentResult.Consistent, session.push(SearchDecision.Bool(Lit.make(0, false))))
+            assertEquals(SearchNodeDisposition.Expand, component.beforeBranch(session))
+            val alternatives = assertNotNull(component.nextBranch(session))
+            assertNull(component.observations()["numericalProofLearningActivatedCutoffOffers"])
+            standing = Sample(booleanArrayOf(true), longArrayOf(1L, 0L, 0L)) to BigFraction.ONE
+
+            for (alternative in alternatives) {
+                assertEquals(ComponentResult.Consistent, session.push(alternative))
+                assertEquals(SearchNodeDisposition.Prune, component.beforeBranch(session))
+                session.popTo(1)
+            }
+
+            assertEquals(2L, component.observations()["numericalInheritedBoundClosures"])
+            assertEquals(1L, component.observations()["numericalProofLearningActivatedCutoffOffers"])
+        }
+    }
+
     @Test
     fun `incumbent guidance should order splits only within available funding`() {
         for ((registered, limited) in listOf(false to false, true to false, false to true, true to true)) {

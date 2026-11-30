@@ -31,6 +31,7 @@ internal class LinearProofLearning(
 ) {
     internal class Match internal constructor(
         internal val kind: LearnedKind, val evidence: SourceEvidence, val missing: Restriction?,
+        internal val activatedCutoff: Boolean,
     )
 
     internal sealed interface RegionFit
@@ -45,6 +46,7 @@ internal class LinearProofLearning(
         val proof: SourceEvidence, val kind: LearnedKind, val value: BigFraction?,
         val anchors: LongArray,
         var unchecked: ReducedLinearProof?,
+        val activatedCutoff: Boolean,
     ) {
         var rejected = false
         var unitOffered = false
@@ -89,25 +91,29 @@ internal class LinearProofLearning(
         mapOf("numericalProofLearningWork" to spent, "numericalProofLearningMatchWork" to matchWork) +
         cutoffRetention.counts("Cutoff") + infeasibilityRetention.counts("Infeasibility")
 
-    fun retain(evidence: SourceEvidence) {
+    fun retain(evidence: SourceEvidence, activatedCutoff: Boolean = false): Boolean {
         val claim = evidence.claim
         val kind = when (claim) {
             SourceClaim.Refutation -> LearnedKind.SourceRefutation
             is SourceClaim.Bound -> LearnedKind.SourceCutoff
-            else -> return
+            else -> return false
         }
         val metrics = if (kind == LearnedKind.SourceCutoff) cutoffRetention else infeasibilityRetention
         val before = spent
         try {
-            retain(evidence, kind, metrics)
+            if (evidence.scope.condition.coordinateRestrictionCount <= source.scope.condition.coordinateRestrictionCount ||
+                !pay(1L)) return false
+            if (activatedCutoff) observe("numericalProofLearningActivatedCutoffOffers")
+            retain(evidence, kind, metrics, activatedCutoff)
+            return true
         } finally {
             metrics.work += spent - before
         }
     }
 
-    private fun retain(evidence: SourceEvidence, kind: LearnedKind, metrics: RetentionMetrics) {
-        if (evidence.scope.condition.coordinateRestrictionCount <= source.scope.condition.coordinateRestrictionCount ||
-            !pay(1L)) return
+    private fun retain(
+        evidence: SourceEvidence, kind: LearnedKind, metrics: RetentionMetrics, activatedCutoff: Boolean,
+    ) {
         lifecycle.note(kind, LearnedStage.Constructed)
         val before = spent
         val reduced = reduceLinearProofScope(source, evidence, ::pay)
@@ -128,7 +134,7 @@ internal class LinearProofLearning(
         val anchors = anchors(condition, kind)
         if (entries.size == MAX_ENTRIES) evict()
         val value = ((evidence.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
-        val entry = Entry(proof, kind, value, anchors, reduced)
+        val entry = Entry(proof, kind, value, anchors, reduced, activatedCutoff)
         entries.addLast(entry)
         metrics.indexedEntries++
         for (anchor in anchors) {
@@ -299,11 +305,12 @@ internal class LinearProofLearning(
         val evidence = SourceEvidence(source.scope.copy(condition = proved), entry.proof.claim, derivation)
         if (missing != null) entry.unitOffered = true
         lifecycle.note(entry.kind, LearnedStage.Asserted)
-        return Match(entry.kind, evidence, missing)
+        return Match(entry.kind, evidence, missing, entry.activatedCutoff)
     }
 
     fun consumed(match: Match) {
         lifecycle.note(match.kind, LearnedStage.Consumed)
+        if (match.activatedCutoff) observe("numericalProofLearningActivatedCutoffClosures")
         val scope = if (match.kind == LearnedKind.SourceCutoff) "Cutoff" else "Infeasible"
         val use = if (match.missing == null) "Closure" else "UnitSplit"
         observe("numericalProofLearning$scope$use")
