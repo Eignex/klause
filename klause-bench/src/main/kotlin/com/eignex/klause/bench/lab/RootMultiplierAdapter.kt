@@ -103,7 +103,9 @@ internal object RootMultiplierAdapter : BenchSuite {
             "proof-work" to (parameters["param.proof-replay-work"] ?: "200000"),
             "proof-slice-work" to (parameters["param.proof-replay-slice-work"]?.toLong() ?: 64L)
                 .also { require(it > 0L) }.toString(),
-        ) else emptyMap()
+        ) + listOfNotNull(parameters["param.proof-replay-segments"]?.let {
+            "proof-segments" to it.toLong().also { count -> require(count > 0L) }.toString()
+        }) else emptyMap()
         val baseCommand = listOf(javaHome.resolve("bin/java").absolutePath) + javaOptions + listOf(
             "-cp", (listOf(solver, classes) + libraries).joinToString(File.pathSeparator) { it.absolutePath },
             "com.eignex.klause.bench.profile.RootMultiplierProfile",

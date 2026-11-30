@@ -40,7 +40,9 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlin.time.TimeSource.Monotonic
 
 internal fun runNumericalProofReplay(
@@ -63,12 +65,26 @@ internal fun runNumericalProofReplay(
         minimized, ObjectiveSense.MINIMIZE, stop, numericalIndicators = true,
     ))
     val verifier = SourceEvidenceVerifier(context.withLinearAuthority())
+    val segmentLimit = options["proof-segments"]?.toLong()
+    require(segmentLimit == null || segmentLimit > 0L)
     val schedule = Json.parseToJsonElement(options.getValue("proof-incumbents")).jsonArray.map {
-        val publication = it.jsonPrimitive.content
-        val work = publication.substringBefore('|').toLong()
-        work to replaySample(publication.substringAfter('|'), compiled, source, stop)
+        if (segmentLimit == null) {
+            val publication = it.jsonPrimitive.content
+            val work = publication.substringBefore('|').toLong()
+            val values = namedReplayValues(publication.substringAfter('|'), compiled)
+            work to replaySample(values, compiled, source, stop)
+        } else {
+            val publication = it.jsonObject
+            val segment = publication.getValue("afterSegments").jsonPrimitive.long
+            val values = publication.getValue("values").jsonArray.map { value ->
+                replayValue(value.jsonPrimitive.content)
+            }
+            require(segment in 0 until segmentLimit)
+            val expectedObjective = replayValue(publication.getValue("objective").jsonPrimitive.content)
+            segment to replaySample(values, compiled, source, stop, expectedObjective)
+        }
     }
-    require(schedule.isNotEmpty() && schedule.first().first == 0L)
+    require(schedule.isNotEmpty() && (segmentLimit != null || schedule.first().first == 0L))
     require(schedule.zipWithNext().all { (first, second) -> first.first < second.first })
     for ((_, sample) in schedule) {
         val check = verifier.verify(SourceEvidence(context.scope, SourceClaim.Witness(sample),
@@ -109,11 +125,15 @@ internal fun runNumericalProofReplay(
     var publication = 0
     var offered: Sample? = null
     val observed = ArrayList<Long>()
+    val offeredAfter = ArrayList<Long>()
+    val importedAfter = ArrayList<Long>()
     val started = Monotonic.markNow()
     var solveNs = 0L
     var slices = 0L
+    var reachedHorizon = false
     val (result, pendingMass) = LinearAuthorityInvocation(
         context, params, external = { offered.also { offered = null } }, boundOrdered = true,
+        onIncumbentImport = { importedAfter += slices },
         observeExternalIncumbents = true, useSourceGap = false, allowCutoffProofUnits = !wholeCutoff,
         learnedSurvivorPriority = priority, learnedUnitMode = unitMode,
         skipLearnedRefutedSibling = mode == "WholeCutoffFifoSkipRefuted" || unitMode != LinearLearnedUnitMode.Opaque,
@@ -121,13 +141,21 @@ internal fun runNumericalProofReplay(
         var done: LinearInvocationResult?
         do {
             val work = invocation.work
-            if (publication < schedule.size && schedule[publication].first <= work) {
+            val clock = if (segmentLimit == null) work else slices
+            if (publication < schedule.size && schedule[publication].first <= clock) {
                 offered = schedule[publication++].second
                 observed += work
+                offeredAfter += slices
             }
-            val slice = schedule.getOrNull(publication)?.let { (it.first - work).coerceIn(1L, sliceWork) } ?: sliceWork
+            val slice = if (segmentLimit == null) {
+                schedule.getOrNull(publication)?.let { (it.first - work).coerceIn(1L, sliceWork) } ?: sliceWork
+            } else sliceWork
             done = invocation.runSlice(stop, Long.MAX_VALUE, slice) { _, _ -> }
             slices++
+            if (done == null && slices == segmentLimit) {
+                reachedHorizon = true
+                done = checkNotNull(invocation.runSlice(ExecutionControl { true }, Long.MAX_VALUE, 0L) { _, _ -> })
+            }
         } while (done == null)
         solveNs = started.elapsedNow().inWholeNanoseconds
         done to pendingIntegerBoxMass(invocation, compiled, stop)
@@ -139,6 +167,9 @@ internal fun runNumericalProofReplay(
     println("c proofReplaySliceWork=$sliceWork")
     println("c proofReplaySlices=$slices")
     println("c proofReplayActualWork=${observed.joinToString(",")}")
+    println("c proofReplayOfferedAfterSegments=${offeredAfter.joinToString(",")}")
+    println("c proofReplayImportedAfterSegments=${importedAfter.joinToString(",")}")
+    println("c proofReplayReachedHorizon=$reachedHorizon")
     println("c proofReplayTermination=${result.reason}")
     pendingMass?.let { println("c proofReplayPendingIntegerBoxMass=$it") }
     for ((key, count) in result.stats.smt.completeSearchStages.orEmpty()) println("c $key=$count")
@@ -203,21 +234,31 @@ private fun pendingIntegerBoxMass(
     return pending.takeIf { measured && it <= BigFraction.ONE }
 }
 
+private fun namedReplayValues(line: String, compiled: MpsCompiled): List<BigFraction> {
+    require(line.startsWith("v "))
+    val values = line.removePrefix("v ").trim().split(' ').associate {
+        it.substringBefore('=') to replayValue(it.substringAfter('='))
+    }
+    require(values.size == compiled.columns.size)
+    return compiled.columns.map { values.getValue(it.name) }
+}
+
+private fun replayValue(value: String): BigFraction {
+    val numerator = parseBigInt(value.substringBefore('/'))
+    val denominator = value.substringAfter('/', "").takeIf(String::isNotEmpty)?.let(::parseBigInt) ?: BIG_ONE
+    return BigFraction.of(numerator, denominator)
+}
+
 private fun replaySample(
-    line: String,
+    values: List<BigFraction>,
     compiled: MpsCompiled,
     source: LinearSourceProblem,
     stop: ExecutionControl,
+    expectedObjective: BigFraction? = null,
 ): Sample {
-    require(line.startsWith("v "))
-    val values = line.removePrefix("v ").trim().split(' ').associate {
-        val value = it.substringAfter('=')
-        val numerator = parseBigInt(value.substringBefore('/'))
-        val denominator = value.substringAfter('/', "").takeIf(String::isNotEmpty)?.let(::parseBigInt) ?: BIG_ONE
-        it.substringBefore('=') to BigFraction.of(numerator, denominator)
-    }
     require(values.size == compiled.columns.size)
-    val checked = checkNotNull(source.checkMpsWitness(compiled.columns.map { values.getValue(it.name) }, stop))
+    val checked = checkNotNull(source.checkMpsWitness(values, stop))
+    require(expectedObjective == null || checked.objective == expectedObjective)
     val ints = LongArray(compiled.model.numIntVars)
     val reals = MutableList(compiled.model.numRealVars) { BigFraction.ZERO }
     for ((column, value) in compiled.columns.zip(checked.values)) {
