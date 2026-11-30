@@ -53,22 +53,25 @@ class LinearReliabilityBranchingTest {
     }
 
     @Test
-    fun `a pair comparison should wait for checked history on at least one candidate`() {
+    fun `an exhausted cold bootstrap should wait for checked history before retry`() {
         val policy = policy(checkedReference = false)
         var attempts = 0
-        val recorded: LinearDirectionalProbe = { _, _, _, _, _ ->
+        val recorded: LinearDirectionalProbe = { _, _, _, _, report ->
             attempts++
+            report(LpProbeMetrics(32L, 32L, 0, LpProbeDecline.ALLOWANCE))
             null
         }
         policy.beginObservation()
         policy.recommend(candidates, recorded)
-        assertEquals(0, attempts)
+        policy.beginObservation()
+        policy.recommend(candidates, recorded)
+        assertEquals(1, attempts)
         observeChild(policy, candidates[0], upper = true, 1L)
         policy.beginObservation()
 
         policy.recommend(candidates, recorded)
 
-        assertEquals(1, attempts)
+        assertEquals(2, attempts)
     }
 
     @Test

@@ -156,6 +156,7 @@ internal class LinearReliabilityBranching(
     private var probeBatches = 0
     private var probeAvailable = true
     private var twoCandidateProbeAvailable = true
+    private var coldBootstrapAvailable = true
     private var referenceProbeUsed = false
     private var probeWork = 0L
     private var policyWork = 0L
@@ -245,13 +246,13 @@ internal class LinearReliabilityBranching(
                 val wanted = if (!missingBaseline) listOf(checkNotNull(challenger))
                 else if (challenger == null) listOf(baseline) else listOf(challenger, baseline)
                 val deferPair = wanted.size == 2 && !twoCandidateProbeAvailable
-                val missingHistory = wanted.size == 2 && !coldHasHistory && !hasCheckedHistory(baseline)
-                if (probeAvailable && probe != null && missingHistory) {
+                val coldBootstrap = wanted.size == 2 && !coldHasHistory && !hasCheckedHistory(baseline)
+                if (probeAvailable && probe != null && coldBootstrap && !coldBootstrapAvailable) {
                     observe("ProbeDeferredWithoutCheckedHistory", 1L)
                 } else if (probeAvailable && probe != null && deferPair) {
                     observe("ProbeDeferredWithoutReference", 1L)
                 } else if (probeAvailable && probe != null) {
-                    measure(wanted, probe)?.let { measurement ->
+                    measure(wanted, probe, coldBootstrap)?.let { measurement ->
                         recommendationOrigin = "RecommendationsAfterProbe"
                         val gains = measurement.pairs
                         for (index in 0 until minOf(gains.size, wanted.size)) {
@@ -415,8 +416,11 @@ internal class LinearReliabilityBranching(
     private fun measure(
         candidates: List<LinearFractionalCoordinate>,
         probe: LinearDirectionalProbe,
+        coldBootstrap: Boolean,
     ): Measurement? = fundedProbe(
-        MIN_PROBE_WORK_PER_CANDIDATE * candidates.size, ProbeKind.Pair,
+        if (coldBootstrap) MIN_PROBE_WORK_PER_CANDIDATE else MIN_PROBE_WORK_PER_CANDIDATE * candidates.size,
+        ProbeKind.Pair,
+        if (coldBootstrap) MIN_PROBE_WORK_PER_CANDIDATE else MAX_PROBE_WORK,
     ) { childAllowance, token ->
         val partial = ArrayList<LpDirectionalGain>(candidates.size)
         var charged = 0L
@@ -452,10 +456,13 @@ internal class LinearReliabilityBranching(
         if (complete != null) return@fundedProbe Measurement(complete)
         if (stopAfterPair) {
             // Another two-candidate batch would have the same fixed work grant.
-            twoCandidateProbeAvailable = false
+            if (coldBootstrap) coldBootstrapAvailable = false else twoCandidateProbeAvailable = false
             return@fundedProbe Measurement(partial)
         }
-        if (decline == LpProbeDecline.ALLOWANCE && partial.isEmpty()) {
+        if (decline == LpProbeDecline.ALLOWANCE && coldBootstrap) {
+            coldBootstrapAvailable = false
+            observe("ProbeColdBootstrapRetired", 1L)
+        } else if (decline == LpProbeDecline.ALLOWANCE && partial.isEmpty()) {
             probeAvailable = false
             observe("ProbesRetired", 1L)
         }
@@ -517,13 +524,13 @@ internal class LinearReliabilityBranching(
     private fun <T> fundedProbe(
         minimumWork: Long,
         kind: ProbeKind,
+        cap: Long = MAX_LOCAL_PROBE_WORK,
         run: (Long, ExecutionControl) -> T?,
     ): T? {
         if (probeBatches >= MAX_PROBE_BATCHES || !budget.optionalOperationAvailable || cancellation()) return null
         val allocationCapacity = funding.remainingAllocation / PROBE_BYTES_PER_WORK / 8L
         val ordinaryWork = funding.spent - probeWork - policyWork
         val credit = ordinaryWork / WORK_PER_PROBE_CREDIT - probeWork
-        val cap = if (kind == ProbeKind.Pair) MAX_PROBE_WORK else MAX_LOCAL_PROBE_WORK
         val allowance = minOf(cap, funding.availableWork / 8L, allocationCapacity, credit)
         if (allowance < minimumWork) return null
         val allocation = allowance * PROBE_BYTES_PER_WORK
