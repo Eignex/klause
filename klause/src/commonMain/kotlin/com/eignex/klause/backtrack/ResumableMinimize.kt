@@ -1802,12 +1802,18 @@ internal class ResumableMinimize(
             if (cutoffJournal != null) {
                 lpEngine.captureOrdinaryCutoff = true
                 lpEngine.ordinaryCutoffComparison = null
+                lpEngine.ordinaryCutoffStall = null
             }
             val pruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1,
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)
             cutoffJournal?.route(if (lpBound.isFinite()) lpEngine.ordinaryCutoffRoute else "NoFiniteCutoff")
             if (cutoffJournal != null) lpEngine.ordinaryCutoffComparison?.let { (lower, threshold) ->
                 cutoffJournal.observe(lpBound, lower, threshold, context.decisionLevel, pruned) {
+                    searchSession.decisionPrefix(0)
+                }
+            }
+            if (cutoffJournal != null) lpEngine.ordinaryCutoffStall?.let { stall ->
+                cutoffJournal.observeStall(stall, context.decisionLevel, pruned) {
                     searchSession.decisionPrefix(0)
                 }
             }
