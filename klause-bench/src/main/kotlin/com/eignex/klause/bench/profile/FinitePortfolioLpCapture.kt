@@ -13,7 +13,12 @@ import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceMagnitudes
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionOptions
@@ -31,6 +36,7 @@ import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executionKind
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.parseBigInt
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -97,7 +103,7 @@ internal object FinitePortfolioLpCapture {
             it in setOf("timeout-ms", "captures", "cutoff-bits", "capture-worker", "capture-route", "capture-guidance",
                 "portfolio-policy", "portfolio-progress", "capture-mode", "inspect-rays",
                 "source-refutation-center-step", "capture-root-points", "lp-ceiling", "automatic-sparse",
-                "source-archive-sha256")
+                "source-archive-sha256", "capture-proof-incumbents")
         })
         val mode = options["capture-mode"] ?: "portfolio"
         require(mode in setOf("portfolio", "joint-before", "joint-ordinary", "joint-handoff"))
@@ -124,6 +130,12 @@ internal object FinitePortfolioLpCapture {
         require(preset in setOf("ordinary", "retained", "complete")) { "unsupported portfolio policy: $preset" }
         val handoff = options.getValue("handoff").toBooleanStrict()
         val progress = options["portfolio-progress"]?.toBooleanStrict() ?: (mode == "portfolio")
+        if (options["capture-proof-incumbents"]?.toBooleanStrict() == true) {
+            require(mode == "portfolio" && preset == "ordinary" && !handoff && progress &&
+                !captureRootPoints && options["captures"] == "0")
+            return listOf("portfolio-progress=true", "slice-work=5000", "slice-max-work=5000", "slice-growth=1",
+                "node-limit=100000", "source-lp-work-limit=1200000000")
+        }
         if (captureRootPoints) {
             require(mode == "portfolio" && preset == "ordinary" && !handoff && !progress &&
                 options["captures"] == "0") {
@@ -172,6 +184,7 @@ internal object FinitePortfolioLpCapture {
         val limit = options["captures"]?.toInt() ?: if (captureJoint) 0 else 1
         val captureGuidance = options["capture-guidance"]?.toBooleanStrict() ?: false
         val captureRootPoints = options["capture-root-points"]?.toBooleanStrict() ?: false
+        val captureIncumbents = options["capture-proof-incumbents"]?.toBooleanStrict() ?: false
         val seed = options.getValue("seed").toLong()
         val cutoffBits = options["cutoff-bits"]?.toLong()
         val captureWorker = options["capture-worker"] ?: "bt/lp-default"
@@ -186,7 +199,13 @@ internal object FinitePortfolioLpCapture {
         val sourceHash = sha256(bytes)
         val executionStarted = System.nanoTime()
         val stop = ExecutionControl.after(timeout.milliseconds)
-        val original = requireNotNull(Mps.parse(bytes.decodeToString()).toLinearSourceProblem(cancellation = stop))
+        val semantics = if (captureIncumbents) SemanticOverrides(
+            feasibilityTolerance = SourceTolerance(SemanticRational.ZERO),
+            optimalityTolerance = OptimalityTolerance(),
+            magnitudes = SourceMagnitudes(SemanticRational.of(parseBigInt("100000000000000000000"))),
+        ) else SemanticOverrides()
+        val original = requireNotNull(Mps.parse(bytes.decodeToString(), semantics)
+            .toLinearSourceProblem(semantics, stop))
         val shapeLimit = if (captureRootPoints) 6000 else 4096
         require(original.variables.size <= shapeLimit && original.rows.size <= shapeLimit)
         val settings = ProblemSettings()
@@ -221,6 +240,10 @@ internal object FinitePortfolioLpCapture {
         var guidanceEvents = 0
         var pointVersion = 0L
         var point: JsonObject? = null
+        var journaledIncumbents = 0
+        val incumbentJournal = if (captureIncumbents) out.resolve("checked-incumbents.jsonl").also {
+            it.writeText("")
+        } else null
         var producer: String? = null
         var jointRecords = 0
         var jointObserverNs = 0L
@@ -237,6 +260,7 @@ internal object FinitePortfolioLpCapture {
                                                 "PortfolioDiagnostic", "CompanionComparison", "WorkerAdmission")) {
                                             if (eventCount++ < 1024) events.appendLine(buildJsonObject {
                                                 put("worker", worker)
+                                                if (captureIncumbents) put("observedNs", System.nanoTime() - executionStarted)
                                                 put("event", event.toString().take(4096))
                                             }.toString()) else eventsDropped++
                                         }
@@ -379,10 +403,15 @@ internal object FinitePortfolioLpCapture {
                                     put("objective", witness.objective?.toString())
                                     put("exact", witness.exact)
                                     put("values", JsonArray(witness.values.map { JsonPrimitive(it.toString()) }))
+                                    if (captureIncumbents) put("observedNs", System.nanoTime() - executionStarted)
                                 }.toString()
                                 point = if (text.length <= 65_536) {
                                     Reports.json.parseToJsonElement(text) as JsonObject
                                 } else null
+                                if (incumbentJournal != null && point != null && journaledIncumbents < 128) {
+                                    incumbentJournal.appendText(text + "\n")
+                                    journaledIncumbents++
+                                }
                             }, finite = FiniteSolveCallbacks({}, { producer = it.workerLabel })))
                         val rootExecutionNs = rootPoints?.let { System.nanoTime() - executionStarted }
                         val finite = (result as? SourceExecutionResult.Finite)?.result?.outcome
@@ -415,6 +444,10 @@ internal object FinitePortfolioLpCapture {
                             put("unselectedWorkerQueries", window.unselectedWorkerQueries)
                             put("captureAttempts", window.captureAttempts)
                             put("retainedCaptures", retained)
+                            if (captureIncumbents) {
+                                put("checkedIncumbentPublications", pointVersion)
+                                put("retainedIncumbentPublications", journaledIncumbents)
+                            }
                             put("metadataDropped", window.metadataDropped)
                             put("metadataScope", "capture-worker; unselected callbacks counted separately")
                             put("eventsDropped", eventsDropped)
