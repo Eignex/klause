@@ -51,6 +51,9 @@ import kotlin.time.TimeSource.Monotonic
 
 private const val MAX_BRANCH_TRACE_QUERIES = 1_024
 private const val MAX_BRANCH_TRACE_EVENTS = 2_048
+private val traceWorkPhases = listOf(
+    "preparation", "float", "continuation", "refinement", "boundCertification", "conflictCertification",
+)
 
 internal fun runNumericalBranchingReplay(
     text: String,
@@ -230,6 +233,12 @@ private fun branchTraceWork(work: LinearRegionWork, segment: Long): JsonObject =
     put("workBefore", work.workBefore)
     put("work", work.work)
     put("allocation", work.allocation)
+    put("phases", buildJsonObject {
+        for ((index, name) in traceWorkPhases.withIndex()) {
+            put(name, work.phases[index])
+        }
+        put("other", work.work - work.phases.sum())
+    })
 }
 
 private fun scopeCondition(condition: SourceCondition): JsonObject = buildJsonObject {

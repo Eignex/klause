@@ -66,6 +66,7 @@ internal data class LinearRegionWork(
     val workBefore: Long,
     val work: Long,
     val allocation: Long,
+    val phases: LongArray,
 )
 
 internal class LinearAuthorityTraversal(
@@ -490,15 +491,29 @@ internal class LinearAuthorityTraversal(
         val condition = current.condition
         val workBefore = funding.spent
         val allocationBefore = funding.allocated
+        val phasesBefore = phaseWork()
         val result = execute()
         val kind = activity(result)
         val work = funding.spent - workBefore
         val allocation = funding.allocated - allocationBefore
         if (kind != LinearRegionActivity.CutoffCheck || work != 0L || allocation != 0L) {
-            observeWork(LinearRegionWork(condition, kind, workBefore, work, allocation))
+            val phases = phaseWork()
+            for (index in phases.indices) {
+                phases[index] -= phasesBefore[index]
+            }
+            observeWork(LinearRegionWork(condition, kind, workBefore, work, allocation, phases))
         }
         return result
     }
+
+    private fun phaseWork(): LongArray = longArrayOf(
+        budget.measuredPreparationWork,
+        budget.measuredFloatWork,
+        budget.measuredContinuationWork,
+        budget.measuredRefinementWork,
+        budget.measuredBoundCertificationWork,
+        budget.measuredConflictCertificationWork,
+    )
 
     override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
         if (cancellation()) return SearchNodeDisposition.Indeterminate
