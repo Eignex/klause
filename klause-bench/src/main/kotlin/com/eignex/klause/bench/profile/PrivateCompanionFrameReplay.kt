@@ -68,7 +68,7 @@ internal object PrivateCompanionFrameReplay {
     fun main(args: Array<String>) {
         configureLabPaths()
         val out = File(requireNotNull(System.getenv("OUT"))).apply { mkdirs() }
-        require(args.size <= 1 && args.all { it == "fixed-poses" || it == "fixed-poses-sparse" })
+        require(args.size <= 1 && args.all { it in setOf("fixed-poses", "fixed-poses-sparse", "single-pin-neighbors") })
         val reference = Catalog.uncapped("miplib3").problems.single { it.name == "egout" }
         val bytes = CorpusFiles.open(CorpusFetcher.resolve(reference.source)).use { it.readNBytes(1_048_577) }
         inspect(bytes, out, fixedPoseMode = args.singleOrNull())
@@ -121,10 +121,11 @@ internal object PrivateCompanionFrameReplay {
         val originalCheck = requireNotNull(invocation.linearSource).incumbentCompletionCheck(prepared.sourceMapping)
         val frame = frameText(working)
         val frameDigest = sha256(frame.encodeToByteArray())
+        val neighbors = fixedPoseMode == "single-pin-neighbors"
         if (fixedPoseMode != null) {
             require(frameDigest == "566284096c771be87d94fcd0daa0cdce9260c786d305f347304ab284720e70e4")
-            requireBinary(working, 0)
-            requireBinary(working, 14)
+            val binaryIds = if (neighbors) CENTER.indices.toList() else listOf(0, 14)
+            for (id in binaryIds) requireBinary(working, id)
         }
         out.resolve("working-frame.txt").writeText(frame)
         out.resolve("frame.json").writeText(buildJsonObject {
@@ -151,12 +152,20 @@ internal object PrivateCompanionFrameReplay {
             put("optimalityRelativeTolerance", "1/10000")
         }.toString())
         if (fixedPoseMode != null) {
+            val changedPins: List<SourceCoordinate?> = if (neighbors) pins.keys.toList() else listOf(null)
+            val funding: SourceLpFunding? = if (neighbors) poseFunding(request) else null
             out.resolve("poses.jsonl").bufferedWriter().use { result ->
-                for (value0 in 0L..1L) {
-                    for (value14 in 0L..1L) {
-                        result.appendLine(runPose(receiving, center, request, stop, value0, value14,
-                            originalCheck, prepared.reconstruct, sparse = fixedPoseMode == "fixed-poses-sparse"))
-                        result.flush()
+                for (changedPin in changedPins) {
+                    for (value0 in 0L..1L) {
+                        for (value14 in 0L..1L) {
+                            val admissionClosed = funding?.exhausted == true ||
+                                System.nanoTime() - started >= 26_000_000_000L
+                            if (neighbors && admissionClosed) return
+                            result.appendLine(runPose(receiving, center, request, stop, value0, value14,
+                                originalCheck, prepared.reconstruct, sparse = fixedPoseMode != "fixed-poses",
+                                changedPin = changedPin, sharedFunding = funding))
+                            result.flush()
+                        }
                     }
                 }
             }
@@ -198,7 +207,7 @@ internal object PrivateCompanionFrameReplay {
         val preparationCharge = 1L + receiving.scope.condition.coordinateRestrictionCount
         budget.observe(preparation = 16L * preparationCharge)
         funding.charge(0L, 256L * preparationCharge)
-        val query = prepareQuery(receiving, center, budget, stop)
+        val query = requireNotNull(prepareQuery(receiving, center, budget, stop))
         val authority = LinearAuthority(budget, retainLp = true, aggregateCuts = params.sourceAggregateCuts)
         val checksStarted = System.nanoTime()
         val consultations = mutableListOf<String>()
@@ -303,9 +312,9 @@ internal object PrivateCompanionFrameReplay {
         center: Sample,
         budget: SourceLpBudget,
         stop: ExecutionControl,
-    ): SourceProofContext {
-        val query = requireNotNull(IncumbentProximity.prepare(receiving, center, cutoff, budget, stop,
-            relativeImprovement = false))
+    ): SourceProofContext? {
+        val query = IncumbentProximity.prepare(receiving, center, cutoff, budget, stop,
+            relativeImprovement = false) ?: return null
         val objective = requireNotNull(query.scope.objective)
         require(objective.identity.substringAfter("/proximity/") == "$CENTER/6/$ASPIRATION") {
             "prepared scope drifted from lab 13824: ${objective.identity}"
@@ -337,6 +346,9 @@ internal object PrivateCompanionFrameReplay {
         }
     }
 
+    private fun poseFunding(request: SourceExecutionRequest): SourceLpFunding =
+        SourceLpFunding(request.theory.sourceLpWorkLimit / 2, request.theory.sourceLpAllocationLimit / 2)
+
     private fun runPose(
         receiving: SourceProofContext,
         center: Sample,
@@ -347,16 +359,20 @@ internal object PrivateCompanionFrameReplay {
         originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
         lift: (Sample) -> Sample,
         sparse: Boolean,
+        changedPin: SourceCoordinate?,
+        sharedFunding: SourceLpFunding?,
     ): String {
         val started = System.nanoTime()
         val stop = ExecutionControl.after(4_000.milliseconds) or containingStop
-        val funding = SourceLpFunding(request.theory.sourceLpWorkLimit / 2, request.theory.sourceLpAllocationLimit / 2)
+        val funding = sharedFunding ?: poseFunding(request)
+        val startWork = funding.spent
+        val startAllocation = funding.allocated
         val budget = SourceLpBudget(maxOperations = request.theory.sourceLpOperations, funding = funding)
         funding.grant(funding.remainingWork)
-        val pins = receiving.scope.condition.lower + mapOf(
-            SourceCoordinate(SourceCoordinate.Kind.Integer, 0) to BigFraction.ofLong(value0),
-            SourceCoordinate(SourceCoordinate.Kind.Integer, 14) to BigFraction.ofLong(value14),
-        )
+        val pins = receiving.scope.condition.lower.toMutableMap()
+        changedPin?.let { pins[it] = BigFraction.ONE - pins.getValue(it) }
+        pins[SourceCoordinate(SourceCoordinate.Kind.Integer, 0)] = BigFraction.ofLong(value0)
+        pins[SourceCoordinate(SourceCoordinate.Kind.Integer, 14)] = BigFraction.ofLong(value14)
         require(pins.size == center.numIntVars)
         val condition = receiving.scope.condition.copy(lower = pins, upper = pins)
         val preparationCharge = 1L + condition.coordinateRestrictionCount
@@ -364,22 +380,26 @@ internal object PrivateCompanionFrameReplay {
         funding.charge(0L, 256L * preparationCharge)
         val query = prepareQuery(receiving.atScope(receiving.scope.copy(condition = condition)), center, budget, stop)
         var consultations = 0
-        val result = LinearAuthority(budget, retainLp = sparse).use { authority ->
-            if (!sparse) {
-                consultations++
-                authority.check(query, stop)
-            } else {
-                var lastWork: Long
-                var progress: LinearAuthorityResult
-                do {
+        val result: LinearAuthorityResult = if (query == null) {
+            LinearAuthorityResult()
+        } else {
+            LinearAuthority(budget, retainLp = sparse).use { authority ->
+                if (!sparse) {
                     consultations++
-                    lastWork = funding.spent
-                    progress = authority.advance(query, stop)
-                } while (progress.paused && !stop() && !funding.paused && funding.spent > lastWork)
-                progress
+                    authority.check(query, stop)
+                } else {
+                    var lastWork: Long
+                    var progress: LinearAuthorityResult
+                    do {
+                        consultations++
+                        lastWork = funding.spent
+                        progress = authority.advance(query, stop)
+                    } while (progress.paused && !stop() && !funding.paused && funding.spent > lastWork)
+                    progress
+                }
             }
         }
-        val verifier = SourceEvidenceVerifier(query.withLinearAuthority())
+        val verifier = query?.let { SourceEvidenceVerifier(it.withLinearAuthority()) }
         val checkStarted = System.nanoTime()
         var checkWork = 0L
         val checking = object : ExecutionControl() {
@@ -391,14 +411,16 @@ internal object PrivateCompanionFrameReplay {
             }
         }
         val refutation = result.evidence?.takeIf { it.claim == SourceClaim.Refutation }
-        val refutationCheck = refutation?.let { verifier.verify(it, checking) }
+        val refutationCheck = refutation?.let { requireNotNull(verifier).verify(it, checking) }
         val sample = result.incumbent
         val witnessCheck = sample?.let {
-            verifier.verify(SourceEvidence(query.scope, SourceClaim.Witness(it), SourceDerivation.SourceWitness),
+            requireNotNull(verifier).verify(
+                SourceEvidence(requireNotNull(query).scope, SourceClaim.Witness(it), SourceDerivation.SourceWitness),
                 checking)
         }
         val value = sample?.takeIf { witnessCheck == SourceEvidenceCheck.Checked }?.let {
-            query.objective.entries.fold(query.objectiveConstant) { total, (coordinate, coefficient) ->
+            val context = requireNotNull(query)
+            context.objective.entries.fold(context.objectiveConstant) { total, (coordinate, coefficient) ->
                 val coordinateValue = when (coordinate.kind) {
                     SourceCoordinate.Kind.Integer -> BigFraction.of(it.exactIntValue(coordinate.id), BIG_ONE)
                     SourceCoordinate.Kind.Real -> requireNotNull(it.exactReals)[coordinate.id]
@@ -414,6 +436,11 @@ internal object PrivateCompanionFrameReplay {
         return buildJsonObject {
             put("integer0", value0)
             put("integer14", value14)
+            changedPin?.let {
+                put("changedPin", it.id)
+                put("changedPinValue", pins.getValue(it).toString())
+            }
+            put("queryPrepared", query != null)
             put("route", if (sparse) "sparse" else "dense")
             put("consultations", consultations)
             put("paused", result.paused)
@@ -446,8 +473,8 @@ internal object PrivateCompanionFrameReplay {
             put("lpRefinementWork", budget.measuredRefinementWork)
             put("lpBoundCertificationWork", budget.measuredBoundCertificationWork)
             put("lpConflictCertificationWork", budget.measuredConflictCertificationWork)
-            put("fundedWork", funding.spent)
-            put("fundedAllocation", funding.allocated)
+            put("fundedWork", funding.spent - startWork)
+            put("fundedAllocation", funding.allocated - startAllocation)
         }.toString()
     }
 
