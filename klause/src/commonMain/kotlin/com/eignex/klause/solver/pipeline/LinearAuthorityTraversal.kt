@@ -87,6 +87,7 @@ internal class LinearAuthorityTraversal(
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
     nameLearnedBranches: Boolean = false,
     private val trailLearnedUnits: Boolean = false,
+    private val allowLearnedUnits: Boolean = true,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     private val learnedBranchNames =
         if (nameLearnedBranches && !propagateRefutations) {
@@ -602,7 +603,7 @@ internal class LinearAuthorityTraversal(
             }
         }
         if (learning != null && !current.pending && current.split == null) {
-            val learned = learning.find(current.condition, allowUnit = !current.learnedUnitSurvivor) {
+            val learned = learning.find(current.condition, allowUnit = allowLearnedUnits && !current.learnedUnitSurvivor) {
                 incumbent()?.second
             }
             if (cancellation()) return SearchNodeDisposition.Indeterminate

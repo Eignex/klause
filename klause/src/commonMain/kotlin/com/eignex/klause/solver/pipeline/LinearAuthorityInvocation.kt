@@ -73,6 +73,7 @@ internal class LinearAuthorityInvocation(
     useSourceGap: Boolean = true,
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
+    allowLearnedUnits: Boolean = !boundOrdered,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -130,7 +131,7 @@ internal class LinearAuthorityInvocation(
         },
         openTheory = state.work.snapshot(),
         search = state.progress(if (closed) null else session))
-    private val nameLearnedBranches = boundOrdered && borrowedAuthority == null &&
+    private val nameLearnedBranches = allowLearnedUnits && boundOrdered && borrowedAuthority == null &&
         !params.sourceRefutationReuse && !params.sourceRefutationPropagation &&
         params.sourceProofLearning != SourceProofLearning.Disabled &&
         context.coordinates.any { it.kind == com.eignex.klause.solver.evidence.SourceCoordinate.Kind.Integer }
@@ -156,7 +157,8 @@ internal class LinearAuthorityInvocation(
         feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent, proofLearning = params.sourceProofLearning,
-        nameLearnedBranches = nameLearnedBranches, trailLearnedUnits = nameLearnedBranches)
+        nameLearnedBranches = nameLearnedBranches, trailLearnedUnits = nameLearnedBranches,
+        allowLearnedUnits = allowLearnedUnits)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation || nameLearnedBranches) SearchAtomRegistry(
             context.coordinates.filter {
@@ -187,7 +189,7 @@ internal class LinearAuthorityInvocation(
                 else -> requireNotNull(left.second).compareTo(requireNotNull(right.second))
             }
         }, ::paused, { incumbentRevision },
-        inheritOrder = if (params.sourceProofLearning == SourceProofLearning.Automatic)
+        inheritOrder = if (nameLearnedBranches && params.sourceProofLearning == SourceProofLearning.Automatic)
             component::inheritLearnedOrder else null,
     )
 
