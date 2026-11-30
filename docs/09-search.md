@@ -255,6 +255,10 @@ the scope, and checks that each cited literal is active on replay.
 The invocation reuses the source-session names when the same integer coordinate
 and threshold appear in different queued regions. The names carry the exact
 complementary predicates and remain valid across backtracking.
+The first applicable checked infeasibility unit enables naming for subsequent
+integer splits. Existing queued decisions keep their representation. If an
+active antecedent has no trail name, the checked refutation still closes
+the excluded child in the coverage tree and search takes the survivor.
 
 Opt-in numerical refutation propagation names integer alternatives with source-bound
 atoms. At a Boolean-complete prefix, one missing integral restriction in a retained
