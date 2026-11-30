@@ -69,7 +69,10 @@ while [[ $# -gt 2 ]]; do
     sed '/^_objective = /d' "$dir/witness.dzn" > "$dir/point.dzn"
 
     compile "$dir" source
-    [[ $(awk -v line="SOURCE_OBJECTIVE=$objective" '$0 == line { n++ } END { print n+0 }' "$dir/source.out") == 1 ]]
+    awk -v value="$objective" '
+        index($0, "\"type\": \"trace\"") && index($0, "\"message\": \"SOURCE_OBJECTIVE=" value "\\n\"") { matches++ }
+        END { exit (matches != 1) }
+    ' "$dir/source.out"
     awk '
         /^constraint / { failed = 1 }
         /^var / {
