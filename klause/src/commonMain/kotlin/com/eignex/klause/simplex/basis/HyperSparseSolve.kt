@@ -224,9 +224,20 @@ internal class BasisSlice(
     }
 }
 
-internal class BasisTriangularMatrix(var columns: Array<BasisSlice>, var order: IntArray) {
+internal class BasisTriangularMatrix(columns: Array<BasisSlice>, order: IntArray) {
     constructor(matrix: SparseMatrix) : this(slices(matrix), IntArray(matrix.rows) { it }) {
         require(matrix.rows == matrix.cols)
+    }
+
+    // Published arrays are borrowed by factor forks. Updates install fresh arrays.
+    var columns: Array<BasisSlice> = columns
+        private set
+    var order: IntArray = order
+        private set
+
+    fun replace(columns: Array<BasisSlice>, order: IntArray) {
+        this.columns = columns
+        this.order = order
     }
 
     companion object {

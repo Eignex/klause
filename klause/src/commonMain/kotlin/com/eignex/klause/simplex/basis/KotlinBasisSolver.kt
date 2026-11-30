@@ -605,7 +605,7 @@ internal class KotlinBasisSolver private constructor(
         override val dimension: Int = n
         override val entries: Long = observed.factors.lower.nnz.toLong() +
             observed.ft.upperEntries + observed.ft.transformEntries
-        override val additionalWork: Long = 56L * n +
+        override val additionalWork: Long = 53L * n +
             2L * (observed.factors.lower.nnz.toLong() + observed.factors.upper.nnz) +
             4L * observed.ft.updateCount + 64L
 

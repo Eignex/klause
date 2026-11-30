@@ -42,7 +42,9 @@ Explicit directional probes compare the floating objective increase at the two
 adjacent integer bounds of at most two structural columns. Each child is an immutable
 bound-state fork of the parent; one private owner adopts the siblings in turn,
 starting from the parent basis and sharing its immutable CSC and row views, and
-declines unsafe refreshes instead of rebuilding the shared matrix. The parent state,
+declines unsafe refreshes instead of rebuilding the shared matrix. The factor
+fork borrows the published triangular arrays and replaces them on its own updates.
+The parent state,
 optimum and factors stay untouched. A caller that already has one direction can
 request just the missing sibling at the same current optimum. Every requested
 direction in a paired probe needs a complete optimal solve and a finite nonnegative
