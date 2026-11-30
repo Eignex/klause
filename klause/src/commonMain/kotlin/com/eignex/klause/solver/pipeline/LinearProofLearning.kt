@@ -33,7 +33,13 @@ internal class LinearProofLearning(
         internal val kind: LearnedKind, val evidence: SourceEvidence, val missing: Restriction?,
     )
 
-    internal class Restriction(val coordinate: SourceCoordinate, val endpoint: BigFraction, val upper: Boolean)
+    internal sealed interface RegionFit
+
+    private data object WholeRegion : RegionFit
+
+    internal class Restriction(
+        val coordinate: SourceCoordinate, val endpoint: BigFraction, val upper: Boolean,
+    ) : RegionFit
 
     private class Entry(
         val proof: SourceEvidence, val kind: LearnedKind, val value: BigFraction?,
@@ -135,10 +141,7 @@ internal class LinearProofLearning(
 
     fun find(condition: SourceCondition, allowUnit: Boolean = true, incumbent: () -> BigFraction?): Match? {
         val root = source.scope.condition
-        if (entries.isEmpty() ||
-            !pay(1L + condition.coordinateRestrictionCount + root.coordinateRestrictionCount +
-                root.integerRowStorageEntries) ||
-            !condition.implies(root)) return null
+        if (entries.isEmpty() || !pay(1L + condition.coordinateRestrictionCount)) return null
         lookup++
         var selected: Entry? = null
         var unit: Pair<Entry, Restriction>? = null
@@ -148,19 +151,21 @@ internal class LinearProofLearning(
                 if (entry.visited == lookup || entry.rejected) continue
                 entry.visited = lookup
                 val required = entry.proof.scope.condition
-                val work = 1L + 2L * required.coordinateRestrictionCount + required.integerRowStorageEntries
+                val work = 1L + required.coordinateRestrictionCount + required.integerRowStorageEntries
                 if (!pay(work)) return false
                 if (entry.kind == LearnedKind.SourceCutoff) {
                     val standing = incumbent() ?: continue
                     val value = checkNotNull(entry.value)
                     if (if (minimizes) value < standing else value > standing) continue
                 }
-                if (condition.implies(required)) {
-                    selected = entry
-                    return true
-                }
-                if (allowUnit && unit == null && !entry.unitOffered && condition.impliesBooleanAndRows(required)) {
-                    unitSide(condition, required)?.let { unit = entry to it }
+                val offerUnit = allowUnit && unit == null && !entry.unitOffered
+                when (val fit = fitRegion(condition, required, offerUnit)) {
+                    WholeRegion -> {
+                        selected = entry
+                        return true
+                    }
+                    is Restriction -> unit = entry to fit
+                    null -> Unit
                 }
             }
             return true
@@ -173,18 +178,21 @@ internal class LinearProofLearning(
                 if (bucket != null && !scan(bucket)) return null
             }
         }
-        selected?.let { return match(condition, it, null) }
-        return unit?.let { (entry, side) -> match(condition, entry, side) }
+        val selectedEntry = selected ?: unit?.first ?: return null
+        val rootWork = 1L + root.coordinateRestrictionCount + root.integerRowStorageEntries
+        if (!pay(rootWork) || !condition.implies(root)) return null
+        return match(condition, selectedEntry, if (selected == null) unit?.second else null)
     }
 
-    private fun unitSide(condition: SourceCondition, required: SourceCondition): Restriction? {
+    private fun fitRegion(condition: SourceCondition, required: SourceCondition, allowUnit: Boolean): RegionFit? {
+        if (!condition.impliesBooleanAndRows(required)) return null
         var missingCoordinate: SourceCoordinate? = null
         var missingEndpoint = BigFraction.ZERO
         var missingUpper = false
         required.forEachNumericBound { coordinate, endpoint, upper ->
             val current = condition.boundValue(coordinate, upper)
             if (current != null && (if (upper) current <= endpoint else current >= endpoint)) return@forEachNumericBound
-            if (missingCoordinate != null || coordinate.kind != SourceCoordinate.Kind.Integer ||
+            if (!allowUnit || missingCoordinate != null || coordinate.kind != SourceCoordinate.Kind.Integer ||
                 endpoint.den != BIG_ONE) {
                 return null
             }
@@ -194,7 +202,7 @@ internal class LinearProofLearning(
             missingEndpoint = endpoint
             missingUpper = upper
         }
-        val coordinate = missingCoordinate ?: return null
+        val coordinate = missingCoordinate ?: return WholeRegion
         if (!pay(1L, 128L)) return null
         return Restriction(coordinate, missingEndpoint, missingUpper)
     }
