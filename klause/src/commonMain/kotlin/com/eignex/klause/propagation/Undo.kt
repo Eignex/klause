@@ -195,7 +195,11 @@ private fun PropagationState.replayIntVarUndo(
             boundMovePriorMin[v]?.let { it.truncateTo(it.size - 1) }
             boundMovePriorMax[v]?.let { it.truncateTo(it.size - 1) }
             unassigned?.invoke(numBool + v)
-            intDomains[v] = requireNotNull(undo.domain[i])
+            val current = intDomains[v]
+            val restored = requireNotNull(undo.domain[i])
+            val upperChanged = current.max != restored.max
+            if (current.min != restored.min || upperChanged) noteIntBoundsChange(upperChanged)
+            intDomains[v] = restored
             intLevel[v] = undo.level[i]
             intMinLevel[v] = undo.minLvl[i]
             intMaxLevel[v] = undo.maxLvl[i]

@@ -275,6 +275,65 @@ class DifferenceSystemPropagatorTest {
     }
 
     @Test
+    fun `a relative extent upper bound should refute an open guard`() {
+        val input = relativeExtent()
+        val width = input.intVarsByName.getValue("width")
+        val first = input.boolVarsByName.getValue("first")
+        val second = input.boolVarsByName.getValue("second")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        assertIs<PropagationResult.Implied>(session.pinBool(first, true))
+        assertNull(session.boolValue(second))
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(width, 10L))
+
+        assertEquals(false, session.boolValue(second))
+        val state = session.explanationState
+        val cap = Lit.make(state.atomVarLe(width, 10L), false)
+        assertEquals(setOf(Lit.make(first, false), cap), state.boolAntecedents[second]?.toSet())
+    }
+
+    @Test
+    fun `a relative extent cap should wake the graph at the same decision`() {
+        val input = relativeExtent()
+        val problem = input.problem.bake().withDifferenceSystem()
+        val projection = PropagationProblem(problem)
+        val state = PropagationState(projection, Assumptions.None)
+        val factor = systemId(problem)
+        val graph = projection.propagators[factor]
+        val width = input.intVarsByName.getValue("width")
+        val first = input.boolVarsByName.getValue("first")
+        val second = input.boolVarsByName.getValue("second")
+        assertTrue(state.pinBool(first, true))
+        state.currentFactor = factor
+        assertTrue(graph.propagate(state, factor))
+        assertNull(state.boolValues[second])
+
+        assertTrue(state.tightenIntMax(width, 10L))
+        assertTrue(graph.propagate(state, factor))
+
+        assertEquals(false, state.boolValues[second])
+    }
+
+    @Test
+    fun `rolling back a relative extent upper bound should release a sibling guard`() {
+        val input = relativeExtent()
+        val width = input.intVarsByName.getValue("width")
+        val first = input.boolVarsByName.getValue("first")
+        val second = input.boolVarsByName.getValue("second")
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+        assertIs<PropagationResult.Implied>(session.pinBool(first, true))
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(width, 10L))
+        assertEquals(false, session.boolValue(second))
+
+        session.popLast()
+
+        assertIs<PropagationResult.Implied>(session.pinBool(second, true))
+        assertEquals(11L, session.intDomain(width).min)
+    }
+
+    @Test
     fun `a relative extent at its live minimum should skip the path query`() {
         val input = relativeExtent(widthMin = 11)
         val problem = input.problem.bake().withDifferenceSystem()
