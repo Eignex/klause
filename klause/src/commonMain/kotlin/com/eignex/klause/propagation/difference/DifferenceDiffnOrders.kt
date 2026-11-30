@@ -7,10 +7,8 @@ import com.eignex.klause.propagation.DiffnEnd
 import com.eignex.klause.propagation.DiffnEnds
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.checkFiniteWork
-import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.MutableIntObjectMap
 
 internal class DifferenceDiffnSource(val factorId: Int, val factor: Diffn, val ends: DiffnEnds)
 
@@ -20,13 +18,6 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
     private class Group(val boxes: List<Box>)
     private class Order(val before: Axis, val after: Axis)
     private class DomainRefutation(val before: Int, val minimum: Long, val after: Int, val maximum: Long)
-    private class OriginVertex(val column: Int) {
-        val outgoing = ArrayList<ForcedOrder>()
-        val parents = IntArrayList()
-        var reached = false
-        var nextEdge = 0
-        var component = -1
-    }
     class ForcedOrder(
         val before: Int,
         val after: Int,
@@ -51,6 +42,7 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
     }
 
     private val groups: List<Group>
+    private val cycles = DifferenceDiffnOrderCycles(nodeOf)
     val premises: IntArray
     val variables: IntArray
     private val positiveDimensions: IntArray
@@ -102,6 +94,8 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
         forced: MutableList<ForcedOrder>,
         previousPositive: Int,
         rescan: Boolean,
+        version: Int,
+        cycleSnapshot: DifferenceDiffnOrderCycles.Snapshot,
     ): Sweep = Sweep().also { sweep ->
         sweep.forced = forced
         sweep.steps = sequence {
@@ -118,7 +112,9 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
             } else {
                 validateOrders(state, forced)
             }
-            sweep.conflict = enforceOrders(state, sweep.forced)
+            val checked = with(cycles) { audit(state, graph, guards, sweep.forced, version, cycleSnapshot) }
+            sweep.conflict = checked.conflict
+            if (checked.usable && checked.conflict == null) sweep.conflict = enforceOrders(state, sweep.forced)
         }.iterator()
     }
 
@@ -229,134 +225,9 @@ internal class DifferenceDiffnOrders(sources: List<DifferenceDiffnSource>, nodeO
     }
 
     private suspend fun SequenceScope<Unit>.enforceOrders(state: PropagationState, forced: List<ForcedOrder>): IntArray? {
-        positiveCycle(state, forced)?.let { return it }
         for (order in forced) {
             yield(Unit)
             enforce(state, order)?.let { return it }
-        }
-        return null
-    }
-
-    // An order contributes its rectangle's live minimum size to the origin-to-origin path.
-    private suspend fun SequenceScope<Unit>.positiveCycle(state: PropagationState, forced: List<ForcedOrder>): IntArray? {
-        if (forced.isEmpty()) return null
-        val byColumn = MutableIntObjectMap<OriginVertex>()
-        val vertices = IntArrayList()
-        val positiveOrders = ArrayList<ForcedOrder>()
-        fun vertex(column: Int) = byColumn.getOrPut(column) {
-            vertices.add(column)
-            OriginVertex(column)
-        }
-        for (order in forced) {
-            yield(Unit)
-            val minimum = state.intDomains[order.dimension].min
-            if (minimum >= 0L) {
-                vertex(order.before).outgoing.add(order)
-                vertex(order.after).parents.add(order.before)
-            }
-            if (minimum > 0L) positiveOrders.add(order)
-        }
-        if (positiveOrders.isEmpty()) return null
-        labelOriginComponents(byColumn, vertices)
-        for (positive in positiveOrders) {
-            yield(Unit)
-            val before = checkNotNull(byColumn[positive.before])
-            val after = checkNotNull(byColumn[positive.after])
-            if (before.component != after.component) continue
-            val path = checkNotNull(originPath(byColumn, positive.after, positive.before))
-            val premises = IntHashSet()
-            for (order in path + positive) {
-                yield(Unit)
-                for (literal in order.premises) {
-                    yield(Unit)
-                    premises.add(literal)
-                }
-                val minimum = if (order === positive) 1L else 0L
-                premises.add(lower(state, order.dimension, minimum))
-            }
-            return premises.toIntArray()
-        }
-        return null
-    }
-
-    // Reverse finish order groups exactly the origins that can reach one another on nonnegative arcs.
-    private suspend fun SequenceScope<Unit>.labelOriginComponents(
-        byColumn: MutableIntObjectMap<OriginVertex>,
-        vertices: IntArrayList,
-    ) {
-        val finish = IntArrayList()
-        val stack = ArrayList<OriginVertex>()
-        for (i in 0 until vertices.size) {
-            yield(Unit)
-            val root = checkNotNull(byColumn[vertices[i]])
-            if (root.reached) continue
-            root.reached = true
-            stack.add(root)
-            while (stack.isNotEmpty()) {
-                yield(Unit)
-                val top = stack.last()
-                if (top.nextEdge < top.outgoing.size) {
-                    val child = checkNotNull(byColumn[top.outgoing[top.nextEdge++].after])
-                    if (child.reached) continue
-                    child.reached = true
-                    stack.add(child)
-                } else {
-                    stack.removeAt(stack.lastIndex)
-                    finish.add(top.column)
-                }
-            }
-        }
-
-        for (i in finish.size - 1 downTo 0) {
-            yield(Unit)
-            val root = checkNotNull(byColumn[finish[i]])
-            if (root.component >= 0) continue
-            root.component = i
-            stack.add(root)
-            while (stack.isNotEmpty()) {
-                yield(Unit)
-                val top = stack.removeAt(stack.lastIndex)
-                for (p in 0 until top.parents.size) {
-                    yield(Unit)
-                    val parent = checkNotNull(byColumn[top.parents[p]])
-                    if (parent.component >= 0) continue
-                    parent.component = i
-                    stack.add(parent)
-                }
-            }
-        }
-    }
-
-    private suspend fun SequenceScope<Unit>.originPath(
-        byColumn: MutableIntObjectMap<OriginVertex>,
-        start: Int,
-        finish: Int,
-    ): List<ForcedOrder>? {
-        val seen = IntHashSet()
-        val via = MutableIntObjectMap<ForcedOrder>()
-        val queue = IntArrayDeque()
-        seen.add(start)
-        queue.addLast(start)
-        while (!queue.isEmpty()) {
-            yield(Unit)
-            val vertex = queue.removeFirst()
-            if (vertex == finish) {
-                val path = ArrayList<ForcedOrder>()
-                var current = finish
-                while (current != start) {
-                    yield(Unit)
-                    val order = checkNotNull(via[current])
-                    path.add(order)
-                    current = order.before
-                }
-                return path
-            }
-            for (next in checkNotNull(byColumn[vertex]).outgoing) {
-                yield(Unit)
-                if (!seen.add(next.after)) continue
-                via.put(next.after, next)
-                queue.addLast(next.after)
-            }
         }
         return null
     }

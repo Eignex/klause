@@ -28,6 +28,7 @@ internal class IncrementalDifferenceGraph(
     // Declared-range edges, all incident to the constant node. They stay in the system but only
     // refreshZeroDistances walks them; walking them per head would make that node a hub.
     private val hub: BooleanArray = BooleanArray(source.size),
+    private val meterAssertions: Boolean = false,
 ) {
     val numEdges: Int get() = source.size
 
@@ -95,6 +96,15 @@ internal class IncrementalDifferenceGraph(
     // Vertices the last assertEdge settled; bounded by numNodes only under a monotone scan order.
     var settlements: Int = 0
         private set
+    var assertionWork: Long = 0L
+        private set
+
+    fun copyWithExtraEdges(count: Int, extraFrom: IntArray, extraTo: IntArray, extraWeights: LongArray): IncrementalDifferenceGraph =
+        IncrementalDifferenceGraph(count, source + extraFrom, target + extraTo, weight + extraWeights, meterAssertions = true)
+            .also { copy ->
+                potential.copyInto(copy.potential)
+                active.copyInto(copy.active)
+            }
 
     fun retract(edge: Int) {
         active[edge] = false
@@ -103,6 +113,7 @@ internal class IncrementalDifferenceGraph(
     // Returns null when the system stays consistent, else the negative cycle's edges, with the edge left
     // out and the potential rolled back. An unusable system admits nothing and always answers null.
     fun assertEdge(edge: Int): IntArray? {
+        if (meterAssertions) assertionWork = 0L
         if (!usable) return null
         val u = source[edge]
         val v = target[edge]
@@ -140,6 +151,7 @@ internal class IncrementalDifferenceGraph(
             touchedPotential.add(potential[s])
             potential[s] += gamma[s]
             gamma[s] = 0L
+            if (meterAssertions) assertionWork += 1L + adjStart[s + 1] - adjStart[s]
             for (i in adjStart[s] until adjStart[s + 1]) {
                 val e = adjEdge[i]
                 if (!active[e]) continue

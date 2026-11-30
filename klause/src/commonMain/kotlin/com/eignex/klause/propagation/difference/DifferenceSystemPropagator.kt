@@ -112,6 +112,7 @@ internal class DifferenceSystemPropagator(
         var discoveredDepth = -1
         var positiveDimensions = 0
         var needsRescan = true
+        val cycleSnapshot = DifferenceDiffnOrderCycles.Snapshot()
 
         fun restart() {
             sweep = null
@@ -359,8 +360,9 @@ internal class DifferenceSystemPropagator(
             orders.version = version
             orders.depth = depth
             orders.trail.set(++orders.serial)
-            diffnOrders.sweep(state, session.graph, session.guards, orders.forced, orders.positiveDimensions, rescan)
-                .also { orders.sweep = it }
+            diffnOrders.sweep(
+                state, session.graph, session.guards, orders.forced, orders.positiveDimensions, rescan, version, orders.cycleSnapshot,
+            ).also { orders.sweep = it }
         }
         sweep.advance(state)
         orders.sweep = null

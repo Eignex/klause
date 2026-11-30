@@ -65,7 +65,7 @@ class DifferenceSystemPropagatorTest {
         val state = PropagationState(problem, Assumptions.None)
         state.beginRootFixpoint().forEach { }
 
-        for (slice in 0 until 32) {
+        for (slice in 0 until 48) {
             if (!state.rootFixpointPending) break
             var polls = 0
             assertNull(state.advanceRootFixpoint(ExecutionControl { ++polls >= 2 }))
@@ -73,6 +73,46 @@ class DifferenceSystemPropagatorTest {
 
         assertFalse(state.rootFixpointPending)
         assertEquals(2L, state.intDomains[input.intVarsByName.getValue("x1")].min)
+    }
+
+    @Test
+    fun `a linked rectangle order should detect a cycle through an asserted difference row`() {
+        val input = parseFlatZinc(
+            """
+                var 0..1000000: x1;
+                var 0..1000000: x2;
+                var 0..1: y1;
+                var 0..1: y2;
+                var 0..1000003: right1;
+                var 0..1000003: right2;
+                var 0..5: top1;
+                var 0..5: top2;
+                var 1..3: w1;
+                var 1..3: w2;
+                var 2..4: h1;
+                var 2..4: h2;
+                var bool: noLeft;
+                constraint int_lin_eq([1,1,-1],[x1,w1,right1],0);
+                constraint int_lin_eq([1,1,-1],[x2,w2,right2],0);
+                constraint int_lin_eq([1,1,-1],[y1,h1,top1],0);
+                constraint int_lin_eq([1,1,-1],[y2,h2,top2],0);
+                constraint int_lin_le_reif([1,-1],[x1,right2],-1,noLeft);
+                constraint int_lin_le([1,-1],[x2,x1],0);
+                constraint fzn_diffn([x1,x2],[y1,y2],[w1,w2],[h1,h2]);
+                solve satisfy;
+            """.trimIndent(),
+        )
+        val guard = input.boolVarsByName.getValue("noLeft")
+        var polls = 0
+        val stop = ExecutionControl { ++polls >= 64 }
+        val session = PropagationSession(input.problem.bake().withDifferenceSystem(), stop, nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+
+        polls = 0
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(guard, true))
+
+        assertFalse(session.explanationState.runCancelled)
+        assertTrue(guard in conflict.conflictBools)
     }
 
     @Test

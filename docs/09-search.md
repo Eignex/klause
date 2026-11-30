@@ -930,9 +930,10 @@ overlap.
 The finite difference sweep checks linked end-to-origin paths for variable-size
 Diffn pairs. When only one separation direction survives, the order tightens the
 following origin and preceding linked end. The session retains the rejected
-directions' premises and validates them on endpoint wakes. A cycle of linked
-orders conflicts when every live minimum along it is nonnegative and at least
-one is positive. A non-strict pair enters the check when both rectangles have
+directions' premises and validates them on endpoint wakes. The asserted
+difference rows, linked order and live bounds of its size form exact difference
+arcs. A negative cycle in these arcs conflicts before endpoint updates. A
+non-strict pair enters the check when both rectangles have
 positive live minima on each axis. The session continues an interrupted path
 and order sweep on the same graph and trail. A graph edit or rollback drops
 the suspended scan and rechecks its prerequisites.
