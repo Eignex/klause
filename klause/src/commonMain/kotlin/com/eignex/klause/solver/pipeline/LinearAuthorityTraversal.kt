@@ -82,8 +82,10 @@ internal class LinearAuthorityTraversal(
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
+    nameLearnedBranches: Boolean = false,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
+    private val nameIntegerBranches = propagateRefutations || nameLearnedBranches
     private val gapEnabled = gap != null ||
         (useSourceGap && gapTolerance?.isExact == false)
 
@@ -144,14 +146,18 @@ internal class LinearAuthorityTraversal(
     private val current: CoverageNode get() = path.last().second
 
     fun inheritLearnedOrder(decision: SearchDecision): Boolean {
+        val alternative = (decision as? SearchDecision.Theory)?.decision
+        val upper = when (alternative) {
+            is IntegerAlternative -> alternative.upper
+            is RegisteredTheoryDecision -> (alternative.payload as? SourceBoundPredicate)?.sourceBound?.upper
+            else -> null
+        } ?: return false
         val split = current.split as? CoverageSplit.Integer ?: return false
-        val alternative = (decision as? SearchDecision.Theory)?.decision as? IntegerAlternative ?: return false
-        val child = if (alternative.upper) split.below else split.above
+        val child = if (upper) split.below else split.above
         return child.learnedUnitSurvivor.also {
             if (it) observe("numericalProofPriorityReused")
         }
     }
-
     private var queriedNode: CoverageNode? = null
     private var queriedSource: SourceProofContext? = null
     private val proofSource by lazy { source.withLinearAuthority() }
@@ -282,7 +288,7 @@ internal class LinearAuthorityTraversal(
         val child = when (decision) {
             is SearchDecision.Bool -> {
                 val id = Lit.variable(decision.literal)
-                if (propagateRefutations) {
+                if (nameIntegerBranches) {
                     if (source.coordinates.none { it.kind == SourceCoordinate.Kind.Boolean && it.id == id } ||
                         current.condition.bools[id] == Lit.isPositive(decision.literal)
                     ) return ComponentResult.Consistent
@@ -425,7 +431,7 @@ internal class LinearAuthorityTraversal(
             updateGlobalBound()
             if (gapBound() != null && !cancellation()) return SearchNodeDisposition.Pause
         }
-        if (pause() || (propagateRefutations && budget.funding?.paused == true)) return SearchNodeDisposition.Pause
+        if (pause() || (nameIntegerBranches && budget.funding?.paused == true)) return SearchNodeDisposition.Pause
         if (current.unit != null) {
             if (propagate(context) !is ComponentResult.Consistent) return SearchNodeDisposition.Indeterminate
             if (cancellation()) return SearchNodeDisposition.Indeterminate
@@ -688,7 +694,10 @@ internal class LinearAuthorityTraversal(
             if (upper != null) {
                 // The opposite child still contributes its refutation to global proof coverage.
                 observe("numericalProofRefutedSiblingSkipped")
-                return listOf(SearchDecision.Theory(IntegerAlternative(split.coordinate, split.threshold, upper)))
+                val atom = if (nameIntegerBranches) integerAtom(context, split.coordinate, split.threshold) else null
+                val decision = atom?.let { if (upper) it.positive else it.negative }
+                    ?: IntegerAlternative(split.coordinate, split.threshold, upper)
+                return listOf(SearchDecision.Theory(decision))
             }
         }
         val preferUpper = if (guideIncumbent && !cancellation() &&
@@ -701,7 +710,7 @@ internal class LinearAuthorityTraversal(
             } ?: false
         } else false
         if (preferUpper) observe("numericalIncumbentBranchPreferences")
-        if (propagateRefutations) {
+        if (nameIntegerBranches) {
             return integerAtom(context, split.coordinate, split.threshold)?.alternatives()?.let {
                 if (preferUpper) it.asReversed() else it
             }

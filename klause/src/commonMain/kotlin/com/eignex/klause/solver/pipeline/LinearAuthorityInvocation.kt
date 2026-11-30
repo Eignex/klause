@@ -130,6 +130,10 @@ internal class LinearAuthorityInvocation(
         },
         openTheory = state.work.snapshot(),
         search = state.progress(if (closed) null else session))
+    private val nameLearnedBranches = boundOrdered && borrowedAuthority == null &&
+        !params.sourceRefutationReuse && !params.sourceRefutationPropagation &&
+        params.sourceProofLearning != SourceProofLearning.Disabled &&
+        context.coordinates.any { it.kind == com.eignex.klause.solver.evidence.SourceCoordinate.Kind.Integer }
     private val component = LinearAuthorityTraversal(context,
         budget, stop, ::paused, ::offer,
         {
@@ -151,9 +155,10 @@ internal class LinearAuthorityInvocation(
         aggregateCuts = boundOrdered && params.sourceAggregateCuts, latestFeedback = latestFeedback,
         feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
-        guideIncumbent = guideIncumbent, proofLearning = params.sourceProofLearning)
+        guideIncumbent = guideIncumbent, proofLearning = params.sourceProofLearning,
+        nameLearnedBranches = nameLearnedBranches)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
-        atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
+        atoms = if (params.sourceRefutationPropagation || nameLearnedBranches) SearchAtomRegistry(
             context.coordinates.filter {
                 it.kind == com.eignex.klause.solver.evidence.SourceCoordinate.Kind.Boolean
             }.maxOfOrNull { it.id + 1 } ?: 0) else null).also {
