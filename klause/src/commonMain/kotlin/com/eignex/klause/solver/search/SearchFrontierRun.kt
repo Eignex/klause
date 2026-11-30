@@ -1,7 +1,9 @@
 package com.eignex.klause.solver.search
 
 internal enum class FrontierPriorityInheritance(val rank: Boolean, val fifo: Boolean) {
-    Rank(true, false), Fifo(false, true), RankAndFifo(true, true),
+    Rank(true, false),
+    Fifo(false, true),
+    RankAndFifo(true, true),
 }
 
 internal class SearchFrontierRun<K>(
