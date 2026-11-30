@@ -18,6 +18,7 @@ import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearAuthorityResult
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.withLinearAuthority
+import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
@@ -65,21 +66,30 @@ internal object PrivateCompanionFrameReplay {
     private const val CENTER = "1001001011011101111101111011110110101111101111111100111"
     private const val ASPIRATION = "5105731590215866269/8796093022208000"
     private const val SELECTOR_EXPANSION = "selector-expansion"
+    private const val ARCHIVE_POSES = "archive-poses"
     private val cutoff = BigFraction.of(bigIntOf(2553121107218655L), bigIntOf(4398046511104L))
 
     @JvmStatic
     fun main(args: Array<String>) {
         configureLabPaths()
         val out = File(requireNotNull(System.getenv("OUT"))).apply { mkdirs() }
-        require(args.size <= 1 && args.all {
-            it in setOf("fixed-poses", "fixed-poses-sparse", "single-pin-neighbors", SELECTOR_EXPANSION)
-        })
+        val mode = args.firstOrNull()
+        val poses = args.drop(1)
+        if (mode == ARCHIVE_POSES) {
+            require(poses.size == 2 &&
+                poses[0].matches(Regex("[a-f0-9]{64}")) && poses[1].matches(Regex("[01]{55}:[01]{55}")))
+        } else {
+            require(args.size <= 1 &&
+                mode in setOf(null, "fixed-poses", "fixed-poses-sparse", "single-pin-neighbors", SELECTOR_EXPANSION))
+        }
         val reference = Catalog.uncapped("miplib3").problems.single { it.name == "egout" }
         val bytes = CorpusFiles.open(CorpusFetcher.resolve(reference.source)).use { it.readNBytes(1_048_577) }
-        inspect(bytes, out, fixedPoseMode = args.singleOrNull())
+        inspect(bytes, out, fixedPoseMode = mode, archivedPoses = poses)
     }
 
-    internal fun inspect(bytes: ByteArray, out: File, fixedPoseMode: String? = null) {
+    internal fun inspect(
+        bytes: ByteArray, out: File, fixedPoseMode: String? = null, archivedPoses: List<String> = emptyList(),
+    ) {
         require(sha256(bytes) == SOURCE_SHA)
         val started = System.nanoTime()
         val stop = ExecutionControl.after(30_000.milliseconds)
@@ -123,13 +133,15 @@ internal object PrivateCompanionFrameReplay {
         val receiving = working.atScope(working.scope.copy(condition = SourceCondition(lower = pins, upper = pins)))
         require(receiving.scope.condition.lower.entries.toList() == pins.entries.toList() &&
             receiving.scope.condition.upper.entries.toList() == pins.entries.toList())
-        val originalCheck = requireNotNull(invocation.linearSource).incumbentCompletionCheck(prepared.sourceMapping)
+        val original = requireNotNull(invocation.linearSource)
+        val originalCheck = original.incumbentCompletionCheck(prepared.sourceMapping)
         val frame = frameText(working)
         val frameDigest = sha256(frame.encodeToByteArray())
         val neighbors = fixedPoseMode == "single-pin-neighbors"
         if (fixedPoseMode != null) {
             require(frameDigest == "566284096c771be87d94fcd0daa0cdce9260c786d305f347304ab284720e70e4")
-            val binaryIds = if (neighbors || fixedPoseMode == SELECTOR_EXPANSION) CENTER.indices.toList()
+            val binaryIds = if (neighbors || fixedPoseMode in setOf(SELECTOR_EXPANSION, ARCHIVE_POSES))
+                CENTER.indices.toList()
             else listOf(0, 14)
             for (id in binaryIds) requireBinary(working, id)
         }
@@ -159,6 +171,17 @@ internal object PrivateCompanionFrameReplay {
         }.toString())
         if (fixedPoseMode == SELECTOR_EXPANSION) {
             runExpansion(out, working, receiving, center, request, stop, originalCheck, prepared.reconstruct)
+            return
+        }
+        if (fixedPoseMode == ARCHIVE_POSES) {
+            val originalNames = source.variables.filter { it.integer }.joinToString(",") { it.name }
+            require(sha256(originalNames.encodeToByteArray()) == archivedPoses[0])
+            require(original.view.sourceIntegerCoordinates == CENTER.indices.toList())
+            prepared.sourceMapping?.let { mapping ->
+                val retained = requireNotNull(mapping.retainedCoordinates(stop))
+                require(retained.intCount == center.numIntVars && CENTER.indices.all { retained.int(it) == it })
+            }
+            runArchivePoses(out, working, center, request, stop, archivedPoses[1], originalCheck, prepared.reconstruct)
             return
         }
         if (fixedPoseMode != null) {
@@ -200,6 +223,35 @@ internal object PrivateCompanionFrameReplay {
                         prepared.reconstruct))
                     result.flush()
                 }
+            }
+        }
+    }
+
+    private fun runArchivePoses(
+        out: File,
+        working: SourceProofContext,
+        center: Sample,
+        request: SourceExecutionRequest,
+        stop: ExecutionControl,
+        signatures: String,
+        originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
+        lift: (Sample) -> Sample,
+    ) {
+        val funding: SourceLpFunding = poseFunding(request)
+        out.resolve("archive-poses.jsonl").bufferedWriter().use { report ->
+            for ((index, bits) in signatures.split(':').withIndex()) {
+                val fixed = bits.indices.associate { integerCoordinate(it) to BigFraction.ofLong(
+                    bits[it].digitToInt().toLong()) }
+                val changed = bits.indices.filter { bits[it] != CENTER[it] }
+                val label = buildJsonObject {
+                    put("reference", index)
+                    put("binarySignature", bits)
+                    put("hammingDistance", changed.size)
+                    put("changedCoordinates", JsonArray(changed.map(::JsonPrimitive)))
+                }
+                report.appendLine(runPose(working, center, request, stop, fixed, label, originalCheck, lift,
+                    sparse = true, sharedFunding = funding))
+                report.flush()
             }
         }
     }
