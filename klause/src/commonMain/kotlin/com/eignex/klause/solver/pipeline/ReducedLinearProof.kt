@@ -140,5 +140,7 @@ internal fun reduceLinearProofScope(
     for (row in rows) condition = condition.integerBound(row)
     if (condition == scope.condition) return null
     val captured = premises?.let { ReducedLinearProof.CapturedPremises(it, premiseWork) }
-    return ReducedLinearProof(evidence.copy(scope = scope.copy(condition = condition)), captured, deferred, implicitPins)
+    return ReducedLinearProof(
+        evidence.copy(scope = scope.copy(condition = condition)), captured, deferred, implicitPins,
+    )
 }
