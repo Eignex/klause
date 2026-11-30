@@ -723,9 +723,8 @@ columns act as unary bounds. Finite preparation can also append a redundant
 difference system over exact real rows and real table selections, whose vertices
 are private arithmetic coordinates rather than finite real domains. Source guards
 and table index atoms enter the graph directly, so a contradictory selection is
-excluded before all discrete columns are fixed. A consistent graph supplies no model; all original factors and
-source checks remain. See
-[finite real propagation](17-theories.md#finite-real-propagation).
+excluded before all discrete columns are fixed. A consistent graph supplies no
+model; all original factors and source checks remain.
 
 For Boolean guards, a trailed cursor selects newly pinned literals. Their edges
 enter the graph in edge order. Retraction checks the held edges when the cursor
