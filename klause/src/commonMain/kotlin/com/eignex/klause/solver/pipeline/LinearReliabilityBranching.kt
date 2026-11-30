@@ -480,12 +480,17 @@ internal class LinearReliabilityBranching(
         var charged = 0L
         var solveWork = 0L
         var completedChildren = 0
+        var receipt = 0
         var stopAfterPair = false
         var decline: LpProbeDecline? = null
         var firstChild: LpProbeFirstChild? = null
         val probeStop = ExecutionControl { token() || stopAfterPair }
         val complete = probe(candidates, childAllowance, probeStop, 0) { metrics ->
             storage.record(metrics)
+            trace?.let { record ->
+                val kind = if (coldBootstrap) "ColdPair" else "Pair"
+                recordProbeReceipt(record, "$kind${++receipt}Child${completedChildren + 1}", metrics)
+            }
             observeDirectionalChild(metrics, "PairProbeChild" + (completedChildren + 1))
             completedChildren += metrics.completed
             charged += metrics.work
@@ -530,6 +535,26 @@ internal class LinearReliabilityBranching(
             LpProbeDecline.CHILD -> partial.takeIf { it.isNotEmpty() }?.let { Measurement(it) }
             else -> null
         }
+    }
+
+    private fun recordProbeReceipt(record: (String, Long) -> Unit, prefix: String, metrics: LpProbeMetrics) {
+        record(prefix + "PreparationWork", metrics.preparationWork)
+        record(prefix + "SolveWork", metrics.solveWork)
+        record(prefix + "Completed", metrics.completed.toLong())
+        metrics.preflight?.let {
+            record(prefix + "Offered", it.offeredWork)
+            record(prefix + "Workspace", it.workspaceWork)
+            record(prefix + "Scaling", it.scalarWork)
+            record(prefix + "FactorCopy", it.factorCopyWork)
+            it.stop?.let { stop -> record(prefix + "Preflight" + stop.name, 1L) }
+        }
+        metrics.numerical?.let {
+            record(prefix + "SolveAllowance", it.workAllowance)
+            record(prefix + "Pivots", it.pivots.toLong())
+            record(prefix + "BasisBuild", it.basisBuildWork)
+            it.termination?.let { reason -> record(prefix + reason.name, 1L) }
+        }
+        metrics.decline?.let { record(prefix + "Declined" + it.name, 1L) }
     }
 
     private fun measureReference(baseline: LinearFractionalCoordinate, probe: LinearDirectionalProbe): Forecast? {
