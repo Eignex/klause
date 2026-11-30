@@ -319,7 +319,9 @@ internal class LpScopedSolver(
     ): List<LpDirectionalGain>? = directionalQuery(pointModel, token, observe) {
         var preparation = 0L
         val retained = if (retainedAllowance > 0L) (it as? RevisedSimplex)
-            ?.retainedDirectionalGains(pointModel, columns, splits, minOf(allowance, retainedAllowance), token) { metrics ->
+            ?.retainedDirectionalGains(
+                pointModel, columns, splits, minOf(allowance, retainedAllowance), token,
+            ) { metrics ->
                 preparation = metrics.work
                 observe(metrics)
             } else null
