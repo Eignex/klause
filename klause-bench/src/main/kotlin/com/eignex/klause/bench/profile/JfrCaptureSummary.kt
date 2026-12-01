@@ -23,8 +23,7 @@ internal object JfrCaptureSummary : BenchSuite {
         return listOf(BenchCase(
             "jfr/${request.parameters.getValue("sha256")}",
             request.parameters,
-            BenchResources(cpus = 1, memoryMiB = 2048, timeoutSeconds = 120,
-                requiredTags = setOf("platform:linux", "arch:x86_64")),
+            BenchResources(cpus = 1, memoryMiB = 2048, timeoutSeconds = 120),
         ))
     }
 
