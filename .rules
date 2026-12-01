@@ -86,6 +86,10 @@ Read `klause-bench/README.md` before benchmarking. In short:
 - A normal A/B row runs all arms for one workload, seed and repetition on the same machine in one worker attempt.
   Different rows, preparation and replacement attempts may use different compatible machines. Keep automatic
   placement; do not pin the whole job or reject completed pairs merely because the job's node changed.
+- Submit without placement tags and declare no `requiredTags` in a bench manifest or recipe. The lab runs work on
+  its own machine first and adds cloud workers when the queue has piled up; a platform tag buys a cloud node for
+  every job. Comparisons are fresh A/B runs inside one job, never against an earlier job, so no result needs a fixed
+  platform. Tag only an artifact bound to a platform (a Native executable) or a measurement about that hardware.
 - Planning (`plan`, `select`) makes no network requests and finishes in seconds. Select from committed metadata —
   `klause-bench/sets` and the committed `klause-bench/corpus-index` — and declare corpus inputs by sha256 so the lab
   fetches each case's bytes at execution. Never fetch, clone, download or compile candidates while planning; refresh

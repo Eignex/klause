@@ -1,20 +1,12 @@
 {
-  "main": "com.eignex.klause.bench.lab.FrozenSourceAdapterKt",
+  "main": "com.eignex.klause.bench.lab.LabAdapterKt",
+  "sourceHistory": "snapshot",
   "classpath": [
     "klause-bench/build/install/klause-bench-cli/lib/*"
   ],
   "buildTasks": [
     ":klause-cli:installJvmDist",
     ":klause-bench:installCliHarness"
-  ],
-  "planIdentity": "committed",
-  "planInputs": [
-    "klause",
-    "klause-bench",
-    "build.gradle.kts",
-    "settings.gradle.kts",
-    "gradle.properties",
-    "gradle"
   ],
   "jvmArgs": [
     "-Xmx512m",
@@ -26,11 +18,7 @@
     "tools": [
       "time"
     ],
-    "environment": {},
-    "requiredTags": [
-      "platform:linux",
-      "arch:x86_64"
-    ]
+    "environment": {}
   },
   "workspaceInputs": [
     ".git",
@@ -42,6 +30,5 @@
     "klause-bench/build/install",
     "klause-cli/build/install",
     "klause-mzn-lib"
-  ],
-  "sourceHistory": "snapshot"
+  ]
 }
