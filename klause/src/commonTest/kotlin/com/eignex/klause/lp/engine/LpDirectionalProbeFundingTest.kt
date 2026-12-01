@@ -13,6 +13,21 @@ import kotlin.test.assertTrue
 
 class LpDirectionalProbeFundingTest {
     @Test
+    fun `a stopped private gain solve should skip the truncated result`() {
+        val builder = LpBuilder()
+        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
+        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
+        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            .ownerWorkingModel())
+        RevisedSimplex(model, iterationLimit = 1, captureProbeObjective = true).use { solver ->
+            solver.boundProbeWork(50_000L)
+
+            assertNull(solver.solve())
+            assertEquals(LpFloatTermination.PIVOTS, solver.lastTermination)
+        }
+    }
+
+    @Test
     fun `funded parent values reduce complete query work without changing values`() {
         for (rowScale in listOf(1L, 1_000_000L)) {
             val n = 12

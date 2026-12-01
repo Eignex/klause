@@ -48,10 +48,11 @@ Refactorization scratch is allocated when the fork needs a new factorization.
 The parent state, optimum and factors stay untouched. A caller that already has one direction can
 request just the missing sibling at the same current optimum. Every requested
 direction in a paired probe needs a complete optimal solve and a finite nonnegative
-gain. The grant must cover the parent scan and the minimum exact construction
-work of the first child's bound before the scan starts. A gain query whose
-second sibling exhausts its allowance can report the
-completed first sibling as an advisory observation. A private gain solve
+gain. A stopped gain solve without a checkpoint returns its termination without
+assembling a truncated result. The grant must cover the parent scan and the
+minimum exact construction work of the first child's bound before the scan
+starts. A gain query whose second sibling exhausts its allowance can report
+the completed first sibling as an advisory observation. A private gain solve
 can borrow the parent's retained basic values when the requested
 bounds leave nonbasic seats intact and the basis carries a priced column.
 The priced column can be separate from the branch candidates. A writer

@@ -1644,7 +1644,10 @@ internal class RevisedSimplex(
     private fun stopDual(beta: DoubleArray): FloatLpResult? {
         val reason = checkNotNull(dualPhase.termination)
         if (!dualPhase.publishStoppedBound) return stopped(reason)
-        if (solveControl.probeCheckpointWork == 0L) return stopped(reason, boundOnly(beta))
+        if (solveControl.probeCheckpointWork == 0L) {
+            // Gain-only queries discard truncated results.
+            return stopped(reason, if (captureProbeObjective) null else boundOnly(beta))
+        }
         val owner = model.exactState
         if (owner != null && reason == LpFloatTermination.WORK && !artificialBounds.active &&
             !solveControl.workExhausted() && !cancellation()
