@@ -565,6 +565,7 @@ internal class LinearReliabilityBranching(
             record(prefix + "Pivots", it.pivots.toLong())
             record(prefix + "BasisBuild", it.basisBuildWork)
             for ((operation, work) in it.basisSolveWork) record(prefix + operation.name + "Work", work)
+            if (it.parentValues) record(prefix + "ParentValuesRestored", 1L)
             it.termination?.let { reason -> record(prefix + reason.name, 1L) }
         }
         metrics.decline?.let { record(prefix + "Declined" + it.name, 1L) }

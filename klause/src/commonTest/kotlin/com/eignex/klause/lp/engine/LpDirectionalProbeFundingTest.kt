@@ -111,6 +111,36 @@ class LpDirectionalProbeFundingTest {
     }
 
     @Test
+    fun `a priced basic objective should seed a zero cost gain probe`() {
+        val n = 12
+        val diagonal = 8L
+        val rhs = diagonal + n - 1L
+        val builder = LpBuilder()
+        repeat(n) { builder.addVar(0, 1) }
+        val objective = builder.addVar(0, n.toLong(), cost = 1L)
+        repeat(n) { row ->
+            builder.addRow(IntArray(n) { it }, LongArray(n) { 2L * if (it == row) diagonal else 1L }, Relation.GE, rhs)
+        }
+        builder.addRow(IntArray(n + 1) { it }, LongArray(n + 1) { if (it == objective) 1L else -1L }, Relation.EQ, 0)
+        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            .ownerWorkingModel())
+        RevisedSimplex(model).use { parent ->
+            assertTrue(assertNotNull(parent.solve()).optimal)
+            var seeded = false
+
+            val gain = parent.directionalGains(model, intArrayOf(0), longArrayOf(0), 50_000L,
+                ExecutionControl.Never) {
+                if (it.numerical?.parentValues == true) seeded = true
+            }
+
+            val pair = assertNotNull(gain).single()
+            assertEquals(3.5, pair.down, 1e-7)
+            assertEquals(7.0 / 36.0, pair.up, 1e-7)
+            assertTrue(seeded)
+        }
+    }
+
+    @Test
     fun `funded parent values preserve negative source units and common constants`() {
         val n = 12
         val diagonal = n / 2 + 2L

@@ -2212,9 +2212,9 @@ internal class RevisedSimplex(
         basicValueCache.numerical === numerical && !basicValueCache.primalOnly &&
         basicValueCache.values?.size == m && basicValueCache.status?.size == numVars && optimalPrimal?.size == n
 
-    private fun probeValueWork(point: LpModel, basis: Basis, columns: IntArray): Long {
-        if (!currentProbeValues(point, basis) || columns.any {
-                status[it] != VarStatus.BASIC || cost(it) == 0.0 || optimalPrimal?.get(it) == model.loShiftD(it)
+    private fun probeValueWork(point: LpModel, basis: Basis, columns: IntArray, pricedSupport: Boolean): Long {
+        if (!pricedSupport || !currentProbeValues(point, basis) || columns.any {
+                status[it] != VarStatus.BASIC || optimalPrimal?.get(it) == model.loShiftD(it)
             }
         ) return 0L
         val capture = 4L * m + 4L * numVars + 64L
@@ -2308,11 +2308,12 @@ internal class RevisedSimplex(
             return decline(LpProbeDecline.ALLOWANCE)
         }
         val copy = factorCopy?.takeIf { basis.basicVars.contentEquals(basicVar) }
-        val valueWork = if (copy != null) probeValueWork(pointModel, basis, columns) else 0L
+        val pricedBasics = basis.basicVars.count { cost(it) != 0.0 }
+        val valueWork = if (copy != null) probeValueWork(pointModel, basis, columns, pricedBasics > 0) else 0L
         val parentValues = LpProbeParentValues(
             currentProbeValues(pointModel, basis), columns.count { status[it] == VarStatus.BASIC },
             columns.count { cost(it) != 0.0 }, columns.count { point[it] != model.loShiftD(it) },
-            basis.basicVars.count { cost(it) != 0.0 },
+            pricedBasics,
             nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m, valueWork,
         )
         observe(LpProbeMetrics(scan, 0L, 0, parentValues = parentValues))
@@ -2397,7 +2398,9 @@ internal class RevisedSimplex(
         val copy = factorCopy?.takeIf { pointBasis.basicVars.contentEquals(basicVar) }
         val orderWork = if (copy == null) probeOrderWork() else 0L
         val copyWork = copy?.let { it.additionalWork + 6L * m + 64L } ?: 0L
-        val valueWork = if (copy != null) probeValueWork(pointModel, pointBasis, columns) else 0L
+        val valueWork = if (copy != null) {
+            probeValueWork(pointModel, pointBasis, columns, columns.all { cost(it) != 0.0 })
+        } else 0L
         val sourceNumerical = numerical
         return LpDirectionalProbes(state, pointBasis, sourceView = sourceNumerical, orderPreparation = orderWork,
             factorPreparation = copyWork, factorEntries = copy?.entries ?: 0L,

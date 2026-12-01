@@ -52,6 +52,9 @@ gain. The grant must cover the parent scan and the minimum exact construction
 work of the first child's bound before the scan starts. A gain query whose
 second sibling exhausts its allowance can report the
 completed first sibling as an advisory observation. A private gain solve
+can reuse the private copy of the parent's basic values when the requested
+bounds leave nonbasic seats intact and the basis carries a priced column.
+The priced column can be separate from the branch candidates. The solve
 accumulates the objective without its common constant
 while building the optimal result. This avoids a second walk over the same basis
 and seats. A single-sibling query can spend part of its allowance capturing and checking
