@@ -6,31 +6,44 @@ import com.eignex.koblas.KoblasEngine
 import com.eignex.koblas.koblas
 
 internal class SimplexBasicValues {
-    var values: DoubleArray? = null
-        private set
+    private class Storage(val values: DoubleArray, val status: Array<VarStatus>) {
+        var readers = 1
+    }
+
+    private var storage: Storage? = null
+    val values: DoubleArray? get() = storage?.values
+    val status: Array<VarStatus>? get() = storage?.status
     var model: LpModel? = null
         private set
     var numerical: LpScalingView? = null
-        private set
-    var status: Array<VarStatus>? = null
         private set
     var primalOnly = false
         private set
 
     fun invalidate() {
-        values = null
+        storage?.let { it.readers-- }
+        storage = null
         model = null
         numerical = null
-        status = null
         primalOnly = false
     }
 
     fun seed(model: LpModel, numerical: LpScalingView, values: DoubleArray, status: Array<VarStatus>) {
-        this.values = values
+        invalidate()
+        storage = Storage(values, status)
         this.model = model
         this.numerical = numerical
-        this.status = status
-        primalOnly = false
+    }
+
+    fun shareWith(child: SimplexBasicValues) {
+        require(child !== this)
+        val retained = checkNotNull(storage)
+        child.invalidate()
+        retained.readers++
+        child.storage = retained
+        child.model = model
+        child.numerical = numerical
+        child.primalOnly = primalOnly
     }
 
     private fun seat(source: LpScalingView, side: VarStatus, column: Int): Double = when (side) {
@@ -44,14 +57,23 @@ internal class SimplexBasicValues {
         numerical: LpScalingView,
         status: Array<VarStatus>,
         beta: DoubleArray,
+        work: LpWork,
         primalOnly: Boolean = false,
     ) {
         if (model.exactState == null) return
-        values = (values ?: DoubleArray(model.m)).also { beta.copyInto(it) }
+        val retained = storage
+        if (retained == null || retained.readers > 1) {
+            if (retained != null) work.add(model.m.toLong() + status.size)
+            val replacement = Storage(beta.copyOf(model.m), status.copyOf())
+            retained?.let { it.readers-- }
+            storage = replacement
+        } else {
+            beta.copyInto(retained.values)
+            status.copyInto(retained.status)
+        }
         this.model = model
         this.primalOnly = primalOnly
         this.numerical = numerical
-        this.status = this.status?.also { status.copyInto(it) } ?: status.copyOf()
     }
 
     inline fun restore(

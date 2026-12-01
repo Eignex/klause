@@ -1633,7 +1633,7 @@ internal class RevisedSimplex(
                 infeasibleRow = dualPhase.infeasibleRow
                 infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, pivotEtaVec[it]) }
                 basisLifecycle.kept = true
-                basicValueCache.retain(model, numerical, status, beta)
+                basicValueCache.retain(model, numerical, status, beta, work)
                 solvedExactState = model.exactState
                 stopped(LpFloatTermination.INFEASIBLE_CANDIDATE)
             }
@@ -2013,7 +2013,7 @@ internal class RevisedSimplex(
     ) {
         basisLifecycle.kept = true
         solvedExactState = model.exactState
-        basicValueCache.retain(model, numerical, status, beta)
+        basicValueCache.retain(model, numerical, status, beta, work)
         // Re-add the lower-bound shift the model folded out (c·lo), so [FloatLpResult.objective] is the
         // objective in original coordinates — matching the exact certify.
         var obj = model.objConstantD
@@ -2212,12 +2212,14 @@ internal class RevisedSimplex(
         basicValueCache.numerical === numerical && !basicValueCache.primalOnly &&
         basicValueCache.values?.size == m && basicValueCache.status?.size == numVars && optimalPrimal?.size == n
 
-    private fun probeValueWork(point: LpModel, basis: Basis, columns: IntArray, pricedSupport: Boolean): Long {
+    private fun probeValueWork(
+        point: LpModel, basis: Basis, columns: IntArray, pricedSupport: Boolean, borrow: Boolean = false,
+    ): Long {
         if (!pricedSupport || !currentProbeValues(point, basis) || columns.any {
                 status[it] != VarStatus.BASIC || optimalPrimal?.get(it) == model.loShiftD(it)
             }
         ) return 0L
-        val capture = 4L * m + 4L * numVars + 64L
+        val capture = (if (borrow) 3L else 4L) * (m.toLong() + numVars) + 64L
         val solve = nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m
         // Nonzero basic values and costs require both setup solves; basic bounds preserve the nonbasic seats.
         return capture.takeIf { it + numVars < 2L * solve + m } ?: 0L
@@ -2228,20 +2230,28 @@ internal class RevisedSimplex(
         point: LpModel,
         source: LpScalingView,
         basis: Basis,
+        borrow: Boolean = false,
     ) {
         fun current(): Boolean = !cancellation() && parent.currentProbeValues(point, basis) &&
             parent.numerical === source && numerical.colPtr === source.colPtr &&
             numerical.rowIdx === source.rowIdx && numerical.colVal === source.colVal &&
             numerical.rowExponents === source.rowExponents && numerical.columnExponents === source.columnExponents
         if (!current()) return
-        val values = parent.basicValueCache.values?.copyOf() ?: return
+        val retainedValues = parent.basicValueCache.values ?: return
+        val values = if (borrow) retainedValues else retainedValues.copyOf()
         if (!current()) return
-        val seats = parent.basicValueCache.status?.copyOf() ?: return
+        val retainedSeats = parent.basicValueCache.status ?: return
+        val seats = if (borrow) retainedSeats else retainedSeats.copyOf()
         if (!values.all { it.isFinite() } || !current()) return
         if (!basis.basicVars.contentEquals(parent.basicVar) || !basis.status.contentEquals(parent.status) ||
             !seats.contentEquals(parent.status)
         ) return
-        basicValueCache.seed(point, source, values, seats)
+        if (borrow) {
+            if (retainedValues !== parent.basicValueCache.values || retainedSeats !== parent.basicValueCache.status) {
+                return
+            }
+            parent.basicValueCache.shareWith(basicValueCache)
+        } else basicValueCache.seed(point, source, values, seats)
         pendingProbeValues = true
     }
 
@@ -2309,7 +2319,8 @@ internal class RevisedSimplex(
         }
         val copy = factorCopy?.takeIf { basis.basicVars.contentEquals(basicVar) }
         val pricedBasics = basis.basicVars.count { cost(it) != 0.0 }
-        val valueWork = if (copy != null) probeValueWork(pointModel, basis, columns, pricedBasics > 0) else 0L
+        val valueWork =
+            if (copy != null) probeValueWork(pointModel, basis, columns, pricedBasics > 0, borrow = true) else 0L
         val parentValues = LpProbeParentValues(
             currentProbeValues(pointModel, basis), columns.count { status[it] == VarStatus.BASIC },
             columns.count { cost(it) != 0.0 }, columns.count { point[it] != model.loShiftD(it) },
@@ -2343,7 +2354,9 @@ internal class RevisedSimplex(
                 allowUnscaledFallback = view == null, initialOrder = order, initialFactorCopy = factors,
                 reuseProbeValues = reuseProbeValues, captureProbeObjective = true).also {
                 it.deferUnscaledSourceDiagnostics()
-                if (valueWork > 0L) it.seedProbeValues(this@RevisedSimplex, pointModel, sourceNumerical, basis)
+                if (valueWork > 0L) {
+                    it.seedProbeValues(this@RevisedSimplex, pointModel, sourceNumerical, basis, borrow = true)
+                }
             }
         }
         return run(probes, allowance - scan)
@@ -2629,7 +2642,7 @@ internal class RevisedSimplex(
                         infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, workspace.phaseOneDuals[it]) }
                         solvedExactState = model.exactState
                         basisLifecycle.kept = true
-                        basicValueCache.retain(model, numerical, status, workspace.phaseOneBeta)
+                        basicValueCache.retain(model, numerical, status, workspace.phaseOneBeta, work)
                     }
                     IterationResult.FAILED
                 }
@@ -2706,7 +2719,7 @@ internal class RevisedSimplex(
             PrimalPhaseResult.RESTART, PrimalPhaseResult.BASIS_CHANGED -> restartPrimal(progress)
             PrimalPhaseResult.UNBOUNDED -> {
                 basisLifecycle.kept = true
-                basicValueCache.retain(model, numerical, status, beta, primalOnly = true)
+                basicValueCache.retain(model, numerical, status, beta, work, primalOnly = true)
                 solvedExactState = model.exactState
                 stopped(LpFloatTermination.UNBOUNDED_CANDIDATE)
             }
