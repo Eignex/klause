@@ -545,7 +545,7 @@ internal class RevisedSimplex(
             for (at in from until until) value += colVal[at] * y[rowIdx[at]]
             return value
         }
-        return KoblasEngine.scalar.dotColumn(columns, j, DenseVector.wrap(y))
+        return KoblasEngine.scalar.dot(columns.columnView(j), DenseVector.wrap(y))
     }
 
     private fun dotColumn(y: DoubleArray, j: Int): Double {
