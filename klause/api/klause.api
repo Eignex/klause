@@ -14164,6 +14164,8 @@ public final class com/eignex/klause/solver/pipeline/SourceProblemRoute$Unsuppor
 public final class com/eignex/klause/solver/pipeline/SourceProofLearning : java/lang/Enum {
 	public static final field Automatic Lcom/eignex/klause/solver/pipeline/SourceProofLearning;
 	public static final field Disabled Lcom/eignex/klause/solver/pipeline/SourceProofLearning;
+	public static final field UnitsWithheld Lcom/eignex/klause/solver/pipeline/SourceProofLearning;
+	public static final field WholeWithheld Lcom/eignex/klause/solver/pipeline/SourceProofLearning;
 	public static final field Withheld Lcom/eignex/klause/solver/pipeline/SourceProofLearning;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/pipeline/SourceProofLearning;
@@ -16120,6 +16122,27 @@ public final class com/eignex/klause/solver/result/SearchEvent$LearnedDbSweep : 
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDropped ()I
 	public final fun getKept ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/result/SearchEvent$NumericalRefutation : com/eignex/klause/solver/result/SearchEvent {
+	public fun <init> (Ljava/lang/String;ZJJLjava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Z
+	public final fun component3 ()J
+	public final fun component4 ()J
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;ZJJLjava/lang/String;Ljava/lang/String;)Lcom/eignex/klause/solver/result/SearchEvent$NumericalRefutation;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/SearchEvent$NumericalRefutation;Ljava/lang/String;ZJJLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/SearchEvent$NumericalRefutation;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getFundedWork ()J
+	public final fun getIncumbentVersion ()J
+	public final fun getProof ()Ljava/lang/String;
+	public final fun getReceiver ()Ljava/lang/String;
+	public final fun getStage ()Ljava/lang/String;
+	public final fun getUnit ()Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

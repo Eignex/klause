@@ -847,6 +847,8 @@ final enum class com.eignex.klause.solver.pipeline/SourceExecutionKind : kotlin/
 final enum class com.eignex.klause.solver.pipeline/SourceProofLearning : kotlin/Enum<com.eignex.klause.solver.pipeline/SourceProofLearning> { // com.eignex.klause.solver.pipeline/SourceProofLearning|null[0]
     enum entry Automatic // com.eignex.klause.solver.pipeline/SourceProofLearning.Automatic|null[0]
     enum entry Disabled // com.eignex.klause.solver.pipeline/SourceProofLearning.Disabled|null[0]
+    enum entry UnitsWithheld // com.eignex.klause.solver.pipeline/SourceProofLearning.UnitsWithheld|null[0]
+    enum entry WholeWithheld // com.eignex.klause.solver.pipeline/SourceProofLearning.WholeWithheld|null[0]
     enum entry Withheld // com.eignex.klause.solver.pipeline/SourceProofLearning.Withheld|null[0]
 
     final val entries // com.eignex.klause.solver.pipeline/SourceProofLearning.entries|#static{}entries[0]
@@ -5414,6 +5416,34 @@ sealed interface com.eignex.klause.solver.result/SearchEvent { // com.eignex.kla
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.result/SearchEvent.LearnedDbSweep.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.solver.result/SearchEvent.LearnedDbSweep.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.solver.result/SearchEvent.LearnedDbSweep.toString|toString(){}[0]
+    }
+
+    final class NumericalRefutation : com.eignex.klause.solver.result/SearchEvent { // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation|null[0]
+        constructor <init>(kotlin/String, kotlin/Boolean, kotlin/Long, kotlin/Long, kotlin/String, kotlin/String) // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.<init>|<init>(kotlin.String;kotlin.Boolean;kotlin.Long;kotlin.Long;kotlin.String;kotlin.String){}[0]
+
+        final val fundedWork // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.fundedWork|{}fundedWork[0]
+            final fun <get-fundedWork>(): kotlin/Long // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.fundedWork.<get-fundedWork>|<get-fundedWork>(){}[0]
+        final val incumbentVersion // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.incumbentVersion|{}incumbentVersion[0]
+            final fun <get-incumbentVersion>(): kotlin/Long // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.incumbentVersion.<get-incumbentVersion>|<get-incumbentVersion>(){}[0]
+        final val proof // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.proof|{}proof[0]
+            final fun <get-proof>(): kotlin/String // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.proof.<get-proof>|<get-proof>(){}[0]
+        final val receiver // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.receiver|{}receiver[0]
+            final fun <get-receiver>(): kotlin/String // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.receiver.<get-receiver>|<get-receiver>(){}[0]
+        final val stage // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.stage|{}stage[0]
+            final fun <get-stage>(): kotlin/String // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.stage.<get-stage>|<get-stage>(){}[0]
+        final val unit // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.unit|{}unit[0]
+            final fun <get-unit>(): kotlin/Boolean // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.unit.<get-unit>|<get-unit>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.component1|component1(){}[0]
+        final fun component2(): kotlin/Boolean // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.component2|component2(){}[0]
+        final fun component3(): kotlin/Long // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.component3|component3(){}[0]
+        final fun component4(): kotlin/Long // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.component4|component4(){}[0]
+        final fun component5(): kotlin/String // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.component5|component5(){}[0]
+        final fun component6(): kotlin/String // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.component6|component6(){}[0]
+        final fun copy(kotlin/String = ..., kotlin/Boolean = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/String = ..., kotlin/String = ...): com.eignex.klause.solver.result/SearchEvent.NumericalRefutation // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.copy|copy(kotlin.String;kotlin.Boolean;kotlin.Long;kotlin.Long;kotlin.String;kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.result/SearchEvent.NumericalRefutation.toString|toString(){}[0]
     }
 
     final class PortfolioDiagnostic : com.eignex.klause.solver.result/SearchEvent { // com.eignex.klause.solver.result/SearchEvent.PortfolioDiagnostic|null[0]
