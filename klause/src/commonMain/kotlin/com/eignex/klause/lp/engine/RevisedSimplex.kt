@@ -11,6 +11,7 @@ import com.eignex.klause.simplex.basis.BasisRepairStop
 import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.BasisUpdate
+import com.eignex.klause.simplex.basis.ColumnViews
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.MAX_SCALAR_COLUMN_ENTRIES
 import com.eignex.klause.simplex.basis.RationalBasisOrder
@@ -193,6 +194,7 @@ internal class RevisedSimplex(
     private val dualRhs = workspace.dualRhs
     private val dualValues = workspace.dualValues
     private val qualityRhs = workspace.qualityRhs
+    private val qualityRhsVector = DenseVector.wrap(qualityRhs)
     private val basicRhs = workspace.basicRhs
     private val dualBeta = workspace.dualBeta
     private val primalBeta = workspace.primalBeta
@@ -208,6 +210,7 @@ internal class RevisedSimplex(
     private var colPtr: IntArray = initialMatrix?.colPtr ?: columns.copyColumnPointers()
     private var rowIdx: IntArray = initialMatrix?.rowIdx ?: columns.copyRowIndices()
     private var colVal: DoubleArray = initialMatrix?.colVal ?: columns.values
+    private var columnViews = ColumnViews(columns)
 
     // `columns` by row, so the pivot row from a hypersparse ρ = B⁻ᵀeᵣ costs only the rows it touches.
     private lateinit var rowCols: Array<IntArray>
@@ -545,7 +548,7 @@ internal class RevisedSimplex(
             for (at in from until until) value += colVal[at] * y[rowIdx[at]]
             return value
         }
-        return KoblasEngine.scalar.dot(columns.columnView(j), DenseVector.wrap(y))
+        return KoblasEngine.scalar.dot(columnViews[j], DenseVector.wrap(y))
     }
 
     private fun dotColumn(y: DoubleArray, j: Int): Double {
@@ -829,7 +832,7 @@ internal class RevisedSimplex(
         if (until - from <= MAX_SCALAR_COLUMN_ENTRIES) {
             for (at in from until until) dense[rowIdx[at]] = colVal[at]
         } else {
-            KoblasEngine.scalar.scatter(columns.columnView(column), DenseVector.wrap(dense))
+            KoblasEngine.scalar.scatter(columnViews[column], qualityRhsVector)
         }
     }
 
@@ -839,7 +842,7 @@ internal class RevisedSimplex(
         if (until - from <= MAX_SCALAR_COLUMN_ENTRIES) {
             for (at in from until until) destination[rowIdx[at]] += alpha * colVal[at]
         } else {
-            KoblasEngine.scalar.axpy(alpha, columns.columnView(column), DenseVector.wrap(destination))
+            KoblasEngine.scalar.axpy(alpha, columnViews[column], DenseVector.wrap(destination))
         }
     }
 
@@ -1178,6 +1181,7 @@ internal class RevisedSimplex(
         colPtr = columns.copyColumnPointers()
         rowIdx = columns.copyRowIndices()
         colVal = columns.values
+        columnViews = ColumnViews(columns)
         rebuildRowView()
         refactorPolicy = RefactorPolicy(
             RefactorPolicyConfig(
