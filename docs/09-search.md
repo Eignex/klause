@@ -229,7 +229,8 @@ partial points supply no model or bound, so complete queries remain required.
 Preparation, numerical work and source checking
 share the containing cumulative source LP allowances.
 
-Numerical integer search learns from checked infeasibility proofs. The traversal
+The bound-ordered numerical frontier learns from checked integer infeasibility
+proofs. The traversal
 keeps the opening conditions, the Boolean substitution and the bound sides named
 by the proof. An index by bound side finds candidates before a queued region opens
 a numerical query. One comparison of the candidate restrictions identifies both
@@ -252,7 +253,9 @@ The traversal uses the full named prefix if these bounds cannot establish
 the scope, and checks that each cited literal is active on replay.
 The invocation reuses the source-session names when the same integer coordinate
 and threshold appear in different queued regions. The names carry the exact
-complementary predicates and remain valid across backtracking.
+complementary predicates and remain valid across backtracking. When optional
+naming cannot register an atom within the available resources, the frontier
+keeps the ordinary exhaustive integer split.
 
 Opt-in numerical refutation propagation names integer alternatives with source-bound
 atoms. At a Boolean-complete prefix, one missing integral restriction in a retained

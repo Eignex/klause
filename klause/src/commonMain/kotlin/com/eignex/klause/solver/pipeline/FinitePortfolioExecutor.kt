@@ -80,6 +80,7 @@ internal fun FinitePipeline.portfolioExecutor(
     numericalCompletion: Boolean,
     sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
     numericalCompanions: TheoryParams? = null,
+    frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
     objectiveCoordinates: ObjectiveCoordinateView? = null,
     incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
     improvementProofShare: Double = 0.5,
@@ -130,7 +131,8 @@ internal fun FinitePipeline.portfolioExecutor(
     val companionArms = FiniteCompanionArms.assemble(problem, scenario, objective,
         FiniteCompanionControls(params = numericalCompanions, incumbentCompletionCheck = incumbentCompletionCheck,
             funded = fundedCompanions, waitForImprovement = waitForCompanionImprovement,
-            adaptiveRepair = adaptiveCompanionRepair, onJointRepair = onJointRepair),
+            adaptiveRepair = adaptiveCompanionRepair, onJointRepair = onJointRepair,
+            frontierProofLearning = frontierProofLearning),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
         problem, scenario, objective, lsObjective, definitionalSweep, onEvent,

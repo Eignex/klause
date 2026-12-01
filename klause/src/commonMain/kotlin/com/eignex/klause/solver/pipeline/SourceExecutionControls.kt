@@ -17,6 +17,7 @@ internal class SourceExecutionControls(
     val nodeBudget: NodeBudget?,
     val presolveConfig: PresolveConfig?,
     val prepareOnly: Boolean,
+    val frontierProofLearning: SourceProofLearning,
 )
 
 internal fun bindSourceExecutionControls(
@@ -98,6 +99,7 @@ internal fun bindSourceExecutionControls(
             budget,
             resolvedPresolve,
             prepareOnly,
+            if (companions) reader.frontierProofLearning() else SourceProofLearning.Automatic,
         )
     }
     val decisions = reader[ExecutionOption.maxDecisions] ?: BacktrackParams().maxDecisions
@@ -206,8 +208,17 @@ internal fun bindSourceExecutionControls(
     reader.finish("source ${kind.name.lowercase()}", "common strategy controls and the selected family's native limits")
     return SourceExecutionControls(
         theory, polynomial, integer, functions, finite, budget, resolvedPresolve, prepareOnly,
+        SourceProofLearning.Automatic,
     )
 }
+
+private fun ExecutionOptionReader.frontierProofLearning(): SourceProofLearning =
+    when (val policy = this[ExecutionOption.sourceProofLearning]) {
+        null, "automatic" -> SourceProofLearning.Automatic
+        "disabled" -> SourceProofLearning.Disabled
+        "withheld" -> SourceProofLearning.Withheld
+        else -> pipelineConfigError("engine param source-proof-learning has unknown value " + policy)
+    }
 
 private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionReader): TheoryParams = copy(
     sourceLpWorkLimit = reader.defaulted(ExecutionOption.sourceLpWorkLimit,
@@ -218,13 +229,6 @@ private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionRead
     sourceCuts = reader[ExecutionOption.sourceCuts] ?: sourceCuts,
     sourcePointCuts = reader[ExecutionOption.sourcePointCuts] ?: sourcePointCuts,
     sourceCutBranching = reader[ExecutionOption.sourceCutBranching] ?: sourceCutBranching,
-    sourceProofLearning = when (val policy = reader[ExecutionOption.sourceProofLearning]) {
-        null -> sourceProofLearning
-        "automatic" -> SourceProofLearning.Automatic
-        "disabled" -> SourceProofLearning.Disabled
-        "withheld" -> SourceProofLearning.Withheld
-        else -> pipelineConfigError("engine param source-proof-learning has unknown value " + policy)
-    },
     sourceAggregateCuts = reader[ExecutionOption.sourceAggregateCuts] ?: sourceAggregateCuts,
     sourceIncumbentCompletion = reader[ExecutionOption.sourceIncumbentCompletion]
         ?: sourceIncumbentCompletion,

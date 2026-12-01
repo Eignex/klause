@@ -432,7 +432,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `scoped refutation reuse should skip numerical queries while proving every integer alternative`() {
         val source = sharedRefutationSource()
-        val params = TheoryParams(sourceCuts = false, sourceProofLearning = SourceProofLearning.Disabled)
+        val params = TheoryParams(sourceCuts = false)
 
         for (recordFeedback in listOf(false, true)) {
             var baselineFeedback = 0
@@ -441,7 +441,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             val reusedObserver: (SourceNumericalFeedbackResult) -> Unit = { reusedFeedback++ }
 
             val baseline = LinearAuthorityInvocation(source, params, boundOrdered = true,
-                onNumericalFeedback = baselineObserver.takeIf { recordFeedback }).use { it.run { _, _ -> } }
+                onNumericalFeedback = baselineObserver.takeIf { recordFeedback },
+                proofLearning = SourceProofLearning.Disabled).use { it.run { _, _ -> } }
             val reused = LinearAuthorityInvocation(source, params.copy(sourceRefutationReuse = true,
                 sourceRefutationPropagation = recordFeedback),
                 boundOrdered = true, onNumericalFeedback = reusedObserver.takeIf { recordFeedback }).use {
@@ -472,9 +473,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     fun `automatic proof learning should consume a refutation in a later numerical region`() {
         val source = sharedRefutationSource()
         val params = TheoryParams(sourceCuts = false)
-        val disabled = params.copy(sourceProofLearning = SourceProofLearning.Disabled)
-
-        val baseline = LinearAuthorityInvocation(source, disabled, boundOrdered = true).use { it.run { _, _ -> } }
+        val baseline = LinearAuthorityInvocation(source, params, boundOrdered = true,
+            proofLearning = SourceProofLearning.Disabled).use { it.run { _, _ -> } }
         val automatic = LinearAuthorityInvocation(source, params, boundOrdered = true).use { it.run { _, _ -> } }
 
         val terminal = assertNotNull(automatic.terminal)
@@ -485,6 +485,25 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val automaticStages = assertNotNull(automatic.stats.smt.completeSearchStages)
         assertTrue(automaticStages.getValue("learningSourceRefutationConsumed") > 0L)
         assertTrue(automaticStages.getValue("numericalChecks") < baselineStages.getValue("numericalChecks"))
+    }
+
+    @Test
+    fun `ordinary depth first optimization should preserve its checked search without frontier learning`() {
+        val source = sharedRefutationSource()
+        val params = TheoryParams(sourceCuts = false)
+
+        val baseline = LinearAuthorityInvocation(source, params, proofLearning = SourceProofLearning.Disabled)
+            .use { it.run { _, _ -> } }
+        val ordinary = LinearAuthorityInvocation(source, params).use { it.run { _, _ -> } }
+
+        val terminal = assertNotNull(ordinary.terminal)
+        assertEquals(SourceClaim.Refutation, terminal.claim)
+        assertEquals(SourceEvidenceCheck.Checked,
+            SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal))
+        val baselineStages = assertNotNull(baseline.stats.smt.completeSearchStages)
+        val ordinaryStages = assertNotNull(ordinary.stats.smt.completeSearchStages)
+        assertEquals(baselineStages.getValue("numericalChecks"), ordinaryStages.getValue("numericalChecks"))
+        assertNull(ordinaryStages["numericalProofLearningWork"])
     }
 
     @Test
@@ -562,7 +581,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             "feasible" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE),
                 BigFraction.ofLong(-2)), mapOf(0 to false)),
         ), mapOf(real to BigFraction.ONE))
-        val params = TheoryParams(sourceCuts = false, sourceProofLearning = SourceProofLearning.Disabled)
+        val params = TheoryParams(sourceCuts = false)
 
         val baseline = LinearAuthorityInvocation(source, params).use { it.run { _, _ -> } }
         val reused = LinearAuthorityInvocation(source, params.copy(sourceRefutationPropagation = true)).use {

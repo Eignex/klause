@@ -25,18 +25,6 @@ enum class OpenBranching(
     }
 }
 
-/** Retention and consumption of checked numerical search deductions. */
-enum class SourceProofLearning {
-    /** Learn checked source proofs and consume them in applicable regions. */
-    Automatic,
-
-    /** Use the ordinary source LP for each unresolved region. */
-    Disabled,
-
-    /** Pay for proof learning and matching while withholding the deductions. */
-    Withheld,
-}
-
 internal const val DEFAULT_HINT_MIN_SPLITS = 128L
 
 /** Cooperative limits shared by complete open-model theories. */
@@ -121,8 +109,6 @@ data class TheoryParams(
     val sourceCutBranching: Boolean = false,
     /** Move a pre-incumbent joint repair center using paid conditional refutation advice. */
     val sourceRefutationCenterStep: Boolean = false,
-    /** Learning policy for checked infeasibility proofs in numerical search. */
-    val sourceProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
 ) {
     init {
         require(!sourceRefutationResolution) { "source-refutation-resolution has been removed" }

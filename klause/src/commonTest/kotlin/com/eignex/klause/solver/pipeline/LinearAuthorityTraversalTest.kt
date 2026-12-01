@@ -301,6 +301,61 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `automatic branch naming should preserve both alternatives when the atom registry is full`() {
+        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
+        val scope = SourceScope(SourceRevision("atom-capacity", "exact-affine"),
+            objective = SourceObjective("x", ObjectiveSense.MINIMIZE))
+        val source = SourceProofContext(scope, setOf(integer), mapOf("lower" to SourcePremise(
+            SourceInequality(mapOf(integer to BigFraction.ofLong(-2)), BigFraction.MINUS_ONE))),
+            mapOf(integer to BigFraction.ONE))
+        val funding = SourceLpFunding(1_000_000L, 1_000_000L).apply { grant(1_000_000L) }
+        val offers = mutableListOf<Sample>()
+        LinearAuthorityTraversal(source, SourceLpBudget(funding = funding), ExecutionControl.Never,
+            { false }, { offers += it }, { null }, inheritBounds = true,
+            nameLearnedBranches = true, trailLearnedUnits = true).use { component ->
+            val session = SearchComponentSet(listOf(component)).session(atoms = SearchAtomRegistry(0, maxAtoms = 0))
+            assertEquals(ComponentResult.Consistent, session.initialize())
+            assertEquals(SearchNodeDisposition.Expand, component.beforeBranch(session))
+
+            val alternatives = assertNotNull(component.nextBranch(session))
+            assertEquals(2, alternatives.size)
+            for (alternative in alternatives) {
+                assertEquals(ComponentResult.Consistent, session.push(alternative))
+                assertEquals(SearchNodeDisposition.Prune, component.beforeBranch(session))
+                session.popTo(0)
+            }
+
+            assertEquals(1L, offers.single().ints.single())
+            val terminal = assertNotNull(component.completed())
+            assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal))
+        }
+    }
+
+    @Test
+    fun `automatic branch naming should leave the funded split available when atom allocation is too costly`() {
+        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
+        val scope = SourceScope(SourceRevision("atom-allocation", "exact-affine"),
+            objective = SourceObjective("x", ObjectiveSense.MINIMIZE))
+        val source = SourceProofContext(scope, setOf(integer), mapOf("lower" to SourcePremise(
+            SourceInequality(mapOf(integer to BigFraction.ofLong(-2)), BigFraction.MINUS_ONE))),
+            mapOf(integer to BigFraction.ONE))
+        val funding = SourceLpFunding(1_000_000L, 1_000_000L).apply { grant(1_000_000L) }
+        LinearAuthorityTraversal(source, SourceLpBudget(funding = funding), ExecutionControl.Never,
+            { false }, {}, { null }, inheritBounds = true, nameLearnedBranches = true,
+            trailLearnedUnits = true).use { component ->
+            val session = SearchComponentSet(listOf(component)).session(atoms = SearchAtomRegistry(0))
+            assertEquals(ComponentResult.Consistent, session.initialize())
+            assertEquals(SearchNodeDisposition.Expand, component.beforeBranch(session))
+            assertTrue(funding.reserveAllocation(funding.remainingAllocation - 128L))
+
+            val alternatives = assertNotNull(component.nextBranch(session))
+
+            assertEquals(2, alternatives.size)
+            assertEquals(128L, funding.remainingAllocation)
+        }
+    }
+
+    @Test
     fun `nonterminal bounds should distinguish the standing incumbent comparison`() {
         for (sense in ObjectiveSense.entries) {
             for ((value, comparison) in listOf(null to "WithoutIncumbent",
