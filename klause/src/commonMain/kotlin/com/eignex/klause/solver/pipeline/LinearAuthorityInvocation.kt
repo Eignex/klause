@@ -46,6 +46,12 @@ internal data class LinearInvocationResult(
     val gapClosed: Boolean = false,
 )
 
+internal enum class SourceProofLearning {
+    Automatic,
+    Disabled,
+    Withheld,
+}
+
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
     private val params: TheoryParams,
@@ -73,6 +79,7 @@ internal class LinearAuthorityInvocation(
     useSourceGap: Boolean = true,
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
+    proofLearning: SourceProofLearning = SourceProofLearning.Automatic,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -130,9 +137,10 @@ internal class LinearAuthorityInvocation(
         },
         openTheory = state.work.snapshot(),
         search = state.progress(if (closed) null else session))
-    private val nameLearnedBranches = boundOrdered && borrowedAuthority == null &&
+    private val frontierProofLearning = if (boundOrdered) proofLearning else SourceProofLearning.Disabled
+    private val nameLearnedBranches = borrowedAuthority == null &&
         !params.sourceRefutationReuse && !params.sourceRefutationPropagation &&
-        params.sourceProofLearning != SourceProofLearning.Disabled &&
+        frontierProofLearning != SourceProofLearning.Disabled &&
         context.coordinates.any { it.kind == com.eignex.klause.solver.evidence.SourceCoordinate.Kind.Integer }
     private val component = LinearAuthorityTraversal(context,
         budget, stop, ::paused, ::offer,
@@ -155,7 +163,7 @@ internal class LinearAuthorityInvocation(
         aggregateCuts = boundOrdered && params.sourceAggregateCuts, latestFeedback = latestFeedback,
         feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
-        guideIncumbent = guideIncumbent, proofLearning = params.sourceProofLearning,
+        guideIncumbent = guideIncumbent, proofLearning = frontierProofLearning,
         nameLearnedBranches = nameLearnedBranches, trailLearnedUnits = nameLearnedBranches)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation || nameLearnedBranches) SearchAtomRegistry(
@@ -187,7 +195,7 @@ internal class LinearAuthorityInvocation(
                 else -> requireNotNull(left.second).compareTo(requireNotNull(right.second))
             }
         }, ::paused, { incumbentRevision },
-        inheritOrder = if (params.sourceProofLearning == SourceProofLearning.Automatic)
+        inheritOrder = if (frontierProofLearning == SourceProofLearning.Automatic)
             component::inheritLearnedOrder else null,
     )
 
@@ -248,7 +256,7 @@ internal class LinearAuthorityInvocation(
             if (component.gapBound() != null) return finish(null, TerminationReason.SearchExhausted, gapClosed = true)
             return when (event) {
                 SearchRunEvent.Paused -> {
-                    if (stop() || funding.exhausted || component.allocationStop != null) {
+                    if (stop() || funding.exhausted || component.resourceStop != null) {
                         finish(null, incompleteReason())
                     } else null
                 }
@@ -278,7 +286,7 @@ internal class LinearAuthorityInvocation(
     private fun incompleteReason(): TerminationReason = when {
         funding.exhausted || component.operationDenied || session.workExhausted() ||
             session.checkBudgetExhausted() || session.decisionBudgetExhausted() -> TerminationReason.BudgetExhausted
-        else -> component.allocationStop ?: TerminationReason.Unsupported
+        else -> component.resourceStop ?: TerminationReason.Unsupported
     }
 
     private fun paused(): Boolean = work > startWork && (work >= endWork || sliceEnd?.hasPassedNow() == true)

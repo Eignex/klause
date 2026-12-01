@@ -163,7 +163,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         val sourceCutBranching: ExecutionOption<Boolean> = ExecutionOption("source-cut-branching", ValueKind.BOOLEAN)
 
         /** Enable, disable or withhold learned numerical-search deductions. */
-        val sourceProofLearning: ExecutionOption<String> = ExecutionOption("source-proof-learning", ValueKind.STRING)
+        internal val sourceProofLearning: ExecutionOption<String> = ExecutionOption("source-proof-learning", ValueKind.STRING)
 
         /** Bounded numerical source-bound aggregation control. */
         val sourceAggregateCuts: ExecutionOption<Boolean> = ExecutionOption("source-aggregate-cuts", ValueKind.BOOLEAN)

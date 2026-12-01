@@ -192,9 +192,9 @@ internal class LinearAuthorityTraversal(
     private var peakPending = 1L
     private var retained = 1L
     private var retainedCoverageBytes = 0L
-    var allocationStop: TerminationReason? = null
+    var resourceStop: TerminationReason? = null
         private set
-    private val resourceStopped: Boolean get() = budget.funding?.exhausted == true || allocationStop != null
+    private val resourceStopped: Boolean get() = budget.funding?.exhausted == true || resourceStop != null
     val operationDenied: Boolean get() = budget.operationDenied || authority.operationDenied
 
     fun observations(): Map<String, Long> = observations + activeRows?.observations.orEmpty() +
@@ -244,12 +244,12 @@ internal class LinearAuthorityTraversal(
         val restrictions = condition.coordinateRestrictionCount + condition.integerRowStorageEntries
         val remaining = MAX_RETAINED_COVERAGE_BYTES - retainedCoverageBytes
         if (fixedBytes > remaining || restrictions > (remaining - fixedBytes) / 256L) {
-            if (required) allocationStop = TerminationReason.RepresentationDeclined
+            if (required) resourceStop = TerminationReason.RepresentationDeclined
             return false
         }
         val bytes = fixedBytes + 256L * restrictions
         if (budget.funding?.reserveAllocation(bytes) == false) {
-            if (required) allocationStop = TerminationReason.BudgetExhausted
+            if (required) resourceStop = TerminationReason.BudgetExhausted
             return false
         }
         retainedCoverageBytes += bytes
@@ -357,12 +357,13 @@ internal class LinearAuthorityTraversal(
 
     override fun propagate(context: SearchContext): ComponentResult {
         if (!propagateRefutations && !trailLearnedUnits) return ComponentResult.Consistent
-        while (!cancellation() && !pause()) {
+        while (!cancellation()) {
             val node = current
             val replay = node.unit
+            if (pause() && (replay == null || !trailLearnedUnits)) break
             if (replay != null) {
                 val cached = replay.explanation?.takeIf { activeUnitExplanation(context, replay.decision, it) }
-                val explanation = cached ?: unitExplanation(context, replay.decision)
+                val explanation = cached ?: unitExplanation(context, replay.decision, replay = true)
                 if (explanation == null || !applyUnit(context, replay.decision, explanation)) {
                     if (cancellation() || budget.funding?.paused == true) break
                     return ComponentResult.Indeterminate
@@ -410,12 +411,24 @@ internal class LinearAuthorityTraversal(
     }
 
     private fun unitExplanation(
-        context: SearchContext, conclusion: RegisteredTheoryDecision,
+        context: SearchContext, conclusion: RegisteredTheoryDecision, replay: Boolean = false,
     ): SearchExplanation? {
-        if (path.size > 4096 || cancellation() || budget.funding?.paused == true) return null
-        budget.observe(conflictCertification = 1L + path.size)
-        budget.funding?.charge(0L, 144L + 32L * path.size)
-        if (cancellation() || budget.funding?.paused == true) return null
+        val funding = budget.funding
+        val completingReplay = replay && trailLearnedUnits
+        if (path.size > 4096 || cancellation() || (!completingReplay && funding?.paused == true)) return null
+        val work = 1L + path.size
+        val bytes = 144L + 32L * path.size
+        if (trailLearnedUnits && funding != null) {
+            // A replay must restore the frontier path atomically within the cumulative allowance.
+            val availableWork = if (completingReplay) funding.remainingWork else funding.availableWork
+            if (work >= availableWork || bytes >= funding.remainingAllocation) {
+                if (completingReplay) resourceStop = TerminationReason.BudgetExhausted
+                return null
+            }
+        }
+        budget.observe(conflictCertification = work)
+        funding?.charge(0L, bytes)
+        if (cancellation() || (!completingReplay && funding?.paused == true)) return null
         val explanation = context.explainFlatAtoms(SearchDecision.Theory(conclusion), path.lastIndex) { index ->
             if (index and 255 == 0 && cancellation()) null
             else path[path.lastIndex - index].second.assertion
@@ -480,11 +493,12 @@ internal class LinearAuthorityTraversal(
         context: SearchContext, conclusion: RegisteredTheoryDecision, explanation: SearchExplanation,
     ): Boolean {
         val literals = explanation.literals
-        if (literals.firstOrNull() != conclusion.literal || cancellation() || budget.funding?.paused == true) {
+        if (literals.firstOrNull() != conclusion.literal || cancellation() || resourceStopped) {
             return false
         }
-        budget.observe(conflictCertification = 1L + literals.size)
-        if (budget.funding?.paused == true) return false
+        val work = 1L + literals.size
+        if (budget.funding?.let { work >= it.remainingWork } == true) return false
+        budget.observe(conflictCertification = work)
         for (index in 1 until literals.size) {
             if (index and 255 == 0 && cancellation()) return false
             val literal = literals[index]
@@ -497,10 +511,10 @@ internal class LinearAuthorityTraversal(
         context: SearchContext, coordinate: SourceCoordinate, threshold: BigFraction,
     ): SearchTheoryAtom? {
         val funding = budget.funding
-        if (cancellation() || funding?.paused == true) return null
+        val names = learnedBranchNames
+        if (cancellation() || funding?.paused == true || (names != null && funding?.availableWork == 1L)) return null
         // Registration is atomic; a spent grant pauses before the next node can query the source.
         budget.observe(conflictCertification = 1L)
-        val names = learnedBranchNames
         if (names != null && branchNameContext !== context) {
             names.clear()
             branchNameContext = context
@@ -511,13 +525,14 @@ internal class LinearAuthorityTraversal(
             observe("numericalProofReusedBranchNames")
             return it
         }
+        if (names != null && funding != null && funding.remainingAllocation <= 384L) return null
         funding?.charge(0L, 384L)
         if (cancellation()) return null
         val atom = SourceBoundAtom.integerSplit(context,
             listOf(SourceBoundTerm(SearchIntValue(coordinate.id), BigFraction.ONE)), threshold) ?: return null
         if (names != null) {
             val bytes = if (thresholds == null) 192L else 64L
-            if (funding?.reserveAllocation(bytes) != false) {
+            if (funding == null || (bytes < funding.remainingAllocation && funding.reserveAllocation(bytes))) {
                 val stored = thresholds ?: HashMap<BigFraction, SearchTheoryAtom>().also {
                     names.put(coordinate.id, it)
                 }
@@ -629,7 +644,7 @@ internal class LinearAuthorityTraversal(
         else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
         else authority.check(branch, cancellation)
         if (queried.callerAllocationDeclined) {
-            allocationStop = TerminationReason.BudgetExhausted
+            resourceStop = TerminationReason.BudgetExhausted
             return SearchNodeDisposition.Pause
         }
         val strongestBound = strongerLinearBound(current.partialBound, queried.bound)
@@ -864,9 +879,9 @@ internal class LinearAuthorityTraversal(
         } else false
         if (preferUpper) observe("numericalIncumbentBranchPreferences")
         if (nameIntegerBranches) {
-            return integerAtom(context, split.coordinate, split.threshold)?.alternatives()?.let {
-                if (preferUpper) it.asReversed() else it
-            }
+            val alternatives = integerAtom(context, split.coordinate, split.threshold)?.alternatives()
+            if (alternatives != null) return if (preferUpper) alternatives.asReversed() else alternatives
+            if (propagateRefutations) return null
         }
         return (if (preferUpper) listOf(false, true) else listOf(true, false)).map {
             SearchDecision.Theory(IntegerAlternative(split.coordinate, split.threshold, it))
