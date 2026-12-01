@@ -108,6 +108,20 @@ sealed interface PortfolioEvent {
         val allowance: Long,
     ) : PortfolioEvent
 
+    /** Policy decision recorded beside a selected segment. */
+    data class SelectionDecision(
+        /** Segment in the corresponding selection. */
+        val segment: Long,
+        /** Selection rule that chose the worker. */
+        val rule: String,
+        /** Effective worker family at selection. */
+        val family: String,
+        /** Outstanding proof share in the scheduler's accounting units, when selected by that rule. */
+        val proofDebt: Double?,
+        /** Remaining wall allowance, or the largest long when no deadline is exposed. */
+        val remainingMillis: Long,
+    ) : PortfolioEvent
+
     /** A pool synchronization, including empty drains; [cursor] includes the pool generation when present. */
     data class Imported(
         /** Consuming worker slot. */

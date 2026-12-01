@@ -3912,6 +3912,31 @@ sealed interface com.eignex.klause.portfolio/PortfolioEvent { // com.eignex.klau
         final fun toString(): kotlin/String // com.eignex.klause.portfolio/PortfolioEvent.Selected.toString|toString(){}[0]
     }
 
+    final class SelectionDecision : com.eignex.klause.portfolio/PortfolioEvent { // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision|null[0]
+        constructor <init>(kotlin/Long, kotlin/String, kotlin/String, kotlin/Double?, kotlin/Long) // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.<init>|<init>(kotlin.Long;kotlin.String;kotlin.String;kotlin.Double?;kotlin.Long){}[0]
+
+        final val family // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.family|{}family[0]
+            final fun <get-family>(): kotlin/String // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.family.<get-family>|<get-family>(){}[0]
+        final val proofDebt // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.proofDebt|{}proofDebt[0]
+            final fun <get-proofDebt>(): kotlin/Double? // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.proofDebt.<get-proofDebt>|<get-proofDebt>(){}[0]
+        final val remainingMillis // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.remainingMillis|{}remainingMillis[0]
+            final fun <get-remainingMillis>(): kotlin/Long // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.remainingMillis.<get-remainingMillis>|<get-remainingMillis>(){}[0]
+        final val rule // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.rule|{}rule[0]
+            final fun <get-rule>(): kotlin/String // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.rule.<get-rule>|<get-rule>(){}[0]
+        final val segment // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.segment|{}segment[0]
+            final fun <get-segment>(): kotlin/Long // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.segment.<get-segment>|<get-segment>(){}[0]
+
+        final fun component1(): kotlin/Long // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.component1|component1(){}[0]
+        final fun component2(): kotlin/String // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.component2|component2(){}[0]
+        final fun component3(): kotlin/String // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.component3|component3(){}[0]
+        final fun component4(): kotlin/Double? // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.component4|component4(){}[0]
+        final fun component5(): kotlin/Long // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.component5|component5(){}[0]
+        final fun copy(kotlin/Long = ..., kotlin/String = ..., kotlin/String = ..., kotlin/Double? = ..., kotlin/Long = ...): com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.copy|copy(kotlin.Long;kotlin.String;kotlin.String;kotlin.Double?;kotlin.Long){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.portfolio/PortfolioEvent.SelectionDecision.toString|toString(){}[0]
+    }
+
     final class Started : com.eignex.klause.portfolio/PortfolioEvent { // com.eignex.klause.portfolio/PortfolioEvent.Started|null[0]
         constructor <init>(kotlin/Long, kotlin/Long) // com.eignex.klause.portfolio/PortfolioEvent.Started.<init>|<init>(kotlin.Long;kotlin.Long){}[0]
 

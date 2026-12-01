@@ -1238,20 +1238,28 @@ class Portfolio(
                 eligible.filter { preparationRevisits[it] && !busy[it] && !retired[it] }
                     .minByOrNull { (it - nextPreparationArm + workers.size) % workers.size }
             }
-            val owed = if (dedicated || earlyCore != null || probe != null) null
-            else owedArm(eligible) ?: owedCompleteArm(eligible)
+            val owedShare = if (dedicated || earlyCore != null || probe != null) null else owedArm(eligible)
+            val owedComplete = if (dedicated || earlyCore != null || probe != null || owedShare != null) null
+            else owedCompleteArm(eligible)
+            var rule = "family"
+            var proofDebt: Double? = null
             val arm = when {
-                dedicated -> lane
+                dedicated -> lane.also { rule = "dedicated" }
 
-                earlyCore != null -> earlyCore
+                earlyCore != null -> earlyCore.also { rule = "early-core" }
 
-                probe != null -> probe
+                probe != null -> probe.also { rule = "probe" }
 
-                owed != null -> owed
+                owedShare != null -> owedShare.also { rule = "minimum-share" }
 
-                revisit != null -> revisit
+                owedComplete != null -> owedComplete.also { rule = "complete-share" }
 
-                else -> policyPick(eligible)
+                revisit != null -> revisit.also { rule = "preparation-revisit" }
+
+                else -> policyPick(eligible) { chosenRule, debt ->
+                    rule = chosenRule
+                    proofDebt = debt
+                }
             }
             if (arm < 0 || retired[arm] || busy[arm]) return@locked null
             val initialProbe = !dedicated && !probed[arm]
@@ -1298,6 +1306,8 @@ class Portfolio(
                 val onSelection = diagnostics?.onEvent ?: onProgress
                 onSelection?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
                     claim.handleNodes))
+                onSelection?.invoke(PortfolioEvent.SelectionDecision(claim.segment, rule, policyFamily(arm).name,
+                    proofDebt, remainingMillis(token)))
             }
         }
 
@@ -1341,31 +1351,49 @@ class Portfolio(
         // The free arm furthest below its owed share, else the policy's pick among free arms: a family first, so a
         // family's share does not grow with its arm count, then an arm of that family. An LNS bootstrap competes
         // within local search's feasibility share; a neighborhood needs an incumbent unless it is all that is left.
-        private fun policyPick(eligibleArms: List<Int>): Int {
-            owedArm(eligibleArms)?.let { return it }
-            owedCompleteArm(eligibleArms)?.let { return it }
+        private fun policyPick(eligibleArms: List<Int>, decision: (String, Double?) -> Unit): Int {
+            owedArm(eligibleArms)?.let {
+                decision("minimum-share", null)
+                return it
+            }
+            owedCompleteArm(eligibleArms)?.let {
+                decision("complete-share", null)
+                return it
+            }
             val funded = fundedCore()
             if (funded != null && funded !in eligibleArms) {
                 eligibleArms.filter {
                     isCoreCoverageWorker(it) && !busy[it] && !retired[it]
-                }.minByOrNull { armWork[it] }?.let { return it }
+                }.minByOrNull { armWork[it] }?.let {
+                    decision("core-coverage", null)
+                    return it
+                }
             }
             eligibleArms.firstOrNull {
                 workers[it].auxiliaryProof && !busy[it] && !retired[it]
-            }?.let { return it }
+            }?.let {
+                decision("auxiliary-proof", null)
+                return it
+            }
             if (improving) {
                 eligibleArms.firstOrNull {
                     it in incumbentProbeArms && trialStarted[it] && !productive[it] && !busy[it] && !retired[it]
-                }?.let { return it }
+                }?.let {
+                    decision("incumbent-trial", null)
+                    return it
+                }
             }
-            owedProofArm(eligibleArms)?.let { return it }
+            owedProofArm(eligibleArms) { debt -> decision("proof-share", debt) }?.let { return it }
             val preparing = continuingPreparation
             if (preparing >= 0 && !busy[preparing]) {
                 if (!retired[preparing] && preparing in eligibleArms &&
                     (handles[preparing] as? ReseedGuard)?.let {
                         it.canContinuePreparation || it.incumbentTrialPending
                     } == true
-                ) return preparing
+                ) {
+                    decision("continuing-preparation", null)
+                    return preparing
+                }
                 continuingPreparation = -1
             }
             val free = eligibleArms.filter { !busy[it] && !retired[it] }
@@ -1380,7 +1408,7 @@ class Portfolio(
             return armAmong(candidates)
         }
 
-        private fun owedProofArm(eligibleArms: List<Int>): Int? {
+        private fun owedProofArm(eligibleArms: List<Int>, report: (Double) -> Unit): Int? {
             val baseline = incumbentElapsed ?: return null
             val active = eligibleArms.filter { !retired[it] && !workers[it].auxiliaryProof }
             val complete = active.filter {
@@ -1397,6 +1425,7 @@ class Portfolio(
             if (cutoffBaseline === baseline) {
                 val owed = total * improvementProofShare / complete.size
                 return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
+                    ?.also { report(owed - elapsed.getValue(it)) }
             }
             val cutoffTime = active.associateWith {
                 (elapsedNanos(it) - cutoffBaseline[it]).coerceAtLeast(0.0)
@@ -1411,6 +1440,7 @@ class Portfolio(
                 available * improvementProofShare / complete.size - spent
             }
             return free.maxBy { debt.getValue(it) }.takeIf { debt.getValue(it) > 0.0 }
+                ?.also { report(debt.getValue(it)) }
         }
 
         private fun owedCompleteArm(eligibleArms: List<Int>): Int? {
