@@ -542,6 +542,15 @@ internal class LinearReliabilityBranching(
         record(prefix + "PreparationWork", metrics.preparationWork)
         record(prefix + "SolveWork", metrics.solveWork)
         record(prefix + "Completed", metrics.completed.toLong())
+        metrics.parentValues?.let {
+            record(prefix + "ParentCacheAvailable", if (it.cacheAvailable) 1L else 0L)
+            record(prefix + "ParentBasicCandidates", it.basicCandidates.toLong())
+            record(prefix + "ParentPricedCandidates", it.pricedCandidates.toLong())
+            record(prefix + "ParentDisplacedCandidates", it.displacedCandidates.toLong())
+            record(prefix + "ParentPricedBasics", it.pricedBasics.toLong())
+            record(prefix + "ParentBasisSolveWork", it.basisSolveWork)
+            record(prefix + "ParentValueCaptureWork", it.captureWork)
+        }
         metrics.preflight?.let {
             record(prefix + "Offered", it.offeredWork)
             record(prefix + "Workspace", it.workspaceWork)
@@ -555,6 +564,7 @@ internal class LinearReliabilityBranching(
             record(prefix + "SolveAllowance", it.workAllowance)
             record(prefix + "Pivots", it.pivots.toLong())
             record(prefix + "BasisBuild", it.basisBuildWork)
+            for ((operation, work) in it.basisSolveWork) record(prefix + operation.name + "Work", work)
             it.termination?.let { reason -> record(prefix + reason.name, 1L) }
         }
         metrics.decline?.let { record(prefix + "Declined" + it.name, 1L) }

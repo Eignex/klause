@@ -2307,15 +2307,21 @@ internal class RevisedSimplex(
         if (scan >= allowance || state.minimumProbeBoundWork() > allowance - scan) {
             return decline(LpProbeDecline.ALLOWANCE)
         }
-        observe(LpProbeMetrics(scan, 0L, 0))
+        val copy = factorCopy?.takeIf { basis.basicVars.contentEquals(basicVar) }
+        val valueWork = if (copy != null) probeValueWork(pointModel, basis, columns) else 0L
+        val parentValues = LpProbeParentValues(
+            currentProbeValues(pointModel, basis), columns.count { status[it] == VarStatus.BASIC },
+            columns.count { cost(it) != 0.0 }, columns.count { point[it] != model.loShiftD(it) },
+            basis.basicVars.count { cost(it) != 0.0 },
+            nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m, valueWork,
+        )
+        observe(LpProbeMetrics(scan, 0L, 0, parentValues = parentValues))
         val parentObjective = probeObjective(token) ?: return decline(
             if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.NO_OPTIMUM,
         )
         val probeMatrix = matrixView()
-        val copy = factorCopy?.takeIf { basis.basicVars.contentEquals(basicVar) }
         val orderWork = if (copy == null) probeOrderWork() else 0L
         val copyWork = copy?.let { it.additionalWork + 6L * m + 64L } ?: 0L
-        val valueWork = if (copy != null) probeValueWork(pointModel, basis, columns) else 0L
         val sourceNumerical = numerical
         val probes = LpDirectionalProbes(state, basis, parentObjective,
             sourceView = sourceNumerical, orderPreparation = orderWork, factorPreparation = copyWork,

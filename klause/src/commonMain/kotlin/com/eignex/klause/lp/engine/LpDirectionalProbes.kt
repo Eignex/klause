@@ -67,6 +67,17 @@ internal data class LpProbeNumerical(
     val factorCopy: Boolean = false,
     val copiedFactorEntries: Long = 0L,
     val parentValues: Boolean = false,
+    val basisSolveWork: Map<SimplexBasisOperation, Long> = emptyMap(),
+)
+
+internal data class LpProbeParentValues(
+    val cacheAvailable: Boolean,
+    val basicCandidates: Int,
+    val pricedCandidates: Int,
+    val displacedCandidates: Int,
+    val pricedBasics: Int,
+    val basisSolveWork: Long,
+    val captureWork: Long,
 )
 
 internal class LpProbeCheckpointReceipt(val outcome: String, val work: Long)
@@ -90,6 +101,7 @@ internal data class LpProbeMetrics(
     val firstChild: LpProbeFirstChild? = null,
     val allocationMeasuredWork: Long = 0L,
     val measuredAllocation: Long = 0L,
+    val parentValues: LpProbeParentValues? = null,
 ) {
     val work: Long get() = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
 }
@@ -581,7 +593,7 @@ internal class LpDirectionalProbes(
                 metrics.basisBuildWork, metrics.basisBuildDeclines, metrics.factorEntriesBuilt,
                 initial && solver.hasInitialOrder, build?.reusedOrders ?: 0L, build?.fallbacks ?: 0L,
                 initial && solver.hasImportedFactors, if (initial) solver.importedFactorEntries else 0L,
-                initial && solver.hasImportedParentValues)
+                initial && solver.hasImportedParentValues, solver.progressTrace?.basisWork.orEmpty())
             val construction = maxOf(metrics.preparationOps, solver.scalingMetrics.work)
             if (construction <= scaling) preparation -= scaling - construction
             else prepare(construction - scaling)
