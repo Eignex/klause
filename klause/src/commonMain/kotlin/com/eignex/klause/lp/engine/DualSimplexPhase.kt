@@ -315,7 +315,9 @@ internal class DualSimplexPhase(
             if (reducedPricing.carried) progress.dualCarriedPricingUsed = true
             if (choice.flipCount == 0) {
                 profiled(SimplexProfilePhase.PRICING) {
-                    reducedPricing.advance(pivotRow, pivotRowNorm, epoch, touchedCount, q, leaving, spikePivot)
+                    reducedPricing.advance(
+                        pivotRow, pivotRowNorm, epoch, touchedCount, q, leaving, spikePivot, numerical,
+                    )
                 }
             } else {
                 reducedPricing.clear()

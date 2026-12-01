@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.basis.IndexedVector
 
 internal interface DualBasisOperations : SimplexPhasePricing {
     val updateCount: Int
+    val importedEnteringPrices: Boolean
     fun basicValues(out: DoubleArray): DoubleArray
     fun pivotalRow(row: Int): IndexedVector
     fun spike(column: Int): IndexedVector

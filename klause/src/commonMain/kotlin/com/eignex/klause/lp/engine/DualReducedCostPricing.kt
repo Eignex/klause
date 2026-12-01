@@ -17,31 +17,48 @@ internal class DualReducedCostPricing(
         observations.dualPriceStorageRequested = storage
         work.add(storage)
         observations.dualPriceStoragePaid = storage
+        observations.dualPriceStoragePivot = observations.pivots
         Columns(status.size)
     }
     private var active: Columns? = null
     private var duals: DoubleArray? = null
+    private var deferredColumns = false
     private var updates = 0
     val carried: Boolean get() = updates > 0
 
     fun clear() {
         duals = null
         active = null
+        deferredColumns = false
         updates = 0
     }
 
     fun prepare(carry: Boolean) {
-        if (duals != null) return
-        duals = operations.objectiveDuals()
-        if (carry) active = columns.also { it.refresh() }
+        if (duals == null) {
+            duals = operations.objectiveDuals()
+            deferredColumns = carry && operations.importedEnteringPrices
+            if (carry && !deferredColumns) activateColumns()
+        } else if (deferredColumns && updates > 0) {
+            activateColumns()
+            deferredColumns = false
+        }
+    }
+
+    private fun activateColumns() {
+        active = columns.also { it.refresh() }
     }
 
     fun price(numerical: LpScalingView, column: Int): Double {
         val cache = active
         if (cache != null && cache.contains(column)) return cache.values[column]
+        val reduced = currentPrice(numerical, column)
+        cache?.set(column, reduced)
+        return reduced
+    }
+
+    private fun currentPrice(numerical: LpScalingView, column: Int): Double {
         val reduced = numerical.costD(column) - operations.dotColumn(checkNotNull(duals), column)
         observations.dualEnteringColumnEntries += operations.columnNnz(column)
-        cache?.set(column, reduced)
         return reduced
     }
 
@@ -56,12 +73,17 @@ internal class DualReducedCostPricing(
         entering: Int,
         leaving: Int,
         spikePivot: Double,
+        numerical: LpScalingView,
     ) {
-        val cache = active ?: return clear()
+        val cache = active
+        if (cache == null && !deferredColumns) return clear()
         if (updates == REFRESH_INTERVAL - 1) return clear()
         val entries = workspace.pivotRowEntries
         val alpha = entries[entering]
-        val step = cache.values[entering] / alpha
+        // The first imported price pass has one read per column. Retain the updated dual vector after
+        // its pivot and seed individual reduced costs from it when the carried cache is needed.
+        val enteringPrice = cache?.values?.get(entering) ?: currentPrice(numerical, entering)
+        val step = enteringPrice / alpha
         val pivotError = abs(alpha - spikePivot)
         val driftAllowance = 0.25 * tolerance
         if (!step.isFinite() || !spikePivot.isFinite() ||
@@ -79,7 +101,7 @@ internal class DualReducedCostPricing(
             if (!change.isFinite()) return clear()
             if (status[column] == VarStatus.BASIC) {
                 if (abs(change) > driftAllowance) return clear()
-            } else if (cache.contains(column)) {
+            } else if (cache != null && cache.contains(column)) {
                 val value = cache.values[column]
                 val reduced = value - change
                 if (!reduced.isFinite() || maxOf(abs(value), abs(change)) * ROUNDING_MARGIN > driftAllowance) {
@@ -100,8 +122,8 @@ internal class DualReducedCostPricing(
             next[i] = value
         }
         row.forEachStored { i, _ -> y[i] = next[i] }
-        cache.set(leaving, -step)
-        cache.set(entering, 0.0)
+        cache?.set(leaving, -step)
+        cache?.set(entering, 0.0)
         updates++
     }
 

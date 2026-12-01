@@ -25,6 +25,7 @@ internal class SimplexObservations {
     var dualEnteringColumnEntries = 0L
     var dualPriceStorageRequested = 0L
     var dualPriceStoragePaid = 0L
+    var dualPriceStoragePivot: Int? = null
     var enteringFtranRequested = 0L
     var dualTerminalColumnEntries = 0L
     var dualPivotRowEntries = 0L
@@ -94,6 +95,7 @@ internal class SimplexObservations {
         dualEnteringColumnEntries = 0L
         dualPriceStorageRequested = 0L
         dualPriceStoragePaid = 0L
+        dualPriceStoragePivot = null
         enteringFtranRequested = 0L
         dualTerminalColumnEntries = 0L
         dualPivotRowEntries = 0L

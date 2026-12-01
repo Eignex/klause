@@ -264,6 +264,7 @@ internal class RevisedSimplex(
     private val artificialBounds = SimplexArtificialBounds(status, observations)
     private val dualOperations = object : DualBasisOperations {
         override val updateCount: Int get() = solver().updateCount
+        override val importedEnteringPrices: Boolean get() = hasImportedParentPrices && observations.pivots == 0
         override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
         override fun objectiveDuals(): DoubleArray =
             importProbePrices() ?: duals(SimplexBasisOperation.ENTERING_PRICE_BTRAN)
@@ -576,6 +577,7 @@ internal class RevisedSimplex(
 
     internal fun probePricingWork(): LpProbePricingWork = LpProbePricingWork(
         observations.dualPriceStorageRequested, observations.dualPriceStoragePaid, observations.enteringFtranRequested,
+        observations.dualPriceStoragePivot,
     )
 
     private var probeCheckpoint: ProbeCheckpoint? = null
