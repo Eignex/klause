@@ -76,11 +76,15 @@ internal data class LabSettings(val parameters: Map<String, String>) {
         }
     }
 
-    fun resources() = BenchResources(
+    /**
+     * A case whose inputs include this machine's staged MiniZinc compiler ([compilerStaged]) runs only on its
+     * platform, because the plan pins that platform's binaries. Every other case runs wherever the lab places it.
+     */
+    fun resources(compilerStaged: Boolean = true) = BenchResources(
         cpus,
         memory,
         wallTimeout,
-        requiredTags = if (inputOnly) emptySet() else runtimeTags(),
+        requiredTags = if (inputOnly || !compilerStaged) emptySet() else runtimeTags(),
     )
 
     fun caseParameters(engine: String, seed: Long, control: String = ""): Map<String, String> =
