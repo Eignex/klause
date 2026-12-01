@@ -620,7 +620,7 @@ internal class RevisedSimplex(
             for (at in from until until) value += colVal[at] * y[rowIdx[at]]
             return value
         }
-        return koblas.dotColumn(columns, j, DenseVector.wrap(y))
+        return koblas.dot(columns.columnView(j), DenseVector.wrap(y))
     }
 
     /** `y · A_j` for the dual vector [y], charged to the work meter. */
