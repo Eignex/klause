@@ -121,7 +121,7 @@ data class TheoryParams(
     val sourceCutBranching: Boolean = false,
     /** Move a pre-incumbent joint repair center using paid conditional refutation advice. */
     val sourceRefutationCenterStep: Boolean = false,
-    /** Learning policy for checked infeasibility and cutoff proofs in numerical search. */
+    /** Learning policy for checked infeasibility proofs in numerical search. */
     val sourceProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
 ) {
     init {
