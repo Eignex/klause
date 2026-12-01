@@ -574,6 +574,10 @@ internal class RevisedSimplex(
     internal fun probeBasisBuild(): BasisBuildWork? =
         basisLifecycle.current?.basisWork?.build
 
+    internal fun probePricingWork(): LpProbePricingWork = LpProbePricingWork(
+        observations.dualPriceStorageRequested, observations.dualPriceStoragePaid, observations.enteringFtranRequested,
+    )
+
     private var probeCheckpoint: ProbeCheckpoint? = null
 
     private class ProbeCheckpoint(val state: LpExactState, val duals: DoubleArray)
@@ -786,6 +790,9 @@ internal class RevisedSimplex(
     private fun chargeSolve(rhs: IndexedVector, operation: SimplexBasisOperation) {
         if (rhs.count == 0) return
         val charge = nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m
+        if (operation == SimplexBasisOperation.ENTERING_FTRAN && progressTrace != null) {
+            observations.enteringFtranRequested = charge
+        }
         work.add(charge)
         progressTrace?.basisSolve(operation, charge)
     }

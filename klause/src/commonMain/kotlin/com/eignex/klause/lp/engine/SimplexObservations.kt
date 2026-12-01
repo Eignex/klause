@@ -23,6 +23,9 @@ internal class SimplexObservations {
     var dualLeavingIndexedSelections = 0L
     var objectiveTransposeSolves = 0L
     var dualEnteringColumnEntries = 0L
+    var dualPriceStorageRequested = 0L
+    var dualPriceStoragePaid = 0L
+    var enteringFtranRequested = 0L
     var dualTerminalColumnEntries = 0L
     var dualPivotRowEntries = 0L
     var lastHarrisMinistepSelections: Int = 0
@@ -89,6 +92,9 @@ internal class SimplexObservations {
         dualLeavingIndexedSelections = 0L
         objectiveTransposeSolves = 0L
         dualEnteringColumnEntries = 0L
+        dualPriceStorageRequested = 0L
+        dualPriceStoragePaid = 0L
+        enteringFtranRequested = 0L
         dualTerminalColumnEntries = 0L
         dualPivotRowEntries = 0L
         lastHarrisMinistepSelections = 0

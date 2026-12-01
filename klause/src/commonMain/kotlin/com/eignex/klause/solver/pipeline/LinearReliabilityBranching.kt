@@ -567,6 +567,9 @@ internal class LinearReliabilityBranching(
             for ((operation, work) in it.basisSolveWork) record(prefix + operation.name + "Work", work)
             if (it.parentValues) record(prefix + "ParentValuesRestored", 1L)
             if (it.parentPrices) record(prefix + "ParentPricesRestored", 1L)
+            record(prefix + "PriceStorageRequested", it.pricingWork.storageRequested)
+            record(prefix + "PriceStoragePaid", it.pricingWork.storagePaid)
+            record(prefix + "EnteringFtranRequested", it.pricingWork.enteringFtranRequested)
             it.termination?.let { reason -> record(prefix + reason.name, 1L) }
         }
         metrics.decline?.let { record(prefix + "Declined" + it.name, 1L) }

@@ -13,7 +13,10 @@ internal class DualReducedCostPricing(
 ) {
     private val status = basis.status
     private val columns by lazy(LazyThreadSafetyMode.NONE) {
-        work.add(2L * status.size)
+        val storage = 2L * status.size
+        observations.dualPriceStorageRequested = storage
+        work.add(storage)
+        observations.dualPriceStoragePaid = storage
         Columns(status.size)
     }
     private var active: Columns? = null
