@@ -107,6 +107,10 @@ internal class FiniteCompanionArms private constructor(
             val comparison: ((SearchEvent.CompanionComparison) -> Unit)? =
                 if (scenario.reportPortfolioProgress && onEvent != null) { event -> onEvent(JOINT_REPAIR, event) }
                 else null
+            val refutation: ((SearchEvent.NumericalRefutation) -> Unit)? =
+                if (scenario.reportPortfolioProgress && onEvent != null) {
+                    { event -> onEvent(NUMERICAL_TRAVERSAL, event) }
+                } else null
             val observation: ((Long, JointRepairObservation) -> Unit)? = controls.onJointRepair?.let { report ->
                 { seed, observation -> report(JOINT_REPAIR, seed, observation) }
             }
@@ -115,13 +119,14 @@ internal class FiniteCompanionArms private constructor(
                 FiniteNumericalCompanions.prepare(problem, requireNotNull(objective), requireNotNull(params),
                     cancellation, eligibility.requirements.construction, scenario.companionAfterIncumbent,
                     controls.incumbentCompletionCheck, adaptiveRepair = adaptive, onComparison = comparison,
-                    onObservation = observation)
+                    onObservation = observation, onRefutation = refutation)
             } else null
             val companions = if (admission?.initiallyFunded == true) {
                 FiniteNumericalCompanions.deferred(problem, requireNotNull(objective), requireNotNull(params),
                     cancellation, requireNotNull(eligibility).requirements.construction, admission,
                     controls.incumbentCompletionCheck, afterImprovement = controls.waitForImprovement,
-                    adaptiveRepair = adaptive, onComparison = comparison, onObservation = observation)
+                    adaptiveRepair = adaptive, onComparison = comparison, onObservation = observation,
+                    onRefutation = refutation)
             } else preparation?.companions
             eligibility?.let { reportAdmission(it, admission, companions, onEvent) }
             return FiniteCompanionArms(controls, admission, preparation, companions, scenario.optimalityGap)

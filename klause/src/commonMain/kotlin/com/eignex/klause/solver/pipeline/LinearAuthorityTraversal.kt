@@ -793,8 +793,13 @@ internal class LinearAuthorityTraversal(
         if (cancellation()) return null
         val refutation = match.evidence.claim == SourceClaim.Refutation
         if (refutation) refutationTrace?.invoke("matched", match, current.condition, budget.funding?.spent ?: 0L)
+        val withholdKind = refutation && when (proofLearning) {
+            SourceProofLearning.WholeWithheld -> match.missing == null
+            SourceProofLearning.UnitsWithheld -> match.missing != null
+            else -> false
+        }
         if (proofLearning == SourceProofLearning.Withheld ||
-            (refutation && withholdRefutation?.invoke(match) == true)
+            withholdKind || (refutation && withholdRefutation?.invoke(match) == true)
         ) {
             observe("numericalProofLearningWithheld")
             if (refutation) refutationTrace?.invoke("withheld", match, current.condition, budget.funding?.spent ?: 0L)

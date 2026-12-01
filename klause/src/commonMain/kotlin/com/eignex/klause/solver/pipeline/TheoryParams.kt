@@ -35,6 +35,12 @@ enum class SourceProofLearning {
 
     /** Pay for proof learning and matching while withholding the deductions. */
     Withheld,
+
+    /** Pay for matching whole refutations while consuming eligible units. */
+    WholeWithheld,
+
+    /** Pay for matching refutation units while consuming eligible whole refutations. */
+    UnitsWithheld,
 }
 
 internal const val DEFAULT_HINT_MIN_SPLITS = 128L

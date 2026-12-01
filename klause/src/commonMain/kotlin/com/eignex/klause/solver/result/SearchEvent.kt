@@ -84,6 +84,22 @@ sealed interface SearchEvent {
         val event: PortfolioEvent,
     ) : SearchEvent
 
+    /** A traced match of a retained infeasibility proof within a numerical worker. */
+    data class NumericalRefutation(
+        /** Match, consumption or paid withholding. */
+        val stage: String,
+        /** Whether one integral restriction is missing in the receiver. */
+        val unit: Boolean,
+        /** Cumulative funded work after matching or applying this proof. */
+        val fundedWork: Long,
+        /** Checked publication version most recently imported by the worker. */
+        val incumbentVersion: Long,
+        /** Retained proof condition. */
+        val proof: String,
+        /** Receiving condition. */
+        val receiver: String,
+    ) : SearchEvent
+
     /** The backtrack engine completed a restart. [index] counts restarts from 1 within the solve;
      *  [steps] is the decisions spent in the run that just ended. Local-search restarts are not reported. */
     data class Restart(val index: Long, val steps: Long) : SearchEvent

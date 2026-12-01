@@ -223,6 +223,8 @@ private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionRead
         "automatic" -> SourceProofLearning.Automatic
         "disabled" -> SourceProofLearning.Disabled
         "withheld" -> SourceProofLearning.Withheld
+        "whole-withheld" -> SourceProofLearning.WholeWithheld
+        "units-withheld" -> SourceProofLearning.UnitsWithheld
         else -> pipelineConfigError("engine param source-proof-learning has unknown value " + policy)
     },
     sourceAggregateCuts = reader[ExecutionOption.sourceAggregateCuts] ?: sourceAggregateCuts,

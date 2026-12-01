@@ -22,6 +22,9 @@ import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCondition
+import com.eignex.klause.solver.evidence.SourceCoordinate
+import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceValue
@@ -96,6 +99,7 @@ internal class FiniteNumericalCompanions private constructor(
     private val adaptiveRepair: Boolean = false,
     private val onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
     private val onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
+    private val onRefutation: ((SearchEvent.NumericalRefutation) -> Unit)? = null,
 ) {
     class Preparation(val companions: FiniteNumericalCompanions?, val elapsedNanos: Long)
 
@@ -224,6 +228,7 @@ internal class FiniteNumericalCompanions private constructor(
         object : ResumableSearch {
             private var readVersion = 0L
             private var importedVersion = 0L
+            private var refutationEvents = 0
             private val search = LinearAuthorityInvocation(context, limits, boundOrdered = true,
                 external = { sharedIncumbent(worker, sharePoints) { readVersion = it } }, onIncumbentImport = {
                     importedVersion = readVersion
@@ -232,7 +237,18 @@ internal class FiniteNumericalCompanions private constructor(
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
                 }, observeExternalIncumbents = true, sharedCompletions = completionSharing,
                 incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = repairGuidance,
-                gap = gap, useSourceGap = false)
+                gap = gap, useSourceGap = false,
+                refutationTrace = onRefutation?.let { report ->
+                    { stage, match, receiver, work ->
+                        if (refutationEvents < 48) {
+                            refutationEvents++
+                            val retained = (match.evidence.derivation as SourceDerivation.Import).evidence
+                            report(SearchEvent.NumericalRefutation(stage, match.missing != null,
+                                work, importedVersion, refutationCondition(retained.scope.condition),
+                                refutationCondition(receiver)))
+                        }
+                    }
+                })
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
@@ -273,9 +289,11 @@ internal class FiniteNumericalCompanions private constructor(
             incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)?,
             afterImprovement: Boolean = false, adaptiveRepair: Boolean = false,
             onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
-            onObservation: ((Long, JointRepairObservation) -> Unit)? = null): FiniteNumericalCompanions =
+            onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
+            onRefutation: ((SearchEvent.NumericalRefutation) -> Unit)? = null): FiniteNumericalCompanions =
             FiniteNumericalCompanions(model, objective, null, params, cancellation, cost, true,
-                incumbentCompletionCheck, admission, afterImprovement, adaptiveRepair, onComparison, onObservation)
+                incumbentCompletionCheck, admission, afterImprovement, adaptiveRepair, onComparison, onObservation,
+                onRefutation)
 
         fun prepare(model: BakedProblem, objective: LinearObjective, params: TheoryParams,
             cancellation: ExecutionControl, cost: WorkerConstructionCost,
@@ -285,13 +303,14 @@ internal class FiniteNumericalCompanions private constructor(
             adaptiveRepair: Boolean = false,
             onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
             onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
+            onRefutation: ((SearchEvent.NumericalRefutation) -> Unit)? = null,
         ): Preparation {
             val started = clock.markNow()
             val context = captureContext(model, objective, cancellation)
             val companions = context?.let {
                 FiniteNumericalCompanions(model, objective, it, params, cancellation, cost, afterIncumbent,
                     incumbentCompletionCheck, adaptiveRepair = adaptiveRepair, onComparison = onComparison,
-                    onObservation = onObservation)
+                    onObservation = onObservation, onRefutation = onRefutation)
             }
             return Preparation(companions, started.elapsedNow().inWholeNanoseconds)
         }
@@ -304,6 +323,18 @@ internal class FiniteNumericalCompanions private constructor(
                 numericalIndicators = true)
         }
     }
+}
+
+private fun refutationCondition(condition: SourceCondition): String = buildString {
+    for ((id, value) in condition.bools.entries.sortedBy { it.key }) append("B$id:$value,")
+    val order = compareBy<SourceCoordinate>({ it.kind }, { it.id })
+    for ((coordinate, value) in condition.lower.entries.sortedWith(compareBy(order) { it.key })) {
+        append("${coordinate.kind}${coordinate.id}:L$value,")
+    }
+    for ((coordinate, value) in condition.upper.entries.sortedWith(compareBy(order) { it.key })) {
+        append("${coordinate.kind}${coordinate.id}:U$value,")
+    }
+    append("rows:${condition.integerRows.size}")
 }
 
 internal fun finiteNumericalCompletion(result: LinearOptimizationResult, context: SourceProofContext,

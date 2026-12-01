@@ -62,6 +62,9 @@ cap, and a segment takes at most half the remaining time divided by the number
 of distinct declared families in the pool (a probe, its probe-weighted share of
 half). The finite CLI exposes `slice-work`, `slice-max-work` and `slice-growth`
 and reports the effective settings.
+With progress observations enabled, a numerical worker reports a bounded prefix
+of retained refutation matches with the proved and receiving conditions, funded
+work and the checked incumbent version imported by that worker.
 On one lane, pure-real linear satisfaction with neighborhood workers assigns the
 complete worker half the initial probe weight. The other workers share the remainder.
 
