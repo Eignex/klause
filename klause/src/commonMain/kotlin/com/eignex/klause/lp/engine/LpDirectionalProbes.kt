@@ -68,6 +68,7 @@ internal data class LpProbeNumerical(
     val copiedFactorEntries: Long = 0L,
     val parentValues: Boolean = false,
     val basisSolveWork: Map<SimplexBasisOperation, Long> = emptyMap(),
+    val parentPrices: Boolean = false,
 )
 
 internal data class LpProbeParentValues(
@@ -593,7 +594,8 @@ internal class LpDirectionalProbes(
                 metrics.basisBuildWork, metrics.basisBuildDeclines, metrics.factorEntriesBuilt,
                 initial && solver.hasInitialOrder, build?.reusedOrders ?: 0L, build?.fallbacks ?: 0L,
                 initial && solver.hasImportedFactors, if (initial) solver.importedFactorEntries else 0L,
-                initial && solver.hasImportedParentValues, solver.progressTrace?.basisWork.orEmpty())
+                initial && solver.hasImportedParentValues, solver.progressTrace?.basisWork.orEmpty(),
+                initial && solver.hasImportedParentPrices)
             val construction = maxOf(metrics.preparationOps, solver.scalingMetrics.work)
             if (construction <= scaling) preparation -= scaling - construction
             else prepare(construction - scaling)

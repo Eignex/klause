@@ -57,8 +57,11 @@ can borrow the parent's retained basic values when the requested
 bounds leave nonbasic seats intact and the basis carries a priced column.
 The priced column can be separate from the branch candidates. A writer
 detaches and charges the new arrays before storing replacement values
-while another owner still holds the snapshot. The solve
-accumulates the objective without its common constant
+while another owner still holds the snapshot. A paired solve
+can also seed entering prices once from the same parent optimum with an
+unchanged imported factorization and scaled costs. It charges the copy to
+the child's mutable price vector before reading it. The solve accumulates
+the objective without its common constant
 while building the optimal result. This avoids a second walk over the same basis
 and seats. A single-sibling query can spend part of its allowance capturing and checking
 duals at a completed dual iteration before the hard work limit. Its exact bound is

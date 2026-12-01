@@ -265,7 +265,8 @@ internal class RevisedSimplex(
     private val dualOperations = object : DualBasisOperations {
         override val updateCount: Int get() = solver().updateCount
         override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
-        override fun objectiveDuals(): DoubleArray = duals(SimplexBasisOperation.ENTERING_PRICE_BTRAN)
+        override fun objectiveDuals(): DoubleArray =
+            importProbePrices() ?: duals(SimplexBasisOperation.ENTERING_PRICE_BTRAN)
         override fun dotColumn(values: DoubleArray, column: Int): Double = this@RevisedSimplex.dotColumn(values, column)
         override fun pivotalRow(row: Int): IndexedVector {
             this@RevisedSimplex.pivotalRow(row)
@@ -563,6 +564,9 @@ internal class RevisedSimplex(
         private set
     internal var hasImportedParentValues: Boolean = false
         private set
+    internal var hasImportedParentPrices: Boolean = false
+        private set
+    private var probePriceSeed: ProbePriceSeed? = null
     internal var importedFactorEntries: Long = 0L
         private set
     private var factorCopyFailed = false
@@ -574,10 +578,15 @@ internal class RevisedSimplex(
 
     private class ProbeCheckpoint(val state: LpExactState, val duals: DoubleArray)
 
+    private class ProbePriceSeed(
+        val parent: RevisedSimplex, val point: LpModel, val numerical: LpScalingView, val basis: Basis,
+    )
+
     @Suppress("TooGenericExceptionCaught")
     override fun close() {
         initialFactorCopy = null
         pendingProbeValues = false
+        probePriceSeed = null
         probeCheckpoint = null
         val pending = activeSolve
         activeSolve = null
@@ -1167,6 +1176,7 @@ internal class RevisedSimplex(
         numerical = refreshed
         pendingNumericalWork.add(refreshed.metrics.work)
         solveControl.stopToken = token
+        probePriceSeed = null
         solvedExactState = null
         optimalBasis = null
         optimalPrimal = null
@@ -1479,6 +1489,7 @@ internal class RevisedSimplex(
     private fun resetSolveState(warmAttempted: Boolean) {
         factorCopyFailed = false
         hasImportedParentValues = false
+        hasImportedParentPrices = false
         probeCheckpoint = null
         progressTrace?.let { progressTrace = SimplexProgressTrace(it.profile) }
         solveStarted = true
@@ -2260,6 +2271,25 @@ internal class RevisedSimplex(
         pendingProbeValues = true
     }
 
+    private fun importProbePrices(): DoubleArray? {
+        val seed = probePriceSeed ?: return null
+        probePriceSeed = null
+        val parent = seed.parent
+        if (!hasImportedParentValues || observations.pivots != 0 || observations.refactorizations != 0 ||
+            parent.activeSolve != null || !parent.basisLifecycle.factorized ||
+            parent.numerical !== seed.numerical || !parent.currentProbeValues(seed.point, seed.basis)
+        ) return null
+        // The child's reduced-cost updater mutates the vector after a pivot.
+        work.add(m)
+        for (row in 0 until m) {
+            val price = parent.dualValues[row]
+            if (!price.isFinite()) return null
+            dualValues[row] = price
+        }
+        hasImportedParentPrices = true
+        return dualValues
+    }
+
     override fun directionalGains(
         pointModel: LpModel,
         columns: IntArray,
@@ -2269,7 +2299,7 @@ internal class RevisedSimplex(
         roundoffUlps: Int,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalGain>? = queryDirectionalGains(
-        pointModel, columns, splits, allowance, token, observe,
+        pointModel, columns, splits, allowance, token, observe, seedEnteringPrices = true,
     ) { probes, available ->
         probes.run(columns, splits, available, token, roundoffUlps, observe)
     }
@@ -2290,6 +2320,7 @@ internal class RevisedSimplex(
         allowance: Long,
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
+        seedEnteringPrices: Boolean = false,
         run: (LpDirectionalProbes, Long) -> T?,
     ): T? {
         fun decline(reason: LpProbeDecline): T? {
@@ -2361,6 +2392,9 @@ internal class RevisedSimplex(
                 it.deferUnscaledSourceDiagnostics()
                 if (valueWork > 0L) {
                     it.seedProbeValues(this@RevisedSimplex, pointModel, sourceNumerical, basis, borrow = true)
+                    if (seedEnteringPrices && it.pendingProbeValues && view?.sharesCostsWith(sourceNumerical) == true) {
+                        it.probePriceSeed = ProbePriceSeed(this@RevisedSimplex, pointModel, sourceNumerical, basis)
+                    }
                 }
             }
         }

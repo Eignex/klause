@@ -142,16 +142,19 @@ class LpDirectionalProbeFundingTest {
         RevisedSimplex(model).use { parent ->
             assertTrue(assertNotNull(parent.solve()).optimal)
             var seeded = false
+            var priced = false
 
             val gain = parent.directionalGains(model, intArrayOf(0), longArrayOf(0), 50_000L,
                 ExecutionControl.Never) {
                 if (it.numerical?.parentValues == true) seeded = true
+                if (it.numerical?.parentPrices == true) priced = true
             }
 
             val pair = assertNotNull(gain).single()
             assertEquals(3.5, pair.down, 1e-7)
             assertEquals(7.0 / 36.0, pair.up, 1e-7)
             assertTrue(seeded)
+            assertTrue(priced)
         }
     }
 
