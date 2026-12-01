@@ -55,6 +55,8 @@ internal class KotlinBasisSolver private constructor(
     private val solveWorkspace = BasisWorkspace(n)
     private val mapped = BasisWorkspace(n)
     private val qualityProduct = DoubleArray(n)
+    private val qualityProductVector = DenseVector.wrap(qualityProduct)
+    private val sourceColumns = ColumnViews(source)
     private var cache: BasisSolveCache? = null
     private var columns = IntArray(0)
     private var unitRows = IntArray(0)
@@ -583,7 +585,7 @@ internal class KotlinBasisSolver private constructor(
     }
 
     private fun qualityColumnDot(solution: IndexedVector, column: Int, start: Int, count: Int): Double {
-        if (count > MAX_SCALAR_COLUMN_ENTRIES) return solution.dotColumn(source, column)
+        if (count > MAX_SCALAR_COLUMN_ENTRIES) return solution.dot(sourceColumns[column])
         var result = 0.0
         for (at in start until start + count) result += sourceValues[at] * solution[sourceRows[at]]
         return result
@@ -594,7 +596,7 @@ internal class KotlinBasisSolver private constructor(
             for (at in start until start + count) qualityProduct[sourceRows[at]] += alpha * sourceValues[at]
             return
         }
-        KoblasEngine.scalar.axpy(alpha, source.columnView(column), DenseVector.wrap(qualityProduct))
+        KoblasEngine.scalar.axpy(alpha, sourceColumns[column], qualityProductVector)
     }
 
     override val factorCopy: BasisFactorCopy?
