@@ -43,7 +43,9 @@ internal object FrozenSourceSuite : BenchSuite {
                         template.copy(
                             id = "$suite/$problem/$engine/$seed/$repeat",
                             parameters = settings.caseParameters(engine, seed),
-                            resources = settings.resources(),
+                            resources = settings.resources(
+                                compilerStaged = template.inputs.any { it.role == "compiler" },
+                            ),
                             attributes = attributes + mapOf("comparisonKey" to key, "pairKey" to key,
                                 "seed" to seed.toString(), "repeat" to repeat.toString(),
                                 "budgetMs" to settings.timeout.toString(), "recordSchema" to "solver-v1",
