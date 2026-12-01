@@ -13,14 +13,13 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.BasisUpdate
 import com.eignex.klause.simplex.basis.ColumnViews
 import com.eignex.klause.simplex.basis.IndexedVector
-import com.eignex.klause.simplex.basis.MAX_SCALAR_COLUMN_ENTRIES
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.koblas.DenseVector
-import com.eignex.koblas.KoblasEngine
 import com.eignex.koblas.SparseMatrix
+import com.eignex.koblas.koblas
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.time.TimeSource
@@ -541,14 +540,7 @@ internal class RevisedSimplex(
     // Uncharged pricing reads the current owner so an unscaled fallback cannot retain a retired CSC generation.
     internal fun columnDot(y: DoubleArray, j: Int): Double {
         if (j >= n) return y[j - n]
-        val from = colPtr[j]
-        val until = colPtr[j + 1]
-        if (until - from <= MAX_SCALAR_COLUMN_ENTRIES) {
-            var value = 0.0
-            for (at in from until until) value += colVal[at] * y[rowIdx[at]]
-            return value
-        }
-        return KoblasEngine.scalar.dot(columnViews[j], DenseVector.wrap(y))
+        return koblas.dot(columnViews[j], DenseVector.wrap(y))
     }
 
     private fun dotColumn(y: DoubleArray, j: Int): Double {
@@ -827,23 +819,11 @@ internal class RevisedSimplex(
 
     private fun denseColumn(column: Int): DoubleArray = qualityRhs.also { dense ->
         dense.fill(0.0)
-        val from = colPtr[column]
-        val until = colPtr[column + 1]
-        if (until - from <= MAX_SCALAR_COLUMN_ENTRIES) {
-            for (at in from until until) dense[rowIdx[at]] = colVal[at]
-        } else {
-            KoblasEngine.scalar.scatter(columnViews[column], qualityRhsVector)
-        }
+        koblas.scatter(columnViews[column], qualityRhsVector)
     }
 
     internal fun sparseAxpy(destination: DoubleArray, alpha: Double, column: Int) {
-        val from = colPtr[column]
-        val until = colPtr[column + 1]
-        if (until - from <= MAX_SCALAR_COLUMN_ENTRIES) {
-            for (at in from until until) destination[rowIdx[at]] += alpha * colVal[at]
-        } else {
-            KoblasEngine.scalar.axpy(alpha, columnViews[column], DenseVector.wrap(destination))
-        }
+        koblas.axpy(alpha, columnViews[column], DenseVector.wrap(destination))
     }
 
     private fun ftranDense(
