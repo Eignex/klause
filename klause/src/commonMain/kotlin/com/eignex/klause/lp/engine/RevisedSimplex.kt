@@ -265,7 +265,7 @@ internal class RevisedSimplex(
     private val dualOperations = object : DualBasisOperations {
         override val updateCount: Int get() = solver().updateCount
         override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
-        override fun objectiveDuals(): DoubleArray = duals()
+        override fun objectiveDuals(): DoubleArray = duals(SimplexBasisOperation.ENTERING_PRICE_BTRAN)
         override fun dotColumn(values: DoubleArray, column: Int): Double = this@RevisedSimplex.dotColumn(values, column)
         override fun pivotalRow(row: Int): IndexedVector {
             this@RevisedSimplex.pivotalRow(row)
@@ -875,16 +875,18 @@ internal class RevisedSimplex(
 
     private fun btranDense(
         b: DoubleArray, out: DoubleArray, carrier: IndexedVector, objective: Boolean = false,
+        operation: SimplexBasisOperation = SimplexBasisOperation.DENSE_BTRAN,
     ): DoubleArray {
         requireFiniteRhs(b)
         carrier.scatter(b)
-        return btranPrepared(b, out, carrier, objective)
+        return btranPrepared(b, out, carrier, objective, operation)
     }
 
     private fun btranPrepared(
         b: DoubleArray, out: DoubleArray, carrier: IndexedVector, objective: Boolean,
+        operation: SimplexBasisOperation,
     ): DoubleArray {
-        chargeSolve(carrier, SimplexBasisOperation.DENSE_BTRAN)
+        chargeSolve(carrier, operation)
         val solver = solver()
         val before = operationWork(solver)
         if (objective) observations.objectiveTransposeSolves++
@@ -970,7 +972,7 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun duals(): DoubleArray {
+    private fun duals(operation: SimplexBasisOperation = SimplexBasisOperation.DENSE_BTRAN): DoubleArray {
         val column = objectiveCostColumn()
         // Zero objective (the gated feasibility filter): the duals solve `Bᵀy = 0`, so the whole
         // BTRAN — a full pass over the factors, once per iteration — is a zero vector.
@@ -982,10 +984,10 @@ internal class RevisedSimplex(
             // The transpose call still supplies basis accounting and numerical quality checks.
             dualRhs.fill(0.0)
             dualVec.clear()
-            return btranPrepared(dualRhs, dualValues, dualVec, objective = true)
+            return btranPrepared(dualRhs, dualValues, dualVec, objective = true, operation = operation)
         }
         for (i in 0 until m) dualRhs[i] = cost(basicVar[i])
-        return btranDense(dualRhs, dualValues, dualVec, objective = true)
+        return btranDense(dualRhs, dualValues, dualVec, objective = true, operation = operation)
     }
 
     private fun objectiveCostColumn(): Int =
