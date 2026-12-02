@@ -8,6 +8,42 @@ import kotlin.test.assertFalse
 
 class LpPassiveValueChoiceTest {
     @Test
+    fun `automatic child advice commits one changed order per scope`() {
+        val variable = VarRef.IntVar(0)
+        val down = SearchDecision.IntAtMost(0, 2)
+        val up = SearchDecision.IntAtLeast(0, 3)
+        val alternatives = listOf(down, up)
+        val history = LpDirectionalHistory({})
+        history.beginNode(0)
+        history.record(10.0)
+        history.branch(variable, 2.25)
+        repeat(2) {
+            for ((decision, objective) in listOf(down to 13.0, up to 11.0)) {
+                history.commit(decision, 1)
+                history.beginNode(1)
+                history.record(objective)
+            }
+        }
+        history.beginNode(0)
+        history.record(10.0)
+
+        for (apply in listOf(false, true)) {
+            val events = ArrayList<String>()
+            val choice = LpPassiveValueChoice(apply, events::add, {}, cutoffOnly = true)
+            repeat(2) { stamp ->
+                val selected = choice.select(variable, 2.25, alternatives, history, stamp, 12.0) { true }
+                choice.commit(selected.first(), stamp) { true }
+            }
+            choice.resetScope()
+            val selected = choice.select(variable, 2.25, alternatives, history, 2, 12.0) { true }
+            choice.commit(selected.first(), 2) { true }
+
+            val event = if (apply) "PASSIVE_VALUE_COMMIT_CHANGED" else "PASSIVE_VALUE_COMMIT_WITHHELD_CHANGED"
+            assertEquals(2, events.count { it == event })
+        }
+    }
+
+    @Test
     fun `withheld value advice preserves comparison and commitment cost`() {
         for ((variable, point, preferUp) in listOf(
             Triple(VarRef.Bool(0), 0.75, false),

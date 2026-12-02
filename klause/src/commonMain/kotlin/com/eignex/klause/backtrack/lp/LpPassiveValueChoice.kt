@@ -8,12 +8,20 @@ internal class LpPassiveValueChoice(
     private val applyAdvice: Boolean,
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
+    private val cutoffOnly: Boolean = false,
 ) {
     private var nomination: SearchDecision? = null
     private var nominationStamp = -1
     private var changed = false
+    private var changedInScope = false
 
     val hasNomination: Boolean get() = nomination != null
+    val available: Boolean get() = !cutoffOnly || !changedInScope
+
+    fun resetScope() {
+        clear()
+        changedInScope = false
+    }
 
     fun clear() {
         nomination = null
@@ -30,12 +38,16 @@ internal class LpPassiveValueChoice(
         fresh: () -> Boolean,
     ): List<SearchDecision> {
         clear()
-        if (alternatives.size != 2) return alternatives
+        if (!available || alternatives.size != 2) return alternatives
         charge(20L)
         observe("PASSIVE_VALUE_CHECK")
         if (!fresh()) return alternatives.also { observe("PASSIVE_VALUE_STALE") }
-        val preferUp = history.preferGainDirection(variable, point, cutoff)
-            ?: return alternatives.also { observe("PASSIVE_VALUE_NO_PROPOSAL") }
+        val preferUp = if (cutoffOnly) {
+            history.preferIncumbentDirection(variable, point, cutoff)
+        } else {
+            history.preferGainDirection(variable, point, cutoff)
+        }
+        if (preferUp == null) return alternatives.also { observe("PASSIVE_VALUE_NO_PROPOSAL") }
         val down: SearchDecision
         val up: SearchDecision
         when (variable) {
@@ -72,6 +84,7 @@ internal class LpPassiveValueChoice(
         val wasChanged = changed
         clear()
         if (!accepted) return
+        if (wasChanged && cutoffOnly) changedInScope = true
         observe(if (applyAdvice) "PASSIVE_VALUE_COMMITTED" else "PASSIVE_VALUE_COMMIT_WITHHELD")
         if (wasChanged) observe(if (applyAdvice) "PASSIVE_VALUE_COMMIT_CHANGED"
         else "PASSIVE_VALUE_COMMIT_WITHHELD_CHANGED")

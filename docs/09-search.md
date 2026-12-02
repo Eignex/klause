@@ -368,7 +368,7 @@ sample. These advisory observations supply no certified bound or pruning authori
 The common objective constant stays in the scope key and is excluded from gain
 subtraction, preserving small gains when the constant exceeds floating precision.
 
-The finite consumer is opt-in through `BacktrackParams.lpDirectionalGains` or
+Variable replacement and exploratory collection are opt-in through `BacktrackParams.lpDirectionalGains` or
 `lp-directional-gains=true`, with LP bounding and branching enabled. Two recent samples
 in each direction permit the geometric mean of the predicted child gains; a zero
 gain in either direction keeps the fallback. Otherwise reduced-cost/fractionality
@@ -398,7 +398,7 @@ the actual variable and matching
 adjacent split committed by search; replacement, retraction and retirement discard
 an unconsumed nomination. Variable commitment rechecks cancellation and current
 LP state after charging its work and before attributing advice, using the existing LP allowance.
-Disabled directional gains collect no history or retained model scope and charge no
+With all directional guidance disabled, the worker collects no history or retained model scope and charges no
 history bookkeeping. Ordinary LP value preferences and reduced-cost scores remain available.
 The bounded selector reads reduced-cost scores by primitive variable ID and kind.
 The ordinary variable is selected before directional candidates are visited. Missing
@@ -419,7 +419,12 @@ creates no LP query, charges constant comparison and commitment work to the LP
 allowance, and checks the current point, scope, solve stamp and cancellation.
 Value nominations and matching committed changes have separate counters from
 variable advice and missing-direction collection. Withheld advice retains ordinary
-value order while paying the same comparison work.
+value order while paying the same comparison work. On discrete working models the
+default finite LP portfolio worker observes ordinary child visits. When both recent
+gains for one child project past the incumbent cutoff and both gains for the other
+project below it, the worker visits the child predicted to improve the incumbent first.
+One changed commitment per compatible LP scope uses this order. A withheld change
+uses the same allowance. A new scope gathers its own observations.
 
 With a finite incumbent cutoff, the same opt-in path can visit an under-observed
 child first to collect missing passive information. It uses a recent positive
