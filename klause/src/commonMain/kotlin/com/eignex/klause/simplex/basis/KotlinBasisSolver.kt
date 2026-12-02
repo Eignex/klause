@@ -587,6 +587,7 @@ internal class KotlinBasisSolver private constructor(
         override val dimension: Int = n
         override val entries: Long = observed.factors.lower.nnz.toLong() +
             observed.ft.upperEntries + observed.ft.transformEntries
+
         // The four triangular solves need only one set of five dimension-sized reach buffers.
         override val additionalWork: Long = 41L * n +
             2L * (observed.factors.lower.nnz.toLong() + observed.factors.upper.nnz) +
