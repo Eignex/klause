@@ -110,7 +110,8 @@ private object FrozenRectangleRepair : BenchSuite {
     override fun plan(request: BenchRequest): List<BenchCase> {
         val p = request.parameters
         val policy = p.getValue("policy")
-        require(policy in setOf("single-release", "adjacent-release", "screen-improve", "screen-target", "target-free", "target-held"))
+        require(policy in setOf("check-center", "single-release", "adjacent-release", "screen-improve",
+            "screen-target", "target-free", "target-held"))
         p["exact-value-order"]?.let {
             require(policy.startsWith("target-") && it in setOf("random", "compact"))
         }
@@ -121,7 +122,9 @@ private object FrozenRectangleRepair : BenchSuite {
         }
         val wall = p.getValue("timeout-ms").toLong()
         require(wall > 0)
-        if (!policy.startsWith("screen-")) require(p.getValue("work-per-trial").toLong() > 0)
+        if (policy != "check-center" && !policy.startsWith("screen-")) {
+            require(p.getValue("work-per-trial").toLong() > 0)
+        }
         val source = p.getValue("problem")
         return p.getValue("seeds").split(',').map(String::toLong).distinct().map { seed ->
             val key = "$source/$seed/0"
@@ -146,25 +149,31 @@ private object FrozenRectangleRepair : BenchSuite {
         val out = context.outputDirectory.toFile().apply { mkdirs() }
         val sources = case.inputs.associate { it.role to LabInputs.path(it, context).toFile() }
         val hashes = sources.mapValues { (_, file) -> sha256(file.readBytes()) }
+        val prep = TimeSource.Monotonic.markNow()
+        val centerBytes = GZIPInputStream(Base64.getDecoder().decode(p.getValue("center")).inputStream()).use {
+            it.readNBytes(128 * 1024 + 1)
+        }
+        require(centerBytes.size <= 128 * 1024 && sha256(centerBytes) == p.getValue("center-sha"))
+        val starting = p.getValue("center-score").toLong()
+        val compiler = requireNotNull(context.worktree).resolve(LabInputs.RUNTIME)
+        val checker = RectEulerPointCheck(context, sources.getValue("model").toPath(), sources.getValue("data").toPath(), compiler)
+        if (p.getValue("policy") == "check-center") {
+            val receipt = checker.point("center", centerBytes.decodeToString(), starting)
+            return BenchResult(case.id, artifacts = context.artifacts("source-check"), details = receipt)
+        }
         val ref = ProblemRef(
             p.getValue("problem"), Format.MINIZINC, ProblemSource.Prepared(sources.getValue("model")),
             Category.OPTIMIZATION, Expected.Unknown, data = ProblemSource.Prepared(sources.getValue("data")),
         )
-        val prep = TimeSource.Monotonic.markNow()
         val runner = MiniZincRunner(timeoutSec = 300)
         val fzn = runner.compileFzn(ref)
         val raw = fzn.readBytes()
         val program = parseFlatZinc(raw.decodeToString())
         val render = OznApplier(runner.outputFile(fzn).readText())
-        val centerBytes = GZIPInputStream(Base64.getDecoder().decode(p.getValue("center")).inputStream()).use {
-            it.readNBytes(128 * 1024 + 1)
-        }
-        require(centerBytes.size <= 128 * 1024 && sha256(centerBytes) == p.getValue("center-sha"))
         val original = program.problem.bake()
         val centerBudget = NodeBudget(1000L)
         val center = seedPoint(program, original, centerBytes.decodeToString(), centerBudget)
         val objective = requireNotNull(program.linearObjective())
-        val starting = p.getValue("center-score").toLong()
         require(objective.evaluateLong(center) == starting)
         val retained = decodeOrders(program, p.getValue("retained"))
         require(retained.all { it.holds(center) })
@@ -290,8 +299,6 @@ private object FrozenRectangleRepair : BenchSuite {
         }
         val elapsed = timer.elapsedNow().inWholeMilliseconds
         val timedOut = guard()
-        val compiler = requireNotNull(context.worktree).resolve(LabInputs.RUNTIME)
-        val checker = RectEulerPointCheck(context, sources.getValue("model").toPath(), sources.getValue("data").toPath(), compiler)
         var sourceCheckedBest = starting
         val checked = improved.map { (path, score) ->
             val receipt = checker.point(path.removeSuffix(".dzn"), out.resolve(path).readText(), score)
