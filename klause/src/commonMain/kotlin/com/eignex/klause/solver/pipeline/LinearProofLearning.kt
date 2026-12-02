@@ -142,19 +142,16 @@ internal class LinearProofLearning(
         val reduced = entry.unchecked ?: return true
         val proof = entry.proof
         val premises = reduced.capture(source, ::pay) ?: return false
-        val shape = 1L + 3L * source.coordinateCount + premises.work
+        val shape = 1L + premises.work + premises.rows.size
         if (!pay(shape, 48L * shape)) return false
         observe("numericalProofLearningScopeChecks")
-        val coordinates = source.coordinates
-        val projection = SourceProofContext(proof.scope, coordinates, premises.rows,
-            source.objective.takeIf { source.affineObjectiveAvailable }, source.objectiveConstant,
-            semantics = source.semantics)
+        val projection = source.projectPremises(proof.scope, premises.rows) ?: return false
         val maxPolls = minOf(4_096L, funding.availableWork / 8L)
         var polls = 0L
         val checking = ExecutionControl { ++polls > maxPolls || !pay(1L) }
         val checked = if (proof.scope.condition.integerRows.isEmpty() &&
             (proof.claim == SourceClaim.Refutation || source.affineObjectiveAvailable) &&
-            coordinates.none { it.kind == SourceCoordinate.Kind.Boolean }) {
+            !projection.hasBooleanCoordinates) {
             // The reduced affine derivation already targets this projection when no substitution is needed.
             observe("numericalProofLearningDirectScopeChecks")
             SourceEvidenceVerifier(projection, maximumSteps = 4_096).verify(

@@ -63,6 +63,28 @@ class LinearProofLearningTest {
     }
 
     @Test
+    fun `checking a reduced refutation should not fund unrelated source coordinates`() {
+        val premise = SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE))
+        val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(one, SourceDerivation.Premise("lower")),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(x, upper = true)),
+        )))
+        val condition = scope.condition.bound(x, zero, upper = true)
+        val original = condition.bound(y, one, upper = false)
+        val work = listOf(0, 40).map { extra ->
+            val coordinates = (2 until 2 + extra).mapTo(linkedSetOf(x, y)) {
+                SourceCoordinate(SourceCoordinate.Kind.Integer, it)
+            }
+            val policy = learning(SourceProofContext(scope, coordinates, mapOf("lower" to premise)))
+            policy.retain(SourceEvidence(scope.copy(condition = original), SourceClaim.Refutation, proof))
+            assertNotNull(policy.find(condition) { null })
+            policy.observations().getValue("numericalProofLearningInfeasibilityScopeWork")
+        }
+
+        assertEquals(work[0], work[1])
+    }
+
+    @Test
     fun `a two sided proof should yield a checked unit under either known side`() {
         val other = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
         val local = SourceProofContext(scope, setOf(x, y, other), mapOf(
