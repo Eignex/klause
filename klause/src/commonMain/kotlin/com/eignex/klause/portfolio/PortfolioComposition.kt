@@ -444,7 +444,8 @@ internal object PortfolioComposition {
     private fun neighbourhoodRank(scenario: PortfolioScenario, facts: ProblemFacts): RosterRank? {
         if (scenario.cores >= scenario.arms || !facts.offersAll(AlnsWorkerConfig.NEEDS)) return null
         val arm = RosterCandidate(ArmRole.NeighbourhoodImprovement) {
-            AlnsWorkerConfig(nodeBudget = scenario.nodeBudget)
+            AlnsWorkerConfig(nodeBudget = scenario.nodeBudget,
+                orientationLp = LpConfig().cappedUnder(scenario.lpCeiling))
         }
         return RosterRank(listOf(arm), repeating = emptyList())
     }

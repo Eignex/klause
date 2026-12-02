@@ -8,6 +8,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSession
 import com.eignex.klause.localsearch.RepairEndpoint
 import com.eignex.klause.localsearch.RepairTrace
+import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.IncumbentBootstrapSearch
@@ -86,6 +87,7 @@ internal class Alns(
     // to LocalSearchParams.pooledIncumbents.
     val pooledIncumbents: IncumbentExchange<Sample, Double>? = null,
     private val literalSweep: DefinitionalSweep? = null,
+    private val orientationLp: LpConfig? = null,
 ) : ResumableOptimizer<LocalSearchParams> {
 
     init {
@@ -230,6 +232,11 @@ internal class Alns(
         private val acceptancePolicy = acceptanceFor?.invoke(bestObj) ?: acceptance
         private var repairSearch: RepairSearch? = null
         private var tracedRepair: RepairTrace.Attempt? = null
+        private val orientationRepair = backtrackParams?.let { repairParams ->
+            val lp = orientationLp ?: return@let null
+            DiffnOrientationRepair(problem, objective, repairParams,
+                repairParams.assumptions.mergedWith(params.assumptions), params.cancellation.lifetimeCancellation(), lp)
+        }
         private var repairOpened = false
         private var closed = false
         private var currentCancellation = params.cancellation
@@ -239,6 +246,7 @@ internal class Alns(
             currentCancellation() || backtrackParams?.cancellation?.invoke() == true
         }
         private var iter = 0
+        private var orientationSlices = 0
 
         init {
             pooled.publish(bestSample, bestObj)
@@ -256,8 +264,8 @@ internal class Alns(
         }
 
         fun finished(params: LocalSearchParams): Boolean =
-            iter >= maxIterations ||
-                params.maxInstructions?.let { telemetry.outerAllowance >= it } == true ||
+            (iter >= maxIterations && !orientationPending()) ||
+                params.maxInstructions?.let { telemetry.chargedRepairs >= it } == true ||
                 params.nodeBudget?.allowance?.movesLeft() == 0L
 
         fun advance(
@@ -266,6 +274,7 @@ internal class Alns(
         ): MinimizeResult.BestFound {
             check(!closed) { "the ALNS neighborhood search is closed" }
             currentCancellation = params.cancellation
+            val orientationInstructions = advanceOrientationRepair(params, onIncumbent)
             var initializationInterrupted = false
             if (!repairOpened && !params.cancellation()) {
                 val started = TimeSource.Monotonic.markNow()
@@ -286,7 +295,7 @@ internal class Alns(
             }
             if (initializationInterrupted) return result()
             val instructionBudget = params.maxInstructions
-            var instructionsUsed = 0L
+            var instructionsUsed = orientationInstructions
             val nodeBudget = params.nodeBudget
 
             while (iter < maxIterations && (instructionBudget == null || instructionsUsed < instructionBudget)) {
@@ -411,6 +420,33 @@ internal class Alns(
             return result()
         }
 
+        private fun orientationPending(): Boolean = orientationSlices < MAX_ORIENTATION_SLICES &&
+            orientationRepair?.pending(bestSample) == true
+
+        private fun advanceOrientationRepair(
+            params: LocalSearchParams,
+            onIncumbent: ((MinimizeResult.BestFound) -> Unit)?,
+        ): Long {
+            val repair = orientationRepair ?: return 0L
+            val exclusive = iter >= maxIterations
+            val allowance = (params.maxInstructions ?: ORIENTATION_SLICE_WORK) / (if (exclusive) 1L else 4L)
+            if (allowance == 0L || params.cancellation()) return 0L
+            pooled.acquire(bestSample, params.cancellation)?.let { sample ->
+                if (adopt(sample, publish = false)) onIncumbent?.invoke(result())
+            }
+            if (!orientationPending()) return 0L
+            orientationSlices++
+            telemetry.orientationAllowance += allowance
+            val started = TimeSource.Monotonic.markNow()
+            val before = repair.nodes
+            val recovered = repair.advance(bestSample, params.cancellation.shorten(if (exclusive) 1.0 else 0.25),
+                (allowance / LS_INSTRUCTIONS_PER_WORK).toLong())
+            telemetry.repairCpNodes += repair.nodes - before
+            telemetry.repairNanos += started.elapsedNow().inWholeNanoseconds
+            if (recovered != null && adopt(recovered)) onIncumbent?.invoke(result())
+            return allowance
+        }
+
         fun result() = MinimizeResult.BestFound(
             sample = bestSample,
             objective = bestObj,
@@ -425,6 +461,7 @@ internal class Alns(
             repairTrace?.finish(tracedRepair, RepairEndpoint.Censored)
             tracedRepair = null
             repairSearch?.close()
+            orientationRepair?.close()
         }
     }
 
@@ -521,7 +558,7 @@ internal class Alns(
             if (sliceInstructions == 0L || token()) return null
             // Finite LNS segments are charged their offered scheduling allowance, independently of inner work.
             if (sliceInstructions != Long.MAX_VALUE) charge(sliceInstructions)
-            val before = telemetry.bootstrapLsMoves + telemetry.outerAllowance
+            val before = telemetry.bootstrapLsMoves + telemetry.chargedRepairs
             try {
                 if (token()) return null
                 if (neighborhood == null) {
@@ -539,7 +576,7 @@ internal class Alns(
                 if (search.finished(params)) return finish(search.result())
                 if (token()) return null
                 val remaining = params.maxInstructions?.let {
-                    (it - telemetry.outerAllowance).coerceAtLeast(0L)
+                    (it - telemetry.chargedRepairs).coerceAtLeast(0L)
                 } ?: Long.MAX_VALUE
                 search.advance(
                     params.copy(cancellation = token, maxInstructions = minOf(sliceInstructions, remaining)),
@@ -555,7 +592,7 @@ internal class Alns(
                 throw failure
             } finally {
                 if (sliceInstructions == Long.MAX_VALUE) {
-                    charge(telemetry.bootstrapLsMoves + telemetry.outerAllowance - before)
+                    charge(telemetry.bootstrapLsMoves + telemetry.chargedRepairs - before)
                 }
             }
         }
@@ -727,19 +764,23 @@ internal class Alns(
         var repairCpNodes = 0L
         var repairLsMoves = 0L
         var outerAllowance = 0L
+        var orientationAllowance = 0L
+        val chargedRepairs: Long get() = outerAllowance + orientationAllowance
         var bootstrapCpMillis = 0L
         var bootstrapLsMillis = 0L
         var repairNanos = 0L
 
         fun snapshot() = AlnsStats(
             bootstrapCpNodes, bootstrapLsMoves, repairCpNodes, repairLsMoves, outerAllowance,
-            bootstrapCpMillis, bootstrapLsMillis, repairNanos / 1_000_000,
+            bootstrapCpMillis, bootstrapLsMillis, repairNanos / 1_000_000, orientationAllowance,
         )
     }
 
     private companion object {
         const val BT_BOOTSTRAP_FRACTION = 0.5
 
+        const val ORIENTATION_SLICE_WORK = 20_000L
+        const val MAX_ORIENTATION_SLICES = 8
         // Bounds the bootstrap on a deadline-free run, where `shorten` cannot bound by time.
         const val BOOTSTRAP_DECISIONS = 50_000L
     }
