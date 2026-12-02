@@ -83,21 +83,21 @@ private val BasisPhaseWork.saturated: Boolean
 internal class BasisOperationMeter {
     private val phases = Array(BasisOperationKind.entries.size) { MutableBasisPhase() }
     private var complete = true
+    private var receipt: BasisOperationWork? = null
 
     fun attempt(kind: BasisOperationKind) {
-        phases[kind.ordinal].attempts = saturatedAdd(phases[kind.ordinal].attempts, 1)
+        phases[kind.ordinal].attempt()
+        receipt = null
     }
 
     fun success(kind: BasisOperationKind, units: Long) {
-        val phase = phases[kind.ordinal]
-        phase.successes = saturatedAdd(phase.successes, 1)
-        phase.units = saturatedAdd(phase.units, units)
+        phases[kind.ordinal].success(units)
+        receipt = null
     }
 
     fun decline(kind: BasisOperationKind, units: Long) {
-        val phase = phases[kind.ordinal]
-        phase.declines = saturatedAdd(phase.declines, 1)
-        phase.units = saturatedAdd(phase.units, units)
+        phases[kind.ordinal].decline(units)
+        receipt = null
     }
 
     fun declineUnknown(kind: BasisOperationKind, units: Long) {
@@ -105,18 +105,16 @@ internal class BasisOperationMeter {
         complete = false
     }
 
-    fun snapshot(): BasisOperationWork = BasisOperationWork(
+    fun snapshot(): BasisOperationWork = receipt ?: BasisOperationWork(
         phase(BasisOperationKind.REFACTORIZATION),
         phase(BasisOperationKind.REPAIR),
         phase(BasisOperationKind.FTRAN),
         phase(BasisOperationKind.BTRAN),
         phase(BasisOperationKind.UPDATE),
         complete,
-    )
+    ).also { receipt = it }
 
-    private fun phase(kind: BasisOperationKind): BasisPhaseWork = phases[kind.ordinal].let {
-        BasisPhaseWork(it.attempts, it.successes, it.units, it.declines)
-    }
+    private fun phase(kind: BasisOperationKind): BasisPhaseWork = phases[kind.ordinal].snapshot()
 }
 
 internal enum class BasisOperationKind {
@@ -127,12 +125,32 @@ internal enum class BasisOperationKind {
     UPDATE,
 }
 
-private class MutableBasisPhase(
-    var attempts: Long = 0,
-    var successes: Long = 0,
-    var declines: Long = 0,
-    var units: Long = 0,
-)
+private class MutableBasisPhase {
+    private var attempts = 0L
+    private var successes = 0L
+    private var declines = 0L
+    private var units = 0L
+    private var receipt: BasisPhaseWork? = null
+
+    fun attempt() {
+        attempts = saturatedAdd(attempts, 1)
+        receipt = null
+    }
+
+    fun success(spent: Long) {
+        successes = saturatedAdd(successes, 1)
+        units = saturatedAdd(units, spent)
+        receipt = null
+    }
+
+    fun decline(spent: Long) {
+        declines = saturatedAdd(declines, 1)
+        units = saturatedAdd(units, spent)
+        receipt = null
+    }
+
+    fun snapshot(): BasisPhaseWork = receipt ?: BasisPhaseWork(attempts, successes, units, declines).also { receipt = it }
+}
 
 internal class BasisWorkMeter {
     private var build: BasisBuildWork? = null
