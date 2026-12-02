@@ -57,7 +57,7 @@ internal class LpBoundTrail(initial: LpExactState) {
         if (token()) return LpBoundBatchResult.Declined(0)
         state.conflict?.let { return LpBoundBatchResult.Conflict(0, it) }
         if (assertions.isEmpty()) return LpBoundBatchResult.Applied(0)
-        if (!state.canProjectWorkingModel(token)) {
+        if (!observeRootPhase("batchProjectionProbe", state.depth) { state.canProjectWorkingModel(token) }) {
             if (token()) return LpBoundBatchResult.Declined(0)
             return assertUnprojectedBounds(assertions, token)
         }
@@ -435,7 +435,7 @@ internal class LpBoundTrail(initial: LpExactState) {
         matrixRevision: Long = state.matrixRevision,
         rows: LpScopedRows = state.rows,
         rowRevision: Long = state.rowRevision,
-    ): LpExactState = LpExactState(
+    ): LpExactState = observeRootPhase("trailSnapshot", state.depth) { LpExactState(
         baseModel,
         assertions,
         scopes,
@@ -447,7 +447,7 @@ internal class LpBoundTrail(initial: LpExactState) {
         rows,
         rowRevision,
         previous = state,
-    ).also { if (matrixRevision == state.matrixRevision) it.inheritProjection(state) }
+    ).also { if (matrixRevision == state.matrixRevision) it.inheritProjection(state) } }
 
     private fun commit(next: LpExactState, token: ExecutionControl): Boolean {
         if (token.admission?.exhausted == true || token.pollStop()) return false

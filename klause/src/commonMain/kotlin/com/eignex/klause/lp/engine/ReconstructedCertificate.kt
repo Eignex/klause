@@ -321,7 +321,11 @@ private fun classifyPointRejection(column: Int, structuralColumns: Int, strictEn
         if (column < structuralColumns) LpPointRejection.COLUMN_BOUND else LpPointRejection.LOGICAL_BOUND
     }
 
-private class ReconstructionRun(private val a: ReconstructionAuthority, private val meter: ReconstructionMeter) {
+private class ReconstructionRun(
+    private val a: ReconstructionAuthority,
+    private val meter: ReconstructionMeter,
+    private val observedDepth: Int = -1,
+) {
     var pointRejection: LpPointRejection? = null
         private set
     var point: ReconstructedPoint? = null
@@ -337,15 +341,17 @@ private class ReconstructionRun(private val a: ReconstructionAuthority, private 
     fun point(candidate: List<BigFraction>, basis: Basis?) {
         meter.phase = ReconstructionPhase.POINT
         meter.pointChecks++
-        val checked = try {
-            val verifier = FixedReconstructionVerifier(a, meter)
-            verifier.point(candidate).also { pointRejection = verifier.pointRejection }
-        } catch (_: ReconstructionOverflow) {
-            meter.verificationRestarts++
-            val verifier = BigReconstructionVerifier(a, meter)
-            verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+        val checked = observeRootPhase("pointExactVerification", observedDepth) {
+            try {
+                val verifier = FixedReconstructionVerifier(a, meter)
+                verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            } catch (_: ReconstructionOverflow) {
+                meter.verificationRestarts++
+                val verifier = BigReconstructionVerifier(a, meter)
+                verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            }
         } ?: return
-        val matches = statusesMatch(checked.coordinates, basis)
+        val matches = observeRootPhase("pointBasisStatusCheck", observedDepth) { statusesMatch(checked.coordinates, basis) }
         meter.step()
         meter.pointSuccesses++
         if (point == null || checked.witness.objective < requireNotNull(point).witness.objective) {
@@ -570,6 +576,7 @@ private fun reconstructCandidates(
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
     val meter = ReconstructionMeter(limits, cancellation)
+    val observedDepth = model.exactState?.depth ?: -1
     var run: ReconstructionRun? = null
     var decline: ReconstructionDecline? = null
     try {
@@ -583,21 +590,25 @@ private fun reconstructCandidates(
                 throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
             }
             validate(meter)
-            ReconstructionAuthority(model, meter).also { inputComplete = true }
+            observeRootPhase("reconstructAuthority", observedDepth) { ReconstructionAuthority(model, meter) }
+                .also { inputComplete = true }
         } finally {
             inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }
-        val current = ReconstructionRun(authority, meter)
+        val current = ReconstructionRun(authority, meter, observedDepth)
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
-            values(meter).mapIndexed { j, value -> meter.fraction(value - authority.origins[j]) }
+            observeRootPhase("pointCandidateConversion", observedDepth) {
+                values(meter).mapIndexed { j, value -> meter.fraction(value - authority.origins[j]) }
+            }
         }
         fun checkPoint() {
             if (x == null) return
             current.point(x, basis)
             if (goal != ReconstructionGoal.POINT || current.point == null) {
-                current.seated(x, basis)?.takeIf { it != x }?.let { current.point(it, basis) }
+                observeRootPhase("pointCandidateSeating", observedDepth) { current.seated(x, basis) }
+                    ?.takeIf { it != x }?.let { current.point(it, basis) }
             }
         }
         if (goal == ReconstructionGoal.POINT) checkPoint()
@@ -646,9 +657,13 @@ private fun reconstructCandidates(
                 previous = denominator
                 if (!repairBasis) meter.attempts++
                 if (x != null) {
-                    reconstructExactVector(x, denominator, meter)?.let { current.point(it, basis) }
+                    observeRootPhase("pointCandidateReconstruction", observedDepth) {
+                        reconstructExactVector(x, denominator, meter)
+                    }?.let { current.point(it, basis) }
                     if (goal != ReconstructionGoal.POINT || current.point == null) {
-                        current.reconstructedSeated(x, basis, denominator)?.let { current.point(it, basis) }
+                        observeRootPhase("pointCandidateReconstructedSeating", observedDepth) {
+                            current.reconstructedSeated(x, basis, denominator)
+                        }?.let { current.point(it, basis) }
                     }
                 }
                 if (y != null && (goal != ReconstructionGoal.POINT || current.point == null)) {
