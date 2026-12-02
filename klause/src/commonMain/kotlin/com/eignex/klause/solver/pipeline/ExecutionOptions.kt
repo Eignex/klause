@@ -450,6 +450,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         val propagationAttribution: ExecutionOption<Boolean> =
             ExecutionOption("propagation-attribution", ValueKind.BOOLEAN)
 
+        internal val integerRowWorkers: ExecutionOption<List<String>> =
+            ExecutionOption("integer-row-workers", ValueKind.LABELS)
+
         /** Retry bounded historical Table explanations. */
         val historicalTableReasons: ExecutionOption<Boolean> =
             ExecutionOption("historical-table-reasons", ValueKind.BOOLEAN)
@@ -667,7 +670,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 lpKnapsackLagrangian, lpComponentSplit, lpBoundMaxPivots, lpAdaptiveWork,
                 lpBranching, lpDirectionalGains, lpDirectionalAdvice,
                 lpVariableShaving, lpPruneHulls, lpRootCuts, pbLearning, integerRowLearning, integerRowAdmission,
-                integerRowReuse, arithmeticLearningWork, arithmeticLearningAllocationBytes,
+                integerRowReuse, arithmeticLearningWork, arithmeticLearningAllocationBytes, integerRowWorkers,
                 propagationAttribution, historicalTableReasons, costAwarePropagation,
                 reasonPreflight, pbObjectiveCutoff,
                 objectiveGuidedValues, variableSelector, valueSelector, seed, dryRunSolver,

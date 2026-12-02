@@ -114,7 +114,13 @@ object PortfolioBuilder {
                     "Integer costs require exact feasibility and closed source bounds.",
             )
         }
-        val residuals = if (scenario.reportLsResiduals) plan.arms.map { it.withLsResiduals() } else plan.arms
+        val selected = scenario.integerRowWorkers?.let { learners ->
+            plan.arms.map { config ->
+                if (config is BacktrackWorkerConfig && config.label !in learners) config.withoutIntegerRows()
+                else config
+            }
+        } ?: plan.arms
+        val residuals = if (scenario.reportLsResiduals) selected.map { it.withLsResiduals() } else selected
         val timed = if (scenario.reportLsPhaseTimes) residuals.map { it.withLsPhaseTimes() } else residuals
         val configs = if (bufferedPublications) timed.map {
             if (it is LocalSearchWorkerConfig) it.withBufferedPublications() else it
