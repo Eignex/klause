@@ -358,7 +358,7 @@ kinds or unnameable atoms withhold a complete-incidence claim.
 ## Integer row learning
 
 `integerRowLearning` is independent of pseudo-Boolean learning. The curated single-core
-CP optimization portfolio enables it on `satOptimized`, `selector-switch` and
+backtrack-only (`cp`) optimization portfolio enables it on `satOptimized`, `selector-switch` and
 `lp-default` for finite integer models whose sources have only mandatory linear
 rows and integer columns. An explicit integer-learning control, recipe pool, arm
 count or source search annotation uses the configured learning mode.

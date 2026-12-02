@@ -685,18 +685,20 @@ private fun FiniteExecutionRequest.admitsAutomaticIntegerRows(
     scenario: PortfolioScenario,
     profile: ProblemProfile,
 ): Boolean {
-    if (objective == null || scenario.engine != EngineMix.BACKTRACK || scenario.cores != 1 ||
+    if (!optimize || objective == null || scenario.engine != EngineMix.BACKTRACK || scenario.cores != 1 ||
         scenario.explicitArms || scenario.arms != PortfolioScenario.DEFAULT_ARMS ||
         scenario.btPool != null || scenario.annotationArm != null || scenario.diagnosticWorkLimit != null ||
         profile.problemClass != ProblemClass.FiniteCp || problem.numBoolVars != 0
+    ) return false
+    if (preparedPlan.sourceIntCount == 0 || preparedPlan.sourceBoolCount != 0 ||
+        preparedPlan.sourceRealCount != 0
     ) return false
     val options = executionOptions.reader()
     if (options[ExecutionOption.integerRowLearning] != null || options[ExecutionOption.integerRowAdmission] != null ||
         options[ExecutionOption.integerRowReuse] != null
     ) return false
     val source = preparedPlan.sourceModel ?: return false
-    return source.numIntVars > 0 && source.numBoolVars == 0 && source.numRealVars == 0 &&
-        source.factors.isNotEmpty() && source.factors.all { it is Linear || it is ExactLinear }
+    return source.factors.isNotEmpty() && source.factors.all { it is Linear || it is ExactLinear }
 }
 
 internal fun clausalDefaultScenario(
