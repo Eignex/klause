@@ -110,6 +110,7 @@ internal class JointLinearRepair(
     private var capacitySeed: Sample? = null
     private var receivedCapacityCenter: CheckedCenter? = null
     private var earlyCapacityCondition: ExactNeighborhoodCondition? = null
+    private var rootCapacityRanking: SourceEvidence? = null
     private val completion = if (params.sourceIncumbentCompletion)
         LinearIncumbentCompletion(budget, incumbentCompletionCheck, sharedCompletions) { stage, count ->
             val key = "jointRepairExternalCompletion$stage"
@@ -568,6 +569,7 @@ internal class JointLinearRepair(
                 return false
             }
             if (stop()) return false
+            if (capacityExchanges && groupedCapacityExchanges) rootCapacityRanking = result.bound
             val guidance = result.advisoryPoint ?: result.relaxedPoint
             rootPoint = guidance
             requireNotNull(selection).guide(guidance)
@@ -685,7 +687,8 @@ internal class JointLinearRepair(
             val cutoff = offer.cutoff
             offer.exchange = LinearCapacityExchange.start(source, offer.seed, cutoff,
                 budget, requireNotNull(incumbentCompletionCheck), checking, capacityGap?.floor(cutoff) ?: cutoff,
-                groupSettings = params.takeIf { groupedCapacityExchanges })
+                groupSettings = params.takeIf { groupedCapacityExchanges },
+                paidRootRanking = rootCapacityRanking.takeIf { offer.resumedQuery })
             if (offer.exchange != null) {
                 observe("jointRepairCapacityOffers")
                 if (offer.resumedQuery) {
@@ -696,7 +699,9 @@ internal class JointLinearRepair(
         }
         val exchange = offer.exchange?.takeUnless { it.finished }
         val previousHits = exchange?.refutationHits ?: 0
+        val rankedBefore = exchange?.usedPaidRootRanking == true
         val sample = exchange?.advance(checking)
+        if (!rankedBefore && exchange?.usedPaidRootRanking == true) observe("jointRepairCapacityPaidRootRanking")
         stages["jointRepairCapacityWork"] = (stages["jointRepairCapacityWork"] ?: 0L) + (funding.spent - before)
         val hits = (exchange?.refutationHits ?: 0) - previousHits
         if (hits > 0) {
@@ -1081,6 +1086,7 @@ internal class JointLinearRepair(
         capacitySeed = null
         receivedCapacityCenter = null
         earlyCapacityCondition = null
+        rootCapacityRanking = null
         relaxationProposal = null
         bootstrapHint = null
         guidedProposal = null

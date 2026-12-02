@@ -35,6 +35,7 @@ internal class LinearCapacityExchange private constructor(
     private val budget: SourceLpBudget,
     private val originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
     private val groupSettings: TheoryParams?,
+    paidRootRanking: SourceEvidence?,
 ) : AutoCloseable {
     private class Pose(val root: Int?, val changes: Set<Int>)
     private class Local(val changes: Set<Int>, val value: BigFraction)
@@ -73,6 +74,7 @@ internal class LinearCapacityExchange private constructor(
     private var active: Probe? = null
     private val groups = ArrayDeque<Group>()
     private var group: GroupProbe? = null
+    private var paidRanking = paidRootRanking
     private var started = false
     private var composing = false
     var finished: Boolean = false
@@ -82,6 +84,8 @@ internal class LinearCapacityExchange private constructor(
     var refutationHits: Int = 0
         private set
     var unsupportedCenter: Boolean = false
+        private set
+    var usedPaidRootRanking: Boolean = false
         private set
 
     fun advance(cancellation: ExecutionControl): Sample? {
@@ -121,6 +125,17 @@ internal class LinearCapacityExchange private constructor(
 
     private fun advanceChecked(checking: ExecutionControl): Sample? {
         while (!checking()) {
+            if (!started && groupSettings != null) {
+                val paid = paidRanking
+                paidRanking = null
+                if (paid != null) {
+                    enlist(paid, source, checking)
+                    if (groups.isNotEmpty() && !checking()) {
+                        started = true
+                        usedPaidRootRanking = true
+                    } else groups.clear()
+                }
+            }
             if (groupSettings != null && started && active == null) return advanceGroups(checking)
             val probe = active ?: next(checking)?.also { active = it } ?: break
             val before = funding.spent
@@ -392,7 +407,8 @@ internal class LinearCapacityExchange private constructor(
         fun start(source: SourceProofContext, seed: Sample, cutoff: BigFraction, budget: SourceLpBudget,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
             stop: ExecutionControl, aspiration: BigFraction = cutoff,
-            groupSettings: TheoryParams? = null): LinearCapacityExchange? {
+            groupSettings: TheoryParams? = null,
+            paidRootRanking: SourceEvidence? = null): LinearCapacityExchange? {
             if (stop() || seed.numBoolVars != 0 || seed.numIntVars !in 2..96 || seed.numRealVars == 0 ||
                 seed.exactReals == null || source.coordinateCount != seed.numIntVars + seed.numRealVars ||
                 source.coordinateCount > 512 || source.premiseCount > 4_096 || !source.linearCoordinatesSupported() ||
@@ -412,7 +428,7 @@ internal class LinearCapacityExchange private constructor(
                 centers[id] = value.signum() != 0
             }
             return LinearCapacityExchange(source, centers, cutoff, aspiration, budget, originalCheck,
-                groupSettings).let { trial ->
+                groupSettings, paidRootRanking).let { trial ->
                 if (stop()) {
                     trial.close()
                     null
