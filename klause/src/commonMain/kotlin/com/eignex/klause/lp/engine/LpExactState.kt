@@ -213,9 +213,7 @@ internal class LpExactState internal constructor(
             val region = if (touched.isEmpty()) {
                 source.model
             } else {
-                val columns = MutableList(baseModel.numVars) { source.model.column(it) }
-                for (j in touched) columns[j] = column(j)
-                source.model.withBoundColumns(columns)
+                source.model.withChangedBoundColumns(touched, ::column)
             }
             model = if (region.objective === baseModel.objective) region else region.withObjective(baseModel.objective)
             if (appended != null) {
@@ -353,10 +351,13 @@ internal class LpExactState internal constructor(
         objectiveRevision == other.objectiveRevision && popRevision == other.popRevision &&
         rowRevision == other.rowRevision && rows.sameAuthority(other.rows)
 
-    internal fun checkChangedBounds(previous: LpExactState, check: (Int) -> Boolean): Boolean? {
-        if (boundPredecessor !== previous.scalarIdentity) return null
-        return changedBounds.all(check)
-    }
+    internal fun checkChangedBounds(previous: LpExactState, stop: ExecutionControl, check: (Int) -> Boolean): Boolean? =
+        when {
+            boundPredecessor === previous.scalarIdentity -> changedBounds.all(check)
+            rows === previous.rows && baseModel.sharesRegion(previous.baseModel) ->
+                model.checkChangedBoundColumns(previous.model, stop, check)
+            else -> null
+        }
 
     internal fun inheritProjection(previous: LpExactState) {
         projection = previous.projection

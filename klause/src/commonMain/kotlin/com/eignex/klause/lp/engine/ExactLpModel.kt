@@ -2,6 +2,8 @@
 
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExact
@@ -163,7 +165,7 @@ internal class ExactLpObjective(
 internal class ExactLpModel private constructor(
     private val matrix: List<List<ExactLpEntry>>,
     private val rightHandSide: List<ExactLpNumber>,
-    private val columns: List<ExactLpColumn>,
+    private val columns: ExactLpBoundColumns,
     private val rows: List<ExactLpRow>,
     val objective: ExactLpObjective,
     validateMatrix: Boolean,
@@ -175,7 +177,7 @@ internal class ExactLpModel private constructor(
         columns: List<ExactLpColumn>,
         rows: List<ExactLpRow>,
         objective: ExactLpObjective,
-    ) : this(matrix.map { it.toList() }, rhs.toList(), columns.toList(), rows.toList(), objective, true)
+    ) : this(matrix.map { it.toList() }, rhs.toList(), ExactLpBoundColumns.copyOf(columns), rows.toList(), objective, true)
     val n: Int get() = matrix.size
     val m: Int get() = rows.size
     val numVars: Int get() = columns.size
@@ -226,8 +228,8 @@ internal class ExactLpModel private constructor(
         return ExactLpModel(
             appendedMatrix,
             rightHandSide + addedRows.map { it.rhs },
-            columns.subList(0, n) + addedColumns.map { it.column } +
-                columns.subList(n, numVars) + addedRows.map { it.logical },
+            ExactLpBoundColumns.copyOf(columns.subList(0, n) + addedColumns.map { it.column } +
+                columns.subList(n, numVars) + addedRows.map { it.logical }),
             rows + addedRows.map { it.metadata },
             objective.withCosts(
                 List(n) { objective.cost(it) } + addedColumns.map { it.cost } +
@@ -257,7 +259,7 @@ internal class ExactLpModel private constructor(
         return ExactLpModel(
             matrix,
             if (rhs === rightHandSide) rightHandSide else rhs.toList(),
-            if (columns === this.columns) this.columns else columns.toList(),
+            ExactLpBoundColumns.copyOf(columns),
             if (rows === this.rows) this.rows else rows.toList(),
             objective,
             false,
@@ -269,6 +271,16 @@ internal class ExactLpModel private constructor(
     // bound trail derives a state per search push this way; [copy]'s exact linear-time checks would cost every push.
     fun withBoundColumns(columns: List<ExactLpColumn>): ExactLpModel {
         require(columns.size == numVars)
+        return withBoundColumns(ExactLpBoundColumns.copyOf(columns))
+    }
+
+    fun withChangedBoundColumns(touched: Set<Int>, replacement: (Int) -> ExactLpColumn): ExactLpModel =
+        withBoundColumns(columns.replace(touched, replacement))
+
+    fun checkChangedBoundColumns(previous: ExactLpModel, stop: ExecutionControl, accept: (Int) -> Boolean): Boolean =
+        columns.checkChanged(previous.columns, stop, accept)
+
+    private fun withBoundColumns(columns: ExactLpBoundColumns): ExactLpModel {
         return ExactLpModel(matrix, rightHandSide, columns, rows, objective, false, reconstructionMatrix).also {
             it.storageCache = layoutStorage
         }
@@ -308,7 +320,7 @@ internal class ExactLpModel private constructor(
         } else {
             objective.withConstant(ExactLpNumber.of(constant))
         }
-        return ExactLpModel(matrix, rhs.toList(), columns.toList(), rows, nextObjective, false,
+        return ExactLpModel(matrix, rhs.toList(), ExactLpBoundColumns.copyOf(columns), rows, nextObjective, false,
             reconstructionMatrix).also {
             it.storageCache = layoutStorage
         }
@@ -398,7 +410,61 @@ internal class ExactLpModel private constructor(
             columns: List<ExactLpColumn>,
             rows: List<ExactLpRow>,
             objective: ExactLpObjective,
-        ): ExactLpModel = ExactLpModel(matrix, rhs, columns, rows, objective, validateMatrix = true)
+        ): ExactLpModel = ExactLpModel(matrix, rhs, ExactLpBoundColumns.copyOf(columns), rows, objective,
+            validateMatrix = true)
+    }
+}
+
+private class ExactLpBoundColumns private constructor(
+    private val blocks: Array<Array<ExactLpColumn>>,
+    override val size: Int,
+) : AbstractList<ExactLpColumn>(), RandomAccess {
+    override fun get(index: Int): ExactLpColumn {
+        if (index !in 0 until size) throw IndexOutOfBoundsException("column $index")
+        return blocks[index / BLOCK_LENGTH][index % BLOCK_LENGTH]
+    }
+
+    fun replace(touched: Set<Int>, value: (Int) -> ExactLpColumn): ExactLpBoundColumns {
+        val next = blocks.copyOf()
+        for (index in touched) {
+            val block = index / BLOCK_LENGTH
+            val offset = index % BLOCK_LENGTH
+            val column = value(index)
+            if (blocks[block][offset] === column) continue
+            if (next[block] === blocks[block]) next[block] = blocks[block].copyOf()
+            next[block][offset] = column
+        }
+        return ExactLpBoundColumns(next, size)
+    }
+
+    fun checkChanged(previous: ExactLpBoundColumns, stop: ExecutionControl, accept: (Int) -> Boolean): Boolean {
+        require(size == previous.size)
+        for (block in blocks.indices) {
+            stop.charge(1L)
+            if (stop.pollStop()) return false
+            val current = blocks[block]
+            val prior = previous.blocks[block]
+            if (current === prior) continue
+            for (offset in current.indices) {
+                stop.charge(1L)
+                if (stop.pollStop()) return false
+                if (current[offset] !== prior[offset] && !accept(block * BLOCK_LENGTH + offset)) return false
+            }
+        }
+        return !stop()
+    }
+
+    companion object {
+        private const val BLOCK_LENGTH = 64
+
+        fun copyOf(columns: List<ExactLpColumn>): ExactLpBoundColumns {
+            if (columns is ExactLpBoundColumns) return columns
+            val blockCount = columns.size / BLOCK_LENGTH + if (columns.size % BLOCK_LENGTH == 0) 0 else 1
+            return ExactLpBoundColumns(Array(blockCount) { block ->
+                val start = block * BLOCK_LENGTH
+                Array(minOf(BLOCK_LENGTH, columns.size - start)) { columns[start + it] }
+            }, columns.size)
+        }
     }
 }
 
