@@ -474,6 +474,23 @@ class LinearReliabilityBranchingTest {
     }
 
     @Test
+    fun `a checked complementary pair should guide an unpriced source order split`() {
+        for (checked in listOf(false, true)) {
+            val policy = policy()
+            val onePair: LinearDirectionalProbe = { _, _, _, _, report ->
+                report(LpProbeMetrics(32L, 70_000L, 2, gainSample = LpProbeGainSample(0, high, checked)))
+                report(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.CANCELLED))
+                null
+            }
+            policy.beginObservation()
+
+            val advice = policy.recommend(candidates, onePair)
+
+            assertEquals(candidates[1].takeIf { checked }, advice?.candidate)
+        }
+    }
+
+    @Test
     fun `a checked reference should admit a challenger after a partial pair probe`() {
         val policy = policy()
         val baseline = candidates[0]

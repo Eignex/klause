@@ -153,6 +153,7 @@ internal class LinearReliabilityBranching(
         val fromReferenceProbe: Boolean,
         val fromFirstChild: Boolean,
         val fromCheckedChallenger: Boolean,
+        val fromScopedProbePair: Boolean = false,
     )
 
     private val history = MutableIntObjectMap<History>()
@@ -273,6 +274,7 @@ internal class LinearReliabilityBranching(
         var fromSideProbe = false
         var fromReferenceProbe = false
         var fromCheckedChallenger = false
+        var scopedChallenger: LinearFractionalCoordinate? = null
         fun corroborateSide(probe: LinearSideProbe) {
             val candidate = measureSide(candidates, baselineForecast, bestForecast != null, probe) ?: return
             recommendationOrigin = "RecommendationsAfterSideProbe"
@@ -308,7 +310,12 @@ internal class LinearReliabilityBranching(
                         val gains = measurement.pairs
                         for (index in 0 until minOf(gains.size, wanted.size)) {
                             val candidate = wanted[index]
-                            if (retainProbe(candidate.first, fraction(candidate), gains[index])) {
+                            val gain = gains[index]
+                            if (candidate !== baseline && measurement.checked(index) &&
+                                gain.down.isFinite() && gain.down > 0.0 && gain.up.isFinite() && gain.up > 0.0) {
+                                scopedChallenger = candidate
+                            }
+                            if (retainProbe(candidate.first, fraction(candidate), gain)) {
                                 refreshForecast(candidate)
                             }
                         }
@@ -342,6 +349,13 @@ internal class LinearReliabilityBranching(
         }
         trace?.invoke("BaselineAfter", if (baselineForecast == null) 0L else 1L)
         best?.let { trace?.invoke("ChallengerAfter", it.first.id.toLong()) }
+        val local = scopedChallenger
+        if (local != null && baselineForecast == null && !fromCheckedChallenger && pay(1L, 64L)) {
+            // A complete checked pair provides a local fallback when the source-order choice is unpriced.
+            trace?.invoke("ScopedProbeChallenger", local.first.id.toLong())
+            observe("RecommendationsFromScopedProbePair", 1L)
+            return Recommendation(local, false, false, false, false, fromScopedProbePair = true)
+        }
         val selected = bestForecast ?: return null
         if ((!fromCheckedChallenger && !selected.separatedFrom(baselineForecast)) || cancellation()) return null
         trace?.invoke("Separated", 1L)
@@ -468,7 +482,11 @@ internal class LinearReliabilityBranching(
         return result == Corroboration.Accepted
     }
 
-    private class Measurement(val pairs: List<LpDirectionalGain>, val firstChild: LpProbeFirstChild? = null)
+    private class Measurement(
+        val pairs: List<LpDirectionalGain>, private val checkedPairs: Int, val firstChild: LpProbeFirstChild? = null,
+    ) {
+        fun checked(index: Int): Boolean = (checkedPairs and (1 shl index)) != 0
+    }
 
     private fun measure(
         candidates: List<LinearFractionalCoordinate>,
@@ -483,6 +501,7 @@ internal class LinearReliabilityBranching(
         var charged = 0L
         var solveWork = 0L
         var completedChildren = 0
+        var checkedPairs = 0
         var receipt = 0
         var stopAfterPair = false
         var decline: LpProbeDecline? = null
@@ -511,6 +530,7 @@ internal class LinearReliabilityBranching(
                     observe("ProbeExactComplementaryPairs", 1L)
                 }
                 if (it.candidate == partial.size) {
+                    if (it.checked) checkedPairs = checkedPairs or (1 shl it.candidate)
                     partial.add(it.gain)
                     if (partial.size < candidates.size && childAllowance - charged < solveWork) {
                         stopAfterPair = true
@@ -526,11 +546,11 @@ internal class LinearReliabilityBranching(
             }
         }
         if (token()) return@fundedProbe null
-        if (complete != null) return@fundedProbe Measurement(complete)
+        if (complete != null) return@fundedProbe Measurement(complete, checkedPairs)
         if (stopAfterPair) {
             // Another two-candidate batch would have the same fixed work grant.
             if (coldBootstrap) coldBootstrapAvailable = false else twoCandidateProbeAvailable = false
-            return@fundedProbe Measurement(partial)
+            return@fundedProbe Measurement(partial, checkedPairs)
         }
         if (decline == LpProbeDecline.ALLOWANCE && coldBootstrap) {
             coldBootstrapAvailable = false
@@ -543,9 +563,9 @@ internal class LinearReliabilityBranching(
         when (decline) {
             LpProbeDecline.ALLOWANCE -> {
                 val sample = firstChild?.takeIf { it.candidate == partial.size }
-                if (sample == null && partial.isEmpty()) null else Measurement(partial, sample)
+                if (sample == null && partial.isEmpty()) null else Measurement(partial, checkedPairs, sample)
             }
-            LpProbeDecline.CHILD -> partial.takeIf { it.isNotEmpty() }?.let { Measurement(it) }
+            LpProbeDecline.CHILD -> partial.takeIf { it.isNotEmpty() }?.let { Measurement(it, checkedPairs) }
             else -> null
         }
     }
