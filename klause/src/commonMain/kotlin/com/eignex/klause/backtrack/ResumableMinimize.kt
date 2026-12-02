@@ -219,6 +219,8 @@ internal class ResumableMinimize(
     private var leafSearchWork = 0L
     private var installationPropagationWork = 0L
     private var stripEnergyWork = 0L
+    private val scopedSearch = rebindable && deferredInstallation
+    private var installationWorkAllowance: (() -> Long)? = null
     internal val lpWork: Long
         get() = (if (::lpEngine.isInitialized) lpEngine.totalSolveWork() else 0L) + sink.lp.standaloneWork + leafSearchWork
     private val slice = SliceBudget(
@@ -721,8 +723,11 @@ internal class ResumableMinimize(
             LpEngine(
                 problem, objective, params.lpParams(), sink, slackContext(), deferred = true,
                 rootPointObserver = params.branchObserver as? LpRootPointObserver,
+                scopedSearch = scopedSearch,
                 nodeWorkAllowance = {
-                    if (pausable && !preparationPending && externalCutoff().isFinite()) {
+                    if (scopedSearch) {
+                        installationWorkAllowance?.invoke() ?: slice.remainingLpWork(reserveNodes = 1L)
+                    } else if (pausable && !preparationPending && externalCutoff().isFinite()) {
                         slice.remainingLpWork()
                     } else
                         null
@@ -824,9 +829,17 @@ internal class ResumableMinimize(
         globalToken = stop
         val before = work
         var steps = 0L
-        while (!repairInstalled && steps < allowance && work - before < allowance - steps && !stop()) {
-            advanceInstallation()
-            steps++
+        installationWorkAllowance = {
+            ((allowance - steps - (work - before)).coerceAtLeast(0L))
+                .coerceAtMost(Long.MAX_VALUE / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
+        }
+        try {
+            while (!repairInstalled && steps < allowance && work - before < allowance - steps && !stop()) {
+                advanceInstallation()
+                steps++
+            }
+        } finally {
+            installationWorkAllowance = null
         }
         return steps
     }
@@ -1429,6 +1442,12 @@ internal class ResumableMinimize(
 
     private fun firstRunWorkBody(): MinimizeResult.WithSample? {
         rootLayoutPending = false
+        if (scopedSearch) {
+            // The traversal's node LP reads the rebound trail. The source-root primal owners have
+            // their own assumptions and allowance, so a private scope has no use for those owners.
+            rootLayoutPending = !lpEngine.prepareRootLayout(runEndToken(), runToken(includeSlice = true))
+            return null
+        }
         if (initialCandidate == null && pausable && !rebindable && externalShared && restart === NoRestartSchedule) {
             params.pooledIncumbents?.current()?.takeIf { it.version > initialPoolVersion }?.let {
                 initialPoolVersion = it.version

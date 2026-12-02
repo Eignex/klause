@@ -143,7 +143,6 @@ internal class ConnectedDiffnRepair(
         val preset = BacktrackPresets.conflictDriven(randomSeed = params.randomSeed)
         return source.openRepair(objective, preset.copy(
             lpConfig = lp,
-            lpPlan = preset.lpPlan.copy(lbTreeSearch = true),
             nodeBudget = decisions,
             toleranceCheck = params.toleranceCheck,
         ), deferredPreparation = true)

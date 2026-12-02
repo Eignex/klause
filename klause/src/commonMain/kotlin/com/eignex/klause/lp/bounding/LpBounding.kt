@@ -131,15 +131,25 @@ internal fun LpEngine.solveNode(
     cancellation: ExecutionControl,
     continuationWorkAllowance: (() -> Long?)? = null,
 ): Pair<LpSolver, FloatLpResult?>? {
+    val scopedAllowance = this::scopedNodeAllowance
+    scopedAllowance()?.let { work ->
+        propagator.resetSolveMetrics()
+        if (work == 0L) return null
+    }
     nodeUsesTrail = cpAdapter.currentModel === model
-    if (nodeUsesTrail) return propagator.solveFloat(warm, cancellation, continuationWorkAllowance)
+    if (nodeUsesTrail) return propagator.solveFloat(
+        warm, cancellation, continuationWorkAllowance, queryAllowance = scopedAllowance,
+        preparationAllowance = scopedAllowance,
+    )
     model.authoritativeModel()?.let { exact ->
         nodeUsesTrail = true
         cpAdapter.localModel()
         if (!propagator.install(model, exact)) return null
-        return propagator.solveFloat(warm, cancellation, continuationWorkAllowance)
+        return propagator.solveFloat(warm, cancellation, continuationWorkAllowance, queryAllowance = scopedAllowance,
+            preparationAllowance = scopedAllowance)
     }
     noteNodeOverhead(model.extent() * LpNodeOverhead.SETUP)
+    if (scopedAllowance() == 0L) return null
     val fresh = newPersistentLpSolver(
         model,
         cancellation,
@@ -404,7 +414,7 @@ internal fun LpEngine.sparseSafePrune(
             spread.rowRatio,
         )
     }
-    if (!numericalDeductions && model.rowStrict.any { it }) {
+    if (!numericalDeductions && scopedNodeAllowance() == null && model.rowStrict.any { it }) {
         strictSourcePrune(relaxation, session, bound, sink, cancellation, learn)?.let { return it }
     }
     val attempted = solveNode(model, warm, cancellation)
@@ -777,6 +787,7 @@ internal fun LpEngine.sparseCertifiedPrune(
     if (relaxation.model.n == 0 && relaxation.model.m == 0) return LpNodeOutcome(false, null)
     sink.lp.observeSolve()
     noteNodeOverhead(relaxation.model.extent() * LpNodeOverhead.SETUP)
+    if (scopedNodeAllowance() == 0L) return LpNodeOutcome(false, null)
     val recoverySimplex = dualSimplex(
         relaxation.model, cancellation, workLimit = nodeQueryWorkBudget() ?: nodeWorkBudget(),
     )
