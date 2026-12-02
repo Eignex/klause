@@ -538,6 +538,7 @@ private fun executePortfolio(
                 "portfolio-proof-share", "portfolio-proof-workers", "portfolio-lp-start", "portfolio-probes",
                 "boolean-proof-tasks", "companion-admission", "companion-repair", "portfolio-publications",
                 "source-capacity-branch-guidance", "source-joint-capacity-poses", "source-joint-mixed-residual",
+                "source-joint-mixed-residual-proof-only",
             ),
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
