@@ -230,11 +230,13 @@ internal class LinearAuthorityTraversal(
 
     fun frontierRank(): BigFraction? {
         val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
-        return path.mapNotNull { (_, node) ->
+        var best: BigFraction? = null
+        for ((_, node) in path) {
             val claim = (node.coveredBound ?: node.result?.bound ?: node.partialBound)?.claim as? SourceClaim.Bound
-            val value = (claim?.value as? SourceValue.Rational)?.value
-            if (minimizes) value else value?.negated()
-        }.reduceOrNull { left, right -> if (left >= right) left else right }
+            val value = (claim?.value as? SourceValue.Rational)?.value ?: continue
+            if (best == null || if (minimizes) value > best else value < best) best = value
+        }
+        return if (minimizes) best else best?.negated()
     }
 
     fun updateGlobalBound() {
@@ -686,8 +688,9 @@ internal class LinearAuthorityTraversal(
     private fun closeInheritedBound(): Boolean {
         val standing = incumbent()?.second ?: return false
         val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
-        for ((_, ancestor) in path.dropLast(1).asReversed()) {
+        for (index in path.lastIndex - 1 downTo 0) {
             if (cancellation()) return false
+            val ancestor = path[index].second
             val inherited = ancestor.coveredBound ?: ancestor.result?.bound ?: ancestor.partialBound ?: continue
             val claim = inherited.claim as? SourceClaim.Bound ?: continue
             val value = (claim.value as? SourceValue.Rational)?.value ?: continue
