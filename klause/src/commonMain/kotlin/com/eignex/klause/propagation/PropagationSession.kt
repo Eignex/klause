@@ -977,9 +977,14 @@ class PropagationSession private constructor(
         state.arithmeticLearningLimits = ArithmeticLearningLimits(workLimit, allocationBytes)
     }
 
-    internal fun configureIntegerRowAdmission(enabled: Boolean, reuse: Boolean = true) {
+    internal fun configureIntegerRowAdmission(
+        enabled: Boolean,
+        reuse: Boolean = true,
+        reuseWorkMultiplier: Int? = null,
+    ) {
         state.integerRowAdmission = enabled
         state.integerRowReuse = reuse
+        state.integerRowReuseWorkMultiplier = reuseWorkMultiplier
     }
 
     /** Enable exact mandatory integer-row learning for subsequent finite conflicts. */
@@ -996,11 +1001,12 @@ class PropagationSession private constructor(
         lbd: Int,
         captureAttachment: Boolean = false,
         origin: IntegerRowOrigin = IntegerRowOrigin.Original,
+        largestOriginalScan: Int = row.variables.size,
     ): PropagationResult =
         registerAndPropagate(base = state.undoTop, attachmentStage = if (captureAttachment) "row" else null) {
             val before = state.work
             try {
-                state.addLearnedIntegerRow(row, lbd, origin)
+                state.addLearnedIntegerRow(row, lbd, origin, largestOriginalScan)
             } finally {
                 state.integerRowAttachmentWork += state.work - before
             }
@@ -1010,7 +1016,8 @@ class PropagationSession private constructor(
         val publicationBase = state.undoTop
         val capture = state.arithmeticLearningTrace?.beginIntegerAttachment(state, decisionLevel) == true
         if (state.integerRowAdmission) {
-            val result = addLearnedIntegerRow(learned.row, learned.lbd, capture, learned.origin)
+            val result = addLearnedIntegerRow(learned.row, learned.lbd, capture, learned.origin,
+                learned.largestOriginalScan)
             if (result is PropagationResult.Unsat || fixpointCancelled) return result
         } else {
             state.integerRowAdmissionsDeclined++
@@ -1441,6 +1448,7 @@ class PropagationSession private constructor(
             "learningIntegerAnalysisWork" to it.integerRowAnalysisWork,
             "learningIntegerRetainedSeedUses" to it.integerRowRetainedSeedUses,
             "learningIntegerRetainedEndpointUses" to it.integerRowRetainedEndpointUses,
+            "learningIntegerReuseWorkDeclines" to it.integerRowReuseWorkDeclines,
             "learningIntegerAttachmentWork" to it.integerRowAttachmentWork,
             "learningIntegerPropagationWork" to it.integerRowPropagationWork,
             "learningIntegerPostInitialFires" to it.integerRowPostInitialFires,

@@ -34,10 +34,12 @@ internal class IntegerSourceRow private constructor(
     private val retained: IntegerConflictRow?,
     private val wide: WideLinearPropagator?,
     val guard: Int,
+    val largestOriginalScan: Int,
 ) {
-    constructor(linear: LinearPropagator, guard: Int = Lit.NONE) : this(linear, null, null, guard)
-    constructor(row: IntegerConflictRow) : this(null, row, null, row.guard)
-    constructor(wide: WideLinearPropagator, guard: Int = Lit.NONE) : this(null, null, wide, guard)
+    constructor(linear: LinearPropagator, guard: Int = Lit.NONE) : this(linear, null, null, guard, linear.vars.size)
+    constructor(row: IntegerConflictRow, largestOriginalScan: Int) :
+        this(null, row, null, row.guard, largestOriginalScan)
+    constructor(wide: WideLinearPropagator, guard: Int = Lit.NONE) : this(null, null, wide, guard, wide.vars.size)
     val identity: Any get() = linear ?: wide ?: checkNotNull(retained)
     val op: LinearOp get() = linear?.op ?: wide?.op ?: LinearOp.LE
     val variables: IntArray get() = linear?.vars ?: wide?.vars ?: checkNotNull(retained).variables
@@ -79,7 +81,7 @@ internal class GuardedIntegerSource(
             val retained = state.factorAt(factorId) as? LearnedIntegerPropagator
                 ?: return decline("not-arithmetic", factorId)
             if (!state.integerGuardTrueAt(retained.row.guard, trail)) return decline("guard-history", factorId)
-            return IntegerSourceRow(retained.row)
+            return IntegerSourceRow(retained.row, retained.largestOriginalScan)
         }
         if (factorId !in 0 until state.baseFactorCount) return decline("not-original", factorId)
         budget.spend(state.factorIntVars(factorId).size.toLong() + 1)

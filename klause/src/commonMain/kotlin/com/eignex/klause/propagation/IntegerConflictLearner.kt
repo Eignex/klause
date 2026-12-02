@@ -63,11 +63,13 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val retainedSeed = factorId >= state.baseFactorCount
         if (retainedSeed) state.integerRowRetainedSeedUses++
         var retainedEndpoint = false
+        var largestOriginalScan = source.largestOriginalScan
         val used = mutableSetOf<Pair<Int, Int>>()
         while (true) {
             budget.spend()
             val event = reason(row, used) ?: return decline("no-qualified-endpoint")
             retainedEndpoint = retainedEndpoint || event.retained
+            largestOriginalScan = maxOf(largestOriginalScan, event.largestOriginalScan)
             budget.spend(bytes = 48)
             used.add(event.key)
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
@@ -83,6 +85,13 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             state.arithmeticLearningTrace?.record("integer.assertion", target.toLong(), trail.toLong(),
                 if (asserts) 1 else 0)
             if (!asserts) continue
+            val multiplier = state.integerRowReuseWorkMultiplier
+            if (multiplier != null && (retainedSeed || retainedEndpoint) &&
+                row.variables.size > largestOriginalScan.toLong() * multiplier
+            ) {
+                state.integerRowReuseWorkDeclines++
+                return decline("unfunded-retained-row-propagation")
+            }
             val metadataSize = row.variables.size.toLong() + fallback.decisionLevels.size
             budget.spend(work = metadataSize * (Long.SIZE_BITS - metadataSize.countLeadingZeroBits()),
                 bytes = metadataSize * 40)
@@ -99,7 +108,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 retainedEndpoint -> IntegerRowOrigin.RetainedEndpoint
                 else -> IntegerRowOrigin.Original
             }
-            return ConflictAnalyzer.AnalysisResult.LearnedIntegerRow(row, target, levels.size, levels, fallback, origin)
+            return ConflictAnalyzer.AnalysisResult.LearnedIntegerRow(row, target, levels.size, levels, fallback,
+                origin, largestOriginalScan)
         }
     }
 
@@ -290,7 +300,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         if (retained) state.integerRowRetainedEndpointUses++
         state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
             marker[2].toLong(), if (roundedReason) 1L else 0L)
-        return BoundEvent(sourceRow, marker[2], key, combination, retained)
+        return BoundEvent(sourceRow, marker[2], key, combination, retained, source.largestOriginalScan)
     }
 
     private class BoundEvent(
@@ -299,5 +309,6 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val key: Pair<Int, Int>,
         val combination: IntegerConflictRow,
         val retained: Boolean,
+        val largestOriginalScan: Int,
     )
 }

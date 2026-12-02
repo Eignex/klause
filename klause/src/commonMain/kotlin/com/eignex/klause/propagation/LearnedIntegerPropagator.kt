@@ -32,6 +32,7 @@ internal class LearnedIntegerPropagator(
     val row: IntegerConflictRow,
     admissionState: PropagationState? = null,
     private val origin: IntegerRowOrigin = IntegerRowOrigin.Original,
+    val largestOriginalScan: Int = row.variables.size,
 ) : LearnedPropagator {
     // Admission owns this propagator, so its cache owner can unlink it without scanning other rows.
     internal var retentionSlot = -1
