@@ -15,6 +15,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.minus
@@ -51,7 +52,7 @@ internal class GuardedIntegerSource(
     private val state: PropagationState,
     private val budget: ArithmeticLearningBudget = ArithmeticLearningBudget(state),
 ) {
-    private val validated = mutableMapOf<Int, IntegerSourceRow>()
+    private var validated: MutableIntObjectMap<IntegerSourceRow>? = null
 
     private fun decline(cause: String, factorId: Int): Nothing? {
         state.arithmeticLearningTrace?.record("integer.source-decline.$cause", factorId.toLong())
@@ -63,12 +64,13 @@ internal class GuardedIntegerSource(
         if (forBoundReason && factorId in 0 until state.baseFactorCount && state.problem.factors[factorId] is Element) {
             return decline("element-support-reason", factorId)
         }
-        validated[factorId]?.let {
+        validated?.get(factorId)?.let {
             return if (state.integerGuardTrueAt(it.guard, trail)) it else decline("guard-history", factorId)
         }
         val source = discover(factorId, trail, forBoundReason) ?: return null
         budget.spend(bytes = 80)
-        validated[factorId] = source
+        val cache = validated ?: MutableIntObjectMap<IntegerSourceRow>(4).also { validated = it }
+        cache.put(factorId, source)
         return source
     }
 

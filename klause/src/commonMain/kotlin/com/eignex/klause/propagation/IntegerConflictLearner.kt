@@ -3,6 +3,9 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.LongHashSet
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.abs
@@ -12,8 +15,9 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     private val budget = ArithmeticLearningBudget(state)
     private val initialWork = state.work
     private val sources = GuardedIntegerSource(state, budget)
-    private val normalized = mutableMapOf<Pair<Any, Boolean>, IntegerConflictRow?>()
-    private val eagerMarkers = mutableMapOf<Pair<Int, Boolean>, IntArray?>()
+    private val normalizedLower = mutableMapOf<Any, IntegerConflictRow?>()
+    private var normalizedUpper: MutableMap<Any, IntegerConflictRow?>? = null
+    private var eagerMarkers: MutableIntObjectMap<IntArray>? = null
 
     fun learn(
         factorId: Int,
@@ -61,12 +65,13 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         state.arithmeticLearningTrace?.row("integer.seed-row", row, state)
         if (row.minimum(state, budget = budget) <= row.bound) return decline("seed-not-conflicting")
         if (factorId >= state.baseFactorCount) state.integerRowRetainedSeedUses++
-        val used = mutableSetOf<Pair<Int, Int>>()
+        var used: LongHashSet? = null
         while (true) {
             budget.spend()
             val event = reason(row, used) ?: return decline("no-qualified-endpoint")
             budget.spend(bytes = 48)
-            used.add(event.key)
+            val usedEndpoints = used ?: LongHashSet(4).also { used = it }
+            usedEndpoints.add(event.key)
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
             row = event.combination.reduced(state, budget = budget) ?: event.combination
             if (row.minimum(state, budget = budget) <= row.bound) return decline("combination-lost-conflict")
@@ -95,8 +100,11 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     }
 
     private fun normalizedSource(source: IntegerSourceRow, useLo: Boolean): IntegerConflictRow? {
-        val key = source.identity to useLo
-        if (normalized.containsKey(key)) return normalized[key]
+        val normalized = if (useLo) normalizedLower else
+            normalizedUpper ?: mutableMapOf<Any, IntegerConflictRow?>().also { normalizedUpper = it }
+        val key = source.identity
+        normalized[key]?.let { return it }
+        if (normalized.containsKey(key)) return null
         budget.spend(bytes = 80)
         val row = source.row(useLo, budget)
         normalized[key] = row
@@ -109,7 +117,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         forBoundReason: Boolean = false,
     ): IntegerSourceRow? = sources.source(factorId, trail, forBoundReason)
 
-    private fun reason(row: IntegerConflictRow, used: Set<Pair<Int, Int>>): BoundEvent? {
+    private fun reason(row: IntegerConflictRow, used: LongHashSet?): BoundEvent? {
         var candidates: LongArray? = null
         var count = 0
         for (index in row.variables.indices) {
@@ -119,8 +127,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             val factorId = if (lower) state.intMinReason[variable] else state.intMaxReason[variable]
             if (!state.hasIntegerArithmeticSource(factorId)) continue
             val trail = endpointTrail(variable, lower, factorId) ?: continue
-            val key = variable to if (lower) trail else trail.inv()
-            if (key in used) continue
+            if (used?.contains(endpointKey(variable, lower, trail)) == true) continue
             val priorities = candidates ?: run {
                 budget.spend(bytes = row.variables.size.toLong() * Long.SIZE_BYTES)
                 LongArray(row.variables.size).also { candidates = it }
@@ -171,8 +178,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             return recorded[2]
         }
         budget.spend(bytes = 48)
-        val key = variable to lower
-        if (eagerMarkers.containsKey(key)) return eagerMarkers[key]?.get(2)
+        val key = if (lower) variable else variable.inv()
+        eagerMarkers?.get(key)?.let { return it.getOrNull(2) }
         return eagerEndpointTrail(variable, lower)
     }
 
@@ -182,11 +189,12 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val recorded = if (lower) state.intMinAntecedents[variable] else state.intMaxAntecedents[variable]
         if (isLazyReason(recorded)) return recorded
         if (recorded == null) return null
-        val key = variable to lower
-        if (eagerMarkers.containsKey(key)) return eagerMarkers[key]
+        val key = if (lower) variable else variable.inv()
+        eagerMarkers?.get(key)?.let { return it.takeIf { cached -> cached.isNotEmpty() } }
         budget.spend(bytes = 96)
         val marker = eagerEndpoint(variable, lower, trail)
-        eagerMarkers[key] = marker
+        val cache = eagerMarkers ?: MutableIntObjectMap<IntArray>(4).also { eagerMarkers = it }
+        cache.put(key, marker ?: emptyIntArray())
         return marker
     }
 
@@ -227,7 +235,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val marker = endpointMarker(row, index, trail) ?: return null
         state.arithmeticLearningTrace?.marker(variable, lower, marker)
         val factorId = marker[1]
-        val key = variable to if (lower) marker[2] else marker[2].inv()
+        val key = endpointKey(variable, lower, marker[2])
         val source = sourceFactor(factorId, marker[2], forBoundReason = true)
         if (source == null) {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.source", factorId.toLong())
@@ -283,10 +291,15 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         return BoundEvent(sourceRow, marker[2], key, combination)
     }
 
+    private fun endpointKey(variable: Int, lower: Boolean, trail: Int): Long {
+        val signedTrail = if (lower) trail else trail.inv()
+        return (variable.toLong() shl Int.SIZE_BITS) or (signedTrail.toLong() and 0xFFFF_FFFFL)
+    }
+
     private class BoundEvent(
         val row: IntegerConflictRow,
         val trail: Int,
-        val key: Pair<Int, Int>,
+        val key: Long,
         val combination: IntegerConflictRow,
     )
 }
