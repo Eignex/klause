@@ -240,9 +240,7 @@ internal class FiniteNumericalCompanions private constructor(
                 }, observeExternalIncumbents = true, sharedCompletions = completionSharing,
                 incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = repairGuidance,
                 gap = gap, useSourceGap = false,
-                capacityVersion = if (limits.sourceCapacityExchanges && model.binaryIntegers && sharePoints) {
-                    { importedVersion }
-                } else null)
+                capacityExchanges = limits.sourceCapacityExchanges && model.binaryIntegers && sharePoints)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null

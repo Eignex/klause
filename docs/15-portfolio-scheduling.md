@@ -608,8 +608,7 @@ binary companion can search a private radius around a checked received incumbent
 Short source rows connect binary-controlled capacities. A checked center dual ranks
 closures and openings. The worker checks local exchanges with fixed binary values,
 combines their best moves, and tests the resulting pose at the exact improvement
-target. The numerical worker can start this search after receiving a strict pool
-improvement after feasibility and offers a checked point to its frontier. Joint repair
+target. The numerical worker offers a checked point to its frontier. Joint repair
 offers it through a separate scoped neighborhood and keeps its ordinary proposal
 as fallback. The private queries use the existing work, memory and active lifetime.
 A strict improvement must pass the full working and original-source checks before

@@ -73,7 +73,7 @@ internal class LinearAuthorityInvocation(
     useSourceGap: Boolean = true,
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
-    private val capacityVersion: (() -> Long)? = null,
+    private val capacityExchanges: Boolean = false,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -230,7 +230,7 @@ internal class LinearAuthorityInvocation(
             if (stop()) return finish(null, if (params.timeout()) TerminationReason.Timeout
             else TerminationReason.Cancelled)
             if (funding.exhausted) return finish(null, TerminationReason.BudgetExhausted)
-            if (capacityVersion != null) {
+            if (capacityExchanges) {
                 if (advanceCapacity()) return null
                 if (stop()) return finish(null, if (params.timeout()) TerminationReason.Timeout
                 else TerminationReason.Cancelled)
@@ -293,15 +293,13 @@ internal class LinearAuthorityInvocation(
     }
 
     private fun advanceCapacity(): Boolean {
-        val version = capacityVersion?.invoke() ?: return false
         val originalCheck = incumbentCompletionCheck ?: return false
         if (completion == null) return false
         val checking = stop or ExecutionControl { paused() }
         val seed = importedIncumbent
         val cutoff = value
         val before = funding.spent
-        if (version > 1L && seed != null && seed === incumbent && seed !== capacitySeed && cutoff != null &&
-            capacityAttempts < 2) {
+        if (seed != null && seed === incumbent && seed !== capacitySeed && cutoff != null && capacityAttempts < 2) {
             capacityExchange?.close()
             capacitySeed = seed
             capacityAttempts++
