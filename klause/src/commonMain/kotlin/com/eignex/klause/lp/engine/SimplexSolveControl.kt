@@ -19,6 +19,7 @@ internal class SimplexSolveControl(
     var retainFundingStop = false
     var strictProbeWorkLimit = 0L
     var probeCheckpointWork = 0L
+    var probeKeepPaidPrices = false
     var stopToken = token
         set(value) {
             field = value

@@ -424,7 +424,7 @@ internal class LpDirectionalProbes(
                 }
             }
         }
-        solver.boundProbeWork(solveGrant, checkpoint)
+        solver.boundProbeWork(solveGrant, checkpoint, keepPaidPrices = checkedReference != null)
         budget.checkpointTarget = checkpoint
         var recorded = false
         try {

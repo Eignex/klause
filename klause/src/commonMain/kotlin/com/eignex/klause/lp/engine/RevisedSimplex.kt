@@ -277,6 +277,7 @@ internal class RevisedSimplex(
             this@RevisedSimplex.pivotalRow(row)
             return pivotEtaVec
         }
+        override fun dualPassWorkQuote(): Long = 2L * basisSolveUnits()
         override fun enteringWorkQuote(column: Int): Long = basisSolveUnits() + this@RevisedSimplex.columnNnz(column)
         override fun spike(column: Int): IndexedVector {
             this@RevisedSimplex.spike(column)
@@ -2458,12 +2459,13 @@ internal class RevisedSimplex(
         return run(probes, allowance - scan)
     }
 
-    internal fun boundProbeWork(allowance: Long, checkpoint: Long = 0L) {
+    internal fun boundProbeWork(allowance: Long, checkpoint: Long = 0L, keepPaidPrices: Boolean = false) {
         require(allowance > 0L)
         require(checkpoint in 0L until allowance)
         check(activeSolve == null) { "LP solve is suspended" }
         solveControl.strictProbeWorkLimit = allowance
         solveControl.probeCheckpointWork = checkpoint
+        solveControl.probeKeepPaidPrices = keepPaidPrices
     }
 
     internal fun takeProbeCheckpoint(child: LpModel): DoubleArray? {

@@ -7,6 +7,7 @@ internal interface DualBasisOperations : SimplexPhasePricing {
     val importedEnteringPrices: Boolean
     fun basicValues(out: DoubleArray): DoubleArray
     fun pivotalRow(row: Int): IndexedVector
+    fun dualPassWorkQuote(): Long
     fun enteringWorkQuote(column: Int): Long
     fun spike(column: Int): IndexedVector
     fun refactorAtSafePoint(): SimplexBasisRefactor?

@@ -108,7 +108,9 @@ internal class DualSimplexPhase(
                 )
             }
             // Checked before the iteration that would exceed it.
-            if (control.workExhausted() || (haveBeta && control.probeCheckpointReached())) {
+            if (control.workExhausted() ||
+                (haveBeta && (control.probeCheckpointReached() || preservePaidPrices(model.m)))
+            ) {
                 return stop(LpFloatTermination.WORK, haveBeta)
             }
             // β = B⁻¹ (b − Σ_{j nonbasic at upper} A_j·u_j)
@@ -371,6 +373,14 @@ internal class DualSimplexPhase(
         }
         // The completed iterate still bounds, so hand it back rather than discarding the work.
         return stop(LpFloatTermination.PIVOTS, haveBeta)
+    }
+
+    private fun preservePaidPrices(rows: Int): Boolean {
+        if (!control.probeKeepPaidPrices || control.probeCheckpointWork == 0L || artificialBounds.active) return false
+        if (reducedPricing.checkpointDuals() == null) return false
+        // Admit the snapshot before launching the next pivotal and pricing transposes.
+        val snapshot = 2L * rows
+        return work.canAdd(snapshot) && !work.canAdd(snapshot + operations.dualPassWorkQuote())
     }
 
     fun checkpointDuals(): DoubleArray? = reducedPricing.checkpointDuals()
