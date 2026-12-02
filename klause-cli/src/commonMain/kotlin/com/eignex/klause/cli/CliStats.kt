@@ -443,7 +443,6 @@ internal fun portfolioStatPairs(stats: SolveStats): List<Pair<String, String>> {
         "alnsRepairCpNodes" to "${alns.repairCpNodes}",
         "alnsRepairLsMoves" to "${alns.repairLsMoves}",
         "alnsOuterAllowance" to "${alns.outerAllowance}",
-        "alnsOrientationAllowance" to "${alns.orientationAllowance}",
         "alnsBootstrapCpMillis" to "${alns.bootstrapCpMillis}",
         "alnsBootstrapLsMillis" to "${alns.bootstrapLsMillis}",
         "alnsRepairMillis" to "${alns.repairMillis}",

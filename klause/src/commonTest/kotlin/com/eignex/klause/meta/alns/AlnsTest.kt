@@ -77,24 +77,27 @@ class AlnsTest {
         ), listOf(rectangles)).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 0, 0, 0, 0, 0))
         val center = Sample(booleanArrayOf(), longArrayOf(2, 0, 0, 0, 2, 2))
-        val grant = NodeBudget(200L)
-        val alns = Alns(
-            inner = NoFeasibleLs(problem),
-            repairOperators = listOf(RepairOperator { null }),
-            backtrackParams = BacktrackParams(randomSeed = 7L, nodeBudget = grant),
-            maxIterations = 1,
-            orientationLp = LpConfig(),
-        )
+        for (slice in longArrayOf(-1L, 2L)) {
+            val grant = NodeBudget(200L)
+            val alns = Alns(
+                inner = NoFeasibleLs(problem),
+                repairOperators = listOf(RepairOperator { null }),
+                backtrackParams = BacktrackParams(randomSeed = 7L, nodeBudget = grant),
+                maxIterations = 1,
+                orientationLp = LpConfig.OFF,
+            )
+            val params = LocalSearchParams(initialAssignment = center, nodeBudget = grant)
+            alns.resumable(objective, params).use { search ->
+                var sample = center
+                for (step in 0 until 128) {
+                    val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, slice) { sample = it.sample }
+                    if (sample.intValue(0) == 0L || result != null) break
+                }
 
-        val params = LocalSearchParams(initialAssignment = center, nodeBudget = grant)
-        alns.resumable(objective, params).use { search ->
-            var sample: Sample? = null
-            search.runSlice(ExecutionControl.Never, Long.MAX_VALUE) { sample = it.sample }
-
-            val point = assertNotNull(sample)
-            assertEquals(0L, point.intValue(0))
-            assertTrue(point.intValue(1) >= point.intValue(0) + point.intValue(4))
-            assertTrue(search.stats.alns.orientationAllowance in 1L..20_000L)
+                assertEquals(0L, sample.intValue(0), "slice work $slice")
+                assertTrue(sample.intValue(1) >= sample.intValue(0) + sample.intValue(4))
+                assertTrue(search.stats.alns.outerAllowance in 1L..20_200L)
+            }
         }
     }
 

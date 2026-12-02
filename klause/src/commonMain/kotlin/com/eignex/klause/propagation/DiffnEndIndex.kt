@@ -39,11 +39,16 @@ internal class DiffnEndIndex {
     private val offsets = HashMap<Int, MutableList<Offset>>()
     private val floors = HashMap<Long, Floor>()
 
-    fun addRectangles(factor: Diffn) {
-        for (origin in factor.xs) origins.add(origin)
-        for (origin in factor.ys) origins.add(origin)
-        factor.widthVars?.let { for (dimension in it) dimensions.add(dimension) }
-        factor.heightVars?.let { for (dimension in it) dimensions.add(dimension) }
+    inline fun addRectangles(factor: Diffn, step: () -> Unit = {}) {
+        val widths = factor.widthVars
+        val heights = factor.heightVars
+        for (i in 0 until factor.n) {
+            step()
+            origins.add(factor.xs[i])
+            origins.add(factor.ys[i])
+            if (widths != null) dimensions.add(widths[i])
+            if (heights != null) dimensions.add(heights[i])
+        }
     }
 
     fun addRow(factorId: Int, row: Linear) {
@@ -145,12 +150,13 @@ internal class DiffnEndIndex {
         return if (linked != null || floor != null) DiffnEndBounds(linked, floor) else null
     }
 
-    private fun link(origin: Int, dimension: Int): DiffnEnd? {
+    inline fun link(origin: Int, dimension: Int, aliasStep: () -> Unit = {}): DiffnEnd? {
         val direct = sums[key(origin, dimension)]
         if (direct != null && direct.offset != Long.MIN_VALUE) {
             return DiffnEnd(direct.end, direct.offset - 1L, direct.factor)
         }
         for (alias in offsets[dimension].orEmpty()) {
+            aliasStep()
             val sum = sums[key(origin, alias.basis)] ?: continue
             val offset = sum.offset + alias.offset
             val overflow = (sum.offset xor offset) and (alias.offset xor offset) < 0L

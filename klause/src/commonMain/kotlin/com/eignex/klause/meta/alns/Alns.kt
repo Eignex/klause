@@ -246,7 +246,6 @@ internal class Alns(
             currentCancellation() || backtrackParams?.cancellation?.invoke() == true
         }
         private var iter = 0
-        private var orientationSlices = 0
 
         init {
             pooled.publish(bestSample, bestObj)
@@ -265,16 +264,18 @@ internal class Alns(
 
         fun finished(params: LocalSearchParams): Boolean =
             (iter >= maxIterations && !orientationPending()) ||
-                params.maxInstructions?.let { telemetry.chargedRepairs >= it } == true ||
+                params.maxInstructions?.let { telemetry.outerAllowance >= it } == true ||
                 params.nodeBudget?.allowance?.movesLeft() == 0L
 
         fun advance(
             params: LocalSearchParams,
             onIncumbent: ((MinimizeResult.BestFound) -> Unit)? = null,
+            sliceWork: Long = -1L,
+            instructionsPerWork: Double = LS_INSTRUCTIONS_PER_WORK,
         ): MinimizeResult.BestFound {
             check(!closed) { "the ALNS neighborhood search is closed" }
             currentCancellation = params.cancellation
-            val orientationInstructions = advanceOrientationRepair(params, onIncumbent)
+            val orientationInstructions = advanceOrientationRepair(params, onIncumbent, sliceWork, instructionsPerWork)
             var initializationInterrupted = false
             if (!repairOpened && !params.cancellation()) {
                 val started = TimeSource.Monotonic.markNow()
@@ -420,28 +421,30 @@ internal class Alns(
             return result()
         }
 
-        private fun orientationPending(): Boolean = orientationSlices < MAX_ORIENTATION_SLICES &&
-            orientationRepair?.pending(bestSample) == true
+        private fun orientationPending(): Boolean = orientationRepair?.pending(bestSample) == true
 
         private fun advanceOrientationRepair(
             params: LocalSearchParams,
             onIncumbent: ((MinimizeResult.BestFound) -> Unit)?,
+            sliceWork: Long,
+            instructionsPerWork: Double,
         ): Long {
             val repair = orientationRepair ?: return 0L
             val exclusive = iter >= maxIterations
-            val instructions = params.maxInstructions?.takeUnless { it == Long.MAX_VALUE } ?: ORIENTATION_SLICE_WORK
-            val allowance = instructions / (if (exclusive) 1L else 4L)
-            if (allowance == 0L || params.cancellation()) return 0L
+            val instructions = params.maxInstructions?.takeUnless { it == Long.MAX_VALUE } ?: ORIENTATION_SLICE_INSTRUCTIONS
+            val divisor = if (exclusive) 1L else 4L
+            val allowance = instructions / divisor
+            val work = minOf((allowance / instructionsPerWork).toLong(),
+                if (sliceWork < 0L) Long.MAX_VALUE else sliceWork / divisor)
+            if (work == 0L || params.cancellation()) return 0L
             pooled.acquire(bestSample, params.cancellation)?.let { sample ->
                 if (adopt(sample, publish = false)) onIncumbent?.invoke(result())
             }
             if (!orientationPending()) return 0L
-            orientationSlices++
-            telemetry.orientationAllowance += allowance
+            telemetry.outerAllowance += allowance
             val started = TimeSource.Monotonic.markNow()
             val before = repair.nodes
-            val recovered = repair.advance(bestSample, params.cancellation.shorten(if (exclusive) 1.0 else 0.25),
-                (allowance / LS_INSTRUCTIONS_PER_WORK).toLong())
+            val recovered = repair.advance(bestSample, params.cancellation.shorten(1.0 / divisor), work)
             telemetry.repairCpNodes += repair.nodes - before
             telemetry.repairNanos += started.elapsedNow().inWholeNanoseconds
             if (recovered != null && adopt(recovered)) onIncumbent?.invoke(result())
@@ -461,8 +464,7 @@ internal class Alns(
             closed = true
             repairTrace?.finish(tracedRepair, RepairEndpoint.Censored)
             tracedRepair = null
-            repairSearch?.close()
-            orientationRepair?.close()
+            closeSearches(listOf(repairSearch, orientationRepair))
         }
     }
 
@@ -536,9 +538,10 @@ internal class Alns(
             sliceMillis: Long,
             sliceNodes: Long,
             onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        ): MinimizeResult? = runInstructionSlice(
+        ): MinimizeResult? = runScheduledSlice(
             global, sliceMillis,
             if (sliceNodes < 0L) Long.MAX_VALUE else ceil(sliceNodes * LS_INSTRUCTIONS_PER_WORK).toLong(),
+            sliceNodes, LS_INSTRUCTIONS_PER_WORK,
             onIncumbent,
         )
 
@@ -546,6 +549,17 @@ internal class Alns(
             global: ExecutionControl,
             sliceMillis: Long,
             sliceInstructions: Long,
+            onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ): MinimizeResult? = runScheduledSlice(
+            global, sliceMillis, sliceInstructions, -1L, LS_INSTRUCTIONS_PER_WORK, onIncumbent,
+        )
+
+        override fun runScheduledSlice(
+            global: ExecutionControl,
+            sliceMillis: Long,
+            sliceInstructions: Long,
+            sliceWork: Long,
+            instructionsPerWork: Double,
             onIncumbent: (MinimizeResult.WithSample) -> Unit,
         ): MinimizeResult? {
             verdict?.let { return it }
@@ -559,7 +573,7 @@ internal class Alns(
             if (sliceInstructions == 0L || token()) return null
             // Finite LNS segments are charged their offered scheduling allowance, independently of inner work.
             if (sliceInstructions != Long.MAX_VALUE) charge(sliceInstructions)
-            val before = telemetry.bootstrapLsMoves + telemetry.chargedRepairs
+            val before = telemetry.bootstrapLsMoves + telemetry.outerAllowance
             try {
                 if (token()) return null
                 if (neighborhood == null) {
@@ -577,11 +591,12 @@ internal class Alns(
                 if (search.finished(params)) return finish(search.result())
                 if (token()) return null
                 val remaining = params.maxInstructions?.let {
-                    (it - telemetry.chargedRepairs).coerceAtLeast(0L)
+                    (it - telemetry.outerAllowance).coerceAtLeast(0L)
                 } ?: Long.MAX_VALUE
                 search.advance(
                     params.copy(cancellation = token, maxInstructions = minOf(sliceInstructions, remaining)),
                     { onIncumbent(it.copy(stats = stats)) },
+                    sliceWork, instructionsPerWork,
                 )
                 return if (search.finished(params)) finish(search.result()) else null
             } catch (failure: Throwable) {
@@ -593,7 +608,7 @@ internal class Alns(
                 throw failure
             } finally {
                 if (sliceInstructions == Long.MAX_VALUE) {
-                    charge(telemetry.bootstrapLsMoves + telemetry.chargedRepairs - before)
+                    charge(telemetry.bootstrapLsMoves + telemetry.outerAllowance - before)
                 }
             }
         }
@@ -713,25 +728,6 @@ internal class Alns(
             closeSearches(bootstrap) { observeBootstrapWork(bootstrap[0], bootstrap[1]) }
         }
 
-        private fun closeSearches(searches: List<AutoCloseable?>, afterClose: () -> Unit = {}) {
-            var failure: Throwable? = null
-            for (search in searches) {
-                try {
-                    search?.close()
-                } catch (closeFailure: Throwable) {
-                    val primary = failure
-                    if (primary == null) failure = closeFailure else primary.addSuppressed(closeFailure)
-                }
-            }
-            try {
-                afterClose()
-            } catch (observationFailure: Throwable) {
-                val primary = failure
-                if (primary == null) failure = observationFailure else primary.addSuppressed(observationFailure)
-            }
-            failure?.let { throw it }
-        }
-
         override fun close() {
             if (closed) return
             closed = true
@@ -744,6 +740,26 @@ internal class Alns(
                 activeSearch = false
             }
         }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun closeSearches(searches: List<AutoCloseable?>, afterClose: () -> Unit = {}) {
+        var failure: Throwable? = null
+        for (search in searches) {
+            try {
+                search?.close()
+            } catch (closeFailure: Throwable) {
+                val primary = failure
+                if (primary == null) failure = closeFailure else primary.addSuppressed(closeFailure)
+            }
+        }
+        try {
+            afterClose()
+        } catch (observationFailure: Throwable) {
+            val primary = failure
+            if (primary == null) failure = observationFailure else primary.addSuppressed(observationFailure)
+        }
+        failure?.let { throw it }
     }
 
     private fun withTelemetry(result: MinimizeResult, telemetry: AlnsStats): MinimizeResult {
@@ -765,23 +781,20 @@ internal class Alns(
         var repairCpNodes = 0L
         var repairLsMoves = 0L
         var outerAllowance = 0L
-        var orientationAllowance = 0L
-        val chargedRepairs: Long get() = outerAllowance + orientationAllowance
         var bootstrapCpMillis = 0L
         var bootstrapLsMillis = 0L
         var repairNanos = 0L
 
         fun snapshot() = AlnsStats(
             bootstrapCpNodes, bootstrapLsMoves, repairCpNodes, repairLsMoves, outerAllowance,
-            bootstrapCpMillis, bootstrapLsMillis, repairNanos / 1_000_000, orientationAllowance,
+            bootstrapCpMillis, bootstrapLsMillis, repairNanos / 1_000_000,
         )
     }
 
     private companion object {
         const val BT_BOOTSTRAP_FRACTION = 0.5
 
-        const val ORIENTATION_SLICE_WORK = 20_000L
-        const val MAX_ORIENTATION_SLICES = 8
+        const val ORIENTATION_SLICE_INSTRUCTIONS = 20_000L
         // Bounds the bootstrap on a deadline-free run, where `shorten` cannot bound by time.
         const val BOOTSTRAP_DECISIONS = 50_000L
     }
