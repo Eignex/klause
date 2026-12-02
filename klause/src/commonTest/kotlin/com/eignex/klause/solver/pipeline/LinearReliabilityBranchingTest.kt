@@ -116,7 +116,7 @@ class LinearReliabilityBranchingTest {
         val policy = policy()
         val partial: LinearDirectionalProbe = { wanted, _, _, _, report ->
             val gain = if (wanted.first() == candidates[1]) high else low
-            report(LpProbeMetrics(32L, 32L, 2, gainSample = LpProbeGainSample(0, gain)))
+            report(LpProbeMetrics(32L, 32L, 2, gainSample = LpProbeGainSample(0, gain, checked = false)))
             report(LpProbeMetrics(32L, 8_192L, 0, LpProbeDecline.ALLOWANCE))
             null
         }
@@ -442,7 +442,7 @@ class LinearReliabilityBranchingTest {
         val policy = policy()
         var attemptedSecond = false
         val reportFirst: LinearDirectionalProbe = { _, _, stop, _, report ->
-            report(LpProbeMetrics(32L, 70_000L, 2, gainSample = LpProbeGainSample(0, high)))
+            report(LpProbeMetrics(32L, 70_000L, 2, gainSample = LpProbeGainSample(0, high, checked = false)))
             attemptedSecond = !stop()
             report(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.CANCELLED))
             null
@@ -460,7 +460,7 @@ class LinearReliabilityBranchingTest {
         var attempts = 0
         val reportFirst: LinearDirectionalProbe = { _, _, stop, _, report ->
             attempts++
-            report(LpProbeMetrics(32L, 70_000L, 2, gainSample = LpProbeGainSample(0, high)))
+            report(LpProbeMetrics(32L, 70_000L, 2, gainSample = LpProbeGainSample(0, high, checked = false)))
             if (stop()) report(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.CANCELLED))
             null
         }
@@ -479,7 +479,7 @@ class LinearReliabilityBranchingTest {
         val baseline = candidates[0]
         val challenger = candidates[1]
         val partial: LinearDirectionalProbe = { _, _, _, _, report ->
-            report(LpProbeMetrics(32L, 70_000L, 2, gainSample = LpProbeGainSample(0, high)))
+            report(LpProbeMetrics(32L, 70_000L, 2, gainSample = LpProbeGainSample(0, high, checked = false)))
             report(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.CANCELLED))
             null
         }
