@@ -105,7 +105,9 @@ object PortfolioBuilder {
         onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
     ): List<FinitePortfolioFactory> {
         val inspectSparseRows = scenario.permitsSparseRootDefault(problem, objective)
-        val facts = ProblemFacts.of(problem, profile, scenario.lpCeiling, objective, inspectSparseRows) { recipe, eligibility ->
+        val facts = ProblemFacts.of(
+            problem, profile, scenario.lpCeiling, objective, inspectSparseRows,
+        ) { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
         }
@@ -231,7 +233,9 @@ object PortfolioBuilder {
     ): Boolean {
         if (cores != 1 || engine != EngineMix.MIXED || kind != Kind.COP) return false
         if (btPool != null || lsPool != null || objective == null) return false
-        if (lpCeiling.emphasis != LpEmphasis.DEFAULT || LpTechnique.AUTOMATIC_SPARSE in lpCeiling.overrides) return false
+        if (lpCeiling.emphasis != LpEmphasis.DEFAULT ||
+            LpTechnique.AUTOMATIC_SPARSE in lpCeiling.overrides
+        ) return false
         return permitsDefaultSparseShape(problem) && !problem.intBounds.hasOpenSides
     }
 

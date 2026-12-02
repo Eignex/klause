@@ -6,8 +6,8 @@ import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.bounding.PortfolioLpSupport.NONE
 import com.eignex.klause.lp.bounding.PortfolioLpSupport.DENSE_BOUNDING
+import com.eignex.klause.lp.bounding.PortfolioLpSupport.NONE
 import com.eignex.klause.solver.ProblemClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -459,7 +459,9 @@ class PortfolioCompositionTest {
     fun `a role needed twice should seat one arm when only one is eligible`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val profile = ProblemFacts.assumed(Kind.COP).profile
-        val facts = ProblemFacts(profile, integerLinear = true) { if (it == LpEmphasis.CONSERVATIVE) DENSE_BOUNDING else NONE }
+        val facts = ProblemFacts(profile, integerLinear = true) {
+            if (it == LpEmphasis.CONSERVATIVE) DENSE_BOUNDING else NONE
+        }
 
         val plan = PortfolioComposition.plan(scenario, facts)
 

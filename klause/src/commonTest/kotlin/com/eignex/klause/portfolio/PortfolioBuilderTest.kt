@@ -67,8 +67,9 @@ class PortfolioBuilderTest {
 
         try {
             val worker = workers.first { it.label == "bt/lp-default" }
-            val result = worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256)
-                .last()
+            val result = worker.improvements(
+                { Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256,
+            ).last()
 
             assertEquals(1L, result.stats.lp.sparseTrial["Admitted"])
         } finally {
@@ -91,8 +92,9 @@ class PortfolioBuilderTest {
 
         try {
             val worker = workers.first { it.label == "bt/lp-default" }
-            val result = worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256)
-                .last()
+            val result = worker.improvements(
+                { Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256,
+            ).last()
 
             assertEquals(1L, result.stats.lp.sparseTrial["Admitted"])
         } finally {
@@ -107,13 +109,16 @@ class PortfolioBuilderTest {
         val problem = Problem(0, columns, Array(columns) { IntDomain(0, 1) }, listOf(row),
             settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1L)).bake()
         val objective = LinearObjective(intCoefficients = LongArray(columns) { -1L })
-        val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.parse("default,+automatic-sparse"))
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(
+            lpCeiling = LpConfig.parse("default,+automatic-sparse"),
+        )
         val workers = PortfolioBuilder.build(problem, scenario, objective)
 
         try {
             val worker = workers.first { it.label == "bt/lp-default" }
-            val result = worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256)
-                .last()
+            val result = worker.improvements(
+                { Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256,
+            ).last()
 
             assertEquals(1L, result.stats.lp.sparseTrial["Admitted"])
         } finally {
@@ -145,8 +150,9 @@ class PortfolioBuilderTest {
 
         try {
             val worker = workers.first { it.label == "bt/lp-default" }
-            val result = worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256)
-                .last()
+            val result = worker.improvements(
+                { Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256,
+            ).last()
 
             assertTrue(result.stats.lp.sparseTrial.isEmpty())
         } finally {

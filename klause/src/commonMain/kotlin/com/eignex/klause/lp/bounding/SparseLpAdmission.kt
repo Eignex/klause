@@ -78,12 +78,12 @@ internal class SparseSourceEligibility(problem: Problem, private val lowOverlapO
     var supported = sparseShapeFits(rows, columns) && fitsSourceEnvelope()
         private set
 
-    private fun fitsSourceEnvelope(): Boolean {
-        return sparsePreparationFits(rows, columns, entries, SPARSE_LP_MAX_PREPARATION_WORK, lowOverlapOnly) &&
-            fillRisk <= MAX_AUTOMATIC_FILL_RISK && sparseLpStorage(rows, columns, entries) <= SPARSE_LP_MAX_ALLOCATION &&
+    private fun fitsSourceEnvelope(): Boolean =
+        sparsePreparationFits(rows, columns, entries, SPARSE_LP_MAX_PREPARATION_WORK, lowOverlapOnly) &&
+            fillRisk <= MAX_AUTOMATIC_FILL_RISK &&
+            sparseLpStorage(rows, columns, entries) <= SPARSE_LP_MAX_ALLOCATION &&
             sparsePreparationWork(rows, columns, entries, lowOverlapOnly) +
             sparsePassWork(rows, columns, entries, fillRisk) <= SPARSE_LP_MAX_WORK
-    }
 
     fun include(factor: Factor) {
         if (!supported) return
