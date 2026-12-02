@@ -16,6 +16,7 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
 
 @Suppress("TooGenericExceptionCaught") // cleanup must preserve arbitrary engine failures
@@ -23,6 +24,7 @@ internal class PreparingMinimize(
     private val solver: BacktrackSolver,
     private val objective: LinearObjective,
     private val params: BacktrackParams,
+    private val exactObjectiveBoundSupplier: (() -> BigFraction?)? = null,
 ) : ResumableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
     override var repaidWork: Long = 0L
         private set
@@ -139,6 +141,7 @@ internal class PreparingMinimize(
                         solver, objective, params.withCancellation(propagationToken),
                         preparedSession = session, preparationBudget = budget, sink = sink,
                         deferredInstallation = true,
+                        exactObjectiveBoundSupplier = exactObjectiveBoundSupplier,
                     )
                 }
             }
