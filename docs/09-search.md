@@ -425,9 +425,9 @@ allowance, and checks the current point, scope, solve stamp and cancellation.
 Value nominations and matching committed changes have separate counters from
 variable advice and missing-direction collection. Withheld advice retains ordinary
 value order while paying the same comparison work. The default finite LP portfolio
-worker observes ordinary child visits. It visits the child with the larger gain
-first only when both children have both recent gains projected past the incumbent
-cutoff and their projected gain ranges are disjoint.
+worker observes child visits from its first slice. After yielding to the portfolio,
+it visits the child with the larger gain first when both recent gains for each child
+are projected past the incumbent cutoff and their projected gain ranges are disjoint.
 
 With a finite incumbent cutoff, the same opt-in path can visit an under-observed
 child first to collect missing passive information. It uses a recent positive

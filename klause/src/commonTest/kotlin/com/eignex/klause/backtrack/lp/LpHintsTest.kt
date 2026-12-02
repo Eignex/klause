@@ -25,7 +25,7 @@ import kotlin.test.assertTrue
 
 class LpHintsTest {
     @Test
-    fun `automatic child advice reorders only when both gain ranges exceed the cutoff`() {
+    fun `resumed automatic child advice requires both gain ranges above the cutoff`() {
         val builder = LpBuilder()
         builder.addVar(0, 10, cost = 1L)
         val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
@@ -57,6 +57,9 @@ class LpHintsTest {
             hints.recordObjective(relaxation, 10.0)
             hints.branch(variable)
 
+            assertEquals(ordinary, hints.orderAlternatives(variable, ordinary, ExecutionControl.Never),
+                "first visit cutoff=$cutoff")
+            hints.enableResumedChildOrder()
             assertEquals(expected, hints.orderAlternatives(variable, ordinary, ExecutionControl.Never),
                 "cutoff=$cutoff")
         }

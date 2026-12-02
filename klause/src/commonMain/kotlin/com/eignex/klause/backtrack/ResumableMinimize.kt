@@ -848,6 +848,7 @@ internal class ResumableMinimize(
                     is StepEvent.Terminal -> return e.result
 
                     StepEvent.Paused -> {
+                        lpHints?.enableResumedChildOrder()
                         if (!clauseExchangeEnded) {
                             if (sliceCancelled())
                                 params.clauseExchange?.onSearchEnd(session)
