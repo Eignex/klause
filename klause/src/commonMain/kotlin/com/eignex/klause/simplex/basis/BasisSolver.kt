@@ -153,6 +153,7 @@ internal interface BasisSolver : AutoCloseable {
     fun refactorize(basicIndex: IntArray): Boolean
     fun ftran(x: IndexedVector, expectedDensity: Double = 1.0)
     fun btran(x: IndexedVector, expectedDensity: Double = 1.0)
+
     // A backend without a funded transpose leaves the vector untouched and declines the attempt.
     fun btranFunded(x: IndexedVector, expectedDensity: Double, charge: BasisSolveCharge): Boolean = false
     fun update(pivotRow: Int, entering: Int, spike: IndexedVector, pivotEta: IndexedVector? = null): BasisUpdate
