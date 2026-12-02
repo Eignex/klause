@@ -73,12 +73,19 @@ internal class JointLinkedOpening(
         liveTerminal = terminal
     }
 
-    fun checkSupport(): JointLinkedReplay {
+    fun checkSupport(): JointLinkedReplay = checkSupport(false, false)
+
+    fun checkAvailableSupport(ranked: Boolean): JointLinkedReplay = checkSupport(true, ranked)
+
+    private fun checkSupport(available: Boolean, ranked: Boolean): JointLinkedReplay {
         require(free.size <= 8 && scoped.scope.objective?.sense == ObjectiveSense.MINIMIZE)
         val target = requireNotNull(narrow.cutoff)
-        val stop = ExecutionControl.after(90_000.milliseconds)
-        val funding = SourceLpFunding(minOf(remainingWork, 512_000_000L),
-            minOf(remainingAllocation, 768L * 1024 * 1024))
+        val workLimit = if (available) availableWork else minOf(remainingWork, 512_000_000L)
+        val allocationLimit = minOf(remainingAllocation, (if (available) 384L else 768L) * 1024 * 1024)
+        val millis = if (available) minOf(1_000L, (ownerRemainingNs ?: 1_000_000_000L) / 1_000_000L)
+            .coerceAtLeast(1L) else 90_000L
+        val stop = ExecutionControl.after(millis.milliseconds)
+        val funding = SourceLpFunding(workLimit, allocationLimit)
         val budget = SourceLpBudget(maxOperations = remainingOperations, funding = funding)
         val token = object : ExecutionControl() {
             override fun isCancelled() = stop() || funding.exhausted
@@ -86,24 +93,29 @@ internal class JointLinkedOpening(
             override val accounting = WorkMeter { units -> funding.charge(units) }
         }
         val elapsed = TimeSource.Monotonic.markNow()
-        val coordinates = free.map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
-        val original = scoped.scope.condition
+        val plan = if (ranked) JointCapacityPoseRank.prepare(source, center, supports, budget, token)
+            ?: return JointLinkedReplay(mapOf("proposalDeclined" to "true", "work" to funding.spent.toString(),
+                "allocation" to funding.allocated.toString()), null)
+        else null
+        val base = plan?.scope ?: scoped
+        val coordinates = plan?.coordinates ?: free.map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
+        val original = base.scope.condition
         val lower = original.lower
         val upper = original.upper
         require(original.integerRowStorageEntries == 0L && exchanges.all { it.condition.integerRowStorageEntries == 0L })
         require(coordinates.all { coordinate ->
-            val lo = scoped.premise("int/${coordinate.id}/lower")
-            val hi = scoped.premise("int/${coordinate.id}/upper")
+            val lo = base.premise("int/${coordinate.id}/lower")
+            val hi = base.premise("int/${coordinate.id}/upper")
             lo != null && hi != null && lo.guardCount == 0 && hi.guardCount == 0 &&
                 lo.integerPinCount == 0 && hi.integerPinCount == 0 &&
                 lo.inequality.supportSize == 1 && lo.inequality.coefficient(coordinate) == BigFraction.MINUS_ONE &&
                 hi.inequality.supportSize == 1 && hi.inequality.coefficient(coordinate) == BigFraction.ONE &&
                 lo.inequality.rhs == BigFraction.ZERO && hi.inequality.rhs == BigFraction.ONE
         })
-        val centerMask = free.withIndex().fold(0) { mask, (bit, id) ->
-            if (center.exactIntValue(id).signum() == 0) mask else mask or (1 shl bit)
+        val centerMask = coordinates.withIndex().fold(0) { mask, (bit, id) ->
+            if (center.exactIntValue(id.id).signum() == 0) mask else mask or (1 shl bit)
         }
-        val poses = (0 until (1 shl free.size)).sortedBy { (it xor centerMask).countOneBits() }
+        val poses = plan?.poses ?: (0 until (1 shl free.size)).sortedBy { (it xor centerMask).countOneBits() }
         val outcomes = linkedMapOf<Int, String>()
         var accepted: Sample? = null
         var acceptedValue: BigFraction? = null
@@ -131,7 +143,7 @@ internal class JointLinkedOpening(
                     outcomes[mask] = "outside-scope"
                     continue
                 }
-                val posed = scoped.atScope(scoped.scope.copy(condition = original.copy(
+                val posed = base.atScope(base.scope.copy(condition = original.copy(
                     lower = lower + pins, upper = upper + pins)))
                 funding.grant(minOf(32_000_000L, funding.remainingWork))
                 var previousWork: Long
@@ -188,8 +200,10 @@ internal class JointLinkedOpening(
                 }
             }
         }
-        val closed = excluded + bounded + refuted == poses.size
+        val closed = !ranked && excluded + bounded + refuted == poses.size
         return JointLinkedReplay(mapOf(
+            "workLimit" to workLimit.toString(), "allocationLimit" to allocationLimit.toString(),
+            "timeLimitMs" to millis.toString(), "scopeFree" to coordinates.joinToString(",") { it.id.toString() },
             "poseCount" to poses.size.toString(), "posesVisited" to outcomes.size.toString(),
             "checkedRefutations" to refuted.toString(), "checkedBounds" to bounded.toString(),
             "excluded" to excluded.toString(), "unknown" to unknown.toString(),

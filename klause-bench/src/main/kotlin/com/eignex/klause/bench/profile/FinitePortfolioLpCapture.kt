@@ -107,7 +107,7 @@ internal object FinitePortfolioLpCapture {
             it in setOf("timeout-ms", "captures", "cutoff-bits", "capture-worker", "capture-route", "capture-guidance",
                 "portfolio-policy", "portfolio-progress", "capture-mode", "inspect-rays",
                 "source-refutation-center-step", "capture-root-points", "lp-ceiling", "automatic-sparse",
-                "source-archive-sha256", "opening-sha256", "system-sha256")
+                "source-archive-sha256", "opening-sha256", "system-sha256", "ranked-poses")
         })
         val mode = options["capture-mode"] ?: "portfolio"
         require(mode in setOf("portfolio", "joint-before", "joint-ordinary", "joint-handoff", "joint-linked"))
@@ -137,6 +137,7 @@ internal object FinitePortfolioLpCapture {
         if (mode == "joint-linked") {
             require(handoff && !progress && options["captures"] == "0")
             require(("opening-sha256" in options) == ("system-sha256" in options))
+            if ("ranked-poses" in options) require("opening-sha256" in options && options["ranked-poses"] == "true")
             for (key in listOf("opening-sha256", "system-sha256")) {
                 options[key]?.let { require(it.matches(Regex("[0-9a-f]{64}"))) }
             }
@@ -587,17 +588,24 @@ internal object FinitePortfolioLpCapture {
             if (!matched) return
         }
         out.resolve("linked-replay.jsonl").bufferedWriter().use { rows ->
-            val labels = if (exactSupport) listOf("continuation", "exact-support")
+            val rankedPoses = options["ranked-poses"] == "true"
+            val labels = if (rankedPoses) listOf("current-support", "ranked-poses")
+            else if (exactSupport) listOf("continuation", "exact-support")
             else listOf("live-cost-cap", "continuation")
             for (label in labels) {
-                val replay = requireNotNull(if (label == "exact-support") call(opening, "checkSupport")
-                    else call(opening, "replay", label == "continuation"))
+                val replay = requireNotNull(when {
+                    rankedPoses -> call(opening, "checkAvailableSupport", label == "ranked-poses")
+                    label == "exact-support" -> call(opening, "checkSupport")
+                    else -> call(opening, "replay", label == "continuation")
+                })
                 rows.appendLine(buildJsonObject {
                     put("arm", label)
                     put("inputSha256", inputHash)
                     put("basis", "cold")
                     put("stats", NumericalResidualProfile.json(get(replay, "Stats")))
-                    if (label == "exact-support") put("poses", NumericalResidualProfile.json(get(replay, "PoseResults")))
+                    if (rankedPoses || label == "exact-support") {
+                        put("poses", NumericalResidualProfile.json(get(replay, "PoseResults")))
+                    }
                     val witness = call(replay, "getCheckedPoint") as Sample?
                     if (witness != null) put("checkedWitness", linkedSample(witness))
                 }.toString())
