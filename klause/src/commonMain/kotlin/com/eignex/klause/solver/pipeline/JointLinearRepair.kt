@@ -923,7 +923,12 @@ internal class JointLinearRepair(
             observe("jointRepairRankedPoseAttempts")
             val beforeWork = funding.spent
             val beforeAllocation = funding.allocated
-            val plan = JointCapacityPoseRank.prepare(source, checked.sample, topology, budget, token)
+            val plan = JointCapacityPoseRank.prepare(source, checked.sample, topology, budget, token) { reason ->
+                observe("jointRepairRankedPoseDeclined$reason")
+                stages["jointRepairRankedPoseObjectiveTerms"] = source.objective.entries.size.toLong()
+                stages["jointRepairRankedPoseColumns"] = checked.sample.numIntVars.toLong()
+                compare("ranked-prepare", reason, cutoff = cutoff)
+            }
             stages["jointRepairRankedPoseSetupWork"] = funding.spent - beforeWork
             stages["jointRepairRankedPoseSetupAllocation"] = funding.allocated - beforeAllocation
             if (plan != null) {
