@@ -1451,7 +1451,11 @@ internal class ResumableMinimize(
         rootRoundingPending = rounded == null && canResumeRootRounding()
         if (rootRoundingPending) return null
         lpEngine.rootRoundingWarmStart = null
-        if (rounded == null) lpEngine.lpFeasibilityPump(objective, rootToken, initial = initial, accept = ::accept)
+        if (rounded == null) lpEngine.lpFeasibilityPump(objective, rootToken, initial = initial,
+            observeCallerSlice = {
+                val nanosLeft = slice.deadline?.let { (it - TimeSource.Monotonic.markNow()).inWholeNanoseconds }
+                "_sliceWork_${slice.workExpired()}_sliceNanos_${nanosLeft}"
+            }, accept = ::accept)
         return installed
     }
 
