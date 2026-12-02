@@ -1,5 +1,6 @@
 package com.eignex.klause.meta.alns
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Factor
@@ -7,8 +8,10 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.DiffnEnd
-import com.eignex.klause.propagation.FactorProjectionPreparation
+import com.eignex.klause.propagation.DiffnEndIndex
 import com.eignex.klause.solver.Sample
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.subExactOrNull
 
@@ -70,18 +73,22 @@ internal class DiffnOrientationPlan private constructor(
 
     internal class Neighborhood(private val retained: List<Int>, val replacements: List<Replacement>) {
         fun scope(replacement: Replacement): OrientationCalculation<Assumptions> = OrientationCalculation(sequence {
-            val pins = LinkedHashMap<Int, Boolean>(retained.size + 1)
-            for (order in retained) {
+            val insertion = retained.binarySearch(replacement.next).inv()
+            val keys = IntArray(retained.size + 1)
+            val values = BooleanArray(keys.size)
+            var sourceIndex = 0
+            for (i in keys.indices) {
                 yield(null)
-                pins[order] = order != replacement.previous
+                val order = if (i == insertion) replacement.next else retained[sourceIndex++]
+                keys[i] = order
+                values[i] = order != replacement.previous
             }
-            pins[replacement.next] = true
-            yield(Assumptions(bools = pins))
+            yield(Assumptions(keys, values, emptyIntArray(), emptyLongArray()))
         })
     }
 
     fun neighborhood(center: Sample): OrientationCalculation<Neighborhood> = OrientationCalculation(sequence {
-        val retained = LinkedHashSet<Int>()
+        val heldOrders = HashSet<Int>()
         val ranked = Array(4) { LinkedHashSet<Replacement>() }
         for (pair in pairs) {
             yield(null)
@@ -90,7 +97,7 @@ internal class DiffnOrientationPlan private constructor(
             if (slack.any { it == null }) continue
             val held = slack.indices.singleOrNull { checkNotNull(slack[it]) >= 0 } ?: continue
             val prior = pair.alternatives[held]
-            retained.add(prior)
+            heldOrders.add(prior)
             for (alternative in slack.indices) {
                 if (alternative == held) continue
                 val next = pair.alternatives[alternative]
@@ -106,37 +113,60 @@ internal class DiffnOrientationPlan private constructor(
             yield(null)
             if (seen.add(entry)) replacements.add(entry)
         }
-        if (replacements.isNotEmpty()) yield(Neighborhood(retained.toList(), replacements))
+        if (replacements.isNotEmpty()) {
+            val retained = ArrayList<Int>(heldOrders.size)
+            for (index in orders.indices) {
+                yield(null)
+                val order = source.numBoolVars + index
+                if (order in heldOrders) retained.add(order)
+            }
+            yield(Neighborhood(retained, replacements))
+        }
     })
 
     fun extendedProblem(): OrientationCalculation<BakedProblem> = OrientationCalculation(sequence {
-        val channels = ArrayList<Factor>(orders.size)
+        val factors = arrayOfNulls<Factor>(source.numFactors + orders.size)
+        for ((index, factor) in source.factors.withIndex()) {
+            yield(null)
+            factors[index] = factor
+        }
         for ((index, order) in orders.withIndex()) {
             yield(null)
-            channels.add(order.channel(source.numBoolVars + index))
+            factors[source.numFactors + index] = order.channel(source.numBoolVars + index)
         }
+        @Suppress("UNCHECKED_CAST")
         yield(BakedProblem.fromAugmentedRoot(
-            source, source.numBoolVars + orders.size, source.factors + channels,
-            source.impliedFactorMask?.copyOf(source.factors.size + channels.size), source.intBounds,
+            source, source.numBoolVars + orders.size, factors as Array<Factor>,
+            source.impliedFactorMask?.copyOf(factors.size), source.intBounds,
         ))
     })
 
     companion object {
         fun build(problem: BakedProblem): OrientationCalculation<DiffnOrientationPlan> = OrientationCalculation(sequence {
             if (problem.numRealVars != 0) return@sequence
-            val links = FactorProjectionPreparation(problem)
-            for (ignored in links.prepareDiffnEndIndex()) yield(null)
+            val links = DiffnEndIndex()
+            for (factor in problem.factors) {
+                yield(null)
+                if (factor is Diffn) links.addRectangles(factor) { yield(null) }
+            }
+            for ((id, factor) in problem.factors.withIndex()) {
+                yield(null)
+                if (factor is Linear) links.addRow(id, factor)
+            }
             val unique = LinkedHashMap<Order, Int>()
             val pairs = LinkedHashSet<PairOrders>()
             for (factor in problem.factors) {
                 yield(null)
                 if (factor !is Diffn || !factor.varSize) continue
-                val ends = links.diffnEnds(factor)
+                val widths = factor.widthVars
+                val heights = factor.heightVars
                 val rectangles = List(factor.n) { index ->
                     yield(null)
+                    val xEnd = widths?.let { links.link(factor.xs[index], it[index]) { yield(null) } }
+                    val yEnd = heights?.let { links.link(factor.ys[index], it[index]) { yield(null) } }
                     Rectangle(
-                        axis(factor.xs, factor.widthVars, factor.widths, ends?.x?.get(index)?.linked, index),
-                        axis(factor.ys, factor.heightVars, factor.heights, ends?.y?.get(index)?.linked, index),
+                        axis(factor.xs, widths, factor.widths, xEnd, index),
+                        axis(factor.ys, heights, factor.heights, yEnd, index),
                     )
                 }
                 for ((i, first) in rectangles.withIndex()) for (j in i + 1 until rectangles.size) {
