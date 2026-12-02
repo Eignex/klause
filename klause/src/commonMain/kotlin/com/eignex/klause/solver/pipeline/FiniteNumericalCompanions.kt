@@ -177,7 +177,8 @@ internal class FiniteNumericalCompanions private constructor(
     }
 
     private fun repairWorker(slot: PortfolioWorkerSlot, arm: Int, limits: TheoryParams,
-        context: SourceProofContext, sharePoints: Boolean, gap: OptimalityGap?, capacityExchange: CapacityExchangePolicy,
+        context: SourceProofContext, sharePoints: Boolean, gap: OptimalityGap?,
+        capacityExchange: CapacityExchangePolicy,
         companion: () -> PortfolioWorker,
     ): PortfolioWorker {
         var readVersion = 0L
