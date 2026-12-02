@@ -1189,6 +1189,7 @@ internal class LpEngine(
     private val startupQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
         LpEffortLadder.DEFAULT_WARMUP)
     private var nodeWorkFunding = nodeQueryFunding
+    private var startupUsesOrdinaryDebt = false
     private var initialNodeConsulted = false
     private var initialComponentOwner: Any? = null
     private var initialRootOverdrawn = false
@@ -1200,8 +1201,10 @@ internal class LpEngine(
     private val admitNodeQuery: (Boolean) -> Boolean = { retained ->
         val usesStartupCredit = retained && componentCreditApplies() && startupQueryFunding.available &&
             (initialRootOverdrawn || !nodeQueryFunding.available)
-        if (usesStartupCredit) nodeWorkFunding = startupQueryFunding
-        var admitted = nodeWorkFunding.available
+        if (usesStartupCredit && initialRootOverdrawn) nodeWorkFunding = startupQueryFunding
+        // Late startup credit bounds the exception while ordinary credit keeps its search debt.
+        startupUsesOrdinaryDebt = usesStartupCredit && !initialRootOverdrawn
+        var admitted = nodeWorkFunding.available || startupUsesOrdinaryDebt
         if (admitted && retained && !componentOffers.claim()) {
             observeComponentDeferral(afterPreparation = true)
             admitted = false
@@ -2093,6 +2096,7 @@ internal class LpEngine(
             }
             nodeWorkStoppedAfterProgress = false
             nodeWorkFunding = nodeQueryFunding
+            startupUsesOrdinaryDebt = false
             val outcome = try {
                 lpBoundAndFix(
                     lpRelaxerL,
@@ -2109,7 +2113,8 @@ internal class LpEngine(
                 )
             } finally {
                 if (usesNodeCredit) {
-                    nodeQueryFunding.observeWork(totalSolveWork(), nodeWorkFunding)
+                    nodeQueryFunding.observeWork(totalSolveWork(), nodeWorkFunding,
+                        startupQueryFunding.takeIf { startupUsesOrdinaryDebt })
                 }
             }
             if (outcome.queryDeferred) {
