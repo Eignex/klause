@@ -6,6 +6,7 @@ import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.saturatedAdd
 
 @Suppress("TooGenericExceptionCaught") // Ownership boundaries preserve arbitrary primary and cleanup failures.
@@ -74,6 +75,9 @@ internal class LpScopedSolver(
     private var pendingAppendSolveWorkComplete = false
     private var pendingAppendSolve = false
     private var pendingAppendSolveOwner: RetainedLpSolver? = null
+    private var initiallyFreeLogicalRows: LongHashSet? = null
+    private val laterBoundLogicalRows = LongHashSet()
+    private var logicalBasisQuery = 0
 
     val state: LpExactState get() = trail.state
     internal val proofPolicy: LpCertificationPolicy get() = context.certificationPolicy
@@ -449,6 +453,12 @@ internal class LpScopedSolver(
                     LpFloatAllowance(workLimit, iterationLimit)
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
+                val numerical = current as? RevisedSimplex
+                val basisTrace = if (numerical != null) traceFreeLogicalBasis() else null
+                val start = if (basisTrace != null) {
+                    requireNotNull(numerical).freeLogicalBasisCheckpoint(basisTrace)
+                } else ""
+                numerical?.freeLogicalBasisTrace = basisTrace
                 when {
                     warm == null -> current.resolveBounds(queryAllowance)
                     allowance != null && current is PersistentLpSolver ->
@@ -456,11 +466,17 @@ internal class LpScopedSolver(
                     else -> current.solve(warm)
                 }.also {
                     lastFloatTermination = current.lastTermination
+                    if (basisTrace != null) {
+                        val metrics = current.lastMetrics
+                        basisTrace.emit(logicalBasisQuery++, state.depth, start,
+                            requireNotNull(numerical).freeLogicalBasisCheckpoint(basisTrace), metrics.pivots, metrics.workOps)
+                    }
                 }
             } catch (primary: Throwable) {
                 failure = primary
                 throw primary
             } finally {
+                (current as? RevisedSimplex)?.freeLogicalBasisTrace = null
                 completeSolveCompletion(current, failure, solveStarted)
             }
         } catch (primary: Throwable) {
@@ -472,6 +488,26 @@ internal class LpScopedSolver(
             return null
         }
         return current to result
+    }
+
+    private fun traceFreeLogicalBasis(): FreeLogicalBasisTrace {
+        val exact = state.model
+        val initial = initiallyFreeLogicalRows
+        val first = initial ?: LongHashSet().also { initiallyFreeLogicalRows = it }
+        val initiallyFree = BooleanArray(exact.m)
+        val currentlyFree = BooleanArray(exact.m)
+        for (row in 0 until exact.m) {
+            val metadata = state.rows.row(row)
+            val column = exact.n + row
+            val bounds = exact.column(column).bounds
+            val unbounded = bounds.lower == null && bounds.upper == null
+            val eligible = metadata.active && unbounded && exact.objective.cost(column).value.isZero
+            if (initial == null && eligible) first.add(metadata.id)
+            initiallyFree[row] = metadata.id in first
+            currentlyFree[row] = eligible
+            if (initiallyFree[row] && !unbounded) laterBoundLogicalRows.add(metadata.id)
+        }
+        return FreeLogicalBasisTrace(initiallyFree, currentlyFree, laterBoundLogicalRows.size)
     }
 
     fun advanceFloat(
