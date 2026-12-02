@@ -467,6 +467,9 @@ coordinates are never movement targets. `mixedRowBounds` projects active mixed r
 onto integral coordinates, citing the supporting side of every other term and
 cancelling single continuous columns through paired rows or singleton equalities.
 
+Consecutive empty scope entries share one exact state update and numerical
+adoption. A restricted preparation allowance keeps per-level adoption and charging.
+Each entered scope records its own assertion prefix for rollback.
 Certificate identity binds deductions to their exact state, so pop, bound changes
 and objective edits prevent reuse. Exact node bounding prunes with the strongest
 completed certificate; when none completes, an accepted safe objective bound still

@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.basis.BasisRepair
 import com.eignex.klause.simplex.basis.BasisRepairControl
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
+import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -18,6 +19,21 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LpScopedSolverTest {
+    @Test
+    fun `empty scope advancement stops charging when admission is exhausted`() {
+        val source = LpExactState(scopedLowerBoundModel())
+        val budget = ArithmeticBudget(ExecutionControl.Never, 3L)
+        val token = ExecutionControl.Never.withAccounting(budget)
+        LpScopedSolver(source).use { solver ->
+            val advanced = solver.pushToDepth(8, token) { token.charge(1L) }
+
+            assertFalse(advanced)
+            assertEquals(3L, budget.spent)
+            assertEquals(3L, solver.metrics.editAttempts)
+            assertSame(source, solver.state)
+        }
+    }
+
     @Test
     fun `zero preparation funding should preserve the source scope during an append`() {
         val source = LpExactState(scopedLowerBoundModel())

@@ -235,9 +235,9 @@ internal class LpPropagator(
             onEdit(current.state.model.numVars.toLong())
             if (!popScope(current, depth, token)) return false
         }
-        while (current.state.depth < depth) {
-            onEdit(current.state.model.numVars.toLong())
-            if (!current.push(token)) return invalidate()
+        if (current.state.depth < depth) {
+            val width = current.state.model.numVars.toLong()
+            if (!current.pushToDepth(depth, token) { onEdit(width) }) return invalidate()
         }
         return true
     }
