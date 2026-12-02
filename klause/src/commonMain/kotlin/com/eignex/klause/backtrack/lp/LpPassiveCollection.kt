@@ -34,6 +34,7 @@ internal class LpPassiveCollection(
         alternatives: List<SearchDecision>,
         history: LpDirectionalHistory,
         stamp: Int,
+        cutoff: Double = Double.POSITIVE_INFINITY,
         fresh: () -> Boolean,
     ): List<SearchDecision> {
         clear()
@@ -42,7 +43,7 @@ internal class LpPassiveCollection(
         charge(16L)
         observe("PASSIVE_COLLECTION_CHECK")
         if (!fresh()) return alternatives.also { observe("PASSIVE_COLLECTION_STALE") }
-        val preferUp = history.preferUnderObservedDirection(variable, point)
+        val preferUp = history.preferUnderObservedDirection(variable, point, cutoff)
             ?: return alternatives.also { observe("PASSIVE_COLLECTION_NO_PROPOSAL") }
         val down: SearchDecision
         val up: SearchDecision

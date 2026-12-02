@@ -330,7 +330,9 @@ internal class LpHints(
             if (values.hasNomination) return advised
         }
         if (!collectReady || !current()) return alternatives
-        return collection.select(variable, value(variable), alternatives, history, stamp, current)
+        val collectionCutoff = if (separatedVariableGainsOnly) cutoff - scopeConstant.toDouble()
+        else Double.POSITIVE_INFINITY
+        return collection.select(variable, value(variable), alternatives, history, stamp, collectionCutoff, current)
     }
 
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {

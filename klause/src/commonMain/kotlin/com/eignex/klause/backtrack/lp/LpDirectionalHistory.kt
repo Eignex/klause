@@ -264,7 +264,11 @@ internal class LpDirectionalHistory(
         return history
     }
 
-    fun preferUnderObservedDirection(variable: VarRef, value: Double): Boolean? {
+    fun preferUnderObservedDirection(
+        variable: VarRef,
+        value: Double,
+        cutoff: Double = Double.POSITIVE_INFINITY,
+    ): Boolean? {
         if (!value.isFinite() || (variable is VarRef.Bool && value !in 0.0..1.0)) return null
         val history = gains[variable] ?: return null
         expire(history.down)
@@ -279,6 +283,16 @@ internal class LpDirectionalHistory(
         if (sampledDirection.gain <= 0.0) {
             observe("PASSIVE_COLLECTION_ZERO_GAIN")
             return null
+        }
+        val gap = cutoff - objective
+        if (gap.isFinite() && gap > 0.0) {
+            charge(3L)
+            val down = history.down.gain * fraction
+            val up = history.up.gain * (1.0 - fraction)
+            if (down.isFinite() && up.isFinite() && down >= gap && up >= gap) {
+                observe("PASSIVE_COLLECTION_REACHES_CUTOFF")
+                return null
+            }
         }
         return history.up.count < history.down.count
     }

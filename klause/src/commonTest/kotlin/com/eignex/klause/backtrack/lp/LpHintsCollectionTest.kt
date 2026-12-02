@@ -68,15 +68,16 @@ class LpHintsCollectionTest {
     }
 
     @Test
-    fun `unavailable collection preserves ordinary alternatives`() {
-        for (condition in listOf("disabled", "unbounded", "missing", "reset", "cancelled")) {
+    fun `collection keeps ordinary alternatives without an eligible reorder`() {
+        for (condition in listOf("disabled", "unbounded", "missing", "reset", "cancelled", "cutoff-covered")) {
             val builder = LpBuilder()
             builder.addVar(0, 10, cost = 1L)
             val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
             val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
                 booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
             val events = ArrayList<String>()
-            val hints = LpHints(1, 0, directionalGains = condition != "disabled", observe = events::add)
+            val hints = LpHints(1, 0, directionalGains = condition != "disabled", observe = events::add,
+                separatedVariableGainsOnly = condition == "cutoff-covered")
             val variable = VarRef.IntVar(0)
             val alternatives = listOf(SearchDecision.IntAtMost(0, 2), SearchDecision.IntAtLeast(0, 3))
             val bound = if (condition == "unbounded") Double.POSITIVE_INFINITY else 100.0
@@ -95,7 +96,9 @@ class LpHintsCollectionTest {
             }
             hints.beginNode(0, bound)
             hints.record(relaxation, doubleArrayOf(2.25), DoubleArray(0))
-            if (condition != "missing") hints.recordObjective(relaxation, 10.0)
+            if (condition != "missing") {
+                hints.recordObjective(relaxation, if (condition == "cutoff-covered") 99.5 else 10.0)
+            }
             if (condition == "reset") hints.resetHistory()
             hints.branch(variable)
 
