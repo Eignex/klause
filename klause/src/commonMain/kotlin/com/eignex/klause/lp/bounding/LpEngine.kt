@@ -1321,7 +1321,11 @@ internal class LpEngine(
 
     private fun chargeLateStartupWork(work: Long) {
         val remaining = lateStartupRemaining ?: return
-        lateStartupRemaining = if (nodeQueryFunding.spendsWarmupBudget(work)) 0L else (remaining - work).coerceAtLeast(0L)
+        lateStartupRemaining = if (nodeQueryFunding.spendsWarmupBudget(work)) {
+            0L
+        } else {
+            (remaining - work).coerceAtLeast(0L)
+        }
     }
 
     private fun emptyScopeCharge(componentOwner: Any?, width: Long): Long =
