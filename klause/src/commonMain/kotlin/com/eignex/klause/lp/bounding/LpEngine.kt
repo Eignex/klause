@@ -1167,6 +1167,22 @@ internal class LpEngine(
         return x
     }
     private var lpCheckCounter = 0
+    private var traceSupportChecks = 0L
+    private var traceCreditChanges = 0
+    private var traceLastCredit: Boolean? = null
+
+    private fun traceSupportCheck(session: PropagationSession): Boolean {
+        val credit = nodeQueryFunding.available
+        val changed = credit != traceLastCredit
+        traceLastCredit = credit
+        val record = ++traceSupportChecks <= 24 || (changed && traceCreditChanges++ < 12)
+        if (record) {
+            println("c lp-support-credit check ${sink.backend.replace(' ', '-')} ${hashCode()} " +
+                "$traceSupportChecks ${session.decisionLevel} ${session.work} " +
+                "${nodeQueryFunding.traceBalance} ${propagator.componentOwnerIdentity != null}")
+        }
+        return record
+    }
 
     // The count-based lpLadder needs a warmup window of solves to demote, so it cannot shed an LP whose
     // single solve spends the whole budget. The cumulative work allowance can; each solve is capped at what
@@ -1991,7 +2007,10 @@ internal class LpEngine(
             }
             if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
                 sink.lp.observeComponentQueryFundingRestored()
+                println("c lp-support-credit restored ${sink.backend.replace(' ', '-')} ${hashCode()} " +
+                    "$traceSupportChecks ${session.decisionLevel} ${session.work} ${nodeQueryFunding.traceBalance}")
             }
+            val traceCheck = traceSupportCheck(session)
             if (!params.lpPlan.realResidual && (
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
                         ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
@@ -2012,6 +2031,7 @@ internal class LpEngine(
                 null
             }
             nodeWorkStoppedAfterProgress = false
+            val traceWorkBefore = totalSolveWork()
             val outcome = try {
                 lpBoundAndFix(
                     lpRelaxerL,
@@ -2030,6 +2050,12 @@ internal class LpEngine(
                 if (usesNodeCredit) {
                     nodeQueryFunding.observeWork(totalSolveWork())
                 }
+            }
+            if (traceCheck) {
+                println("c lp-support-credit query ${sink.backend.replace(' ', '-')} ${hashCode()} " +
+                    "$traceSupportChecks $depth ${session.work} ${nodeQueryFunding.traceBalance} " +
+                    "${totalSolveWork() - traceWorkBefore} ${propagator.componentOwnerIdentity != null} " +
+                    "${outcome.queryDeferred} ${outcome.prune} ${outcome.basis != null}")
             }
             if (outcome.queryDeferred) {
                 pendingSolveOps = 0L
