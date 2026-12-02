@@ -41,6 +41,39 @@ import kotlin.test.assertTrue
 
 class QfLraSystemTest {
     @Test
+    fun `a positive margin should yield a point inside a narrow strict interval`() {
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            val system = LiveQfLraSystem(source(), lp, strictMargin = true, positiveMarginOnly = true)
+            assertTrue(system.install())
+            assertTrue(system.assertRow(row(listOf(-1), 0, strict = true), axiom))
+            assertTrue(system.assertRow(row(listOf(1), 1, strict = true), axiom))
+
+            val point = assertNotNull(assertNotNull(lp.solve()).exactPrimal)
+
+            assertTrue(point[0] > BigFraction.ZERO && point[0] < BigFraction.ONE)
+            assertTrue(system.hasPositiveMargin(point))
+        }
+    }
+
+    @Test
+    fun `a guarded strict contradiction should cite both asserted guards`() {
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            val system = LiveQfLraSystem(source(), lp, strictMargin = true, positiveMarginOnly = true)
+            assertTrue(system.install())
+            val session = SearchSession(listOf(lp))
+            session.initialize()
+            for (variable in 0..1) session.publish(SearchDecision.Bool(Lit.make(variable, true)))
+            assertTrue(system.assertRow(row(listOf(1, -1), 0, strict = true), premise(0)))
+            assertTrue(system.assertRow(row(listOf(-1, 1), 0), premise(1)))
+
+            val result = assertNotNull(lp.solve())
+            val explanation = lp.explainConflict(result.conflictSupport ?: result.bound?.support, session)
+
+            assertEquals((0..1).map { Lit.make(it, false) }, assertNotNull(explanation).literals.sorted())
+        }
+    }
+
+    @Test
     fun `mixed source atoms should preserve typed coordinates in a shared term`() {
         val source = Problem(
             0,
@@ -941,11 +974,13 @@ class QfLraSystemTest {
         factors = arrayOf(),
     )
 
-    private fun row(coefficients: List<Int>, rhs: Int): ExactRationalInequality = ExactRationalInequality(
-        coefficients.indices.toList().toIntArray(),
-        coefficients.map { BigFraction.ofLong(it.toLong()) },
-        BigFraction.ofLong(rhs.toLong()),
-    )
+    private fun row(coefficients: List<Int>, rhs: Int, strict: Boolean = false): ExactRationalInequality =
+        ExactRationalInequality(
+            coefficients.indices.toList().toIntArray(),
+            coefficients.map { BigFraction.ofLong(it.toLong()) },
+            BigFraction.ofLong(rhs.toLong()),
+            strict,
+        )
 
     private fun premise(variable: Int): SearchAtomPremise =
         SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(variable, true)))

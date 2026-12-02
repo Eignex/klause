@@ -147,6 +147,7 @@ internal class LiveQfLraSystem(
     },
     strictMargin: Boolean = false,
     private val preparationStop: ExecutionControl = ExecutionControl.Never,
+    private val positiveMarginOnly: Boolean = false,
 ) {
     private val columns = source.numRealVars + source.numIntVars
     private val marginColumn = columns.takeIf { strictMargin }
@@ -176,11 +177,17 @@ internal class LiveQfLraSystem(
                 }
                 put(comparison.ordered, keys)
                 val row = rows[rowIndex]
+                val complement = if (marginColumn != null && row.activator != LinearRow.ALWAYS) {
+                    form.comparison(false) { false }
+                } else null
                 if (marginColumn != null) {
                     keys.includeStrictSides(comparison)
-                    if (row.activator != LinearRow.ALWAYS) keys.includeStrictSides(form.comparison(false) { false })
+                    complement?.let(keys::includeStrictSides)
                 }
-                if (factor.linearForm !is LinearForm.Disjunction && row.activator == LinearRow.ALWAYS &&
+                if (positiveMarginOnly && (comparison.needsUnshiftedTerm() || complement?.needsUnshiftedTerm() == true)) {
+                    initialTerms += keys.positive
+                } else if (!positiveMarginOnly && factor.linearForm !is LinearForm.Disjunction &&
+                    row.activator == LinearRow.ALWAYS &&
                     (0 until row.size).none { Term.isBool(row.ref(it)) }
                 ) {
                     initialTerms += keys.positive
@@ -199,7 +206,8 @@ internal class LiveQfLraSystem(
         }
     }
     private val terms = buildList {
-        addAll(normalized.filterKeys { strictMargin || it in initialTerms }.values.map { it.term.coefficients })
+        addAll(normalized.filterKeys { (strictMargin && !positiveMarginOnly) || it in initialTerms }
+            .values.map { it.term.coefficients })
         if (marginColumn != null) {
             val installed = HashSet<SmtTermKey>()
             for (keys in preparedTerms.values) {
@@ -340,7 +348,8 @@ internal class LiveQfLraSystem(
                 tag = column.tag,
             )
         } + if (marginColumn == null) emptyList() else listOf(ExactLpColumn(
-            ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(1L))),
+            ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L), strict = positiveMarginOnly),
+                ExactLpSide(ExactLpNumber.of(1L))),
             integral = false,
         ))
         val logical = List(terms.size) { ExactLpColumn(ExactLpBounds(), integral = false) }
@@ -608,9 +617,15 @@ internal class LiveQfLraSystem(
         premise: SearchAtomPremise,
         beforeDefinition: () -> Boolean = { true },
     ): List<LpPremisedBound>? {
+        val margin = marginColumn
+        // A positive margin makes the shifted side sufficient for the original strict comparison.
+        if (strict && positiveMarginOnly && margin != null) {
+            val interior = prepareBound(key.withMargin(margin, upper), upper, threshold, false, premise, beforeDefinition)
+                ?: return null
+            return listOf(interior)
+        }
         val original = prepareBound(key, upper, threshold, strict, premise, beforeDefinition) ?: return null
-        val margin = marginColumn ?: return listOf(original)
-        if (!strict) return listOf(original)
+        if (margin == null || !strict) return listOf(original)
         val interior = prepareBound(key.withMargin(margin, upper), upper, threshold, false, premise, beforeDefinition)
             ?: return null
         return listOf(original, interior)
@@ -743,6 +758,12 @@ private class SmtSourceBoundBatch(
         conflict = result is LpBoundBatchResult.Conflict
         return !conflict
     }
+}
+
+private fun ExactComparison.needsUnshiftedTerm(): Boolean = when (op) {
+    LinearOp.LE, LinearOp.GE -> !strict
+    LinearOp.EQ -> true
+    LinearOp.NE -> !hasReals
 }
 
 internal data class DerivedDisequalitySide(val direction: LinearOp, val premise: SearchAtomPremise)

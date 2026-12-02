@@ -222,6 +222,7 @@ class ExactLiraSearchComponent internal constructor(
     private var unconsumedLpPoint: List<BigFraction>? = null
     private var retainedLpPoint: List<BigFraction>? = null
     private var deferPartialNumericalChecks = false
+    private var positiveMarginOnly = false
     private var partialNumericalCheckDeferred = false
     private var sourceCheckedPoint: List<BigFraction>? = null
     private var sourceCheckedBooleans: IntArray? = null
@@ -338,7 +339,8 @@ class ExactLiraSearchComponent internal constructor(
     }
     private val lp: LpPropagator by lpDelegate
     private val systemDelegate = lazy {
-        LiveQfLraSystem(model, lp, exactForms, strictMargin = model.numIntVars == 0, preparationStop = lpStop)
+        LiveQfLraSystem(model, lp, exactForms, strictMargin = model.numIntVars == 0, preparationStop = lpStop,
+            positiveMarginOnly = positiveMarginOnly)
     }
     private val system by systemDelegate
 
@@ -400,6 +402,12 @@ class ExactLiraSearchComponent internal constructor(
     internal fun deferAlternatePartialNumericalChecks() {
         check(context == null && completeTraversalObserved && model.numIntVars == 0)
         deferPartialNumericalChecks = true
+    }
+
+    internal fun usePositiveMarginOnly() {
+        check(context == null && completeTraversalObserved && model.numIntVars == 0 && !systemDelegate.isInitialized())
+        positiveMarginOnly = true
+        observeCompleteStage("POSITIVE_MARGIN_ONLY")
     }
 
     internal fun partialPointHints(

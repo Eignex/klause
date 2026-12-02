@@ -432,6 +432,7 @@ class OpenTheoryEngine internal constructor(
                 if (params.sourceCuts) it.useTableauGmi()
                 if (automaticRealLinear) {
                     it.deferAlternatePartialNumericalChecks()
+                    if (!plan.hasCpComponent) it.usePositiveMarginOnly()
                 }
             }
             planned.session.bindOpenTheoryWork(work)
