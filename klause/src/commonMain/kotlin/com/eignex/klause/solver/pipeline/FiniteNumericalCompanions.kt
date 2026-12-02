@@ -147,15 +147,19 @@ internal class FiniteNumericalCompanions private constructor(
                 repairGuidance?.let(slot::own)
                 lateinit var companion: PortfolioWorker
                 val limits = local(slot)
-                val worker = context?.let { repairWorker(slot, firstArm + 1, limits, it, sharePoints, gap) { companion } }
+                val worker = context?.let {
+                    repairWorker(slot, firstArm + 1, limits, it, sharePoints, gap) { companion }
+                }
                 companion = PortfolioWorker.ofMinimize(FiniteCompanionArms.JOINT_REPAIR, firstArm + 1,
                     countsInstructions = true,
                     resumable = {
                         val search = if (worker != null) requireNotNull(worker.newResumableSearch(incumbents::bound))
                         else DeferredCompanionSearch({ requireNotNull(admission).declineReason }) { global, millis ->
                             requireNotNull(admission).contextForStart(global, millis)?.let {
-                                requireNotNull(repairWorker(slot, firstArm + 1, limits, it, sharePoints, gap) { companion }
-                                    .newResumableSearch(incumbents::bound))
+                                val repair = repairWorker(slot, firstArm + 1, limits, it, sharePoints, gap) {
+                                    companion
+                                }
+                                requireNotNull(repair.newResumableSearch(incumbents::bound))
                             }
                         }
                         BoundedCompanionSearch(search,

@@ -637,7 +637,8 @@ internal class JointLinearRepair(
         val sample = exchange?.advance(checking)
         stages["jointRepairCapacityWork"] = (stages["jointRepairCapacityWork"] ?: 0L) + (funding.spent - before)
         if (sample == null) {
-            return if (exchange == null || exchange.finished) null else JointRepairAttempt(ExactNeighborhoodResult.Paused)
+            if (exchange == null || exchange.finished) return null
+            return JointRepairAttempt(ExactNeighborhoodResult.Paused)
         }
         anchor = sample
         selection?.clearRefutation()
