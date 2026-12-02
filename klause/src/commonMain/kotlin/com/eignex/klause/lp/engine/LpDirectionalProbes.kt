@@ -446,7 +446,7 @@ internal class LpDirectionalProbes(
                 if (checkedReference != null) {
                     if (result.exactState !== child.exactState) return budget.stop(LpProbeDecline.CHILD)
                     return checkedCheckpointGain(child, result.duals, checkNotNull(parentObjective), checkedReference,
-                        budget, token)
+                        budget, token, basis = result.basis)
                 }
                 val scan = solver.probeObjectiveReadWork()
                 if (scan > budget.remaining()) return budget.stop(LpProbeDecline.ALLOWANCE)
@@ -502,6 +502,7 @@ internal class LpDirectionalProbes(
         checkedReference: BigFraction?,
         budget: ProbeSession,
         token: ExecutionControl,
+        basis: Basis? = null,
     ): Double? {
         val remaining = budget.remaining()
         val defaults = ReconstructionLimits()
@@ -519,7 +520,7 @@ internal class LpDirectionalProbes(
             }.gain
         } else null
         val gain = fixed ?: if (allowance.limits.maxWork > 0L && allowance.limits.maxAllocation > 0L && !token()) {
-            val checked = certifyLpBoundOnly(child, duals, allowance.limits, token)
+            val checked = certifyLpBoundOnly(child, duals, allowance.limits, token, basis = basis)
             allowance.gain(objective, checked, parentObjective, checkedReference, token).also {
                 budget.rationalCheckpoint = it.receipt
             }.gain
