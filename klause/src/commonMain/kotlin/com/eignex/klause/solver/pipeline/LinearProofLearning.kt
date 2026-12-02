@@ -143,7 +143,7 @@ internal class LinearProofLearning(
             twoRequiredBounds(condition)
         } else null
         if (twoBoundsOnly && kind == LearnedKind.SourceRefutation && requiredBounds == null) {
-            observe("numericalProofLearningOtherRefutationScopes")
+            observe("numericalProofLearningTwoBoundDeclines")
             return
         }
         if (!pay(entries.size * (1L + restrictionCount))) return
