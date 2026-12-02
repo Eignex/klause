@@ -59,7 +59,10 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
                     Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
                 )),
                 pbLearning = booleans != 0,
-            ).apply { enableIntegerRowLearning() }
+            ).apply {
+                enableIntegerRowLearning()
+                configureMixedIntegerBlockFastPath(booleans != 0)
+            }
             val conflictingBranch = SearchDecision.IntAtLeast(0, 2)
             var modelReturned = false
             val cp = CpSearchComponent(native, branching = CpBranching { session, sourceIntId ->
@@ -108,7 +111,10 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
                 ReifiedLinear(0, intArrayOf(-1), intArrayOf(0), LinearOp.LE, -2),
                 Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
                 ReifiedLinear(0, intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-            )), pbLearning = true).apply { enableIntegerRowLearning() }
+            )), pbLearning = true).apply {
+            enableIntegerRowLearning()
+            configureMixedIntegerBlockFastPath(true)
+        }
         val state = native.explanationState
 
         val conflict = assertIs<PropagationResult.Unsat>(state.conflictAnalyzer.withoutUnappliedIntegerRows {

@@ -370,9 +370,10 @@ boundary; eager arithmetic endpoints reconstruct that boundary from the bound jo
 Original and retained arithmetic rows can supply both conflict seeds and endpoint reasons.
 
 After a model is blocked at root, branch assertion keeps the clausal analysis when
-the sole native component cannot apply a backjump in that traversal. Without
-alternate table reasons, a mixed component can omit the integer derivation when
-the fallback includes a native integer atom and the seed cannot enter PB analysis.
+the sole native component cannot apply a backjump in that traversal. The
+`satOptimized` and `selector-switch` optimization workers can omit a mixed integer
+derivation when the fallback includes a native integer atom, the seed cannot enter
+PB analysis and alternate table reasons are disabled.
 The native integer atom prevents the fallback from becoming a shared Boolean
 explanation. `learningIntegerModelBlockSkips` counts supported asserting seeds
 withheld there.
