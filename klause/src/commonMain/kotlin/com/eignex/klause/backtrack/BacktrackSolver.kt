@@ -178,9 +178,10 @@ class BacktrackSolver internal constructor(
                 decisionBudget: Long,
                 cutoff: BigFraction,
                 cancellation: ExecutionControl,
+                work: Long,
             ): Boolean =
                 beginFragment(assumptions, decisionBudget,
-                    SourceObjectiveScore(cutoff.toDouble(), cutoff).pruningBound, cutoff, true, cancellation)
+                    SourceObjectiveScore(cutoff.toDouble(), cutoff).pruningBound, cutoff, true, cancellation, work)
 
             private fun beginFragment(
                 assumptions: Assumptions,
@@ -189,6 +190,7 @@ class BacktrackSolver internal constructor(
                 exactCutoff: BigFraction?,
                 requireExactCompletion: Boolean,
                 cancellation: ExecutionControl,
+                work: Long = -1L,
             ): Boolean {
                 try {
                     check(!closed) { "repair search is closed" }
@@ -205,10 +207,11 @@ class BacktrackSolver internal constructor(
                     activeExactCutoff = exactCutoff
                     exactCompletion = requireExactCompletion
                     activeCancellation = params.cancellation.withAccounting(cancellation) or cancellation
-                    if (!handle.rebind(assumptions, decisionBudget, requireComplete = deferredPreparation)) {
+                    if (deferredPreparation && !handle.advanceRepairBinding(assumptions, decisionBudget, work)) {
                         started = false
                         return false
                     }
+                    if (!deferredPreparation) handle.rebind(assumptions, decisionBudget)
                     best = null
                     terminal = null
                     started = true
