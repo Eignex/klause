@@ -190,6 +190,35 @@ class ExactLiraSearchComponent internal constructor(
     private val bools = IntArray(model.numBoolVars) { UNASSIGNED }
     private var unassignedBooleans = model.numBoolVars
     private var completeTraversalObserved = false
+    private enum class SourceCensusPhase {
+        SOURCE_TOTAL, SOURCE_COLLECT, SOURCE_APPLY, SOURCE_FIXED, SOURCE_BOOLEAN,
+        GUARD_TOTAL, GUARD_COMPARISON, GUARD_INPUTS, GUARD_SHARED, GUARD_RETAINED, GUARD_BUILD,
+        GUARD_AFFINE, GUARD_INTERVAL, GUARD_EXPLAIN, GUARD_PUBLISHED,
+        POINT_TOTAL, POINT_BOUNDS, POINT_VISIT, POINT_EVALUATED, POINT_ACCEPTED,
+    }
+
+    private var sourceCensus: Array<LongArray>? = null
+    private var sourceCensusStage = 0
+
+    internal fun finishCensusBegin() {
+        sourceCensusStage = 1
+    }
+
+    private fun countSource(phase: SourceCensusPhase) {
+        sourceCensus?.get(sourceCensusStage)?.let { it[phase.ordinal * 2]++ }
+    }
+
+    private inline fun <T> census(phase: SourceCensusPhase, action: () -> T): T {
+        val row = sourceCensus?.get(sourceCensusStage) ?: return action()
+        val at = phase.ordinal * 2
+        val started = TimeSource.Monotonic.markNow()
+        return try {
+            action()
+        } finally {
+            row[at]++
+            row[at + 1] += started.elapsedNow().inWholeNanoseconds
+        }
+    }
     private var mixedPointCompletion = false
     private var gmiTrialGate: LpSeparatorGate? = null
     private var defaultDisjunctionHints = false
@@ -339,6 +368,7 @@ class ExactLiraSearchComponent internal constructor(
     private val lp: LpPropagator by lpDelegate
     private val systemDelegate = lazy {
         LiveQfLraSystem(model, lp, exactForms, strictMargin = model.numIntVars == 0, preparationStop = lpStop)
+            .also { it.observeAssertionCost = sourceCensus != null }
     }
     private val system by systemDelegate
 
@@ -393,6 +423,9 @@ class ExactLiraSearchComponent internal constructor(
     internal fun observeCompleteTraversal() {
         check(context == null && !completeTraversalObserved)
         completeTraversalObserved = true
+        if (model.numIntVars == 0) {
+            sourceCensus = Array(2) { LongArray(SourceCensusPhase.entries.size * 2) }
+        }
         smtStats?.observeCompleteSearchBooleans(bools.size, unassignedBooleans)
         observeCompleteStage("OPENING")
     }
@@ -571,7 +604,9 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun derivePartialLinearImplications(current: SearchContext, applyLocally: Boolean): PartialLinearProbe =
         measurePartialLinearPhase({ partialLinearProducerNs += it }) {
-            derivePartialLinearImplicationsWithin(current, applyLocally)
+            census(SourceCensusPhase.GUARD_TOTAL) {
+                derivePartialLinearImplicationsWithin(current, applyLocally)
+            }
         }
 
     private fun derivePartialLinearImplicationsWithin(
@@ -599,9 +634,13 @@ class ExactLiraSearchComponent internal constructor(
                 operationAccounting?.charge(row.size.toLong() + prepared.booleans.size)
                 if (prepared.booleans.any { it != variable && bools[it] == UNASSIGNED }) continue
                 eligible++
-                val comparison = prepared.form.comparison(true) { bools[it] == LIRA_TRUE }
+                val comparison = census(SourceCensusPhase.GUARD_COMPARISON) {
+                    prepared.form.comparison(true) { bools[it] == LIRA_TRUE }
+                }
                 val inputs = if (partialLinearCache) {
-                    partialLinearInputs(comparison, partialLinearDeclines[prepared])
+                    census(SourceCensusPhase.GUARD_INPUTS) {
+                        partialLinearInputs(comparison, partialLinearDeclines[prepared])
+                    }
                 } else
                     null
                 if (inputs != null && partialLinearDeclines[prepared] == inputs) {
@@ -610,22 +649,26 @@ class ExactLiraSearchComponent internal constructor(
                 }
                 val affine = if (incrementalLinearPropagation && comparison.terms.size > 1) {
                     affineProbes++
-                    system.affineImplication(comparison, operationStop)
+                    census(SourceCensusPhase.GUARD_AFFINE) {
+                        system.affineImplication(comparison, operationStop)
+                    }
                 } else
                     null
                 var unavailable = false
                 partialLinearEvaluations++
-                val implication = affine ?: partialLinearImplication(comparison, { column, upper ->
-                    val metadata = state.model.column(column)
-                    if (metadata.tag != column || !metadata.origin.value.isZero)
-                        null
-                    else
-                        state.activeSide(column, upper)?.let { active ->
-                            val premise = lp.activeBoundPremise(column, upper) ?: SearchAtomPremise.Unavailable
-                            if (premise === SearchAtomPremise.Unavailable) unavailable = true
-                            ExplainedLinearBound(active.side.number.value, active.side.strict, premise)
-                        }
-                }, operationStop)
+                val implication = affine ?: census(SourceCensusPhase.GUARD_INTERVAL) {
+                    partialLinearImplication(comparison, { column, upper ->
+                        val metadata = state.model.column(column)
+                        if (metadata.tag != column || !metadata.origin.value.isZero)
+                            null
+                        else
+                            state.activeSide(column, upper)?.let { active ->
+                                val premise = lp.activeBoundPremise(column, upper) ?: SearchAtomPremise.Unavailable
+                                if (premise === SearchAtomPremise.Unavailable) unavailable = true
+                                ExplainedLinearBound(active.side.number.value, active.side.strict, premise)
+                            }
+                    }, operationStop)
+                }
                 if (implication == null) {
                     if (inputs != null && !unavailable && !lpStop.poll()) partialLinearDeclines[prepared] = inputs
                     continue
@@ -635,7 +678,9 @@ class ExactLiraSearchComponent internal constructor(
                     SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(input, bools[input] == LIRA_TRUE)))
                 }
                 val decision = SearchDecision.Bool(Lit.make(variable, implication.truth))
-                val reason = current.explainAtoms(SearchAtomPremise.All(rhs + implication.premise), decision)
+                val reason = census(SourceCensusPhase.GUARD_EXPLAIN) {
+                    current.explainAtoms(SearchAtomPremise.All(rhs + implication.premise), decision)
+                }
                 if (reason == null) {
                     unexplained++
                     continue
@@ -644,6 +689,7 @@ class ExactLiraSearchComponent internal constructor(
                 if (lpStop.poll()) break
                 if (current.imply(decision.literal, reason) !is ComponentResult.Consistent) break
                 if (applyLocally && accept(decision, current) !is ComponentResult.Consistent) break
+                countSource(SourceCensusPhase.GUARD_PUBLISHED)
                 deductions += PartialLinearDeduction(prepared.address.factor, prepared.address.row,
                     variable, implication.truth, reason.literals.copyOf())
                 if (affine != null) affineDeductions++
@@ -679,6 +725,7 @@ class ExactLiraSearchComponent internal constructor(
         operationAccounting?.charge(4L)
         if (lpStop.poll()) return null
         partialLinearSharedInputs[comparison.ordered]?.let { sides ->
+            countSource(SourceCensusPhase.GUARD_SHARED)
             return if (previous != null && previous.bound == comparison.bound && previous.sides === sides) {
                 previous
             } else PartialLinearInputs(comparison.bound, sides)
@@ -709,8 +756,12 @@ class ExactLiraSearchComponent internal constructor(
                 }
             }
             for (side in affine) if (previous.sides[index++] != side) unchanged = false
-            if (unchanged) return retain(previous)
+            if (unchanged) {
+                countSource(SourceCensusPhase.GUARD_RETAINED)
+                return retain(previous)
+            }
         }
+        countSource(SourceCensusPhase.GUARD_BUILD)
         val sides = ArrayList<PartialLinearSide?>(comparison.terms.size * 2)
         for (column in comparison.terms.keys) {
             operationAccounting?.charge(3)
@@ -1048,6 +1099,20 @@ class ExactLiraSearchComponent internal constructor(
         lp.onRestart(context)
     }
     override fun close() {
+        sourceCensus?.forEachIndexed { stage, row ->
+            if (row.any { it != 0L }) {
+                val phases = SourceCensusPhase.entries.joinToString(" ") { phase ->
+                    val at = phase.ordinal * 2
+                    "${phase.name}=${row[at]},${row[at + 1]}"
+                }
+                println("SOURCE_CENSUS stage=$stage $phases")
+            }
+        }
+        if (sourceCensus != null && systemDelegate.isInitialized()) {
+            val cost = system.assertionCost
+            println("SOURCE_CENSUS_BOUNDS definitions=${cost.definitionAppends},${cost.definitionNs} " +
+                "bounds=${cost.boundCalls},${cost.boundNs} boundSides=${cost.boundSides}")
+        }
         integerDifference?.close()
         integerDifference = null
         floatCandidate = null
@@ -1430,7 +1495,7 @@ class ExactLiraSearchComponent internal constructor(
     private fun assertSource(context: SearchContext): Boolean {
         val previousVisits = sourceRowVisits
         return try {
-            assertSourceWithin(context)
+            census(SourceCensusPhase.SOURCE_TOTAL) { assertSourceWithin(context) }
         } finally {
             if (completeTraversalObserved && incrementalSourceRows) {
                 smtStats?.observeCompleteSearchStage("INCREMENTAL_SOURCE_ROW", sourceRowVisits - previousVisits)
@@ -1450,42 +1515,47 @@ class ExactLiraSearchComponent internal constructor(
         val disequalities = ArrayList<Triple<RowAddress, ExactComparison, SearchAtomPremise>>()
         val comparisons = ArrayList<PremisedSmtComparison>()
         val indices = IntArrayList()
-        for (position in 0 until rowCount) {
-            val index = selected?.get(position) ?: position
-            if (incrementalSourceRows) operationAccounting?.charge(1)
-            if (lpStop.poll()) return false
-            sourceRowVisits++
-            val prepared = preparedRows[index]
-            // Resolved source inputs stay fixed until the LP scope containing their assertion is popped.
-            // A changed root fixing can simplify an already asserted source expression.
-            if (sourceAssertionLevels[index] >= 0 &&
-                (context.decisionLevel > 0 || (incrementalSourceRows && !refreshRoot))
-            )
-                continue
-            val address = prepared.address
-            val asserted = node.rowAssertions[address]
-            if (prepared.disjunction && asserted == null) continue
-            val truth = node.rowTruth(prepared, bools) ?: continue
-            val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
-            val leaves = prepared.booleans.map { variable ->
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(variable, bools[variable] == LIRA_TRUE)))
-            }.toMutableList<SearchAtomPremise>()
-            if (asserted != null) leaves += SearchAtomPremise.Asserted(SearchDecision.Theory(asserted))
-            val premise = SearchAtomPremise.All(leaves)
-            if (comparison.op == LinearOp.NE) {
-                disequalities += Triple(address, comparison, premise)
-            } else {
-                comparisons += PremisedSmtComparison(comparison, premise)
-                indices.add(index)
+        census(SourceCensusPhase.SOURCE_COLLECT) {
+            for (position in 0 until rowCount) {
+                val index = selected?.get(position) ?: position
+                if (incrementalSourceRows) operationAccounting?.charge(1)
+                if (lpStop.poll()) return false
+                sourceRowVisits++
+                val prepared = preparedRows[index]
+                // Resolved source inputs stay fixed until the LP scope containing their assertion is popped.
+                // A changed root fixing can simplify an already asserted source expression.
+                if (sourceAssertionLevels[index] >= 0 &&
+                    (context.decisionLevel > 0 || (incrementalSourceRows && !refreshRoot))
+                )
+                    continue
+                val address = prepared.address
+                val asserted = node.rowAssertions[address]
+                if (prepared.disjunction && asserted == null) continue
+                val truth = node.rowTruth(prepared, bools) ?: continue
+                countSource(if (prepared.booleans.isEmpty()) SourceCensusPhase.SOURCE_FIXED
+                    else SourceCensusPhase.SOURCE_BOOLEAN)
+                val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
+                val leaves = prepared.booleans.map { variable ->
+                    SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(variable, bools[variable] == LIRA_TRUE)))
+                }.toMutableList<SearchAtomPremise>()
+                if (asserted != null) leaves += SearchAtomPremise.Asserted(SearchDecision.Theory(asserted))
+                val premise = SearchAtomPremise.All(leaves)
+                if (comparison.op == LinearOp.NE) {
+                    disequalities += Triple(address, comparison, premise)
+                } else {
+                    comparisons += PremisedSmtComparison(comparison, premise)
+                    indices.add(index)
+                }
             }
         }
-        if (!system.assertComparisons(comparisons, lpStop) { index ->
+        val applied = census(SourceCensusPhase.SOURCE_APPLY) {
+            system.assertComparisons(comparisons, lpStop) { index ->
                 val source = indices[index]
                 if (sourceAssertionLevels[source] < 0 && context.decisionLevel > 0) scopedSourceAssertions.add(source)
                 sourceAssertionLevels[source] = context.decisionLevel
             }
-        )
-            return false
+        }
+        if (!applied) return false
         if (lp.state?.conflict != null) return true
         for (index in node.assertedSourceBranchCount until node.sourceBranches.size) {
             val atom = node.sourceBranches[index]
@@ -1837,10 +1907,14 @@ class ExactLiraSearchComponent internal constructor(
         return result
     }
 
-    private fun acceptsRetainedSourcePoint(): Boolean {
+    private fun acceptsRetainedSourcePoint(): Boolean = census(SourceCensusPhase.POINT_TOTAL) {
+        acceptsRetainedSourcePointWithin()
+    }
+
+    private fun acceptsRetainedSourcePointWithin(): Boolean {
         val point = retainedLpPoint ?: return false
         if (model.numIntVars != 0 || solveContext.certificationPolicy !== ProductionLpCertificationPolicy ||
-            !system.acceptsPoint(point, lpStop)
+            !census(SourceCensusPhase.POINT_BOUNDS) { system.acceptsPoint(point, lpStop) }
         ) return false
         val prior = sourceCheckedBooleans
         val dependencies = sourceRowsByBoolean
@@ -1862,6 +1936,7 @@ class ExactLiraSearchComponent internal constructor(
         var visited = 0L
         for (index in selected) {
             visited++
+            countSource(SourceCensusPhase.POINT_VISIT)
             val prepared = preparedRows[index]
             operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
             if (lpStop.poll()) return false
@@ -1870,7 +1945,9 @@ class ExactLiraSearchComponent internal constructor(
             val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
             val direction = node.disequalityDirections[prepared.address]
             if (comparison.op == LinearOp.NE && direction == null) return false
-            if (!system.checkedPointSatisfies(comparison, direction, lpStop)) {
+            if (!census(SourceCensusPhase.POINT_EVALUATED) {
+                    system.checkedPointSatisfies(comparison, direction, lpStop)
+                }) {
                 return false
             }
         }
@@ -1878,6 +1955,7 @@ class ExactLiraSearchComponent internal constructor(
         if (operationStop()) return false
         sourceCheckedPoint = point
         if (prior == null) sourceCheckedBooleans = bools.copyOf() else bools.copyInto(prior)
+        countSource(SourceCensusPhase.POINT_ACCEPTED)
         observeCompleteStage("LP_SOURCE_POINT_ROWS", visited)
         return true
     }
