@@ -181,6 +181,7 @@ internal class DiffnOrientationRepair(
                 cancellation = ExecutionControl.Never.withLifetime(lifetime),
             ),
             exactObjectiveBoundSupplier = { cutoff },
+            priceInstallationWork = true,
         ).also { search = it }
     }
 

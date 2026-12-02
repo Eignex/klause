@@ -25,6 +25,7 @@ internal class PreparingMinimize(
     private val objective: LinearObjective,
     private val params: BacktrackParams,
     private val exactObjectiveBoundSupplier: (() -> BigFraction?)? = null,
+    private val priceInstallationWork: Boolean = false,
 ) : ResumableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
     override var repaidWork: Long = 0L
         private set
@@ -46,6 +47,7 @@ internal class PreparingMinimize(
     private var terminal: MinimizeResult? = null
     private var closed = false
     private var retainedWork = 0L
+    private var retiredInstallationWork = 0L
     private var retainedPropagationNanos = 0L
     private val propagationWork: Long get() = preparation?.work ?: retainedWork
     private val propagationNanos: Long get() = preparation?.propagationNanos ?: retainedPropagationNanos
@@ -57,7 +59,13 @@ internal class PreparingMinimize(
         it.search.propagationNanos = { propagationNanos }
         it.search.rootPropagationNanos = { propagationNanos }
     }
-    private val budget = SliceBudget({ 0L }, { 0L }, { propagationWork })
+    private val pricedSearch: ResumableMinimize?
+        get() = if (priceInstallationWork) installing ?: search else null
+    private val budget = SliceBudget(
+        { pricedSearch?.decisionWork ?: 0L },
+        { pricedSearch?.linearWork ?: 0L },
+        { pricedSearch?.propagationWork ?: propagationWork },
+    )
 
     override val canReseed: Boolean get() = !preparationPending && search?.canReseed != false
     override val canContinuePreparation: Boolean get() = search?.canContinuePreparation == true
@@ -68,7 +76,8 @@ internal class PreparingMinimize(
     override val isDone: Boolean get() = terminal != null || search?.isDone == true
     override val preparationPending: Boolean get() = !closed && (search?.preparationPending ?: true)
     override val stats: SolveStats get() = search?.stats ?: sink.snapshot()
-    override val work: Long get() = search?.work ?: budget.spent()
+    override val work: Long get() = search?.work ?:
+        if (closed && priceInstallationWork) retiredInstallationWork else budget.spent()
 
     override fun runSlice(
         global: ExecutionControl,
@@ -115,7 +124,7 @@ internal class PreparingMinimize(
                     val millis = budget.deadline?.let {
                         (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
                     } ?: sliceMillis
-                    val nodes = if (sliceNodes < 0L) -1L else {
+                    val nodes = if (priceInstallationWork) budget.remainingNodes() else if (sliceNodes < 0L) -1L else {
                         (sliceNodes - (preparedWork - before)).coerceAtLeast(0L)
                     }
                     return prepared.runSlice(global, millis, nodes, onIncumbent).also {
@@ -159,6 +168,7 @@ internal class PreparingMinimize(
 
     override fun close() {
         if (closed) return
+        if (priceInstallationWork && search == null) retiredInstallationWork = budget.spent()
         closed = true
         val pending = search == null
         val completedWork = sink.search.propagationWork()
