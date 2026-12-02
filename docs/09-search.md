@@ -211,6 +211,8 @@ The numerical consumer keeps source conditions and derivations in a separate
 coverage tree. Global bounds combine every remaining alternative, including
 unvisited siblings and refuted regions; a region without a bound or refutation
 withholds a global bound. Queue rank alone supplies no proof authority.
+The invocation retains the source Boolean identifiers for checks of whether a
+region can enter a complete numerical query.
 
 An opt-in sparse source consultation checks fully established active rows before
 Boolean completion, using a zero objective. A source-checked contradiction closes
