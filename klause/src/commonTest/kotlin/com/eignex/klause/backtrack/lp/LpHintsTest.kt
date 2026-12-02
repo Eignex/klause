@@ -25,7 +25,7 @@ import kotlin.test.assertTrue
 
 class LpHintsTest {
     @Test
-    fun `automatic child advice reorders only with gain ranges on opposite sides of the cutoff`() {
+    fun `automatic child advice reorders only when both gain ranges exceed the cutoff`() {
         val builder = LpBuilder()
         builder.addVar(0, 10, cost = 1L)
         val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
@@ -35,9 +35,9 @@ class LpHintsTest {
         val down = SearchDecision.IntAtMost(0, 2)
         val up = SearchDecision.IntAtLeast(0, 3)
         for ((cutoff, ordinary, expected) in listOf(
-            Triple(12.0, listOf(up, down), listOf(down, up)),
+            Triple(12.0, listOf(up, down), listOf(up, down)),
             Triple(14.0, listOf(down, up), listOf(down, up)),
-            Triple(10.5, listOf(up, down), listOf(up, down)),
+            Triple(10.5, listOf(up, down), listOf(down, up)),
         )) {
             val hints = LpHints(1, 0, automaticChildOrder = true)
             repeat(2) {

@@ -36,7 +36,7 @@ internal class LpPassiveValueChoice(
         observe("PASSIVE_VALUE_CHECK")
         if (!fresh()) return alternatives.also { observe("PASSIVE_VALUE_STALE") }
         val preferUp = if (cutoffOnly) {
-            history.preferCutoffDirection(variable, point, cutoff)
+            history.preferSeparatedPruningDirection(variable, point, cutoff)
         } else {
             history.preferGainDirection(variable, point, cutoff)
         }
