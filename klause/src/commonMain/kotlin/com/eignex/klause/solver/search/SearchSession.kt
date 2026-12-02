@@ -268,6 +268,26 @@ class SearchSession(
         cancellationPollRequested = false
     }
 
+    private var advanceCensus: SearchRootCensus? = null
+
+    internal fun <T> observeSearchAdvance(action: () -> T): T {
+        val probe = SearchRootCensus {}
+        advanceCensus = probe
+        return try {
+            probe.measure("advanceTotal", action)
+        } finally {
+            advanceCensus = null
+            probe.report("SEARCH_ADVANCE")
+        }
+    }
+
+    private inline fun <T> measureAdvance(
+        component: SearchComponent,
+        theory: String,
+        clauses: String,
+        action: () -> T,
+    ): T = advanceCensus.measure(if (component is ClauseSearchComponent) clauses else theory, action)
+
     internal var rootCensus: SearchRootCensus? = null
         private set
 
@@ -407,7 +427,9 @@ class SearchSession(
             val component = singleComponent
             if (component !== source) {
                 activeComponent = component
-                val result = component.assert(decision, this)
+                val result = measureAdvance(component, "theoryAssert", "clauseAssert") {
+                    component.assert(decision, this)
+                }
                 activeComponent = null
                 if (result !is ComponentResult.Consistent) return recordConflict(component, result)
             }
@@ -415,7 +437,9 @@ class SearchSession(
             for (component in components) {
                 if (component === source) continue
                 activeComponent = component
-                val result = component.assert(decision, this)
+                val result = measureAdvance(component, "theoryAssert", "clauseAssert") {
+                    component.assert(decision, this)
+                }
                 activeComponent = null
                 if (result !is ComponentResult.Consistent) return recordConflict(component, result)
             }
@@ -434,9 +458,14 @@ class SearchSession(
 
     private fun retractTo(decisionLevel: Int) {
         if (decisionLevel == this.decisionLevel) return
-        trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
-        learning.onRetraction(trail.boolTrail.size)
-        singleComponent?.retract(decisionLevel) ?: components.forEach { it.retract(decisionLevel) }
+        advanceCensus.measure("sharedTrailRetract") {
+            trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
+        }
+        advanceCensus.measure("learningRetract") { learning.onRetraction(trail.boolTrail.size) }
+        fun retractComponent(component: SearchComponent) {
+            measureAdvance(component, "theoryRetract", "clauseRetract") { component.retract(decisionLevel) }
+        }
+        singleComponent?.let(::retractComponent) ?: components.forEach(::retractComponent)
     }
 
     /** Run all components until each has observed the current shared state once. */
@@ -464,7 +493,9 @@ class SearchSession(
                         activeComponent = component
                         if (probe != null) probe.dispatches++
                         val phase = if (probe == null) "" else "dispatch." + component::class.simpleName
-                        val result = probe.measure(phase) { component.assert(asserted, this) }
+                        val result = measureAdvance(component, "theoryAssert", "clauseAssert") {
+                            probe.measure(phase) { component.assert(asserted, this) }
+                        }
                         activeComponent = null
                         if (result !is ComponentResult.Consistent) {
                             if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
@@ -477,10 +508,12 @@ class SearchSession(
             }
             val result = runComponents {
                 val phase = if (probe == null) "" else "fixpoint." + it::class.simpleName
-                probe.measure(phase) { it.propagate(this) }
+                measureAdvance(it, "theoryPropagate", "clausePropagate") {
+                    probe.measure(phase) { it.propagate(this) }
+                }
             }
             if (result !is ComponentResult.Consistent) return result
-            val learned = probe.measure("rootLearned") { propagateLearnedClauses() }
+            val learned = runLearnedPropagation(probe)
             if (learned !is ComponentResult.Consistent) return learned
             if (trail.pendingAssertions.isEmpty() && !selfPublicationsPending) return ComponentResult.Consistent
         }
@@ -491,10 +524,11 @@ class SearchSession(
         conflictResolver = null
         conflictOwner = null
         for (component in components) {
-            when (val result = component.check(this)) {
+            val check = measureAdvance(component, "theoryCheck", "clauseCheck") { component.check(this) }
+            when (check) {
                 ComponentCheck.Feasible -> Unit
 
-                is ComponentCheck.Infeasible -> return result
+                is ComponentCheck.Infeasible -> return check
 
                 ComponentCheck.Paused -> return result
 
@@ -894,6 +928,9 @@ class SearchSession(
         }
         return result
     }
+
+    private fun runLearnedPropagation(root: SearchRootCensus?): ComponentResult =
+        advanceCensus.measure("sharedLearned") { root.measure("rootLearned") { propagateLearnedClauses() } }
 
     private fun propagateLearnedClauses(): ComponentResult {
         conflictOwner = null
