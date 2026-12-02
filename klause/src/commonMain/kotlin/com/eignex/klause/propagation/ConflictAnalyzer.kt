@@ -262,6 +262,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             }?.let {
                 val probeKeepsClause = integerProbe && state.problem.numBoolVars == 0 && !state.historicalTableReasons
                 if (probeKeepsClause || (withholdIntegerRows && keepsModelBlockClause(seedReason, it))) {
+                    if (probeKeepsClause && state.work > state.workLimit) throw FinitePropagationInterrupted()
                     if (it.asserting && it.literals.isNotEmpty()) {
                         if (probeKeepsClause) {
                             state.integerRowProbeSkips++
