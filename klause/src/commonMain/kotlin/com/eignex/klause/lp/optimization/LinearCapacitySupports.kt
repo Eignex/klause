@@ -12,7 +12,7 @@ internal class LinearCapacitySupports(
     private val stop: ExecutionControl,
     private val charge: (Long, Long) -> Boolean,
 ) {
-    private val adjacent = Array(center.size) { linkedSetOf<Int>() }
+    private val opposite = BooleanArray(center.size)
     val captured = buildAdjacency(source)
 
     private fun buildAdjacency(source: SourceProofContext): Boolean {
@@ -44,16 +44,23 @@ internal class LinearCapacitySupports(
         if (!scanned) return false
         for (row in short) {
             if (stop() || !charge(128L * row.supportSize, 96L * row.supportSize)) return false
-            val linked = linkedSetOf<Int>()
+            val linked = IntArray(row.supportSize)
+            var linkedCount = 0
+            var hasActive = false
+            var hasInactive = false
             row.forEachCoefficient { coordinate, _ ->
-                activator[coordinate]?.let(linked::add)
+                activator[coordinate]?.let {
+                    linked[linkedCount++] = it
+                    if (center[it]) hasActive = true else hasInactive = true
+                }
                 true
             }
-            for (id in linked) adjacent[id].addAll(linked.filter { it != id })
+            if (hasActive && hasInactive) {
+                for (i in 0 until linkedCount) opposite[linked[i]] = true
+            }
         }
         return true
     }
 
-    fun connectsOppositeCapacity(id: Int): Boolean = id in center.indices &&
-        adjacent[id].any { center[it] != center[id] }
+    fun connectsOppositeCapacity(id: Int): Boolean = id in opposite.indices && opposite[id]
 }

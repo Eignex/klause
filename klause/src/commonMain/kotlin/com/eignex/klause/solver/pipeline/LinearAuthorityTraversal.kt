@@ -82,7 +82,7 @@ internal class LinearAuthorityTraversal(
     private val useSourceGap: Boolean = true,
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
-    private val preferCapacityClosure: ((SourceCoordinate, BigFraction) -> Boolean)? = null,
+    private val preferCapacityClosure: ((SourceCoordinate) -> Boolean)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val booleanCoordinates = source.coordinates.asSequence()
@@ -594,7 +594,7 @@ internal class LinearAuthorityTraversal(
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition)
             if (preferCapacityClosure != null && selected.second.isZero && current.capacityClosures < 2) {
                 val value = result.fractional.firstOrNull { it.first == selected.first }?.second
-                current.prefersCapacityClosure = value != null && preferCapacityClosure.invoke(selected.first, value)
+                current.canPreferCapacityClosure = value != null && value + value <= BigFraction.ONE
             }
             observe("numericalFractionalSplits")
             return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
@@ -641,18 +641,19 @@ internal class LinearAuthorityTraversal(
             } ?: false
         } else false
         if (ordinaryUpper) observe("numericalIncumbentBranchPreferences")
-        val preferClosure = ordinaryUpper && current.prefersCapacityClosure
+        // Fund the exact split before the optional branch-order setup.
+        val atom = if (propagateRefutations) {
+            integerAtom(context, split.coordinate, split.threshold) ?: return null
+        } else null
+        val preferClosure = ordinaryUpper && current.canPreferCapacityClosure && current.capacityClosures < 2 &&
+            preferCapacityClosure?.invoke(split.coordinate) == true
         if (preferClosure) {
             val guided = split.below
             if (guided.capacityClosures <= current.capacityClosures) observe("numericalCapacityGuidedBranches")
             guided.capacityClosures = maxOf(guided.capacityClosures, current.capacityClosures + 1)
         }
         val preferUpper = ordinaryUpper && !preferClosure
-        if (propagateRefutations) {
-            return integerAtom(context, split.coordinate, split.threshold)?.alternatives()?.let {
-                if (preferUpper) it.asReversed() else it
-            }
-        }
+        atom?.alternatives()?.let { return if (preferUpper) it.asReversed() else it }
         return (if (preferUpper) listOf(false, true) else listOf(true, false)).map {
             SearchDecision.Theory(IntegerAlternative(split.coordinate, split.threshold, it))
         }
@@ -797,7 +798,7 @@ private class CoverageNode(val condition: SourceCondition) {
     var coveredBound: SourceEvidence? = null
     var checkedCutoff: SourceBoundImport? = null
     var pending: Boolean = false
-    var prefersCapacityClosure = false
+    var canPreferCapacityClosure = false
     var capacityClosures = 0
     var partialBound: SourceEvidence? = null
     var partialCutFamilies: Set<CutFamily> = emptySet()

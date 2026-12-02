@@ -290,12 +290,12 @@ internal class LinearAuthorityInvocation(
         }
     }
 
-    private fun preferCapacityClosure(coordinate: SourceCoordinate, fractional: BigFraction): Boolean {
+    private fun preferCapacityClosure(coordinate: SourceCoordinate): Boolean {
         val seed = importedIncumbent?.takeIf { it === incumbent } ?: return false
         if (seed.numIntVars !in 2..96 || coordinate.id !in 0 until seed.numIntVars || context.coordinateCount > 512 ||
             context.premiseCount > 4_096 || stop() || paused()
         ) return false
-        if (fractional + fractional > BigFraction.ONE || seed.exactIntValue(coordinate.id) != BIG_ONE) return false
+        if (seed.exactIntValue(coordinate.id) != BIG_ONE) return false
         if (seed !== capacityBranchSeed) {
             if (capacityBranchAttempts == 2) return false
             val before = funding.spent
