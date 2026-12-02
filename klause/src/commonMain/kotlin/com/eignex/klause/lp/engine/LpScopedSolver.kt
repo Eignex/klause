@@ -144,6 +144,34 @@ internal class LpScopedSolver(
 
     fun push(token: ExecutionControl = cancellation): Boolean = edit(token) { it.push(token) }
 
+    fun pushToDepth(targetDepth: Int, token: ExecutionControl, onPush: () -> Unit): Boolean {
+        val depth = state.depth
+        if (targetDepth <= depth) return targetDepth == depth
+        val added = targetDepth - depth
+        if (added == 1 || preparationRestricted) {
+            while (state.depth < targetDepth) {
+                onPush()
+                if (!push(token)) return false
+            }
+            return true
+        }
+        // Empty scopes all retain the same assertion prefix and numerical model.
+        onPush()
+        var additionalAttempts = 0L
+        return try {
+            val advanced = edit(token) { trail ->
+                trail.pushToDepth(targetDepth, token) {
+                    onPush()
+                    additionalAttempts++
+                }
+            }
+            if (advanced) editSuccesses += additionalAttempts
+            advanced
+        } finally {
+            editAttempts += additionalAttempts
+        }
+    }
+
     fun assertBound(
         column: Int,
         upper: Boolean,
@@ -591,8 +619,7 @@ internal class LpScopedSolver(
 
     private fun adoptNumerical(next: LpExactState, token: ExecutionControl): Boolean {
         val current = solver ?: return !token.pollStop()
-        val funded = preparationAllocationLimit != Long.MAX_VALUE || preparationWorkLimit != Long.MAX_VALUE
-        if (next !== state && funded) {
+        if (next !== state && preparationRestricted) {
             val projection = LpProjectionMeter(
                 workLimit = (preparationWorkLimit - preparationWork).coerceAtLeast(0L),
                 allocationLimit = (preparationAllocationLimit - preparationAllocation).coerceAtLeast(0L),
@@ -645,6 +672,9 @@ internal class LpScopedSolver(
         preparationAllocationLimit = minOf(preparationAllocationLimit,
             saturatedAdd(preparationAllocation, grant.allocation))
     }
+
+    private val preparationRestricted: Boolean
+        get() = preparationAllocationLimit != Long.MAX_VALUE || preparationWorkLimit != Long.MAX_VALUE
 
     fun <T> withWorkingModel(
         working: LpWorkingModel,
