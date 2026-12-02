@@ -7,6 +7,8 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.toBacktrackParams
+import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Problem
@@ -535,6 +537,7 @@ private fun executePortfolio(
             executionOptions = request.executionOptions.without(
                 "portfolio-proof-share", "portfolio-proof-workers", "portfolio-lp-start", "portfolio-probes",
                 "boolean-proof-tasks", "companion-admission", "companion-repair", "portfolio-publications",
+                "source-capacity-branch-guidance",
             ),
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
@@ -650,9 +653,11 @@ private fun executePortfolio(
         fundedCompanions = fundedCompanions,
         waitForCompanionImprovement = admission == "progress-funded",
         adaptiveCompanionRepair = adaptiveCompanionRepair,
+        capacityBranchGuidance = request.executionOptions.reader()[ExecutionOption.capacityBranchGuidance] == true,
         bufferedPublications = bufferedPublications,
         privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
             privateScenario !== baseScenario,
+        automaticIntegerRows = request.admitsAutomaticIntegerRows(scenario, profile),
     )
     val start = TimeSource.Monotonic.markNow()
     executor.use {
@@ -674,6 +679,26 @@ private fun executePortfolio(
         completed.nativeObjectiveBound = finiteObjectiveBound(it.nativeObjectiveBound, request.sourceMapping)
         return completed.withCompleteSearch(it.completeSearchAdmitted)
     }
+}
+
+private fun FiniteExecutionRequest.admitsAutomaticIntegerRows(
+    scenario: PortfolioScenario,
+    profile: ProblemProfile,
+): Boolean {
+    if (!optimize || objective == null || scenario.engine != EngineMix.BACKTRACK || scenario.cores != 1 ||
+        scenario.explicitArms || scenario.arms != PortfolioScenario.DEFAULT_ARMS ||
+        scenario.btPool != null || scenario.annotationArm != null || scenario.diagnosticWorkLimit != null ||
+        profile.problemClass != ProblemClass.FiniteCp || problem.numBoolVars != 0
+    ) return false
+    if (preparedPlan.sourceIntCount == 0 || preparedPlan.sourceBoolCount != 0 ||
+        preparedPlan.sourceRealCount != 0
+    ) return false
+    val options = executionOptions.reader()
+    if (options[ExecutionOption.integerRowLearning] != null || options[ExecutionOption.integerRowAdmission] != null ||
+        options[ExecutionOption.integerRowReuse] != null
+    ) return false
+    val source = preparedPlan.sourceModel ?: return false
+    return source.factors.isNotEmpty() && source.factors.all { it is Linear || it is ExactLinear }
 }
 
 internal fun clausalDefaultScenario(
@@ -793,6 +818,6 @@ private fun backtrackDryRun(
 
 private fun AttributedImprovement.toFiniteImprovement(preamble: Duration): FiniteImprovement {
     val improvement = result as MinimizeResult.WithSample
-    return FiniteImprovement(improvement.sample, workerLabel, (elapsed + preamble).inWholeMilliseconds,
-        improvement.objective)
+    val label = if (improvement.sample.capacityBranchWitness) "$workerLabel/capacity-guided-branch" else workerLabel
+    return FiniteImprovement(improvement.sample, label, (elapsed + preamble).inWholeMilliseconds, improvement.objective)
 }

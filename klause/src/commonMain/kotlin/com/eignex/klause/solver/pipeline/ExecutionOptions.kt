@@ -595,6 +595,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
 
         internal val companionRepair: ExecutionOption<String> = ExecutionOption("companion-repair", ValueKind.STRING)
 
+        internal val capacityBranchGuidance: ExecutionOption<Boolean> =
+            ExecutionOption("source-capacity-branch-guidance", ValueKind.BOOLEAN)
+
         /** Stream physical phase and lifecycle progress independently of deterministic work diagnostics. */
         val portfolioProgress: ExecutionOption<Boolean> = ExecutionOption("portfolio-progress", ValueKind.BOOLEAN)
 
@@ -679,6 +682,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 clauseShareLen, sliceWork, sliceMaxWork, sliceGrowth, portfolioWork, coreEarly, companionIntegers,
                 rootMaintenance, sharingMemory, sharingMemoryWork, sharingMemoryScratch, sharingMemoryBytes,
                 coreRefinement, companionAfterIncumbent, companionActiveMillis, companionAdmission, companionRepair,
+                capacityBranchGuidance,
                 portfolioProgress,
                 phaseRetention, portfolioReward, portfolioProofShare, portfolioProofWorkers, portfolioLpStart,
                 booleanProofTasks,

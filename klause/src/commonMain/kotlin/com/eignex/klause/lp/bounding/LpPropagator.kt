@@ -245,12 +245,21 @@ internal class LpPropagator(
         val current = owner ?: return false
         if (depth < current.state.depth) {
             onEdit(current.state.model.numVars.toLong())
-            if (!current.pop(depth, token)) return invalidate()
-            retainWitnesses()
+            if (!popScope(current, depth, token)) return false
         }
         while (current.state.depth < depth) {
             onEdit(current.state.model.numVars.toLong())
             if (!current.push(token)) return invalidate()
+        }
+        return true
+    }
+
+    private fun popScope(current: LpScopedSolver, depth: Int, token: ExecutionControl): Boolean {
+        val assertions = current.state.assertionView
+        if (!current.pop(depth, token)) return invalidate()
+        // The exact trail keeps the former assertion prefix when it pops scopes.
+        for (index in current.state.assertionView.size until assertions.size) {
+            witnesses.remove(assertions[index].witness)
         }
         return true
     }
@@ -653,7 +662,7 @@ internal class LpPropagator(
     override fun retract(decisionLevel: Int) {
         val current = owner
         if (current != null && current.state.depth > decisionLevel) {
-            if (current.pop(decisionLevel, ExecutionControl.Never)) retainWitnesses() else invalidate()
+            popScope(current, decisionLevel, ExecutionControl.Never)
         }
         lastMetrics = LpSolveMetrics()
         policy.retract(decisionLevel)

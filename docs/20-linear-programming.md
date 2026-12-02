@@ -329,6 +329,8 @@ maps source decisions to bound assertions, retracts through the trail and suppli
 bounds, fixings and Farkas conflicts under an effort governor. Farkas
 explanations cite the selected bound witnesses and all contributing row premises;
 every learned literal is false at the conflict and implied by the cited antecedents.
+Popping a scope removes witness premises for the discarded assertion suffix.
+A structural remap reconciles the premises against the remaining assertions.
 One integer or disjunction leaf cannot refute its sibling branches.
 A numerical node refutation can check the failed component on the same source state
 and lift its checked row weights into the parent relaxation for learning. The
@@ -480,11 +482,10 @@ Append and compaction release the entry; row refreshes can reuse it while captur
 fresh active bounds and exclusions. Key checks and binding traversals remain charged,
 and metadata construction is charged on misses.
 LP bound facts can pass between source and cut bindings only under the same immutable
-exact-state identity. A binding captures bounded column geometry and charges its
-translation before publication. An active bound or literal check materializes the
-exact facts when it needs them. Bindings share the captured geometry and its facts
-without holding the state's matrix. Each binding replaces CP snapshots and
-exclusions and captures new geometry for a different exact state.
+exact-state identity. Bindings share the captured geometry and its facts without
+holding the state's matrix. Each binding replaces CP snapshots and exclusions.
+For a different exact state it captures new geometry and charges its translation
+before publication.
 The fixed CP adapter reuses each projected exact bound when the live endpoint
 and column origin agree. The current native bounds still drive each assertion
 batch, including its scope and weakening check.
@@ -718,6 +719,8 @@ Separation uses task counts and distinct releases, independent of the time horiz
 
 Source maps capture caller collections; derivatives share unchanged private definitions,
 capture changed facts and parent rows, and expose independent collection copies.
+LP bindings capture immutable column bounds and shifts. The first active-bound
+or literal check that needs LP facts materializes them from that capture.
 Immutable column bindings retain their exact source expressions. CP bound refreshes
 capture integer endpoints and Boolean pins in private primitive arrays, including
 variables absent from LP columns. Exact endpoint values materialize for requested

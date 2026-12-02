@@ -9,10 +9,12 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
+import com.eignex.klause.lp.optimization.LinearCapacitySupports
 import com.eignex.klause.lp.optimization.linearCoordinatesSupported
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
@@ -31,6 +33,7 @@ import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.Vsids
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
@@ -73,6 +76,7 @@ internal class LinearAuthorityInvocation(
     useSourceGap: Boolean = true,
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
+    private val capacityBranchGuidance: Boolean = false,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -100,6 +104,9 @@ internal class LinearAuthorityInvocation(
     private val externalOffers = mutableMapOf<String, Long>()
     private var importedIncumbent: Sample? = null
     private var consumedIncumbent: Sample? = null
+    private var capacityBranchSeed: Sample? = null
+    private var capacityBranchSupports: LinearCapacitySupports? = null
+    private var capacityBranchAttempts = 0
     private var result: LinearInvocationResult? = null
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
         onWork = state.smt::observeSourceLp, funding = funding)
@@ -135,10 +142,7 @@ internal class LinearAuthorityInvocation(
         {
             incumbent?.let { sample ->
                 value?.let {
-                    if (sample === importedIncumbent && sample !== consumedIncumbent) {
-                        consumedIncumbent = sample
-                        onIncumbentUse?.invoke()
-                    }
+                    consumeImport(sample)
                     sample to it
                 }
             }
@@ -151,7 +155,8 @@ internal class LinearAuthorityInvocation(
         aggregateCuts = boundOrdered && params.sourceAggregateCuts, latestFeedback = latestFeedback,
         feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
-        guideIncumbent = guideIncumbent)
+        guideIncumbent = guideIncumbent,
+        preferCapacityClosure = if (capacityBranchGuidance && guideIncumbent) ::preferCapacityClosure else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
             context.coordinates.filter {
@@ -277,6 +282,48 @@ internal class LinearAuthorityInvocation(
     private fun paused(): Boolean = work > startWork && (work >= endWork || sliceEnd?.hasPassedNow() == true)
 
     private fun offer(sample: Sample) = offer(sample, external = false)
+
+    private fun consumeImport(sample: Sample) {
+        if (sample === importedIncumbent && sample !== consumedIncumbent) {
+            consumedIncumbent = sample
+            onIncumbentUse?.invoke()
+        }
+    }
+
+    private fun preferCapacityClosure(coordinate: SourceCoordinate): Boolean {
+        val seed = importedIncumbent?.takeIf { it === incumbent } ?: return false
+        if (seed.numIntVars !in 2..96 || coordinate.id !in 0 until seed.numIntVars || context.coordinateCount > 512 ||
+            context.premiseCount > 4_096 || stop() || paused()
+        ) return false
+        if (seed.exactIntValue(coordinate.id) != BIG_ONE) return false
+        if (seed !== capacityBranchSeed) {
+            if (capacityBranchAttempts == 2) return false
+            val before = funding.spent
+            val columns = seed.numIntVars
+            if (!chargeCapacityPreparation(64L * columns, 32L * columns)) return false
+            val checking = stop or ExecutionControl { paused() || funding.paused }
+            capacityBranchAttempts++
+            capacityBranchSeed = seed
+            capacityBranchSupports = null
+            val center = BooleanArray(seed.numIntVars) { seed.exactIntValue(it) == BIG_ONE }
+            val graph = LinearCapacitySupports(context, center, checking, ::chargeCapacityPreparation)
+            if (graph.captured && !checking()) capacityBranchSupports = graph
+            val stage = "numericalCapacityBranchPreparation"
+            externalOffers[stage] = (externalOffers[stage] ?: 0L) + (funding.spent - before)
+        }
+        if (capacityBranchSupports?.connectsOppositeCapacity(coordinate.id) != true) return false
+        consumeImport(seed)
+        return true
+    }
+
+    private fun chargeCapacityPreparation(work: Long, bytes: Long): Boolean {
+        if (stop() || paused() || work >= funding.availableWork || bytes >= funding.remainingAllocation) return false
+        val additional = (funding.spent + work) / LP_WORK_PER_NODE - funding.spent / LP_WORK_PER_NODE
+        if (additional >= endWork - this.work) return false
+        budget.observe(preparation = work)
+        funding.charge(0L, bytes)
+        return true
+    }
 
     private fun observeExternalOffer(external: Boolean, stage: String) {
         if (external && observeExternalIncumbents) {

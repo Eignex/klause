@@ -34,6 +34,10 @@ import com.eignex.util.concurrent.Mutex
  * invocation and its own execution assumptions.
  */
 object PortfolioBuilder {
+    private val integerRowOptimizationWorkers = setOf(
+        BacktrackArm.SatOptimized.label, BacktrackArm.SelectorSwitch.label, BacktrackArm.LpDefault.label,
+    )
+
     /**
      * Composes [scenario] and materialises its arms over [problem], classified as [profile].
      *
@@ -99,6 +103,7 @@ object PortfolioBuilder {
         onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
         onSession: ((String, PropagationSession) -> Unit)? = null,
         onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
+        automaticIntegerRows: Boolean = false,
     ): List<FinitePortfolioFactory> {
         val facts = ProblemFacts.of(problem, profile, scenario.lpCeiling, objective) { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
@@ -114,7 +119,12 @@ object PortfolioBuilder {
                     "Integer costs require exact feasibility and closed source bounds.",
             )
         }
-        val residuals = if (scenario.reportLsResiduals) plan.arms.map { it.withLsResiduals() } else plan.arms
+        val selected = if (automaticIntegerRows) plan.arms.map { config ->
+            if (config is BacktrackWorkerConfig && config.label in integerRowOptimizationWorkers) {
+                config.withIntegerRowLearning()
+            } else config
+        } else plan.arms
+        val residuals = if (scenario.reportLsResiduals) selected.map { it.withLsResiduals() } else selected
         val timed = if (scenario.reportLsPhaseTimes) residuals.map { it.withLsPhaseTimes() } else residuals
         val configs = if (bufferedPublications) timed.map {
             if (it is LocalSearchWorkerConfig) it.withBufferedPublications() else it
