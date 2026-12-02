@@ -11,6 +11,7 @@ internal enum class LpRootPointStage {
     OWNER,
     QUERY_CALL,
     QUERY_STOP,
+    PUMP_ROUND,
     COPY,
     GUIDANCE,
     TARGETS,

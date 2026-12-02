@@ -106,7 +106,8 @@ class SourceExecutionRequest private constructor(
         val start = TimeSource.Monotonic.markNow()
         return withPortfolioRootPointObserver { worker, event ->
             if (event.stage == LpRootPointStage.ADMISSION || event.stage == LpRootPointStage.QUERY_CALL ||
-                event.stage == LpRootPointStage.QUERY_STOP || event.stage == LpRootPointStage.BOUND
+                event.stage == LpRootPointStage.QUERY_STOP || event.stage == LpRootPointStage.BOUND ||
+                event.stage == LpRootPointStage.PUMP_ROUND
             ) {
                 val ms = start.elapsedNow().inWholeMilliseconds
                 log("% amur-root ms=$ms worker=$worker sequence=${event.sequence} query=${event.query} " +
