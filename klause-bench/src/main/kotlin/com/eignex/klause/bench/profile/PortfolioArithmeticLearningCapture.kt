@@ -18,12 +18,16 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.portfolio.PortfolioEvent
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
+import com.eignex.klause.solver.pipeline.FiniteSolveShape
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.SourceExecutionPolicy
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
@@ -32,6 +36,7 @@ import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executionKind
+import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import com.sun.management.OperatingSystemMXBean
 import kotlinx.serialization.encodeToString
@@ -89,15 +94,24 @@ internal object PortfolioArithmeticLearningCapture {
         val capture: PreparedArithmeticLearningProfile.Capture,
     )
 
-    fun inspect(options: Map<String, String>, ref: ProblemRef, bytes: ByteArray, out: File, fingerprint: String) {
+    fun inspect(
+        options: Map<String, String>,
+        ref: ProblemRef,
+        bytes: ByteArray,
+        sourceFile: File,
+        out: File,
+        fingerprint: String,
+        retainedFirst: Boolean = false,
+    ) {
         val timeout = (options["timeout-ms"] ?: "10000").toLong()
         val seed = (options["seed"] ?: "1").toLong()
         val kind = options["learning"] ?: "integer"
         val traceMode = options["trace"] ?: "first-integer"
         val attachment = traceMode == "first-integer-attachment"
+        val traceWorker = options["trace-worker"]
         val cpu = ManagementFactory.getOperatingSystemMXBean() as? OperatingSystemMXBean
         out.resolve("ordinary-learning.jsonl").bufferedWriter().use { records ->
-            for (learning in listOf(false, true)) {
+            for (learning in listOf(retainedFirst, !retainedFirst)) {
                 val typed = learning || attachment
                 val admit = learning || !attachment
                 val opened = System.nanoTime()
@@ -112,7 +126,7 @@ internal object PortfolioArithmeticLearningCapture {
                         maximize = source.objective?.sense == ObjectiveSense.MAXIMIZE, cancellation = stop)
                 } else {
                     val local = ProblemRef(ref.name, ref.format,
-                        ProblemSource.Prepared(out.resolve("source.${ref.format.name.lowercase()}")),
+                        ProblemSource.Prepared(sourceFile),
                         Category.CSP, Expected.Unknown)
                     val source = Runners.resolve(local)
                     val objective = source.objective?.let { if (source.maximize) it.negated() else it }
@@ -127,14 +141,44 @@ internal object PortfolioArithmeticLearningCapture {
                 var omitted = 0
                 var attachmentNs = 0L
                 val snapshotDeclines = ArrayList<String>()
-                val pairs = listOf("integer-row-learning=${typed && kind != "pb"}",
-                    "pb-learning=${typed && kind != "integer"}", "portfolio-progress=false") +
-                    if (attachment) listOf("integer-row-admission=$admit") else emptyList()
+                val schedule = ArrayList<String>()
+                var omittedScheduleEvents = 0
+                var segment = -1L
+                fun scheduled(event: String) {
+                    if (schedule.size == 512) omittedScheduleEvents++
+                    else schedule += event
+                }
+                val pairs = buildList {
+                    add("integer-row-learning=${typed && kind != "pb"}")
+                    add("pb-learning=${typed && kind != "integer"}")
+                    add("portfolio-progress=${traceWorker != null}")
+                    if (attachment) add("integer-row-admission=$admit")
+                    if (traceWorker != null) {
+                        add("integer-row-workers=$traceWorker")
+                        add("node-limit=${options.getValue("nodes")}")
+                    }
+                }
                 val policy = if (options["lp"] == "off") {
                     SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioLpCeiling = LpConfig.OFF)
                 } else SourceExecutionPolicy()
+                val finiteRequest = traceWorker?.let {
+                    { shape: FiniteSolveShape ->
+                        policy.finiteRequest(shape, FiniteEngine.BACKTRACK, cancellation = stop, randomSeed = seed,
+                            onPortfolioEvent = { _, observed ->
+                                when (val event = (observed as? SearchEvent.PortfolioDiagnostic)?.event) {
+                                    is PortfolioEvent.Selected -> {
+                                        segment = event.segment
+                                        for (session in ordered) session.capture.atPortfolioSegment(segment)
+                                        scheduled(event.toString())
+                                    }
+                                    is PortfolioEvent.Imported, is PortfolioEvent.Charged -> scheduled(event.toString())
+                                    else -> Unit
+                                }
+                            })
+                    }
+                }
                 val request = SourceExecutionRequest(invocation, policy, ExecutionOptions.parse(pairs),
-                    cores = 1, randomSeed = seed, timeout = stop, cancellation = stop)
+                    finiteRequest = finiteRequest, cores = 1, randomSeed = seed, timeout = stop, cancellation = stop)
                 val finiteRoute = SourceSetup.executionKind(invocation) == SourceExecutionKind.FINITE
                 val originalSnapshot = if (finiteRoute) snapshot(invocation.finiteShape().problem)
                 else Snapshot(null, "finite route unavailable")
@@ -142,6 +186,7 @@ internal object PortfolioArithmeticLearningCapture {
                 var observed = request
                 if (finiteRoute) {
                     val observer: (String, PropagationSession) -> Unit = observer@{ worker, native ->
+                        if (traceWorker != null && worker != "bt/$traceWorker") return@observer
                         callbacks++
                         if (sessions.containsKey(native)) return@observer
                         if (sessions.size >= 4 || callbacks > 16) {
@@ -162,6 +207,7 @@ internal object PortfolioArithmeticLearningCapture {
                                     (traceMode == "first-integer" || attachment),
                                 captureFirstPb = typed && kind != "integer" && traceMode == "first-pb",
                                 captureFirstIntegerAttachment = attachment)
+                            if (traceWorker != null) capture.atPortfolioSegment(segment)
                             capture.record("ordinary.session-created", sessions.size.toLong(),
                                 native.decisionLevel.toLong(), native.learnedClauseCount.toLong())
                             val entry = Observed(worker, ordered.size, native.decisionLevel,
@@ -177,7 +223,10 @@ internal object PortfolioArithmeticLearningCapture {
                     }
                     observed = attach.invoke(request, observer) as SourceExecutionRequest
                 }
-                val result = SourceSetup.execute(observed)
+                val result = if (traceWorker == null) SourceSetup.execute(observed) else
+                    SourceSetup.execute(observed, SourceExecutionCallbacks(finite = FiniteSolveCallbacks({}, {
+                        scheduled("Incumbent(segment=$segment, worker=${it.workerLabel}, objective=${it.objective})")
+                    })))
                 val elapsed = System.nanoTime() - opened
                 val cpuAfter = cpu?.processCpuTime
                 val finite = (result as? SourceExecutionResult.Finite)?.result
@@ -230,6 +279,12 @@ internal object PortfolioArithmeticLearningCapture {
                     put("executionKind", result::class.simpleName)
                     put("sourceSemantics", invocation.source.semantics.toString())
                     put("verdict", completed?.verdict?.name)
+                    if (traceWorker != null) {
+                        put("chargedNodes", request.nodeBudget?.spent)
+                        put("terminationReason", completed?.terminationReason?.toString())
+                        put("schedule", JsonArray(schedule.map(::JsonPrimitive)))
+                        put("omittedScheduleEvents", omittedScheduleEvents)
+                    }
                     put("stats", completed?.stats?.toString())
                     put("nativeSessionCallbacks", callbacks)
                     put("capturedSessions", sessions.size)
@@ -248,7 +303,8 @@ internal object PortfolioArithmeticLearningCapture {
                 }
                 records.appendLine(record.toString())
                 records.flush()
-                println(record)
+                if (traceWorker == null) println(record)
+                else println("captured seed=$seed arm=$label nodes=${request.nodeBudget?.spent}")
             }
         }
     }
