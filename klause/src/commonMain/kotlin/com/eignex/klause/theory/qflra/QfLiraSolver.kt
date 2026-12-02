@@ -80,6 +80,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.removeKeysAbove
 import com.eignex.util.collections.valueAtMaxKey
@@ -203,9 +204,9 @@ class ExactLiraSearchComponent internal constructor(
     private val sourceAssertionLevels = IntArray(preparedRows.size) { -1 }
     private val scopedSourceAssertions = IntArrayList()
     private var incrementalSourceRows = false
-    private var sourceRowsByBoolean: Map<Int, List<Int>>? = null
+    private var sourceRowsByBoolean: MutableIntObjectMap<IntArrayList>? = null
     private val changedSourceBooleans = LinkedHashSet<Int>()
-    private val pendingSourceRows = LinkedHashSet<Int>()
+    private val pendingSourceRows = IntHashSet()
     private val recurringSourceRows = ArrayList<Int>()
     private var assertedRootFixings: List<BigFraction?>? = null
     private var sourceRowVisits = 0L
@@ -1525,12 +1526,12 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun sourceRowsToAssert(refreshRoot: Boolean): IntArray? {
         if (sourceRowsByBoolean == null) {
-            val dependencies = LinkedHashMap<Int, MutableList<Int>>()
+            val dependencies = MutableIntObjectMap<IntArrayList>()
             val recurring = ArrayList<Int>()
             for ((index, prepared) in preparedRows.withIndex()) {
                 operationAccounting?.charge(2L + prepared.booleans.size)
                 if (lpStop.poll()) return null
-                for (variable in prepared.booleans) dependencies.getOrPut(variable) { ArrayList() } += index
+                for (variable in prepared.booleans) dependencies.getOrPut(variable) { IntArrayList() }.add(index)
                 if (prepared.disjunction || prepared.row.relation == LinearOp.EQ ||
                     prepared.row.relation == LinearOp.NE)
                     recurring += index
@@ -1539,21 +1540,22 @@ class ExactLiraSearchComponent internal constructor(
             if (lpStop.poll()) return null
             sourceRowsByBoolean = dependencies
             recurringSourceRows += recurring
-            pendingSourceRows += preparedRows.indices
+            for (index in preparedRows.indices) pendingSourceRows.add(index)
         }
         val dependencies = requireNotNull(sourceRowsByBoolean)
         for (variable in changedSourceBooleans) {
-            val rows = dependencies[variable].orEmpty()
-            operationAccounting?.charge(rows.size.toLong() + 1L)
+            val rows = dependencies[variable]
+            operationAccounting?.charge((rows?.size ?: 0).toLong() + 1L)
             if (lpStop.poll()) return null
+            if (rows == null) continue
             sourceRowTouches += rows.size
-            pendingSourceRows += rows
+            for (position in 0 until rows.size) pendingSourceRows.add(rows[position])
         }
         changedSourceBooleans.clear()
         // Disjunction choices and disequality sides can change without assigning a source Boolean.
         operationAccounting?.charge(recurringSourceRows.size.toLong() + 1L)
         if (lpStop.poll()) return null
-        pendingSourceRows += recurringSourceRows
+        for (index in recurringSourceRows) pendingSourceRows.add(index)
         val count = if (refreshRoot) preparedRows.size else pendingSourceRows.size
         operationAccounting?.charge(count.toLong() * (1L + Int.SIZE_BITS - count.countLeadingZeroBits()))
         if (lpStop.poll()) return null
@@ -1849,10 +1851,11 @@ class ExactLiraSearchComponent internal constructor(
             operationAccounting?.charge(bools.size.toLong() + 1L)
             for (variable in bools.indices) {
                 if (prior[variable] == bools[variable]) continue
-                val rows = dependencies[variable].orEmpty()
-                operationAccounting?.charge(rows.size.toLong() + 1L)
+                val rows = dependencies[variable]
+                operationAccounting?.charge((rows?.size ?: 0).toLong() + 1L)
                 if (lpStop.poll()) return false
-                changed += rows
+                if (rows == null) continue
+                for (position in 0 until rows.size) changed.add(rows[position])
             }
             operationAccounting?.charge(recurringSourceRows.size.toLong() + 1L)
             if (lpStop.poll()) return false
@@ -2221,7 +2224,7 @@ class ExactLiraSearchComponent internal constructor(
             scopedSourceAssertions.truncateTo(scopedSourceAssertions.size - 1)
             sourceAssertionLevels[index] = -1
             if (incrementalSourceRows) {
-                pendingSourceRows += index
+                pendingSourceRows.add(index)
                 sourceRowInvalidations++
                 invalidated++
             }
