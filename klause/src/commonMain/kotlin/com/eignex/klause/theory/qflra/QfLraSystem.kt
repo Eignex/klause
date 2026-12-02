@@ -36,6 +36,8 @@ import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
 
@@ -695,37 +697,48 @@ private class SmtSourceBoundBatch(
     private val committed: (Int) -> Unit,
 ) {
     private val bounds = ArrayList<LpPremisedBound>()
-    private val completions = ArrayList<Pair<Int, Int>>()
-    private val sides = HashMap<Pair<Int, Boolean>, ExactLpSide>()
+    private val completedComparisons = IntArrayList()
+    private val completedBoundEnds = IntArrayList()
+    private val lower = MutableIntObjectMap<ExactLpSide>(initialCapacity = 2)
+    private val upper = MutableIntObjectMap<ExactLpSide>(initialCapacity = 2)
+    private var leastColumn = Int.MAX_VALUE
     var conflict = false
         private set
 
-    fun hasBoundsBelow(columns: Int): Boolean = bounds.any { it.column < columns }
+    fun hasBoundsBelow(columns: Int): Boolean = leastColumn < columns
+
+    private fun activeSide(column: Int, upperSide: Boolean): ExactLpSide? =
+        (if (upperSide) upper[column] else lower[column]) ?: lp.state?.activeSide(column, upperSide)?.side
 
     fun add(bound: LpPremisedBound): Boolean {
-        val key = bound.column to bound.upper
-        val previous = sides[key] ?: lp.state?.activeSide(bound.column, bound.upper)?.side
+        val column = bound.column
+        val previous = activeSide(column, bound.upper)
         if (previous != null && !bound.side.strongerThan(previous, bound.upper)) return true
         bounds += bound
-        sides[key] = bound.side
-        return ExactLpBounds(
-            sides[bound.column to false] ?: lp.state?.activeSide(bound.column, false)?.side,
-            sides[bound.column to true] ?: lp.state?.activeSide(bound.column, true)?.side,
-        ).consistent
+        (if (bound.upper) upper else lower)[column] = bound.side
+        leastColumn = minOf(leastColumn, column)
+        return ExactLpBounds(activeSide(column, false), activeSide(column, true)).consistent
     }
 
     fun complete(index: Int) {
-        completions += index to bounds.size
+        completedComparisons.add(index)
+        completedBoundEnds.add(bounds.size)
     }
 
     fun flush(): Boolean {
         val result = assertBounds(bounds)
         if (result is LpBoundBatchResult.Declined) return false
         // Counts address strengthened sides, including both sides of an equality, rather than source rows.
-        for ((index, end) in completions) if (end <= result.count) committed(index)
+        for (index in 0 until completedComparisons.size) {
+            if (completedBoundEnds[index] > result.count) break
+            committed(completedComparisons[index])
+        }
         bounds.clear()
-        completions.clear()
-        sides.clear()
+        completedComparisons.clear()
+        completedBoundEnds.clear()
+        lower.clear()
+        upper.clear()
+        leastColumn = Int.MAX_VALUE
         conflict = result is LpBoundBatchResult.Conflict
         return !conflict
     }
