@@ -733,6 +733,13 @@ enter the graph in edge order. Retraction checks the held edges when the cursor
 rewinds. Selector atoms and direct writes to the Boolean assignment view require
 the full guard scan.
 
+Retracting an edge preserves feasibility of the potential used to reweight paths.
+Repeated retractions can leave disconnected vertices at different offsets. When a
+successful repair starts from a sufficiently low potential, the graph rebases all
+vertices to shortest distances from a virtual source with a zero edge to every
+vertex. Only active edges participate, which bounds the potential and reduced path
+arithmetic independently of the retraction history.
+
 At a finite sweep head, a path from a rectangle's linked finish to its origin
 bounds their difference before either endpoint is fixed. The defining affine row
 turns that bound into a live minimum dimension. Other columns with an exact affine
