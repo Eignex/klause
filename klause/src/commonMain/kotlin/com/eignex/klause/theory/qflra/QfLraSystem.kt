@@ -715,7 +715,8 @@ private class SmtSourceBoundBatch(
         val previous = activeSide(column, bound.upper)
         if (previous != null && !bound.side.strongerThan(previous, bound.upper)) return true
         bounds += bound
-        (if (bound.upper) upper else lower)[column] = bound.side
+        val sides = if (bound.upper) upper else lower
+        sides.put(column, bound.side)
         leastColumn = minOf(leastColumn, column)
         return ExactLpBounds(activeSide(column, false), activeSide(column, true)).consistent
     }
