@@ -54,7 +54,11 @@ internal fun scaledProbeBound(authority: ReconstructionAuthority, multiplier: Li
             value = meter.fraction(value + meter.fraction(residual * side.number.value))
         }
     }
-    return meter.fraction(meter.fraction(value * authority.scale.reciprocal()) + authority.external)
+    meter.step(2L)
+    if (authority.scale != BigFraction.ONE) {
+        value = meter.fraction(value * meter.fraction(authority.scale.reciprocal()))
+    }
+    return if (authority.external.isZero) value else meter.fraction(value + authority.external)
 }
 
 internal fun extendScale(scale: BigInt, denominator: BigInt, meter: ReconstructionMeter): BigInt {
