@@ -69,7 +69,7 @@ internal class LinearAuthorityInvocation(
     sharedCompletions: LinearIncumbentSharing? = null,
     private val incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
     repairGuidance: LinearRepairGuidance? = null,
-    gap: OptimalityGap? = null,
+    private val gap: OptimalityGap? = null,
     useSourceGap: Boolean = true,
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
@@ -230,7 +230,12 @@ internal class LinearAuthorityInvocation(
             if (stop()) return finish(null, if (params.timeout()) TerminationReason.Timeout
             else TerminationReason.Cancelled)
             if (funding.exhausted) return finish(null, TerminationReason.BudgetExhausted)
-            if (capacityExchanges && advanceCapacity()) return null
+            if (capacityExchanges) {
+                if (advanceCapacity()) return null
+                if (stop()) return finish(null, if (params.timeout()) TerminationReason.Timeout
+                else TerminationReason.Cancelled)
+                if (funding.exhausted) return finish(null, TerminationReason.BudgetExhausted)
+            }
             if (!initialized) {
                 initialized = true
                 if (session.initialize() !is ComponentResult.Consistent) {
@@ -293,26 +298,27 @@ internal class LinearAuthorityInvocation(
         val checking = stop or ExecutionControl { paused() }
         val seed = importedIncumbent
         val cutoff = value
+        val before = funding.spent
         if (seed != null && seed === incumbent && seed !== capacitySeed && cutoff != null && capacityAttempts < 2) {
             capacityExchange?.close()
             capacitySeed = seed
             capacityAttempts++
-            capacityExchange = LinearCapacityExchange.start(context, seed, cutoff, budget, originalCheck, checking)
+            capacityExchange = LinearCapacityExchange.start(context, seed, cutoff, budget, originalCheck, checking,
+                gap?.floor(cutoff) ?: cutoff)
             if (capacityExchange != null) {
                 countCapacity("Offers", 1L)
                 consumeImport(seed)
             }
         }
-        val exchange = capacityExchange ?: return false
-        val before = funding.spent
-        val sample = exchange.advance(checking)
-        countCapacity("Work", funding.spent - before)
+        val exchange = capacityExchange
+        val sample = exchange?.advance(checking)
+        if (funding.spent > before) countCapacity("Work", funding.spent - before)
         if (sample != null) {
             countCapacity("OriginalChecked", 1L)
             offer(sample)
             if (incumbent === sample) countCapacity("Accepted", 1L)
         }
-        if (exchange.finished) capacityExchange = null
+        if (exchange?.finished == true) capacityExchange = null
         return paused() && !stop() && !funding.exhausted
     }
 
