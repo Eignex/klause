@@ -58,6 +58,7 @@ internal data class LpEffortProfile(
     val continuation: ExactContinuationLimits = ExactContinuationLimits(),
     val fullContinuation: Boolean = true,
     val componentSplit: Boolean = false,
+    val structuralInitialBasis: Boolean = false,
 )
 
 internal interface LpSearchPolicy {
@@ -226,6 +227,7 @@ internal class LpPropagator(
             maxRetainedRows = profile.maxRows,
             pricing = profile.pricing,
             componentSplit = profile.componentSplit,
+            structuralInitialBasis = profile.structuralInitialBasis,
         )
     }
 

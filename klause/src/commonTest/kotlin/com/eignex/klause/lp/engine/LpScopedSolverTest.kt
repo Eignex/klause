@@ -19,6 +19,31 @@ import kotlin.test.assertTrue
 
 class LpScopedSolverTest {
     @Test
+    fun `a structural start should certify a point with fewer numerical pivots`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(0L, 10L)
+        val y = builder.addVar(0L, 10L)
+        val z = builder.addVar(0L, 10L)
+        builder.addVar(0L, 4L, cost = 1L)
+        val coefficients = longArrayOf(1L, 1L)
+        builder.addRow(intArrayOf(x, y), coefficients, Relation.GE, 4L)
+        builder.addRow(intArrayOf(y, z), coefficients, Relation.GE, 3L)
+        builder.addRow(intArrayOf(x, z), coefficients, Relation.GE, 2L)
+        val model = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val logicalPivots = LpScopedSolver(LpExactState(model)).use { solver ->
+            assertNotNull(assertNotNull(solver.solve(claim = LpClaim.FEASIBLE_COMPLETION)).witness)
+            solver.lastMetrics.pivots
+        }
+
+        LpScopedSolver(LpExactState(model), structuralInitialBasis = true).use { solver ->
+            val witness = assertNotNull(assertNotNull(solver.solve(claim = LpClaim.FEASIBLE_COMPLETION)).witness)
+
+            assertEquals(BigFraction.ofLong(0L), witness.objective)
+            assertTrue(solver.lastMetrics.pivots < logicalPivots)
+        }
+    }
+
+    @Test
     fun `zero preparation funding should preserve the source scope during an append`() {
         val source = LpExactState(scopedLowerBoundModel())
         val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 2048, BIG_ONE))

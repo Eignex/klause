@@ -302,6 +302,7 @@ class ExactLiraSearchComponent internal constructor(
                     continuation = ExactContinuationLimits(
                         maxRows = if (completeTraversalObserved && unassignedBooleans == 0) Int.MAX_VALUE else 128,
                     ),
+                    structuralInitialBasis = model.numIntVars == 0,
                 )
             },
             solveContext = solveContext,

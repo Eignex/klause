@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.monotonicNanos
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
@@ -21,6 +22,7 @@ internal class LpScopedSolver(
     private val pricing: LpPricingOptions = LpPricingOptions(),
     private val componentSplit: Boolean = false,
     private var preparationAllocationLimit: Long = Long.MAX_VALUE,
+    private val structuralInitialBasis: Boolean = false,
 ) : AutoCloseable {
     private val queryOwner = context.onQuery?.let { Any() }
     private var querySequence = 0L
@@ -125,7 +127,9 @@ internal class LpScopedSolver(
             workLimit <= 0L -> workAllowance
             else -> minOf(workLimit, workAllowance)
         }
-        solver = prepared(state, token, workBudget = available)?.first ?: return false
+        solver = prepared(state, token, workBudget = available,
+            attemptStructural = structuralInitialBasis && state.depth == 0 && preparationAttempts == 0L,
+        )?.first ?: return false
         return true
     }
 
@@ -936,6 +940,7 @@ internal class LpScopedSolver(
         warm: Basis? = null,
         workBudget: Long = workLimit,
         allowComponents: Boolean = componentSplit,
+        attemptStructural: Boolean = false,
     ): Pair<RetainedLpSolver, Basis>? {
         preparationAttempts++
         var candidate: RetainedLpSolver? = null
@@ -958,6 +963,19 @@ internal class LpScopedSolver(
                 projection.reserve(bound, 0L, matrix = true)
                 constructionBound = bound
             } ?: return null
+            val structural = if (attemptStructural && warm == null && !allowComponents) {
+                val start = monotonicNanos()
+                val before = projection.work
+                val basis = try {
+                    violatedRowCrashBasis(working, projection)
+                } catch (_: LpProjectionStop) {
+                    null
+                }
+                println("LP_BASIS_PROPOSAL rows=${working.m} columns=${working.n}" +
+                    " selected=${basis?.basicVars?.count { it < working.n } ?: 0}" +
+                    " work=${projection.work - before} nanos=${monotonicNanos() - start}")
+                basis
+            } else null
             if (workBudget > 0L && projection.work >= workBudget) return null
             candidate = if (allowComponents && warm == null) {
                 componentLpSolverOrNull(
@@ -987,10 +1005,11 @@ internal class LpScopedSolver(
             createdOwners++
             peakOwners = maxOf(peakOwners, createdOwners - closedOwners)
             if (!candidate.adopt(next, token)) return null
+            val requested = warm ?: structural
             val basis = try {
                 when (val current = candidate) {
-                    is PersistentLpSolver -> if (warm == null) current.prepareLogicals(token) else
-                        current.prepareBasis(warm, token)
+                    is PersistentLpSolver -> if (requested == null) current.prepareLogicals(token) else
+                        current.prepareBasis(requested, token)
                     is ComponentLpSolver -> current.prepareLogicals(token, remainingWork)
                     else -> null
                 }
@@ -999,13 +1018,14 @@ internal class LpScopedSolver(
                 constructionWork = saturatedAdd(constructionWork, candidate.lastMetrics.preparationOps)
                 preparationRefactorizations += candidate.lastRefactorizations
             } ?: return null
-            if (!basis.validFor(next.model) || (warm == null &&
+            if (!basis.validFor(next.model) || (requested == null &&
                     (basis.basicVars.indices.any { basis.basicVars[it] != next.model.n + it } ||
                         basis.status.indices.any { (basis.status[it] == VarStatus.BASIC) != (it >= next.model.n) })) ||
                 token()
             ) {
                 return null
             }
+            if (attemptStructural) println("LP_BASIS_INSTALLED structural=${basis.basicVars.count { it < working.n }}")
             preparationSuccesses++
             accepted = true
             return candidate to basis
