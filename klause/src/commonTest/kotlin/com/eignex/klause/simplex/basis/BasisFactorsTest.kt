@@ -123,6 +123,24 @@ class BasisFactorsTest {
     }
 
     @Test
+    fun `a proposed pivot can introduce fill into an original singleton column`() {
+        val matrix = sparse(arrayOf(
+            doubleArrayOf(1.0, 2.0, 0.0),
+            doubleArrayOf(0.0, 3.0, 1.0),
+            doubleArrayOf(0.0, 4.0, 0.0),
+        ))
+        val basis = intArrayOf(0, 1, 2)
+        val order = SymbolicLu(intArrayOf(0, 1, 2), intArrayOf(1, 2, 0))
+
+        val result = assertIs<LuBuildResult.Built>(
+            BasisFactors(matrix).build(basis, IntArray(3) { -1 }, proposedOrder = order),
+        )
+
+        assertTrue(result.report.reusedOrder)
+        assertTrue(reconstructionResidual(matrix, basis, result.factors) <= 1e-12)
+    }
+
+    @Test
     fun `rank deficient selection should decline and a later valid build should recover`() {
         val matrix = sparse(arrayOf(doubleArrayOf(1.0, 0.0, 0.0), doubleArrayOf(0.0, 1.0, 0.0)))
         val builder = BasisFactors(matrix)
