@@ -811,6 +811,10 @@ class PropagationSession private constructor(
         return computeImplied()
     }
 
+    internal fun retryInterruptedReseed() {
+        if (state.runCancelled) interruptedReseed = true
+    }
+
     private fun stopReseeding(): Boolean {
         if (state.runCancelled) return true
         if (!cancellation()) return false

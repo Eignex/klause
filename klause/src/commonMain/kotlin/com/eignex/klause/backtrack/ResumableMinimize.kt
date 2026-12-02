@@ -247,6 +247,8 @@ internal class ResumableMinimize(
     private fun runToken(includeSlice: Boolean): ExecutionControl = object : ExecutionControl() {
         override fun isCancelled(): Boolean = if (includeSlice) sliceCancelled() else solveCancelled()
         override fun deadline() = runDeadline()
+        override val accounting get() = if (rebindable && deferredInstallation) globalToken.accounting else null
+        override val admission get() = if (rebindable && deferredInstallation) admissionFrom(globalToken) else null
         override val workScheduled get() = baseCancellation.workScheduled()
         override val stopPolling get() = (if (pausable) globalToken else baseCancellation).stopPolling
     }
@@ -615,7 +617,14 @@ internal class ResumableMinimize(
     // The sink's snapshot reads elapsed time without stopping it, so this is meaningful mid-search.
     override val stats: SolveStats get() = sink.snapshot()
 
-    override val work: Long get() = slice.spent()
+    override val work: Long get() = saturatedAdd(slice.spent(), repairBindingSteps)
+
+    private class RepairBinding(val assumptions: Assumptions) {
+        var initializer: Iterator<ComponentResult?>? = null
+    }
+
+    private var repairBinding: RepairBinding? = null
+    private var repairBindingSteps = 0L
 
     override var initialWork: Long = 0L
         private set
@@ -771,15 +780,7 @@ internal class ResumableMinimize(
             rootIsExhausted = true
         } else {
             var initialized: ComponentResult? = null
-            val initializer = searchSession.prepareInitialization { component, context ->
-                if (deferredInstallation && component === cp) {
-                    cp.prepareInitialization(context)
-                } else if (deferredInstallation && component is PreparingSearchComponent) {
-                    component.prepareInitialization(context)
-                } else {
-                    sequence { yield(component.initialize(context)) }.iterator()
-                }
-            }
+            val initializer = deferredRootInitialization()
             while (initialized == null) {
                 initialized = initializer.next()
                 if (initialized == null) yield(Unit)
@@ -805,6 +806,16 @@ internal class ResumableMinimize(
     override val preparationPending: Boolean get() = !closed && (installation != null || rootLayoutPending)
 
     internal val repairInstalled: Boolean get() = installation == null
+
+    private fun deferredRootInitialization() = searchSession.prepareInitialization { component, context ->
+        if (deferredInstallation && component === cp) {
+            cp.prepareInitialization(context)
+        } else if (deferredInstallation && component is PreparingSearchComponent) {
+            component.prepareInitialization(context)
+        } else {
+            sequence { yield(component.initialize(context)) }.iterator()
+        }
+    }
 
     internal fun prepareRepair(stop: ExecutionControl, allowance: Long): Long {
         check(rebindable && deferredInstallation && !closed)
@@ -928,6 +939,7 @@ internal class ResumableMinimize(
         if (closed) return
         closed = true
         installation = null
+        repairBinding = null
         lpHints?.resetHistory()
         resources.close()
     }
@@ -953,17 +965,70 @@ internal class ResumableMinimize(
         if (closed) return
         closed = true
         installation = null
+        repairBinding = null
         lpHints?.resetHistory()
         resources.closeAfter(failure)
     }
 
     // LNS repair: re-seeds the persistent session on new assumptions and resets the fragment incumbent, while the LP
     // warm start and learned clauses survive. The caller must keep the objective cutoff non-increasing.
-    fun rebind(assumptions: Assumptions, decisionBudget: Long, requireComplete: Boolean = false): Boolean {
+    fun rebind(assumptions: Assumptions, decisionBudget: Long) {
+        globalToken = baseCancellation.lifetimeCancellation()
+        startRebind()
+        val seeded = session.reseedFrom(assumptions)
+        if (prepareReboundRoot(seeded)) acceptReboundRoot(searchSession.initialize())
+        finishRebind(decisionBudget)
+    }
+
+    internal fun advanceRepairBinding(assumptions: Assumptions, decisionBudget: Long, allowance: Long): Boolean {
+        check(rebindable && deferredInstallation && repairInstalled && !closed)
+        val live = baseCancellation.lifetimeCancellation()
+        globalToken = live
+        if (live()) return false
+        val before = work
+        val binding = repairBinding?.takeIf { it.assumptions === assumptions } ?: RepairBinding(assumptions).also {
+            session.retryInterruptedReseed()
+            startRebind()
+            repairBinding = it
+        }
+        fun spent() = allowance >= 0L && work - before >= allowance
+        if (binding.initializer == null) {
+            globalToken = live or object : ExecutionControl() {
+                override fun isCancelled(): Boolean = spent()
+            }
+            val seeded = session.reseedFrom(assumptions)
+            repairBindingSteps++
+            globalToken = live
+            if (session.fixpointCancelled || live()) return false
+            if (!prepareReboundRoot(seeded)) {
+                repairBinding = null
+                finishRebind(decisionBudget)
+                return true
+            }
+            binding.initializer = deferredRootInitialization()
+        }
+        val initializer = checkNotNull(binding.initializer)
+        while (!spent() && !live()) {
+            val result = initializer.next()
+            repairBindingSteps++
+            if (result == null) continue
+            if (session.fixpointCancelled || live()) {
+                session.retryInterruptedReseed()
+                binding.initializer = null
+                return false
+            }
+            acceptReboundRoot(result)
+            repairBinding = null
+            finishRebind(decisionBudget)
+            return true
+        }
+        return false
+    }
+
+    private fun startRebind() {
         check(rebindable) { "search is not rebindable" }
         check(!closed) { "search is closed" }
         check(repairInstalled) { "repair search is not installed" }
-        globalToken = baseCancellation.lifetimeCancellation()
         slice.begin(Long.MAX_VALUE, -1L)
         val pending = pendingRealLeaf
         pendingRealLeaf = null
@@ -971,22 +1036,27 @@ internal class ResumableMinimize(
         clearOptimization()
         pending?.close()
         searchSession.popTo(0)
-        val seeded = session.reseedFrom(assumptions)
-        if (requireComplete && session.fixpointCancelled) return false
+    }
+
+    private fun prepareReboundRoot(seeded: PropagationResult): Boolean {
         lpEngine.cpAdapter.resetRoot()
         lpHints?.resetHistory()
         cp.rebase()
         searchSession.resetRootFacts()
         rootIsExhausted = seeded is PropagationResult.Unsat || session.isUnsatAtRoot
         rootExhausted = null
-        if (!rootIsExhausted) {
-            when (searchSession.initialize()) {
-                ComponentResult.Consistent -> params.clauseExchange?.onSearchStart(session)
-                is ComponentResult.Conflict -> rootExhausted = null
-                ComponentResult.Indeterminate -> Unit
-            }
+        return !rootIsExhausted
+    }
+
+    private fun acceptReboundRoot(result: ComponentResult) {
+        when (result) {
+            ComponentResult.Consistent -> params.clauseExchange?.onSearchStart(session)
+            is ComponentResult.Conflict -> rootExhausted = null
+            ComponentResult.Indeterminate -> Unit
         }
-        if (requireComplete && (session.fixpointCancelled || globalToken())) return false
+    }
+
+    private fun finishRebind(decisionBudget: Long) {
         decisionLimit = decisionBudget
         run.reset()
         inprocessing?.reset()
@@ -1015,7 +1085,6 @@ internal class ResumableMinimize(
         leafResourceStop = null
         stoppedOptimizationLeaf = null
         unattainedFloor = null
-        return true
     }
 
     fun runUntilEvent(): StepEvent {
