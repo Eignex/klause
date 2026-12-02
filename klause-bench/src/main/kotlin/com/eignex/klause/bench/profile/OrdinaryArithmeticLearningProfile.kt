@@ -47,8 +47,8 @@ internal object OrdinaryArithmeticLearningProfile {
     fun main(args: Array<String>) {
         val options = args.associate { it.substringBefore('=') to it.substringAfter('=') }
         require(options.keys.all {
-            it in setOf("suite", "problem", "sha256", "timeout-ms", "nodes", "lp", "trace", "source64", "format",
-                "attribution", "learning", "route", "seed")
+            it in setOf("suite", "problem", "sha256", "timeout-ms", "nodes", "lp", "trace", "source64",
+                "sourceGzip64", "format", "attribution", "learning", "route", "seed")
         })
         val suite = requireNotNull(options["suite"])
         val name = requireNotNull(options["problem"])
@@ -87,11 +87,12 @@ internal object OrdinaryArithmeticLearningProfile {
             put("javaVmName", System.getProperty("java.vm.name"))
         }.toString())
         val source64 = options["source64"]
-        val catalogRef = if (source64 == null) Catalog.uncapped(suite).problems.single { it.name == name } else null
+        val sourceGzip64 = options["sourceGzip64"]
+        val inlineSource = source64 != null || sourceGzip64 != null
+        val catalogRef = if (inlineSource) null else Catalog.uncapped(suite).problems.single { it.name == name }
         val format = catalogRef?.format ?: Format.valueOf(requireNotNull(options["format"]).uppercase())
-        val bytes = if (source64 == null) {
-            CorpusFiles.open(CorpusFetcher.resolve(requireNotNull(catalogRef).source)).use { it.readNBytes(1_048_577) }
-        } else trajectorySourceBytes(suite, name, hash, source64)
+        val bytes = if (inlineSource) trajectorySourceBytes(suite, name, hash, source64, sourceGzip64)
+        else CorpusFiles.open(CorpusFetcher.resolve(requireNotNull(catalogRef).source)).use { it.readNBytes(1_048_577) }
         require(bytes.size <= 1_048_576)
         val sourceFile = out.resolve("source.${format.name.lowercase()}").apply { writeBytes(bytes) }
         val observedHash = sha256(bytes)
@@ -101,7 +102,7 @@ internal object OrdinaryArithmeticLearningProfile {
             put("problem", name)
             put("expectedSha256", hash)
             put("observedSha256", observedHash)
-            put("sourceMode", if (source64 == null) "catalog" else "frozen")
+            put("sourceMode", if (inlineSource) "frozen" else "catalog")
         }.toString())
         check(observedHash == hash) { "source hash mismatch: expected $hash, observed $observedHash" }
         val ref = catalogRef ?: ProblemRef(name, format, ProblemSource.Prepared(sourceFile),
