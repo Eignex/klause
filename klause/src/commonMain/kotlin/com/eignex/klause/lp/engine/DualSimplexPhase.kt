@@ -143,7 +143,7 @@ internal class DualSimplexPhase(
             var pivotRow: IndexedVector
             var pivotRowNorm: Double
             while (true) {
-                r = profiled(SimplexProfilePhase.PRICING) {
+                r = profiled(SimplexProfilePhase.LEAVING_PRICING) {
                     leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
                 }
                 refreshLeaving = false
@@ -186,7 +186,7 @@ internal class DualSimplexPhase(
                 val trueWeight = pivotRowNorm * pivotRowNorm
                 if (!(gamma[r] < DEVEX_WEIGHT_THRESHOLD * trueWeight)) break
                 pricingState.correctWeight(r, trueWeight)
-                profiled(SimplexProfilePhase.PRICING) { leavingPricing.correctWeight(r) }
+                profiled(SimplexProfilePhase.LEAVING_PRICING) { leavingPricing.correctWeight(r) }
                 observations.lastDevexWeightCorrections++
                 if (cancellation()) {
                     return stop(
@@ -322,7 +322,7 @@ internal class DualSimplexPhase(
             }
             flipPassedBreakpoints(elig, choice.flipCount)
             if (choice.ministep) observations.lastHarrisMinistepSelections++
-            pricingState.update(spike, r)
+            profiled(SimplexProfilePhase.PIVOT_VALUES) { pricingState.update(spike, r) }
             progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
                 ratioBuf[q], tolerance)
             val enteringSeat = if (carryValues && choice.flipCount == 0 &&
@@ -330,12 +330,14 @@ internal class DualSimplexPhase(
             ) seat(numerical, status[q], q) else Double.NaN
             val leavingSide = sideStatus(model, leaving, upper = !belowLower)
             val carried = enteringSeat.isFinite() &&
-                carryPivotValues(beta, spike, r, seat(numerical, leavingSide, leaving), enteringSeat)
+                profiled(SimplexProfilePhase.PIVOT_VALUES) {
+                    carryPivotValues(beta, spike, r, seat(numerical, leavingSide, leaving), enteringSeat)
+                }
             status[leaving] = leavingSide
             basicVar[r] = q
             status[q] = VarStatus.BASIC
             if (carried) {
-                profiled(SimplexProfilePhase.PRICING) {
+                profiled(SimplexProfilePhase.LEAVING_PRICING) {
                     leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
                 }
             }

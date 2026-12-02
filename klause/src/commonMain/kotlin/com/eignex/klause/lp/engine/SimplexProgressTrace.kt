@@ -3,6 +3,11 @@ package com.eignex.klause.lp.engine
 internal enum class SimplexProfilePhase {
     SOLVE,
     PRICING,
+    LEAVING_PRICING,
+    SOLVE_QUALITY,
+    OPENING_REDUCED_COST,
+    BASIC_RHS,
+    PIVOT_VALUES,
     FTRAN,
     BTRAN,
     UPDATE,

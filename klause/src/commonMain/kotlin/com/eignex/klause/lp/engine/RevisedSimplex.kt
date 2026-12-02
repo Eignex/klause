@@ -224,7 +224,9 @@ internal class RevisedSimplex(
     private var basisCaptureEligible = model.exactState == null
     override var solvedExactState: LpExactState? = null
         private set
+    private val firstDualPivotBlock = FirstDualPivotBlock()
     private val phaseMonitor = object : SimplexPhaseMonitor() {
+        override val firstPivotBlock: FirstDualPivotBlock get() = firstDualPivotBlock
         override val trace: SimplexProgressTrace? get() = progressTrace
 
         override fun sample(phase: SimplexPhase, beta: DoubleArray) = traceProgress(phase, beta)
@@ -602,6 +604,7 @@ internal class RevisedSimplex(
     // A singular factorization goes to basis repair; [SimplexBasisRefactor.FAILED] leaves this engine unable to solve
     // until a later call succeeds.
     private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
+        firstDualPivotBlock.finish(m, n, reason, work.ops, observations.pivots)
         if (repairStop != null) {
             observations.termination = repairTermination()
             return@profiled SimplexBasisRefactor.FAILED
@@ -708,6 +711,9 @@ internal class RevisedSimplex(
                     buildAfter.refactorization.declines - buildBefore.refactorization.declines) + maxOf(0L,
                     buildAfter.repair.declines - buildBefore.repair.declines)
             }
+            if (reason == LpRefactorReason.INITIAL && basisLifecycle.factorized) {
+                firstDualPivotBlock.start(work.ops, observations.pivots)
+            }
         }
     }
 
@@ -802,7 +808,7 @@ internal class RevisedSimplex(
     ) {
         if ((!cadenceChecked && !shouldSampleQuality()) || (cadenceChecked && cancellation())) return
         val quality = try {
-            solver.solveQuality(rhs, solution, transpose)
+            profiled(SimplexProfilePhase.SOLVE_QUALITY) { solver.solveQuality(rhs, solution, transpose) }
         } catch (_: BasisArithmeticException) {
             BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
         } catch (_: ArithmeticException) {
@@ -1299,6 +1305,7 @@ internal class RevisedSimplex(
         try {
             return runChargedSolve(progress, block)
         } finally {
+            firstDualPivotBlock.finish(m, n, null, work.ops, observations.pivots)
             observations.lastPreparationOps = saturatedAdd(observations.lastPreparationOps,
                 takePendingPreparationWork())
             solveControl.chargeWork()
@@ -1470,6 +1477,7 @@ internal class RevisedSimplex(
         infeasibleBasis = null
         infeasibleRow = -1
         infeasibleRay = null
+        firstDualPivotBlock.resetAccounting(work.ops, observations.pivots)
         observations.reset(warmAttempted)
         solveControl.resetWork()
         observations.lastPreparationOps = takePendingPreparationWork()
@@ -1755,15 +1763,24 @@ internal class RevisedSimplex(
     private fun dualFeasible(): Boolean = checkDualFeasibility(duals(), 0, numVars, terminalPricing = false)
 
     private fun checkDualFeasibility(y: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
-        for (j in start until end) {
-            if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
-            val reduced = cost(j) - dotColumn(y, j)
-            if (terminalPricing) observations.dualTerminalColumnEntries += columnNnz(j)
-            if (!reduced.isFinite() || !status[j].allowsReducedCost(reduced, tolerance)) {
-                return recordDualFailure(j, reduced)
+        val observeOpening = !terminalPricing && firstDualPivotBlock.active
+        val before = if (observeOpening) work.ops else 0L
+        val phase = if (terminalPricing) SimplexProfilePhase.PRICING else SimplexProfilePhase.OPENING_REDUCED_COST
+        return try {
+            profiled(phase) {
+                for (j in start until end) {
+                    if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
+                    val reduced = cost(j) - dotColumn(y, j)
+                    if (terminalPricing) observations.dualTerminalColumnEntries += columnNnz(j)
+                    if (!reduced.isFinite() || !status[j].allowsReducedCost(reduced, tolerance)) {
+                        return@profiled recordDualFailure(j, reduced)
+                    }
+                }
+                true
             }
+        } finally {
+            if (observeOpening) firstDualPivotBlock.openingCheck(y, model.exactState != null, work.ops - before)
         }
-        return true
     }
 
     private var dualFailureColumn = -1
@@ -2492,7 +2509,7 @@ internal class RevisedSimplex(
     }
 
     private fun basicValues(out: DoubleArray): DoubleArray {
-        adjustedRhs(basicRhs)
+        profiled(SimplexProfilePhase.BASIC_RHS) { adjustedRhs(basicRhs) }
         return ftranDense(basicRhs, out, rhsVec)
     }
 
