@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.optimization.LinearAuthority
+import com.eignex.klause.lp.optimization.LinearAuthorityResult
 import com.eignex.klause.lp.optimization.LinearCapacitySupports
 import com.eignex.klause.lp.optimization.LinearPinnedObjective
 import com.eignex.klause.lp.optimization.atScope
@@ -48,6 +49,11 @@ internal class LinearCapacityExchange private constructor(
     private val target = privateContext("target", base.premises + ("proximity-target" to SourcePremise(
         SourceInequality(source.objective, aspiration - source.objectiveConstant))))
     private val authority = LinearAuthority(budget, retainLp = true)
+    private var activeStop = ExecutionControl.Never
+    private val proofStop = ExecutionControl { activeStop() }
+    private val localRefutations = refutations(base)
+    private val combinedRefutations = refutations(target)
+    private var supports: LinearCapacitySupports? = null
     private val local = linkedMapOf<Int, Local>()
     private val pending = ArrayDeque<Pose>()
     private val seen = hashSetOf<Set<Int>>()
@@ -59,6 +65,10 @@ internal class LinearCapacityExchange private constructor(
         private set
     var consultations: Int = 0
         private set
+    var refutationHits: Int = 0
+        private set
+    var unsupportedCenter: Boolean = false
+        private set
 
     fun advance(cancellation: ExecutionControl): Sample? {
         if (finished) return null
@@ -68,10 +78,38 @@ internal class LinearCapacityExchange private constructor(
             override fun deadline() = cancellation.deadline()
             override val accounting: WorkMeter get() = meter
         }
+        activeStop = checking
+        return try {
+            if (prepareSupports(checking)) advanceChecked(checking) else {
+                if (exhausted()) close()
+                null
+            }
+        } finally {
+            activeStop = ExecutionControl.Never
+        }
+    }
+
+    private fun prepareSupports(stop: ExecutionControl): Boolean {
+        if (supports != null) return true
+        if (stop() || !charge(64L * centers.size, 32L * centers.size, stop)) return false
+        val candidate = LinearCapacitySupports(base, centers, proofStop) { work, bytes ->
+            charge(work, bytes, proofStop)
+        }
+        if (stop()) return false
+        if (!candidate.captured || !candidate.canExchange()) {
+            unsupportedCenter = candidate.captured
+            close()
+            return false
+        }
+        supports = candidate
+        return true
+    }
+
+    private fun advanceChecked(checking: ExecutionControl): Sample? {
         while (!checking()) {
             val probe = active ?: next(checking)?.also { active = it } ?: break
             val before = funding.spent
-            val result = authority.advance(probe.query, checking, cuts = false)
+            val result = consult(probe, checking)
             if (checking()) break
             if (result.paused && funding.spent > before) continue
             if (result.paused) break
@@ -95,6 +133,22 @@ internal class LinearCapacityExchange private constructor(
         }
         if (exhausted()) close()
         return null
+    }
+
+    private fun refutations(context: SourceProofContext): LinearRefutationReuse =
+        LinearRefutationReuse(context, budget, proofStop, maximumEntries = 8, maximumBytes = 262_144,
+            maximumAllocation = 8_388_608)
+
+    private fun consult(probe: Probe, checking: ExecutionControl): LinearAuthorityResult {
+        val cache = if (probe.query.scope.revision == base.scope.revision) localRefutations else combinedRefutations
+        cache.find(probe.query.scope.condition, consume = true)?.let { proof ->
+            refutationHits++
+            return LinearAuthorityResult(evidence = proof)
+        }
+        val result = authority.advance(probe.query, checking, cuts = false)
+        val proof = result.evidence
+        if (proof?.claim == SourceClaim.Refutation && !checking()) cache.retain(proof)
+        return result
     }
 
     private fun admissible(probe: Probe, sample: Sample, value: BigFraction, stop: ExecutionControl): Boolean {
@@ -148,7 +202,7 @@ internal class LinearCapacityExchange private constructor(
 
     private fun enlist(bound: SourceEvidence?, query: SourceProofContext, stop: ExecutionControl) {
         val scores = scores(bound, query, stop) ?: return
-        val supports = LinearCapacitySupports(base, centers, stop) { work, bytes -> charge(work, bytes, stop) }
+        val supports = requireNotNull(this.supports)
         val fixed = supports.fixedActivators()
         val roots = scores.entries.filter { (id, value) ->
             centers[id] && id !in fixed && value > BigFraction.ZERO
@@ -230,7 +284,13 @@ internal class LinearCapacityExchange private constructor(
         finished = true
         pending.clear()
         active = null
-        authority.close()
+        supports = null
+        try {
+            authority.close()
+        } finally {
+            localRefutations.clear()
+            combinedRefutations.clear()
+        }
     }
 
     companion object {

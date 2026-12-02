@@ -15,20 +15,17 @@ internal class LinearCapacitySupports(
 ) {
     private val adjacent = Array(center.size) { linkedSetOf<Int>() }
     private val activator = hashMapOf<SourceCoordinate, Int>()
+    val captured = buildAdjacency(source)
 
-    init {
-        buildAdjacency(source)
-    }
-
-    private fun buildAdjacency(source: SourceProofContext) {
+    private fun buildAdjacency(source: SourceProofContext): Boolean {
         val short = mutableListOf<SourceInequality>()
         for (premise in source.premises.values) {
-            if (stop()) return
+            if (stop()) return false
             val row = premise.inequality
             val terms = row.coefficients
             if (premise.guards.isNotEmpty() || premise.integerPins.isNotEmpty() || row.strict ||
                 terms.size !in 2..8) continue
-            if (!charge(32L * terms.size, 96L * terms.size)) return
+            if (!charge(32L * terms.size, 96L * terms.size)) return false
             if (terms.keys.all { it.kind == SourceCoordinate.Kind.Real }) {
                 val positive = terms.values.any { it > BigFraction.ZERO }
                 if (positive && terms.values.any { it < BigFraction.ZERO }) short += row
@@ -43,10 +40,15 @@ internal class LinearCapacitySupports(
         }
         for (row in short) {
             val coordinates = row.coefficients.keys
-            if (stop() || !charge(128L * coordinates.size, 96L * coordinates.size)) return
+            if (stop() || !charge(128L * coordinates.size, 96L * coordinates.size)) return false
             val linked = coordinates.mapNotNull(activator::get).distinct()
             for (id in linked) adjacent[id].addAll(linked.filter { it != id })
         }
+        return true
+    }
+
+    fun canExchange(): Boolean = center.indices.any { id ->
+        center[id] && adjacent[id].any { !center[it] }
     }
 
     fun fixedActivators(): Set<Int> {

@@ -634,8 +634,15 @@ internal class JointLinearRepair(
             if (offer.exchange != null) observe("jointRepairCapacityOffers")
         }
         val exchange = offer.exchange?.takeUnless { it.finished }
+        val previousHits = exchange?.refutationHits ?: 0
         val sample = exchange?.advance(checking)
         stages["jointRepairCapacityWork"] = (stages["jointRepairCapacityWork"] ?: 0L) + (funding.spent - before)
+        val hits = (exchange?.refutationHits ?: 0) - previousHits
+        if (hits > 0) {
+            val key = "jointRepairCapacityRefutationsReused"
+            stages[key] = (stages[key] ?: 0L) + hits
+        }
+        if (exchange?.unsupportedCenter == true) observe("jointRepairCapacityUnsuitableCenters")
         if (sample == null) {
             if (exchange == null || exchange.finished) return null
             return JointRepairAttempt(ExactNeighborhoodResult.Paused)

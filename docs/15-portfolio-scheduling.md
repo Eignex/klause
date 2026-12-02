@@ -605,13 +605,15 @@ progress yields; the turn, active lifetime and global funding keep their origina
 
 With `source-capacity-exchanges=true` and incumbent completion enabled, a finite
 binary companion can search a private radius around a checked received incumbent.
-Short source rows connect binary-controlled capacities. A checked center dual ranks
-closures and openings. The worker checks local exchanges with fixed binary values,
+Short source rows connect binary-controlled capacities. A paid search requires a
+nearby opening for an active capacity. A checked center dual ranks closures and
+openings. The worker checks local exchanges with fixed binary values,
 combines their best moves, and tests the resulting pose at the exact improvement
 target. The numerical worker offers a checked point to its frontier. Joint repair
 offers it through a separate scoped neighborhood and keeps its ordinary proposal
 as fallback. The private queries use the existing work, memory and active lifetime.
-A strict improvement must pass the full working and original-source checks before
+A private refutation can skip another pose when its restrictions imply the checked
+support. A strict improvement must pass the full working and original-source checks before
 ordinary publication. Private bounds and failures stay within their scoped search.
 
 With explicit incumbent completion, from the availability of a dimension-compatible
