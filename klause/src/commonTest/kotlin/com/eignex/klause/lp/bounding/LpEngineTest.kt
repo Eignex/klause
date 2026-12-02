@@ -49,6 +49,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
 
@@ -404,10 +405,13 @@ class LpEngineTest {
             assertTrue(rootCost > startupOrdinaryCapacity + startupOpsPerNode)
             assertFalse(engine.pruneNode(session, 1000.0, -1, true))
             assertEquals(2.0, sink.snapshot().lp.nodePasses.sum)
-            val checks = ((rootCost - startupOrdinaryCapacity) / startupOpsPerNode + 2).toInt()
+            engine.hasComponentHintIncumbent = { true }
+            val rootDebtChecks = ((rootCost - startupOrdinaryCapacity) / startupOpsPerNode + 3).toInt()
 
-            repeat(checks) { engine.pruneNode(session, 1000.0, -1, true) }
+            repeat(rootDebtChecks) { engine.pruneNode(session, 1000.0, -1, true) }
 
+            assertEquals(2.0, sink.snapshot().lp.nodePasses.sum)
+            repeat(320) { engine.pruneNode(session, 1000.0, -1, true) }
             assertTrue(sink.snapshot().lp.nodePasses.sum >= 3.0)
         }
     }
@@ -497,34 +501,64 @@ class LpEngineTest {
 
     @Test
     fun `a completed retained root reopens when its consultation inputs change`() {
-        val problem = independentCycles()
-        val params = LpParams(
-            lpPlan = LpPlan(bounding = true, probe = false, cuts = false,
-                rootCutHarvest = false, boundMaxOpsPerNode = 1_000_000L),
-        ).withComponentReuseWorkHorizon(100_000_000L)
-        val objective = LinearObjective(intCoefficients = LongArray(32) { 1L })
         for (acceptedIncumbent in listOf(false, true)) {
-            val sink = SolveStatsSink("repeat-settled-retained-root")
-            LpEngine(
-                problem, objective, params, sink, LpSolveContext(ProductionLpEngineFactory, numericalDeductions = true),
-                nodeWorkAllowance = { 1_000_000L },
-            ).use { engine ->
-                val cp = CpSearchComponent(PropagationSession(problem))
-                engine.cpAdapter.attach(cp.session, feasibility = false)
-                val shared = SearchSession(listOf(cp, engine.propagator))
-                shared.initialize()
-                assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
-                assertNotNull(engine.propagator.componentOwnerIdentity)
-                assertEquals(1.0, sink.snapshot().lp.solves.sum)
-                assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
-                assertEquals(1.0, sink.snapshot().lp.solves.sum)
+            withExpensiveSettledRoot { engine, session, sink ->
                 val cutoff = if (acceptedIncumbent) 1000.0 else 999.0
                 engine.hasComponentHintIncumbent = { acceptedIncumbent }
 
-                assertFalse(engine.pruneNode(cp.session, cutoff, -1, true))
+                assertFalse(engine.pruneNode(session, cutoff, -1, true))
 
                 assertEquals(2.0, sink.snapshot().lp.solves.sum)
             }
+        }
+    }
+
+    @Test
+    fun `the same expensive root owner defers another cheap settled consultation`() {
+        withExpensiveSettledRoot { engine, session, sink ->
+            val owner = engine.propagator.componentOwnerIdentity
+            assertFalse(engine.pruneNode(session, 999.0, -1, true))
+            assertEquals(2.0, sink.snapshot().lp.solves.sum)
+            assertSame(owner, engine.propagator.componentOwnerIdentity)
+
+            repeat(5) { engine.pruneNode(session, 999.0, -1, true) }
+
+            assertEquals(2.0, sink.snapshot().lp.solves.sum)
+        }
+    }
+
+    private fun withExpensiveSettledRoot(exercise: (LpEngine, PropagationSession, SolveStatsSink) -> Unit) {
+        val problem = independentCycles()
+        val sink = SolveStatsSink("repeated-expensive-root")
+        val params = LpParams(
+            lpPlan = LpPlan(bounding = true, probe = false, cuts = false,
+                rootCutHarvest = false, boundMaxOpsPerNode = startupOpsPerNode),
+        ).withComponentReuseWorkHorizon(100_000_000L)
+        val objective = LinearObjective(intCoefficients = LongArray(32) { 1L })
+        var chargeRoot = true
+        lateinit var engine: LpEngine
+        engine = LpEngine(
+            problem, objective, params, sink, LpSolveContext(ProductionLpEngineFactory, numericalDeductions = true),
+            nodeWorkAllowance = {
+                if (chargeRoot) {
+                    chargeRoot = false
+                    engine.noteNodeOverhead(startupOrdinaryCapacity + startupOpsPerNode)
+                }
+                1_000_000L
+            },
+        )
+        engine.use {
+            val cp = CpSearchComponent(PropagationSession(problem))
+            engine.cpAdapter.attach(cp.session, feasibility = false)
+            val shared = SearchSession(listOf(cp, engine.propagator))
+            shared.initialize()
+            assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
+            assertNotNull(engine.propagator.componentOwnerIdentity)
+            assertEquals(1.0, sink.snapshot().lp.solves.sum)
+            val rootDebt = engine.totalSolveWork() - startupOrdinaryCapacity
+            repeat((rootDebt / startupOpsPerNode + 2).toInt()) { engine.pruneNode(cp.session, 1000.0, -1, true) }
+            assertEquals(1.0, sink.snapshot().lp.solves.sum)
+            exercise(engine, cp.session, sink)
         }
     }
 

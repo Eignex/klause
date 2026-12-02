@@ -563,13 +563,17 @@ Preparation confirms the retained route. A different owner, a repair fragment
 or a monolithic fallback follows ordinary credit. An overdrawn root with a
 reusable basis can use the startup bucket for one retained child query before
 ordinary credit recovers. The root, intervening work and ordinary routes charge
-the shared ledger.
+the shared ledger. Work charged to the startup bucket for an initially
+overdrawn root without a basis also counts against the ordinary ledger.
 All queries charge the containing LP allowance.
 An automatic fixed-layout owner can defer another root solve after completing an
 optimal query that did not prune. Both cutoffs, the exact root layout and
-assertions and the incumbent phase must agree. The first accepted incumbent
-opens a new consultation for LP guidance. A paused solve can continue. Releasing
-the owner clears its retained root key.
+assertions and the incumbent phase must agree. Before the first incumbent, the
+same owner must have completed a root consultation costing its ordinary warmup
+allowance. This eligibility follows the owner across cheaper completed roots.
+The first accepted incumbent opens a new consultation for LP guidance. A paused
+solve can continue. Releasing the owner clears eligibility and the retained root
+key.
 
 Automatic retained-component base consultations below the root share a
 per-worker offer budget. The initial allowance covers the ordinary numerical
