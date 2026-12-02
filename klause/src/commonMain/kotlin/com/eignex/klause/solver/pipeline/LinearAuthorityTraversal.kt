@@ -615,7 +615,7 @@ internal class LinearAuthorityTraversal(
                 return if (resourceStopped) SearchNodeDisposition.Pause else SearchNodeDisposition.Expand
             }
             val recommendation = if (result.objectiveRelaxationSplit && queried.bound != null)
-                reliability?.recommend(result.fractional) else null
+                reliability?.recommend(result.fractional, queried.bound, current.condition) else null
             if (cancellation()) return SearchNodeDisposition.Indeterminate
             val applied = recommendation != null && reliabilityBranching == SourceReliabilityBranching.Automatic
             val candidate = if (applied) recommendation else if (supportBranching != null && numericalFeedback != null)

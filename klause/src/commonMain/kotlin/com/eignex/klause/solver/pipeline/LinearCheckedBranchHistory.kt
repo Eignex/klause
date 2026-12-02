@@ -37,7 +37,7 @@ internal class LinearCheckedBranchHistory(
         val work = LpDirectionalSamples()
     }
 
-    private class History {
+    private class History(val parentBound: BigFraction) {
         val down = Direction()
         val up = Direction()
     }
@@ -74,9 +74,9 @@ internal class LinearCheckedBranchHistory(
         else parent.bound - bound
         val gain = change.toDouble() / if (down) parent.fraction else 1.0 - parent.fraction
         if (!gain.isFinite() || gain < 0.0) return
-        val entry = history[parent.coordinate.id] ?: run {
+        val entry = history[parent.coordinate.id]?.takeIf { it.parentBound == parent.bound } ?: run {
             if (!pay(8L, 512L)) return
-            History().also { history.put(parent.coordinate.id, it) }
+            History(parent.bound).also { history.put(parent.coordinate.id, it) }
         }
         val direction = if (down) entry.down else entry.up
         direction.gain.expire(stamp, HISTORY_AGE)
@@ -86,15 +86,20 @@ internal class LinearCheckedBranchHistory(
         observe(if (down) "BoundDown" else "BoundUp", 1L)
     }
 
-    fun recommend(candidates: List<LinearFractionalCoordinate>): LinearFractionalCoordinate? {
+    fun recommend(
+        candidates: List<LinearFractionalCoordinate>,
+        evidence: SourceEvidence?,
+        condition: SourceCondition,
+    ): LinearFractionalCoordinate? {
         if (candidates.size < 2 || !pay(8L)) return null
-        val baseline = forecast(candidates.first()) ?: return null
+        val parentBound = checkedBound(evidence, condition) ?: return null
+        val baseline = forecast(candidates.first(), parentBound) ?: return null
         var best: LinearFractionalCoordinate? = null
         var bestForecast: Forecast? = null
         for (index in 1 until minOf(candidates.size, MAX_CANDIDATES)) {
             if (!pay(8L)) return null
             val candidate = candidates[index]
-            val predicted = forecast(candidate) ?: continue
+            val predicted = forecast(candidate, parentBound) ?: continue
             if (!(predicted.floorAgainst(baseline) > baseline.ceilingAgainst(predicted))) continue
             val prior = bestForecast
             if (prior == null || predicted.floorAgainst(prior) > prior.floorAgainst(predicted)) {
@@ -107,8 +112,12 @@ internal class LinearCheckedBranchHistory(
         return best
     }
 
-    private fun forecast(candidate: LinearFractionalCoordinate): Forecast? {
+    private fun forecast(candidate: LinearFractionalCoordinate, parentBound: BigFraction): Forecast? {
         val entry = history[candidate.first.id] ?: return null
+        if (entry.parentBound != parentBound) {
+            observe("RecommendationsOnOtherParentBoundSkipped", 1L)
+            return null
+        }
         val down = entry.down.gain
         val up = entry.up.gain
         down.expire(stamp, HISTORY_AGE)

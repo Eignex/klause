@@ -17,10 +17,20 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class LinearCheckedBranchHistoryTest {
     @Test
     fun `a challenger should replace source order when both checked directions gain more per unit of work`() {
+        assertEquals(1, recommendationAt(0L)?.first?.id)
+    }
+
+    @Test
+    fun `a checked child gain should not rank branches at another parent bound`() {
+        assertNull(recommendationAt(1L))
+    }
+
+    private fun recommendationAt(parentBound: Long): LinearFractionalCoordinate? {
         val scope = SourceScope(SourceRevision("branches", "exact"),
             objective = SourceObjective("cost", ObjectiveSense.MINIMIZE))
         val funding = SourceLpFunding(1_000_000L, 1_000_000L).apply { grant(1_000_000L) }
@@ -47,8 +57,7 @@ class LinearCheckedBranchHistoryTest {
             }
         }
 
-        val recommendation = history.recommend(candidates)
-
-        assertEquals(candidates[1], recommendation)
+        return history.recommend(candidates, bound(candidates.first().first, true, parentBound, scope.condition),
+            scope.condition)
     }
 }
