@@ -1198,15 +1198,16 @@ internal class LpEngine(
     internal var nodeQueryDeferred = false
         private set
     private val admitNodeQuery: (Boolean) -> Boolean = { retained ->
-        val usesStartupCredit = retained && componentCreditApplies() && startupQueryFunding.available &&
-            (initialRootOverdrawn || !nodeQueryFunding.available)
-        if (usesStartupCredit) nodeWorkFunding = startupQueryFunding
-        var admitted = nodeWorkFunding.available
+        val usesStartupCredit = retained && componentCreditApplies() && componentStartupCreditAvailable()
+        if (usesStartupCredit && initialRootOverdrawn) nodeWorkFunding = startupQueryFunding
+        var admitted = nodeWorkFunding.available || usesStartupCredit
         if (admitted && retained && !componentOffers.claim()) {
             observeComponentDeferral(afterPreparation = true)
             admitted = false
         }
-        if (admitted && usesStartupCredit && initialRootHasBasis) initialComponentOwner = null
+        if (admitted && usesStartupCredit && (initialRootHasBasis || !initialRootOverdrawn)) {
+            initialComponentOwner = null
+        }
         nodeQueryDeferred = !admitted
         admitted
     }
@@ -1290,6 +1291,9 @@ internal class LpEngine(
         val root = initialComponentOwner ?: return false
         return root === propagator.componentOwnerIdentity && !hasComponentHintIncumbent()
     }
+
+    private fun componentStartupCreditAvailable(): Boolean =
+        if (initialRootOverdrawn) startupQueryFunding.available else !nodeQueryFunding.available
 
     private fun emptyScopeCharge(componentOwner: Any?, width: Long): Long =
         if (initialRootOverdrawn && !initialRootHasBasis && componentOwner != null &&
@@ -2068,7 +2072,7 @@ internal class LpEngine(
                 if (initialRootHasBasis && nodeQueryFunding.available) initialComponentOwner = null
             }
             val rootCredit = fundsComponentOffers(session) && componentCreditApplies()
-            if (rootCredit) startupQueryFunding.observeNode()
+            if (rootCredit && initialRootOverdrawn) startupQueryFunding.observeNode()
             if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
                 sink.lp.observeComponentQueryFundingRestored()
             }
@@ -2076,7 +2080,7 @@ internal class LpEngine(
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
                         ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
                         (usesNodeCredit && !nodeQueryFunding.available &&
-                            !(rootCredit && startupQueryFunding.available)) ||
+                            !(rootCredit && componentStartupCreditAvailable())) ||
                         !shouldRunComponentNode(session, effectiveBound) ||
                         !lpLadder.shouldRun()
                     )
