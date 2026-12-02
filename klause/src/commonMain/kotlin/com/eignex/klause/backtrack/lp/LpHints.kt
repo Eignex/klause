@@ -233,12 +233,13 @@ internal class LpHints(
         var proposal: VarRef? = null
         var bestScore = minimumScore
         history.forEachCandidate(current) { variable ->
-            if (available(variable)) {
+            if ((!separatedVariableGainsOnly || variable != baseline) && available(variable)) {
                 val score = readyDirectionalScore(variable)
                 val previous = proposal
                 val precedes = previous != null && if ((variable is VarRef.Bool) == (previous is VarRef.Bool))
                     variable.varId < previous.varId else variable is VarRef.Bool
-                if (score > bestScore || (score == bestScore && precedes)) {
+                if ((score > bestScore || score == bestScore && precedes) &&
+                    (!separatedVariableGainsOnly || exceedsReference(score, reference))) {
                     bestScore = score
                     proposal = variable
                 }
@@ -251,6 +252,9 @@ internal class LpHints(
 
     private fun referenceGain(variable: VarRef, point: Double): Double =
         if (separatedVariableGainsOnly) history.upperEstimate(variable, point) else history.estimate(variable, point)
+
+    private fun exceedsReference(gain: Double, reference: Double): Boolean =
+        gain > reference && (!separatedVariableGainsOnly || gain - reference > gain * 1e-9)
 
     fun selectVariable(proposal: VarRef?, baseline: VarRef?, cancelled: () -> Boolean = { false }): VarRef? {
         val choice = passiveChoice ?: return baseline
@@ -278,8 +282,7 @@ internal class LpHints(
                 val baselineGain = if (proposal == baseline) gain else referenceGain(baseline, reference.point)
                 if (!baselineGain.isFinite()) observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
                 history.hasReliableHistory && gain.isFinite() && baselineGain.isFinite() &&
-                    (proposal == baseline || gain > baselineGain &&
-                        (!separatedVariableGainsOnly || gain - baselineGain > gain * 1e-9))
+                    (proposal == baseline || exceedsReference(gain, baselineGain))
             })
         if (choice.nominatedVariable != null && !current()) {
             choice.clear()

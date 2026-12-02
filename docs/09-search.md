@@ -415,8 +415,9 @@ active visit, and equal scores retain Boolean-before-integer, ascending-ID prece
 On discrete working models the default finite LP portfolio worker accepts a variable
 replacement when the proposal's conservative geometric gain exceeds the upper
 geometric gain from the ordinary variable's recent samples. A relative tolerance
-keeps close scores in ordinary order. Automatic variable advice retains ordinary
-child order.
+keeps close scores in ordinary order. The automatic scan uses the ordinary
+variable as its reference and nominates only a distinct variable whose conservative
+gain clears that reference. Automatic variable advice retains ordinary child order.
 
 The same recent directional estimates can order the selected variable's two
 existing adjacent alternatives. It visits the lower predicted gain first to seek

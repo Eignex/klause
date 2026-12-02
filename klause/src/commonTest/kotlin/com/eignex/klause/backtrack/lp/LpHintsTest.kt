@@ -256,7 +256,7 @@ class LpHintsTest {
     }
 
     @Test
-    fun `automatic variable advice requires separated geometric gain ranges`() {
+    fun `automatic variable advice nominates only separated geometric gain ranges`() {
         val builder = LpBuilder()
         repeat(2) { builder.addVar(0, 10, cost = 1L) }
         val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
@@ -264,7 +264,9 @@ class LpHintsTest {
             booleanArrayOf(false, false), 0L, intArrayOf(0, 1), IntArray(0))
         val baseline = VarRef.IntVar(0)
         val proposal = VarRef.IntVar(1)
-        val hints = LpHints(2, 0, directionalGains = true, separatedVariableGainsOnly = true)
+        val events = ArrayList<String>()
+        val hints = LpHints(2, 0, directionalGains = true, observe = events::add,
+            separatedVariableGainsOnly = true)
         repeat(2) { sample ->
             for (variable in listOf(baseline, proposal)) {
                 hints.beginNode(0, 100.0)
@@ -289,8 +291,12 @@ class LpHintsTest {
             hints.beginNode(0, 100.0)
             hints.record(relaxation, doubleArrayOf(2.25, point), DoubleArray(0))
             hints.recordObjective(relaxation, 10.0)
+            events.clear()
 
-            assertEquals(expected, hints.pickVariable(baseline, 1e-9, { true }, { false }))
+            val selected = hints.pickVariable(baseline, 1e-9, { true }, { false })
+
+            assertEquals(expected, selected)
+            assertEquals(expected == proposal, "PASSIVE_VARIABLE_SELECTION" in events)
         }
     }
 
