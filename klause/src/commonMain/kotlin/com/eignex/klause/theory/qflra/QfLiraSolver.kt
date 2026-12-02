@@ -1467,11 +1467,7 @@ class ExactLiraSearchComponent internal constructor(
             if (prepared.disjunction && asserted == null) continue
             val truth = node.rowTruth(prepared, bools) ?: continue
             val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
-            val leaves = prepared.booleans.map { variable ->
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(variable, bools[variable] == LIRA_TRUE)))
-            }.toMutableList<SearchAtomPremise>()
-            if (asserted != null) leaves += SearchAtomPremise.Asserted(SearchDecision.Theory(asserted))
-            val premise = SearchAtomPremise.All(leaves)
+            val premise = sourceAssertionPremise(prepared.booleans, asserted)
             if (comparison.op == LinearOp.NE) {
                 disequalities += Triple(address, comparison, premise)
             } else {
@@ -1504,6 +1500,24 @@ class ExactLiraSearchComponent internal constructor(
         if (rootFixings != null) assertedRootFixings = rootFixings
         nodesByLevel.put(context.decisionLevel, node)
         return true
+    }
+
+    private fun sourceAssertionPremise(
+        variables: IntArray,
+        asserted: RegisteredTheoryDecision?,
+    ): SearchAtomPremise {
+        val theoryPremise = asserted?.let { SearchAtomPremise.Asserted(SearchDecision.Theory(it)) }
+        val count = variables.size + if (theoryPremise == null) 0 else 1
+        if (count == 1) return theoryPremise ?: sourceBooleanPremise(variables[0])
+        val leaves = ArrayList<SearchAtomPremise>(count)
+        for (variable in variables) leaves.add(sourceBooleanPremise(variable))
+        if (theoryPremise != null) leaves.add(theoryPremise)
+        return SearchAtomPremise.All(leaves)
+    }
+
+    private fun sourceBooleanPremise(variable: Int): SearchAtomPremise.Asserted {
+        val literal = Lit.make(variable, bools[variable] == LIRA_TRUE)
+        return SearchAtomPremise.Asserted(SearchDecision.Bool(literal))
     }
 
     private fun sourceRootFixings(): List<BigFraction?>? {
