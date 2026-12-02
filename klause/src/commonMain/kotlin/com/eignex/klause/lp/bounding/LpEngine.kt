@@ -1183,15 +1183,21 @@ internal class LpEngine(
         params.componentReuseWorkHorizon, params.cancellation.deadline() != null)
     private val nodeQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
         LpEffortLadder.DEFAULT_WARMUP)
+    private val overdrawnRootFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
+        LpEffortLadder.DEFAULT_WARMUP)
+    private var nodeWorkFunding = nodeQueryFunding
     private var initialNodeConsulted = false
     private var rootWithoutComponentBasis: Any? = null
+    private var initialRootOverdrawn = false
     private val componentNodeCadence = LpComponentNodeCadence()
     private val componentOffers = LpComponentOfferBudget { sink.lp.observeComponentDeferredWork(it) }
     internal var nodeQueryDeferred = false
         private set
     private val admitNodeQuery: (Boolean) -> Boolean = { retained ->
-        val continueRoot = retained && !nodeQueryFunding.available && componentCreditApplies()
-        var admitted = nodeQueryFunding.available || continueRoot
+        val usesRootCredit = retained && componentCreditApplies()
+        if (usesRootCredit && initialRootOverdrawn) nodeWorkFunding = overdrawnRootFunding
+        val continueRoot = usesRootCredit && !initialRootOverdrawn && !nodeQueryFunding.available
+        var admitted = nodeWorkFunding.available || continueRoot
         if (admitted && retained && !componentOffers.claim()) {
             observeComponentDeferral(afterPreparation = true)
             admitted = false
@@ -1233,6 +1239,14 @@ internal class LpEngine(
             depth == 0 && automaticComponentReuse && numericalDeductions && !params.lpPlan.componentOwnership &&
                 !params.lpPlan.realResidual && !outcome.prune && outcome.basis == null
         }
+        initialRootOverdrawn = rootWithoutComponentBasis != null && !nodeQueryFunding.available
+    }
+
+    private fun nodeQueryCreditAvailable(session: PropagationSession, rootCredit: Boolean): Boolean {
+        if (!rootCredit) return nodeQueryFunding.available
+        if (!initialRootOverdrawn) return true
+        if (automaticNodeComponentOwner(session) != null) return overdrawnRootFunding.available
+        return nodeQueryFunding.available || overdrawnRootFunding.available
     }
 
     private fun shouldRunComponentNode(session: PropagationSession, cutoff: Double): Boolean {
@@ -1985,9 +1999,11 @@ internal class LpEngine(
             if (sparseTrialActive && session.decisionLevel == 0 && retainedRootCumulativeWork() <= 0L) return false
             lpEffortGovernor.observeNode()
             val usesNodeCredit = !params.lpPlan.realResidual && !sparseTrialActive
+            val rootCredit = fundsComponentOffers(session) && componentCreditApplies()
             if (usesNodeCredit) {
                 nodeQueryFunding.observeWork(totalSolveWork())
                 nodeQueryFunding.observeNode()
+                if (rootCredit && initialRootOverdrawn) overdrawnRootFunding.observeNode()
             }
             if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
                 sink.lp.observeComponentQueryFundingRestored()
@@ -1995,8 +2011,7 @@ internal class LpEngine(
             if (!params.lpPlan.realResidual && (
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
                         ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
-                        (usesNodeCredit && !nodeQueryFunding.available &&
-                            !(fundsComponentOffers(session) && componentCreditApplies())) ||
+                        (usesNodeCredit && !nodeQueryCreditAvailable(session, rootCredit)) ||
                         !shouldRunComponentNode(session, effectiveBound) ||
                         !lpLadder.shouldRun()
                     )
@@ -2012,6 +2027,7 @@ internal class LpEngine(
                 null
             }
             nodeWorkStoppedAfterProgress = false
+            nodeWorkFunding = nodeQueryFunding
             val outcome = try {
                 lpBoundAndFix(
                     lpRelaxerL,
@@ -2028,7 +2044,7 @@ internal class LpEngine(
                 )
             } finally {
                 if (usesNodeCredit) {
-                    nodeQueryFunding.observeWork(totalSolveWork())
+                    nodeQueryFunding.observeWork(totalSolveWork(), nodeWorkFunding)
                 }
             }
             if (outcome.queryDeferred) {
