@@ -77,7 +77,7 @@ internal class RectEulerPointCheck(
     private val data: Path,
     private val compiler: Path,
 ) {
-    fun point(label: String, witness: String, objective: Long?): JsonObject {
+    fun point(label: String, witness: String, objective: Long?, retainValidEvidence: Boolean = true): JsonObject {
         val started = TimeSource.Monotonic.markNow()
         val root = Files.createDirectories(context.outputDirectory.resolve("source-check/$label"))
         Files.writeString(root.resolve("witness.dzn"), witness)
@@ -89,6 +89,7 @@ internal class RectEulerPointCheck(
         } catch (failure: Exception) {
             failure
         }
+        if (failure == null && !retainValidEvidence) check(root.toFile().deleteRecursively())
         return buildJsonObject {
             put("state", if (failure == null) "valid" else "unchecked")
             failure?.let { put("reason", it.message ?: "checker failure") }

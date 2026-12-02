@@ -110,7 +110,7 @@ private object FrozenRectangleRepair : BenchSuite {
     override fun plan(request: BenchRequest): List<BenchCase> {
         val p = request.parameters
         val policy = p.getValue("policy")
-        require(policy in setOf("check-center", "single-release", "adjacent-release", "screen-improve",
+        require(policy in setOf("check-center", "check-reference-layouts", "single-release", "adjacent-release", "screen-improve",
             "screen-target", "target-free", "target-held"))
         p["exact-value-order"]?.let {
             require(policy.startsWith("target-") && it in setOf("random", "compact"))
@@ -122,7 +122,7 @@ private object FrozenRectangleRepair : BenchSuite {
         }
         val wall = p.getValue("timeout-ms").toLong()
         require(wall > 0)
-        if (policy != "check-center" && !policy.startsWith("screen-")) {
+        if (!policy.startsWith("check-") && !policy.startsWith("screen-")) {
             require(p.getValue("work-per-trial").toLong() > 0)
         }
         val source = p.getValue("problem")
@@ -149,6 +149,11 @@ private object FrozenRectangleRepair : BenchSuite {
         val out = context.outputDirectory.toFile().apply { mkdirs() }
         val sources = case.inputs.associate { it.role to LabInputs.path(it, context).toFile() }
         val hashes = sources.mapValues { (_, file) -> sha256(file.readBytes()) }
+        val checker by lazy {
+            val compiler = requireNotNull(context.worktree).resolve(LabInputs.RUNTIME)
+            RectEulerPointCheck(context, sources.getValue("model").toPath(), sources.getValue("data").toPath(), compiler)
+        }
+        if (p.getValue("policy") == "check-reference-layouts") return checkReferenceLayouts(case, context, checker, hashes)
         val prep = TimeSource.Monotonic.markNow()
         val centerBytes = GZIPInputStream(Base64.getDecoder().decode(p.getValue("center")).inputStream()).use {
             it.readNBytes(128 * 1024 + 1)
@@ -156,10 +161,6 @@ private object FrozenRectangleRepair : BenchSuite {
         require(centerBytes.size <= 128 * 1024 && sha256(centerBytes) == p.getValue("center-sha"))
         val sourceCenter = centerBytes.decodeToString(throwOnInvalidSequence = true)
         val starting = p.getValue("center-score").toLong()
-        val checker by lazy {
-            val compiler = requireNotNull(context.worktree).resolve(LabInputs.RUNTIME)
-            RectEulerPointCheck(context, sources.getValue("model").toPath(), sources.getValue("data").toPath(), compiler)
-        }
         if (p.getValue("policy") == "check-center") {
             val receipt = checker.point("center", sourceCenter, starting)
             return BenchResult(case.id, artifacts = context.artifacts("source-check"), details = receipt)
