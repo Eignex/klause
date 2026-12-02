@@ -207,7 +207,8 @@ internal class LpDirectionalProbes(
                     roundoff.takeIf { -gain <= it }
                 }
             },
-            pair = ::LpDirectionalGain, gainSample = { index, gain -> LpProbeGainSample(index, gain, checkedReference != null) },
+            pair = ::LpDirectionalGain,
+            gainSample = { index, gain -> LpProbeGainSample(index, gain, checkedReference != null) },
             reportFirstChild = roundoffUlps == 0, checkedReference = checkedReference))
     }
 
