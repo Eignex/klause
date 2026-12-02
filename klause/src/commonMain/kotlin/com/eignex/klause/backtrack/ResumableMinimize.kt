@@ -700,7 +700,8 @@ internal class ResumableMinimize(
             lpHints = LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice,
-                automaticChildOrder = params.lpAutomaticChildOrder && lpEngine.params.lpPlan.bounding)
+                automaticChildOrder = params.lpAutomaticChildOrder && problem.numRealVars == 0 &&
+                    lpEngine.params.lpPlan.bounding)
         }
         lpEngine.lpHints = lpHints
         yield(Unit)
