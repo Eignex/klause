@@ -298,6 +298,10 @@ internal class DualSimplexPhase(
                 return DualPhaseResult.INFEASIBLE
             }
 
+            // The private probe can check the current prices before buying the entering solve.
+            if (control.probeCheckpointReached() && !artificialBounds.active) {
+                return stop(LpFloatTermination.WORK, true)
+            }
             val spike = operations.spike(q) // spike η = B⁻¹ A_q in the pre-pivot factorization
             val spikePivot = spike[r]
             if (!spikePivot.isFinite() || abs(spikePivot) < tolerance) {
@@ -363,6 +367,8 @@ internal class DualSimplexPhase(
         // The completed iterate still bounds, so hand it back rather than discarding the work.
         return stop(LpFloatTermination.PIVOTS, haveBeta)
     }
+
+    fun checkpointDuals(): DoubleArray? = reducedPricing.checkpointDuals()
 
     private fun seat(numerical: LpScalingView, side: VarStatus, column: Int): Double = when (side) {
         VarStatus.AT_UPPER -> numerical.upperD(column)

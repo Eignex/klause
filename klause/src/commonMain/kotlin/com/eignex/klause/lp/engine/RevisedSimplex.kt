@@ -1729,7 +1729,7 @@ internal class RevisedSimplex(
             !solveControl.workExhausted() && !cancellation()
         ) {
             work.add(2L * m)
-            val y = duals()
+            val y = dualPhase.checkpointDuals() ?: duals()
             probeCheckpoint = ProbeCheckpoint(owner, DoubleArray(m) { numerical.sourceDual(it, y[it]) })
         }
         return stopped(reason)

@@ -28,6 +28,8 @@ internal class DualReducedCostPricing(
     private var updates = 0
     val carried: Boolean get() = updates > 0
 
+    fun checkpointDuals(): DoubleArray? = duals
+
     fun clear() {
         duals = null
         active = null
