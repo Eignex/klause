@@ -311,7 +311,7 @@ internal class LpScopedSolver(
         if (state.depth == 0) {
             println("LP_ROOT_RESULT claim=$claim verdict=${certified?.verdict}" +
                 " pivots=${lastMetrics.pivots} work=${lastMetrics.workOps}" +
-                " refactors=${lastMetrics.refactorizations}")
+                " refactors=${attempt.first.lastRefactorizations}")
         }
         if (token()) return null
         lastResult = certified
