@@ -575,13 +575,7 @@ internal class ResumableMinimize(
     }
 
     // The engine records each node's LP solution here; the descent reads it for variable and value order.
-    private val lpHints: LpHints? =
-        if (params.lpPlan.branching) {
-            LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
-                ::observeDirectionalBranch, charge = ::chargeDirectionalWork,
-                applyAdvice = params.lpDirectionalAdvice)
-        } else
-            null
+    private var lpHints: LpHints? = null
 
     private fun observeDirectionalBranch(event: String) {
         sink.lp.observeDirectionalBranch(event)
@@ -719,6 +713,14 @@ internal class ResumableMinimize(
             ),
         )
         lpEngine.preparation().forEach { yield(Unit) }
+        if (params.lpPlan.branching) {
+            val plan = lpEngine.params.lpPlan
+            val automatic = params.lpAutomaticTiedVariable && !params.lpDirectionalGains &&
+                problem.numRealVars == 0 && plan.bounding && plan.branching
+            lpHints = LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains || automatic,
+                ::observeDirectionalBranch, charge = ::chargeDirectionalWork,
+                applyAdvice = params.lpDirectionalAdvice, tiedVariablesOnly = automatic)
+        }
         lpEngine.lpHints = lpHints
         yield(Unit)
         brancher = BacktrackBrancher(
