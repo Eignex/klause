@@ -2,8 +2,10 @@ package com.eignex.klause.meta.alns
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -16,6 +18,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.RepairEndpoint
 import com.eignex.klause.localsearch.RepairTrace
+import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.meta.alns.AlnsTestFixtures.NoFeasibleLs
 import com.eignex.klause.meta.alns.AlnsTestFixtures.SELECT_DEAREST
 import com.eignex.klause.meta.alns.AlnsTestFixtures.SELECT_WEIGHTS
@@ -62,6 +65,34 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class AlnsTest {
+    @Test
+    fun `incumbent repair should reverse a variable size rectangle order`() {
+        val rectangles = Diffn(
+            intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(), longArrayOf(1, 1),
+            widthVars = intArrayOf(4, 5),
+        )
+        val problem = Problem(0, 6, arrayOf(
+            IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 0), IntDomain(0, 0),
+            IntDomain(2, 2), IntDomain(2, 2),
+        ), listOf(rectangles)).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 0, 0, 0, 0, 0))
+        val center = Sample(booleanArrayOf(), longArrayOf(2, 0, 0, 0, 2, 2))
+        val grant = NodeBudget(200L)
+        val alns = Alns(
+            inner = NoFeasibleLs(problem),
+            repairOperators = listOf(RepairOperator { null }),
+            backtrackParams = BacktrackParams(randomSeed = 7L, nodeBudget = grant),
+            maxIterations = 1,
+            orientationLp = LpConfig(),
+        )
+
+        val result = alns.minimize(objective, LocalSearchParams(initialAssignment = center, nodeBudget = grant))
+
+        val point = assertNotNull(result.assignment)
+        assertEquals(0L, point.intValue(0))
+        assertTrue(point.intValue(1) >= point.intValue(0) + point.intValue(4))
+    }
+
     @Test
     fun `accepted nonbest centers should retain the standing best cutoff`() {
         val problem = selectProblem()

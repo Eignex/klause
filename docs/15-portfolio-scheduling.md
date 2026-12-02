@@ -710,6 +710,14 @@ reads no ALNS rank and is seated by the same rule. A rank that runs out repeats 
 recipes on fresh seeds; the annotation, the core worker and ALNS never repeat.
 Seated arms count toward the configured pool size.
 
+On finite integer optimization with variable-size `Diffn`, the hybrid ALNS arm can
+repair a pooled incumbent by changing one rectangle order. The private repair
+keeps the other distinct orders that hold uniquely at that point and leaves the
+remaining source choices free under the original constraints. It retains the
+current fragment across scheduler slices and spends part of the arm allowance and
+the shared decision budget. A strictly better point must pass the source checker
+before publication. The complete workers keep proof authority.
+
 Each rank is its catalog's credit order restricted to eligible recipes. Three leads
 depend on the model: clausal satisfaction ranks its balanced clause-only recipe and
 fixed-break probSAT first, pseudo-Boolean local search ranks the bandit flip walk and
