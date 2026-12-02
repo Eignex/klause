@@ -45,6 +45,7 @@ internal class LinearCheckedBranchHistory(
     private class Forecast(
         val floor: Double,
         val ceiling: Double,
+        val weakerGain: Double,
         val rateFloor: Double? = null,
         val rateCeiling: Double? = null,
     ) {
@@ -96,6 +97,10 @@ internal class LinearCheckedBranchHistory(
             val candidate = candidates[index]
             val predicted = forecast(candidate) ?: continue
             if (!(predicted.floorAgainst(baseline) > baseline.ceilingAgainst(predicted))) continue
+            if (!(predicted.weakerGain > 0.0)) {
+                observe("HistoryDeclinedWithoutTwoGains", 1L)
+                continue
+            }
             val prior = bestForecast
             if (prior == null || predicted.floorAgainst(prior) > prior.floorAgainst(predicted)) {
                 best = candidate
@@ -128,8 +133,9 @@ internal class LinearCheckedBranchHistory(
         val upWork = entry.up.work
         downWork.expire(stamp, HISTORY_AGE)
         upWork.expire(stamp, HISTORY_AGE)
-        if (!downWork.stable || !upWork.stable) return Forecast(floor, ceiling)
-        return Forecast(floor, ceiling,
+        val weakerGain = minOf(downFloor, upFloor)
+        if (!downWork.stable || !upWork.stable) return Forecast(floor, ceiling, weakerGain)
+        return Forecast(floor, ceiling, weakerGain,
             rateFloor = score(downFloor / downWork.ceiling, upFloor / upWork.ceiling),
             rateCeiling = score(downCeiling / downWork.gain, upCeiling / upWork.gain))
     }

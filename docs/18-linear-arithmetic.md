@@ -301,7 +301,8 @@ checked bounds at an objective split and its direct children. Both directions
 need stable observations before the traversal scores a candidate's fractional
 distances. When both forecasts have stable child work estimates, the comparison
 uses gain per funded unit. A challenger replaces the source-order split when
-its lower score exceeds the baseline's upper score. The traversal still checks
+its lower score exceeds the baseline’s upper score and its weaker direction has
+a positive predicted gain. The traversal checks
 both complementary alternatives in their own source scopes. An explicit
 cut-support ordering policy takes precedence.
 

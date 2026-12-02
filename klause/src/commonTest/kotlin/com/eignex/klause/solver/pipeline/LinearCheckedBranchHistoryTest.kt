@@ -17,10 +17,20 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class LinearCheckedBranchHistoryTest {
     @Test
     fun `a challenger should replace source order when both checked directions gain more per unit of work`() {
+        assertEquals(1, assertNotNull(recommendation(downGain = 2L, upGain = 2L)).first.id)
+    }
+
+    @Test
+    fun `a challenger should need a positive gain on the weaker direction`() {
+        assertNull(recommendation(downGain = 100L, upGain = 0L))
+    }
+
+    private fun recommendation(downGain: Long, upGain: Long): LinearFractionalCoordinate? {
         val scope = SourceScope(SourceRevision("branches", "exact"),
             objective = SourceObjective("cost", ObjectiveSense.MINIMIZE))
         val funding = SourceLpFunding(1_000_000L, 1_000_000L).apply { grant(1_000_000L) }
@@ -38,17 +48,16 @@ class LinearCheckedBranchHistoryTest {
                 history.beginObservation()
                 val parent = assertNotNull(history.parent(candidate, bound(coordinate, true, 0L, scope.condition),
                     scope.condition))
-                val gain = if (coordinate.id == 0) 3L else 2L
+                val down = if (coordinate.id == 0) 3L else downGain
+                val up = if (coordinate.id == 0) 3L else upGain
                 val work = if (coordinate.id == 0) 20L else 10L
                 val below = scope.condition.bound(coordinate, BigFraction.ZERO, true)
                 val above = scope.condition.bound(coordinate, BigFraction.ONE, false)
-                history.observeChild(parent, true, bound(coordinate, true, gain, below), below, work)
-                history.observeChild(parent, false, bound(coordinate, false, gain, above), above, work)
+                history.observeChild(parent, true, bound(coordinate, true, down, below), below, work)
+                history.observeChild(parent, false, bound(coordinate, false, up, above), above, work)
             }
         }
 
-        val recommendation = history.recommend(candidates)
-
-        assertEquals(candidates[1], recommendation)
+        return history.recommend(candidates)
     }
 }
