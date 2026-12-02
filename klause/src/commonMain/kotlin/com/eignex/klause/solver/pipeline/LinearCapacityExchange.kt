@@ -186,9 +186,10 @@ internal class LinearCapacityExchange private constructor(
                 continue
             }
             val before = trial.state.work.spent
-            trial.terminal = trial.search.runSlice(ExecutionControl.Never, GROUP_SLICE_MS, GROUP_SLICE_WORK) { point, _ ->
+            val result = trial.search.runSlice(ExecutionControl.Never, GROUP_SLICE_MS, GROUP_SLICE_WORK) { point, _ ->
                 trial.witness = point
-            } != null
+            }
+            trial.terminal = result != null
             budget.observe(preparation = (trial.state.work.spent - before) * LP_WORK_PER_NODE)
             trial.turns++
             consultations++
@@ -211,7 +212,9 @@ internal class LinearCapacityExchange private constructor(
         return GroupProbe(query, state, invocation)
     }
 
-    private fun admissible(query: SourceProofContext, sample: Sample, value: BigFraction, stop: ExecutionControl): Boolean {
+    private fun admissible(
+        query: SourceProofContext, sample: Sample, value: BigFraction, stop: ExecutionControl,
+    ): Boolean {
         if (value >= cutoff || value > aspiration) return false
         val scope = target.scope.copy(condition = query.scope.condition)
         val receiving = target.atScope(scope).withLinearAuthority()

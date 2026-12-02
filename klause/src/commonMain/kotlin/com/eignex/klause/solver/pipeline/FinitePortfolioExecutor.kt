@@ -131,7 +131,8 @@ internal fun FinitePipeline.portfolioExecutor(
     val companionArms = FiniteCompanionArms.assemble(problem, scenario, objective,
         FiniteCompanionControls(params = numericalCompanions, incumbentCompletionCheck = incumbentCompletionCheck,
             funded = fundedCompanions, waitForImprovement = waitForCompanionImprovement,
-            adaptiveRepair = adaptiveCompanionRepair, onJointRepair = onJointRepair, capacityExchange = capacityExchange),
+            adaptiveRepair = adaptiveCompanionRepair, onJointRepair = onJointRepair,
+            capacityExchange = capacityExchange),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
         problem, scenario, objective, lsObjective, definitionalSweep, onEvent,
