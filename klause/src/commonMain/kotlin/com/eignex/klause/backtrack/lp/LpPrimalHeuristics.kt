@@ -386,7 +386,6 @@ internal fun pinIntTowardLp(
 internal class LpPumpRoundContinuation(
     val step: Int,
     val solved: Pair<LpRelaxation, DoubleArray>,
-    val seed: Sample?,
     val seen: HashSet<String>,
     val rng: Random,
     val restarts: Int,
@@ -410,8 +409,9 @@ internal fun LpEngine.lpFeasibilityPump(
     retainOnSliceWork: ((LpPumpRoundContinuation) -> Boolean)? = null,
     accept: (Sample) -> Sample? = { it },
 ): Sample? {
-    val seed = if (resume != null) resume.seed else
-        initial?.takeIf { it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars }
+    val seed = initial?.takeIf {
+        resume == null && it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars
+    }
     var solved = resume?.solved ?: solveRelaxation(objective, cancellation) ?: return null
     val seen = resume?.seen ?: HashSet<String>()
     val rng = resume?.rng ?: Random(params.randomSeed ?: 0L)
@@ -421,9 +421,10 @@ internal fun LpEngine.lpFeasibilityPump(
     } else null
     for (step in (resume?.step ?: 0) until PUMP_ROUNDS) {
         if (cancellation()) {
-            if (resume == null && step <= 1 && preparedRoot == null && retainOnSliceWork != null &&
+            if (resume == null && step <= 1 && (step != 0 || seed == null) &&
+                preparedRoot == null && retainOnSliceWork != null &&
                 pumpPointFits(solved.first) &&
-                retainOnSliceWork(LpPumpRoundContinuation(step, solved, seed, seen, rng, restarts))
+                retainOnSliceWork(LpPumpRoundContinuation(step, solved, seen, rng, restarts))
             ) {
                 sink.lp.observePrimalPhase("PRIMAL_PUMP_CONTINUATION", "RETAINED", 0L)
             }
@@ -477,9 +478,9 @@ internal fun LpEngine.lpFeasibilityPump(
 private fun pumpPointFits(relaxation: LpRelaxation): Boolean {
     val model = relaxation.model
     val entries = model.doubleView?.rowIdx?.size ?: model.csc.rowIdx.size
-    // Retaining the point also retains the full source column maps and at most one rounding key.
+    // At most one rounding key and the full source column maps are carried with the point.
     val discreteVariables = relaxation.intColOf.size.toLong() + relaxation.boolColOf.size
-    return model.m <= 512 && model.n <= 512 && entries <= 16_384 && discreteVariables <= 512L
+    return model.m <= 512 && model.n <= 512 && entries <= 16_384 && discreteVariables <= 1_024L
 }
 
 private fun pumpKey(intTarget: LongArray, boolTarget: BooleanArray): String =
