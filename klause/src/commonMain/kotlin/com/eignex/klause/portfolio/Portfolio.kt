@@ -1086,6 +1086,7 @@ class Portfolio(
         private var sliceWork = baseSliceWork
         private val families = FamilyPolicy(bandit.random, profile?.let(FamilyPrior::of) ?: FamilyPrior.UNIFORM)
         private var improving = false
+        private var fixedAlnsClaims = 0
         private var feasibilityComplete = false
         private var hasAcceptedImprovement = false
         private var incumbentElapsed: DoubleArray? = null
@@ -1218,7 +1219,11 @@ class Portfolio(
                 it.startAfterIncumbent || it.startAfterAcceptedImprovement
             }
             val available = eligibleArms().let { arms -> availability?.let { arms.filter(it) } ?: arms }
-            val eligible = initialHeuristicEligibility(available)
+            val fixedAlns = if (lanes == 1) workers.indexOfFirst { it.label == "alns/balanced" } else -1
+            val scheduledAlns = fixedAlns.takeIf {
+                improving && fixedAlnsClaims < 4 && it in available && !retired[it] && !busy[it]
+            }
+            val eligible = initialHeuristicEligibility(available).filter { it != fixedAlns }
             val earlyCore = if (dedicated) null else earlyCoreTrials.firstOrNull {
                 it in eligible && !busy[it] && !retired[it]
             }
@@ -1241,6 +1246,8 @@ class Portfolio(
             val owed = if (dedicated || earlyCore != null || probe != null) null
             else owedArm(eligible) ?: owedCompleteArm(eligible)
             val arm = when {
+                scheduledAlns != null -> scheduledAlns
+
                 dedicated -> lane
 
                 earlyCore != null -> earlyCore
@@ -1269,14 +1276,20 @@ class Portfolio(
                 (liveStats[arm]?.coreGuided?.continuationGrants ?: 0L) > 0L
             val twiceBase = saturatedAdd(baseSliceWork, baseSliceWork)
             val continuationWork = minOf(maxSliceWork, saturatedAdd(twiceBase, twiceBase))
+            val fixedAlnsContinuation = scheduledAlns != null && fixedAlnsClaims++ > 0
             val ordinaryAllowance = when {
+                fixedAlnsContinuation -> maxSliceWork
                 continuingCore -> maxOf(sliceWork, continuationWork)
                 baseAllowance -> baseSliceWork
                 else -> sliceWork
             }
             val allowance = if (diagnostics == null) ordinaryAllowance else
                 minOf(ordinaryAllowance, diagnostics.workLimit - chargedWork)
-            val time = if (baseAllowance && !continuingCore) baseSliceMillis else slice
+            val time = when {
+                fixedAlnsContinuation -> 30_000L
+                baseAllowance && !continuingCore -> baseSliceMillis
+                else -> slice
+            }
             val remainingTime = if ((handles[arm] as? ResumableSearch)?.preparationPending != false) {
                 preparationTimeLimit - trialPreparationTime[arm]
             } else trialTimeLimit - trialSearchTime[arm]
