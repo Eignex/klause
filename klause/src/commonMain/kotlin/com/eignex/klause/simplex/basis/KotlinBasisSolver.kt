@@ -620,6 +620,7 @@ internal class KotlinBasisSolver private constructor(
         override val dimension: Int = n
         override val entries: Long = observed.factors.lower.nnz.toLong() +
             observed.ft.upperEntries + observed.ft.transformEntries
+
         // The lower layouts share row indices, column slices and order with the parent.
         override val additionalWork: Long = 35L * n +
             2L * observed.factors.upper.nnz +
