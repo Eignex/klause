@@ -963,7 +963,7 @@ internal class RevisedSimplex(
     private fun pivotalRow(r: Int) {
         pivotEtaVec.unit(r)
         val operation = SimplexBasisOperation.PIVOTAL_BTRAN
-        val ordinary = useOrdinaryBasisCharge()
+        val ordinary = !hasImportedParentPrices
         if (ordinary) chargeSolve(pivotEtaVec, operation)
         val solver = solver()
         val before = operationWork(solver)
@@ -984,9 +984,6 @@ internal class RevisedSimplex(
         }
         btranDensity = pivotEtaVec.density
     }
-
-    private fun useOrdinaryBasisCharge(): Boolean =
-        !hasImportedParentPrices || observations.pivots == 0 || work.canAdd(basisSolveUnits())
 
     private inline fun fundBasisSolve(
         operation: SimplexBasisOperation, solve: (BasisSolveCharge) -> Boolean,
