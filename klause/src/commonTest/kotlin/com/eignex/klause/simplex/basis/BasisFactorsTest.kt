@@ -174,6 +174,24 @@ class BasisFactorsTest {
     }
 
     @Test
+    fun `a cancelled pivot proposal should report cancellation`() {
+        val matrix = sparse(arrayOf(doubleArrayOf(3.0, 1.0), doubleArrayOf(1.0, 3.0)))
+        val builder = BasisFactors(matrix)
+        val basis = intArrayOf(0, 1)
+        val initial = assertIs<LuBuildResult.Built>(builder.build(basis))
+        var polls = 0
+
+        val cancelled = builder.build(
+            basis,
+            IntArray(2) { -1 },
+            LuPivotPolicy(maxWork = 1_000L, cancelled = { ++polls >= 8 }),
+            proposedOrder = initial.factors.symbolic,
+        )
+
+        assertEquals(LuBuildRejection.CANCELLED, cancelled.report.proposedRejection)
+    }
+
+    @Test
     fun `deficient proposed pivot should fall back to ordinary ordering`() {
         val matrix = sparse(
             arrayOf(
