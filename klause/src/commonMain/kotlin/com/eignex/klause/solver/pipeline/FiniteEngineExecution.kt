@@ -535,6 +535,7 @@ private fun executePortfolio(
             executionOptions = request.executionOptions.without(
                 "portfolio-proof-share", "portfolio-proof-workers", "portfolio-lp-start", "portfolio-probes",
                 "boolean-proof-tasks", "companion-admission", "companion-repair", "portfolio-publications",
+                "source-capacity-branch-guidance",
             ),
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,

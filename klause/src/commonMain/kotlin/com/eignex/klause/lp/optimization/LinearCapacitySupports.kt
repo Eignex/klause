@@ -18,29 +18,37 @@ internal class LinearCapacitySupports(
     private fun buildAdjacency(source: SourceProofContext): Boolean {
         val short = mutableListOf<SourceInequality>()
         val activator = hashMapOf<SourceCoordinate, Int>()
-        for (premise in source.premises.values) {
-            if (stop()) return false
+        val scanned = source.allPremises { _, premise ->
+            if (stop() || !charge(1L, 0L)) return@allPremises false
             val row = premise.inequality
+            if (premise.guardCount != 0 || premise.integerPinCount != 0 || row.strict || row.supportSize !in 2..8) {
+                return@allPremises true
+            }
+            if (!charge(32L * row.supportSize, 96L * row.supportSize)) return@allPremises false
             val terms = row.coefficients
-            if (premise.guards.isNotEmpty() || premise.integerPins.isNotEmpty() || row.strict ||
-                terms.size !in 2..8) continue
-            if (!charge(32L * terms.size, 96L * terms.size)) return false
             if (terms.keys.all { it.kind == SourceCoordinate.Kind.Real }) {
                 val positive = terms.values.any { it > BigFraction.ZERO }
                 if (positive && terms.values.any { it < BigFraction.ZERO }) short += row
-                continue
+                return@allPremises true
             }
-            if (terms.size != 2 || !row.rhs.isZero) continue
-            val real = terms.entries.singleOrNull { it.key.kind == SourceCoordinate.Kind.Real } ?: continue
-            val integer = terms.entries.singleOrNull { it.key.kind == SourceCoordinate.Kind.Integer } ?: continue
+            if (terms.size != 2 || !row.rhs.isZero) return@allPremises true
+            val real = terms.entries.singleOrNull { it.key.kind == SourceCoordinate.Kind.Real }
+                ?: return@allPremises true
+            val integer = terms.entries.singleOrNull { it.key.kind == SourceCoordinate.Kind.Integer }
+                ?: return@allPremises true
             if (real.value > BigFraction.ZERO && integer.value < BigFraction.ZERO && integer.key.id in center.indices) {
                 activator.getOrPut(real.key) { integer.key.id }
             }
+            true
         }
+        if (!scanned) return false
         for (row in short) {
-            val coordinates = row.coefficients.keys
-            if (stop() || !charge(128L * coordinates.size, 96L * coordinates.size)) return false
-            val linked = coordinates.mapNotNull(activator::get).distinct()
+            if (stop() || !charge(128L * row.supportSize, 96L * row.supportSize)) return false
+            val linked = linkedSetOf<Int>()
+            row.forEachCoefficient { coordinate, _ ->
+                activator[coordinate]?.let(linked::add)
+                true
+            }
             for (id in linked) adjacent[id].addAll(linked.filter { it != id })
         }
         return true

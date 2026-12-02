@@ -361,6 +361,7 @@ internal class LinearAuthorityTraversal(
             observe("numericalRefutationUnitDeductions")
             val child = if (exclusion.upper) split.above else split.below
             child.assertion = SearchDecision.Theory(survivor)
+            child.capacityClosures = maxOf(child.capacityClosures, node.capacityClosures)
             path += context.decisionLevel to child
             val result = context.imply(survivor.literal, explanation)
             if (result !is ComponentResult.Indeterminate) refutations.consumed(exclusion.id)
@@ -398,6 +399,7 @@ internal class LinearAuthorityTraversal(
         val atom = (survivor.payload as? SourceBoundPredicate)?.sourceBound ?: return false
         val child = if (atom.upper) split.below else split.above
         child.assertion = SearchDecision.Theory(survivor)
+        child.capacityClosures = maxOf(child.capacityClosures, current.capacityClosures)
         path += context.decisionLevel to child
         return context.imply(survivor.literal, explanation) is ComponentResult.Consistent
     }

@@ -591,8 +591,8 @@ The captured seed enters before newer external offers, which can lie outside its
 private pins. Newer offers still require receiving checks.
 Receiving restrictions capture their coordinate maps together under existing funding,
 preserving original bounds and aggregate rows.
-With `source-capacity-branch-guidance=true`, the finite numerical companion can
-prefer closing a capacity from a checked received incumbent when a paid fractional
+With incumbent completion and `source-capacity-branch-guidance=true`, the finite
+numerical companion can prefer closing a capacity from a checked received incumbent when a paid fractional
 split already points toward that side. Short signed source rows link an active
 binary-controlled capacity to an inactive one. The frontier prefers at most two
 linked closures on any path and retains both sides of each exact split. Graph

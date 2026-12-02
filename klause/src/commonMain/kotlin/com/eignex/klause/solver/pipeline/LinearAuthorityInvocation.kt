@@ -297,27 +297,31 @@ internal class LinearAuthorityInvocation(
         ) return false
         if (fractional + fractional > BigFraction.ONE || seed.exactIntValue(coordinate.id) != BIG_ONE) return false
         if (seed !== capacityBranchSeed) {
-            if (capacityBranchAttempts == 2 || !funding.reserveAllocation(32L * seed.numIntVars)) return false
-            val checking = stop or ExecutionControl { paused() || funding.paused }
+            if (capacityBranchAttempts == 2) return false
             val before = funding.spent
+            val columns = seed.numIntVars
+            if (!chargeCapacityPreparation(64L * columns, 32L * columns)) return false
+            val checking = stop or ExecutionControl { paused() || funding.paused }
             capacityBranchAttempts++
             capacityBranchSeed = seed
             capacityBranchSupports = null
-            budget.observe(preparation = 64L * seed.numIntVars)
             val center = BooleanArray(seed.numIntVars) { seed.exactIntValue(it) == BIG_ONE }
-            val graph = LinearCapacitySupports(context, center, checking) { work, bytes ->
-                if (checking() || work >= funding.availableWork || !funding.reserveAllocation(bytes)) false
-                else {
-                    budget.observe(preparation = work)
-                    !checking()
-                }
-            }
+            val graph = LinearCapacitySupports(context, center, checking, ::chargeCapacityPreparation)
             if (graph.captured && !checking()) capacityBranchSupports = graph
             val stage = "numericalCapacityBranchPreparation"
             externalOffers[stage] = (externalOffers[stage] ?: 0L) + (funding.spent - before)
         }
         if (capacityBranchSupports?.connectsOppositeCapacity(coordinate.id) != true) return false
         consumeImport(seed)
+        return true
+    }
+
+    private fun chargeCapacityPreparation(work: Long, bytes: Long): Boolean {
+        if (stop() || paused() || work >= funding.availableWork || bytes >= funding.remainingAllocation) return false
+        val additional = (funding.spent + work) / LP_WORK_PER_NODE - funding.spent / LP_WORK_PER_NODE
+        if (additional >= endWork - this.work) return false
+        budget.observe(preparation = work)
+        funding.charge(0L, bytes)
         return true
     }
 
