@@ -149,6 +149,7 @@ data class PortfolioScenario(
     val numericalLp: Boolean = false,
     /** Gap within which the backtrack arms and the run end minimization; see [BacktrackParams.optimalityGap]. */
     val optimalityGap: OptimalityGap? = null,
+    internal val integerRowWorkers: Set<String>? = null,
 ) {
     init {
         require(sharingMemoryWork >= 0L && sharingMemoryScratch >= 0) { "sharing memory limits must be nonnegative" }
