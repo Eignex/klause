@@ -87,7 +87,7 @@ internal class LinearAuthorityTraversal(
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
     nameLearnedBranches: Boolean = false,
     private val trailLearnedUnits: Boolean = false,
-    wholeLearnedRegionsOnly: Boolean = false,
+    private val wholeLearnedRegionsOnly: Boolean = false,
     private val preferCapacityClosure: ((SourceCoordinate) -> Boolean)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     private val learnedBranchNames =
@@ -695,7 +695,8 @@ internal class LinearAuthorityTraversal(
         observe("numericalChecks")
         result.evidence?.takeIf { it.claim == SourceClaim.Refutation }?.let {
             refutations?.retain(it)
-            learning?.retain(it)
+            if (wholeLearnedRegionsOnly) learning?.retain(it, ::hasProofReceiver)
+            else learning?.retain(it)
         }
         if (result.evidence?.claim == SourceClaim.Refutation) {
             authority.observeCutConsumption(result.cutConflictFamilies, "CONFLICT_PRUNE")
@@ -798,6 +799,23 @@ internal class LinearAuthorityTraversal(
             }
         }
         return SearchNodeDisposition.Indeterminate
+    }
+
+    private fun hasProofReceiver(visit: () -> Boolean, covers: (SourceCondition) -> Boolean): Boolean {
+        for (index in path.lastIndex - 1 downTo 0) {
+            if (!visit()) return false
+            val split = path[index].second.split ?: continue
+            val visited = path[index + 1].second
+            val sibling = when (visited) {
+                split.below -> split.above
+                split.above -> split.below
+                else -> continue
+            }
+            if (sibling.result == null && sibling.split == null && !sibling.pending &&
+                covers(sibling.condition)
+            ) return true
+        }
+        return false
     }
 
     private fun splitDisposition(): SearchNodeDisposition {

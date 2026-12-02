@@ -166,6 +166,32 @@ class LinearProofLearningTest {
     }
 
     @Test
+    fun `a refutation needs a represented receiver when retention is gated`() {
+        val other = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
+        val local = SourceProofContext(scope, setOf(x, y, other), mapOf(
+            "sum" to SourcePremise(SourceInequality(mapOf(x to one, y to one), zero)),
+        ))
+        val partial = scope.condition.bound(x, one, upper = false)
+        val receiver = partial.bound(y, zero, upper = false)
+        val original = receiver.bound(other, one, upper = false)
+        val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(one, SourceDerivation.Premise("sum")),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(x, upper = false)),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(y, upper = false)),
+        )))
+        val evidence = SourceEvidence(scope.copy(condition = original), SourceClaim.Refutation, proof)
+        val policy = learning(local, wholeRegionsOnly = true, twoBoundsOnly = true)
+
+        policy.retain(evidence) { visit, covers -> visit() && covers(partial) }
+        assertNull(policy.find(receiver) { null })
+
+        policy.retain(evidence) { visit, covers -> visit() && covers(receiver) }
+        val match = assertNotNull(policy.find(receiver) { null })
+        assertEquals(SourceEvidenceCheck.Checked,
+            SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence))
+    }
+
+    @Test
     fun `a refutation with two numeric premises should keep its additional guard`() {
         val other = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
         val local = SourceProofContext(scope, setOf(x, y, other, guard), mapOf(
