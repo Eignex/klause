@@ -2,6 +2,7 @@ package com.eignex.klause.cli
 
 import com.eignex.klause.util.ExecutionControl
 import com.sun.management.OperatingSystemMXBean
+import com.sun.management.ThreadMXBean
 import java.lang.management.ManagementFactory
 import java.util.concurrent.locks.LockSupport
 
@@ -9,9 +10,16 @@ internal actual fun withBenchmarkProcessCpuLimit(limitMs: Long, solve: (Executio
     require(limitMs in 1L..Long.MAX_VALUE / NANOS_PER_MS)
     val cpu = ManagementFactory.getOperatingSystemMXBean() as? OperatingSystemMXBean
         ?: error("JVM process CPU measurement is unavailable")
+    val allocation = (ManagementFactory.getThreadMXBean() as? ThreadMXBean)
+        ?.takeIf { it.isThreadAllocatedMemoryEnabled }
+    val allocatedBefore = allocation?.totalThreadAllocatedBytes ?: -1L
     val limit = ProcessCpuLimit(cpu, limitMs * NANOS_PER_MS)
     limit.use {
         solve(ExecutionControl { it.limitReached })
+        val allocatedAfter = allocation?.totalThreadAllocatedBytes ?: -1L
+        if (allocatedBefore >= 0L && allocatedAfter >= allocatedBefore) {
+            println("c benchProcessAllocatedBytes=${allocatedAfter - allocatedBefore}")
+        }
         println("c benchProcessCpuLimitNs=${limitMs * NANOS_PER_MS}")
         println("c benchProcessCpuReached=${it.limitReached}")
         it.reachedAtNs?.let { reached -> println("c benchProcessCpuStoppedNs=$reached") }
