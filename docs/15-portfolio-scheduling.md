@@ -711,12 +711,12 @@ recipes on fresh seeds; the annotation, the core worker and ALNS never repeat.
 Seated arms count toward the configured pool size.
 
 On finite integer optimization with variable-size `Diffn`, the hybrid ALNS arm can
-reoptimize a pooled incumbent while retaining each order that was the only
-separation for its rectangle pair. The private repair leaves the remaining choices
-free under the source constraints. It retains
-the current fragment across scheduler slices, charges its own work allowance and
-shares the decision budget. A strictly better point must pass the source checker
-before publication. The complete workers keep proof authority.
+reoptimize a pooled incumbent while retaining recognized orders that uniquely
+separate their rectangle pairs. The private repair leaves the remaining choices
+free under the source constraints. It retains the current fragment across scheduler
+slices, charges its own work allowance and shares the decision budget. A strictly
+better point must pass the source checker before publication. The complete workers
+keep proof authority.
 
 Each rank is its catalog's credit order restricted to eligible recipes. Three leads
 depend on the model: clausal satisfaction ranks its balanced clause-only recipe and
