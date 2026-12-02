@@ -158,6 +158,48 @@ class LpPrimalHeuristicsTest {
     }
 
     @Test
+    fun `the pump should reuse a solved point after a round boundary stop`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf<Factor>(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1))).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
+        val sink = SolveStatsSink("paused-pump")
+        var stopped = false
+        var calls = 0
+        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
+            override fun newTableauSolver(
+                model: LpModel,
+                cancellation: ExecutionControl,
+                iterationLimit: Int,
+                workLimit: Long,
+                trackDegeneracy: Boolean,
+                pricing: LpPricingOptions,
+            ): TableauCutSolver {
+                calls++
+                val delegate = ProductionLpEngineFactory.newTableauSolver(
+                    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing)
+                return object : TableauCutSolver by delegate {
+                    override fun solvePrimal(warm: Basis?): FloatLpResult? = delegate.solve(warm).also {
+                        if (it?.optimal == true) stopped = true
+                    }
+                }
+            }
+        }
+        val plan = LpPlan(bounding = true, sourcePreparation = LpSourcePreparation.DISABLED)
+        LpEngine(problem, objective, LpParams(lpPlan = plan), sink, LpSolveContext(factory)).use { engine ->
+            var pending: LpPumpRoundContinuation? = null
+            assertNull(engine.lpFeasibilityPump(objective, ExecutionControl { stopped },
+                retainOnSliceWork = {
+                    pending = it
+                    true
+                }))
+
+            val witness = engine.lpFeasibilityPump(objective, ExecutionControl.Never, resume = assertNotNull(pending))
+            assertTrue(assertNotNull(witness).ints.sum() >= 1L)
+            assertEquals(1, calls)
+        }
+    }
+
+    @Test
     fun `the pump should change an integral rounding the consumer declines`() {
         for (coefficient in listOf(1L, -1L)) {
             val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())

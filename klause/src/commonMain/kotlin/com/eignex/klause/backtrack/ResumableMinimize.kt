@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.lp.LpHints
+import com.eignex.klause.backtrack.lp.LpPumpRoundContinuation
 import com.eignex.klause.backtrack.lp.lbTreeSearch
 import com.eignex.klause.backtrack.lp.lpBranchPick
 import com.eignex.klause.backtrack.lp.lpFeasibilityPump
@@ -217,6 +218,7 @@ internal class ResumableMinimize(
     // overspend remains as debt against later slices.
     private var leafSearchWork = 0L
     private var stripEnergyWork = 0L
+    private var pendingPumpRound: LpPumpRoundContinuation? = null
     private val slice = SliceBudget(
         {
             sink.search.searchWork + (clausePrimal?.work ?: 0L) +
@@ -897,6 +899,7 @@ internal class ResumableMinimize(
         if (closed) return
         closed = true
         installation = null
+        pendingPumpRound = null
         lpHints?.resetHistory()
         resources.close()
     }
@@ -922,6 +925,7 @@ internal class ResumableMinimize(
         if (closed) return
         closed = true
         installation = null
+        pendingPumpRound = null
         lpHints?.resetHistory()
         resources.closeAfter(failure)
     }
@@ -961,6 +965,7 @@ internal class ResumableMinimize(
         rootBoundHandoffBaseline = null
         rootBoundHandoffFloorCaptured = false
         rootRoundingPending = false
+        pendingPumpRound = null
         rootLayoutPending = false
         restartRootTargetsPending = false
         lpEngine.discardRootLayoutPreparation()
@@ -1030,11 +1035,12 @@ internal class ResumableMinimize(
                 }
                 if (rootIsExhausted) return terminal(terminalExhausted(rootExhausted))
                 if (rootLayoutPending) return StepEvent.Paused
-            } else if (rootRoundingPending && !rootRoundingAttempted) {
+            } else if ((rootRoundingPending || pendingPumpRound != null) && !rootRoundingAttempted) {
                 rootPrimalWork(rootLpBudget())?.let {
                     return StepEvent.Incumbent(it.withSourceSemantics(problem.semantics))
                 }
             }
+            if (pendingPumpRound != null) return StepEvent.Paused
             if (rootRoundingPending) {
                 slice.charge()
                 if (lpEngine.rootRoundingQueryPaused || sliceExpired()) return StepEvent.Paused
@@ -1381,7 +1387,7 @@ internal class ResumableMinimize(
         boundExchange.importGlobalVarBounds()
         boundExchange.publishGlobalVarBounds()
         rootPrimalWork(rootToken)?.let { return it }
-        if (rootRoundingPending) return null
+        if (rootRoundingPending || pendingPumpRound != null) return null
         if (lpEngine.params.lpPlan.lbTreeSearch && lpEngine.lpRelaxer != null && params.componentFactory == null) {
             val before = lpEngine.primalSearchWork
             val seed = lpEngine.lbTreeSearch(objective, rootToken, params.assumptions, params.toleranceCheck,
@@ -1415,6 +1421,8 @@ internal class ResumableMinimize(
 
     private fun rootPrimalWork(rootToken: ExecutionControl): MinimizeResult.WithSample? {
         rootRoundingAttempted = true
+        val resume = pendingPumpRound
+        pendingPumpRound = null
         if (!lpEngine.params.lpPlan.probe || lpEngine.lpRelaxer == null) {
             rootRoundingPending = false
             lpEngine.rootRoundingWarmStart = null
@@ -1437,6 +1445,12 @@ internal class ResumableMinimize(
                 sink.lp.observePrimalPhase("PRIMAL_PROPOSAL", outcome, started.elapsedNow().inWholeNanoseconds)
             }
         }
+        if (resume != null) {
+            sink.lp.observePrimalPhase("PRIMAL_PUMP_CONTINUATION", "RESUMED", 0L)
+            lpEngine.lpFeasibilityPump(objective, rootToken, resume = resume, accept = ::accept)
+            if (installed != null) sink.lp.observePrimalPhase("PRIMAL_PUMP_CONTINUATION", "HANDED_OFF", 0L)
+            return installed
+        }
         val initial = if (problem.numRealVars > 0) params.pooledIncumbents?.current()?.assignment else null
         var pointHandedOff = false
         val rounded = lpEngine.lpRoundingProbe(objective, rootToken, initial = initial,
@@ -1451,8 +1465,20 @@ internal class ResumableMinimize(
         rootRoundingPending = rounded == null && canResumeRootRounding()
         if (rootRoundingPending) return null
         lpEngine.rootRoundingWarmStart = null
-        if (rounded == null) lpEngine.lpFeasibilityPump(objective, rootToken, initial = initial, accept = ::accept)
+        if (rounded == null) lpEngine.lpFeasibilityPump(objective, rootToken, initial = initial,
+            retainOnSliceWork = { retainPumpRound(rootToken, it) }, accept = ::accept)
         return installed
+    }
+
+    private fun retainPumpRound(rootToken: ExecutionControl, round: LpPumpRoundContinuation): Boolean {
+        if (!pausable || rebindable || lpEngine.sparseTrialActive || lpEngine.automaticSparseTrial ||
+            lpEngine.params.lpPlan.componentOwnership || !slice.workExpired() ||
+            slice.deadline?.hasPassedNow() != false || rootToken.deadline()?.hasPassedNow() == true ||
+            lpEngine.workSpentExceeds(lpEngine.params.lpPlan.rootMaxWork, sink.lp.standaloneWork) ||
+            lpEngine.lpWorkAllowanceSpent(sink.lp.standaloneWork) || solveCancelled()
+        ) return false
+        pendingPumpRound = round
+        return true
     }
 
     private fun handoffSparseRootBound(afterQuery: Boolean = false): Boolean {

@@ -392,6 +392,13 @@ that search binding; the accepted global bound remains available.
 Completed-point rounding, component-owned plans and workers without a decision
 allowance keep their existing root consultation paths.
 
+An ordinary resumable finite worker can carry one small solved feasibility-pump
+point across a slice work boundary. The next admitted slice uses the point for
+heuristic pinning and sends any proposal through the regular source-witness check.
+The numerical work remains charged to the original slice, with overspend repaid
+as usual. The pending point carries no numerical solver or factors and is not
+reused after rebinding.
+
 Sparse-trial preparation is capped at eight million modeled work units; root and
 node LP work stop at 150 million units or the containing invocation's smaller
 allowance, and tighter caller deadlines and work shares remain in force. Bounded
