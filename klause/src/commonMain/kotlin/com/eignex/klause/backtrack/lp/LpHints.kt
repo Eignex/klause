@@ -22,12 +22,14 @@ internal class LpHints(
     private val observe: (String) -> Unit = {},
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
+    collectMissingDirection: Boolean = directionalGains,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
-    private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
+    private val passiveCollection = if (collect && collectMissingDirection) LpPassiveCollection(observe, charge)
+    else null
     private var passivePoint: LpRelaxation? = null
     private var passiveState: LpExactState? = null
     private var freshRecord = false
@@ -302,12 +304,12 @@ internal class LpHints(
         alternatives: List<SearchDecision>,
         cancelled: ExecutionControl,
     ): List<SearchDecision> {
-        val collection = passiveCollection ?: return alternatives
-        val values = checkNotNull(passiveValues)
+        val values = passiveValues ?: return alternatives
+        val collection = passiveCollection
         values.clear()
-        collection.clear()
+        collection?.clear()
         val valueReady = history.hasValueHistory
-        val collectReady = cutoff.isFinite() && collection.available && history.hasCollectionHistory
+        val collectReady = cutoff.isFinite() && collection?.available == true && history.hasCollectionHistory
         if (!history.hasObservations || (!valueReady && !collectReady) ||
             cancelled() || !passivePointCurrent()
         ) return alternatives
@@ -323,7 +325,7 @@ internal class LpHints(
                 cutoff = cutoff - scopeConstant.toDouble(), fresh = current)
             if (values.hasNomination) return advised
         }
-        if (!collectReady || !current()) return alternatives
+        if (collection == null || !collectReady || !current()) return alternatives
         return collection.select(variable, value(variable), alternatives, history, stamp, current)
     }
 
