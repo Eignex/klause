@@ -240,8 +240,9 @@ a numerical query. One comparison of the candidate restrictions identifies both
 complete matches and possible unit splits. The invocation restrictions are
 checked before a match publishes evidence. Proofs that retain the full branch
 scope are discarded before collecting source premises for implicit pins. A
-retained candidate pays for a reduced-scope check over the cited source premises
-on its first applicable lookup. A successful check is reused on subsequent matches.
+retained candidate records the cited premise identifiers. Its first applicable
+lookup pays to capture those premises and check the reduced scope. A successful
+check is reused on subsequent matches.
 The traversal closes a region that implies the retained scope. Two indexed
 sides keep an infeasibility proof visible when one integral bound is absent.
 The ordinary frontier checks a deferred unit in the original source scope when

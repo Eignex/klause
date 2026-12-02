@@ -14,10 +14,11 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 internal class ReducedLinearProof(
     val evidence: SourceEvidence,
     val affineDerivation: SourceDerivation,
-    private var captured: CapturedPremises?,
     private var deferred: Set<String>?,
 ) {
     internal class CapturedPremises(val rows: Map<String, SourcePremise>, val work: Long)
+
+    private var captured: CapturedPremises? = null
 
     fun capture(source: SourceProofContext, pay: (Long, Long) -> Boolean): CapturedPremises? {
         captured?.let { return it }
@@ -56,30 +57,18 @@ internal fun reduceLinearProofScope(
     val lower = root.condition.lower.toMutableMap()
     val upper = root.condition.upper.toMutableMap()
     val rows = linkedSetOf<SourceInequality>()
-    val cutoff = evidence.claim is SourceClaim.Bound
-    val premises = if (cutoff) null else linkedMapOf<String, SourcePremise>()
-    val deferred = if (cutoff) linkedSetOf<String>() else null
+    val deferred = linkedSetOf<String>()
     val implicitPins = linkedSetOf<SourceCoordinate>()
-    var premiseWork = 0L
     fun retainSide(coordinate: SourceCoordinate, isUpper: Boolean): Boolean {
         val value = scope.condition.boundValue(coordinate, isUpper) ?: return false
         val sides = if (isUpper) upper else lower
         sides[coordinate] = value
         return true
     }
-    fun retainPremise(id: String, premise: SourcePremise): Boolean {
-        if (deferred != null) {
-            if (id in deferred) return true
-            if (!pay(1L, 64L)) return false
-            deferred += id
-            return true
-        }
-        val captured = checkNotNull(premises)
-        if (id in captured) return true
-        val size = premise.captureWork()
-        if (!pay(size, 192L + 32L * size)) return false
-        captured[id] = premise
-        premiseWork += size
+    fun retainPremise(id: String): Boolean {
+        if (id in deferred) return true
+        if (!pay(1L, 64L)) return false
+        deferred += id
         return true
     }
     var visited = 0
@@ -88,7 +77,7 @@ internal fun reduceLinearProofScope(
         return when (term) {
             is SourceDerivation.Premise -> {
                 val premise = source.premise(term.id) ?: return false
-                if (!retainPremise(term.id, premise)) return false
+                if (!retainPremise(term.id)) return false
                 val pins = premise.integerPins
                 if (pins.isNotEmpty() && !pay(2L * pins.size, 96L * pins.size)) return false
                 for ((coordinate, pinned) in pins) {
@@ -123,9 +112,8 @@ internal fun reduceLinearProofScope(
     if (implicitPins.isNotEmpty() && !source.allPremises { id, premise ->
             if (!pay(1L, 0L)) false
             else if (premise.integerPinCount == 0 && premise.inequality.supportSize == 1 &&
-                premise.inequality.coefficients.keys.single() in implicitPins) retainPremise(id, premise)
+                premise.inequality.coefficients.keys.single() in implicitPins) retainPremise(id)
             else true
         }) return null
-    val captured = premises?.let { ReducedLinearProof.CapturedPremises(it, premiseWork) }
-    return ReducedLinearProof(evidence.copy(scope = scope.copy(condition = condition)), proof, captured, deferred)
+    return ReducedLinearProof(evidence.copy(scope = scope.copy(condition = condition)), proof, deferred)
 }

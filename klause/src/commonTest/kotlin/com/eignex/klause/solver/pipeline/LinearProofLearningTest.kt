@@ -163,6 +163,30 @@ class LinearProofLearningTest {
     }
 
     @Test
+    fun `retaining a refutation should defer capture of cited row coefficients`() {
+        val minus = BigFraction.MINUS_ONE
+        val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(one, SourceDerivation.Premise("lower")),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Premise("offset")),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(x, upper = true)),
+        )))
+        val original = scope.condition.bound(x, zero, upper = true).bound(y, one, upper = false)
+        val work = listOf(false, true).map { wider ->
+            val lower = if (wider) mapOf(x to minus, y to one) else mapOf(x to minus)
+            val offset = if (wider) mapOf(y to minus) else emptyMap()
+            val local = SourceProofContext(scope, setOf(x, y), mapOf(
+                "lower" to SourcePremise(SourceInequality(lower, minus)),
+                "offset" to SourcePremise(SourceInequality(offset, zero)),
+            ))
+            val policy = learning(local)
+            policy.retain(SourceEvidence(scope.copy(condition = original), SourceClaim.Refutation, proof))
+            policy.observations().getValue("numericalProofLearningInfeasibilityReductionWork")
+        }
+
+        assertEquals(work[0], work[1])
+    }
+
+    @Test
     fun `a reused cutoff proof should close only whole regions`() {
         val local = SourceProofContext(scope, setOf(x, y), emptyMap(), mapOf(x to one))
         val policy = learning(local)
