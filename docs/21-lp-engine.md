@@ -63,9 +63,10 @@ entering prices once from the same parent optimum with an unchanged imported
 factorization and scaled costs. The entering pass reads the finite parent vector.
 A pivot that carries the vector charges a copy into the
 child workspace before updating prices. The full reduced-cost cache is allocated
-when a later pivot can fund it. After importing parent prices, a private paired
-solve can fund pivotal and entering solves by visited factor work. An interrupted
-solve leaves its right-hand side unpublished. The solve
+when a later pivot can fund it. A private paired solve with restored parent basic
+values and pending or imported prices can fund pivotal transposes by visited
+factor work. Entering solves use visited factor work after price import.
+An interrupted solve leaves its right-hand side unpublished. The solve
 accumulates the objective without its common constant while building the optimal
 result. This avoids a second walk over the same basis
 and seats. A single-sibling query can spend part of its allowance capturing and checking

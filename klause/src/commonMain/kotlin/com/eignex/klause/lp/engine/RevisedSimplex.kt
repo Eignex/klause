@@ -963,7 +963,8 @@ internal class RevisedSimplex(
     private fun pivotalRow(r: Int) {
         pivotEtaVec.unit(r)
         val operation = SimplexBasisOperation.PIVOTAL_BTRAN
-        val ordinary = !hasImportedParentPrices
+        // The dual phase forms the pivotal row before it asks for the pending entering prices.
+        val ordinary = !hasImportedParentValues || (probePriceSeed == null && !hasImportedParentPrices)
         if (ordinary) chargeSolve(pivotEtaVec, operation)
         val solver = solver()
         val before = operationWork(solver)
