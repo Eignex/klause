@@ -386,6 +386,17 @@ eligible for a later slice, adoption closes the bootstrap handles once, and seed
 acquisition renews no allowance. Imported samples carry no worker state or proof
 authority.
 
+For finite variable-rectangle optimization, the automatic ALNS worker can spend
+part of its existing slice on a connected separation block. A pair with one
+realized separation induces a directed edge on that axis. Inbound and outbound
+closures release the geometry of the connected rectangles, keeping unrelated
+rectangle coordinates fixed. Source disjunctions and dependent coordinates
+remain available to repair. Each scope rebinds one retained LP-first source
+search with a monotone exact cutoff. Source installation, scope preparation and
+CP work use the same grant, with excess work carried forward. The scoped
+search can contribute checked improvements to the worker and supplies no
+source-level exhaustion claim.
+
 ### Handles and exclusive ownership
 
 Local-search handles retain assignment, RNG, factor payloads, restart progress and

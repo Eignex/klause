@@ -180,11 +180,12 @@ interface ResumableSolver<P : SolverParams> : Solver<P> {
 internal interface RepairSearch : AutoCloseable {
     val stats: SolveStats get() = SolveStats.EMPTY
     val work: Long get() = stats.search.nodes.sum.toLong()
+    fun prepare(cancellation: ExecutionControl, work: Long): Boolean = true
 
     fun begin(assumptions: Assumptions, decisionBudget: Long, cutoff: Double, cancellation: ExecutionControl)
 
     fun beginExact(assumptions: Assumptions, decisionBudget: Long, cutoff: BigFraction,
-        cancellation: ExecutionControl): Unit =
+        cancellation: ExecutionControl): Boolean =
         throw UnsupportedOperationException("exact repair cutoffs are unavailable")
 
     fun runSlice(cancellation: ExecutionControl, millis: Long, work: Long): RepairSearchStep

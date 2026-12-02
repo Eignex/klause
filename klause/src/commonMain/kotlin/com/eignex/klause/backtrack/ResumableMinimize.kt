@@ -38,6 +38,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.CpBranching
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.PropagationPreparation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
@@ -216,6 +217,7 @@ internal class ResumableMinimize(
     // The slice allowance includes LP and propagation work, so costly nodes consume more of a slice; atomic
     // overspend remains as debt against later slices.
     private var leafSearchWork = 0L
+    private var installationPropagationWork = 0L
     private var stripEnergyWork = 0L
     private val slice = SliceBudget(
         {
@@ -224,7 +226,7 @@ internal class ResumableMinimize(
         },
         { (if (::lpEngine.isInitialized) lpEngine.totalSolveWork() else 0L) + sink.lp.standaloneWork + leafSearchWork },
         {
-            (if (::cp.isInitialized) session.work else preparedSession?.work ?: 0L) +
+            (if (::cp.isInitialized) session.work else preparedSession?.work ?: installationPropagationWork) +
                 (if (::lpEngine.isInitialized) lpEngine.primalPropagationWork else 0L) + stripEnergyWork
         },
         preparationBudget,
@@ -644,8 +646,23 @@ internal class ResumableMinimize(
         if (params.objectiveGuidedValues && (boolWeighted || intWeighted)) {
             params = params.copy(valueSelector = SolutionGuided(IndomainBest(objective)))
         }
+        val preparedRoot = if (rebindable && deferredInstallation && preparedSession == null) {
+            val preparation = PropagationPreparation(
+                problem, runEndToken(), params.propagationCancelFloor, params.pbLearning ?: (problem.numIntVars == 0),
+                cumulativeUnarySubsets = problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
+                attribution = params.propagationAttribution, historicalTables = params.historicalTableReasons,
+                costAware = params.costAwarePropagation, reasonPreflight = params.reasonPreflight,
+            )
+            var root: PropagationSession? = null
+            while (root == null) {
+                root = preparation.advance()
+                installationPropagationWork = preparation.work
+                if (root == null) yield(Unit)
+            }
+            root
+        } else preparedSession
         cp = CpSearchComponent(
-            (preparedSession ?: PropagationSession(
+            (preparedRoot ?: PropagationSession(
                 solver.propagationProjection(params.nativeSat ?: true, problem),
                 runEndToken(),
                 params.propagationCancelFloor,
@@ -786,6 +803,20 @@ internal class ResumableMinimize(
     }
 
     override val preparationPending: Boolean get() = !closed && (installation != null || rootLayoutPending)
+
+    internal val repairInstalled: Boolean get() = installation == null
+
+    internal fun prepareRepair(stop: ExecutionControl, allowance: Long): Long {
+        check(rebindable && deferredInstallation && !closed)
+        globalToken = stop
+        val before = work
+        var steps = 0L
+        while (!repairInstalled && steps < allowance && work - before < allowance - steps && !stop()) {
+            advanceInstallation()
+            steps++
+        }
+        return steps
+    }
 
     internal fun advanceInstallation(): Boolean {
         check(!closed) { "search is closed" }
@@ -928,9 +959,10 @@ internal class ResumableMinimize(
 
     // LNS repair: re-seeds the persistent session on new assumptions and resets the fragment incumbent, while the LP
     // warm start and learned clauses survive. The caller must keep the objective cutoff non-increasing.
-    fun rebind(assumptions: Assumptions, decisionBudget: Long) {
+    fun rebind(assumptions: Assumptions, decisionBudget: Long, requireComplete: Boolean = false): Boolean {
         check(rebindable) { "search is not rebindable" }
         check(!closed) { "search is closed" }
+        check(repairInstalled) { "repair search is not installed" }
         globalToken = baseCancellation.lifetimeCancellation()
         slice.begin(Long.MAX_VALUE, -1L)
         val pending = pendingRealLeaf
@@ -940,6 +972,7 @@ internal class ResumableMinimize(
         pending?.close()
         searchSession.popTo(0)
         val seeded = session.reseedFrom(assumptions)
+        if (requireComplete && session.fixpointCancelled) return false
         lpEngine.cpAdapter.resetRoot()
         lpHints?.resetHistory()
         cp.rebase()
@@ -953,6 +986,7 @@ internal class ResumableMinimize(
                 ComponentResult.Indeterminate -> Unit
             }
         }
+        if (requireComplete && (session.fixpointCancelled || globalToken())) return false
         decisionLimit = decisionBudget
         run.reset()
         inprocessing?.reset()
@@ -981,6 +1015,7 @@ internal class ResumableMinimize(
         leafResourceStop = null
         stoppedOptimizationLeaf = null
         unattainedFloor = null
+        return true
     }
 
     fun runUntilEvent(): StepEvent {
