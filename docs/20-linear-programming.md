@@ -565,8 +565,9 @@ deferred windows stay within one native session and repair fragment. Before
 the first incumbent, restoration can advance the same numerical owner one
 ordinary warmup's credit if its completed deferred windows already spent at
 least that much native work. Only that owner can use the advance while
-ordinary credit is exhausted. Work on an advanced query charges both the
-advance and the original allowances. A stable
+ordinary credit is exhausted. Each owner can spend one source of temporary
+credit. Work on an advanced query charges both the advance and the original
+allowances. A stable
 numerical layout can defer before assembly. Other layouts check after
 preparation identifies the numerical owner
 and charge that preparation. The budget governs base consultations. Associated

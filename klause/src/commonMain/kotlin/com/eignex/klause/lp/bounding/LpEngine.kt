@@ -1185,6 +1185,7 @@ internal class LpEngine(
         LpEffortLadder.DEFAULT_WARMUP)
     private var initialNodeConsulted = false
     private var rootWithoutComponentBasis: Any? = null
+    private var initialContinuationOwner: Any? = null
     private var deferredComponentWork = 0L
     private var componentAdvanceOwner: Any? = null
     private var componentAdvance = 0L
@@ -1204,7 +1205,11 @@ internal class LpEngine(
             observeComponentDeferral(afterPreparation = true)
             admitted = false
         }
-        if (admitted && continueRoot) rootWithoutComponentBasis = null
+        if (admitted && continueRoot) {
+            initialContinuationOwner = rootWithoutComponentBasis
+            rootWithoutComponentBasis = null
+            if (initialContinuationOwner === componentAdvanceOwner) componentAdvance = 0L
+        }
         if (admitted && advance) usesComponentAdvance = true
         nodeQueryDeferred = !admitted
         admitted
@@ -1253,7 +1258,8 @@ internal class LpEngine(
     private fun restoreComponentFunding() {
         val capacity = nodeQueryFunding.capacity
         val owner = componentAdvanceOwner
-        if (owner != null && owner === propagator.componentOwnerIdentity && !hasComponentHintIncumbent() &&
+        if (owner != null && owner === propagator.componentOwnerIdentity && owner !== initialContinuationOwner &&
+            !hasComponentHintIncumbent() &&
             capacity > 0L && deferredComponentWork >= capacity
         ) {
             componentAdvance = capacity
