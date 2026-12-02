@@ -23,6 +23,8 @@ buffers. Each reach clears its touched marks before the next solve can use them.
 and widening state. `SimplexBasicValues` retains the coupled basic values, model,
 scaling view and nonbasic statuses, invalidating them together. Its restoration
 adjusts changed nonbasic seats through the retained factors.
+The dual pass retains exact finite-side flags across verified scalar updates.
+Boxed passes own a separate snapshot so releasing artificial sides cannot edit the retained flags.
 The engine classifies the scaled objective while its cost vector is shared.
 A single nonbasic objective column gives an empty basic transpose RHS and still
 passes through the backend and the usual quality checks.
