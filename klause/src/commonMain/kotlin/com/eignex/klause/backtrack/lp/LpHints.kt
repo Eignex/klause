@@ -493,7 +493,7 @@ internal class LpHints(
     }
 
     private companion object {
-        const val TRACE_LIMIT = 4
+        const val TRACE_LIMIT = 32
 
         const val RC_TOL = 1e-7
 
