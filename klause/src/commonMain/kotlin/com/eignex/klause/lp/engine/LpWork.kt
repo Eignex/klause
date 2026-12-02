@@ -8,6 +8,8 @@ internal class LpWork {
 
     var ops: Long = 0L
         private set
+    var refused: Long = 0L
+        private set
 
     fun add(n: Int) {
         add(n.toLong())
@@ -15,13 +17,17 @@ internal class LpWork {
 
     fun add(n: Long) {
         require(n >= 0)
-        if (limit > 0L && n > limit - ops) throw LpWorkExhausted()
+        if (limit > 0L && n > limit - ops) {
+            refused = n
+            throw LpWorkExhausted()
+        }
         ops = if (n > Long.MAX_VALUE - ops) Long.MAX_VALUE else ops + n
     }
 
     fun reset(limit: Long = 0L) {
         require(limit >= 0L)
         ops = 0L
+        refused = 0L
         this.limit = limit
     }
 

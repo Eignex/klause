@@ -577,7 +577,7 @@ internal class RevisedSimplex(
 
     internal fun probePricingWork(): LpProbePricingWork = LpProbePricingWork(
         observations.dualPriceStorageRequested, observations.dualPriceStoragePaid, observations.enteringFtranRequested,
-        observations.dualPriceStoragePivot,
+        observations.dualPriceStoragePivot, work.refused, observations.unfundedBasisOperation,
     )
 
     private var probeCheckpoint: ProbeCheckpoint? = null
@@ -801,7 +801,12 @@ internal class RevisedSimplex(
         if (operation == SimplexBasisOperation.ENTERING_FTRAN && progressTrace != null) {
             observations.enteringFtranRequested = charge
         }
-        work.add(charge)
+        try {
+            work.add(charge)
+        } catch (stop: LpWorkExhausted) {
+            observations.unfundedBasisOperation = operation
+            throw stop
+        }
         progressTrace?.basisSolve(operation, charge)
     }
 
