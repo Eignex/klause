@@ -548,6 +548,12 @@ class Portfolio(
             pending[claim.arm] = null
             val r = candidate.assignment
             if (claim.fault != null || !incumbents.isImproving(candidate.objective)) return
+            claim.proofSlice?.let { slice ->
+                if (slice.drainsAtFirstCheck == null) {
+                    slice.drainsAtFirstCheck = slice.imports.size
+                    slice.workAtFirstCheck = run.handles[claim.arm]?.work
+                }
+            }
             val started = TimeSource.Monotonic.markNow()
             val verification = verifyWitness(workers[claim.arm], r.sample, r.objective)
             claim.verified(verification)
@@ -880,6 +886,8 @@ class Portfolio(
         val imports = mutableListOf<ClauseDrain>()
         var offeredMillis: Long? = null
         var repaidWork: Long? = null
+        var drainsAtFirstCheck: Int? = null
+        var workAtFirstCheck: Long? = null
     }
 
     // A whole segment is the arm's share of the entire solve, run on a lane of its own until the run ends.
@@ -1571,7 +1579,8 @@ class Portfolio(
             claim.proofSlice?.let { slice ->
                 onProgress?.invoke(ProofSlice(
                     slice.ordinal, claim.segment, claim.handleNodes, slice.offeredMillis, slice.repaidWork,
-                    work, claim.trialTime.inWholeMilliseconds, claim.verificationWork, claim.improved, slice.imports,
+                    work, claim.trialTime.inWholeMilliseconds, claim.verificationWork, claim.improved,
+                    slice.drainsAtFirstCheck, slice.workAtFirstCheck, slice.imports,
                 ))
             }
             val reward = if (failed || claim.fault != null) {
