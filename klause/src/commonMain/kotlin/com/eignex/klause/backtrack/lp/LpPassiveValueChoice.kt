@@ -8,6 +8,7 @@ internal class LpPassiveValueChoice(
     private val applyAdvice: Boolean,
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
+    private val cutoffOnly: Boolean = false,
 ) {
     private var nomination: SearchDecision? = null
     private var nominationStamp = -1
@@ -34,8 +35,12 @@ internal class LpPassiveValueChoice(
         charge(20L)
         observe("PASSIVE_VALUE_CHECK")
         if (!fresh()) return alternatives.also { observe("PASSIVE_VALUE_STALE") }
-        val preferUp = history.preferGainDirection(variable, point, cutoff)
-            ?: return alternatives.also { observe("PASSIVE_VALUE_NO_PROPOSAL") }
+        val preferUp = if (cutoffOnly) {
+            history.preferIncumbentDirection(variable, point, cutoff)
+        } else {
+            history.preferGainDirection(variable, point, cutoff)
+        }
+        if (preferUp == null) return alternatives.also { observe("PASSIVE_VALUE_NO_PROPOSAL") }
         val down: SearchDecision
         val up: SearchDecision
         when (variable) {
