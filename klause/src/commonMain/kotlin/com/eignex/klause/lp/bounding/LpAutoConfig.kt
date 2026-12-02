@@ -171,10 +171,12 @@ object LpAutoConfig {
         var arrayMinMax = false
         var product = false
         var rows = 0L
-        var compactSparseSource = allowAutomaticSparse && portfolioSupport != null
+        val sparseSource = if (allowAutomaticSparse && portfolioSupport != null) {
+            SparseSourceEligibility(problem, config.requiresLowOverlap)
+        } else null
         for (f in problem.factors) {
             if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
-            if (compactSparseSource && !supportsSparseSourceRow(f)) compactSparseSource = false
+            sparseSource?.include(f)
             if (f is Linear) {
                 lpEmittable = true
                 rows += 1
@@ -432,7 +434,7 @@ object LpAutoConfig {
         portfolioSupport?.invoke(when {
             lpActive && sparse?.admitted != true -> PortfolioLpSupport.DENSE_BOUNDING
             !plan.hasDefaultNumericalSettings() ||
-                (automaticSparse && sparseApplicable && compactSparseSource) -> PortfolioLpSupport.OTHER
+                (automaticSparse && sparseApplicable && sparseSource?.supported == true) -> PortfolioLpSupport.OTHER
             else -> PortfolioLpSupport.NONE
         })
         observe?.invoke(LpAdmission(rows, baseCols, cells, structApplicable,

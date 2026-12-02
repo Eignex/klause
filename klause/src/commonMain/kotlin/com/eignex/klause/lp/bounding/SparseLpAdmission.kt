@@ -52,7 +52,37 @@ internal class SparseLpAdmission(val metrics: Map<String, Long>, val sourceLayou
 
 internal fun permitsDefaultSparseShape(problem: Problem): Boolean {
     val rows = problem.factors.size.toLong()
-    return problem.numBoolVars == 0 && problem.numRealVars == 0 && rows * rows <= SPARSE_LP_MAX_FACTOR_WORK
+    return problem.numBoolVars == 0 && problem.numRealVars == 0 && sparseShapeFits(rows, problem.numIntVars.toLong()) &&
+        rows * rows <= SPARSE_LP_MAX_FACTOR_WORK
+}
+
+private fun sparseShapeFits(rows: Long, columns: Long): Boolean = rows + columns <= MAX_DIMENSION
+
+private fun sparsePreparationFits(rows: Long, columns: Long, entries: Long, allowance: Long): Boolean =
+    entries <= MAX_ENTRIES && 32L * (entries + columns + rows) <= allowance
+
+internal class SparseSourceEligibility(problem: Problem, private val lowOverlapOnly: Boolean) {
+    private val rows = problem.factors.size.toLong()
+    private val columns = problem.numIntVars.toLong() + problem.numBoolVars + problem.numRealVars
+    private var entries = 0L
+    private var fillRisk = 0L
+
+    var supported = sparseShapeFits(rows, columns) &&
+        sparsePreparationFits(rows, columns, 0L, SPARSE_LP_MAX_PREPARATION_WORK)
+        private set
+
+    fun include(factor: Factor) {
+        if (!supported) return
+        val size = compactSourceRowSize(factor)
+        if (size == UNSUPPORTED_SOURCE_ROW) {
+            supported = false
+            return
+        }
+        entries += size
+        if (!lowOverlapOnly) fillRisk += sourceRowPairs(size)
+        supported = sparsePreparationFits(rows, columns, entries, SPARSE_LP_MAX_PREPARATION_WORK) &&
+            fillRisk <= MAX_AUTOMATIC_FILL_RISK
+    }
 }
 
 internal class SparseSourceRowOverlap {
@@ -96,8 +126,6 @@ private fun compactSourceRowSize(factor: Factor): Int = when (factor) {
     else -> UNSUPPORTED_SOURCE_ROW
 }
 
-internal fun supportsSparseSourceRow(factor: Factor): Boolean = compactSourceRowSize(factor) != UNSUPPORTED_SOURCE_ROW
-
 // Source admission bounds assembly before allocating it. Only compact linear rows are eligible;
 // expanded hulls and guarded layouts need their own allocation reservations.
 @Suppress("CyclomaticComplexMethod")
@@ -132,9 +160,7 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
             "QueryWorkAllowance" to queryWorkAllowance))
     }
     if ((problem as? BakedProblem)?.factorProjections?.builtInRelaxation == false) return decline("Projection")
-    if (columns + rows > MAX_DIMENSION) {
-        return decline("Shape")
-    }
+    if (!sparseShapeFits(rows, columns)) return decline("Shape")
     if (cancellation()) return decline("Cancelled")
     if (lowOverlapOnly && !permitsDefaultSparseShape(problem)) return decline("SourceOverlap")
     val cache = if (automatic && sourcePreparation == LpSourcePreparation.ADMITTED && objective != null)
@@ -158,7 +184,7 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
         return SparseLpAdmission(decline("QueryWork").metrics + mapOf(
             "SourceEstimatedPassWork" to optimisticPassWork, "QueryWorkAllowance" to queryWorkAllowance))
     }
-    if (32L * (columns + rows) > preparationAllowance) return decline("PreparationWork")
+    if (!sparsePreparationFits(rows, columns, 0L, preparationAllowance)) return decline("PreparationWork")
     for ((index, factor) in problem.factors.withIndex()) {
         if (cancellation()) return decline("Cancelled")
         inspected++
@@ -166,7 +192,7 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
         val size = compactSourceRowSize(factor)
         if (size == UNSUPPORTED_SOURCE_ROW) return decline("Source")
         entries += size
-        val exceedsPreparation = entries > MAX_ENTRIES || 32L * (entries + columns + rows) > preparationAllowance
+        val exceedsPreparation = !sparsePreparationFits(rows, columns, entries, preparationAllowance)
         if (lowOverlapOnly && exceedsPreparation) return decline("PreparationWork")
         val nonzeros = if (lowOverlapOnly) {
             inspected += size
