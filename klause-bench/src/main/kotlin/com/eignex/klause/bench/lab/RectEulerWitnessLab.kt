@@ -8,13 +8,17 @@ import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchResult
 import com.eignex.lab.bench.BenchStatus
 import com.eignex.lab.bench.BenchSuite
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 import kotlin.time.TimeSource
 
 fun main(args: Array<String>) {
@@ -29,6 +33,25 @@ private object RectEulerWitnessLab : BenchSuite by KlauseLabSuite {
         val solved = KlauseLabSuite.run(case, context)
         val details = solved.details ?: return solved
         if (solved.status != BenchStatus.SUCCESS || details["feasible"]?.jsonPrimitive?.content != "true") return solved
+        val checked = try {
+            checkWitnesses(case, context, details)
+        } catch (failure: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw failure
+        } catch (failure: Exception) {
+            val unchecked = buildJsonObject {
+                put("state", "unchecked")
+                put("reason", failure.message ?: "checker setup failed")
+            }
+            JsonObject(mapOf("first" to unchecked, "final" to unchecked))
+        }
+        return solved.copy(
+            details = JsonObject(details + ("rectEulerOriginal" to checked)),
+            artifacts = solved.artifacts + context.artifacts("source-check"),
+        )
+    }
+
+    private fun checkWitnesses(case: BenchCase, context: BenchContext, details: JsonObject): JsonObject {
         val source = LabInputs.path(case.inputs.single { it.role == "model" }, context)
         require(source.fileName.toString() == "RectEuler_max_clique.mzn")
         val data = LabInputs.path(case.inputs.single { it.role == "data" }, context)
@@ -39,14 +62,10 @@ private object RectEulerWitnessLab : BenchSuite by KlauseLabSuite {
         }
         val final = details["finalWitness"]?.jsonPrimitive?.content ?: ""
         val check = RectEulerPointCheck(context, source, data, compiler)
-        val checked = buildJsonObject {
+        return buildJsonObject {
             put("first", check.point("first", first, OBJECTIVE.find(first)?.groupValues?.get(1)?.toLongOrNull()))
             put("final", check.point("final", final, details["exactObjective"]?.jsonPrimitive?.content?.toLongOrNull()))
         }
-        return solved.copy(
-            details = JsonObject(details + ("rectEulerOriginal" to checked)),
-            artifacts = solved.artifacts + context.artifacts("source-check"),
-        )
     }
 }
 
@@ -62,10 +81,17 @@ private class RectEulerPointCheck(
         val started = TimeSource.Monotonic.markNow()
         val root = Files.createDirectories(context.outputDirectory.resolve("source-check/$label"))
         Files.writeString(root.resolve("witness.dzn"), witness)
-        val result = runCatching { requireNotNull(objective); verify(root, label, witness, objective) }
+        val failure = try {
+            verify(root, witness, requireNotNull(objective))
+            null
+        } catch (failure: InterruptedException) {
+            throw failure
+        } catch (failure: Exception) {
+            failure
+        }
         return buildJsonObject {
-            put("state", if (result.isSuccess) "valid" else "unchecked")
-            result.exceptionOrNull()?.let { put("reason", it.message ?: it::class.simpleName ?: "checker failure") }
+            put("state", if (failure == null) "valid" else "unchecked")
+            failure?.let { put("reason", it.message ?: "checker failure") }
             put("witnessSha256", sha256(witness.toByteArray()))
             put("sourceSha256", sha256(Files.readAllBytes(model)))
             put("dataSha256", sha256(Files.readAllBytes(data)))
@@ -74,7 +100,7 @@ private class RectEulerPointCheck(
         }
     }
 
-    private fun verify(root: Path, label: String, witness: String, objective: Long) {
+    private fun verify(root: Path, witness: String, objective: Long) {
         val assignments = PIN.findAll(witness).toList()
         require(assignments.map { it.groupValues[1] }.sorted() == POINT_VARIABLES.sorted()) { "incomplete point" }
         val pins = Files.writeString(root.resolve("point.dzn"), assignments.joinToString("\n") { it.value })
@@ -82,7 +108,24 @@ private class RectEulerPointCheck(
             "constraint trace_stdout(\"SOURCE_OBJECTIVE=\" ++ show(fix(total_container_perimeter + enclosing)) ++ \"\\n\", true);\n")
         val wrong = Files.writeString(root.resolve("wrong-objective.mzn"),
             "constraint (total_container_perimeter + enclosing) = ${Math.addExact(objective, 1L)};\n")
-        val original = compile(root, label, "original", pins, trace)
+        val standard = Files.writeString(root.resolve("standard.msc"), buildJsonObject {
+            put("id", "org.minizinc.standard-point-check")
+            put("name", "MiniZinc standard point compiler")
+            put("description", "Compile grounded standard MiniZinc models")
+            put("version", "1")
+            put("mznlib", compiler.resolve("share/minizinc/std").toString())
+            val disabledSolver = listOf(Path.of("/bin/false"), Path.of("/usr/bin/false")).first(Files::isExecutable)
+            put("executable", disabledSolver.toString())
+            put("tags", JsonArray(listOf("cp", "int", "float", "set").map(::JsonPrimitive)))
+            put("stdFlags", JsonArray(emptyList()))
+            put("supportsMzn", false)
+            put("supportsFzn", true)
+            put("needsSolns2Out", true)
+            put("needsMznExecutable", false)
+            put("needsStdlibDir", false)
+            put("isGUIApplication", false)
+        }.toString())
+        val original = compile(root, "original", standard, pins, trace)
         val vars = original.first.filter { it.startsWith("var ") }
         require(vars.size == 1 && vars.single().startsWith("var $objective..$objective: ")) { "source is not fully grounded" }
         for (row in original.first.filter { it.startsWith("constraint ") }) {
@@ -92,25 +135,37 @@ private class RectEulerPointCheck(
         require(original.second.filter { it["type"]?.jsonPrimitive?.content == "trace" }
             .map { it["message"]?.jsonPrimitive?.content }.toSet() == setOf("SOURCE_OBJECTIVE=$objective\n"))
         require(original.second.none { it["type"]?.jsonPrimitive?.content in setOf("warning", "error") })
-        val negative = compile(root, label, "wrong", pins, trace, wrong)
+        val negative = compile(root, "wrong", standard, pins, trace, wrong)
         require("constraint bool_eq(false,true);" in negative.first)
         require(negative.second.any { it["type"]?.jsonPrimitive?.content == "warning" &&
             it["message"]?.jsonPrimitive?.content?.contains("inconsistency") == true })
     }
 
-    private fun compile(root: Path, label: String, name: String, pins: Path, trace: Path, vararg extra: Path):
+    private fun compile(root: Path, name: String, standard: Path, pins: Path, trace: Path, vararg extra: Path):
         Pair<List<String>, List<JsonObject>> {
         val fzn = root.resolve("$name.fzn")
         val command = listOf(
             compiler.resolve("bin/minizinc").toString(), "--compile", "--solver",
-            compiler.resolve("share/minizinc/solvers/gecode.msc").toString(), "--stdlib-dir",
+            standard.toString(), "--stdlib-dir",
             compiler.resolve("share/minizinc").toString(), "-G", "std", "--random-seed", "1", "--json-stream",
             "--no-output-ozn", "-O1", "-D", "mzn_ignore_symmetry_breaking_constraints=false; mzn_ignore_redundant_constraints=false;",
             "--fzn", fzn.toString(), trace.toString(), model.toString(), data.toString(), pins.toString(),
         ) + extra.map(Path::toString)
-        val log = "source-check/$label/$name.jsonl"
-        check(context.process(command, log) == 0) { "external compiler failed" }
-        val json = Files.readAllLines(context.outputDirectory.resolve(log)).filter { it.startsWith("{") }
+        val log = root.resolve("$name.jsonl")
+        Files.writeString(root.resolve("$name-command.json"), Reports.json.encodeToString(command))
+        val process = ProcessBuilder(command).directory(root.toFile()).redirectErrorStream(true)
+            .redirectOutput(log.toFile()).start()
+        try {
+            process.outputStream.close()
+            check(process.waitFor(8, TimeUnit.SECONDS)) { "external source check timed out" }
+            check(process.exitValue() == 0) { "external compiler failed" }
+        } finally {
+            if (process.isAlive) {
+                process.descendants().use { descendants -> descendants.forEach { it.destroyForcibly() } }
+                process.destroyForcibly()
+            }
+        }
+        val json = Files.readAllLines(log).filter { it.startsWith("{") }
             .map { Reports.json.parseToJsonElement(it).jsonObject }
         return Files.readAllLines(fzn) to json
     }
