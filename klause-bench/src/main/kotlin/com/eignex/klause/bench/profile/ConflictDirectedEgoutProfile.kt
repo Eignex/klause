@@ -17,6 +17,7 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearAuthorityResult
+import com.eignex.klause.lp.optimization.LinearPinnedObjective
 import com.eignex.klause.lp.optimization.LinearPinnedRefutation
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.withLinearAuthority
@@ -74,7 +75,9 @@ internal object ConflictDirectedEgoutProfile {
 
     @JvmStatic
     fun main(args: Array<String>) {
-        require(args.size == 1 && args[0].matches(Regex("[01]{55}")))
+        require(args.size in 1..2 && args[0].matches(Regex("[01]{55}")) &&
+            (args.size == 1 || args[1] == "objective-bound"))
+        val objectiveBound = args.size == 2
         configureLabPaths()
         val out = File(requireNotNull(System.getenv("OUT"))).apply { mkdirs() }
         val stop = ExecutionControl.after(30.seconds)
@@ -143,7 +146,7 @@ internal object ConflictDirectedEgoutProfile {
                 for (conflict in (if (repeat == 0) listOf(false, true) else listOf(true, false))) {
                     val trial = Trial(target, request.theory, integer.toSet(), hamming, stop,
                         originalCheck, prepared.reconstruct)
-                    report.appendLine(trial.run(repeat, conflict))
+                    report.appendLine(trial.run(repeat, conflict, objectiveBound = objectiveBound))
                     report.flush()
                 }
             }
@@ -177,6 +180,10 @@ internal object ConflictDirectedEgoutProfile {
             row.guards.isEmpty() && row.integerPins.isEmpty() &&
                 row.inequality.coefficients.keys.all { it.kind == SourceCoordinate.Kind.Integer }
         }.toMutableMap()
+        private val base = SourceProofContext(
+            target.scope.copy(revision = target.scope.revision.copy(identity = SOURCE_SHA + "/recourse")),
+            target.coordinates, target.premises - "proximity-target", target.objective, target.objectiveConstant,
+        )
         private val poseReceipts = mutableListOf<String>()
         private var value: BigFraction? = null
         private var witness: Sample? = null
@@ -184,17 +191,25 @@ internal object ConflictDirectedEgoutProfile {
         private var masterTurns = 0
         private var traversalTurns = 0
 
-        fun run(repeat: Int, conflicts: Boolean, suppliedPose: String? = null): String {
+        fun run(
+            repeat: Int,
+            conflicts: Boolean,
+            suppliedPose: String? = null,
+            objectiveBound: Boolean = false,
+        ): String {
             val started = System.nanoTime()
             val arm = when {
                 suppliedPose != null -> "positive-control"
+                conflicts && objectiveBound -> "bound-directed"
                 conflicts -> "conflict-directed"
                 else -> "full-radius"
             }
             funding.grant(funding.remainingWork)
             LinearAuthority(budget, retainLp = true).use { authority ->
-                if (conflicts) recover(authority, suppliedPose) else search(target, authority)?.let { sample ->
-                    accept(target, sample)
+                if (conflicts) {
+                    recover(authority, suppliedPose, objectiveBound)
+                } else {
+                    search(target, authority)?.let { sample -> accept(target, sample) }
                 }
             }
             return buildJsonObject {
@@ -224,28 +239,32 @@ internal object ConflictDirectedEgoutProfile {
             }.toString()
         }
 
-        private fun recover(authority: LinearAuthority, suppliedPose: String?) {
+        private fun recover(authority: LinearAuthority, suppliedPose: String?, objectiveBound: Boolean) {
             var pose = suppliedPose ?: CENTER
             val maximum = if (suppliedPose == null) MAX_POSES else 1
             repeat(maximum) { round ->
                 if (checking()) return
                 val pins = binary.associateWith { BigFraction.ofLong(pose[it.id].digitToInt().toLong()) }
-                val pinned = target.atScope(target.scope.copy(condition = SourceCondition(lower = pins, upper = pins)))
+                val fixed = SourceCondition(lower = pins, upper = pins)
+                val recourse = if (objectiveBound) base else target
+                val pinned = recourse.atScope(recourse.scope.copy(condition = fixed))
                 val result: LinearAuthorityResult = checkPose(authority, pinned)
                 val sample = result.incumbent
-                if (sample != null) {
+                if (sample != null && (!objectiveBound || workingValue(sample) <= targetValue)) {
                     poseReceipts += "$pose:witness"
-                    accept(pinned, sample)
+                    accept(target.atScope(target.scope.copy(condition = fixed)), sample)
                     return
                 }
-                val proof = result.evidence
+                val proof = result.evidence ?: result.bound.takeIf { objectiveBound }
                 val cut = proof?.let { project(it, pinned, pins) }
+                val stages = result.primalStages.filterKeys { it.contains("CLAIM") || it.contains("Termination") }
+                val certificate = proof?.derivation?.let { it::class.simpleName }
                 if (cut == null) {
-                    poseReceipts += "$pose:projection-unavailable:${proof?.derivation?.let { it::class.simpleName }}"
+                    poseReceipts += "$pose:projection-unavailable:$certificate:$stages"
                     disposition = "recourse-unresolved"
                     return
                 }
-                poseReceipts += "$pose:checked-projection:${cut.supportSize}"
+                poseReceipts += "$pose:checked-projection:$certificate:${cut.supportSize}"
                 nextRows["feedback/$round"] = SourcePremise(cut)
                 if (round + 1 == maximum || checking()) return
                 val master = SourceProofContext(
@@ -292,11 +311,7 @@ internal object ConflictDirectedEgoutProfile {
         private fun accept(query: SourceProofContext, sample: Sample) {
             val evidence = SourceEvidence(query.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
             val verified = SourceEvidenceVerifier(query.withLinearAuthority()).verify(evidence, checking)
-            val objective = target.objective.entries.fold(target.objectiveConstant) { total, (id, factor) ->
-                val coordinate = if (id.kind == SourceCoordinate.Kind.Integer) BigFraction.ofLong(sample.ints[id.id])
-                else requireNotNull(sample.exactReals)[id.id]
-                total + factor * coordinate
-            }
+            val objective = workingValue(sample)
             if (verified == SourceEvidenceCheck.Checked && objective < cutoff &&
                 originalCheck(sample, objective, checking) && !checking()) {
                 witness = lift(sample)
@@ -305,18 +320,34 @@ internal object ConflictDirectedEgoutProfile {
             } else disposition = "witness-unaccepted"
         }
 
+        private fun workingValue(sample: Sample): BigFraction =
+            target.objective.entries.fold(target.objectiveConstant) { total, (id, factor) ->
+                val coordinate = if (id.kind == SourceCoordinate.Kind.Integer) BigFraction.ofLong(sample.ints[id.id])
+                else requireNotNull(sample.exactReals)[id.id]
+                total + factor * coordinate
+            }
+
+        private val targetValue = aspiration + target.objectiveConstant
+
         private fun project(
             proof: SourceEvidence,
             pinned: SourceProofContext,
             pins: Map<SourceCoordinate, BigFraction>,
         ): SourceInequality? {
-            if (proof.claim != SourceClaim.Refutation || proof.scope != pinned.scope) return null
-            val combination = (proof.derivation as? LinearPinnedRefutation)?.conflict
-                as? SourceDerivation.Combination ?: return null
+            if (proof.scope != pinned.scope) return null
+            val derivation = when (val wrapper = proof.derivation) {
+                is LinearPinnedRefutation -> wrapper.conflict
+                is LinearPinnedObjective -> wrapper.bound
+                else -> return null
+            }
+            val combination = derivation as? SourceDerivation.Combination ?: return null
+            val terms = if (proof.derivation is LinearPinnedObjective) combination.terms +
+                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("proximity-target"))
+            else combination.terms
             val weights = mutableListOf<SourceDerivation.Combination.Term>()
             val coefficients = linkedMapOf<SourceCoordinate, BigFraction>()
             var rhs = BigFraction.ZERO
-            for (term in combination.terms) {
+            for (term in terms) {
                 if (checking() || term.weight < BigFraction.ZERO) return null
                 val cited = term.derivation
                 if (cited is SourceDerivation.Assumption && cited.coordinate in pins) continue
