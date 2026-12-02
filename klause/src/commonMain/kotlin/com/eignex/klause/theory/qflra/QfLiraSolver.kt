@@ -1102,7 +1102,6 @@ class ExactLiraSearchComponent internal constructor(
         partialLinearInputsByColumn.clear()
         indexedPartialLinearInputs.clear()
         partialLinearInputState = null
-        partialLinearInputModel = null
         retainedLpPoint = null
         sourceCheckedPoint = null
         sourceCheckedBooleans = null
