@@ -135,6 +135,9 @@ Five owners divide the work:
 
 - [SearchSession](../klause/src/commonMain/kotlin/com/eignex/klause/solver/search/SearchSession.kt)
   coordinates component callbacks, conflicts and complete checks.
+  When a clause is shorter than the assignments at its highest decision level,
+  first-UIP analysis uses a conflict-local index to locate the last clause
+  literal on that trail. It checks reasons in reverse trail order from that position.
 - [SearchTrail](../klause/src/commonMain/kotlin/com/eignex/klause/solver/search/SearchTrail.kt)
   owns decisions, Boolean values, reasons and publishers, integer facts, undo levels
   and pending assertion delivery.
@@ -211,6 +214,8 @@ The numerical consumer keeps source conditions and derivations in a separate
 coverage tree. Global bounds combine every remaining alternative, including
 unvisited siblings and refuted regions; a region without a bound or refutation
 withholds a global bound. Queue rank alone supplies no proof authority.
+The invocation retains the source Boolean identifiers for checks of whether a
+region can enter a complete numerical query.
 
 An opt-in sparse source consultation checks fully established active rows before
 Boolean completion, using a zero objective. A source-checked contradiction closes
@@ -732,6 +737,13 @@ For Boolean guards, a trailed cursor selects newly pinned literals. Their edges
 enter the graph in edge order. Retraction checks the held edges when the cursor
 rewinds. Selector atoms and direct writes to the Boolean assignment view require
 the full guard scan.
+
+Retracting an edge preserves feasibility of the potential used to reweight paths.
+Repeated retractions can leave disconnected vertices at different offsets. When a
+successful repair starts from a sufficiently low potential, the graph rebases all
+vertices to shortest distances from a virtual source with a zero edge to every
+vertex. Only active edges participate, which bounds the potential and reduced path
+arithmetic independently of the retraction history.
 
 At a finite sweep head, a path from a rectangle's linked finish to its origin
 bounds their difference before either endpoint is fixed. The defining affine row

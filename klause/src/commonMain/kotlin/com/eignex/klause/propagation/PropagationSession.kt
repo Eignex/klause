@@ -857,7 +857,7 @@ class PropagationSession private constructor(
         probeFixpoint { pushBool(v, value, reportImplied = false) }
 
     internal fun probeInt(v: Int, value: Long): PropagationResult? =
-        probeFixpoint { pushInt(v, value, reportImplied = false) }
+        probeFixpoint { pushInt(v, value, integerProbe = true) }
 
     internal fun probeRootLiteral(literal: Int): PropagationResult? {
         check(canSimplifyRoot)
@@ -980,6 +980,10 @@ class PropagationSession private constructor(
     internal fun configureIntegerRowAdmission(enabled: Boolean, reuse: Boolean = true) {
         state.integerRowAdmission = enabled
         state.integerRowReuse = reuse
+    }
+
+    internal fun configureMixedIntegerBlockFastPath(enabled: Boolean) {
+        state.mixedIntegerBlockFastPath = enabled
     }
 
     /** Enable exact mandatory integer-row learning for subsequent finite conflicts. */
@@ -1433,6 +1437,8 @@ class PropagationSession private constructor(
             "learningIntegerSessions" to 1L,
             "learningIntegerDerived" to it.integerRowsDerived,
             "learningIntegerModelBlockSkips" to it.integerRowModelBlockSkips,
+            "learningIntegerMixedModelBlockSkips" to it.integerRowMixedModelBlockSkips,
+            "learningIntegerProbeSkips" to it.integerRowProbeSkips,
             "learningIntegerAdmissionDeclined" to it.integerRowAdmissionsDeclined,
             "learningIntegerAdmitted" to counts.getOrElse("learningIntegerAdmitted") { 0L },
             "learningIntegerConsumed" to counts.getOrElse("learningIntegerConsumed") { 0L },
@@ -1699,21 +1705,21 @@ class PropagationSession private constructor(
         return if (reportImplied) impliedSince(base) else PropagationResult.Implied.EMPTY
     }
 
-    private fun pushInt(v: Int, value: Long, reportImplied: Boolean = true): PropagationResult {
+    private fun pushInt(v: Int, value: Long, integerProbe: Boolean = false): PropagationResult {
         if (intPinnedSet[v] && intPinnedVal[v] == value) return PropagationResult.Implied.EMPTY
         val base = state.undoTop
         val pinned = applyDecision { state.setIntAsDecision(v, value) }
-        if (pinned == false) return revertAndUnsat(state.conflictLevels ?: emptyIntArray())
+        if (pinned == false) return revertAndUnsat(state.conflictLevels ?: emptyIntArray(), integerProbe)
         val conflict = if (pinned == null) null else {
             state.runToFixpoint(allFactors = false, cancellation = cancellation)
         }
-        if (conflict != null) return revertAndUnsat(conflict)
+        if (conflict != null) return revertAndUnsat(conflict, integerProbe)
         intPinnedSet[v] = true
         intPinnedVal[v] = value
         intPinnedLevel[v] = trail.size + 1
         trail.add(encInt(v))
         levelPush(state.mark())
-        return if (reportImplied) impliedSince(base) else PropagationResult.Implied.EMPTY
+        return if (integerProbe) PropagationResult.Implied.EMPTY else impliedSince(base)
     }
 
     private fun applyDecision(operation: () -> Boolean): Boolean? {
@@ -1730,7 +1736,7 @@ class PropagationSession private constructor(
     }
 
     // [levels] uses the failed push's level encoding, which the restore wipes.
-    private fun revertAndUnsat(levels: IntArray): PropagationResult.Unsat {
+    private fun revertAndUnsat(levels: IntArray, integerProbe: Boolean = false): PropagationResult.Unsat {
         // Must extract factors *before* restoring — restore wipes the seed + reason arrays.
         val factors = state.extractConflictFactors()
         // Analysis also runs before the restore, which rewinds the antecedents and trail it walks. A seed
@@ -1743,7 +1749,7 @@ class PropagationSession private constructor(
                 // does not index the general learned store), so seed 1UIP from them.
                 nativeReason != null -> state.conflictAnalyzer.analyzeConflictClause(nativeReason)
 
-                failingFid >= 0 -> state.conflictAnalyzer.analyze(failingFid)
+                failingFid >= 0 -> state.conflictAnalyzer.analyze(failingFid, integerProbe = integerProbe)
 
                 state.lastDecisionConflictVar >= 0 ->
                     state.conflictAnalyzer.analyzeDecisionConflict(state.lastDecisionConflictVar)

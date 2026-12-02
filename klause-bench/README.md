@@ -1469,7 +1469,10 @@ cloud node for it. A paired row runs all of its arms on one machine and comparis
 fresh A/B runs inside one job, so no comparison needs a fixed platform. Declare a tag
 only when the artifact itself is bound to a platform, as the Native executable of
 `lab/library-lp-native.json` is, or when the measurement is about that architecture,
-CPU family or SIMD level.
+CPU family or SIMD level. `bench.adapterResources` and `measurement=resources` need no
+`platform:linux` tag: the lab records them with GNU time on its own machine as well as
+on cloud workers. Its figures compare within a row, whose arms share a machine, and not
+between platforms. Do not copy the tag from an earlier experiment file.
 Canonical recipes pin `parallel=1`. Retain the actual iteration cgroup receipt:
 `cpus=1` and JVM `ActiveProcessorCount=1` describe the solver, while a parallel
 iteration shares its aggregate CPU/memory grant across CLI/JIT/harness processes.

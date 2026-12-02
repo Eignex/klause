@@ -39,8 +39,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     fun lastBumpIntVars(): IntArrayList = lastResolvent.bumpIntVars
 
     inline fun <T> withoutUnappliedIntegerRows(action: () -> T): T {
-        // With no source Booleans the fallback cannot trigger shared Boolean conflict analysis.
-        if (!state.integerRowLearning || state.problem.numBoolVars != 0 || state.historicalTableReasons) return action()
+        if (!state.integerRowLearning || state.historicalTableReasons) return action()
+        if (state.problem.numBoolVars != 0 && !state.mixedIntegerBlockFastPath) return action()
         val previous = withholdIntegerRows
         withholdIntegerRows = true
         return try {
@@ -133,7 +133,9 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     // The conflict level is the deepest level among the seed reason's literals, not `state.currentLevel`: that is
     // set over all of the failing factor's variables and can name a level no reason literal sits at, leaving 1UIP
     // without a pivot. Levelling is max-antecedent based, so nothing resolved in sits above it.
-    fun analyze(conflictFactorId: Int): AnalysisResult = boundedAnalysis {
+    fun analyze(conflictFactorId: Int): AnalysisResult = analyze(conflictFactorId, integerProbe = false)
+
+    fun analyze(conflictFactorId: Int, integerProbe: Boolean): AnalysisResult = boundedAnalysis {
         beginAnalysis()
         val factor = state.factorAt(conflictFactorId)
         state.arithmeticLearningTrace?.seedEndpoints(state.factorIntVars(conflictFactorId), state)
@@ -159,7 +161,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             it.support(family, FactorAttribution.Metric.EagerReasons, seedReason.size)
             it.remember(seedReason, family)
         }
-        return@boundedAnalysis analyzeFromSeed(seedReason, conflictLevelOf(seedReason), seedFactorId = conflictFactorId)
+        return@boundedAnalysis analyzeFromSeed(seedReason, conflictLevelOf(seedReason),
+            seedFactorId = conflictFactorId, integerProbe = integerProbe)
     }
 
     // Seeds from an external clause whose literals are all false, such as an LP Farkas certificate over bound
@@ -234,7 +237,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     // A failed PB resolution (unsupported reason or overflow) re-runs the conflict through the always-sound
     // clause resolvent. [seedFactorId] is -1 for an external clause seed.
-    private fun analyzeFromSeed(seedReason: IntArray, currentLevel: Int, seedFactorId: Int = -1): AnalysisResult {
+    private fun analyzeFromSeed(seedReason: IntArray, currentLevel: Int, seedFactorId: Int = -1,
+        integerProbe: Boolean = false): AnalysisResult {
         state.arithmeticLearningTrace?.record("analysis.seed", seedFactorId.toLong(), currentLevel.toLong())
         state.arithmeticLearningTrace?.clause("analysis.seed-clause", seedReason, state)
         if (currentLevel <= 0) {
@@ -256,12 +260,21 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                     if (!supported) state.arithmeticLearningTrace?.record("integer.decline.seed-source")
                 }
             }?.let {
-                if (withholdIntegerRows) {
-                    if (it.asserting && it.literals.isNotEmpty()) state.integerRowModelBlockSkips++
-                    null
-                } else {
-                    IntegerConflictLearner(state).learn(seedFactorId, currentLevel, it)
+                val probeKeepsClause = integerProbe && state.problem.numBoolVars == 0 && !state.historicalTableReasons
+                if (probeKeepsClause || (withholdIntegerRows && keepsModelBlockClause(seedReason, it))) {
+                    if (probeKeepsClause && state.work > state.workLimit) throw FinitePropagationInterrupted()
+                    if (it.asserting && it.literals.isNotEmpty()) {
+                        if (probeKeepsClause) {
+                            state.integerRowProbeSkips++
+                        } else {
+                            state.integerRowModelBlockSkips++
+                            if (state.problem.numBoolVars != 0) state.integerRowMixedModelBlockSkips++
+                        }
+                    }
+                    lastResolvent = clauseResolvent
+                    return it
                 }
+                IntegerConflictLearner(state).learn(seedFactorId, currentLevel, it)
             }
             if (fallback !is AnalysisResult.Learned) {
                 state.arithmeticLearningTrace?.record("integer.decline.no-clausal-fallback")
@@ -323,6 +336,21 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             state.arithmeticLearningTrace?.clause("analysis.clause-result", it.literals, state)
         }
         return result
+    }
+
+    private fun keepsModelBlockClause(seedReason: IntArray, fallback: AnalysisResult.Learned): Boolean {
+        val booleans = state.problem.numBoolVars
+        // The component publishes all-Boolean explanations and PB analysis requires a Boolean seed.
+        return booleans == 0 || (containsIntegerAtom(fallback.literals, booleans) &&
+            (pbResolvent == null || containsIntegerAtom(seedReason, booleans)))
+    }
+
+    private fun containsIntegerAtom(literals: IntArray, booleans: Int): Boolean {
+        for (literal in literals) {
+            state.checkFiniteWork()
+            if (Lit.variable(literal) >= booleans) return true
+        }
+        return false
     }
 
     private fun historicalTableResolution(seedReason: IntArray, currentLevel: Int): AnalysisResult {

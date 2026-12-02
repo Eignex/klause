@@ -141,18 +141,13 @@ class LinearAuthoritySemantics(private val source: SourceProofContext) : SourceS
  * Every numeric source constraint and the exact affine objective must be represented by this context;
  * omitted nonlinear constraints or rounded source correspondence do not acquire authority here.
  */
-fun SourceProofContext.withLinearAuthority(): SourceProofContext = SourceProofContext(
-    scope, coordinates, premises, objective.takeIf { affineObjectiveAvailable }, objectiveConstant,
-    LinearAggregateAuthoritySemantics(LinearAuthoritySemantics(this)), semantics,
-)
+fun SourceProofContext.withLinearAuthority(): SourceProofContext =
+    view(checker = LinearAggregateAuthoritySemantics(LinearAuthoritySemantics(this)))
 
 private class LinearAggregateAuthoritySemantics(delegate: SourceSemanticsChecker) :
     SourceSemanticsChecker by delegate, SourceIntegerAggregateSemantics
 
-internal fun SourceProofContext.atScope(scope: SourceScope): SourceProofContext = SourceProofContext(
-    scope, coordinates, premises, objective.takeIf { affineObjectiveAvailable }, objectiveConstant, semanticsChecker,
-    semantics,
-)
+internal fun SourceProofContext.atScope(scope: SourceScope): SourceProofContext = view(scope)
 
 internal fun SourceProofContext.linearCoordinatesSupported(): Boolean = coordinates.groupBy { it.kind }.values.all {
     it.map { coordinate -> coordinate.id }.sorted() == it.indices.toList()

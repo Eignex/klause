@@ -9,7 +9,6 @@ import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.model.PbOp
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.addExact
@@ -26,7 +25,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
 
     override fun separate(ctx: CutContext): List<Cut> {
         val cuts = ArrayList<Cut>()
-        val conflict = conflictGraph(ctx.problem).adjacency
+        val conflict by lazy(LazyThreadSafetyMode.NONE) { ConflictGraph(ctx.problem) }
         for (factor in ctx.problem.factors) {
             if (factor !is PseudoBoolean || !permitsLongPseudoBoolean(factor.constants) ||
                 factor.op != PbOp.LE
@@ -87,8 +86,8 @@ internal class KnapsackCoverSeparator : CutSeparator {
                     liftedCoeff.add(1L)
                 }
             }
-            if (b <= MAX_LIFT_CAP) {
-                val groupOf = cliquePartition(k, factor.literals, conflict)
+            if (b <= MAX_LIFT_CAP && coverCount < k) {
+                val groupOf = conflict.cliquePartition(factor.literals)
                 val nonCover = IntArrayList(k - coverCount)
                 for (i in 0 until k) if (!inCover[i]) nonCover.add(i)
                 val nonCoverOrder = argsortBy(nonCover.size) { left, right ->
@@ -127,26 +126,6 @@ internal class KnapsackCoverSeparator : CutSeparator {
     }
 
     // Ignoring cross-group conflicts keeps the lifting max an over-estimate, so the coefficients stay valid.
-    private fun cliquePartition(k: Int, literals: IntArray, conflict: MutableIntObjectMap<IntHashSet>): IntArray {
-        val vars = IntArray(k) { Lit.variable(literals[it]) }
-        fun adjacent(i: Int, j: Int): Boolean = conflict[vars[i]]?.contains(vars[j]) == true
-        val group = IntArray(k) { -1 }
-        var g = 0
-        for (i in 0 until k) {
-            if (group[i] != -1) continue
-            group[i] = g
-            val members = arrayListOf(i)
-            for (j in i + 1 until k) {
-                if (group[j] == -1 && members.all { adjacent(it, j) }) {
-                    group[j] = g
-                    members.add(j)
-                }
-            }
-            g++
-        }
-        return group
-    }
-
     // A DP over capacity, one clique group at a time so each group contributes at most one item.
     private fun gubKnapsackMax(
         lifted: IntArrayList,

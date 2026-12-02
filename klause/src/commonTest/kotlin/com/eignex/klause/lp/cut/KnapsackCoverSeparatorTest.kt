@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
@@ -56,5 +58,30 @@ class KnapsackCoverSeparatorTest {
         val cut = cuts.first()
         assertEquals(setOf(0, 1, 2), coverVarsOf(r, cut))
         assertEquals(1L, cut.rhs)
+    }
+
+    @Test
+    fun `lifting can combine conflicts from different source rows`() {
+        val (a, b, c) = posLits(3)
+        val p = Problem(
+            numBoolVars = 4,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf(
+                PseudoBoolean(longArrayOf(3, 3, 3, 2), posLits(4), PbOp.LE, 8L),
+                Cardinality(intArrayOf(a, b), min = 0, max = 1),
+                Clause(intArrayOf(Lit.negate(b), Lit.negate(c))),
+                PseudoBoolean(longArrayOf(1, 1), intArrayOf(a, c), PbOp.LE, 1L),
+            ),
+        )
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(boolWeights = longArrayOf(-1, -1, -1, -1))).build(session)
+        val sol = requireNotNull(RevisedSimplex(r.model).solve())
+
+        val cut = KnapsackCoverSeparator().separate(CutContext(p, r, sol.primal, session)).first()
+
+        assertEquals(setOf(0, 1, 2, 3), coverVarsOf(r, cut))
+        assertEquals(listOf(1L, 1L, 1L, 1L), cut.coeffs.toList())
+        assertEquals(2L, cut.rhs)
     }
 }

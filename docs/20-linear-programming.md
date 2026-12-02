@@ -660,6 +660,10 @@ the original row count, and root and node separation keep their round, depth, po
 and work allowances. The [portfolio](15-portfolio-scheduling.md#roles-and-the-mixed-roster)
 decides when the aggressive LP emphasis is seated.
 
+Implied-bound separation probes Boolean literals under the active root or node
+separation token. A stopped graph is discarded so a later invocation can retry.
+Only a completed implication graph is retained for reuse within the LP owner.
+
 The clique separator builds a signed conflict graph from binary clauses, at-most-one
 cardinalities and unit-weight pseudo-Boolean rows with an at-most-one side. Source
 row incidence supplies the justification for each conflict without expanding wide
@@ -669,6 +673,15 @@ literals first and checks every new pair against its source rows. Growth respect
 the cut mapper's proof allowance. A violated clique that crosses rows produces a
 global cut with those premises. Complemented literals contribute `1 − x`;
 when both polarities occur, their combined contribution is one.
+
+The knapsack cover separator lifts a minimal cover using disjoint cliques of
+positive literals. Source row incidence supplies conflicts from negative binary
+clauses and positive at-most-one rows. Terms enter the earliest compatible
+clique in row order. A common source row certifies all conflicts within a
+clique, and cliques that span source rows require a conflict for every pair.
+Wide at-most-one rows contribute one index entry per distinct member.
+The lifting calculation allows at most one term from each clique and ignores
+conflicts between cliques, so its maximum bounds the activity from above.
 
 The scheduling separator orders tasks by their LP midpoints and scans prefixes
 for each common release. For a subset with total energy `E`, release `r` and
@@ -732,13 +745,13 @@ An exact fallback retains its query's checked cut recipe and selected mask. A ch
 guidance bound survives a weaker exact fallback with its supporting cut families;
 only a stronger checked replacement changes that attribution.
 
-An opt-in absolute-tolerance envelope prepares MPS declarations and each stated row
-side widened by the captured absolute feasibility slack before lowering and separation.
+The MPS absolute-tolerance envelope prepares declarations and each stated row side
+widened by the captured absolute feasibility slack before lowering and separation.
 It preserves missing sides, exact integrality, indicator activation and the original
 objective. Relative feasibility tolerance is unsupported. Its working model requires
 exact deductions and exact leaf completion, so no second band enlarges the accepted set.
 Ordinary backtracking uses the numerical source's declared objective gap over those exact working bounds.
-Source publication still checks the original decimal source. Bound metadata identifies
+Source publication checks the captured source numbers. Bound metadata identifies
 the accepted-set envelope separately from nominal-source bounds; neither establishes
 independent proof validation. Exact source requests retain their original model.
 

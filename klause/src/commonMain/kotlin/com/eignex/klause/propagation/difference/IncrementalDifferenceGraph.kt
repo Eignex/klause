@@ -24,8 +24,8 @@ internal class IncrementalDifferenceGraph(
     private val source: IntArray,
     private val target: IntArray,
     private val weight: LongArray,
-    // Declared-range edges, all incident to the constant node. They stay in the system but only
-    // refreshZeroDistances walks them; walking them per head would make that node a hub.
+    // Declared-range edges are incident to the constant node. Per-head queries skip them to avoid
+    // making every head's search cross the hub.
     private val hub: BooleanArray = BooleanArray(source.size),
 ) {
     val numEdges: Int get() = source.size
@@ -70,12 +70,8 @@ internal class IncrementalDifferenceGraph(
     private val prevIn = LongArray(numNodes) { UNREACHABLE }
 
     init {
-        var maxAbs = 0L
-        for (w in weight) {
-            val a = if (w < 0L) -w else w
-            if (a > maxAbs) maxAbs = a
-        }
-        usable = numNodes > 0 && maxAbs <= weightRoom(numNodes)
+        val weightLimit = weightRoom(numNodes)
+        usable = numNodes > 0 && weight.all { it in -weightLimit..weightLimit }
         for (e in source.indices) adjStart[source[e] + 1]++
         for (v in 1..numNodes) adjStart[v] += adjStart[v - 1]
         val fill = adjStart.copyOf()
@@ -105,13 +101,14 @@ internal class IncrementalDifferenceGraph(
         val u = source[edge]
         val v = target[edge]
         active[edge] = true
-        if (potential[u] + weight[edge] - potential[v] >= 0L) return null
+        val decrease = potential[u] + weight[edge] - potential[v]
+        if (decrease >= 0L) return null
         touched.clear()
         touchedPotential.clear()
         queued.clear()
         heap.clear()
         settlements = 0
-        gamma[v] = potential[u] + weight[edge] - potential[v]
+        gamma[v] = decrease
         predEdge[v] = edge
         queued.add(v)
         heap.push(v, gamma[v])
@@ -121,6 +118,7 @@ internal class IncrementalDifferenceGraph(
             active[edge] = false
         }
         for (i in 0 until queued.size) gamma[queued[i]] = 0L
+        if (cycle == null && potential[u] < REBASE_BELOW) rebasePotentials()
         return cycle
     }
 
@@ -151,6 +149,30 @@ internal class IncrementalDifferenceGraph(
             }
         }
         return null
+    }
+
+    // Shortest distances from a virtual source with a zero edge to every vertex bound the fresh
+    // potentials by one simple path, even when retractions have left components at different offsets.
+    private fun rebasePotentials() {
+        val distance = gamma // Cleared repair scratch represents the virtual source's zero edges.
+        // The heap orders reduced distances against the fixed old potential.
+        for (v in potential.indices) heap.push(v, -potential[v])
+        while (!heap.isEmpty()) {
+            val u = heap.pop()
+            for (i in adjStart[u] until adjStart[u + 1]) {
+                val edge = adjEdge[i]
+                if (!active[edge]) continue
+                val v = target[edge]
+                val candidate = distance[u] + weight[edge]
+                if (candidate >= distance[v]) continue
+                distance[v] = candidate
+                heap.push(v, candidate - potential[v])
+            }
+        }
+        for (v in potential.indices) {
+            potential[v] = distance[v]
+            distance[v] = 0L
+        }
     }
 
     private fun cycleFrom(origin: Int): IntArray {
@@ -264,8 +286,10 @@ internal class IncrementalDifferenceGraph(
     internal companion object {
         const val UNREACHABLE: Long = Long.MAX_VALUE
 
-        // A potential stays within numNodes edge weights of zero; reduced weights and path lengths add a
-        // constant factor.
-        fun weightRoom(numNodes: Int): Long = Long.MAX_VALUE / (8L * (numNodes + 1).toLong())
+        // A repair lowers vertices by extending the tail potential along one simple path. A path costs
+        // at most MAX/8, so potentials stay above −3MAX/8 between assertions and −MAX/2 during repair.
+        private const val REBASE_BELOW = -Long.MAX_VALUE / 4
+
+        private fun weightRoom(numNodes: Int): Long = Long.MAX_VALUE / (8L * (numNodes + 1L))
     }
 }

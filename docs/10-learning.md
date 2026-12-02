@@ -370,10 +370,18 @@ boundary; eager arithmetic endpoints reconstruct that boundary from the bound jo
 Original and retained arithmetic rows can supply both conflict seeds and endpoint reasons.
 
 After a model is blocked at root, branch assertion keeps the clausal analysis when
-the sole native component cannot apply a backjump in that traversal. An integer
-component with no source Booleans or alternate table reasons omits the unused
-integer derivation in this scope. `learningIntegerModelBlockSkips` counts supported
-asserting seeds withheld there.
+the sole native component cannot apply a backjump in that traversal. The
+`satOptimized` and `selector-switch` optimization workers can omit a mixed integer
+derivation when the fallback includes a native integer atom, the seed cannot enter
+PB analysis and alternate table reasons are disabled.
+The native integer atom prevents the fallback from becoming a shared Boolean
+explanation. `learningIntegerModelBlockSkips` counts supported asserting seeds
+withheld there.
+
+Integer value probes in an integer-only session keep their completed clausal
+refutation and omit an arithmetic proof the caller cannot attach. The probe
+retains its native conflict levels and factors. This path requires alternate table
+reasons to be disabled and reports `learningIntegerProbeSkips`.
 
 `integerRowAdmission=false` keeps the enabled learner's integer decision naming,
 funded row derivations, mapped-target checks and native conflict selection. Attachment
@@ -462,6 +470,11 @@ cannot join the combination. A guarded row asserts only where its guard already 
 the native and mapped shared target. An inactive guard withholds arithmetic
 propagation, its activation wakes the row through a literal watch, and guard
 negations remain premises of every retained-row deduction and conflict.
+
+A compact retained row can certify once that its term widths and activity sums fit
+signed words throughout the owning session's root box. Its propagation then uses
+unchecked word activity with the same bound updates and reasons. Other rows keep
+checked word or arbitrary-precision propagation.
 
 Rows belong to the prepared session's coordinates and source factors. Assignment
 reconstruction does not authorize replaying a row in another preparation, assumption

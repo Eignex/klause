@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
+import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
@@ -19,6 +20,7 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
+import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
@@ -44,6 +46,65 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LinearSourceExecutionTest {
+    @Test
+    fun `ordinary presolve should find a witness for scaled integer rows within absolute tolerance`() {
+        fun tenth(numerator: Long) = SemanticRational.of(bigIntOf(numerator), bigIntOf(10))
+        val variables = List(3) { id ->
+            LinearSourceVariable("x" + id, true, SemanticRational.ZERO, SemanticRational.ofLong(10))
+        }
+        fun terms(vararg columns: Int) = columns.map { LinearSourceTerm(it, tenth(1)) }
+        val rows = listOf(
+            LinearSourceRow(terms(0, 1), lower = tenth(3)),
+            LinearSourceRow(terms(1, 2), lower = tenth(3)),
+            LinearSourceRow(terms(0, 2), lower = tenth(3)),
+            LinearSourceRow(terms(0, 1, 2), upper = tenth(4)),
+        )
+        val semantics = SourceSemantics(
+            SourceFormat.IR, floats = FloatSemantics.Continuous, feasibilityTolerance = SourceTolerance(tenth(1)),
+        ).resolve()
+        val source = LinearSourceProblem(variables, rows, semantics = semantics)
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(
+                SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.FIXED,
+            ),
+        )
+
+        val config = PresolveConfig.parse("off,+lp-harvest")
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation, finiteRequest = { shape ->
+            FiniteSolveRequest(
+                shape, FiniteEngine.FIXED, config, true, false, ExecutionControl.Never,
+                presolveBudget = PresolveBudget(8_000_000L), cores = 1, executionOptions = ExecutionOptions(),
+                randomSeed = 1L, defaultArms = 1, lpConfig = LpConfig.AUTO,
+                zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = NodeBudget(100),
+                solveBudgetMillis = null, allSolutions = false, solutionCap = null,
+                deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
+            )
+        }))
+
+        val outcome = assertNotNull(result.linearSource)
+        assertEquals(LinearSourceConclusion.SATISFIABLE, outcome.conclusion)
+        assertFalse(assertNotNull(outcome.incumbent).exact)
+    }
+
+    @Test
+    fun `an integer tolerance envelope should solve when its LP projection underflows`() {
+        val tiny = SemanticRational.of(BIG_ONE, parseBigInt("1" + "0".repeat(400)))
+        val source = LinearSourceProblem(
+            listOf(LinearSourceVariable("x", true, SemanticRational.ofLong(-1), SemanticRational.ONE)),
+            listOf(LinearSourceRow(listOf(LinearSourceTerm(0, tiny)), lower = SemanticRational.ZERO)),
+            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
+            SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
+                feasibilityTolerance = SourceTolerance(SemanticRational.of(BIG_ONE, bigIntOf(10)))).resolve(),
+        )
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(),
+            presolveConfig = PresolveConfig.NONE))
+
+        assertEquals(BigFraction.MINUS_ONE, assertNotNull(result.linearSource).incumbent?.objective)
+    }
+
     @Test
     fun `a fractional source objective should stop with a loose bound in original units`() {
         val source = LinearSourceProblem(
@@ -897,6 +958,26 @@ class LinearSourceExecutionTest {
             assertEquals(BigFraction.ZERO, witness.objective, bounds)
             assertTrue(witness.values[0] != BigFraction.ofLong(trigger), bounds)
         }
+    }
+
+    @Test
+    fun `finite MPS should retain an integer point within tolerance of a binary64 equality`() {
+        val source = assertNotNull(Mps.parse(
+            "ROWS\n N COST\n E BALANCE\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
+                " X COST 1 BALANCE 1\n Y BALANCE -0.2\n M1 'MARKER' 'INTEND'\n" +
+                "BOUNDS\n FX B X 1\n FX B Y 5\nENDATA\n",
+        ).toLinearSourceProblem())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(),
+            presolveConfig = PresolveConfig.NONE))
+
+        val outcome = assertNotNull(result.linearSource)
+        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
+        val witness = assertNotNull(outcome.incumbent)
+        assertEquals(listOf(BigFraction.ONE, BigFraction.ofLong(5)), witness.values)
+        assertFalse(witness.exact)
     }
 
     private fun openMpsResult(text: String): SourceExecutionResult {
