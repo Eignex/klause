@@ -113,7 +113,7 @@ object BacktrackCatalog {
     private fun lpArm(emphasis: LpEmphasis) = BacktrackRecipe("lp-${emphasis.name.lowercase()}") { seed, onEvent ->
         BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent).copy(
             lpConfig = LpConfig(emphasis),
-            lpAutomaticTiedVariable = emphasis == LpEmphasis.DEFAULT,
+            lpAutomaticVariableOrder = emphasis == LpEmphasis.DEFAULT,
         )
     }
 
