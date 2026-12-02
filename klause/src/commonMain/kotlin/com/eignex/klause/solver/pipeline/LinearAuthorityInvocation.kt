@@ -84,6 +84,7 @@ internal class LinearAuthorityInvocation(
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     proofLearning: SourceProofLearning = SourceProofLearning.Automatic,
     trailProofUnits: Boolean = false,
+    wholeLearnedRegionsOnly: Boolean = false,
     private val capacityBranchGuidance: Boolean = false,
 ) : AutoCloseable {
     init {
@@ -170,6 +171,7 @@ internal class LinearAuthorityInvocation(
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent, proofLearning = frontierProofLearning,
         nameLearnedBranches = nameLearnedBranches, trailLearnedUnits = nameLearnedBranches,
+        wholeLearnedRegionsOnly = wholeLearnedRegionsOnly,
         preferCapacityClosure = if (capacityBranchGuidance && guideIncumbent) ::preferCapacityClosure else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation || nameLearnedBranches) SearchAtomRegistry(

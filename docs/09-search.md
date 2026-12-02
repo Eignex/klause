@@ -246,13 +246,13 @@ scope are discarded before collecting source premises for implicit pins. A
 retained candidate records the cited premise identifiers. Its first applicable
 lookup pays to capture those premises and check the reduced scope. A successful
 check is reused on subsequent matches.
-The traversal closes a region that implies the retained scope. Two indexed
-sides keep an infeasibility proof visible when one integral bound is absent.
-The ordinary frontier checks a deferred unit in the original source scope when
+The mixed numerical companion closes only whole regions that imply the retained
+scope and indexes each proof by a single required bound side. Invocations that
+allow units index two sides so an infeasibility proof stays visible when one
+integral bound is absent. A deferred unit checks the original source scope when
 the missing bound matches an alternative of the selected fractional split. A
-successful check closes that child.
-The surviving child can close directly on a matching proof or reach a
-numerical query before an additional learned unit split applies.
+successful check closes that child. The surviving child can close on a matching
+proof or reach a numerical query before another unit applies.
 An infeasibility import applies independently of the incumbent and supplies
 coverage for the refuted region.
 

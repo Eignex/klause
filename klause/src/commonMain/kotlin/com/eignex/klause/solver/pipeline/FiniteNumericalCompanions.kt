@@ -238,7 +238,7 @@ internal class FiniteNumericalCompanions private constructor(
                 }, observeExternalIncumbents = true, sharedCompletions = completionSharing,
                 incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = repairGuidance,
                 gap = gap, useSourceGap = false, capacityBranchGuidance = guideCapacityClosures,
-                proofLearning = frontierProofLearning)
+                proofLearning = frontierProofLearning, wholeLearnedRegionsOnly = true)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null

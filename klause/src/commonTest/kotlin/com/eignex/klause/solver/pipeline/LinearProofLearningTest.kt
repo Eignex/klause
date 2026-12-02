@@ -143,6 +143,27 @@ class LinearProofLearningTest {
     }
 
     @Test
+    fun `whole region learning requires the anchored restrictions before closing`() {
+        val local = SourceProofContext(scope, setOf(x, y), mapOf(
+            "sum" to SourcePremise(SourceInequality(mapOf(x to one, y to one), zero)),
+        ))
+        val policy = learning(local, wholeRegionsOnly = true)
+        val partial = scope.condition.bound(x, one, upper = false)
+        val whole = partial.bound(y, zero, upper = false)
+        val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(one, SourceDerivation.Premise("sum")),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(x, upper = false)),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(y, upper = false)),
+        )))
+        policy.retain(SourceEvidence(scope.copy(condition = whole), SourceClaim.Refutation, proof))
+
+        assertNull(policy.find(partial) { null })
+        val match = assertNotNull(policy.find(whole) { null })
+        assertEquals(SourceEvidenceCheck.Checked,
+            SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence))
+    }
+
+    @Test
     fun `a deferred unit should check its source only when requested`() {
         val local = SourceProofContext(scope, setOf(x, y), mapOf(
             "lower" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
@@ -327,10 +348,10 @@ class LinearProofLearningTest {
     }
 
     private fun learning(
-        local: SourceProofContext, stop: ExecutionControl = ExecutionControl.Never,
+        local: SourceProofContext, stop: ExecutionControl = ExecutionControl.Never, wholeRegionsOnly: Boolean = false,
     ): LinearProofLearning {
         val funding = SourceLpFunding(1_000_000L, 1_000_000L).also { it.grant(1_000_000L) }
-        return LinearProofLearning(local, SourceLpBudget(funding = funding), funding, stop) {}
+        return LinearProofLearning(local, SourceLpBudget(funding = funding), funding, stop, wholeRegionsOnly) {}
     }
 
     @Test

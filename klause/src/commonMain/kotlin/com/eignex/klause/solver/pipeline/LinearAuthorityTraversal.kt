@@ -87,6 +87,7 @@ internal class LinearAuthorityTraversal(
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
     nameLearnedBranches: Boolean = false,
     private val trailLearnedUnits: Boolean = false,
+    wholeLearnedRegionsOnly: Boolean = false,
     private val preferCapacityClosure: ((SourceCoordinate) -> Boolean)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     private val learnedBranchNames =
@@ -133,7 +134,7 @@ internal class LinearAuthorityTraversal(
     private val learning = budget.funding?.takeIf {
         proofLearning != SourceProofLearning.Disabled && borrowedAuthority == null && refutations == null &&
             source.coordinates.any { it.kind == SourceCoordinate.Kind.Integer }
-    }?.let { LinearProofLearning(source, budget, it, cancellation, ::observe) }
+    }?.let { LinearProofLearning(source, budget, it, cancellation, wholeLearnedRegionsOnly, ::observe) }
 
     // A callback without an explicit request receives the full projection.
     private val feedback = if (useSupportBranching || onNumericalFeedback != null) {

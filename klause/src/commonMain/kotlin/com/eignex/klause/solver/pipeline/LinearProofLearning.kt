@@ -27,6 +27,7 @@ internal class LinearProofLearning(
     private val budget: SourceLpBudget,
     private val funding: SourceLpFunding,
     private val stop: ExecutionControl,
+    private val wholeRegionsOnly: Boolean = false,
     private val observe: (String) -> Unit,
 ) {
     internal sealed interface Offer
@@ -196,7 +197,7 @@ internal class LinearProofLearning(
             }
         }
         // Whole-region cutoffs must satisfy even a single anchor. An infeasibility unit may miss one.
-        if (kind == LearnedKind.SourceCutoff) return longArrayOf(first)
+        if (wholeRegionsOnly || kind == LearnedKind.SourceCutoff) return longArrayOf(first)
         return if (second == NO_BOUND_ANCHOR) longArrayOf(NO_BOUND_ANCHOR) else longArrayOf(first, second)
     }
 
@@ -205,7 +206,7 @@ internal class LinearProofLearning(
 
     fun offer(
         condition: SourceCondition, allowUnit: Boolean, deferUnits: Boolean, incumbent: () -> BigFraction?,
-    ): Offer? = recordMatchWork { findOffer(condition, allowUnit, deferUnits, incumbent) }
+    ): Offer? = recordMatchWork { findOffer(condition, allowUnit && !wholeRegionsOnly, deferUnits, incumbent) }
 
     private inline fun <T> recordMatchWork(block: () -> T): T {
         val before = spent
