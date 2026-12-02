@@ -311,8 +311,7 @@ internal class LinearAuthorityInvocation(
         if (seed.numIntVars !in 2..96 || coordinate.id !in 0 until seed.numIntVars || context.coordinateCount > 512 ||
             context.premiseCount > 4_096 || stop() || paused()
         ) return null
-        val upper = fractional + fractional > BigFraction.ONE
-        if (upper == (seed.exactIntValue(coordinate.id) == BIG_ONE)) return null
+        if (fractional + fractional > BigFraction.ONE || seed.exactIntValue(coordinate.id) != BIG_ONE) return null
         if (seed !== capacityBranchSeed) {
             if (capacityBranchAttempts == 2 || !funding.reserveAllocation(32L * seed.numIntVars)) return null
             val checking = stop or ExecutionControl { paused() || funding.paused }
@@ -334,7 +333,7 @@ internal class LinearAuthorityInvocation(
         }
         if (capacityBranchSupports?.connectsOppositeCapacity(coordinate.id) != true) return null
         consumeImport(seed)
-        return upper
+        return false
     }
 
     private fun advanceCapacity(): Boolean {

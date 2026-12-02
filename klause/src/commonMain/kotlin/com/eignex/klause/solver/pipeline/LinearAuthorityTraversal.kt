@@ -289,7 +289,7 @@ internal class LinearAuthorityTraversal(
                     if (aggregate.row != split.row) return ComponentResult.Indeterminate
                     val selected = if (aggregate.upper) split.below else split.above
                     selected.assertion = decision
-                    if (current.capacityGuided) selected.capacityGuided = true
+                    selected.capacityClosures = maxOf(selected.capacityClosures, current.capacityClosures)
                     path += context.decisionLevel to selected
                     return ComponentResult.Consistent
                 }
@@ -315,7 +315,7 @@ internal class LinearAuthorityTraversal(
             else -> return ComponentResult.Indeterminate
         }
         child.assertion = decision
-        if (current.capacityGuided) child.capacityGuided = true
+        child.capacityClosures = maxOf(child.capacityClosures, current.capacityClosures)
         path += context.decisionLevel to child
         return ComponentResult.Consistent
     }
@@ -592,7 +592,7 @@ internal class LinearAuthorityTraversal(
             }
             if (!reserveSplit()) return SearchNodeDisposition.Pause
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition)
-            if (capacityDirection != null && selected.second.isZero) {
+            if (capacityDirection != null && selected.second.isZero && current.capacityClosures < 2) {
                 val value = result.fractional.firstOrNull { it.first == selected.first }?.second
                 current.capacityUpper = value?.let { capacityDirection.invoke(selected.first, it) }
             }
@@ -622,7 +622,7 @@ internal class LinearAuthorityTraversal(
     }
 
     private fun offerWitness(sample: Sample) {
-        if (current.capacityGuided) sample.capacityBranchWitness = true
+        if (current.capacityClosures > 0) sample.capacityBranchWitness = true
         onIncumbent(sample)
     }
 
@@ -644,8 +644,8 @@ internal class LinearAuthorityTraversal(
         val preferred = current.capacityUpper?.takeIf { it != ordinaryUpper }
         if (preferred != null) {
             val guided = if (preferred) split.above else split.below
-            if (!guided.capacityGuided) observe("numericalCapacityGuidedBranches")
-            guided.capacityGuided = true
+            if (guided.capacityClosures <= current.capacityClosures) observe("numericalCapacityGuidedBranches")
+            guided.capacityClosures = maxOf(guided.capacityClosures, current.capacityClosures + 1)
         }
         val preferUpper = preferred ?: ordinaryUpper
         if (propagateRefutations) {
@@ -798,7 +798,7 @@ private class CoverageNode(val condition: SourceCondition) {
     var checkedCutoff: SourceBoundImport? = null
     var pending: Boolean = false
     var capacityUpper: Boolean? = null
-    var capacityGuided = false
+    var capacityClosures = 0
     var partialBound: SourceEvidence? = null
     var partialCutFamilies: Set<CutFamily> = emptySet()
     var coveredCutFamilies: Set<CutFamily> = emptySet()
