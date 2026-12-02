@@ -290,6 +290,9 @@ internal class RevisedSimplex(
     )
 
     private val basicValueCache = SimplexBasicValues()
+    private var retainedBasicHeadings: IntArray? = null
+    private var retainedBasicBoxed = false
+    private var pendingPopRefresh: PopBasicRefresh? = null
     private var pendingProbeValues = false
 
     private val work = solveControl.work
@@ -1590,10 +1593,17 @@ internal class RevisedSimplex(
             solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
         )
         hasImportedParentValues = seeded && useCached
-        return when (dualPhase.run(
-            model, numerical, enforced, progress, finiteLower, finiteUpper, rowCols, rowVals, useCached,
-            objectiveCostColumn() == NO_OBJECTIVE_COST,
-        )) {
+        pendingPopRefresh = inspectPoppedBasicValues(kept)
+        val phaseResult = try {
+            dualPhase.run(
+                model, numerical, enforced, progress, finiteLower, finiteUpper, rowCols, rowVals, useCached,
+                objectiveCostColumn() == NO_OBJECTIVE_COST,
+            )
+        } finally {
+            pendingPopRefresh?.skip()
+            pendingPopRefresh = null
+        }
+        return when (phaseResult) {
             DualPhaseResult.OPTIMAL -> if (progress.dualCarriedPricingUsed) finishCarriedDual(beta, progress)
             else optimal(beta)
             DualPhaseResult.RESTART -> restartDual(enforced, progress)
@@ -1608,7 +1618,7 @@ internal class RevisedSimplex(
                 infeasibleRow = dualPhase.infeasibleRow
                 infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, pivotEtaVec[it]) }
                 basisLifecycle.kept = true
-                basicValueCache.retain(model, numerical, status, beta)
+                retainObservedBasicValues(beta)
                 solvedExactState = model.exactState
                 stopped(LpFloatTermination.INFEASIBLE_CANDIDATE)
             }
@@ -1616,6 +1626,47 @@ internal class RevisedSimplex(
                 checkNotNull(dualPhase.termination), if (dualPhase.publishStoppedBound) boundOnly(beta) else null,
             )
         }
+    }
+
+    private fun retainObservedBasicValues(beta: DoubleArray, primalOnly: Boolean = false) {
+        basicValueCache.retain(model, numerical, status, beta, primalOnly)
+        if (model.exactState == null) return
+        retainedBasicHeadings = retainedBasicHeadings?.also { basicVar.copyInto(it) } ?: basicVar.copyOf()
+        retainedBasicBoxed = artificialBounds.active
+    }
+
+    private fun inspectPoppedBasicValues(kept: Boolean): PopBasicRefresh? {
+        val previous = basicValueCache.model ?: return null
+        val previousNumerical = basicValueCache.numerical ?: return null
+        val previousStatus = basicValueCache.status ?: return null
+        val previousValues = basicValueCache.values ?: return null
+        val before = previous.exactState ?: return null
+        val after = model.exactState ?: return null
+        if (before.popRevision == after.popRevision) return null
+        val sameHeadings = retainedBasicHeadings.contentEquals(basicVar)
+        val sameScale = numerical.columnExponents.contentEquals(previousNumerical.columnExponents) &&
+            numerical.rowExponents.contentEquals(previousNumerical.rowExponents)
+        val sameMatrix = before.sameMatrix(after)
+        val sameRegions = before.baseModel === after.baseModel ||
+            ((0 until n).all { previous.exactShift(it) == model.exactShift(it) } &&
+                (0 until m).all { previous.exactRhs(it) == model.exactRhs(it) })
+        val real = !retainedBasicBoxed && !artificialBounds.active
+        var changedSeats = 0
+        var changedStatuses = 0
+        if (sameHeadings && real) {
+            for (column in status.indices) {
+                if (status[column] == VarStatus.BASIC) continue
+                val oldSeat = seat(previousNumerical, previousStatus[column], column)
+                val newSeat = seat(numerical, status[column], column)
+                if (oldSeat != newSeat) changedSeats++
+                if (previousStatus[column] != status[column]) changedStatuses++
+            }
+        }
+        return PopBasicRefresh(
+            before.depth, after.depth, kept, real, sameHeadings, sameScale, sameMatrix, sameRegions,
+            basicValueCache.primalOnly, changedSeats.takeIf { sameHeadings && real } ?: -1,
+            changedStatuses.takeIf { sameHeadings && real } ?: -1, previousValues, feasibilityTolerance,
+        )
     }
 
     @Suppress("ReturnCount")
@@ -1975,7 +2026,7 @@ internal class RevisedSimplex(
     ) {
         basisLifecycle.kept = true
         solvedExactState = model.exactState
-        basicValueCache.retain(model, numerical, status, beta)
+        retainObservedBasicValues(beta)
         val obj = objectiveAt(beta)
         val primal = sourcePrimalPoint(beta)
         val basis = Basis(basicVar.copyOf(), status.copyOf(), captureEligible = basisCaptureEligible)
@@ -2183,6 +2234,8 @@ internal class RevisedSimplex(
             !seats.contentEquals(parent.status)
         ) return
         basicValueCache.seed(point, source, values, seats)
+        retainedBasicHeadings = basis.basicVars.copyOf()
+        retainedBasicBoxed = false
         pendingProbeValues = true
     }
 
@@ -2495,8 +2548,16 @@ internal class RevisedSimplex(
     }
 
     private fun basicValues(out: DoubleArray): DoubleArray {
+        val observer = pendingPopRefresh
+        pendingPopRefresh = null
+        val started = observer?.let { TimeSource.Monotonic.markNow() }
         adjustedRhs(basicRhs)
-        return ftranDense(basicRhs, out, rhsVec)
+        val rhsNanos = started?.elapsedNow()?.inWholeNanoseconds ?: 0L
+        val result = ftranDense(basicRhs, out, rhsVec)
+        if (observer != null && started != null) {
+            observer.compare(result, rhsNanos, started.elapsedNow().inWholeNanoseconds - rhsNanos)
+        }
+        return result
     }
 
     private fun primalFeasible(beta: DoubleArray): Boolean {
@@ -2521,7 +2582,7 @@ internal class RevisedSimplex(
                         infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, workspace.phaseOneDuals[it]) }
                         solvedExactState = model.exactState
                         basisLifecycle.kept = true
-                        basicValueCache.retain(model, numerical, status, workspace.phaseOneBeta)
+                        retainObservedBasicValues(workspace.phaseOneBeta)
                     }
                     IterationResult.FAILED
                 }
@@ -2598,7 +2659,7 @@ internal class RevisedSimplex(
             PrimalPhaseResult.RESTART, PrimalPhaseResult.BASIS_CHANGED -> restartPrimal(progress)
             PrimalPhaseResult.UNBOUNDED -> {
                 basisLifecycle.kept = true
-                basicValueCache.retain(model, numerical, status, beta, primalOnly = true)
+                retainObservedBasicValues(beta, primalOnly = true)
                 solvedExactState = model.exactState
                 stopped(LpFloatTermination.UNBOUNDED_CANDIDATE)
             }
