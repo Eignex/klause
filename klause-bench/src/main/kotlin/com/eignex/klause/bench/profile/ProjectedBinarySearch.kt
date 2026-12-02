@@ -10,24 +10,27 @@ internal class ProjectedBinarySearch(
     private val radius: Int,
     rows: List<SourceInequality>,
     estimates: List<SourceInequality>,
+    private val refutedFlips: IntArray,
     private val stop: ExecutionControl,
-    private val charge: (Long, Long) -> Unit,
+    private val charge: (Long, Long) -> Boolean,
 ) {
     private data class ScoringRow(val initial: Double, val changes: DoubleArray, val estimate: Boolean)
     private data class Pose(val flips: Long, val values: DoubleArray, val violations: Int,
-        val loss: Double, val objective: Double)
-    private val ordering = compareBy<Pose>({ it.violations }, { it.loss }, { it.objective }, { it.flips })
+        val loss: Double, val previousFailures: Int, val objective: Double)
+    private val ordering = compareBy<Pose>(
+        { it.violations }, { it.loss }, { it.previousFailures }, { it.objective }, { it.flips },
+    )
     private val scoring = rows.map { scoring(it, false) } + estimates.map { scoring(it, true) }
     private val exactRows = rows
     private val fixed = rows.fold(0L) { mask, row -> mask or fixedBit(row) }
 
     init {
-        require(center.length in 1..63 && radius in 1..center.length)
+        require(center.length in 1..63 && radius in 1..center.length && refutedFlips.size == center.length)
     }
 
     fun next(preferredDistance: Int, excluded: Set<String>): String? {
         if (scoring.any { !it.initial.isFinite() || it.changes.any { value -> !value.isFinite() } }) return null
-        val initial = score(0L, scoring.map { it.initial }.toDoubleArray())
+        val initial = score(0L, scoring.map { it.initial }.toDoubleArray(), 0)
         var retained = listOf(initial)
         var backup: Pose? = null
         for (distance in 1..radius) {
@@ -38,9 +41,9 @@ internal class ProjectedBinarySearch(
                     if (stop()) return null
                     val bit = 1L shl id
                     if ((base.flips or fixed) and bit != 0L || !seen.add(base.flips or bit)) continue
-                    charge(8L * (scoring.size + 1), 96L + 8L * scoring.size)
+                    if (!charge(8L * (scoring.size + 1), 96L + 8L * scoring.size)) return null
                     val values = DoubleArray(scoring.size) { i -> base.values[i] + scoring[i].changes[id] }
-                    candidates += score(base.flips or bit, values)
+                    candidates += score(base.flips or bit, values, base.previousFailures + refutedFlips[id])
                 }
             }
             retained = candidates.sortedWith(ordering).take(24)
@@ -83,7 +86,7 @@ internal class ProjectedBinarySearch(
         return ScoringRow(initial / scale, changes, false)
     }
 
-    private fun score(flips: Long, values: DoubleArray): Pose {
+    private fun score(flips: Long, values: DoubleArray, previousFailures: Int): Pose {
         var violations = 0
         var loss = 0.0
         var objective = Double.NEGATIVE_INFINITY
@@ -95,7 +98,7 @@ internal class ProjectedBinarySearch(
                 loss += value
             }
         }
-        return Pose(flips, values, violations, loss, objective)
+        return Pose(flips, values, violations, loss, previousFailures, objective)
     }
 
     private fun bits(flips: Long): String = buildString(center.length) {
@@ -106,8 +109,7 @@ internal class ProjectedBinarySearch(
 
     private fun satisfies(bits: String): Boolean = exactRows.all { row ->
         val coefficients = row.coefficients
-        charge(16L * (coefficients.size + 1), 0)
-        if (stop()) return false
+        if (stop() || !charge(16L * (coefficients.size + 1), 0)) return false
         val activity = coefficients.entries.fold(BigFraction.ZERO) { sum, (coordinate, coefficient) ->
             if (bits[coordinate.id] == '1') sum + coefficient else sum
         }

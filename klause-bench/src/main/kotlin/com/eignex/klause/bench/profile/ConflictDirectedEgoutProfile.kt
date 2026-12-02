@@ -79,10 +79,12 @@ internal object ConflictDirectedEgoutProfile {
         Nearest("bound-directed"),
         Predicted("predicted-objective"),
         SeededPrediction("initial-binary-projection"),
-        BinaryCandidates("binary-candidates");
+        BinaryCandidates("binary-candidates"),
+        DiversifiedCandidates("diversified-candidates");
 
         val ranksObjective: Boolean get() = this == Predicted || seedsProjection
-        val seedsProjection: Boolean get() = this == SeededPrediction || this == BinaryCandidates
+        val seedsProjection: Boolean get() = this == SeededPrediction || searchesBinary
+        val searchesBinary: Boolean get() = this == BinaryCandidates || this == DiversifiedCandidates
     }
 
     @JvmStatic
@@ -94,6 +96,7 @@ internal object ConflictDirectedEgoutProfile {
             "predicted-objective" -> listOf(Strategy.Nearest, Strategy.Predicted)
             "initial-binary-projection" -> listOf(Strategy.Predicted, Strategy.SeededPrediction)
             "binary-candidates" -> listOf(Strategy.SeededPrediction, Strategy.BinaryCandidates)
+            "diversified-candidates" -> listOf(Strategy.BinaryCandidates, Strategy.DiversifiedCandidates)
             else -> error("unknown replay strategy")
         }
         configureLabPaths()
@@ -259,6 +262,7 @@ internal object ConflictDirectedEgoutProfile {
             val objectiveBound = strategy != Strategy.Refutation
             var pose = suppliedPose ?: CENTER
             val tried = hashSetOf<String>()
+            val refutedFlips = IntArray(CENTER.length)
             val maximum = if (suppliedPose == null) MAX_POSES else 1
             repeat(maximum) { round ->
                 if (checking()) return
@@ -291,10 +295,13 @@ internal object ConflictDirectedEgoutProfile {
                 nextRows["feedback/$round"] = SourcePremise(cut)
                 if (round + 1 == maximum || checking()) return
                 if (strategy.ranksObjective && proof.derivation is LinearPinnedObjective) estimate(round, cut)
+                if (strategy == Strategy.DiversifiedCandidates && proof.claim == SourceClaim.Refutation) {
+                    for (id in CENTER.indices) if (pose[id] != CENTER[id]) refutedFlips[id]++
+                }
                 val ranked = strategy.ranksObjective && leastEstimate != null
-                pose = if (strategy == Strategy.BinaryCandidates) {
+                pose = if (strategy.searchesBinary) {
                     val search = ProjectedBinarySearch(CENTER, 6, nextRows.values.map { it.inequality },
-                        estimates.values.map { it.inequality }, checking, ::chargePreparation)
+                        estimates.values.map { it.inequality }, refutedFlips, checking, ::spendPreparation)
                     search.next(1 + (round + 1) % 6, tried) ?: run {
                         disposition = "no-binary-proposal"
                         return
@@ -304,6 +311,12 @@ internal object ConflictDirectedEgoutProfile {
                     choice.ints.joinToString("")
                 }
             }
+        }
+
+        private fun spendPreparation(work: Long, allocation: Long): Boolean {
+            if (checking() || work >= funding.availableWork || allocation >= funding.remainingAllocation) return false
+            chargePreparation(work, allocation)
+            return true
         }
 
         private fun chargePreparation(work: Long, allocation: Long) {
