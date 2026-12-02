@@ -64,21 +64,24 @@ private object RectEulerWitnessLab : BenchSuite by KlauseLabSuite {
         val check = RectEulerPointCheck(context, source, data, compiler)
         val diagnostics = context.outputDirectory.resolve("report/cli.stderr")
         val offered = Files.newBufferedReader(diagnostics).useLines { lines ->
-            lines.mapNotNull { CONNECTED.matchEntire(it)?.groupValues?.get(1)?.toLongOrNull() }.toSet()
+            lines.mapNotNull { CONNECTED.matchEntire(it)?.destructured?.let { (worker, score) ->
+                score.toLongOrNull()?.let { worker to it }
+            } }.toSet()
         }
         val canonical = (details["attribution"] as? JsonArray).orEmpty().mapNotNull { event ->
             val point = event.jsonObject
-            point["exactObjective"]?.jsonPrimitive?.content?.toLongOrNull()?.takeIf {
-                point["label"]?.jsonPrimitive?.content?.startsWith("alns/") == true && it in offered
-            }
+            val worker = point["label"]?.jsonPrimitive?.content ?: return@mapNotNull null
+            point["exactObjective"]?.jsonPrimitive?.content?.toLongOrNull()
+                ?.let { worker to it }?.takeIf { it in offered }
         }.toSet()
+        val scores = canonical.mapTo(HashSet()) { it.second }
         val points = linkedMapOf<Long, String>()
         if (canonical.isNotEmpty()) Files.newBufferedReader(stdout).useLines { lines ->
             var score: Long? = null
             val witness = ArrayList<String>()
             for (line in lines) {
                 if (line.startsWith("% objective=")) {
-                    score = line.substringAfter("=").trim().toLongOrNull()?.takeIf { it in canonical }
+                    score = line.substringAfter("=").trim().toLongOrNull()?.takeIf { it in scores }
                     witness.clear()
                 } else if (line.trim() == "----------") {
                     score?.let { points[it] = witness.joinToString("\n") }
@@ -91,16 +94,20 @@ private object RectEulerWitnessLab : BenchSuite by KlauseLabSuite {
         return buildJsonObject {
             put("first", check.point("first", first, OBJECTIVE.find(first)?.groupValues?.get(1)?.toLongOrNull()))
             put("final", check.point("final", final, details["exactObjective"]?.jsonPrimitive?.content?.toLongOrNull()))
-            put("connectedWorkerPoints", JsonArray(offered.map(::JsonPrimitive)))
-            put("connected", JsonArray(canonical.map { score ->
-                check.point("connected-$score", points[score].orEmpty(), score)
+            put("connectedWorkerPoints", JsonArray(offered.map { (worker, score) -> buildJsonObject {
+                put("worker", worker)
+                put("objective", score)
+            } }))
+            put("connected", JsonArray(canonical.map { (worker, score) ->
+                JsonObject(check.point("connected-$score", points[score].orEmpty(), score) +
+                    ("worker" to JsonPrimitive(worker)))
             }))
         }
     }
 }
 
 private val OBJECTIVE = Regex("(?m)^_objective\\s*=\\s*(-?\\d+);\\s*$")
-private val CONNECTED = Regex("""% \[\d+ ms] alns/\S+ connected Diffn incumbent (-?\d+) axis=\d+ rectangles=\d+""")
+private val CONNECTED = Regex("""% \[\d+ ms] (alns/\S+) connected Diffn incumbent (-?\d+) axis=\d+ rectangles=\d+""")
 
 private class RectEulerPointCheck(
     private val context: BenchContext,
