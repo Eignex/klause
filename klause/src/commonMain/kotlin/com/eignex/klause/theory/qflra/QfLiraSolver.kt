@@ -1671,6 +1671,7 @@ class ExactLiraSearchComponent internal constructor(
             candidate = checkNotNull(retainedLpPoint).take(model.numRealVars)
             dirty = false
             observeCompleteStage("LP_SOURCE_POINT_RECHECK")
+            observeStrictMargin("SOURCE_REUSE", retainedLpPoint)
             if (unassignedBooleans > 0) capturePointHints(checkNotNull(candidate), context)
             else captureCompleteWitness(candidate)
             return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
@@ -1701,6 +1702,7 @@ class ExactLiraSearchComponent internal constructor(
             candidate = retained.take(model.numRealVars + model.numIntVars)
             dirty = false
             observeCompleteStage("LP_POINT_RECHECK")
+            observeStrictMargin("ASSERTED_REUSE", retained)
             if (bools.any { it == UNASSIGNED }) capturePointHints(checkNotNull(candidate), context)
             else captureCompleteWitness(candidate)
             return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
@@ -1799,9 +1801,23 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun solvePrimaryLp(claim: LpClaim) =
-        lp.solve(sparsePointRecovery = true, claim = claim).also {
+        lp.solve(sparsePointRecovery = true, claim = claim).also { result ->
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
+            observeStrictMargin("SOLVE_" + claim.name, result?.exactPrimal)
         }
+
+    private fun observeStrictMargin(stage: String, point: List<BigFraction>?) {
+        if (!completeTraversalObserved || !system.usesStrictMargin) return
+        val margin = point?.getOrNull(model.numRealVars)
+        val category = when {
+            margin == null -> "MISSING"
+            margin == BigFraction.ONE -> "UNIT"
+            margin.isZero -> "ZERO"
+            margin.signum() > 0 -> "INTERIOR"
+            else -> "INVALID"
+        }
+        observeCompleteStage("STRICT_MARGIN_" + stage + "_" + category)
+    }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
         val difference = integerDifference ?: return null
