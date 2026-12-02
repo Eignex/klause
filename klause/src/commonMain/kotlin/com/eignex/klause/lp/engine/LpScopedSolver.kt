@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.monotonicNanos
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
@@ -276,6 +277,7 @@ internal class LpScopedSolver(
             return it
         }
         val attempt = solveFloat(warm, token) ?: return null
+        val certificateStarted = monotonicNanos()
         val certified = certifyLpResult(
             requireNotNull(state.ownerWorkingModel()),
             attempt.first,
@@ -302,6 +304,7 @@ internal class LpScopedSolver(
             reconstructionLimits = context.reconstructionLimits,
             basisLimits = context.basisLimits,
         )
+        println("LP_REDUCED_CERT depth=${state.depth} claim=$claim nanos=${monotonicNanos() - certificateStarted}")
         if (token()) return null
         lastResult = certified
         return certified
@@ -411,6 +414,8 @@ internal class LpScopedSolver(
         val previous = solver
         if (!prepare(token)) return null
         val current = requireNotNull(solver)
+        val numerical = current as? RevisedSimplex
+        val scan = numerical?.let { ReducedCostScanObservation() }
         var failure: Throwable? = null
         var solveStarted = false
         val result = try {
@@ -421,6 +426,8 @@ internal class LpScopedSolver(
                     LpFloatAllowance(workLimit, iterationLimit)
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
+                numerical?.reducedCostScanObservation = scan
+                val started = monotonicNanos()
                 when {
                     warm == null -> current.resolveBounds(queryAllowance)
                     allowance != null && current is PersistentLpSolver ->
@@ -428,11 +435,18 @@ internal class LpScopedSolver(
                     else -> current.solve(warm)
                 }.also {
                     lastFloatTermination = current.lastTermination
+                    val elapsed = monotonicNanos() - started
+                    if (scan != null) {
+                        println("LP_REDUCED_SCAN depth=${state.depth} nanos=$elapsed pivots=${current.lastMetrics.pivots}" +
+                            " work=${current.lastMetrics.workOps} ${scan.opening.fields("opening")}" +
+                            " ${scan.terminal.fields("terminal")}")
+                    }
                 }
             } catch (primary: Throwable) {
                 failure = primary
                 throw primary
             } finally {
+                numerical?.reducedCostScanObservation = null
                 completeSolveCompletion(current, failure, solveStarted)
             }
         } catch (primary: Throwable) {

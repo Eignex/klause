@@ -16,6 +16,7 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.monotonicNanos
 import com.eignex.klause.util.pollStop
 import com.eignex.koblas.DenseVector
 import com.eignex.koblas.SparseMatrix
@@ -23,6 +24,35 @@ import com.eignex.koblas.koblas
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.time.TimeSource
+
+internal class ReducedCostScanObservation {
+    val opening = Scan()
+    val terminal = Scan()
+
+    class Scan {
+        var calls = 0
+        var nanos = 0L
+        var work = 0L
+        var zeroDualSingleCostCalls = 0
+        var zeroDualSingleCostNanos = 0L
+        var zeroDualSingleCostWork = 0L
+
+        fun record(nanos: Long, work: Long, zeroDualSingleCost: Boolean) {
+            calls++
+            this.nanos += nanos
+            this.work += work
+            if (zeroDualSingleCost) {
+                zeroDualSingleCostCalls++
+                zeroDualSingleCostNanos += nanos
+                zeroDualSingleCostWork += work
+            }
+        }
+
+        fun fields(prefix: String): String = "$prefix.calls=$calls $prefix.nanos=$nanos $prefix.work=$work" +
+            " $prefix.zeroCalls=$zeroDualSingleCostCalls $prefix.zeroNanos=$zeroDualSingleCostNanos" +
+            " $prefix.zeroWork=$zeroDualSingleCostWork"
+    }
+}
 
 // Double-precision guides only; the authoritative bound comes from exact certification of [basis].
 internal class FloatLpResult(
@@ -1757,7 +1787,22 @@ internal class RevisedSimplex(
 
     private fun dualFeasible(): Boolean = checkDualFeasibility(duals(), 0, numVars, terminalPricing = false)
 
+    var reducedCostScanObservation: ReducedCostScanObservation? = null
+
     private fun checkDualFeasibility(y: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
+        val observer = reducedCostScanObservation ?: return scanDualFeasibility(y, start, end, terminalPricing)
+        val before = work.ops
+        val started = monotonicNanos()
+        val feasible = scanDualFeasibility(y, start, end, terminalPricing)
+        val elapsed = monotonicNanos() - started
+        val column = objectiveCostColumn()
+        val zeroDualSingleCost = column >= 0 && status[column] != VarStatus.BASIC && y.all { it == 0.0 }
+        val scan = if (terminalPricing) observer.terminal else observer.opening
+        scan.record(elapsed, work.ops - before, zeroDualSingleCost)
+        return feasible
+    }
+
+    private fun scanDualFeasibility(y: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
         for (j in start until end) {
             if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
             val reduced = cost(j) - dotColumn(y, j)
