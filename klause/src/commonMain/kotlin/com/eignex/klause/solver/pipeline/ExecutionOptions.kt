@@ -173,6 +173,12 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         val sourceCapacityExchanges: ExecutionOption<Boolean> =
             ExecutionOption("source-capacity-exchanges", ValueKind.BOOLEAN)
 
+        internal val numericalCapacityExchanges: ExecutionOption<Boolean> =
+            ExecutionOption("numerical-capacity-exchanges", ValueKind.BOOLEAN)
+
+        internal val jointCapacityExchanges: ExecutionOption<Boolean> =
+            ExecutionOption("joint-capacity-exchanges", ValueKind.BOOLEAN)
+
         /** Opt-in advisory integer center steps within the existing joint repair allowance. */
         val sourceRefutationCenterStep: ExecutionOption<Boolean> =
             ExecutionOption("source-refutation-center-step", ValueKind.BOOLEAN)
@@ -647,7 +653,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 presolveProbePerVar, presolveProbeTotal,
                 nodeLimit, openWorkLimit, sourceLpWorkLimit, sourceLpAllocationLimit, sourceLpOperations, sourceCuts,
                 sourcePointCuts, sourceCutBranching, sourceAggregateCuts, sourceIncumbentCompletion,
-                sourceCapacityExchanges, sourceRefutationCenterStep,
+                sourceCapacityExchanges, numericalCapacityExchanges, jointCapacityExchanges, sourceRefutationCenterStep,
                 sourceRefutationReuse,
                 sourceRefutationPropagation,
                 nraWorkLimit, nraDenseCoefficients, nraMatrixCells, niaCandidates, niaMoves,

@@ -111,6 +111,8 @@ data class TheoryParams(
     val sourceRefutationCenterStep: Boolean = false,
     /** Compose checked capacity exchanges around a received finite binary incumbent. */
     val sourceCapacityExchanges: Boolean = false,
+    val numericalCapacityExchanges: Boolean = true,
+    val jointCapacityExchanges: Boolean = true,
 ) {
     init {
         require(!sourceRefutationResolution) { "source-refutation-resolution has been removed" }

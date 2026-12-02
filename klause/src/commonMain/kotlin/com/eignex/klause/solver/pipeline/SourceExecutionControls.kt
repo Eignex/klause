@@ -222,6 +222,8 @@ private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionRead
     sourceIncumbentCompletion = reader[ExecutionOption.sourceIncumbentCompletion]
         ?: sourceIncumbentCompletion,
     sourceCapacityExchanges = reader[ExecutionOption.sourceCapacityExchanges] ?: sourceCapacityExchanges,
+    numericalCapacityExchanges = reader[ExecutionOption.numericalCapacityExchanges] ?: numericalCapacityExchanges,
+    jointCapacityExchanges = reader[ExecutionOption.jointCapacityExchanges] ?: jointCapacityExchanges,
     sourceRefutationCenterStep = reader[ExecutionOption.sourceRefutationCenterStep]
         ?: sourceRefutationCenterStep,
     sourceRefutationReuse = reader[ExecutionOption.sourceRefutationReuse] ?: sourceRefutationReuse,
@@ -277,4 +279,5 @@ private fun ExecutionOptions.withoutSourceCompanionControls(): ExecutionOptions 
     "source-cuts", "source-point-cuts", "source-cut-branching", "source-aggregate-cuts",
     "source-refutation-reuse", "source-refutation-propagation",
     "source-incumbent-completion", "source-capacity-exchanges", "source-refutation-center-step",
+    "numerical-capacity-exchanges", "joint-capacity-exchanges",
 )
