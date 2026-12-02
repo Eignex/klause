@@ -517,7 +517,9 @@ completion.
 approximate incumbent's Boolean and finite integer coordinates as advisory pins, with
 approximate real coordinates guiding rational reconstruction without authority.
 One scope construction applies all discrete pins and retains the receiving bounds
-and integer rows. A reconstructed point must satisfy every active affine row exactly.
+and integer rows. One completion owner can retain the unconditional affine row
+layout for repeated poses on the same source. Each pose still binds its own pins
+and receiving restrictions. A reconstructed point must satisfy every active affine row exactly.
 When it fails this check, connected continuous residuals use exact recovery, priced by their source
 objective costs where those are nonzero and as feasibility completion otherwise.
 Recovery supplies a checked point and no global bound. Linear sources reconstruct the
