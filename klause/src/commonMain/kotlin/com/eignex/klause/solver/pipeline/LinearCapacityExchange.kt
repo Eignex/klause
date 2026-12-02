@@ -1,0 +1,268 @@
+package com.eignex.klause.solver.pipeline
+
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.optimization.LinearAuthority
+import com.eignex.klause.lp.optimization.LinearCapacitySupports
+import com.eignex.klause.lp.optimization.LinearPinnedObjective
+import com.eignex.klause.lp.optimization.atScope
+import com.eignex.klause.lp.optimization.linearCoordinatesSupported
+import com.eignex.klause.lp.optimization.numericCoordinates
+import com.eignex.klause.lp.optimization.withLinearAuthority
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCoordinate
+import com.eignex.klause.solver.evidence.SourceDerivation
+import com.eignex.klause.solver.evidence.SourceEvidence
+import com.eignex.klause.solver.evidence.SourceEvidenceCheck
+import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
+import com.eignex.klause.solver.evidence.SourceInequality
+import com.eignex.klause.solver.evidence.SourcePremise
+import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.solver.objective.gapAllowance
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.times
+
+internal class LinearCapacityExchange private constructor(
+    private val source: SourceProofContext,
+    private val centers: BooleanArray,
+    private val cutoff: BigFraction,
+    private val budget: SourceLpBudget,
+    private val originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
+) : AutoCloseable {
+    private class Pose(val root: Int?, val changes: Set<Int>)
+    private class Local(val changes: Set<Int>, val value: BigFraction)
+    private class Probe(val pose: Pose, val query: SourceProofContext)
+
+    private val funding = checkNotNull(budget.funding)
+    private val startWork = funding.spent
+    private val startBytes = funding.allocated
+    private val binary = source.numericCoordinates().filter { it.kind == SourceCoordinate.Kind.Integer }
+    private val radiusRow = SourceInequality(binary.associateWith {
+        if (centers[it.id]) BigFraction.MINUS_ONE else BigFraction.ONE
+    }, BigFraction.ofLong(RADIUS.toLong() - centers.count { it }))
+    private val allowance = source.semantics?.effective?.optimalityTolerance?.gapAllowance(cutoff) ?: BigFraction.ZERO
+    private val base = privateContext("base", source.premises + ("proximity-radius" to SourcePremise(radiusRow)))
+    private val target = privateContext("target", base.premises + ("proximity-target" to SourcePremise(
+        SourceInequality(source.objective, cutoff - allowance - source.objectiveConstant))))
+    private val authority = LinearAuthority(budget, retainLp = true)
+    private val local = linkedMapOf<Int, Local>()
+    private val pending = ArrayDeque<Pose>()
+    private val seen = hashSetOf<Set<Int>>()
+    private var opening = emptyList<Int>()
+    private var active: Probe? = null
+    private var started = false
+    private var composing = false
+    var finished: Boolean = false
+        private set
+    var consultations: Int = 0
+        private set
+
+    fun advance(cancellation: ExecutionControl): Sample? {
+        if (finished) return null
+        val checking = object : ExecutionControl() {
+            private val meter = WorkMeter { units -> budget.observe(boundCertification = units) }
+            override fun isCancelled(): Boolean = cancellation() || funding.paused || exhausted()
+            override fun deadline() = cancellation.deadline()
+            override val accounting: WorkMeter get() = meter
+        }
+        while (!checking()) {
+            val probe = active ?: next(checking)?.also { active = it } ?: break
+            val before = funding.spent
+            val result = authority.advance(probe.query, checking, cuts = false)
+            if (checking()) break
+            if (result.paused && funding.spent > before) continue
+            if (result.paused) break
+            active = null
+            consultations++
+            val sample = result.incumbent
+            if (sample != null) {
+                val value = source.linearValue(sample, checking)
+                if (value != null && admissible(probe, sample, value, checking)) {
+                    close()
+                    return sample.also { it.capacityExchangeWitness = true }
+                }
+                val root = probe.pose.root
+                if (root != null && value != null && local[root]?.let { it.value <= value } != true &&
+                    originalCheck(sample, value, checking) && !checking()
+                ) {
+                    local[root] = Local(probe.pose.changes, value)
+                }
+            }
+            if (probe.pose.changes.isEmpty()) enlist(result.bound, probe.query, checking)
+        }
+        if (exhausted()) close()
+        return null
+    }
+
+    private fun admissible(probe: Probe, sample: Sample, value: BigFraction, stop: ExecutionControl): Boolean {
+        if (value >= cutoff || value > cutoff - allowance) return false
+        val scope = target.scope.copy(condition = probe.query.scope.condition)
+        val receiving = target.atScope(scope).withLinearAuthority()
+        val evidence = SourceEvidence(scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
+        return SourceEvidenceVerifier(receiving).verify(evidence, stop) == SourceEvidenceCheck.Checked &&
+            originalCheck(sample, value, stop) && !stop()
+    }
+
+    private fun next(stop: ExecutionControl): Probe? {
+        if (!started) {
+            val pose = Pose(null, emptySet())
+            return scoped(base, pose, stop)?.also {
+                started = true
+                seen += pose.changes
+            }
+        }
+        while (!stop()) {
+            val pose = pending.firstOrNull()
+            if (pose != null) {
+                val query = scoped(if (pose.root == null) target else base, pose, stop) ?: return null
+                pending.removeFirst()
+                return query
+            }
+            if (composing || local.size < 2) {
+                close()
+                return null
+            }
+            composing = true
+            compose()
+        }
+        return null
+    }
+
+    private fun scoped(context: SourceProofContext, pose: Pose, stop: ExecutionControl): Probe? {
+        if (!charge(32L * (binary.size + 1), 128L * (binary.size + 1), stop)) return null
+        val inherited = context.scope.condition
+        val lower = inherited.lower.toMutableMap()
+        val upper = inherited.upper.toMutableMap()
+        for (coordinate in binary) {
+            val value = if (centers[coordinate.id] != (coordinate.id in pose.changes)) BigFraction.ONE else BigFraction.ZERO
+            lower[coordinate] = maxOfFraction(value, lower[coordinate])
+            upper[coordinate] = minOfFraction(value, upper[coordinate])
+        }
+        val condition = inherited.copy(lower = lower, upper = upper)
+        return Probe(pose, context.atScope(context.scope.copy(condition = condition)))
+    }
+
+    private fun enlist(bound: SourceEvidence?, query: SourceProofContext, stop: ExecutionControl) {
+        val scores = scores(bound, query, stop) ?: return
+        val supports = LinearCapacitySupports(base, centers, stop) { work, bytes -> charge(work, bytes, stop) }
+        val fixed = supports.fixedActivators()
+        val roots = scores.entries.filter { (id, value) ->
+            centers[id] && id !in fixed && value > BigFraction.ZERO
+        }.sortedWith { left, right -> right.value.compareTo(left.value) }.take(ROOTS)
+        opening = scores.entries.filter { (id, value) ->
+            !centers[id] && id !in fixed && value < BigFraction.ZERO
+        }.sortedWith { left, right -> left.value.compareTo(right.value) }.take(ROOTS).map { it.key }
+        for ((root, _) in roots) {
+            val near = supports.nearbyOpenings(root)
+            val options = (0 until (1 shl near.size)).sortedByDescending { it.countOneBits() }.take(LOCAL_POSES)
+            for (option in options) {
+                val changes = near.filterIndexed { index, _ -> option and (1 shl index) != 0 }.toSet() + root
+                if (seen.add(changes)) pending += Pose(root, changes)
+            }
+        }
+    }
+
+    private fun scores(bound: SourceEvidence?, query: SourceProofContext, stop: ExecutionControl): Map<Int, BigFraction>? {
+        if (bound?.scope != query.scope || bound.claim !is SourceClaim.Bound) return null
+        val dual = (bound.derivation as? LinearPinnedObjective)?.bound as? SourceDerivation.Combination ?: return null
+        val values = linkedMapOf<Int, BigFraction>()
+        for ((id, value) in source.objective) if (id.kind == SourceCoordinate.Kind.Integer) values[id.id] = value
+        for ((weight, reason) in dual.terms) {
+            if (reason is SourceDerivation.Assumption) continue
+            val premise = (reason as? SourceDerivation.Premise)?.id?.let(query::premise) ?: return null
+            val row = premise.inequality
+            if (!charge(16L * (1L + row.supportSize), 64L * (1L + row.supportSize), stop)) return null
+            for ((id, value) in row.coefficients) {
+                if (id.kind == SourceCoordinate.Kind.Integer) {
+                    values[id.id] = (values[id.id] ?: BigFraction.ZERO) + weight * value
+                }
+            }
+        }
+        return values
+    }
+
+    private fun compose() {
+        val localMoves = local.values.toList()
+        val combinations = localMoves.flatMapIndexed { index, first ->
+            localMoves.drop(index + 1).map { second -> Local(first.changes + second.changes, first.value + second.value) }
+        }.sortedWith { left, right -> left.value.compareTo(right.value) }
+        for (added in listOf(emptySet<Int>()) + opening.map { setOf(it) }) {
+            for (combined in combinations) {
+                val exchanged = combined.changes + added
+                if (exchanged.size <= RADIUS && seen.add(exchanged)) pending += Pose(null, exchanged)
+            }
+        }
+    }
+
+    private fun privateContext(tag: String, premises: Map<String, SourcePremise>): SourceProofContext =
+        SourceProofContext(source.scope.copy(revision = source.scope.revision.copy(
+            identity = "${source.scope.revision.identity}/capacity-exchange/$tag")),
+            source.coordinates, premises, source.objective, source.objectiveConstant, source.semanticsChecker,
+            source.semantics)
+
+    private fun maxOfFraction(left: BigFraction, right: BigFraction?): BigFraction =
+        if (right != null && right > left) right else left
+
+    private fun minOfFraction(left: BigFraction, right: BigFraction?): BigFraction =
+        if (right != null && right < left) right else left
+
+    private fun exhausted(): Boolean = funding.exhausted || funding.spent - startWork >= WORK ||
+        funding.allocated - startBytes >= BYTES || consultations >= CONSULTATIONS || budget.operationDenied
+
+    private fun charge(work: Long, bytes: Long, stop: ExecutionControl): Boolean {
+        if (stop() || work >= minOf(funding.availableWork, WORK - (funding.spent - startWork)) ||
+            bytes >= minOf(funding.remainingAllocation, BYTES - (funding.allocated - startBytes))) return false
+        budget.observe(preparation = work)
+        funding.charge(0L, bytes)
+        return !stop()
+    }
+
+    override fun close() {
+        if (finished) return
+        finished = true
+        pending.clear()
+        active = null
+        authority.close()
+    }
+
+    companion object {
+        private const val ROOTS = 3
+        private const val LOCAL_POSES = 4
+        private const val RADIUS = 6
+        private const val WORK = 20_000_000L
+        private const val BYTES = 64L * 1024 * 1024
+        private const val CONSULTATIONS = 25
+
+        fun start(source: SourceProofContext, seed: Sample, cutoff: BigFraction, budget: SourceLpBudget,
+            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
+            stop: ExecutionControl): LinearCapacityExchange? {
+            if (stop() || seed.numBoolVars != 0 || seed.numIntVars !in 2..96 || seed.numRealVars == 0 ||
+                seed.exactReals == null || source.coordinateCount != seed.numIntVars + seed.numRealVars ||
+                source.coordinateCount > 512 || source.premiseCount > 4_096 || !source.linearCoordinatesSupported() ||
+                source.scope.objective?.sense != ObjectiveSense.MINIMIZE || !source.affineObjectiveAvailable ||
+                source.premise("proximity-radius") != null || source.premise("proximity-target") != null
+            ) return null
+            val funding = budget.funding ?: return null
+            val entries = 1L + source.premiseCount + source.coordinateCount
+            if (funding.availableWork <= 32L * entries || !funding.reserveAllocation(128L * entries)) return null
+            val centers = BooleanArray(seed.numIntVars)
+            for (id in centers.indices) {
+                if (stop()) return null
+                val value = seed.exactIntValue(id)
+                if (value.signum() != 0 && value != BIG_ONE) return null
+                centers[id] = value.signum() != 0
+            }
+            budget.observe(preparation = 32L * entries)
+            return LinearCapacityExchange(source, centers, cutoff, budget, originalCheck).let { trial ->
+                if (stop()) {
+                    trial.close()
+                    null
+                } else trial
+            }
+        }
+    }
+}
