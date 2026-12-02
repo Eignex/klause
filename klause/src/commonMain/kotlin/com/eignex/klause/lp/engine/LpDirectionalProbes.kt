@@ -102,6 +102,7 @@ internal data class LpProbeParentValues(
 internal class LpProbeCheckpointReceipt(
     val outcome: String, val work: Long, val integerTrace: IntegerCheckpointTrace? = null,
     val basisWork: Long = 0L,
+    val reconstruction: ReconstructionMetrics? = null,
 )
 
 internal data class LpProbeMetrics(
@@ -533,7 +534,12 @@ internal class LpDirectionalProbes(
                 CheckedLpProbeBound(certificate.bound?.value, certificate.metrics)
             }
             return allowance.gain(objective, checked.value, checked.metrics, parentObjective, checkedReference, token)
-                .also { budget.rationalCheckpoint = it.receipt }.gain
+                .also {
+                    val receipt = it.receipt
+                    budget.rationalCheckpoint = if (checkedReference == null) receipt else
+                        LpProbeCheckpointReceipt(receipt.outcome, receipt.work, basisWork = receipt.basisWork,
+                            reconstruction = checked.metrics)
+                }.gain
         }
         val gain = if (basisFirst) rationalGain() ?: fixedGain() else fixedGain() ?: rationalGain()
         if (token()) return budget.stop(LpProbeDecline.CANCELLED)

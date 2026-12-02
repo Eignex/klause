@@ -138,8 +138,8 @@ private class FixedReconstructionVerifier(
         return ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
     }
 
-    fun dual(multipliers: List<BigFraction>, ray: Boolean, retainSupport: Boolean): ReconstructedDual? {
-        meter.storage((a.m.toLong() + if (retainSupport || a.hasOpenStructuralBounds) a.size else 0) * 48L)
+    fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {
+        meter.storage((a.m.toLong() + a.size) * 48L)
         val y = multipliers.map { from(it) }
         var value = if (ray) from(BigFraction.ZERO) else from(a.constant)
         if (!a.hasOpenStructuralBounds) {
@@ -148,7 +148,7 @@ private class FixedReconstructionVerifier(
                 else value = plus(value, times(y[i], from(a.rhs[i])))
             }
         }
-        val reduced = if (retainSupport) ArrayList<BigFraction>(a.size) else null
+        val reduced = ArrayList<BigFraction>(a.size)
         val selected = ArrayList<ExactSimplexBound>()
         val selectedReduced = if (a.hasOpenStructuralBounds) {
             meter.storage(64L + a.size.toLong() * 8L)
@@ -171,10 +171,10 @@ private class FixedReconstructionVerifier(
                     if (side.number.value.isZero) meter.step()
                     else value = plus(value, times(d, from(side.number.value)))
                 } else selectedReduced += d
-                if (retainSupport || selectedReduced != null) selected += ExactSimplexBound(j, upper)
+                selected += ExactSimplexBound(j, upper)
                 strict = strict || side.strict
             }
-            reduced?.add(big(d))
+            reduced += big(d)
         }
         if (selectedReduced != null) {
             for (i in y.indices) {
@@ -192,7 +192,7 @@ private class FixedReconstructionVerifier(
             }
         }
         if (!ray) value = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        return ReconstructedDual(big(value), reduced.orEmpty(), selected, strict)
+        return ReconstructedDual(big(value), reduced, selected.toList(), strict)
     }
 }
 
@@ -259,21 +259,23 @@ private class BigReconstructionVerifier(
 
     fun dual(multipliers: List<BigFraction>, ray: Boolean, retainSupport: Boolean): ReconstructedDual? {
         meter.storage((a.m.toLong() + if (retainSupport || a.hasOpenStructuralBounds) a.size else 0) * 48L)
+        // Probe input scalars have already passed the width checks during admission.
+        fun input(value: BigFraction): BigFraction = if (retainSupport) from(value) else value.also { meter.step() }
         val y = multipliers.map { from(it) }
-        var value = if (ray) from(BigFraction.ZERO) else from(a.constant)
+        var value = if (ray) input(BigFraction.ZERO) else input(a.constant)
         if (!a.hasOpenStructuralBounds) {
             for (i in y.indices) {
                 if (y[i].isZero || a.rhs[i].isZero) meter.step()
-                else value = plus(value, times(y[i], from(a.rhs[i])))
+                else value = plus(value, times(y[i], input(a.rhs[i])))
             }
         }
         val reduced = if (retainSupport || a.hasOpenStructuralBounds) ArrayList<BigFraction>(a.size) else null
         val selected = ArrayList<ExactSimplexBound>()
         var strict = false
         for (j in 0 until a.size) {
-            var d = if (ray) from(BigFraction.ZERO) else from(a.costs[j])
+            var d = if (ray) input(BigFraction.ZERO) else input(a.costs[j])
             for ((row, coefficient) in a.matrix[j]) {
-                if (y[row].isZero) meter.step() else d = minus(d, times(y[row], from(coefficient)))
+                if (y[row].isZero) meter.step() else d = minus(d, times(y[row], input(coefficient)))
             }
             val sign = sign(d)
             if (sign != 0) {
@@ -284,7 +286,7 @@ private class BigReconstructionVerifier(
                 }
                 if (!a.hasOpenStructuralBounds) {
                     if (side.number.value.isZero) meter.step()
-                    else value = plus(value, times(d, from(side.number.value)))
+                    else value = plus(value, times(d, input(side.number.value)))
                 }
                 if (retainSupport || a.hasOpenStructuralBounds) selected += ExactSimplexBound(j, upper)
                 strict = strict || side.strict
@@ -294,7 +296,7 @@ private class BigReconstructionVerifier(
         if (a.hasOpenStructuralBounds) {
             for (i in y.indices) {
                 if (y[i].isZero || a.rhs[i].isZero) meter.step()
-                else value = plus(value, times(y[i], from(a.rhs[i])))
+                else value = plus(value, times(y[i], input(a.rhs[i])))
             }
             for (cited in selected) {
                 meter.step()
@@ -302,11 +304,11 @@ private class BigReconstructionVerifier(
                     if (cited.upper) a.bounds[cited.column].upper else a.bounds[cited.column].lower,
                 )
                 if (side.number.value.isZero) meter.step()
-                else value = plus(value, times(checkNotNull(reduced)[cited.column], from(side.number.value)))
+                else value = plus(value, times(checkNotNull(reduced)[cited.column], input(side.number.value)))
             }
         }
-        if (!ray) value = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        return ReconstructedDual(big(value), reduced.orEmpty(), selected, strict)
+        if (!ray) value = plus(times(value, reciprocal(input(a.scale))), input(a.external))
+        return ReconstructedDual(big(value), reduced.orEmpty(), if (retainSupport) selected.toList() else selected, strict)
     }
 }
 
@@ -362,12 +364,16 @@ private class ReconstructionRun(
         meter.phase = if (ray) ReconstructionPhase.RAY else ReconstructionPhase.DUAL
         if (ray) meter.rayChecks++ else meter.dualChecks++
         val retainSupport = ray || retainBoundSupport
-        val checked = try {
-            FixedReconstructionVerifier(a, meter).dual(candidate, ray, retainSupport)
-        } catch (_: ReconstructionOverflow) {
-            meter.verificationRestarts++
-            BigReconstructionVerifier(a, meter).dual(candidate, ray, retainSupport)
-        } ?: run {
+        val checked = (if (!retainSupport) {
+            BigReconstructionVerifier(a, meter).dual(candidate, ray, retainSupport = false)
+        } else {
+            try {
+                FixedReconstructionVerifier(a, meter).dual(candidate, ray)
+            } catch (_: ReconstructionOverflow) {
+                meter.verificationRestarts++
+                BigReconstructionVerifier(a, meter).dual(candidate, ray, retainSupport = true)
+            }
+        }) ?: run {
             if (usesBasis) meter.basisDualRejection = meter.dualRejection?.let {
                 it.copy(basic = basis?.status?.get(it.column) == VarStatus.BASIC)
             }

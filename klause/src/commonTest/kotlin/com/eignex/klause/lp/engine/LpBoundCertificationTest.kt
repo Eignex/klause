@@ -306,6 +306,17 @@ class LpBoundCertificationTest {
     }
 
     @Test
+    fun `a probe should keep the exact fractional bound of a child with an open column`() {
+        val child = model(upper = null, coefficient = 3L, rhs = 1L)
+        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER))
+
+        val result = checkLpProbeBound(child, doubleArrayOf(-1.0 / 3.0), ReconstructionLimits(maxAttempts = 1),
+            ExecutionControl.Never, basis, ProbeReconstructionMatrix())
+
+        assertEquals(BigFraction.ofLong(-3L).reciprocal(), result.value)
+    }
+
+    @Test
     fun `probe bounds should check the current box when the matrix is shared`() {
         val parent = assertNotNull(model().exactState)
         val upper = assertNotNull(parent.probeBound(0, true, 2L, LpProjectionMeter())?.toWorkingModel())

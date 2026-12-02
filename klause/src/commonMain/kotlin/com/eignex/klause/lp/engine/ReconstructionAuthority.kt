@@ -337,17 +337,17 @@ internal class ReconstructionAuthority private constructor(
                 if (j < n && (b.lower == null || b.upper == null)) openStructuralBounds = true
                 b.lower?.let { side ->
                     meter.fraction(side.number.value)
-                    chargePremises(side.premises)
+                    if (probeMatrix == null) chargePremises(side.premises)
                 }
                 b.upper?.let { side ->
                     meter.fraction(side.number.value)
-                    chargePremises(side.premises)
+                    if (probeMatrix == null) chargePremises(side.premises)
                 }
             }
         }
         meter.storage(8L)
         hasOpenStructuralBounds = openStructuralBounds
-        for (i in 0 until m) {
+        if (probeMatrix == null) for (i in 0 until m) {
             meter.step()
             chargePremises(source?.row(i)?.premises)
         }
@@ -355,7 +355,7 @@ internal class ReconstructionAuthority private constructor(
             meter.fraction(source?.objective?.cost(it)?.value ?: requireNotNull(floating).exactCost(it))
         }
         rhs = List(m) { meter.fraction(source?.rhs(it)?.value ?: requireNotNull(floating).exactRhs(it)) }
-        origins = List(n) {
+        origins = if (probeMatrix != null) emptyList() else List(n) {
             meter.fraction(source?.column(it)?.origin?.value ?: requireNotNull(floating).exactShift(it))
         }
         constant = meter.fraction(source?.objective?.constant?.value ?: requireNotNull(floating).exactConstant())
