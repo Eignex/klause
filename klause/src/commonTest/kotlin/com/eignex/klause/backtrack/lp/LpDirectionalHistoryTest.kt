@@ -197,6 +197,29 @@ class LpDirectionalHistoryTest {
     }
 
     @Test
+    fun `child gain samples that disagree on first direction keep ordinary order`() {
+        for ((lastDownGain, cutoff) in listOf(4.0 to Double.POSITIVE_INFINITY, 2.0 to 4.0)) {
+            val history = LpDirectionalHistory({})
+            val variable = VarRef.Bool(0)
+            history.beginNode(0)
+            history.record(0.0)
+            history.branch(variable, 0.5)
+            for ((downGain, upGain) in listOf(2.0 to 3.0, lastDownGain to 5.0)) {
+                history.commit(SearchDecision.Bool(1), 1)
+                history.beginNode(1)
+                history.record(downGain)
+                history.commit(SearchDecision.Bool(0), 1)
+                history.beginNode(1)
+                history.record(upGain)
+            }
+            history.beginNode(0)
+            history.record(0.0)
+
+            assertNull(history.preferGainDirection(variable, 0.5, cutoff))
+        }
+    }
+
+    @Test
     fun `collection prefers only a recent under observed direction`() {
         for (firstUp in listOf(false, true)) {
             val history = LpDirectionalHistory({}, maxAge = 4L)
