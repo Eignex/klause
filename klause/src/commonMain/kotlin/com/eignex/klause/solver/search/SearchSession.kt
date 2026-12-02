@@ -187,6 +187,14 @@ class SearchSession(
         literal: Int,
         explanation: SearchExplanation?,
         publishedTheory: Boolean = false,
+    ): ComponentResult = observeDecisionPhase("assignImplied") {
+        assignImpliedWithin(literal, explanation, publishedTheory)
+    }
+
+    private fun assignImpliedWithin(
+        literal: Int,
+        explanation: SearchExplanation?,
+        publishedTheory: Boolean,
     ): ComponentResult {
         if (!acceptsLiteral(literal)) return ComponentResult.Indeterminate
         val reason = namedExplanation(explanation)
@@ -268,11 +276,55 @@ class SearchSession(
         cancellationPollRequested = false
     }
 
+    private var advanceCensus: SearchRootCensus? = null
+
+    internal inline fun <T> observeDecisionPhase(name: String, action: () -> T): T =
+        advanceCensus.measure(name, action)
+
+    internal fun <T> observeSearchAdvance(action: () -> T): T {
+        val probe = SearchRootCensus {}
+        advanceCensus = probe
+        return try {
+            probe.measure("advanceTotal", action)
+        } finally {
+            advanceCensus = null
+            probe.report("SEARCH_ADVANCE")
+        }
+    }
+
+    private inline fun <T> measureAdvance(
+        component: SearchComponent,
+        theory: String,
+        clauses: String,
+        action: () -> T,
+    ): T = advanceCensus.measure(if (component is ClauseSearchComponent) clauses else theory, action)
+
+    internal var rootCensus: SearchRootCensus? = null
+        private set
+
+    internal fun observeInitialRoot(checkpoint: (String) -> Unit) {
+        rootCensus = SearchRootCensus(checkpoint)
+    }
+
     /** Initialize all components at the shared root. */
     fun initialize(): ComponentResult {
         initializationStarted = true
-        val result = runComponents { it.initialize(this) }
-        return if (result is ComponentResult.Consistent) propagate() else result
+        val probe = rootCensus
+        probe?.checkpoint?.invoke("rootInitialize.before")
+        try {
+            val result = runComponents {
+                val phase = if (probe == null) "" else "initialize." + it::class.simpleName
+                probe.measure(phase) { it.initialize(this) }
+            }
+            probe?.checkpoint?.invoke("rootFixpoint.before")
+            return if (result is ComponentResult.Consistent) {
+                probe.measure("fixpoint") { propagate() }
+            } else result
+        } finally {
+            probe?.checkpoint?.invoke("rootFixpoint.after")
+            rootCensus = null
+            probe?.report()
+        }
     }
 
     internal fun prepareInitialization(
@@ -320,7 +372,10 @@ class SearchSession(
 
     internal fun lastPushCreatedLevel(): Boolean = lastPushCreatedLevel
 
-    private fun recordAndDispatch(decision: SearchDecision, source: SearchComponent?): ComponentResult {
+    private fun recordAndDispatch(decision: SearchDecision, source: SearchComponent?): ComponentResult =
+        observeDecisionPhase("recordAndDispatch") { recordAndDispatchWithin(decision, source) }
+
+    private fun recordAndDispatchWithin(decision: SearchDecision, source: SearchComponent?): ComponentResult {
         conflictResolver = null
         conflictOwner = null
         if (atoms != null) {
@@ -386,7 +441,9 @@ class SearchSession(
             val component = singleComponent
             if (component !== source) {
                 activeComponent = component
-                val result = component.assert(decision, this)
+                val result = measureAdvance(component, "theoryAssert", "clauseAssert") {
+                    component.assert(decision, this)
+                }
                 activeComponent = null
                 if (result !is ComponentResult.Consistent) return recordConflict(component, result)
             }
@@ -394,7 +451,9 @@ class SearchSession(
             for (component in components) {
                 if (component === source) continue
                 activeComponent = component
-                val result = component.assert(decision, this)
+                val result = measureAdvance(component, "theoryAssert", "clauseAssert") {
+                    component.assert(decision, this)
+                }
                 activeComponent = null
                 if (result !is ComponentResult.Consistent) return recordConflict(component, result)
             }
@@ -413,16 +472,26 @@ class SearchSession(
 
     private fun retractTo(decisionLevel: Int) {
         if (decisionLevel == this.decisionLevel) return
-        trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
-        learning.onRetraction(trail.boolTrail.size)
-        singleComponent?.retract(decisionLevel) ?: components.forEach { it.retract(decisionLevel) }
+        advanceCensus.measure("sharedTrailRetract") {
+            trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
+        }
+        advanceCensus.measure("learningRetract") { learning.onRetraction(trail.boolTrail.size) }
+        fun retractComponent(component: SearchComponent) {
+            measureAdvance(component, "theoryRetract", "clauseRetract") { component.retract(decisionLevel) }
+        }
+        singleComponent?.let(::retractComponent) ?: components.forEach(::retractComponent)
     }
 
     /** Run all components until each has observed the current shared state once. */
-    fun propagate(): ComponentResult {
+    fun propagate(): ComponentResult = observeDecisionPhase("propagateTotal") { propagateWithin() }
+
+    private fun propagateWithin(): ComponentResult {
+        val probe = rootCensus
         while (true) {
+            if (probe != null) probe.rounds++
             selfPublicationsPending = false
             while (trail.pendingAssertions.isNotEmpty()) {
+                if (probe != null) probe.pending++
                 val pending = trail.pendingAssertions.first()
                 val registered = (pending.decision as? SearchDecision.Theory)?.decision as? RegisteredTheoryDecision
                 val integer = (registered?.payload as? SearchIntegerBound)?.decision()
@@ -438,7 +507,11 @@ class SearchSession(
                     val component = components[pending.nextComponent]
                     if (component !== pending.source) {
                         activeComponent = component
-                        val result = component.assert(asserted, this)
+                        if (probe != null) probe.dispatches++
+                        val phase = if (probe == null) "" else "dispatch." + component::class.simpleName
+                        val result = measureAdvance(component, "theoryAssert", "clauseAssert") {
+                            probe.measure(phase) { component.assert(asserted, this) }
+                        }
                         activeComponent = null
                         if (result !is ComponentResult.Consistent) {
                             if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
@@ -449,9 +522,14 @@ class SearchSession(
                 }
                 trail.pendingAssertions.removeFirst()
             }
-            val result = runComponents { it.propagate(this) }
+            val result = runComponents {
+                val phase = if (probe == null) "" else "fixpoint." + it::class.simpleName
+                measureAdvance(it, "theoryPropagate", "clausePropagate") {
+                    probe.measure(phase) { it.propagate(this) }
+                }
+            }
             if (result !is ComponentResult.Consistent) return result
-            val learned = propagateLearnedClauses()
+            val learned = runLearnedPropagation(probe)
             if (learned !is ComponentResult.Consistent) return learned
             if (trail.pendingAssertions.isEmpty() && !selfPublicationsPending) return ComponentResult.Consistent
         }
@@ -462,7 +540,8 @@ class SearchSession(
         conflictResolver = null
         conflictOwner = null
         for (component in components) {
-            when (val result = component.check(this)) {
+            val result = measureAdvance(component, "theoryCheck", "clauseCheck") { component.check(this) }
+            when (result) {
                 ComponentCheck.Feasible -> Unit
 
                 is ComponentCheck.Infeasible -> return result
@@ -865,6 +944,9 @@ class SearchSession(
         }
         return result
     }
+
+    private fun runLearnedPropagation(root: SearchRootCensus?): ComponentResult =
+        advanceCensus.measure("sharedLearned") { root.measure("rootLearned") { propagateLearnedClauses() } }
 
     private fun propagateLearnedClauses(): ComponentResult {
         conflictOwner = null
