@@ -11,8 +11,10 @@ internal class LinearCapacitySupports(
     private val center: BooleanArray,
     private val stop: ExecutionControl,
     private val charge: (Long, Long) -> Boolean,
+    private val shareTopology: Boolean = false,
 ) {
     private val opposite = BooleanArray(center.size)
+    private var topologyInput: Pair<List<SourceInequality>, Map<SourceCoordinate, Int>>? = null
     val captured = buildAdjacency(source)
 
     private fun buildAdjacency(source: SourceProofContext): Boolean {
@@ -59,8 +61,49 @@ internal class LinearCapacitySupports(
                 for (i in 0 until linkedCount) opposite[linked[i]] = true
             }
         }
+        if (shareTopology) topologyInput = short to activator
         return true
     }
 
+    fun captureTopology(): LinearCapacityTopology? {
+        val (rows, activator) = topologyInput ?: return null
+        topologyInput = null
+        val words = (center.size + Long.SIZE_BITS - 1) / Long.SIZE_BITS
+        val count = center.size * words
+        val work = 1L + count + rows.sumOf { 4L * it.supportSize * it.supportSize }
+        if (stop() || !charge(work, 192L + 8L * count)) return null
+        val links = LongArray(count)
+        val members = IntArray(8)
+        for (row in rows) {
+            if (stop()) return null
+            var size = 0
+            row.forEachCoefficient { coordinate, _ ->
+                activator[coordinate]?.let { members[size++] = it }
+                true
+            }
+            for (i in 0 until size) {
+                for (j in 0 until size) {
+                    if (members[i] == members[j]) continue
+                    val target = members[j]
+                    val word = members[i] * words + target / Long.SIZE_BITS
+                    links[word] = links[word] or (1L shl (target % Long.SIZE_BITS))
+                }
+            }
+        }
+        return LinearCapacityTopology(words, links)
+    }
+
     fun connectsOppositeCapacity(id: Int): Boolean = id in opposite.indices && opposite[id]
+}
+
+internal class LinearCapacityTopology(private val words: Int, private val links: LongArray) {
+    fun forEachLinked(id: Int, visit: (Int) -> Unit) {
+        for (word in 0 until words) {
+            var remaining = links[id * words + word]
+            while (remaining != 0L) {
+                visit(word * Long.SIZE_BITS + remaining.countTrailingZeroBits())
+                remaining = remaining and (remaining - 1)
+            }
+        }
+    }
 }

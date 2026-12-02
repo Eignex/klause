@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.optimization.LinearCapacityTopology
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.util.ExecutionControl
@@ -15,6 +16,7 @@ internal class LinearRepairGuidance : AutoCloseable {
     }
 
     private var hint: Hint? = null
+    private var capacity: Pair<SourceProofContext, LinearCapacityTopology>? = null
     private var closed = false
 
     fun remember(source: SourceProofContext, point: Map<SourceCoordinate, Double>,
@@ -40,9 +42,17 @@ internal class LinearRepairGuidance : AutoCloseable {
 
     fun find(source: SourceProofContext): Hint? = hint?.takeIf { !closed && it.matches(source) }
 
+    fun rememberCapacity(source: SourceProofContext, topology: LinearCapacityTopology) {
+        if (!closed && capacity == null) capacity = source to topology
+    }
+
+    fun findCapacity(source: SourceProofContext): LinearCapacityTopology? =
+        capacity?.takeIf { it.first === source }?.second
+
     override fun close() {
         closed = true
         hint = null
+        capacity = null
     }
 
     companion object {

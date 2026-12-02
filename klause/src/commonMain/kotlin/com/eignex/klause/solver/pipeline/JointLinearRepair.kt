@@ -58,7 +58,7 @@ internal class JointLinearRepair(
     private val source: SourceProofContext,
     private val objective: LinearObjective?,
     private val params: TheoryParams,
-    guidancePolicy: SparseSourceLpPolicy = SparseSourceLpPolicy(),
+    private val guidancePolicy: SparseSourceLpPolicy = SparseSourceLpPolicy(),
     private val boundOrdered: Boolean = false,
     private val external: () -> Sample? = { null },
     private val publicationLifetime: ExecutionControl? = null,
@@ -104,6 +104,8 @@ internal class JointLinearRepair(
     private var importedCenter: Sample? = null
     private var preparedCenter: CheckedCenter? = null
     private var checkedProposal: CheckedProposal? = null
+    private var rankedProbe: LiveJointCapacityProbe? = null
+    private var rankedProbeAttempted = false
     private var relaxationProposal: ExactNeighborhoodCondition? = null
     private var retainedProposal: ExactNeighborhoodCondition? = null
     private var publishedQueryIncumbent: Sample? = null
@@ -305,8 +307,8 @@ internal class JointLinearRepair(
             centerPreparationPending = { rootPreparationPending },
             continuePausedCompletion = {
                 val proposal = checkedProposal
-                val carries = proposal != null && proposal.condition === queryOriginalCondition &&
-                    query?.hasIncumbent == true
+                val carries = proposal != null && (proposal.condition === rankedProbe?.condition ||
+                    (proposal.condition === queryOriginalCondition && query?.hasIncumbent == true))
                 if (carries) observe("jointRepairGrantedQueryResumeRequests")
                 carries
             },
@@ -597,6 +599,7 @@ internal class JointLinearRepair(
         check(!closed)
         if (stop() || exhausted) return stoppedAttempt()
         if (cancellation()) return JointRepairAttempt(ExactNeighborhoodResult.Paused)
+        advanceRankedProbe(condition, cancellation)?.let { return it }
         if (pending != condition) {
             retire()
             val key = refutationKey(condition, cancellation)
@@ -905,7 +908,72 @@ internal class JointLinearRepair(
         observation?.event(proposalSequence, observationQuery, "center", "advisory-step")
     }
 
+    private fun advanceRankedProbe(
+        condition: ExactNeighborhoodCondition,
+        cancellation: ExecutionControl,
+    ): JointRepairAttempt? {
+        val checked = checkedProposal?.takeIf { it.condition === condition } ?: return null
+        val cutoff = condition.cutoff ?: return null
+        val objective = objective ?: return null
+        val originalCheck = incumbentCompletionCheck ?: return null
+        val token = stop or cancellation
+        if (!rankedProbeAttempted && sourceIntegers == null && model.numBoolVars == 0) {
+            val topology = repairGuidance?.findCapacity(source) ?: return null
+            rankedProbeAttempted = true
+            observe("jointRepairRankedPoseAttempts")
+            val beforeWork = funding.spent
+            val beforeAllocation = funding.allocated
+            val plan = JointCapacityPoseRank.prepare(source, checked.sample, topology, budget, token)
+            stages["jointRepairRankedPoseSetupWork"] = funding.spent - beforeWork
+            stages["jointRepairRankedPoseSetupAllocation"] = funding.allocated - beforeAllocation
+            if (plan != null) {
+                rankedProbe = LiveJointCapacityProbe(condition, plan, budget, guidancePolicy)
+                observe("jointRepairRankedPoseOpened")
+            }
+        }
+        val probe = rankedProbe?.takeIf { it.condition === condition } ?: return null
+        val beforeWork = funding.spent
+        val beforeAllocation = funding.allocated
+        val sample = probe.advance(token, stop)
+        val value = sample?.let(objective::evaluateExact)
+        val accepted = sample != null && value != null && value < cutoff && run {
+            val verification = stop or (publicationLifetime ?: cancellation)
+            val evidence = SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
+            SourceEvidenceVerifier(source.withLinearAuthority()).verify(evidence, verification) ==
+                SourceEvidenceCheck.Checked && originalCheck(sample, value, publicationChecking(verification))
+        }
+        val work = "jointRepairRankedPoseUseWork"
+        val allocation = "jointRepairRankedPoseUseAllocation"
+        stages[work] = (stages[work] ?: 0L) + (funding.spent - beforeWork)
+        stages[allocation] = (stages[allocation] ?: 0L) + (funding.allocated - beforeAllocation)
+        stages["jointRepairRankedPoseVisited"] = probe.posesVisited.toLong()
+        stages["jointRepairRankedPoseUnresolved"] = probe.unresolved.toLong()
+        stages["jointRepairRankedPosePaused"] = probe.paused.toLong()
+        if (probe.declined) observe("jointRepairRankedPoseFundingDeclined")
+        if (accepted) {
+            val acceptedSample = requireNotNull(sample)
+            compare("discovery", "checked-ranked-pose", cutoff = cutoff, candidate = comparisonValue(acceptedSample))
+            observe("jointRepairRankedPoseChecked")
+            observe("jointRepairCheckedIncumbents")
+            retire()
+            anchor = acceptedSample
+            selection?.clearRefutation()
+            refutedConditions.clear()
+            return JointRepairAttempt(ExactNeighborhoodResult.Witness(acceptedSample), feasiblePoint = acceptedSample)
+        }
+        if (!probe.isDone) return JointRepairAttempt(ExactNeighborhoodResult.Paused, feasiblePoint = checked.sample)
+        closeRankedProbe()
+        return null
+    }
+
+    private fun closeRankedProbe() {
+        val probe = rankedProbe
+        rankedProbe = null
+        probe?.close()
+    }
+
     private fun retire() {
+        closeRankedProbe()
         val observations = queryObservations(authority.cutObservations().keys)
         for ((key, value) in observations) stages[key] = combine(key, stages[key] ?: 0, value)
         val active = query
