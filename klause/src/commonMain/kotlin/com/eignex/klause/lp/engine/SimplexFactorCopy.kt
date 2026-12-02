@@ -11,6 +11,7 @@ internal class SimplexFactorCopy(
     headings: IntArray,
     columns: IntArray,
     unitRows: IntArray,
+    val basisNonzeros: Int? = null,
 ) {
     private val sourceHeadings = headings.copyOf()
     private val sourceColumns = columns.copyOf()

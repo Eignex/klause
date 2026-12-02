@@ -57,9 +57,10 @@ can borrow the parent's retained basic values when the requested
 bounds leave nonbasic seats intact and the basis carries a priced column.
 The priced column can be separate from the branch candidates. A writer
 detaches and charges the new arrays before storing replacement values
-while another owner still holds the snapshot. A paired solve
-can also seed entering prices once from the same parent optimum with an
-unchanged imported factorization and scaled costs. The entering pass reads the
+while another owner still holds the snapshot. A paired solve can reuse the
+parent basis nonzero count with the imported matrix and headings. It can seed
+entering prices once from the same parent optimum with an unchanged imported
+factorization and scaled costs. The entering pass reads the
 finite parent vector. A pivot that carries the vector charges a copy into the
 child workspace before updating prices. The full reduced-cost cache is allocated
 if a subsequent pivot needs it. The solve accumulates the objective without its common constant

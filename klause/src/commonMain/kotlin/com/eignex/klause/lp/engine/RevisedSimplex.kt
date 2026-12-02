@@ -634,9 +634,15 @@ internal class RevisedSimplex(
         val copied = initialFactorCopy
         initialFactorCopy = null
         if (copied != null) {
-            nnzB = 0
-            for (slot in basicVar.indices) nnzB += columnNnz(basicVar[slot])
-            work.add(nnzB)
+            val inheritedNonzeros = copied.basisNonzeros
+            if (inheritedNonzeros == null) {
+                nnzB = 0
+                for (slot in basicVar.indices) nnzB += columnNnz(basicVar[slot])
+                work.add(nnzB)
+            } else {
+                work.add(1)
+                nnzB = inheritedNonzeros
+            }
             if (reason != LpRefactorReason.WARM_START ||
                 !copied.install(basisLifecycle, columns, n, pricing.basisEntryLimit, pricing.basisWorkLimit) {
                     cancellation()
@@ -2365,6 +2371,7 @@ internal class RevisedSimplex(
             return decline(LpProbeDecline.ALLOWANCE)
         }
         val copy = factorCopy?.takeIf { basis.basicVars.contentEquals(basicVar) }
+        val basisNonzeros = if (seedEnteringPrices && copy != null) nnzB else null
         val pricedBasics = basis.basicVars.count { cost(it) != 0.0 }
         val valueWork =
             if (copy != null) probeValueWork(pointModel, basis, columns, pricedBasics > 0, borrow = true) else 0L
@@ -2391,7 +2398,7 @@ internal class RevisedSimplex(
             val order = if (orderWork > 0L) basisLifecycle.current?.orderHint() else null
             val factors = copy?.let {
                 SimplexFactorCopy(probeMatrix.columns, it, basis.basicVars,
-                    basisLifecycle.columns, basisLifecycle.unitRows)
+                    basisLifecycle.columns, basisLifecycle.unitRows, basisNonzeros)
             }
             RevisedSimplex(child, token, refactorUpdateLimit, iterationLimit, work, trackDegeneracy,
                 basisSolverFactory, pricing.copy(basisEntryLimit = minOf(pricing.basisEntryLimit, entries),
