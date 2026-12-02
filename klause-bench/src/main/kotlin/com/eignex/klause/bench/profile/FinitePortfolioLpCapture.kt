@@ -13,8 +13,15 @@ import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceMagnitudes
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
@@ -31,6 +38,7 @@ import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executionKind
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.parseBigInt
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -100,7 +108,7 @@ internal object FinitePortfolioLpCapture {
                 "source-archive-sha256")
         })
         val mode = options["capture-mode"] ?: "portfolio"
-        require(mode in setOf("portfolio", "joint-before", "joint-ordinary", "joint-handoff"))
+        require(mode in setOf("portfolio", "joint-before", "joint-ordinary", "joint-handoff", "joint-ranked"))
         val captureRootPoints = options["capture-root-points"]?.toBooleanStrict() ?: false
         options["source-archive-sha256"]?.let { require(it.matches(Regex("[0-9a-f]{64}"))) }
         if ("lp-ceiling" in options) require(captureRootPoints && options["lp-ceiling"] == "default") {
@@ -124,6 +132,11 @@ internal object FinitePortfolioLpCapture {
         require(preset in setOf("ordinary", "retained", "complete")) { "unsupported portfolio policy: $preset" }
         val handoff = options.getValue("handoff").toBooleanStrict()
         val progress = options["portfolio-progress"]?.toBooleanStrict() ?: (mode == "portfolio")
+        if (mode == "joint-ranked") {
+            require(handoff && options["captures"] == "0")
+            return listOf("source-incumbent-completion=true", "source-capacity-branch-guidance=true",
+                "source-joint-capacity-poses=true", "portfolio-progress=$progress")
+        }
         if (captureRootPoints) {
             require(mode == "portfolio" && preset == "ordinary" && !handoff && !progress &&
                 options["captures"] == "0") {
@@ -168,7 +181,8 @@ internal object FinitePortfolioLpCapture {
             return
         }
         val timeout = options["timeout-ms"]?.toLong() ?: 30_000L
-        val captureJoint = options["capture-mode"] in setOf("joint-ordinary", "joint-handoff")
+        val captureRanked = options["capture-mode"] == "joint-ranked"
+        val captureJoint = captureRanked || options["capture-mode"] in setOf("joint-ordinary", "joint-handoff")
         val limit = options["captures"]?.toInt() ?: if (captureJoint) 0 else 1
         val captureGuidance = options["capture-guidance"]?.toBooleanStrict() ?: false
         val captureRootPoints = options["capture-root-points"]?.toBooleanStrict() ?: false
@@ -186,7 +200,9 @@ internal object FinitePortfolioLpCapture {
         val sourceHash = sha256(bytes)
         val executionStarted = System.nanoTime()
         val stop = ExecutionControl.after(timeout.milliseconds)
-        val original = requireNotNull(Mps.parse(bytes.decodeToString()).toLinearSourceProblem(cancellation = stop))
+        val parsed = if (captureRanked) Mps.parse(bytes.decodeToString(), rankedSourceSemantics())
+        else Mps.parse(bytes.decodeToString())
+        val original = requireNotNull(parsed.toLinearSourceProblem(cancellation = stop))
         val shapeLimit = if (captureRootPoints) 6000 else 4096
         require(original.variables.size <= shapeLimit && original.rows.size <= shapeLimit)
         val settings = ProblemSettings()
@@ -224,6 +240,7 @@ internal object FinitePortfolioLpCapture {
         var producer: String? = null
         var jointRecords = 0
         var jointObserverNs = 0L
+        var rankedOpening: Any? = null
         out.resolve("joint-repair.jsonl").bufferedWriter().use { joint ->
             out.resolve("guidance.jsonl").bufferedWriter().use { guidance ->
                 out.resolve("queries.jsonl").bufferedWriter().use { records ->
@@ -350,6 +367,8 @@ internal object FinitePortfolioLpCapture {
                                 val started = System.nanoTime()
                                 try {
                                     val metadata = jointMetadata(worker, workerSeed, sourceHash, observation)
+                                    if (captureRanked && rankedOpening == null &&
+                                        call(observation, "getRankedOpening") != null) rankedOpening = observation
                                     joint.appendLine(metadata.toString())
                                     joint.flush()
                                     jointRecords++
@@ -385,6 +404,8 @@ internal object FinitePortfolioLpCapture {
                                 } else null
                             }, finite = FiniteSolveCallbacks({}, { producer = it.workerLabel })))
                         val rootExecutionNs = rootPoints?.let { System.nanoTime() - executionStarted }
+                        val rankedExecutionNs = if (captureRanked) System.nanoTime() - executionStarted else null
+                        rankedOpening?.let { replayRankedOpening(it, out, sourceHash, seed) }
                         val finite = (result as? SourceExecutionResult.Finite)?.result?.outcome
                             as? FiniteSolveOutcome.Completed
                         val rootLibraryFailures = finite?.stats?.lp?.phases
@@ -468,7 +489,8 @@ internal object FinitePortfolioLpCapture {
                             put("guidancePreferenceScope",
                                 "configured preference; no counterfactual ordering evaluated")
                             put("guidanceCutoffScope", "last scalar read; exact cutoff not captured")
-                            put("executionNs", rootExecutionNs ?: (System.nanoTime() - executionStarted))
+                            put("executionNs", rootExecutionNs ?: rankedExecutionNs ?:
+                                (System.nanoTime() - executionStarted))
                             put("executionScope", "parse, source setup, execution and retirement; " +
                                 "excludes input fetch and final output")
                             put("queryObserverCostScope", "subset of containing execution; " +
@@ -482,6 +504,84 @@ internal object FinitePortfolioLpCapture {
                 }
             }
         }
+    }
+
+    private fun rankedSourceSemantics(): SemanticOverrides {
+        fun power(places: Int) = parseBigInt("1" + "0".repeat(places))
+        fun epsilon(places: Int) = SemanticRational.of(power(0), power(places))
+        return SemanticOverrides(
+            feasibilityTolerance = SourceTolerance(epsilon(7), SemanticRational.ZERO),
+            optimalityTolerance = OptimalityTolerance(epsilon(7), epsilon(4)),
+            magnitudes = SourceMagnitudes(SemanticRational.of(power(20)), epsilon(16), SemanticRational.of(power(100))),
+        )
+    }
+
+    private fun replayRankedOpening(observation: Any, out: File, sourceHash: String, seed: Long) {
+        val opening = get(observation, "RankedOpening")
+        val source = get(opening, "Source") as SourceProofContext
+        val system = NumericalFrontierSnapshot.system(source).toString()
+        out.resolve("ranked-opening-system.json").writeText(system)
+        val condition = get(opening, "Condition")
+        val snapshot = buildJsonObject {
+            put("sourceSha256", sourceHash)
+            put("systemSha256", sha256(system.encodeToByteArray()))
+            put("seed", seed)
+            put("proposal", get(observation, "Proposal").toString())
+            put("query", get(observation, "Query").toString())
+            put("sourceScope", NumericalFrontierSnapshot.scope(source.scope))
+            for ((name, values) in listOf("sourceLower" to source.scope.condition.lower,
+                "sourceUpper" to source.scope.condition.upper)) {
+                put(name, JsonArray(values.entries.map { (id, value) ->
+                    buildJsonObject {
+                        put("kind", id.kind.name)
+                        put("id", id.id)
+                        put("value", value.toString())
+                    }
+                }))
+            }
+            put("proposalPins", buildJsonObject {
+                for (field in listOf("Bools", "Lower", "Upper")) {
+                    put(field.lowercase(), JsonArray((get(condition, field) as Map<*, *>).entries.map {
+                        buildJsonObject {
+                            put("id", it.key as Int)
+                            put("value", it.value.toString())
+                        }
+                    }))
+                }
+            })
+            put("center", rankedSample(get(opening, "Center") as Sample))
+            put("links", NumericalResidualProfile.json(get(opening, "Links")))
+            for (field in listOf("Cutoff", "CenterValue", "AvailableWork", "RemainingWork",
+                "RemainingAllocation", "RemainingOperations", "SliceRemainingNs", "OwnerRemainingNs")) {
+                put(field.replaceFirstChar { it.lowercaseChar() }, call(opening, "get$field")?.toString())
+            }
+        }.toString()
+        val snapshotHash = sha256(snapshot.encodeToByteArray())
+        out.resolve("ranked-opening.json").writeText(snapshot)
+        val checked = call(opening, "checkCenter") as Map<*, *>
+        out.resolve("ranked-center-check.json").writeText(NumericalResidualProfile.json(checked).toString())
+        if (checked["checked"] != "true") return
+        out.resolve("ranked-replay.jsonl").bufferedWriter().use { rows ->
+            for ((name, shared) in listOf("single-linked" to false, "shared-opening" to true)) {
+                val replay = requireNotNull(call(opening, "replay", shared))
+                rows.appendLine(buildJsonObject {
+                    put("arm", name)
+                    put("openingSha256", snapshotHash)
+                    put("stats", NumericalResidualProfile.json(get(replay, "Stats")))
+                    put("poses", NumericalResidualProfile.json(get(replay, "Outcomes")))
+                    val witness = call(replay, "getCheckedPoint") as Sample?
+                    if (witness != null) put("checkedWitness", rankedSample(witness))
+                }.toString())
+                rows.flush()
+            }
+        }
+    }
+
+    private fun rankedSample(sample: Sample): JsonObject = buildJsonObject {
+        put("bools", JsonArray((0 until sample.numBoolVars).map { JsonPrimitive(sample.boolValue(it)) }))
+        put("ints", JsonArray((0 until sample.numIntVars).map { JsonPrimitive(sample.exactIntValue(it).toString()) }))
+        put("reals", sample.exactReals?.let { values -> JsonArray(values.map { JsonPrimitive(it.toString()) }) }
+            ?: JsonNull)
     }
 
     internal fun jointMetadata(worker: String, seed: Long, sourceHash: String, observation: Any): JsonObject =

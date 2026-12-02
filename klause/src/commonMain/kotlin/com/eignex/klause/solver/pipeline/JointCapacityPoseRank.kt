@@ -19,7 +19,8 @@ internal data class JointCapacityPoseRank(
         private data class SharedOpening(val closures: List<Int>, val opening: Int, val saving: BigFraction)
 
         fun prepare(source: SourceProofContext, center: Sample, supports: LinearCapacityTopology,
-            budget: SourceLpBudget, stop: ExecutionControl, onDecline: (String) -> Unit): JointCapacityPoseRank? {
+            budget: SourceLpBudget, stop: ExecutionControl, allowSharedOpening: Boolean = true,
+            onDecline: (String) -> Unit): JointCapacityPoseRank? {
             fun decline(reason: String): JointCapacityPoseRank? {
                 onDecline(reason)
                 return null
@@ -45,7 +46,7 @@ internal data class JointCapacityPoseRank(
                 }
             }
             val ranked = exchanges.sortedWith { a, b -> b.saving.compareTo(a.saving) }.take(8)
-            val shared = if (ranked.isEmpty()) {
+            val shared = if (ranked.isEmpty() && allowSharedOpening) {
                 sharedOpenings(costs, active, supports, budget, stop) ?: return decline("SharedOpeningUnavailable")
             } else emptyList()
             if (ranked.isEmpty() && shared.isEmpty()) return decline("NoSaving")

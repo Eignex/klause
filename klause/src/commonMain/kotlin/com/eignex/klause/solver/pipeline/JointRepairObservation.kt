@@ -36,6 +36,7 @@ internal data class JointRepairObservation(
     val integerCount: Int? = null,
     val realCount: Int? = null,
     val booleanCount: Int? = null,
+    val rankedOpening: JointRankedOpening? = null,
 )
 
 internal class JointRepairObservationCapture(
@@ -177,6 +178,11 @@ internal class JointRepairObservationCapture(
 
     fun event(proposal: Long, query: Long, phase: String, disposition: String) = capture {
         JointRepairObservation(proposal, query, phase, disposition)
+    }
+
+    fun ranked(proposal: Long, query: Long, opening: JointRankedOpening) = capture {
+        if (!pay(64L, 2048L)) return@capture null
+        JointRepairObservation(proposal, query, "ranked", "frozen", rankedOpening = opening)
     }
 }
 

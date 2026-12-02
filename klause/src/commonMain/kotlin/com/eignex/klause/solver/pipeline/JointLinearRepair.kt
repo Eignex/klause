@@ -920,6 +920,15 @@ internal class JointLinearRepair(
         if (!rankedProbeAttempted && sourceIntegers == null && model.numBoolVars == 0) {
             val topology = repairGuidance?.findCapacity(source) ?: return null
             rankedProbeAttempted = true
+            observation?.let { observer ->
+                val now = TimeSource.Monotonic.markNow()
+                observer.ranked(proposalSequence, observationQuery,
+                    JointRankedOpening(source, condition, checked.sample, cutoff, topology,
+                        funding.availableWork, funding.remainingWork, funding.remainingAllocation,
+                        (params.sourceLpOperations - budget.operations).coerceAtLeast(0),
+                        cancellation.deadline()?.let { (it - now).inWholeNanoseconds },
+                        stop.deadline()?.let { (it - now).inWholeNanoseconds }, guidancePolicy, objective, originalCheck))
+            }
             observe("jointRepairRankedPoseAttempts")
             val beforeWork = funding.spent
             val beforeAllocation = funding.allocated
