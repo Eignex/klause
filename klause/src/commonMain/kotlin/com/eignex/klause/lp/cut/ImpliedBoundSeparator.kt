@@ -1,11 +1,11 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.propagation.propagatedImplicationGraph
+import com.eignex.klause.util.pollStop
 
 // Each probed implication `A ⇒ B` is the inequality `litVal(A) ≤ litVal(B)`, with `litVal` of a negative literal
 // `1 − x_c`. Explicit binary clauses already enter the LP as rows; probing is expensive, so the graph is cached.
@@ -15,18 +15,28 @@ internal class ImpliedBoundSeparator(private val maxCandidates: Int = DEFAULT_MA
     private var graph: Array<IntArray>? = null
 
     override fun separate(ctx: CutContext): List<Cut> {
-        val g = graph ?: implicationGraph(ctx.problem).also { graph = it }
+        val cancellation = ctx.cancellation
+        if (cancellation()) return emptyList()
+        val g = graph ?: run {
+            val built = ctx.problem.propagatedImplicationGraph(maxCandidates, cancellation)
+            // Probing can return an incomplete graph when its invocation stops.
+            if (cancellation()) return emptyList()
+            graph = built
+            built
+        }
         val boolColOf = ctx.relaxation.boolColOf
         val cuts = ArrayList<Cut>()
         for (fromLit in g.indices) {
+            if (cancellation.pollStop()) return emptyList()
             for (toLit in g[fromLit]) {
+                if (cancellation.pollStop()) return emptyList()
                 val cut = impliedBoundCut(fromLit, toLit, boolColOf) ?: continue
                 val fromVal = litValue(fromLit, boolColOf, ctx)
                 val toVal = litValue(toLit, boolColOf, ctx)
                 if (fromVal - toVal > VIOLATION_TOL) cuts.add(cut)
             }
         }
-        return cuts
+        return if (cancellation()) emptyList() else cuts
     }
 
     private fun litValue(lit: Int, boolColOf: IntArray, ctx: CutContext): Double {
@@ -34,8 +44,6 @@ internal class ImpliedBoundSeparator(private val maxCandidates: Int = DEFAULT_MA
         val x = ctx.primalOf(col)
         return if (Lit.isPositive(lit)) x else 1.0 - x
     }
-
-    private fun implicationGraph(problem: Problem): Array<IntArray> = problem.propagatedImplicationGraph(maxCandidates)
 
     internal companion object {
         const val DEFAULT_MAX_CANDIDATES: Int = 512
