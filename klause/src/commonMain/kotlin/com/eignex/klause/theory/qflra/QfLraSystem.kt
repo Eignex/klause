@@ -238,6 +238,38 @@ internal class LiveQfLraSystem(
         sourcePoint = HashMap()
     }
 
+    fun proposeUnitMargin(
+        proposal: UnitMarginPointProposal,
+        observe: (String, Long) -> Unit,
+    ): List<BigFraction>? {
+        val margin = marginColumn ?: return null
+        val state = lp.state ?: return null
+        return proposal.propose(state, margin, { column ->
+            terms.getOrNull(column - pointColumns) ?: appendedDefinitions[column]
+        }, ::acceptProposal, observe)
+    }
+
+    private fun acceptProposal(point: List<BigFraction>, stop: ExecutionControl): Boolean {
+        val previousPoint = checkedPoint
+        val previousState = checkedState
+        val previousDefinitions = definitionPoint
+        val previousRows = sourcePoint
+        definitionPoint = HashMap()
+        sourcePoint = HashMap()
+        var accepted = false
+        try {
+            accepted = acceptsPoint(point, stop)
+            return accepted
+        } finally {
+            if (!accepted) {
+                checkedPoint = previousPoint
+                checkedState = previousState
+                definitionPoint = previousDefinitions
+                sourcePoint = previousRows
+            }
+        }
+    }
+
     fun hasPositiveMargin(point: List<BigFraction>?): Boolean = marginColumn?.let {
         point?.getOrNull(it)?.signum()?.let { sign -> sign > 0 } == true
     } ?: (point != null)

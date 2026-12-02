@@ -279,6 +279,7 @@ class ExactLiraSearchComponent internal constructor(
     private val lpStop = LinearOperationCancellation({ operationStop }) {
         pollContextStop && context?.cancelled() == true
     }
+    private var unitMarginProposal: UnitMarginPointProposal? = null
     private val hintStop = LinearOperationCancellation({ operationStop }) { pointHintStop() }
     internal var operationBudgetExhausted = false
         private set
@@ -395,6 +396,11 @@ class ExactLiraSearchComponent internal constructor(
         completeTraversalObserved = true
         smtStats?.observeCompleteSearchBooleans(bools.size, unassignedBooleans)
         observeCompleteStage("OPENING")
+    }
+
+    internal fun useUnitMarginPointProposal() {
+        check(context == null && model.numIntVars == 0)
+        if (model.numRealVars > 0) unitMarginProposal = UnitMarginPointProposal(lpStop)
     }
 
     internal fun deferAlternatePartialNumericalChecks() {
@@ -1059,7 +1065,7 @@ class ExactLiraSearchComponent internal constructor(
         sourceCheckedBooleans = null
         if (systemDelegate.isInitialized()) system.releasePoint()
         releasePartialPointHints()
-        closeSourceLpOwners(listOfNotNull(if (lpDelegate.isInitialized()) lp else null, reduction))
+        closeSourceLpOwners(listOfNotNull(unitMarginProposal, if (lpDelegate.isInitialized()) lp else null, reduction))
     }
 
     private fun registerDisjunction(index: Int, context: SearchContext): List<DisjunctAtom>? {
@@ -1720,6 +1726,20 @@ class ExactLiraSearchComponent internal constructor(
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
+        val proposed = unitMarginProposal?.let { proposal ->
+            system.proposeUnitMargin(proposal) { stage, count -> observeCompleteStage("UNIT_MARGIN_" + stage, count) }
+        }
+        if (proposed != null) {
+            val point = proposed.take(model.numRealVars)
+            candidate = point
+            retainedLpPoint = proposed
+            unconsumedLpPoint = null
+            dirty = false
+            if (complete) smtStats?.observeCompleteSearchLinearPoint()
+            if (unassignedBooleans > 0) capturePointHints(point, context) else captureCompleteWitness(point)
+            return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
+        }
+        if (operationStop()) return ComponentResult.Indeterminate
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
             solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
         }

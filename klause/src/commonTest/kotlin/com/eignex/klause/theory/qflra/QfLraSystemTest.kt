@@ -581,6 +581,54 @@ class QfLraSystemTest {
     }
 
     @Test
+    fun `a compact proposal should lift a unit margin and recheck the original affine rows`() {
+        val factors = arrayOf<Factor>(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, true),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0),
+                LinearOp.LE, 0.0, true),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.LE, 5.0, true),
+        )
+        val source = source().withFactors(factors)
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            val system = LiveQfLraSystem(source, lp, strictMargin = true)
+            assertTrue(system.install())
+            for (factor in factors) {
+                val comparison = factor.linearRows.single().exactForm(2).comparison(true) { false }
+                assertTrue(system.assertComparison(comparison, null, axiom))
+            }
+
+            val point = UnitMarginPointProposal(ExecutionControl.Never).use { proposal ->
+                assertNotNull(system.proposeUnitMargin(proposal) { _, _ -> })
+            }
+
+            assertEquals(BigFraction.ONE, point.last())
+            assertTrue(BigFraction.ZERO < point[0] && point[0] < point[1] && point[1] < BigFraction.ofLong(5L))
+        }
+    }
+
+    @Test
+    fun `a failed unit margin proposal should leave narrow strict feasibility available`() {
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            val system = LiveQfLraSystem(source(), lp, strictMargin = true)
+            assertTrue(system.install())
+            assertTrue(lp.atLevel(1))
+            for (side in listOf(row(listOf(-1), 0), row(listOf(1), 1))) {
+                val strict = ExactRationalInequality(side.columns, side.coefficients, side.rhs, strict = true)
+                assertTrue(system.assertRow(strict, axiom))
+            }
+            val scope = lp.state
+
+            UnitMarginPointProposal(ExecutionControl.Never).use { proposal ->
+                assertNull(system.proposeUnitMargin(proposal) { _, _ -> })
+            }
+
+            assertSame(scope, lp.state)
+            val point = assertNotNull(assertNotNull(lp.solve()).exactPrimal)
+            assertTrue(BigFraction.ZERO < point[0] && point[0] < BigFraction.ONE)
+        }
+    }
+
+    @Test
     fun `a strict row should strengthen an equal nonstrict bound on either side`() {
         for (upper in listOf(false, true)) {
             LpPropagator(object : LpSearchPolicy {}).use { lp ->
