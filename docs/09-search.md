@@ -412,9 +412,11 @@ references for variables that have held reliable positive gains in both directio
 each visit still checks the variable's own current observations and fractional point.
 Index growth, visits and reclamation charge the LP allowance. Reset invalidates an
 active visit, and equal scores retain Boolean-before-integer, ascending-ID precedence.
-On discrete working models the default finite LP portfolio worker breaks exact ties
-in the highest ordinary score with reliable directional gains. A unique ordinary
-choice skips the directional scan, and the automatic policy retains ordinary child order.
+On discrete working models the default finite LP portfolio worker accepts a variable
+replacement when the proposal's conservative geometric gain exceeds the upper
+geometric gain from the ordinary variable's recent samples. A relative tolerance
+keeps close scores in ordinary order. Automatic variable advice retains ordinary
+child order.
 
 The same recent directional estimates can order the selected variable's two
 existing adjacent alternatives. It visits the lower predicted gain first to seek
