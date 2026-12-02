@@ -9,6 +9,7 @@ import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
+import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
@@ -54,6 +55,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -64,7 +66,7 @@ import kotlin.time.Duration.Companion.seconds
 
 internal object ConflictDirectedEgoutProfile {
     private const val SOURCE_SHA = "351ed046eb56e07662b3c2dba35800f5d2cee3fac18c1bd7fbc8dea4a0dcd8db"
-    private const val FRAME_SHA = "566284096c771be87d94fcd0daa0cdce9260c786d305f347304ab284720e70e4"
+    private const val FRAME_SHA = "54887fc1a95932a19807c5484c803fedd4cf8f47df2a5985cad189b29a7564bb"
     private const val CENTER = "1001001011011101111101111011110110101111101111111100111"
     private const val MAX_POSES = 16
     private val cutoff = BigFraction.of(bigIntOf(2553121107218655L), bigIntOf(4398046511104L))
@@ -72,7 +74,7 @@ internal object ConflictDirectedEgoutProfile {
 
     @JvmStatic
     fun main(args: Array<String>) {
-        require(args.isEmpty())
+        require(args.size == 1 && args[0].matches(Regex("[01]{55}")))
         configureLabPaths()
         val out = File(requireNotNull(System.getenv("OUT"))).apply { mkdirs() }
         val stop = ExecutionControl.after(30.seconds)
@@ -86,8 +88,13 @@ internal object ConflictDirectedEgoutProfile {
         val relativeGap = SemanticRational.of(bigIntOf(1L), bigIntOf(10_000L))
         val feasibility = requireNotNull(semantics.feasibilityTolerance)
         val optimality = requireNotNull(semantics.optimalityTolerance)
+        val magnitudes = requireNotNull(semantics.magnitudes)
+        require(semantics.numericAuthority == NumericAuthority.BINARY64_LITERALS)
         require(feasibility.absolute == absolute && feasibility.relative == SemanticRational.ZERO)
         require(optimality.absolute == absolute && optimality.relative == relativeGap)
+        require(magnitudes.infiniteBound == SemanticRational.of(parseBigInt("1" + "0".repeat(20))))
+        require(magnitudes.smallCoefficient == SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000_000_000_000L)))
+        require(magnitudes.largeCoefficient == SemanticRational.of(parseBigInt("1" + "0".repeat(100))))
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
             ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, maximize = false, cancellation = stop))
         val policy = SourceExecutionPolicy()
@@ -141,6 +148,9 @@ internal object ConflictDirectedEgoutProfile {
                 }
             }
         }
+        val oracle = Trial(target, request.theory, integer.toSet(), hamming, stop,
+            originalCheck, prepared.reconstruct)
+        out.resolve("positive-control.json").writeText(oracle.run(0, conflicts = true, suppliedPose = args[0]))
     }
 
     private class Trial(
@@ -174,17 +184,22 @@ internal object ConflictDirectedEgoutProfile {
         private var masterTurns = 0
         private var traversalTurns = 0
 
-        fun run(repeat: Int, conflicts: Boolean): String {
+        fun run(repeat: Int, conflicts: Boolean, suppliedPose: String? = null): String {
             val started = System.nanoTime()
+            val arm = when {
+                suppliedPose != null -> "positive-control"
+                conflicts -> "conflict-directed"
+                else -> "full-radius"
+            }
             funding.grant(funding.remainingWork)
             LinearAuthority(budget, retainLp = true).use { authority ->
-                if (conflicts) recover(authority) else search(target, authority)?.let { sample ->
+                if (conflicts) recover(authority, suppliedPose) else search(target, authority)?.let { sample ->
                     accept(target, sample)
                 }
             }
             return buildJsonObject {
                 put("repeat", repeat)
-                put("arm", if (conflicts) "conflict-directed" else "full-radius")
+                put("arm", arm)
                 put("disposition", disposition)
                 put("checkedObjective", value?.toString())
                 put("pose", witness?.ints?.joinToString(""))
@@ -209,9 +224,10 @@ internal object ConflictDirectedEgoutProfile {
             }.toString()
         }
 
-        private fun recover(authority: LinearAuthority) {
-            var pose = CENTER
-            repeat(MAX_POSES) { round ->
+        private fun recover(authority: LinearAuthority, suppliedPose: String?) {
+            var pose = suppliedPose ?: CENTER
+            val maximum = if (suppliedPose == null) MAX_POSES else 1
+            repeat(maximum) { round ->
                 if (checking()) return
                 val pins = binary.associateWith { BigFraction.ofLong(pose[it.id].digitToInt().toLong()) }
                 val pinned = target.atScope(target.scope.copy(condition = SourceCondition(lower = pins, upper = pins)))
@@ -231,7 +247,7 @@ internal object ConflictDirectedEgoutProfile {
                 }
                 poseReceipts += "$pose:checked-projection:${cut.supportSize}"
                 nextRows["feedback/$round"] = SourcePremise(cut)
-                if (round + 1 == MAX_POSES || checking()) return
+                if (round + 1 == maximum || checking()) return
                 val master = SourceProofContext(
                     SourceScope(SourceRevision("$SOURCE_SHA/master/$round", target.scope.revision.semantics),
                         objective = SourceObjective("hamming", ObjectiveSense.MINIMIZE)),
