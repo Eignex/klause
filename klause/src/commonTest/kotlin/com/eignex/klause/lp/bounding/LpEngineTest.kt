@@ -416,8 +416,23 @@ class LpEngineTest {
         }
     }
 
+    @Test
+    fun `cheap late startup work can fund several retained consultations`() {
+        withUnfinishedRetainedRoot(0L, childCharge = 0L) { engine, session, sink, rootCost ->
+            assertTrue(rootCost < startupOrdinaryCapacity)
+            engine.noteNodeOverhead(2_000_000L)
+            assertFalse(engine.pruneNode(session, 1000.0, -1, true))
+            assertEquals(2.0, sink.snapshot().lp.nodePasses.sum)
+
+            repeat(4) { engine.pruneNode(session, 1000.0, -1, true) }
+
+            assertTrue(sink.snapshot().lp.nodePasses.sum > 2.0)
+        }
+    }
+
     private fun withUnfinishedRetainedRoot(
         rootCharge: Long,
+        childCharge: Long = 5_000_000L,
         exercise: (LpEngine, PropagationSession, SolveStatsSink, Long) -> Unit,
     ) {
         val problem = independentCycles()
@@ -438,7 +453,7 @@ class LpEngineTest {
                         if (rootQuery) return delegate.resolveBounds(LpFloatAllowance(1L, 0))
                         if (addChildCharge) {
                             addChildCharge = false
-                            engine.noteNodeOverhead(5_000_000L)
+                            engine.noteNodeOverhead(childCharge)
                         }
                         return delegate.resolveBounds(allowance)
                     }
@@ -502,7 +517,7 @@ class LpEngineTest {
     @Test
     fun `a completed retained root reopens when its consultation inputs change`() {
         for (acceptedIncumbent in listOf(false, true)) {
-            withExpensiveSettledRoot { engine, session, sink ->
+            withSettledRetainedRoot { engine, session, sink ->
                 val cutoff = if (acceptedIncumbent) 1000.0 else 999.0
                 engine.hasComponentHintIncumbent = { acceptedIncumbent }
 
@@ -515,7 +530,7 @@ class LpEngineTest {
 
     @Test
     fun `the same expensive root owner defers another cheap settled consultation`() {
-        withExpensiveSettledRoot { engine, session, sink ->
+        withSettledRetainedRoot { engine, session, sink ->
             val owner = engine.propagator.componentOwnerIdentity
             assertFalse(engine.pruneNode(session, 999.0, -1, true))
             assertEquals(2.0, sink.snapshot().lp.solves.sum)
@@ -527,7 +542,22 @@ class LpEngineTest {
         }
     }
 
-    private fun withExpensiveSettledRoot(exercise: (LpEngine, PropagationSession, SolveStatsSink) -> Unit) {
+    @Test
+    fun `a cheap retained root defers after a second identical consultation`() {
+        withSettledRetainedRoot(expensive = false) { engine, session, sink ->
+            assertFalse(engine.pruneNode(session, 1000.0, -1, true))
+            assertEquals(2.0, sink.snapshot().lp.solves.sum)
+
+            assertFalse(engine.pruneNode(session, 1000.0, -1, true))
+
+            assertEquals(2.0, sink.snapshot().lp.solves.sum)
+        }
+    }
+
+    private fun withSettledRetainedRoot(
+        expensive: Boolean = true,
+        exercise: (LpEngine, PropagationSession, SolveStatsSink) -> Unit,
+    ) {
         val problem = independentCycles()
         val sink = SolveStatsSink("repeated-expensive-root")
         val params = LpParams(
@@ -535,7 +565,7 @@ class LpEngineTest {
                 rootCutHarvest = false, boundMaxOpsPerNode = startupOpsPerNode),
         ).withComponentReuseWorkHorizon(100_000_000L)
         val objective = LinearObjective(intCoefficients = LongArray(32) { 1L })
-        var chargeRoot = true
+        var chargeRoot = expensive
         lateinit var engine: LpEngine
         engine = LpEngine(
             problem, objective, params, sink, LpSolveContext(ProductionLpEngineFactory, numericalDeductions = true),
@@ -555,9 +585,11 @@ class LpEngineTest {
             assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
             assertNotNull(engine.propagator.componentOwnerIdentity)
             assertEquals(1.0, sink.snapshot().lp.solves.sum)
-            val rootDebt = engine.totalSolveWork() - startupOrdinaryCapacity
-            repeat((rootDebt / startupOpsPerNode + 2).toInt()) { engine.pruneNode(cp.session, 1000.0, -1, true) }
-            assertEquals(1.0, sink.snapshot().lp.solves.sum)
+            if (expensive) {
+                val rootDebt = engine.totalSolveWork() - startupOrdinaryCapacity
+                repeat((rootDebt / startupOpsPerNode + 2).toInt()) { engine.pruneNode(cp.session, 1000.0, -1, true) }
+                assertEquals(1.0, sink.snapshot().lp.solves.sum)
+            }
             exercise(engine, cp.session, sink)
         }
     }

@@ -572,9 +572,10 @@ overdrawn root without a basis also counts against the ordinary ledger.
 All queries charge the containing LP allowance.
 An automatic fixed-layout owner can defer another root solve after completing an
 optimal query that did not prune. Both cutoffs, the exact root layout and
-assertions and the incumbent phase must agree. Before the first incumbent, the
-same owner must have completed a root consultation costing its ordinary warmup
-allowance. This eligibility follows the owner across cheaper completed roots.
+assertions and the incumbent phase must agree. Before the first incumbent, a
+cheap root requires two completed consultations with identical inputs before it
+can defer. An owner that completes a root consultation costing its ordinary
+warmup allowance has immediate eligibility across cheaper completed roots.
 The first accepted incumbent opens a new consultation for LP guidance. A paused
 solve can continue. Releasing the owner clears eligibility and the retained root
 key.
