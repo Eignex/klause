@@ -32,6 +32,7 @@ internal class LinearCapacityExchange private constructor(
     private val aspiration: BigFraction,
     private val budget: SourceLpBudget,
     private val originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
+    solveComposedForFeasibility: Boolean,
 ) : AutoCloseable {
     private class Pose(val root: Int?, val changes: Set<Int>)
     private class Local(val changes: Set<Int>, val value: BigFraction)
@@ -47,6 +48,12 @@ internal class LinearCapacityExchange private constructor(
     private val base = privateContext("base", source.premises + ("proximity-radius" to SourcePremise(radiusRow)))
     private val target = privateContext("target", base.premises + ("proximity-target" to SourcePremise(
         SourceInequality(source.objective, aspiration - source.objectiveConstant))))
+    private val feasibleTarget = target.takeIf { solveComposedForFeasibility }?.let {
+        val scope = it.scope.copy(revision = it.scope.revision.copy(identity = "${it.scope.revision.identity}/feasible"),
+            objective = it.scope.objective?.copy(identity = "${it.scope.revision.identity}/zero-cost"))
+        SourceProofContext(scope, it.coordinates, it.premises, emptyMap(), BigFraction.ZERO,
+            it.semanticsChecker, it.semantics)
+    }
     private val authority = LinearAuthority(budget, retainLp = true)
     private val local = linkedMapOf<Int, Local>()
     private val pending = ArrayDeque<Pose>()
@@ -117,7 +124,8 @@ internal class LinearCapacityExchange private constructor(
         while (!stop()) {
             val pose = pending.firstOrNull()
             if (pose != null) {
-                val query = scoped(if (pose.root == null) target else base, pose, stop) ?: return null
+                val context = if (pose.root == null) feasibleTarget ?: target else base
+                val query = scoped(context, pose, stop) ?: return null
                 pending.removeFirst()
                 return query
             }
@@ -238,7 +246,8 @@ internal class LinearCapacityExchange private constructor(
 
         fun start(source: SourceProofContext, seed: Sample, cutoff: BigFraction, budget: SourceLpBudget,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
-            stop: ExecutionControl, aspiration: BigFraction = cutoff): LinearCapacityExchange? {
+            stop: ExecutionControl, aspiration: BigFraction = cutoff,
+            solveComposedForFeasibility: Boolean = false): LinearCapacityExchange? {
             if (stop() || seed.numBoolVars != 0 || seed.numIntVars !in 2..96 || seed.numRealVars == 0 ||
                 seed.exactReals == null || source.coordinateCount != seed.numIntVars + seed.numRealVars ||
                 source.coordinateCount > 512 || source.premiseCount > 4_096 || !source.linearCoordinatesSupported() ||
@@ -257,7 +266,8 @@ internal class LinearCapacityExchange private constructor(
                 if (value.signum() != 0 && value != BIG_ONE) return null
                 centers[id] = value.signum() != 0
             }
-            return LinearCapacityExchange(source, centers, cutoff, aspiration, budget, originalCheck).let { trial ->
+            return LinearCapacityExchange(source, centers, cutoff, aspiration, budget, originalCheck,
+                solveComposedForFeasibility).let { trial ->
                 if (stop()) {
                     trial.close()
                     null
