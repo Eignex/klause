@@ -24,7 +24,7 @@ class SearchFrontierRunTest {
             prepareCommit = { decision -> { commits += decision } })
 
         assertIs<SearchRunEvent.Indeterminate.Component>(run.next())
-        assertEquals(listOf(SearchDecision.Bool(Lit.make(0, false))), commits)
+        assertEquals(listOf<SearchDecision>(SearchDecision.Bool(Lit.make(0, false))), commits)
     }
 
     @Test
