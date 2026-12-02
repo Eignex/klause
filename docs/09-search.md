@@ -368,7 +368,7 @@ sample. These advisory observations supply no certified bound or pruning authori
 The common objective constant stays in the scope key and is excluded from gain
 subtraction, preserving small gains when the constant exceeds floating precision.
 
-The finite consumer is opt-in through `BacktrackParams.lpDirectionalGains` or
+Full variable selection, child order and exploratory collection are opt-in through `BacktrackParams.lpDirectionalGains` or
 `lp-directional-gains=true`, with LP bounding and branching enabled. Two recent samples
 in each direction permit the geometric mean of the predicted child gains; a zero
 gain in either direction keeps the fallback. Otherwise reduced-cost/fractionality
@@ -398,7 +398,7 @@ the actual variable and matching
 adjacent split committed by search; replacement, retraction and retirement discard
 an unconsumed nomination. Variable commitment rechecks cancellation and current
 LP state after charging its work and before attributing advice, using the existing LP allowance.
-Disabled directional gains collect no history or retained model scope and charge no
+With all directional guidance disabled, the worker collects no history or retained model scope and charges no
 history bookkeeping. Ordinary LP value preferences and reduced-cost scores remain available.
 The bounded selector reads reduced-cost scores by primitive variable ID and kind.
 The ordinary variable is selected before directional candidates are visited. Missing
@@ -407,6 +407,9 @@ references for variables that have held reliable positive gains in both directio
 each visit still checks the variable's own current observations and fractional point.
 Index growth, visits and reclamation charge the LP allowance. Reset invalidates an
 active visit, and equal scores retain Boolean-before-integer, ascending-ID precedence.
+On discrete working models the default finite LP portfolio worker breaks exact ties
+in the highest ordinary score with reliable directional gains. A unique ordinary
+choice skips the directional scan, and the automatic policy retains ordinary child order.
 
 The same recent directional estimates can order the selected variable's two
 existing adjacent alternatives. It visits the lower predicted gain first to seek
