@@ -113,6 +113,8 @@ internal class LinearAuthorityInvocation(
     private var consumedIncumbent: Sample? = null
     var paidCapacityExchange: PaidCapacityExchange? = null
         private set
+    var secondPaidCapacityExchange: PaidCapacityExchange? = null
+        private set
     private var capacityBranchSeed: Sample? = null
     private var capacityBranchSupports: LinearCapacitySupports? = null
     private var capacityBranchAttempts = 0
@@ -312,7 +314,9 @@ internal class LinearAuthorityInvocation(
             else capacitySupportSharing?.findCapacity(parent)) ?: return false
         if (!supports.hasLinkedCapacity(coordinate.id)) return false
         val work = if (parent == null) seed.numIntVars.toLong() else 2L * seed.numIntVars
-        val capture = captureCapacityExchange && paidCapacityExchange == null
+        val first = paidCapacityExchange?.takeIf { it.incumbent === seed }
+        val capture = captureCapacityExchange &&
+            (first == null || (secondPaidCapacityExchange == null && first.closing != coordinate.id))
         if (!chargeCapacityPreparation(1L + work, if (capture) 96L else 0L)) return false
         val replacement = supports.firstLinkedCapacity(coordinate.id) { id ->
             seed.exactIntValue(id) != BIG_ONE && (parent == null ||
@@ -326,7 +330,13 @@ internal class LinearAuthorityInvocation(
             externalOffers[stage] = (externalOffers[stage] ?: 0L) + 1L
         }
         if (replacement == null) return false
-        if (capture) paidCapacityExchange = PaidCapacityExchange(seed, coordinate.id, replacement)
+        if (capture) {
+            val exchange = PaidCapacityExchange(seed, coordinate.id, replacement)
+            if (first == null) {
+                paidCapacityExchange = exchange
+                secondPaidCapacityExchange = null
+            } else secondPaidCapacityExchange = exchange
+        }
         consumeImport(seed)
         return true
     }

@@ -681,8 +681,10 @@ internal class JointLinearRepair(
         if (imported && snapshot.incumbent != null) observe("jointRepairImportedPointWithheld")
         if (result == null && imported && !linkedRegionAttempted) {
             val exchange = active.paidCapacityExchange
-            if (exchange != null && exchange.incumbent === snapshot.incumbent &&
-                checkedProposal?.sample === exchange.incumbent && openLinkedRegion(condition, exchange, cancellation)
+            val second = active.secondPaidCapacityExchange
+            if (exchange != null && second != null && exchange.incumbent === snapshot.incumbent &&
+                checkedProposal?.sample === exchange.incumbent &&
+                openLinkedRegion(condition, exchange, second, cancellation)
             ) return JointRepairAttempt(ExactNeighborhoodResult.Paused, feasiblePoint = exchange.incumbent)
         }
         val sample = snapshot.incumbent?.takeUnless { imported || it === publishedQueryIncumbent }?.takeIf {
@@ -789,13 +791,14 @@ internal class JointLinearRepair(
     private fun openLinkedRegion(
         wide: ExactNeighborhoodCondition,
         exchange: PaidCapacityExchange,
+        second: PaidCapacityExchange,
         cancellation: ExecutionControl,
     ): Boolean {
         linkedRegionAttempted = true
         observe("jointRepairLinkedRegionProposalAttempts")
         val supports = repairGuidance?.findCapacity(source) ?: return false
         val columns = model.numIntVars
-        val scanWork = 1L + 16L * columns
+        val scanWork = 1L + 24L * columns
         val scanBytes = 512L + 192L * columns
         if (wide.cutoff == null || stop() || cancellation() || funding.availableWork <= scanWork ||
             funding.remainingAllocation <= scanBytes
@@ -805,8 +808,9 @@ internal class JointLinearRepair(
         stages["jointRepairLinkedRegionProposalWork"] = scanWork
         stages["jointRepairLinkedRegionProposalAllocation"] = scanBytes
         val center = exchange.incumbent
-        val free = linkedSetOf(exchange.closing, exchange.opening)
-        for (root in listOf(exchange.closing, exchange.opening)) {
+        val roots = listOf(exchange.closing, exchange.opening, second.closing, second.opening)
+        val free = roots.toMutableSet()
+        for (root in roots) {
             while (free.size < MAX_LINKED_REGION_INTEGERS && !stop() && !cancellation()) {
                 val linked = supports.firstLinkedCapacity(root) { id ->
                     id !in free && if (center.exactIntValue(id) == BIG_ONE) {
@@ -852,6 +856,7 @@ internal class JointLinearRepair(
             capacitySupportParent = source, observeExternalIncumbents = observeExternalIncumbents)
         observe("jointRepairLinkedRegionOpened")
         observe("jointRepairLinkedRegionPair_${exchange.closing}_${exchange.opening}")
+        observe("jointRepairLinkedRegionPair_${second.closing}_${second.opening}")
         stages["jointRepairLinkedRegionFreedIntegers"] = free.size.toLong()
         return true
     }
