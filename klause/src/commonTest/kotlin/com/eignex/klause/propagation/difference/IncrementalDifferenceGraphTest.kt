@@ -80,6 +80,42 @@ class IncrementalDifferenceGraphTest {
     }
 
     @Test
+    fun `repeated retraction should preserve cycle detection across disconnected vertices`() {
+        val weight = -Long.MAX_VALUE / 32
+        val g = graph(3, Triple(0, 1, weight), Triple(1, 0, weight), Triple(0, 2, weight), Triple(2, 0, weight))
+        assertTrue(g.usable)
+        repeat(16) {
+            assertNull(g.assertEdge(0))
+            g.retract(0)
+            assertNull(g.assertEdge(1))
+            g.retract(1)
+        }
+        assertNull(g.assertEdge(2))
+
+        val cycle = assertNotNull(g.assertEdge(3))
+
+        assertEquals(setOf(2, 3), cycle.toSet())
+    }
+
+    @Test
+    fun `repeated retraction should preserve exact distances on active paths`() {
+        val weight = Long.MAX_VALUE / 40
+        val g = graph(4, Triple(0, 1, -weight), Triple(1, 0, -weight), Triple(2, 3, -weight / 2), Triple(3, 0, weight))
+        assertNull(g.assertEdge(2))
+        assertNull(g.assertEdge(3))
+        repeat(20) {
+            assertNull(g.assertEdge(0))
+            g.retract(0)
+            assertNull(g.assertEdge(1))
+            g.retract(1)
+        }
+
+        g.shortestPathsFrom(2, intArrayOf(0))
+
+        assertEquals(weight - weight / 2, g.distanceTo(0))
+    }
+
+    @Test
     fun `a shortest path over negative weights should be measured exactly with its path`() {
         val g = graph(3, Triple(0, 1, -5L), Triple(1, 2, -4L), Triple(0, 2, -2L))
         for (e in 0..2) assertNull(g.assertEdge(e))
@@ -99,10 +135,9 @@ class IncrementalDifferenceGraphTest {
 
     @Test
     fun `usable should reflect whether a potential was computed without overflow`() {
-        assertFalse(
-            graph(2, Triple(0, 1, Long.MAX_VALUE / 2), Triple(1, 0, Long.MAX_VALUE / 2)).usable,
-            "a potential over these weights would wrap",
-        )
+        for (weight in listOf(Long.MAX_VALUE / 2, Long.MIN_VALUE)) {
+            assertFalse(graph(2, Triple(0, 1, weight)).usable)
+        }
         assertTrue(graph(2, Triple(0, 1, 5L)).usable)
     }
 
