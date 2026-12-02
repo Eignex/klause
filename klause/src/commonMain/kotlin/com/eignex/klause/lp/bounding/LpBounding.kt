@@ -136,13 +136,19 @@ internal fun LpEngine.solveNode(
 ): Pair<LpSolver, FloatLpResult?>? {
     nodeUsesTrail = cpAdapter.currentModel === model
     if (nodeUsesTrail) {
-        return propagator.solveFloat(warm, cancellation, continuationWorkAllowance, queryAdmission = queryAdmission)
+        return propagator.solveFloat(
+            warm, cancellation, continuationWorkAllowance,
+            queryAllowance = this::lateStartupQueryWorkAllowance, queryAdmission = queryAdmission,
+        )
     }
     model.authoritativeModel()?.let { exact ->
         nodeUsesTrail = true
         cpAdapter.localModel()
         if (!propagator.install(model, exact)) return null
-        return propagator.solveFloat(warm, cancellation, continuationWorkAllowance, queryAdmission = queryAdmission)
+        return propagator.solveFloat(
+            warm, cancellation, continuationWorkAllowance,
+            queryAllowance = this::lateStartupQueryWorkAllowance, queryAdmission = queryAdmission,
+        )
     }
     if (queryAdmission?.invoke(false) == false) return null
     noteNodeOverhead(model.extent() * LpNodeOverhead.SETUP)

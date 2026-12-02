@@ -430,9 +430,37 @@ class LpEngineTest {
         }
     }
 
+    @Test
+    fun `a late retained solve receives only its remaining startup work`() {
+        var queryStart = 0L
+        var recordedPreparation = false
+        var largestChildAllowance = 0L
+        withUnfinishedRetainedRoot(
+            0L, childCharge = 0L,
+            beforeChildAllowance = { engine ->
+                if (!recordedPreparation) {
+                    recordedPreparation = true
+                    val used = engine.totalSolveWork() - queryStart
+                    engine.noteNodeOverhead(componentReusePreparationWork(null) - used - 1L)
+                }
+            },
+            observeChildLimit = { largestChildAllowance = maxOf(largestChildAllowance, it) },
+        ) { engine, session, _, _ ->
+            engine.noteNodeOverhead(2_000_000L)
+            queryStart = engine.totalSolveWork()
+
+            assertFalse(engine.pruneNode(session, 1000.0, -1, true))
+
+            assertTrue(recordedPreparation)
+            assertTrue(largestChildAllowance <= 1L)
+        }
+    }
+
     private fun withUnfinishedRetainedRoot(
         rootCharge: Long,
         childCharge: Long = 5_000_000L,
+        beforeChildAllowance: (LpEngine) -> Unit = {},
+        observeChildLimit: (Long) -> Unit = {},
         exercise: (LpEngine, PropagationSession, SolveStatsSink, Long) -> Unit,
     ) {
         val problem = independentCycles()
@@ -451,6 +479,7 @@ class LpEngineTest {
                 return object : PersistentLpSolver by delegate {
                     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
                         if (rootQuery) return delegate.resolveBounds(LpFloatAllowance(1L, 0))
+                        observeChildLimit(allowance?.work?.takeIf { it > 0L } ?: Long.MAX_VALUE)
                         if (addChildCharge) {
                             addChildCharge = false
                             engine.noteNodeOverhead(childCharge)
@@ -470,6 +499,7 @@ class LpEngineTest {
                     addRootCharge = false
                     engine.noteNodeOverhead(rootCharge)
                 }
+                if (!rootQuery) beforeChildAllowance(engine)
                 1_000_000L
             })
         engine.use {

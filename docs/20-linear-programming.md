@@ -560,7 +560,8 @@ can use component offers below the root. When the initial unfinished root
 exhausts ordinary credit, the retained owner can draw on a separate startup
 bucket. An initially funded root that later exhausts ordinary credit can use a
 nonrenewing allowance bounded by the component preparation envelope. Those
-consultations continue to charge ordinary credit. A single consultation costing
+consultations continue to charge ordinary credit. The retained solve receives
+only the late work remaining after preparation. A single consultation costing
 the full ordinary warmup allowance closes the late allowance. Available ordinary
 credit can pay after either form of startup funding expires.
 Preparation confirms the retained route. A different owner, a repair fragment

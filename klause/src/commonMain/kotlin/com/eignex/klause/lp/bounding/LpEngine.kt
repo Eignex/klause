@@ -1192,6 +1192,7 @@ internal class LpEngine(
     private var chargeUnfinishedRootDebt = false
     private var lateStartupRemaining: Long? = null
     private var chargeLateStartup = false
+    private var nodeQueryStartWork = 0L
     private var initialNodeConsulted = false
     private var initialComponentOwner: Any? = null
     private var initialRootOverdrawn = false
@@ -1330,6 +1331,15 @@ internal class LpEngine(
         startupQueryFunding.available
     } else {
         !nodeQueryFunding.available && lateStartupRemaining != 0L
+    }
+
+    private fun workSinceNodeQueryStart(): Long =
+        if (totalSolveOps == Long.MAX_VALUE) Long.MAX_VALUE else totalSolveOps - nodeQueryStartWork
+
+    internal fun lateStartupQueryWorkAllowance(): Long? {
+        if (!chargeLateStartup) return null
+        val remaining = lateStartupRemaining ?: return null
+        return (remaining - workSinceNodeQueryStart()).coerceAtLeast(0L)
     }
 
     private fun chargeLateStartupWork(work: Long) {
@@ -2145,7 +2155,7 @@ internal class LpEngine(
             nodeWorkFunding = nodeQueryFunding
             chargeUnfinishedRootDebt = false
             chargeLateStartup = false
-            val workBeforeQuery = totalSolveOps
+            nodeQueryStartWork = totalSolveOps
             val outcome = try {
                 lpBoundAndFix(
                     lpRelaxerL,
@@ -2163,8 +2173,9 @@ internal class LpEngine(
             } finally {
                 if (usesNodeCredit) {
                     nodeQueryFunding.observeWork(totalSolveWork(), nodeWorkFunding, chargeUnfinishedRootDebt)
-                    if (chargeLateStartup) chargeLateStartupWork(totalSolveOps - workBeforeQuery)
+                    if (chargeLateStartup) chargeLateStartupWork(workSinceNodeQueryStart())
                 }
+                chargeLateStartup = false
             }
             if (outcome.queryDeferred) {
                 pendingSolveOps = 0L
