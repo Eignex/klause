@@ -1475,7 +1475,7 @@ internal class ResumableMinimize(
             lpEngine.sparseTrialActive || lpEngine.automaticSparseTrial ||
             lpEngine.params.lpPlan.componentOwnership || !slice.workExpired() ||
             slice.deadline?.hasPassedNow() != false || rootToken.deadline()?.hasPassedNow() == true ||
-            lpEngine.workSpentExceeds(lpEngine.params.lpPlan.rootMaxWork, sink.lp.standaloneWork) ||
+            rootWorkCapSpent() ||
             lpEngine.lpWorkAllowanceSpent(sink.lp.standaloneWork) || solveCancelled()
         ) return false
         pendingPumpRound = round
@@ -1594,18 +1594,22 @@ internal class ResumableMinimize(
     }
 
     private fun canResumeRootRounding(): Boolean {
-        val plan = lpEngine.params.lpPlan
         val outcome = when {
             !pausable -> "NOT_PAUSABLE"
             !lpEngine.rootRoundingInterrupted -> "NOT_INTERRUPTED"
             solveCancelled() -> "RUN_CANCELLED"
-            !(plan.rootBudgetFraction <= 0.0 ||
-                !lpEngine.workSpentExceeds(plan.rootMaxWork, sink.lp.standaloneWork)) -> "ROOT_WORK_SPENT"
+            rootWorkCapSpent() -> "ROOT_WORK_SPENT"
             lpEngine.lpWorkAllowanceSpent(sink.lp.standaloneWork) -> "LP_WORK_SPENT"
             else -> "PENDING"
         }
         sink.lp.observePrimalPhase("PRIMAL_CONTINUATION", outcome, 0L)
         return outcome == "PENDING"
+    }
+
+    private fun rootWorkCapSpent(): Boolean {
+        val plan = lpEngine.params.lpPlan
+        if (plan.rootBudgetFraction <= 0.0) return false
+        return lpEngine.workSpentExceeds(plan.rootMaxWork, sink.lp.standaloneWork)
     }
 
     // Harvest the global cut pool and capture the root relaxation bound; search bounds only from level 1 down, so
