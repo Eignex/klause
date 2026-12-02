@@ -88,6 +88,8 @@ private data class Order(val axis: String, val before: Int, val after: Int, val 
 @Serializable
 private data class RepairChoice(val released: Order, val replacement: Order)
 
+private data class TrialScope(val held: List<Placement>, val released: List<Placement>)
+
 private data class Placement(val end: Int, val origin: Int, val gap: Long) {
     fun holds(sample: Sample): Boolean = Math.subtractExact(sample.intValue(origin), sample.intValue(end)) >= gap
     fun row() = Linear(longArrayOf(1L, -1L), intArrayOf(end, origin), LinearOp.LE, -gap)
@@ -107,7 +109,7 @@ private object FrozenRectangleRepair : BenchSuite {
     override fun plan(request: BenchRequest): List<BenchCase> {
         val p = request.parameters
         val policy = p.getValue("policy")
-        require(policy in setOf("single-release", "adjacent-release", "screen-improve", "screen-target"))
+        require(policy in setOf("single-release", "adjacent-release", "screen-improve", "screen-target", "target-free", "target-held"))
         val inputs = listOf("model", "data").map { role ->
             val identity = p.getValue("$role-sha")
             require(identity.matches(Regex("[0-9a-f]{64}")))
@@ -190,13 +192,17 @@ private object FrozenRectangleRepair : BenchSuite {
                 put("testedScopes", JsonArray(screened))
             })
         }
-        val primary = decodeChoices(program, p.getValue("choices"))
-        val adjacent = decodeChoices(program, p.getValue("adjacent-choices"))
-        require(primary.size == adjacent.size)
-        require(primary.zip(adjacent).all { (first, second) -> first.first != second.first })
-        require((primary + adjacent).all { (released, added) -> released in retained && !added.holds(center) })
+        val target = p.getValue("policy").takeIf { it.startsWith("target-") }?.let { p.getValue("target-score").toLong() }
+        require(target == null || target < starting)
+        val trials = if (target != null) {
+            val held = if (p.getValue("policy") == "target-held") retained else emptyList()
+            listOf(TrialScope(held, emptyList()))
+        } else {
+            repairScopes(program, p, retained, center)
+        }
         val cap = p.getValue("work-per-trial").toLong()
-        val paired = p.getValue("policy") == "adjacent-release"
+        val objectiveId = program.intVarsByName.getValue((program.solve as SolveDirective.Minimize).objVar)
+        fun scoreRow(cutoff: Long) = Linear(longArrayOf(1L), intArrayOf(objectiveId), LinearOp.LE, cutoff)
         val artifacts = ArrayList<BenchArtifact>()
         val reports = ArrayList<kotlinx.serialization.json.JsonObject>()
         val improved = ArrayList<Pair<String, Long>>()
@@ -207,6 +213,7 @@ private object FrozenRectangleRepair : BenchSuite {
             if (sample == null) return
             val score = objective.evaluateLong(sample)
             if (score >= best) return
+            check(target == null || score <= target)
             check(scope.all { it.holds(sample) } && released.none { it.holds(sample) })
             check(holds(original, sample, ExecutionControl.Never)) { "Improvement violates the compiled original" }
             val path = "$name-$score.dzn"
@@ -216,13 +223,13 @@ private object FrozenRectangleRepair : BenchSuite {
             best = score
         }
 
-        for ((index, choice) in primary.withIndex()) {
+        for ((index, trialScope) in trials.withIndex()) {
             if (guard()) break
-            val selected = if (paired) listOf(choice, adjacent[index]) else listOf(choice)
-            val released = selected.map { it.first }
-            val scope = retained.filter { it !in released } + selected.map { it.second }
+            val (scope, released) = trialScope
             val trial = TimeSource.Monotonic.markNow()
-            val scoped = program.problem.addRows(scope.map(Placement::row) + released.map(Placement::complement))
+            val scoped = program.problem.addRows(
+                scope.map(Placement::row) + released.map(Placement::complement) + listOfNotNull(target?.let(::scoreRow)),
+            )
             val limit = NodeBudget(cap)
             val descent = LocalSearchSolver(
                 scoped.bake(guard),
@@ -235,12 +242,11 @@ private object FrozenRectangleRepair : BenchSuite {
             offer(descent.assignment, scope, released, "trial-$index-seeded")
             val descentWork = limit.spent
             val prepare = TimeSource.Monotonic.markNow()
-            val cutoff = Math.subtractExact(best, 1L)
+            val cutoff = minOf(Math.subtractExact(best, 1L), target ?: Long.MAX_VALUE)
             val prepared = if (guard() || limit.exhausted()) null else {
-                val objectiveId = program.intVarsByName.getValue((program.solve as SolveDirective.Minimize).objVar)
-                val strict = Linear(longArrayOf(1L), intArrayOf(objectiveId), LinearOp.LE, cutoff)
+                val capped = if (target == cutoff) scoped else scoped.addRows(listOf(scoreRow(cutoff)))
                 FinitePipeline.prepare(FinitePipelineRequest(
-                    scoped.addRows(listOf(strict)), FiniteEngine.BACKTRACK, objective,
+                    capped, FiniteEngine.BACKTRACK, objective,
                     cancellation = guard, randomSeed = seed + index,
                 ))
             }
@@ -297,6 +303,10 @@ private object FrozenRectangleRepair : BenchSuite {
                 put("centerCompletionWork", centerBudget.spent)
                 put("observedBestScore", best)
                 put("independentlyCheckedBestScore", sourceCheckedBest)
+                if (target != null) {
+                    put("targetScore", target)
+                    put("checkedTargetReached", sourceCheckedBest <= target)
+                }
                 put("preparationMs", preparationMs)
                 put("elapsedMs", elapsed)
                 put("wallLimitMs", p.getValue("timeout-ms").toLong())
@@ -307,6 +317,25 @@ private object FrozenRectangleRepair : BenchSuite {
                 put("witnessChecks", JsonArray(checked))
             },
         )
+    }
+}
+
+private fun repairScopes(
+    program: FlatZincProgram,
+    parameters: Map<String, String>,
+    retained: List<Placement>,
+    center: Sample,
+): List<TrialScope> {
+    val primary = decodeChoices(program, parameters.getValue("choices"))
+    val adjacent = decodeChoices(program, parameters.getValue("adjacent-choices"))
+    require(primary.size == adjacent.size)
+    require(primary.zip(adjacent).all { (first, second) -> first.first != second.first })
+    require((primary + adjacent).all { (released, added) -> released in retained && !added.holds(center) })
+    val paired = parameters.getValue("policy") == "adjacent-release"
+    return primary.mapIndexed { index, choice ->
+        val selected = if (paired) listOf(choice, adjacent[index]) else listOf(choice)
+        val released = selected.map { it.first }
+        TrialScope(retained.filter { it !in released } + selected.map { it.second }, released)
     }
 }
 
