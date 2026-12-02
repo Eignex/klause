@@ -46,6 +46,11 @@ internal class LpHints(
     private var scopeConstant = 0L
     private var scopeCutoff = Double.NaN
     private var cutoff = Double.NaN
+    private var resumedChildOrderEnabled = false
+
+    fun enableResumedChildOrder() {
+        resumedChildOrderEnabled = true
+    }
 
     fun beginNode(depth: Int, bound: Double) {
         clearPassivePoint()
@@ -310,7 +315,7 @@ internal class LpHints(
         val collection = passiveCollection
         values.clear()
         collection?.clear()
-        val valueReady = history.hasValueHistory && (directionalGains || cutoff.isFinite())
+        val valueReady = history.hasValueHistory && (directionalGains || (resumedChildOrderEnabled && cutoff.isFinite()))
         val collectReady = cutoff.isFinite() && collection?.available == true && history.hasCollectionHistory
         if (!history.hasObservations || (!valueReady && !collectReady) ||
             cancelled() || !passivePointCurrent()
