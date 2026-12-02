@@ -80,11 +80,13 @@ internal object ConflictDirectedEgoutProfile {
         Predicted("predicted-objective"),
         SeededPrediction("initial-binary-projection"),
         BinaryCandidates("binary-candidates"),
-        DiversifiedCandidates("diversified-candidates");
+        DiversifiedCandidates("diversified-candidates"),
+        LinkedCapacities("capacity-projection");
 
         val ranksObjective: Boolean get() = this == Predicted || seedsProjection
         val seedsProjection: Boolean get() = this == SeededPrediction || searchesBinary
-        val searchesBinary: Boolean get() = this == BinaryCandidates || this == DiversifiedCandidates
+        val searchesBinary: Boolean get() = this == BinaryCandidates || diversifies
+        val diversifies: Boolean get() = this == DiversifiedCandidates || this == LinkedCapacities
     }
 
     @JvmStatic
@@ -97,6 +99,7 @@ internal object ConflictDirectedEgoutProfile {
             "initial-binary-projection" -> listOf(Strategy.Predicted, Strategy.SeededPrediction)
             "binary-candidates" -> listOf(Strategy.SeededPrediction, Strategy.BinaryCandidates)
             "diversified-candidates" -> listOf(Strategy.BinaryCandidates, Strategy.DiversifiedCandidates)
+            "capacity-projection" -> listOf(Strategy.DiversifiedCandidates, Strategy.LinkedCapacities)
             else -> error("unknown replay strategy")
         }
         configureLabPaths()
@@ -219,7 +222,8 @@ internal object ConflictDirectedEgoutProfile {
             val started = System.nanoTime()
             funding.grant(funding.remainingWork)
             if (strategy.seedsProjection) {
-                val projected = InitialBinaryProjection(target, checking, ::chargePreparation).project()
+                val projected = InitialBinaryProjection(target, checking, ::chargePreparation)
+                    .project(linkCapacities = strategy == Strategy.LinkedCapacities)
                 for ((name, row) in projected) {
                     nextRows[name] = SourcePremise(row)
                 }
@@ -295,7 +299,7 @@ internal object ConflictDirectedEgoutProfile {
                 nextRows["feedback/$round"] = SourcePremise(cut)
                 if (round + 1 == maximum || checking()) return
                 if (strategy.ranksObjective && proof.derivation is LinearPinnedObjective) estimate(round, cut)
-                if (strategy == Strategy.DiversifiedCandidates && proof.claim == SourceClaim.Refutation) {
+                if (strategy.diversifies && proof.claim == SourceClaim.Refutation) {
                     for (id in CENTER.indices) if (pose[id] != CENTER[id]) refutedFlips[id]++
                 }
                 val ranked = strategy.ranksObjective && leastEstimate != null

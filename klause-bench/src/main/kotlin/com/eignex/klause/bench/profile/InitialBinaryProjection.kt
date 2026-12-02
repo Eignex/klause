@@ -20,17 +20,19 @@ internal class InitialBinaryProjection(
     private data class Side(val coordinate: SourceCoordinate, val upper: Boolean)
     private data class Bound(val rhs: BigFraction, val proof: SourceDerivation, val steps: Int)
     private data class Row(val name: String, val inequality: SourceInequality)
+    private data class Capacity(val row: Row, val coefficient: BigFraction)
     private data class Elimination(val term: SourceDerivation.Combination.Term, val contribution: BigFraction,
         val steps: Int)
 
     private val bounds = mutableMapOf<Side, Bound>()
 
-    fun project(): Map<String, SourceInequality> {
-        val rows = source.premises.entries.mapNotNull { (name, premise) ->
+    fun project(linkCapacities: Boolean): Map<String, SourceInequality> {
+        val original = source.premises.entries.mapNotNull { (name, premise) ->
             if (premise.guards.isEmpty() && premise.integerPins.isEmpty() &&
-                !premise.inequality.strict && premise.inequality.coefficients.size in 1..16
+                !premise.inequality.strict && premise.inequality.coefficients.size in 1..48
             ) Row(name, premise.inequality) else null
         }
+        val rows = original.filter { it.inequality.coefficients.size <= 16 }
         repeat(3) {
             val previous = bounds.toMap()
             for (row in rows) {
@@ -90,7 +92,79 @@ internal class InitialBinaryProjection(
                 checked["initial/${row.name}"] = projected
             }
         }
+        if (linkCapacities) capacityProjections(original, checked, verifier)
         return checked
+    }
+
+    private fun capacityProjections(
+        original: List<Row>,
+        retained: MutableMap<String, SourceInequality>,
+        verifier: SourceEvidenceVerifier,
+    ) {
+        val capacities = linkedMapOf<Side, Capacity>()
+        for (row in original) {
+            if (stop()) return
+            val coefficients = row.inequality.coefficients
+            val real = coefficients.entries.singleOrNull { it.key.kind == SourceCoordinate.Kind.Real } ?: continue
+            if (coefficients.size < 2) continue
+            capacities.putIfAbsent(Side(real.key, real.value > BigFraction.ZERO), Capacity(row, real.value))
+        }
+        var added = 0
+        for (row in original) {
+            if (stop() || added == 12) return
+            val coefficients = row.inequality.coefficients
+            if (coefficients.size < 2 || coefficients.keys.any { it.kind != SourceCoordinate.Kind.Real }) continue
+            val proposed = substituteCapacities(row, coefficients, capacities) ?: continue
+            val (cut, proof) = proposed
+            if (cut in retained.values) continue
+            val evidence = SourceEvidence(source.scope, SourceClaim.Consequence(cut), proof)
+            if (verifier.verify(evidence, stop) == SourceEvidenceCheck.Checked && !stop()) {
+                retained["initial/capacity/${row.name}"] = cut
+                added++
+            }
+        }
+    }
+
+    private fun substituteCapacities(
+        row: Row,
+        coefficients: Map<SourceCoordinate, BigFraction>,
+        capacities: Map<Side, Capacity>,
+    ): Pair<SourceInequality, SourceDerivation>? {
+        val binary = linkedMapOf<SourceCoordinate, BigFraction>()
+        var rhs = row.inequality.rhs
+        var steps = 2
+        val premise = SourceDerivation.Premise(row.name)
+        val proof = mutableListOf(SourceDerivation.Combination.Term(BigFraction.ONE, premise))
+        for ((coordinate, value) in coefficients) {
+            if (stop()) return null
+            val capacity = capacities[Side(coordinate, value < BigFraction.ZERO)]
+            if (capacity == null) {
+                val eliminated = eliminate(bounds, coordinate, value) ?: return null
+                proof += eliminated.term
+                rhs += eliminated.contribution
+                steps += eliminated.steps
+            } else {
+                val scale = value.negated() * capacity.coefficient.reciprocal()
+                val terms = capacity.row.inequality.coefficients
+                charge(16L * (terms.size + 1), 128L * (terms.size + 1))
+                if (stop()) return null
+                proof += SourceDerivation.Combination.Term(scale, SourceDerivation.Premise(capacity.row.name))
+                steps++
+                rhs += scale * capacity.row.inequality.rhs
+                for ((id, coefficient) in terms) {
+                    if (id.kind != SourceCoordinate.Kind.Integer) continue
+                    val sum = (binary[id] ?: BigFraction.ZERO) + coefficient * scale
+                    if (sum.isZero) binary.remove(id) else binary[id] = sum
+                }
+            }
+            if (steps > 128 || binary.size > 48) return null
+        }
+        if (binary.size < 2) return null
+        val maximum = binary.values.fold(BigFraction.ZERO) { sum, value ->
+            if (value > BigFraction.ZERO) sum + value else sum
+        }
+        if (rhs >= maximum) return null
+        return SourceInequality(binary, rhs) to SourceDerivation.Combination(proof)
     }
 
     private fun eliminate(
