@@ -29,6 +29,20 @@ internal class LpBoundTrail(initial: LpExactState) {
         return commit(next, token)
     }
 
+    fun pushToDepth(targetDepth: Int, token: ExecutionControl, onAdditionalPush: () -> Unit): Boolean {
+        if (targetDepth <= state.depth || token()) return false
+        val marks = ArrayList<Int>(targetDepth)
+        marks.addAll(state.scopes)
+        val mark = state.assertionView.size
+        marks.add(mark)
+        while (marks.size < targetDepth) {
+            onAdditionalPush()
+            if (token()) return false
+            marks.add(mark)
+        }
+        return commit(snapshot(scopes = marks), token)
+    }
+
     fun assertBound(
         column: Int,
         upper: Boolean,

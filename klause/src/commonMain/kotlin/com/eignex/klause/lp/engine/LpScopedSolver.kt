@@ -144,6 +144,25 @@ internal class LpScopedSolver(
 
     fun push(token: ExecutionControl = cancellation): Boolean = edit(token) { it.push(token) }
 
+    fun pushToDepth(targetDepth: Int, token: ExecutionControl, onPush: () -> Unit): Boolean {
+        val depth = state.depth
+        if (targetDepth <= depth) return targetDepth == depth
+        val added = targetDepth - depth
+        if (added == 1 || preparationRestricted) {
+            while (state.depth < targetDepth) {
+                onPush()
+                if (!push(token)) return false
+            }
+            return true
+        }
+        // Empty scopes all retain the same assertion prefix and numerical model.
+        onPush()
+        if (!edit(token) { it.pushToDepth(targetDepth, token, onPush) }) return false
+        editAttempts += added - 1L
+        editSuccesses += added - 1L
+        return true
+    }
+
     fun assertBound(
         column: Int,
         upper: Boolean,
