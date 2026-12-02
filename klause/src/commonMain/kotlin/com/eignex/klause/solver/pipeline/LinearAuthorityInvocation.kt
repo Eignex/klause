@@ -77,6 +77,9 @@ internal class LinearAuthorityInvocation(
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     private val capacityBranchGuidance: Boolean = false,
+    capacityBranchAllowNearOpen: Boolean = false,
+    private val capacitySupportSharing: LinearRepairGuidance? = repairGuidance,
+    private val capacitySupportParent: SourceProofContext? = null,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -156,6 +159,7 @@ internal class LinearAuthorityInvocation(
         feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent,
+        capacityBranchAllowNearOpen = capacityBranchAllowNearOpen,
         preferCapacityClosure = if (capacityBranchGuidance && guideIncumbent) ::preferCapacityClosure else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
@@ -296,26 +300,39 @@ internal class LinearAuthorityInvocation(
             context.premiseCount > 4_096 || stop() || paused()
         ) return false
         if (seed.exactIntValue(coordinate.id) != BIG_ONE) return false
-        if (capacityBranchSupports == null && seed !== capacityBranchSeed) {
-            if (capacityBranchAttempts == 2) return false
-            val before = funding.spent
-            val columns = seed.numIntVars
-            if (!chargeCapacityPreparation(64L * columns, 32L * columns)) return false
-            val checking = stop or ExecutionControl { paused() || funding.paused }
-            capacityBranchAttempts++
-            capacityBranchSeed = seed
-            val graph = LinearCapacitySupports(context, columns, checking, ::chargeCapacityPreparation)
-            if (graph.captured && !checking()) capacityBranchSupports = graph
-            val stage = "numericalCapacityBranchPreparation"
-            externalOffers[stage] = (externalOffers[stage] ?: 0L) + (funding.spent - before)
-        }
-        val supports = capacityBranchSupports ?: return false
+        val parent = capacitySupportParent
+        val supports = (if (parent == null) prepareCapacitySupports(seed)
+            else capacitySupportSharing?.findCapacity(parent)) ?: return false
         if (!supports.hasLinkedCapacity(coordinate.id) ||
             !chargeCapacityPreparation(1L + seed.numIntVars, 0L) ||
             !supports.connectsInactiveCapacity(coordinate.id) { seed.exactIntValue(it) != BIG_ONE }
         ) return false
+        if (parent != null) {
+            val stage = "numericalCapacityBorrowedDirection"
+            externalOffers[stage] = (externalOffers[stage] ?: 0L) + 1L
+        }
         consumeImport(seed)
         return true
+    }
+
+    private fun prepareCapacitySupports(seed: Sample): LinearCapacitySupports? {
+        if (capacityBranchSupports == null && seed !== capacityBranchSeed) {
+            if (capacityBranchAttempts == 2) return null
+            val before = funding.spent
+            val columns = seed.numIntVars
+            if (!chargeCapacityPreparation(64L * columns, 32L * columns)) return null
+            val checking = stop or ExecutionControl { paused() || funding.paused }
+            capacityBranchAttempts++
+            capacityBranchSeed = seed
+            val graph = LinearCapacitySupports(context, columns, checking, ::chargeCapacityPreparation)
+            if (graph.captured && !checking()) {
+                capacityBranchSupports = graph
+                capacitySupportSharing?.rememberCapacity(context, graph)
+            }
+            val stage = "numericalCapacityBranchPreparation"
+            externalOffers[stage] = (externalOffers[stage] ?: 0L) + (funding.spent - before)
+        }
+        return capacityBranchSupports
     }
 
     private fun chargeCapacityPreparation(work: Long, bytes: Long): Boolean {

@@ -9,14 +9,18 @@ import com.eignex.util.numbers.BigFraction
 internal class LinearCapacitySupports(
     source: SourceProofContext,
     private val columns: Int,
-    private val stop: ExecutionControl,
-    private val charge: (Long, Long) -> Boolean,
+    stop: ExecutionControl,
+    charge: (Long, Long) -> Boolean,
 ) {
     private val words = (columns + Long.SIZE_BITS - 1) / Long.SIZE_BITS
     private val neighbors = LongArray(columns * words)
-    val captured = buildAdjacency(source)
+    val captured = buildAdjacency(source, stop, charge)
 
-    private fun buildAdjacency(source: SourceProofContext): Boolean {
+    private fun buildAdjacency(
+        source: SourceProofContext,
+        stop: ExecutionControl,
+        charge: (Long, Long) -> Boolean,
+    ): Boolean {
         val short = mutableListOf<SourceInequality>()
         val activator = hashMapOf<SourceCoordinate, Int>()
         val scanned = source.allPremises { _, premise ->

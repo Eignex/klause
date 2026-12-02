@@ -70,6 +70,7 @@ internal class JointLinearRepair(
     private val incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
     private val onComparison: ((JointRepairComparison) -> Unit)? = null,
     private val repairGuidance: LinearRepairGuidance? = null,
+    private val guideCapacityClosures: Boolean = false,
     onObservation: ((JointRepairObservation) -> Unit)? = null,
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private class CheckedCenter(val sample: Sample, val value: BigFraction?)
@@ -647,6 +648,9 @@ internal class JointLinearRepair(
                 } else null,
                 feedbackRequest = if (refutationGuidance) LinearAuthorityFeedbackRequest(refutation = true) else null,
                 useSourceGap = false, guideIncumbent = seed != null,
+                capacityBranchGuidance = guideCapacityClosures && seed != null,
+                capacityBranchAllowNearOpen = true, capacitySupportSharing = repairGuidance,
+                capacitySupportParent = source,
                 observeExternalIncumbents = observeExternalIncumbents)
             val freed = (sourceIntegers?.size ?: model.numIntVars) - pinnedIntegers
             queryFreedIntegers = freed
