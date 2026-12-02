@@ -1167,6 +1167,23 @@ internal class LpEngine(
         return x
     }
     private var lpCheckCounter = 0
+    private var creditTraceCheck = 0L
+    private var creditTraceAvailable: Boolean? = null
+
+    internal fun traceCreditIncumbent(session: PropagationSession, value: Double) {
+        println("c lp-credit-trace incumbent $creditTraceCheck ${session.work} ${session.decisionLevel} $value")
+    }
+
+    private fun deniedBySharedCredit(usesNodeCredit: Boolean, session: PropagationSession): Boolean {
+        if (!usesNodeCredit) return false
+        val available = nodeQueryFunding.available
+        if (available != creditTraceAvailable) {
+            creditTraceAvailable = available
+            println("c lp-credit-trace credit $creditTraceCheck ${session.work} " +
+                "${session.decisionLevel} ${nodeQueryFunding.traceBalance} $available")
+        }
+        return !available
+    }
 
     // The count-based lpLadder needs a warmup window of solves to demote, so it cannot shed an LP whose
     // single solve spends the whole budget. The cumulative work allowance can; each solve is capped at what
@@ -1960,6 +1977,7 @@ internal class LpEngine(
             if (lpEffortGovernor.allowanceSpent) return false
             if (rootBoundHandedOff && session.decisionLevel == 0) return false
             if (sparseTrialActive && session.decisionLevel == 0 && retainedRootCumulativeWork() <= 0L) return false
+            creditTraceCheck++
             lpEffortGovernor.observeNode()
             val usesNodeCredit = !params.lpPlan.realResidual && !sparseTrialActive
             if (usesNodeCredit) {
@@ -1968,11 +1986,13 @@ internal class LpEngine(
             }
             if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
                 sink.lp.observeComponentQueryFundingRestored()
+                println("c lp-credit-trace offer-restored $creditTraceCheck ${session.work} " +
+                    "${session.decisionLevel} ${nodeQueryFunding.traceBalance}")
             }
             if (!params.lpPlan.realResidual && (
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
                         ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
-                        (usesNodeCredit && !nodeQueryFunding.available) ||
+                        deniedBySharedCredit(usesNodeCredit, session) ||
                         !shouldRunComponentNode(session, effectiveBound) ||
                         !lpLadder.shouldRun()
                     )
@@ -1988,6 +2008,9 @@ internal class LpEngine(
                 null
             }
             nodeWorkStoppedAfterProgress = false
+            val traceBefore = totalSolveWork()
+            val traceCreditBefore = nodeQueryFunding.traceBalance
+            val traceNativeBefore = session.work
             val outcome = try {
                 lpBoundAndFix(
                     lpRelaxerL,
@@ -2007,6 +2030,10 @@ internal class LpEngine(
                     nodeQueryFunding.observeWork(totalSolveWork())
                 }
             }
+            println("c lp-credit-trace query $creditTraceCheck $traceNativeBefore $depth $effectiveBound " +
+                "$traceCreditBefore ${nodeQueryFunding.traceBalance} ${totalSolveWork() - traceBefore} " +
+                "${propagator.componentOwnerIdentity != null} ${outcome.componentDeferred} ${outcome.prune} " +
+                "${outcome.basis != null} ${session.work}")
             if (outcome.componentDeferred) {
                 pendingSolveOps = 0L
                 return false

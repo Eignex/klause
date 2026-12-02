@@ -1245,7 +1245,9 @@ internal class ResumableMinimize(
             sawIndeterminateLeaf = true
             return null
         }
+        val firstCreditTraceIncumbent = incumbents.current() == null
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
+        if (firstCreditTraceIncumbent) lpEngine.traceCreditIncumbent(session, score.display)
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
             brancher.onSolution(sample)
