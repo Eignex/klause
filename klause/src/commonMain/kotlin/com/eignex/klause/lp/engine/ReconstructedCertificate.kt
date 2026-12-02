@@ -990,10 +990,17 @@ private fun certifyLpIntegerBoundWithin(
         admitIntegerBoundInput(model, duals, meter, allowMixed)
         meter.phase = ReconstructionPhase.DUAL
         meter.dualChecks++
-        if (checkpointTrace != null) checkpointTrace.paidWork = meter.spentWork
-        val certificate = integerCertifyUnchecked(model, duals, DEFAULT_SCALE_BITS, allowMixed, checkpointTrace) {
-            meter.step(4L)
-            if (checkpointTrace != null) checkpointTrace.paidWork = meter.spentWork
+        val certificate = if (checkpointTrace == null) {
+            integerCertifyUnchecked(model, duals, DEFAULT_SCALE_BITS, allowMixed) { meter.step(4L) }
+        } else {
+            checkpointTrace.paidWork = meter.spentWork
+            integerCertifySparseCheckpoint(model, duals, DEFAULT_SCALE_BITS, checkpointTrace, inspect = {
+                meter.step(4L)
+                checkpointTrace.paidWork = meter.spentWork
+            }, skipZero = {
+                meter.step()
+                checkpointTrace.paidWork = meter.spentWork
+            })
         }
         if (certificate == null) {
             decline = ReconstructionDecline.CANDIDATE

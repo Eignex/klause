@@ -678,6 +678,22 @@ class LpBoundCertificationTest {
     }
 
     @Test
+    fun `a sparse checkpoint should certify the same bound with less work`() {
+        val source = model(extraRows = 2)
+        val duals = doubleArrayOf(-1.0, 0.0, 0.0)
+        val limits = ReconstructionLimits()
+        val full = certifyLpIntegerBoundOnly(source, duals, limits, allowMixed = true)
+
+        val sparse = certifyLpIntegerCheckpointBound(source, duals, limits, ExecutionControl.Never,
+            IntegerCheckpointTrace())
+
+        val bound = assertNotNull(sparse.bound)
+        assertEquals(assertNotNull(full.bound).value, bound.value)
+        assertTrue(assertNotNull(bound.certificate).belongsTo(source))
+        assertTrue(sparse.metrics.work < full.metrics.work)
+    }
+
+    @Test
     fun `integer bound checking should stop at the caller resource limit`() {
         val cases = listOf(
             ReconstructionLimits(maxCoordinates = 1) to ReconstructionDecline.DIMENSION,
@@ -715,17 +731,17 @@ class LpBoundCertificationTest {
         assertTrue(result.metrics.work > 0L)
     }
 
-    private fun model(upper: Long? = 10L, coefficient: Long = 1L, rhs: Long = 5L): LpModel {
+    private fun model(upper: Long? = 10L, coefficient: Long = 1L, rhs: Long = 5L, extraRows: Int = 0): LpModel {
         val zero = ExactLpNumber.of(0L)
         return assertNotNull(LpExactState(ExactLpModel(
             listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(coefficient)))),
-            listOf(ExactLpNumber.of(rhs)),
+            listOf(ExactLpNumber.of(rhs)) + List(extraRows) { zero },
             listOf(
                 ExactLpColumn(ExactLpBounds(ExactLpSide(zero), upper?.let { ExactLpSide(ExactLpNumber.of(it)) })),
                 ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(ExactLpNumber.of(-1L), zero)),
+            ) + List(extraRows) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
+            List(1 + extraRows) { ExactLpRow() },
+            ExactLpObjective(listOf(ExactLpNumber.of(-1L)) + List(1 + extraRows) { zero }),
         )).toWorkingModel())
     }
 }

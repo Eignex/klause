@@ -65,14 +65,22 @@ internal class RoundedDuals(val scaleBits: Int, val scale: Long, val mult: LongA
 // Null when a dual is non-finite or its scaled value escapes the range where [roundToLong] is exact.
 internal fun roundDuals(
     model: LpModel, y: DoubleArray, scaleBits: Int = DEFAULT_SCALE_BITS, inspect: (() -> Unit)? = null,
+): RoundedDuals? = roundDualsWithin(model, y, scaleBits, inspect, null)
+
+private fun roundDualsWithin(
+    model: LpModel, y: DoubleArray, scaleBits: Int, inspect: (() -> Unit)?, skipZero: (() -> Unit)?,
 ): RoundedDuals? {
     val m = model.m
     if (y.size != m) return null
-    val k = dualRoundingScaleBits(y, scaleBits, inspect) ?: return null
+    val k = dualRoundingScaleBitsWithin(y, scaleBits, inspect, skipZero) ?: return null
     val scale = 1L shl k
     val scaleD = scale.toDouble()
     val mult = LongArray(m)
     for (i in 0 until m) {
+        if (skipZero != null && y[i] == 0.0) {
+            skipZero()
+            continue
+        }
         inspect?.invoke()
         val s = y[i] * scaleD
         if (!s.isFinite() || abs(s) >= MAX_EXACT_INT) return null
@@ -85,9 +93,17 @@ internal fun dualRoundingScaleBits(
     y: DoubleArray,
     scaleBits: Int = DEFAULT_SCALE_BITS,
     inspect: (() -> Unit)? = null,
+): Int? = dualRoundingScaleBitsWithin(y, scaleBits, inspect, null)
+
+private fun dualRoundingScaleBitsWithin(
+    y: DoubleArray, scaleBits: Int, inspect: (() -> Unit)?, skipZero: (() -> Unit)?,
 ): Int? {
     var maxY = 0.0
     for (yi in y) {
+        if (skipZero != null && yi == 0.0) {
+            skipZero()
+            continue
+        }
         inspect?.invoke()
         if (!yi.isFinite()) return null
         val a = abs(yi)
@@ -239,28 +255,19 @@ internal class IntegerCheckpointTrace {
 
 internal fun integerCertifyUnchecked(
     model: LpModel, y: DoubleArray, scaleBits: Int, allowMixed: Boolean = false,
-    checkpointTrace: IntegerCheckpointTrace? = null,
     scan: (() -> Unit)? = null,
 ): IntegerCertificate? {
     val integers = IntegerLpView.create(model) ?: return null
-    if (checkpointTrace != null) checkpointTrace.roundingStart = checkpointTrace.paidWork
     val rd = roundDuals(model, y, scaleBits, scan) ?: return null
     val m = model.m
     val n = model.n
     val scale = rd.scale
-    if (checkpointTrace != null) checkpointTrace.repairStart = checkpointTrace.paidWork
     val mult = repairedMultipliers(integers, rd.mult, scale, scan) ?: return null
-    if (checkpointTrace != null) checkpointTrace.rhsStart = checkpointTrace.paidWork
     val acc = Int128() // N = 2ᵏ · (objective − objConstant), accumulated exactly
     for (i in 0 until m) {
         scan?.invoke()
-        if (checkpointTrace != null) {
-            checkpointTrace.readRhsRows++
-            if (mult[i] != 0L) checkpointTrace.nonzeroRhsMultipliers++
-        }
         acc.addProduct(mult[i], integers.rhs(i) ?: return null)
     }
-    if (checkpointTrace != null) checkpointTrace.columnsStart = checkpointTrace.paidWork
     val reduced = LongArray(model.numVars)
     val dAcc = Int128() // scaled reduced cost Dⱼ = 2ᵏ·cⱼ − Σᵢ mᵢ·Aᵢⱼ, reused per column
     val dot = Int128()
@@ -287,11 +294,71 @@ internal fun integerCertifyUnchecked(
             acc.addProduct(dj, integers.upper(j) ?: return null)
         }
     }
-    if (checkpointTrace != null) checkpointTrace.resultStart = checkpointTrace.paidWork
     // Re-add the lower-bound-shift constant the relaxation folded out (`c·lo`), scaled by 2ᵏ.
     acc.addProduct(integers.constant() ?: return null, scale)
     if (acc.overflow) return null
     return IntegerCertificate(model, rd.scaleBits, scale, mult, reduced, acc)
+}
+
+internal fun integerCertifySparseCheckpoint(
+    model: LpModel, duals: DoubleArray, scaleBits: Int, trace: IntegerCheckpointTrace,
+    inspect: () -> Unit, skipZero: () -> Unit,
+): IntegerCertificate? {
+    val source = model.exactState?.model ?: return null
+    val integers = IntegerLpView.create(model) ?: return null
+    trace.roundingStart = trace.paidWork
+    val rounded = roundDualsWithin(model, duals, scaleBits, inspect, skipZero) ?: return null
+    val scale = rounded.scale
+    trace.repairStart = trace.paidWork
+    val mult = repairedMultipliers(integers, rounded.mult, scale, inspect, skipZero) ?: return null
+    trace.rhsStart = trace.paidWork
+    val bound = Int128()
+    for (row in 0 until model.m) {
+        val weight = mult[row]
+        if (weight == 0L) skipZero() else {
+            inspect()
+            bound.addProduct(weight, integers.rhs(row) ?: return null)
+            trace.nonzeroRhsMultipliers++
+        }
+        trace.readRhsRows++
+    }
+    trace.columnsStart = trace.paidWork
+    val reduced = LongArray(model.numVars)
+    val dot = Int128()
+    val scaled = Int128()
+    for (column in 0 until model.numVars) {
+        val cost = integers.cost(column) ?: return null
+        dot.clear()
+        if (column < model.n) {
+            for (entry in source.columnEntries(column)) {
+                val weight = mult[entry.row]
+                if (weight == 0L) skipZero() else {
+                    inspect()
+                    dot.addProduct(weight, entry.number.exactLong() ?: return null)
+                }
+            }
+        } else {
+            val weight = mult[column - model.n]
+            if (weight != 0L) dot.addLong(weight)
+        }
+        if (cost == 0L && dot.hi == 0L && dot.lo == 0L && !dot.overflow) {
+            skipZero()
+            continue
+        }
+        inspect()
+        scaled.clear()
+        scaled.addProduct(cost, scale)
+        scaled.subtract(dot)
+        if (!scaled.fitsLong()) return null
+        val difference = scaled.toLong()
+        reduced[column] = difference
+        if (difference > 0L) bound.addProduct(difference, integers.lower(column) ?: return null)
+        if (difference < 0L) bound.addProduct(difference, integers.upper(column) ?: return null)
+    }
+    trace.resultStart = trace.paidWork
+    bound.addProduct(integers.constant() ?: return null, scale)
+    if (bound.overflow) return null
+    return IntegerCertificate(model, rounded.scaleBits, scale, mult, reduced, bound)
 }
 
 // Each logical is a unit column, so its reduced cost is scaledCost − multiplier. Moving a multiplier to scaledCost
@@ -300,11 +367,16 @@ internal fun integerCertifyUnchecked(
 // involved.
 private fun repairedMultipliers(
     model: IntegerLpView, mult: LongArray, scale: Long, scan: (() -> Unit)? = null,
+    skipZero: (() -> Unit)? = null,
 ): LongArray? {
     var repaired: LongArray? = null
     for (i in 0 until model.m) {
-        scan?.invoke()
         val slack = model.n + i
+        if (skipZero != null && mult[i] == 0L && model.cost(slack) == 0L) {
+            skipZero()
+            continue
+        }
+        scan?.invoke()
         val lower = model.hasLower(slack)
         val upper = model.hasUpper(slack)
         if (lower && upper) continue
