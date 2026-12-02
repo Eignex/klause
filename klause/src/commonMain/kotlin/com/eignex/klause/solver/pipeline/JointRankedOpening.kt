@@ -50,6 +50,11 @@ internal class JointRankedOpening(
         buildList { topology.forEachLinked(id, ::add) }
     }
 
+    fun replayMixed(frozenCenter: Sample, pins: IntArray, frozenCutoff: BigFraction, work: Long,
+        allocation: Long, operations: Int, wallNs: Long, ranked: Boolean): JointRankedReplay =
+        JointMixedResidual.compare(source, frozenCenter, pins, frozenCutoff, work, allocation, operations,
+            wallNs, ranked, originalCheck)
+
     fun checkCenter(): Map<String, String> {
         val funding = SourceLpFunding(1_000_000L, 4_194_304L)
         val wall = ExecutionControl.after(1_000L.milliseconds)

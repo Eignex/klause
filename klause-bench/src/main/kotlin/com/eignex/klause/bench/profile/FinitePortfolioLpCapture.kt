@@ -38,12 +38,17 @@ import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executionKind
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.File
 import java.io.InputStream
@@ -105,10 +110,14 @@ internal object FinitePortfolioLpCapture {
             it in setOf("timeout-ms", "captures", "cutoff-bits", "capture-worker", "capture-route", "capture-guidance",
                 "portfolio-policy", "portfolio-progress", "capture-mode", "inspect-rays",
                 "source-refutation-center-step", "capture-root-points", "lp-ceiling", "automatic-sparse",
-                "source-archive-sha256")
+                "source-archive-sha256", "frozen-opening", "frozen-opening-sha256")
         })
         val mode = options["capture-mode"] ?: "portfolio"
         require(mode in setOf("portfolio", "joint-before", "joint-ordinary", "joint-handoff", "joint-ranked"))
+        options["frozen-opening"]?.let {
+            require(mode == "joint-ranked" && it.length <= 8_192 &&
+                sha256(it.encodeToByteArray()) == options["frozen-opening-sha256"])
+        }
         val captureRootPoints = options["capture-root-points"]?.toBooleanStrict() ?: false
         options["source-archive-sha256"]?.let { require(it.matches(Regex("[0-9a-f]{64}"))) }
         if ("lp-ceiling" in options) require(captureRootPoints && options["lp-ceiling"] == "default") {
@@ -405,7 +414,11 @@ internal object FinitePortfolioLpCapture {
                             }, finite = FiniteSolveCallbacks({}, { producer = it.workerLabel })))
                         val rootExecutionNs = rootPoints?.let { System.nanoTime() - executionStarted }
                         val rankedExecutionNs = if (captureRanked) System.nanoTime() - executionStarted else null
-                        rankedOpening?.let { replayRankedOpening(it, out, sourceHash, seed) }
+                        rankedOpening?.let {
+                            val frozen = options["frozen-opening"]
+                            if (frozen == null) replayRankedOpening(it, out, sourceHash, seed)
+                            else replayMixedOpening(it, out, sourceHash, seed, frozen)
+                        }
                         val finite = (result as? SourceExecutionResult.Finite)?.result?.outcome
                             as? FiniteSolveOutcome.Completed
                         val rootLibraryFailures = finite?.stats?.lp?.phases
@@ -567,6 +580,68 @@ internal object FinitePortfolioLpCapture {
                 rows.appendLine(buildJsonObject {
                     put("arm", name)
                     put("openingSha256", snapshotHash)
+                    put("stats", NumericalResidualProfile.json(get(replay, "Stats")))
+                    put("poses", NumericalResidualProfile.json(get(replay, "Outcomes")))
+                    val witness = call(replay, "getCheckedPoint") as Sample?
+                    if (witness != null) put("checkedWitness", rankedSample(witness))
+                }.toString())
+                rows.flush()
+            }
+        }
+    }
+
+    private fun replayMixedOpening(observation: Any, out: File, sourceHash: String, seed: Long, text: String) {
+        val opening = get(observation, "RankedOpening")
+        val source = get(opening, "Source") as SourceProofContext
+        val system = NumericalFrontierSnapshot.system(source).toString()
+        val frozen = Reports.json.parseToJsonElement(text).jsonObject
+        fun field(name: String) = frozen.getValue(name).jsonPrimitive.content
+        val hash = sha256(text.encodeToByteArray())
+        val systemHash = sha256(system.encodeToByteArray())
+        val matched = field("sourceSha256") == sourceHash && field("seed").toLong() == seed &&
+            field("systemSha256") == systemHash
+        out.resolve("ranked-opening-system.json").writeText(system)
+        out.resolve("mixed-frozen-opening.json").writeText(text)
+        out.resolve("mixed-binding.json").writeText(buildJsonObject {
+            put("openingSha256", hash)
+            put("actualSystemSha256", systemHash)
+            put("archivedSystemSha256", field("systemSha256"))
+            put("sourceSha256", sourceHash)
+            put("matched", matched)
+        }.toString())
+        if (!matched) return
+        fun rational(value: String): BigFraction = BigFraction.of(
+            parseBigInt(value.substringBefore('/')),
+            value.substringAfter('/', "").takeIf { it.isNotEmpty() }?.let(::parseBigInt) ?: BIG_ONE,
+        )
+        val point = frozen.getValue("center").jsonObject
+        val bools = point.getValue("bools").jsonArray
+        require(bools.isEmpty() && frozen.getValue("sourceLower").jsonArray.isEmpty() &&
+            frozen.getValue("sourceUpper").jsonArray.isEmpty())
+        val ints = point.getValue("ints").jsonArray.map { it.jsonPrimitive.content.toLong() }.toLongArray()
+        val exact = point.getValue("reals").jsonArray.map { rational(it.jsonPrimitive.content) }
+        val center = Sample(BooleanArray(0), ints, DoubleArray(exact.size) { exact[it].toDouble() }, exactReals = exact)
+        val pinMaps = frozen.getValue("proposalPins").jsonObject
+        val lower = pinMaps.getValue("lower").jsonArray
+        require(lower == pinMaps.getValue("upper").jsonArray && pinMaps.getValue("bools").jsonArray.isEmpty())
+        val pins = lower.map {
+            val pin = it.jsonObject
+            require(pin.getValue("value").jsonPrimitive.content == "0")
+            pin.getValue("id").jsonPrimitive.content.toInt()
+        }.toIntArray()
+        val cutoff = rational(field("cutoff"))
+        require(cutoff == rational(field("centerValue")))
+        val work = field("availableWork").toLong()
+        val allocation = field("remainingAllocation").toLong()
+        val operations = field("remainingOperations").toInt()
+        val wallNs = minOf(1_000_000_000L, field("ownerRemainingNs").toLong())
+        out.resolve("mixed-replay.jsonl").bufferedWriter().use { rows ->
+            for ((name, ranked) in listOf("distance-first" to false, "residual-ranked" to true)) {
+                val replay = requireNotNull(call(opening, "replayMixed", center, pins, cutoff, work, allocation,
+                    operations, wallNs, ranked))
+                rows.appendLine(buildJsonObject {
+                    put("arm", name)
+                    put("openingSha256", hash)
                     put("stats", NumericalResidualProfile.json(get(replay, "Stats")))
                     put("poses", NumericalResidualProfile.json(get(replay, "Outcomes")))
                     val witness = call(replay, "getCheckedPoint") as Sample?

@@ -1,0 +1,286 @@
+package com.eignex.klause.solver.pipeline
+
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.optimization.atScope
+import com.eignex.klause.lp.optimization.withLinearAuthority
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCoordinate
+import com.eignex.klause.solver.evidence.SourceDerivation
+import com.eignex.klause.solver.evidence.SourceEvidence
+import com.eignex.klause.solver.evidence.SourceEvidenceCheck
+import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
+import com.eignex.klause.solver.evidence.SourceInequality
+import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.toLongExact
+import kotlin.math.abs
+import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.TimeSource
+
+internal class JointMixedResidual private constructor(
+    private val columns: Int,
+    private val reals: Int,
+    private val cap: Int,
+    private val objective: Int,
+    private val rows: List<Residual>,
+) {
+    private class Residual(val positive: Int, val negative: Int, val rhs: Long, val weights: LongArray)
+
+    private fun residuals(bits: Long): LongArray = LongArray(rows.size) {
+        val row = rows[it]
+        var residual = row.rhs
+        var one = bits
+        while (one != 0L) {
+            residual -= row.weights[one.countTrailingZeroBits()]
+            one = one and (one - 1L)
+        }
+        residual
+    }
+
+    private fun witness(bits: Long): Pair<Sample, BigFraction> {
+        val residuals = residuals(bits)
+        val bound = residuals.maxOf(::abs)
+        val values = LongArray(reals)
+        values[cap] = bound
+        values[objective] = bound
+        for ((i, row) in rows.withIndex()) {
+            val residual = residuals[i]
+            values[row.positive] = maxOf(0L, residual)
+            values[row.negative] = maxOf(0L, -residual)
+        }
+        return Sample(BooleanArray(0), LongArray(columns) { (bits ushr it) and 1L },
+            DoubleArray(reals) { values[it].toDouble() },
+            exactReals = values.map(BigFraction::ofLong)) to BigFraction.ofLong(bound)
+    }
+
+    companion object {
+        private fun real(id: Int) = SourceCoordinate(SourceCoordinate.Kind.Real, id)
+        private fun integer(id: Int) = SourceCoordinate(SourceCoordinate.Kind.Integer, id)
+
+        private fun whole(value: BigFraction): Long? {
+            if (value.den != BIG_ONE || !value.num.fitsLong()) return null
+            return value.num.toLongExact().takeIf { it in -1_000_000_000L..1_000_000_000L }
+        }
+
+        private fun opposite(first: SourceInequality, second: SourceInequality): Boolean =
+            first.rhs == second.rhs.negated() && first.supportSize == second.supportSize &&
+                first.coefficients.all { (id, value) -> second.coefficient(id) == value.negated() }
+
+        private fun prepare(source: SourceProofContext, center: Sample,
+            funding: SourceLpFunding, stop: ExecutionControl): JointMixedResidual? {
+            val columns = center.numIntVars
+            val reals = center.numRealVars
+            if (columns !in 2..62 || reals !in 4..96 || center.numBoolVars != 0 || source.premiseCount > 4096 ||
+                source.scope.condition.coordinateRestrictionCount != 0L ||
+                source.scope.condition.integerRowStorageEntries != 0L || !source.objectiveConstant.isZero ||
+                source.scope.objective?.sense != ObjectiveSense.MINIMIZE) return null
+            val work = 1L + source.premiseCount.toLong() * (16L + 8L * columns)
+            val bytes = 4096L + source.premiseCount * 128L + 16L * reals * columns
+            if (stop() || funding.availableWork <= work || !funding.reserveAllocation(bytes)) return null
+            funding.charge(work)
+            val objective = source.objective.entries.singleOrNull()?.takeIf {
+                it.key.kind == SourceCoordinate.Kind.Real && it.key.id in 0 until reals && it.value == BigFraction.ONE
+            }?.key ?: return null
+            val rows = source.premises.values.map {
+                if (stop() || it.guardCount != 0 || it.integerPinCount != 0 || it.inequality.strict) return null
+                it.inequality
+            }
+            val bridges = rows.filter { it.coefficient(objective) != null }
+            val bridge = bridges.firstOrNull() ?: return null
+            if (bridges.size != 2 || !opposite(bridge, bridges[1]) || bridge.supportSize != 2 || !bridge.rhs.isZero) return null
+            val cap = bridge.coefficients.keys.single { it != objective }.takeIf {
+                it.kind == SourceCoordinate.Kind.Real && it.id in 0 until reals
+            } ?: return null
+            val bridgeValue = bridge.coefficient(objective) ?: return null
+            if (bridgeValue !in listOf(BigFraction.ONE, BigFraction.MINUS_ONE) ||
+                bridge.coefficient(cap) != bridgeValue.negated()) return null
+            val binaryBounds = mutableSetOf<Pair<Int, Boolean>>()
+            val nonnegative = mutableSetOf<Int>()
+            val capped = mutableSetOf<Int>()
+            val mixed = linkedMapOf<Pair<Int, Int>, MutableList<SourceInequality>>()
+            for (row in rows) {
+                if (stop()) return null
+                if (row in bridges) continue
+                val ints = row.coefficients.keys.filter { it.kind == SourceCoordinate.Kind.Integer }
+                val realTerms = row.coefficients.keys.filter { it.kind == SourceCoordinate.Kind.Real }
+                if (ints.size + realTerms.size != row.supportSize || ints.any { it.id !in 0 until columns } ||
+                    realTerms.any { it.id !in 0 until reals }) return null
+                when {
+                    ints.size == 1 && realTerms.isEmpty() -> {
+                        val id = ints.single()
+                        val upper = row.coefficient(id) == BigFraction.ONE && row.rhs == BigFraction.ONE
+                        val lower = row.coefficient(id) == BigFraction.MINUS_ONE && row.rhs.isZero
+                        if ((!upper && !lower) || !binaryBounds.add(id.id to upper)) return null
+                    }
+                    ints.isEmpty() && realTerms.size == 1 -> {
+                        val id = realTerms.single()
+                        if (row.coefficient(id) != BigFraction.MINUS_ONE || !row.rhs.isZero ||
+                            !nonnegative.add(id.id)) return null
+                    }
+                    ints.isEmpty() && realTerms.size == 2 && cap in realTerms -> {
+                        val id = realTerms.single { it != cap }
+                        if (row.coefficient(id) != BigFraction.ONE || row.coefficient(cap) != BigFraction.MINUS_ONE ||
+                            !row.rhs.isZero || !capped.add(id.id)) return null
+                    }
+                    ints.isNotEmpty() && realTerms.size == 2 && cap !in realTerms -> {
+                        val ids = realTerms.map { it.id }.sorted()
+                        mixed.getOrPut(ids[0] to ids[1]) { mutableListOf() } += row
+                    }
+                    else -> return null
+                }
+            }
+            if (binaryBounds.size != 2 * columns || cap.id !in nonnegative || mixed.isEmpty()) return null
+            val used = mutableSetOf<Int>()
+            val residuals = mixed.map { (ids, pair) ->
+                if (stop() || pair.size != 2 || !opposite(pair[0], pair[1])) return null
+                val row = pair[0]
+                val first = row.coefficient(real(ids.first))
+                val second = row.coefficient(real(ids.second))
+                if (!(first == BigFraction.ONE && second == BigFraction.MINUS_ONE ||
+                        second == BigFraction.ONE && first == BigFraction.MINUS_ONE) ||
+                    !used.add(ids.first) || !used.add(ids.second)) return null
+                val (positive, negative) = if (first == BigFraction.ONE) ids else ids.second to ids.first
+                val rhs = whole(row.rhs) ?: return null
+                val weights = LongArray(columns) { index ->
+                    whole(row.coefficient(integer(index)) ?: BigFraction.ZERO) ?: return null
+                }
+                Residual(positive, negative, rhs, weights)
+            }
+            if (used != capped || used + cap.id != nonnegative || used.size + 2 != reals) return null
+            return JointMixedResidual(columns, reals, cap.id, objective.id, residuals)
+        }
+
+        fun compare(source: SourceProofContext, center: Sample, pins: IntArray, cutoff: BigFraction,
+            work: Long, allocation: Long, operations: Int, wallNs: Long, ranked: Boolean,
+            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): JointRankedReplay {
+            val elapsed = TimeSource.Monotonic.markNow()
+            val wall = ExecutionControl.after(wallNs.nanoseconds)
+            val funding = SourceLpFunding(work, allocation)
+            funding.grant(work)
+            val stop = object : ExecutionControl() {
+                override fun isCancelled() = wall() || funding.exhausted
+                override fun deadline() = wall.deadline()
+                override val accounting = WorkMeter { units -> funding.charge(units) }
+            }
+            val poses = linkedMapOf<String, String>()
+            val model = prepare(source, center, funding, stop)
+            val cutoffLong = requireNotNull(whole(cutoff))
+            val projectionWork = funding.spent
+            val columns = center.numIntVars
+            var bits = 0L
+            var pinBits = 0L
+            for (id in 0 until minOf(columns, 62)) {
+                val value = center.exactIntValue(id)
+                require(value == BigFraction.ZERO.num || value == BIG_ONE)
+                if (value == BIG_ONE) bits = bits or (1L shl id)
+            }
+            val orderedPins = linkedMapOf<SourceCoordinate, BigFraction>()
+            for (id in pins) {
+                require(id in 0 until columns && bits and (1L shl id) == 0L)
+                pinBits = pinBits or (1L shl id)
+                orderedPins[integer(id)] = BigFraction.ZERO
+            }
+            require(orderedPins.size == pins.size)
+            val condition = source.scope.condition.copy(lower = orderedPins, upper = orderedPins)
+            val scoped = source.atScope(source.scope.copy(condition = condition))
+            val verifier = SourceEvidenceVerifier(scoped.withLinearAuthority())
+            fun verifies(sample: Sample, objective: BigFraction) =
+                verifier.verify(SourceEvidence(scoped.scope, SourceClaim.Witness(sample),
+                    SourceDerivation.SourceWitness), stop) == SourceEvidenceCheck.Checked &&
+                    originalCheck(sample, objective, stop)
+            val beforeCenter = funding.spent
+            val pinWork = 1L + pins.size * 16L
+            val checkedCenter = model != null && funding.availableWork > pinWork &&
+                funding.reserveAllocation(1024L + pins.size * 192L) && run {
+                    funding.charge(pinWork)
+                    model.residuals(bits).maxOf(::abs) == cutoffLong && verifies(center, cutoff)
+                }
+            val centerWork = funding.spent - beforeCenter
+            var visited = 0
+            var recourseWork = 0L
+            var recourseBytes = 0L
+            var proposalsWork = 0L
+            var witness: Sample? = null
+            var checkedValue: BigFraction? = null
+            var best = Long.MAX_VALUE
+            var bestFlip = 0L
+            var complete = false
+            if (checkedCenter && model != null) {
+                val movable = (0 until columns).filter { pinBits and (1L shl it) == 0L }
+                val origin = model.residuals(bits)
+                val flip = IntArray(4)
+                fun check(mask: Long, estimate: Long) {
+                    val before = funding.spent
+                    val beforeBytes = funding.allocated
+                    val price = 1L + model.rows.size.toLong() * (2L + columns) + model.reals
+                    val bytes = 256L + 64L * (columns + model.reals)
+                    if (stop() || funding.availableWork <= price || !funding.reserveAllocation(bytes)) return
+                    funding.charge(price)
+                    val (sample, value) = model.witness(bits xor mask)
+                    check(value == BigFraction.ofLong(estimate))
+                    val accepted = value < cutoff && verifies(sample, value)
+                    recourseWork += funding.spent - before
+                    recourseBytes += funding.allocated - beforeBytes
+                    val ids = (0 until columns).filter { mask and (1L shl it) != 0L }
+                    poses[ids.joinToString(",")] = if (accepted) "original-checked:$value" else "unresolved:$value"
+                    if (accepted) {
+                        witness = sample
+                        checkedValue = value
+                    }
+                }
+                fun enumerate(start: Int, depth: Int, radius: Int, mask: Long): Boolean {
+                    if (stop() || witness != null) return false
+                    if (depth < radius) {
+                        for (i in start..(movable.size - radius + depth)) {
+                            flip[depth] = movable[i]
+                            if (!enumerate(i + 1, depth + 1, radius, mask or (1L shl movable[i]))) return false
+                        }
+                        return true
+                    }
+                    val cost = 1L + model.rows.size.toLong() * (2L + 2L * radius)
+                    if (funding.availableWork <= cost) return false
+                    funding.charge(cost)
+                    proposalsWork += cost
+                    visited++
+                    var value = 0L
+                    for ((i, row) in model.rows.withIndex()) {
+                        var residual = origin[i]
+                        for (position in 0 until radius) {
+                            val id = flip[position]
+                            if (bits and (1L shl id) != 0L) residual += row.weights[id] else residual -= row.weights[id]
+                        }
+                        value = maxOf(value, abs(residual))
+                    }
+                    if (value < best) {
+                        best = value
+                        bestFlip = mask
+                    }
+                    if (!ranked && value < cutoffLong) check(mask, value)
+                    return witness == null
+                }
+                complete = (1..4).all { enumerate(0, 0, it, 0L) }
+                if (ranked && bestFlip != 0L && best < cutoffLong) check(bestFlip, best)
+            }
+            return JointRankedReplay(mapOf(
+                "projectionVerified" to (model != null).toString(), "checkedCenter" to checkedCenter.toString(),
+                "mixedRows" to (model?.rows?.size ?: 0).toString(), "pins" to pins.size.toString(),
+                "workLimit" to work.toString(), "allocationLimit" to allocation.toString(),
+                "operationLimit" to operations.toString(), "wallLimitNs" to wallNs.toString(), "lpOperations" to "0",
+                "projectionWork" to projectionWork.toString(), "centerCheckWork" to centerWork.toString(),
+                "proposalWork" to proposalsWork.toString(), "recourseWork" to recourseWork.toString(),
+                "recourseAllocation" to recourseBytes.toString(), "totalWork" to funding.spent.toString(),
+                "totalAllocation" to funding.allocated.toString(), "visited" to visited.toString(),
+                "exhaustiveRadiusFour" to complete.toString(), "wallExpired" to wall().toString(),
+                "bestScore" to (best.takeIf { visited > 0 }?.toString() ?: "none"),
+                "checkedObjective" to (checkedValue?.toString() ?: "none"),
+                "elapsedNs" to elapsed.elapsedNow().inWholeNanoseconds.toString(),
+            ), poses, witness)
+        }
+    }
+}
