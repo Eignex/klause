@@ -510,7 +510,8 @@ internal class LpDirectionalProbes(
     ): Double? {
         val model = checkNotNull(child.exactState).model
         val objective = model.objective
-        val basisFirst = objective.fixedCheckpointUnits && basis != null && hasOpenBasicColumn(model, basis, budget)
+        val rationalFirst = if (basis == null) checkedReference != null
+        else objective.fixedCheckpointUnits && hasOpenBasicColumn(model, basis, budget)
         val remaining = budget.remaining()
         val defaults = ReconstructionLimits()
         val allowance = CheckpointAllowance(defaults.copy(
@@ -543,7 +544,7 @@ internal class LpDirectionalProbes(
                             reconstruction = checked.metrics)
                 }.gain
         }
-        val gain = if (basisFirst) rationalGain() ?: fixedGain() else fixedGain() ?: rationalGain()
+        val gain = if (rationalFirst) rationalGain() ?: fixedGain() else fixedGain() ?: rationalGain()
         if (token()) return budget.stop(LpProbeDecline.CANCELLED)
         if (gain == null || budget.overspent()) return budget.stop(LpProbeDecline.ALLOWANCE)
         budget.completed++
