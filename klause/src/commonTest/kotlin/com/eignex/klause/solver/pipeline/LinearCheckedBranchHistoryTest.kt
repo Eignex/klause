@@ -30,7 +30,12 @@ class LinearCheckedBranchHistoryTest {
         assertNull(recommendationAt(1L))
     }
 
-    private fun recommendationAt(parentBound: Long): LinearFractionalCoordinate? {
+    @Test
+    fun `a faster challenger should not replace a stronger bound forecast`() {
+        assertNull(recommendationAt(0L, challengerGain = 2L))
+    }
+
+    private fun recommendationAt(parentBound: Long, challengerGain: Long = 4L): LinearFractionalCoordinate? {
         val scope = SourceScope(SourceRevision("branches", "exact"),
             objective = SourceObjective("cost", ObjectiveSense.MINIMIZE))
         val funding = SourceLpFunding(1_000_000L, 1_000_000L).apply { grant(1_000_000L) }
@@ -48,7 +53,7 @@ class LinearCheckedBranchHistoryTest {
                 history.beginObservation()
                 val parent = assertNotNull(history.parent(candidate, bound(coordinate, true, 0L, scope.condition),
                     scope.condition))
-                val gain = if (coordinate.id == 0) 3L else 2L
+                val gain = if (coordinate.id == 0) 3L else challengerGain
                 val work = if (coordinate.id == 0) 20L else 10L
                 val below = scope.condition.bound(coordinate, BigFraction.ZERO, true)
                 val above = scope.condition.bound(coordinate, BigFraction.ONE, false)

@@ -224,6 +224,14 @@ partial points supply no model or bound, so complete queries remain required.
 Preparation, numerical work and source checking
 share the containing cumulative source LP allowances.
 
+For fractional splits in a checked objective relaxation, directional history
+uses the immediate children's scoped bound gains and charged query work.
+Estimates compare recent observations at the same checked parent objective
+bound. Gain per unit work can rank alternatives whose gain ranges overlap.
+A weaker non-overlapping gain range retains the ordinary choice. When the
+history cannot rank a challenger, source order supplies the split. Every
+selected integer split retains both alternatives in the coverage tree.
+
 Opt-in numerical refutation propagation names integer alternatives with source-bound
 atoms. At a Boolean-complete prefix, one missing integral restriction in a retained
 checked refutation can imply its adjacent complement. The shared trail retains a
