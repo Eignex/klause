@@ -761,6 +761,7 @@ internal fun buildPortfolioScenario(
         lsPool = lsPool,
         btPool = btPool,
         btEdit = btEdit,
+        integerRowWorkers = p[ExecutionOption.integerRowWorkers]?.toSet(),
         annotationArm = annotationArm,
         nodeBudget = nodeBudget,
         reportLsResiduals = reportLsResiduals,
