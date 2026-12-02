@@ -366,7 +366,9 @@ internal class OpenPortfolio(
         params: TheoryParams,
         invocation: () -> EngineInvocation?,
     ): ResumableSolve = object : ResumableSolve {
-        private val search = ResumableOpenTheory(OpenTheoryPipeline.engineFor(request), params)
+        private val search = observeCompleteWorkerRss("worker") {
+            ResumableOpenTheory(OpenTheoryPipeline.engineFor(request), params)
+        }
         override val isDone: Boolean get() = search.isDone
         override val stats: SolveStats get() = search.stats
         override val work: Long get() = search.work

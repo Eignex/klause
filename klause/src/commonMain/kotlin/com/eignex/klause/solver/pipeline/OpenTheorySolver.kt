@@ -377,7 +377,7 @@ class OpenTheoryEngine internal constructor(
         // starts rather than after it.
         if (cancellation()) return OpenTheoryStart.Decided(unknown(params.timeout(), stats = stats, state = state))
         // Preparation runs before the route exists, so its refutation is the model's verdict.
-        val source = prepare(cancellation)
+        val source = observeCompleteWorkerRss("prepare") { prepare(cancellation) }
         val prepared = source.prepared
         stats.presolve = prepared.stats
         if (cancellation()) return OpenTheoryStart.Decided(unknown(params.timeout(), stats = stats, state = state))
@@ -421,16 +421,18 @@ class OpenTheoryEngine internal constructor(
         val plan = selectedPlan.forObjectiveRound(model, appended = false, cancellation = cancellation)
         if (cancellation()) return OpenTheoryStart.Decided(unknown(params.timeout(), stats = stats, state = state))
         val cpDomains = plan.cpSourceDomains(model)
-        val planned = plan.search(
-            model,
-            cpDomains,
-            maxChecks = params.maxLeaves,
-            cancellation = cancellation,
-            learnedDb = SearchLearnedDbParams(params.maxLearnedClauses, params.lbdGlue),
-            smtStats = state.smt,
-            theorySolveStop = cancellation,
-            openHintFlips = params.openHintFlips,
-        )
+        val planned = observeCompleteWorkerRss("session-construction") {
+            plan.search(
+                model,
+                cpDomains,
+                maxChecks = params.maxLeaves,
+                cancellation = cancellation,
+                learnedDb = SearchLearnedDbParams(params.maxLearnedClauses, params.lbdGlue),
+                smtStats = state.smt,
+                theorySolveStop = cancellation,
+                openHintFlips = params.openHintFlips,
+            )
+        }
         var handedOff = false
         var failure: Throwable? = null
         try {
@@ -441,7 +443,8 @@ class OpenTheoryEngine internal constructor(
                 if (params.openLinearIncremental) it.useIncrementalLinearPropagation()
             }
             planned.session.bindOpenTheoryWork(work)
-            when (planned.session.initialize()) {
+            val initialized = observeCompleteWorkerRss("root-initialize") { planned.session.initialize() }
+            when (initialized) {
                 ComponentResult.Consistent -> Unit
 
                 is ComponentResult.Conflict -> return OpenTheoryStart.Decided(
