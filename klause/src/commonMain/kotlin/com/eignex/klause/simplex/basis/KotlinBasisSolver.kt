@@ -620,9 +620,9 @@ internal class KotlinBasisSolver private constructor(
         override val dimension: Int = n
         override val entries: Long = observed.factors.lower.nnz.toLong() +
             observed.ft.upperEntries + observed.ft.transformEntries
-        // The four triangular solves need only one set of five dimension-sized reach buffers.
-        override val additionalWork: Long = 41L * n +
-            2L * (observed.factors.lower.nnz.toLong() + observed.factors.upper.nnz) +
+        // The lower layouts share row indices, column slices and order with the parent.
+        override val additionalWork: Long = 35L * n +
+            2L * observed.factors.upper.nnz +
             4L * observed.ft.updateCount + 64L
 
         override fun create(
@@ -646,12 +646,11 @@ internal class KotlinBasisSolver private constructor(
                 retainedBuilder = builder.fork())
             var published = false
             try {
-                val factors = observed.factors
                 val ft = observed.ft.fork { !valid() } ?: return null
-                copied.cache = BasisSolveCache(factors, densityThreshold, ft)
+                copied.cache = observed.fork(ft)
                 copied.columns = this@KotlinBasisSolver.columns.copyOf()
                 copied.unitRows = this@KotlinBasisSolver.unitRows.copyOf()
-                copied.retainedOrder = factors.symbolic
+                copied.retainedOrder = observed.factors.symbolic
                 copied.singular = false
                 if (!valid()) return null
                 published = true
@@ -754,14 +753,20 @@ internal class KotlinBasisSolver private constructor(
 
 internal class BasisSolveCache(
     val factors: LuFactors,
-    threshold: Double,
+    private val threshold: Double,
     val ft: ForrestTomlinFactors = ForrestTomlinFactors(factors),
+    private val lowerView: BasisTriangularMatrix = BasisTriangularMatrix(factors.lower),
+    private val lowerTransposeView: BasisTriangularMatrix = BasisTriangularMatrix(factors.lowerTranspose),
 ) {
 
     private val reachWorkspace = BasisReachWorkspace(factors.lower.rows)
-    val lower = HyperSparseSolve(factors.lower, lower = true, unitDiagonal = true, threshold, reachWorkspace)
+    val lower = HyperSparseSolve(lowerView, lower = true, unitDiagonal = true, threshold, reachWorkspace)
     val upper = HyperSparseSolve(ft.upper, lower = false, unitDiagonal = false, threshold, reachWorkspace)
-    val lowerTranspose = HyperSparseSolve(factors.lowerTranspose, lower = false, unitDiagonal = true, threshold,
+    val lowerTranspose = HyperSparseSolve(lowerTransposeView, lower = false, unitDiagonal = true, threshold,
         reachWorkspace)
     val upperTranspose = HyperSparseSolve(ft.transpose, lower = true, unitDiagonal = false, threshold, reachWorkspace)
+
+    fun fork(ft: ForrestTomlinFactors): BasisSolveCache = BasisSolveCache(factors, threshold, ft,
+        BasisTriangularMatrix(lowerView.columns, lowerView.order),
+        BasisTriangularMatrix(lowerTransposeView.columns, lowerTransposeView.order))
 }
