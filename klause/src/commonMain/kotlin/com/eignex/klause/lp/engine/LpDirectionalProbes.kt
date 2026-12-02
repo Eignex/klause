@@ -83,6 +83,10 @@ internal data class LpProbePricingWork(
     val refusedBasisOperation: SimplexBasisOperation?,
     val fundedPivotalWork: Long,
     val fundedEnteringWork: Long,
+    val dualLoopWork: Long,
+    val beforeSpikeWork: Long,
+    val checkpointStoppedWork: Long,
+    val checkpointSnapshotWork: Long,
 )
 
 internal data class LpProbeParentValues(

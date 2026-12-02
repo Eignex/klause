@@ -30,6 +30,10 @@ internal class SimplexObservations {
     var unfundedBasisOperation: SimplexBasisOperation? = null
     var fundedPivotalWork = 0L
     var fundedEnteringWork = 0L
+    var probeDualLoopWork = 0L
+    var probeBeforeSpikeWork = 0L
+    var probeCheckpointStoppedWork = 0L
+    var probeCheckpointSnapshotWork = 0L
     var dualTerminalColumnEntries = 0L
     var dualPivotRowEntries = 0L
     var lastHarrisMinistepSelections: Int = 0
@@ -103,6 +107,10 @@ internal class SimplexObservations {
         unfundedBasisOperation = null
         fundedPivotalWork = 0L
         fundedEnteringWork = 0L
+        probeDualLoopWork = 0L
+        probeBeforeSpikeWork = 0L
+        probeCheckpointStoppedWork = 0L
+        probeCheckpointSnapshotWork = 0L
         dualTerminalColumnEntries = 0L
         dualPivotRowEntries = 0L
         lastHarrisMinistepSelections = 0

@@ -97,6 +97,7 @@ internal class DualSimplexPhase(
         // back its bound. The buffer is reused, and holds the last iterate the loop completed.
         var haveBeta = false
         iterations@ while (control.iterationsRemain(progress)) {
+            if (control.probeCheckpointWork > 0L) observations.probeDualLoopWork = work.ops
             monitor.checkpoint(progress)
             val iteration = progress.dualIterations++
             // Cooperative deadline, phased off the first iteration so a spent budget never starts.
@@ -298,6 +299,7 @@ internal class DualSimplexPhase(
                 return DualPhaseResult.INFEASIBLE
             }
 
+            if (control.probeCheckpointWork > 0L) observations.probeBeforeSpikeWork = work.ops
             // The private probe can check the current prices before buying the entering solve.
             if (control.probeCheckpointReached() && !artificialBounds.active) {
                 return stop(LpFloatTermination.WORK, true)

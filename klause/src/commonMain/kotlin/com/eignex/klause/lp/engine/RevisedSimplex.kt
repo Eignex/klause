@@ -580,6 +580,8 @@ internal class RevisedSimplex(
         observations.dualPriceStorageRequested, observations.dualPriceStoragePaid, observations.enteringFtranRequested,
         observations.dualPriceStoragePivot, work.refused, observations.unfundedBasisOperation,
         observations.fundedPivotalWork, observations.fundedEnteringWork,
+        observations.probeDualLoopWork, observations.probeBeforeSpikeWork,
+        observations.probeCheckpointStoppedWork, observations.probeCheckpointSnapshotWork,
     )
 
     private var probeCheckpoint: ProbeCheckpoint? = null
@@ -1724,6 +1726,7 @@ internal class RevisedSimplex(
             // Gain-only queries discard truncated results.
             return stopped(reason, if (captureProbeObjective) null else boundOnly(beta))
         }
+        observations.probeCheckpointStoppedWork = work.ops
         val owner = model.exactState
         if (owner != null && reason == LpFloatTermination.WORK && !artificialBounds.active &&
             !solveControl.workExhausted() && !cancellation()
@@ -1731,6 +1734,7 @@ internal class RevisedSimplex(
             work.add(2L * m)
             val y = dualPhase.checkpointDuals() ?: duals()
             probeCheckpoint = ProbeCheckpoint(owner, DoubleArray(m) { numerical.sourceDual(it, y[it]) })
+            observations.probeCheckpointSnapshotWork = work.ops - observations.probeCheckpointStoppedWork
         }
         return stopped(reason)
     }

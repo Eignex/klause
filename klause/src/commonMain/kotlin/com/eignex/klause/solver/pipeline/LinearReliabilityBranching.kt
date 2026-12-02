@@ -575,6 +575,10 @@ internal class LinearReliabilityBranching(
             record(prefix + "RefusedWork", it.pricingWork.refusedWork)
             record(prefix + "FundedPivotalWork", it.pricingWork.fundedPivotalWork)
             record(prefix + "FundedEnteringWork", it.pricingWork.fundedEnteringWork)
+            record(prefix + "LastDualLoopWork", it.pricingWork.dualLoopWork)
+            record(prefix + "LastBeforeSpikeWork", it.pricingWork.beforeSpikeWork)
+            record(prefix + "CheckpointStoppedWork", it.pricingWork.checkpointStoppedWork)
+            record(prefix + "CheckpointSnapshotWork", it.pricingWork.checkpointSnapshotWork)
             it.pricingWork.refusedBasisOperation?.let { operation ->
                 record(prefix + "Refused" + operation.name, it.pricingWork.refusedWork)
             }
