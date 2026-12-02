@@ -415,7 +415,7 @@ incidence in rows and columns within eight times the nonzero count. Before
 materializing the portfolio, its integer-linear factor inspection counts declared
 row pairs and nonzeros. A qualifying declared shape can retain an LP worker beyond
 the dense ceiling. The worker applies its funded sparse checks when opened. The
-best-bound tree requires ordinary LP support. The ordinary configuration applies when the ordering size
+best-bound tree requires dense bounding. The ordinary configuration applies when the ordering size
 exceeds the factor cap or the rows alone exceed the overlap allowance. Eligible
 owners check source column overlap before assembly and check the emitted layout
 and scalar width before numerical work. Zero coefficients consume source preparation

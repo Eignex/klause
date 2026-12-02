@@ -57,10 +57,9 @@ internal data class LpAdmission(
     val elementIndexes: Set<Int>? = null,
     val sparseTrial: SparseLpAdmission? = null,
     val observation: LpRootAdmissionObservation? = null,
-    val automaticSparseApplicable: Boolean = false,
 )
 
-internal enum class PortfolioLpSupport { NONE, ORDINARY, AUTOMATIC_SPARSE }
+internal enum class PortfolioLpSupport { NONE, DENSE_BOUNDING, OTHER }
 
 /**
  * Structural auto-configuration of the LP-relaxation family. Each technique is enabled only when the
@@ -122,20 +121,12 @@ object LpAutoConfig {
     ): PortfolioLpSupport {
         val inspectSparse = config.permitsAutomaticSparse() &&
             (problem as? BakedProblem)?.factorProjections?.builtInRelaxation != false
-        var offersSparse = false
-        val observe: ((LpAdmission) -> Unit)? = if (inspectSparse) {
-            { offersSparse = it.automaticSparseApplicable }
-        } else null
-        var result: LpPlan? = null
+        var support = PortfolioLpSupport.NONE
         sequence<Unit> {
-            result = prepare(problem, config, LpPlan(), objective, allowAutomaticSparse = inspectSparse,
-                deferAutomaticSparse = inspectSparse, observe = observe)
+            prepare(problem, config, LpPlan(), objective, allowAutomaticSparse = inspectSparse,
+                portfolioSupport = { support = it })
         }.forEach { }
-        return when {
-            !checkNotNull(result).hasDefaultNumericalSettings() -> PortfolioLpSupport.ORDINARY
-            offersSparse -> PortfolioLpSupport.AUTOMATIC_SPARSE
-            else -> PortfolioLpSupport.NONE
-        }
+        return support
     }
 
     internal fun admission(problem: Problem, config: LpConfig, base: LpPlan): LpAdmission {
@@ -156,7 +147,7 @@ object LpAutoConfig {
         sourcePreparation: LpSourcePreparation = config.sourcePreparation ?: base.sourcePreparation,
         allowAutomaticSparse: Boolean = false,
         captureSparseAdmission: Boolean = false,
-        deferAutomaticSparse: Boolean = false,
+        portfolioSupport: ((PortfolioLpSupport) -> Unit)? = null,
         observe: ((LpAdmission) -> Unit)? = null,
     ): LpPlan {
         var visits = 0
@@ -180,8 +171,10 @@ object LpAutoConfig {
         var arrayMinMax = false
         var product = false
         var rows = 0L
+        var compactSparseSource = allowAutomaticSparse && portfolioSupport != null
         for (f in problem.factors) {
             if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
+            if (compactSparseSource && !supportsSparseSourceRow(f)) compactSparseSource = false
             if (f is Linear) {
                 lpEmittable = true
                 rows += 1
@@ -407,7 +400,7 @@ object LpAutoConfig {
             sparseGuard(trace, false, 3, explicitSparse || automaticSparse) &&
             sparseGuard(trace, false, 4, structApplicable) &&
             sparseGuard(trace, false, 5, config.resolved(LpTechnique.BOUNDING))
-        val sparse = if (sparseApplicable && !(automaticSparse && deferAutomaticSparse)) {
+        val sparse = if (sparseApplicable && !(automaticSparse && portfolioSupport != null)) {
             if (sparseTrialAllowed) prepareSparseLpAdmission(problem, objective, cancellation,
                 minOf(sparseTrialWork, base.rootMaxWork.takeIf { it > 0L } ?: SPARSE_LP_MAX_WORK).also {
                     trace?.helperPreparationWork = it
@@ -436,14 +429,19 @@ object LpAutoConfig {
                 componentOwnership = base.componentOwnership, sourcePreparation = sourcePreparation,
             )
         }
+        portfolioSupport?.invoke(when {
+            lpActive && sparse?.admitted != true -> PortfolioLpSupport.DENSE_BOUNDING
+            !plan.hasDefaultNumericalSettings() ||
+                (automaticSparse && sparseApplicable && compactSparseSource) -> PortfolioLpSupport.OTHER
+            else -> PortfolioLpSupport.NONE
+        })
         observe?.invoke(LpAdmission(rows, baseCols, cells, structApplicable,
             config.resolved(LpTechnique.BOUNDING).also { trace?.boundingPermitted = it },
             (coneRequested || cells <= ceilingCap).also { trace?.withinCeiling = it }, base.bounding, plan,
             if (base.element) null else selection.elementIndexes.toSet(), sparse,
             trace?.snapshot(config.emphasis, sparseOverride, sparsePermitted, automaticSparse,
                 rows, baseCols, cells, baseCap, ceilingCap, structApplicable, sparseTrialAllowed,
-                sparseTrialQueryWork, sparseTrialWork, plan, sparse?.metrics.orEmpty()),
-            automaticSparseApplicable = automaticSparse && sparseApplicable))
+                sparseTrialQueryWork, sparseTrialWork, plan, sparse?.metrics.orEmpty())))
         return plan
     }
 

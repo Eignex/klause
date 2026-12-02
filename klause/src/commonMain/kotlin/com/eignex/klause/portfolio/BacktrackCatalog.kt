@@ -259,7 +259,7 @@ internal enum class BacktrackArm(val label: String, val role: ArmRole, val needs
     LpLbTree(
         "lp-lbtree",
         ArmRole.LpBounding,
-        setOf(ArmNeed.Objective, ArmNeed.Relaxation(LpEmphasis.DEFAULT, automaticSparse = false)),
+        setOf(ArmNeed.Objective, ArmNeed.Relaxation(LpEmphasis.DEFAULT, requiresDenseBounding = true)),
     ),
     LpConservative("lp-conservative", ArmRole.LpBounding, setOf(ArmNeed.Relaxation(LpEmphasis.CONSERVATIVE))),
     LinUcb("linucb", ArmRole.SelectorDiversity),

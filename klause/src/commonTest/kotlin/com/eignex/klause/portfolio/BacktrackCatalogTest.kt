@@ -36,6 +36,35 @@ class BacktrackCatalogTest {
     }
 
     @Test
+    fun `explicit automatic sparse omits LP workers for unsupported disequalities`() {
+        val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 1)
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(row),
+            settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1L)).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(-1L, -1L))
+        val facts = ProblemFacts.of(problem, ProblemProfile.of(problem, true),
+            LpConfig.parse("default,+automatic-sparse"), objective)
+
+        val labels = BacktrackCatalog.ranked(Kind.COP, facts).map { it.label }
+
+        assertFalse("lp-default" in labels)
+    }
+
+    @Test
+    fun `the best bound tree requires dense bounding even with an explicit root trial`() {
+        val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1)
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(row),
+            settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1L)).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(-1L, -1L))
+        val facts = ProblemFacts.of(problem, ProblemProfile.of(problem, true),
+            LpConfig.parse("default,+sparse-trial"), objective)
+
+        val labels = BacktrackCatalog.ranked(Kind.COP, facts).map { it.label }
+
+        assertTrue("lp-default" in labels)
+        assertFalse("lp-lbtree" in labels)
+    }
+
+    @Test
     fun `small table satisfaction should admit support ordering beside ordinary recipes`() {
         val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile, extensionalSupports = true) { NONE }
 

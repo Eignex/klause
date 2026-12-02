@@ -34,7 +34,7 @@ internal sealed interface ArmNeed {
 
     // Some LP technique to enable at emphasis under the run's `--lp` ceiling; without one the arm is a copy
     // of the conflict-driven arm it is built on.
-    data class Relaxation(val emphasis: LpEmphasis, val automaticSparse: Boolean = true) : ArmNeed
+    data class Relaxation(val emphasis: LpEmphasis, val requiresDenseBounding: Boolean = false) : ArmNeed
 }
 
 // Each relaxation fact is computed at most once, and only when some arm asks for it.
@@ -61,8 +61,8 @@ internal class ProblemFacts(
             profile.problemClass == ProblemClass.FiniteCp
         is ArmNeed.Relaxation -> when (relaxations.getOrPut(need.emphasis) { relaxation(need.emphasis) }) {
             PortfolioLpSupport.NONE -> false
-            PortfolioLpSupport.ORDINARY -> true
-            PortfolioLpSupport.AUTOMATIC_SPARSE -> need.automaticSparse
+            PortfolioLpSupport.DENSE_BOUNDING -> true
+            PortfolioLpSupport.OTHER -> !need.requiresDenseBounding
         }
     }
 
@@ -138,7 +138,7 @@ internal class ProblemFacts(
         // Facts for composing without a model; every relaxation is offered.
         fun assumed(kind: Kind, problemClass: ProblemClass = ProblemClass.FiniteCp): ProblemFacts =
             ProblemFacts(ProblemProfile(problemClass, kind == Kind.COP, wide = false, scheduling = false)) {
-                PortfolioLpSupport.ORDINARY
+                PortfolioLpSupport.DENSE_BOUNDING
             }
     }
 }

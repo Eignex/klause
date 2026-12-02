@@ -96,6 +96,8 @@ private fun compactSourceRowSize(factor: Factor): Int = when (factor) {
     else -> UNSUPPORTED_SOURCE_ROW
 }
 
+internal fun supportsSparseSourceRow(factor: Factor): Boolean = compactSourceRowSize(factor) != UNSUPPORTED_SOURCE_ROW
+
 // Source admission bounds assembly before allocating it. Only compact linear rows are eligible;
 // expanded hulls and guarded layouts need their own allocation reservations.
 @Suppress("CyclomaticComplexMethod")
