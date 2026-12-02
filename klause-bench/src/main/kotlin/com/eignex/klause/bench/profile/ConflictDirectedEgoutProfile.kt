@@ -456,7 +456,8 @@ internal object ConflictDirectedEgoutProfile {
                 base.objective, base.objectiveConstant, base.semanticsChecker, base.semantics)
             disposition = "promoted-declined"
             val exchange: LinearCapacityExchange =
-                LinearCapacityExchange.start(source, center, cutoff, budget, originalCheck, checking) ?: return
+                LinearCapacityExchange.start(source, center, cutoff, budget, originalCheck, checking,
+                    aspiration + source.objectiveConstant) ?: return
             exchange.use {
                 disposition = "promoted-no-witness"
                 val point = it.advance(checking)
