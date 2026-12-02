@@ -42,6 +42,17 @@ class LinearIncumbentCompletionTest {
     private val seed = Sample(booleanArrayOf(), longArrayOf(1), doubleArrayOf(0.333))
 
     @Test
+    fun `completion should solve each offered integer pose with the same source rows`() {
+        val next = seed.copy(ints = longArrayOf(2))
+
+        val points = LinearIncumbentCompletion(SourceLpBudget()) { _, _ -> }.use { completion ->
+            listOf(seed, next).map { completion.complete(source, it, ExecutionControl.Never) }
+        }
+
+        assertEquals(listOf(listOf(third), listOf(third + third)), points.map { it?.exactReals })
+    }
+
+    @Test
     fun `seed completion should reject violated receiving integer rows before recourse`() {
         val condition = scope.condition.integerBound(
             SourceInequality(mapOf(integer to BigFraction.ONE), BigFraction.ZERO))
