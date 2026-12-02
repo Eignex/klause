@@ -21,6 +21,7 @@ import com.eignex.klause.util.pollStop
 import com.eignex.koblas.DenseVector
 import com.eignex.koblas.SparseMatrix
 import com.eignex.koblas.koblas
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.time.TimeSource
@@ -2351,11 +2352,12 @@ internal class RevisedSimplex(
         allowance: Long,
         token: ExecutionControl,
         roundoffUlps: Int,
+        checkedReference: BigFraction?,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalGain>? = queryDirectionalGains(
         pointModel, columns, splits, allowance, token, observe, seedEnteringPrices = true,
     ) { probes, available ->
-        probes.run(columns, splits, available, token, roundoffUlps, observe)
+        probes.run(columns, splits, available, token, roundoffUlps, checkedReference, observe)
     }
 
     override fun directionalGain(

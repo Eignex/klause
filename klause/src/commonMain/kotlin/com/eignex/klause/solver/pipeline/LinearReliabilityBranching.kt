@@ -170,6 +170,8 @@ internal class LinearReliabilityBranching(
         if (stamp < Long.MAX_VALUE) stamp++
     }
 
+    fun probeParent(bound: SourceEvidence?, condition: SourceCondition): BigFraction? = boundValue(bound, condition)
+
     fun parent(candidate: LinearFractionalCoordinate, bound: SourceEvidence?, condition: SourceCondition): Parent? {
         val value = boundValue(bound, condition) ?: return null
         if (!pay(8L, 64L)) return null
@@ -498,6 +500,16 @@ internal class LinearReliabilityBranching(
             solveWork += metrics.solveWork
             if (metrics.decline == LpProbeDecline.ALLOWANCE) firstChild = metrics.firstChild
             metrics.gainSample?.let {
+                if (it.checked) {
+                    val candidate = candidates[it.candidate]
+                    val (coordinate, threshold) = candidate.floorSplit()
+                    val prefix = "CheckedPairCoordinate${coordinate.id}_${threshold}_"
+                    trace?.invoke(prefix + "DownGainBits", it.gain.down.toBits())
+                    trace?.invoke(prefix + "UpGainBits", it.gain.up.toBits())
+                    trace?.invoke(prefix + "ChargedWork", charged)
+                    trace?.invoke(prefix + "CompletedChildren", completedChildren.toLong())
+                    observe("ProbeExactComplementaryPairs", 1L)
+                }
                 if (it.candidate == partial.size) {
                     partial.add(it.gain)
                     if (partial.size < candidates.size && childAllowance - charged < solveWork) {

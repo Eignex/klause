@@ -86,8 +86,8 @@ internal class LinearAuthorityLp(
     val callerAllocationDeclined: Boolean get() = session?.callerAllocationDeclined == true
     fun directionalGains(
         columns: IntArray, splits: LongArray, allowance: Long, cancellation: ExecutionControl,
-        roundoffUlps: Int, observe: (LpProbeMetrics) -> Unit,
-    ) = session?.directionalGains(columns, splits, allowance, cancellation, roundoffUlps, observe)
+        roundoffUlps: Int, checkedReference: BigFraction?, observe: (LpProbeMetrics) -> Unit,
+    ) = session?.directionalGains(columns, splits, allowance, cancellation, roundoffUlps, checkedReference, observe)
 
     fun directionalGain(
         branch: LpProbeBranch, allowance: Long, cancellation: ExecutionControl,

@@ -6,6 +6,7 @@ import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 
 @Suppress("TooGenericExceptionCaught") // Ownership boundaries preserve arbitrary primary and cleanup failures.
@@ -314,9 +315,10 @@ internal class LpScopedSolver(
         allowance: Long,
         token: ExecutionControl,
         roundoffUlps: Int = 0,
+        checkedReference: BigFraction? = null,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalGain>? = directionalQuery(pointModel, token, observe) {
-        it.directionalGains(pointModel, columns, splits, allowance, token, roundoffUlps, observe)
+        it.directionalGains(pointModel, columns, splits, allowance, token, roundoffUlps, checkedReference, observe)
     }
 
     fun directionalGain(

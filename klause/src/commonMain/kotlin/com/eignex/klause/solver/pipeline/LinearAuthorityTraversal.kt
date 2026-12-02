@@ -708,7 +708,9 @@ internal class LinearAuthorityTraversal(
                                 observeReferenceIncumbent(candidates.single(), work, stop)
                             } else 0L
                             authority.directionalGains(branch, useGuidance && useCuts, candidates,
-                                work - scopedCheckWork, stop, roundoffUlps, report)
+                                work - scopedCheckWork, stop, roundoffUlps,
+                                checkedReference = if (roundoffUlps == 0) policy.probeParent(queried.bound,
+                                    current.condition) else null, observe = report)
                         }
                     } else null
                     val sideProbe: LinearSideProbe? = if (canProbe) {

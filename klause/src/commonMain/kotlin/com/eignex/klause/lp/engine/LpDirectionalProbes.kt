@@ -12,7 +12,7 @@ internal data class LpDirectionalGain(val down: Double, val up: Double)
 
 internal data class LpProbeBranch(val column: Int, val split: Long, val upper: Boolean)
 
-internal class LpProbeGainSample(val candidate: Int, val gain: LpDirectionalGain)
+internal class LpProbeGainSample(val candidate: Int, val gain: LpDirectionalGain, val checked: Boolean)
 
 internal class LpProbeFirstChild(val candidate: Int, val upper: Boolean, val gain: Double)
 
@@ -135,6 +135,7 @@ internal interface LpDirectionalProbeSolver {
         allowance: Long,
         token: ExecutionControl,
         roundoffUlps: Int = 0,
+        checkedReference: BigFraction? = null,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalGain>?
 
@@ -186,6 +187,7 @@ internal class LpDirectionalProbes(
         allowance: Long,
         token: ExecutionControl,
         roundoffUlps: Int = 0,
+        checkedReference: BigFraction? = null,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalGain>? {
         val reference = parentObjective ?: run {
@@ -205,7 +207,8 @@ internal class LpDirectionalProbes(
                     roundoff.takeIf { -gain <= it }
                 }
             },
-            pair = ::LpDirectionalGain, gainSample = ::LpProbeGainSample, reportFirstChild = roundoffUlps == 0))
+            pair = ::LpDirectionalGain, gainSample = { index, gain -> LpProbeGainSample(index, gain, checkedReference != null) },
+            reportFirstChild = roundoffUlps == 0, checkedReference = checkedReference))
     }
 
     fun runSide(
@@ -242,6 +245,7 @@ internal class LpDirectionalProbes(
         val value: (Double) -> Double?,
         val pair: (Double, Double) -> T,
         val gainSample: ((Int, T) -> LpProbeGainSample)? = null,
+        val checkedReference: BigFraction? = null,
         val reportFirstChild: Boolean = false,
     )
 
@@ -260,12 +264,13 @@ internal class LpDirectionalProbes(
             val ceil = floor + 1L
             val checkpoint = parentObjective.takeIf { mapping.reportFirstChild && columns.size == 2 && index == 0 }
             val first = childValue(columns[index], if (downFirst) floor else ceil,
-                downFirst, budget, token, checkpointReference = checkpoint, value = mapping.value)
+                downFirst, budget, token, checkpointReference = checkpoint, checkedReference = mapping.checkedReference,
+                value = mapping.value)
                 ?: return@query null
             budget.publish(observe)
             if (mapping.reportFirstChild) budget.rememberFirstChild(index, downFirst, first)
             val second = childValue(columns[index], if (downFirst) ceil else floor,
-                !downFirst, budget, token, value = mapping.value)
+                !downFirst, budget, token, checkedReference = mapping.checkedReference, value = mapping.value)
                 ?: return@query null
             budget.clearFirstChild()
             val pair = if (downFirst) mapping.pair(first, second) else mapping.pair(second, first)
@@ -327,6 +332,7 @@ internal class LpDirectionalProbes(
         budget: ProbeSession,
         token: ExecutionControl,
         checkpointReference: Double? = null,
+        checkedReference: BigFraction? = null,
         value: (Double) -> Double?,
     ): Double? {
         if (token()) return budget.stop(LpProbeDecline.CANCELLED)
@@ -425,7 +431,7 @@ internal class LpDirectionalProbes(
                 if (result?.optimal != true && checkpointReference != null && !token()) {
                     val duals = solver.takeProbeCheckpoint(child)
                     if (duals != null) {
-                        return checkedCheckpointGain(child, duals, checkpointReference, budget, token)
+                        return checkedCheckpointGain(child, duals, checkpointReference, checkedReference, budget, token)
                     }
                 }
                 if (result == null || !result.optimal || token()) {
@@ -435,6 +441,11 @@ internal class LpDirectionalProbes(
                         solver.lastTermination == LpFloatTermination.WORK -> LpProbeDecline.ALLOWANCE
                         else -> LpProbeDecline.CHILD
                     })
+                }
+                if (checkedReference != null) {
+                    if (result.exactState !== child.exactState) return budget.stop(LpProbeDecline.CHILD)
+                    return checkedCheckpointGain(child, result.duals, checkNotNull(parentObjective), checkedReference,
+                        budget, token)
                 }
                 val scan = solver.probeObjectiveReadWork()
                 if (scan > budget.remaining()) return budget.stop(LpProbeDecline.ALLOWANCE)
@@ -487,6 +498,7 @@ internal class LpDirectionalProbes(
         child: LpModel,
         duals: DoubleArray,
         parentObjective: Double,
+        checkedReference: BigFraction?,
         budget: ProbeSession,
         token: ExecutionControl,
     ): Double? {
@@ -501,13 +513,13 @@ internal class LpDirectionalProbes(
         val fixed = if (objective.fixedCheckpointUnits) {
             val trace = IntegerCheckpointTrace()
             val checked = certifyLpIntegerCheckpointBound(child, duals, allowance.limits, token, trace)
-            allowance.gain(objective, checked, parentObjective, token).also {
+            allowance.gain(objective, checked, parentObjective, checkedReference, token).also {
                 budget.fixedPointCheckpoint = LpProbeCheckpointReceipt(it.receipt.outcome, it.receipt.work, trace)
             }.gain
         } else null
         val gain = fixed ?: if (allowance.limits.maxWork > 0L && allowance.limits.maxAllocation > 0L && !token()) {
             val checked = certifyLpBoundOnly(child, duals, allowance.limits, token)
-            allowance.gain(objective, checked, parentObjective, token).also {
+            allowance.gain(objective, checked, parentObjective, checkedReference, token).also {
                 budget.rationalCheckpoint = it.receipt
             }.gain
         } else {
@@ -532,6 +544,7 @@ internal class LpDirectionalProbes(
             objective: ExactLpObjective,
             checked: ReconstructedCertificate,
             parentObjective: Double,
+            checkedReference: BigFraction?,
             token: ExecutionControl,
         ): CheckpointAttempt {
             val work = checked.metrics.work
@@ -547,10 +560,12 @@ internal class LpDirectionalProbes(
             return try {
                 meter.poll()
                 meter.charge(8L, 1024L)
-                val constant = meter.add(
-                    meter.divide(objective.constant.value, objective.scale.value), objective.externalConstant.value,
-                )
-                val parent = meter.add(constant, checkNotNull(BigFraction.ofDouble(parentObjective)))
+                val parent = checkedReference ?: run {
+                    val constant = meter.add(
+                        meter.divide(objective.constant.value, objective.scale.value), objective.externalConstant.value,
+                    )
+                    meter.add(constant, checkNotNull(BigFraction.ofDouble(parentObjective)))
+                }
                 val difference = meter.add(bound.value, parent.negated())
                 val gain = difference.lowerBoundDouble(meter::pointCompare)?.takeIf { it > 0.0 }
                 val outcome = if (gain == null) "NO_POSITIVE_GAIN" else "ACCEPTED"

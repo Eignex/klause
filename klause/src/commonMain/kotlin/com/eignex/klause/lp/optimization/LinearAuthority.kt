@@ -103,7 +103,7 @@ internal class LinearAuthority(
 
     fun directionalGains(
         source: SourceProofContext, cuts: Boolean, candidates: List<Pair<SourceCoordinate, BigFraction>>,
-        allowance: Long, cancellation: ExecutionControl, roundoffUlps: Int, observe: (LpProbeMetrics) -> Unit,
+        allowance: Long, cancellation: ExecutionControl, roundoffUlps: Int, checkedReference: BigFraction?, observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalGain>? {
         val prepared = query?.takeIf { it.matches(source, cuts = cuts) } ?: return null
         val columns = IntArray(candidates.size)
@@ -116,7 +116,8 @@ internal class LinearAuthority(
             if (!split.fitsLong()) return null
             splits[index] = split.toLongExact()
         }
-        return lp.directionalGains(columns, splits, allowance, cancellation, roundoffUlps, observe)
+        return lp.directionalGains(columns, splits, allowance, cancellation, roundoffUlps,
+            checkedReference?.let { it * prepared.sign }, observe)
     }
 
     fun directionalGain(

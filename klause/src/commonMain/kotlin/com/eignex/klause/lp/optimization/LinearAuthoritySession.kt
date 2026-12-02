@@ -289,11 +289,11 @@ internal class LinearAuthoritySession(
 
     fun directionalGains(
         columns: IntArray, splits: LongArray, allowance: Long, cancellation: ExecutionControl,
-        roundoffUlps: Int, observe: (LpProbeMetrics) -> Unit,
+        roundoffUlps: Int, checkedReference: BigFraction?, observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalGain>? {
         val current = owner ?: return null
         val pointModel = current.state.ownerWorkingModel(LpProjectionMeter(1L, 0L, cancellation)) ?: return null
-        return current.directionalGains(pointModel, columns, splits, allowance, cancellation, roundoffUlps, observe)
+        return current.directionalGains(pointModel, columns, splits, allowance, cancellation, roundoffUlps, checkedReference, observe)
     }
 
     fun directionalGain(

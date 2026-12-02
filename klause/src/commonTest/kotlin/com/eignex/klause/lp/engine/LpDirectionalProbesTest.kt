@@ -7,6 +7,7 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import kotlin.math.ulp
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -533,7 +534,7 @@ class LpDirectionalProbesTest {
     }
 
     @Test
-    fun `probing the up side first should preserve both directional gain labels`() {
+    fun `checked probes preserve complementary gains when the upper side runs first`() {
         val builder = LpBuilder()
         val x = builder.addVar(0, 2)
         val deviation = builder.addVar(0, 8, cost = 1L)
@@ -544,11 +545,17 @@ class LpDirectionalProbesTest {
         RevisedSimplex(model).use { solver ->
             assertTrue(assertNotNull(solver.solve()).optimal)
 
+            val receipts = mutableListOf<LpProbeMetrics>()
+            val allowance = 100_000L
             val gains = assertNotNull(solver.directionalGains(model, intArrayOf(x), longArrayOf(0L),
-                100_000L, ExecutionControl.Never) {}).single()
+                allowance, ExecutionControl.Never, checkedReference = BigFraction.ZERO, observe = receipts::add))
+                .single()
 
             assertEquals(3.0, gains.down, 1e-7)
             assertEquals(1.0, gains.up, 1e-7)
+            assertTrue(assertNotNull(receipts.single { it.gainSample != null }.gainSample).checked)
+            assertEquals(2, receipts.count { it.checkpointGain })
+            assertTrue(receipts.sumOf { it.work } in 1L..allowance)
         }
     }
 
