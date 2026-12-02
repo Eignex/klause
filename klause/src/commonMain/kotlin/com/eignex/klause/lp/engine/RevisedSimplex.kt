@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.monotonicNanos
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisBuildWork
@@ -600,7 +601,18 @@ internal class RevisedSimplex(
 
     // A singular factorization goes to basis repair; [SimplexBasisRefactor.FAILED] leaves this engine unable to solve
     // until a later call succeeds.
-    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
+    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor {
+        val start = monotonicNanos()
+        val updates = basisLifecycle.current?.updateCount ?: 0
+        val before = observations.basisBuildWork
+        val result = refactorizeMeasured(reason)
+        val end = monotonicNanos()
+        println("BASIS_REFACTOR start=$start end=$end reason=$reason result=$result" +
+            " updates=$updates rows=$m buildWork=${observations.basisBuildWork - before}")
+        return result
+    }
+
+    private fun refactorizeMeasured(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
         if (repairStop != null) {
             observations.termination = repairTermination()
             return@profiled SimplexBasisRefactor.FAILED
