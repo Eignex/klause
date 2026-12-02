@@ -380,7 +380,9 @@ class LinearProofLearningTest {
         twoBoundsOnly: Boolean = false,
     ): LinearProofLearning {
         val funding = SourceLpFunding(1_000_000L, 1_000_000L).also { it.grant(1_000_000L) }
-        return LinearProofLearning(local, SourceLpBudget(funding = funding), funding, stop, wholeRegionsOnly, twoBoundsOnly) {}
+        return LinearProofLearning(
+            local, SourceLpBudget(funding = funding), funding, stop, wholeRegionsOnly, twoBoundsOnly,
+        ) {}
     }
 
     @Test
