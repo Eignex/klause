@@ -80,7 +80,13 @@ private class CutSourceDefinition(
     }
 }
 
-private class CutLpBounds(val identity: Any?, val facts: Set<CutPremise>)
+private class CutLpBounds(
+    val identity: Any?,
+    columns: List<CutColumnSource?>,
+    geometry: Array<Pair<ExactLpBounds, BigFraction>?>,
+) {
+    val facts: Set<CutPremise> by lazy(LazyThreadSafetyMode.PUBLICATION) { columnBounds(columns, geometry) }
+}
 
 internal class CutSourceMap private constructor(
     val model: Any,
@@ -150,13 +156,14 @@ internal class CutSourceMap private constructor(
     fun isActive(premise: CutPremise): Boolean = isGlobal(premise) || impliedActive(premise)
 
     private fun impliedActive(premise: CutPremise): Boolean {
-        if (premise in activeSnapshot || lpBounds?.facts?.contains(premise) == true) return true
+        if (premise in activeSnapshot) return true
         if (premise is CutPremise.Fixed) {
             val expression = CutExpression(mapOf(premise.source to BigFraction.ONE))
             return impliedActive(CutPremise.Bound(expression, false, premise.value)) &&
                 impliedActive(CutPremise.Bound(expression, true, premise.value))
         }
-        return cpBounds?.implies(premise) == true || implied(premise, activeSnapshot) ||
+        if (cpBounds?.implies(premise) == true || implied(premise, activeSnapshot)) return true
+        return (premise is CutPremise.Bound || premise is CutPremise.Literal) &&
             lpBounds?.facts?.let { implied(premise, it) } == true
     }
 
@@ -235,8 +242,22 @@ internal class CutSourceMap private constructor(
         bound: (Int) -> Pair<ExactLpBounds, BigFraction>,
     ): CutLpBounds {
         work.structural()
-        return lpBounds?.takeIf { identity != null && it.identity === identity }
-            ?: CutLpBounds(identity, columnBounds(sourceDefinition.columns, work, bound))
+        lpBounds?.takeIf { identity != null && it.identity === identity }?.let { return it }
+        val columns = sourceDefinition.columns
+        val geometry = arrayOfNulls<Pair<ExactLpBounds, BigFraction>>(columns.size)
+        for ((index, column) in columns.withIndex()) {
+            work.structural()
+            if (column == null) continue
+            val pair = bound(index)
+            val bounds = pair.first
+            if (bounds.lower == null && bounds.upper == null) continue
+            geometry[index] = pair
+            // Reserve exact materialization while the containing binding can still charge it.
+            if (bounds.lower != null) work.exact()
+            if (bounds.upper != null) work.exact()
+            if (column.source.kind == CutSourceKind.BOOLEAN) work.exact(2L)
+        }
+        return CutLpBounds(identity, columns, geometry)
     }
 
     private fun domainExclusions(
@@ -444,30 +465,24 @@ internal fun cpCutSourceLayout(
 
 private fun columnBounds(
     columns: List<CutColumnSource?>,
-    work: CutSourceWorkMeter,
-    bound: (Int) -> Pair<ExactLpBounds, BigFraction>,
-): MutableSet<CutPremise> {
+    geometry: Array<Pair<ExactLpBounds, BigFraction>?>,
+): Set<CutPremise> {
     val active = HashSet<CutPremise>()
-    for ((index, column) in columns.withIndex()) {
-        work.structural()
-        if (column == null) continue
-        val (bounds, origin) = bound(index)
-        if (bounds.lower == null && bounds.upper == null) continue
+    for (index in geometry.indices) {
+        val (bounds, origin) = geometry[index] ?: continue
+        val column = checkNotNull(columns[index])
         val expression = column.expression()
         bounds.lower?.let {
-            work.exact()
             active.add(
                 CutPremise.Bound(expression, false, it.number.value + origin, it.strict),
             )
         }
         bounds.upper?.let {
-            work.exact()
             active.add(
                 CutPremise.Bound(expression, true, it.number.value + origin, it.strict),
             )
         }
         if (column.source.kind == CutSourceKind.BOOLEAN) {
-            work.exact(2L)
             if (bounds.lower?.number?.value?.plus(origin) == BigFraction.ONE) {
                 active.add(CutPremise.Literal(column.source.id shl 1))
             }

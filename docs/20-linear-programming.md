@@ -480,9 +480,11 @@ Append and compaction release the entry; row refreshes can reuse it while captur
 fresh active bounds and exclusions. Key checks and binding traversals remain charged,
 and metadata construction is charged on misses.
 LP bound facts can pass between source and cut bindings only under the same immutable
-exact-state identity. This shares owned facts and an opaque token, retaining no state
-or matrix through the token. Each binding replaces CP snapshots and exclusions;
-a different exact state reconstructs and charges the LP facts.
+exact-state identity. A binding captures bounded column geometry and charges its
+translation before publication. An active bound or literal check materializes the
+exact facts when it needs them. Bindings share the captured geometry and its facts
+without holding the state's matrix. Each binding replaces CP snapshots and
+exclusions and captures new geometry for a different exact state.
 
 The default `lp-component-reuse` setting requires its bounded owner setup to fit
 within a quarter of the worker's LP work horizon. A remaining node quota supplies
