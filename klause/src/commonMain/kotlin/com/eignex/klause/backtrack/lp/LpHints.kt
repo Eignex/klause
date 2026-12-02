@@ -23,13 +23,34 @@ internal class LpHints(
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
     private val separatedVariableGainsOnly: Boolean = false,
+    traceCommit: ((String) -> Unit)? = null,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
-    private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
+    private var tracedVariables = 0
+    private var tracedCollection = 0
+    private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge,
+        trace = traceCommit?.let { emit -> { ordinary, proposed, stamp, decision ->
+            if (tracedVariables < TRACE_LIMIT) {
+                tracedVariables++
+                val disposition = if (applyAdvice) "applied" else "withheld"
+                emit("kind=variable disposition=$disposition ${traceContext(stamp)} " +
+                    "ordinary=${ordinary.variable} ordinaryPoint=${ordinary.point} " +
+                    "ordinaryGains=${history.traceGains(ordinary.variable, ordinary.point)} " +
+                    "proposed=${proposed.variable} proposedPoint=${proposed.point} " +
+                    "proposedGains=${history.traceGains(proposed.variable, proposed.point)} decision=$decision")
+            }
+        } }) else null
     private val passiveValues = if (collect && !separatedVariableGainsOnly) LpPassiveValueChoice(applyAdvice, observe, charge)
     else null
-    private val passiveCollection = if (collect && !separatedVariableGainsOnly) LpPassiveCollection(observe, charge) else null
+    private val passiveCollection = if (collect && !separatedVariableGainsOnly) LpPassiveCollection(observe, charge,
+        trace = traceCommit?.let { emit -> { variable, point, ordinary, decision, stamp ->
+            if (tracedCollection < TRACE_LIMIT) {
+                tracedCollection++
+                emit("kind=collection disposition=applied ${traceContext(stamp)} variable=$variable point=$point " +
+                    "gains=${history.traceGains(variable, point)} ordinary=$ordinary decision=$decision")
+            }
+        } }) else null
     private var passivePoint: LpRelaxation? = null
     private var passiveState: LpExactState? = null
     private var freshRecord = false
@@ -44,6 +65,10 @@ internal class LpHints(
     private var scopeConstant = 0L
     private var scopeCutoff = Double.NaN
     private var cutoff = Double.NaN
+
+    private fun traceContext(stamp: Int): String =
+        "stamp=$stamp depth=${history.traceDepth} parent=${history.traceObjective} " +
+            "cutoff=${cutoff - scopeConstant.toDouble()}"
 
     fun beginNode(depth: Int, bound: Double) {
         clearPassivePoint()
@@ -468,6 +493,8 @@ internal class LpHints(
     }
 
     private companion object {
+        const val TRACE_LIMIT = 4
+
         const val RC_TOL = 1e-7
 
         const val RC_DECAY = 0.9

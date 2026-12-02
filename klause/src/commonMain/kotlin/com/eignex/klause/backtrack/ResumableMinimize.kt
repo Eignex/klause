@@ -573,6 +573,7 @@ internal class ResumableMinimize(
 
     // The engine records each node's LP solution here; the descent reads it for variable and value order.
     private var lpHints: LpHints? = null
+    private var branchTraceVisit = 0
 
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
@@ -702,7 +703,11 @@ internal class ResumableMinimize(
                 problem.numRealVars == 0 && plan.bounding && plan.branching
             lpHints = LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains || automatic,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice, separatedVariableGainsOnly = automatic)
+                applyAdvice = params.lpDirectionalAdvice, separatedVariableGainsOnly = automatic,
+                traceCommit = params.onEvent?.takeIf { automatic }?.let { emit -> { row ->
+                    emit(SearchEvent.FiniteBranchTrace(
+                        "visit=$branchTraceVisit lpWork=${lpEngine.totalSolveWork()} $row"))
+                } })
         }
         lpEngine.lpHints = lpHints
         yield(Unit)
@@ -835,6 +840,7 @@ internal class ResumableMinimize(
             if (!admitted) return null
         }
         rootRoundingAttempted = false
+        if (params.lpAutomaticVariableOrder && params.onEvent != null) branchTraceVisit++
         clauseExchangeEnded = false
         // A counted budget only means something if the search polls on a counted cadence: the run stops
         // where it polls, and the default cadence is tuned by elapsed time, so the pause would land on a

@@ -9,12 +9,16 @@ internal class LpPassiveCollection(
     private val charge: (Long) -> Unit,
     maxChecks: Int = 128,
     maxSelections: Int = 32,
+    private val trace: ((VarRef, Double, SearchDecision, SearchDecision, Int) -> Unit)? = null,
 ) {
+    internal data class TraceChoice(val variable: VarRef, val point: Double, val ordinary: SearchDecision)
+
     private var remainingChecks = maxChecks
     private var remainingSelections = maxSelections
     private var nomination: SearchDecision? = null
     private var nominationStamp = -1
     private var changed = false
+    private var traceChoice: TraceChoice? = null
 
     init {
         require(maxChecks in 0..128 && maxSelections in 0..32)
@@ -26,6 +30,7 @@ internal class LpPassiveCollection(
     fun clear() {
         nomination = null
         changed = false
+        traceChoice = null
     }
 
     fun select(
@@ -68,6 +73,7 @@ internal class LpPassiveCollection(
         nomination = proposal
         nominationStamp = stamp
         changed = differs
+        if (differs && trace != null) traceChoice = TraceChoice(variable, point, alternatives.first())
         return if (differs) alternatives.reversed() else alternatives
     }
 
@@ -77,9 +83,13 @@ internal class LpPassiveCollection(
         observe("PASSIVE_COLLECTION_COMMIT_CHECK")
         val accepted = expected == decision && nominationStamp == stamp && fresh()
         val wasChanged = changed
+        val observedChoice = traceChoice
         clear()
         if (!accepted) return
         observe("PASSIVE_COLLECTION_COMMITTED")
         if (wasChanged) observe("PASSIVE_COLLECTION_COMMIT_CHANGED")
+        if (observedChoice != null) {
+            trace?.invoke(observedChoice.variable, observedChoice.point, observedChoice.ordinary, decision, stamp)
+        }
     }
 }

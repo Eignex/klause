@@ -79,15 +79,19 @@ class LpPassiveVariableChoiceTest {
         val baseline = LpPassiveVariableChoice.Candidate(VarRef.IntVar(0), 0.25)
         val proposal = LpPassiveVariableChoice.Candidate(VarRef.IntVar(1), 0.75)
         val events = ArrayList<String>()
-        val choice = LpPassiveVariableChoice(false, events::add, {})
+        val traced = ArrayList<String>()
+        val choice = LpPassiveVariableChoice(false, events::add, {},
+            trace = { ordinary, proposed, stamp, decision -> traced += "$ordinary $proposed $stamp $decision" })
+        val decision = SearchDecision.IntAtMost(0, 0L)
         choice.select(proposal, baseline, 1, { true }, { true })
         choice.branch(baseline.variable, 1)
 
-        choice.commit(SearchDecision.IntAtMost(0, 0L)) { true }
+        choice.commit(decision) { true }
 
         assertEquals(1, events.count { it == "PASSIVE_VARIABLE_COMMIT_WITHHELD_CHANGED" })
         assertFalse("PASSIVE_VARIABLE_COMMITTED" in events)
         assertFalse("PASSIVE_VARIABLE_COMMIT_CHANGED" in events)
+        assertEquals(listOf("$baseline $proposal 1 $decision"), traced)
     }
 
     @Test

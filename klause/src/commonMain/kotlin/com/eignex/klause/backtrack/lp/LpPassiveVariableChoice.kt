@@ -8,6 +8,7 @@ internal class LpPassiveVariableChoice(
     private val applyAdvice: Boolean,
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
+    private val trace: ((Candidate, Candidate, Int, SearchDecision) -> Unit)? = null,
 ) {
     data class Candidate(val variable: VarRef, val point: Double)
 
@@ -15,6 +16,7 @@ internal class LpPassiveVariableChoice(
     private var nominationStamp = -1
     private var changed = false
     private var branched = false
+    private var traceCandidates: Pair<Candidate, Candidate>? = null
 
     val nominatedVariable: VarRef? get() = nomination?.variable
 
@@ -23,6 +25,7 @@ internal class LpPassiveVariableChoice(
         nomination = null
         changed = false
         branched = false
+        traceCandidates = null
     }
 
     fun select(
@@ -47,6 +50,7 @@ internal class LpPassiveVariableChoice(
         observe(if (applyAdvice) "PASSIVE_VARIABLE_CONSUMED" else "PASSIVE_VARIABLE_WITHHELD")
         nomination = if (applyAdvice) proposal else baseline
         nominationStamp = stamp
+        if (changed && trace != null) traceCandidates = baseline to proposal
         return checkNotNull(nomination).variable
     }
 
@@ -64,11 +68,13 @@ internal class LpPassiveVariableChoice(
         charge(4L)
         val accepted = branched && current.matches(decision) && fresh()
         val wasChanged = changed
+        val candidates = traceCandidates
         clear()
         if (!accepted) return
         observe(if (applyAdvice) "PASSIVE_VARIABLE_COMMITTED" else "PASSIVE_VARIABLE_COMMIT_WITHHELD")
         if (wasChanged) observe(if (applyAdvice) "PASSIVE_VARIABLE_COMMIT_CHANGED"
         else "PASSIVE_VARIABLE_COMMIT_WITHHELD_CHANGED")
+        if (candidates != null) trace?.invoke(candidates.first, candidates.second, nominationStamp, decision)
     }
 
     private fun Candidate.fractional(): Boolean {
