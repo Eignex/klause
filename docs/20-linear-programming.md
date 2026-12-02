@@ -556,18 +556,20 @@ a fresh window. Node work accounting and query allowances also apply to the prob
 The first paid node consultation can leave its retained owner eligible for
 continuation when it starts at the root and supplies neither a reusable basis
 nor a refutation. Before the first incumbent, the same automatic numerical owner
-can use component offers below the root while ordinary credit is exhausted.
+can use component offers below the root with a separate, charged startup bucket.
+It draws on that bucket if the root exhausted ordinary credit or ordinary
+credit has run out. Available ordinary credit can pay when startup credit runs out.
 Preparation confirms the retained route. A different owner, a repair fragment
-or a monolithic fallback follows ordinary credit. A root that exhausts ordinary
-credit can fund the same retained owner with a separate node bucket. An
-unfinished root can use this bucket until the first incumbent. A root with a
-reusable basis can use it for one retained child query before ordinary credit
-recovers. The root, intervening work and ordinary routes charge the shared ledger.
+or a monolithic fallback follows ordinary credit. An overdrawn root with a
+reusable basis can use the startup bucket for one retained child query before
+ordinary credit recovers. The root, intervening work and ordinary routes charge
+the shared ledger.
 All queries charge the containing LP allowance.
 An automatic fixed-layout owner can defer another root solve after completing an
-optimal query that did not prune. Both cutoffs, the exact
-root layout and assertions must agree. A paused solve can continue. A changed
-scope or owner opens a fresh root query.
+optimal query that did not prune. Both cutoffs, the exact root layout and
+assertions and the incumbent phase must agree. The first accepted incumbent
+opens a new consultation for LP guidance. A paused solve can continue. Releasing
+the owner clears its retained root key.
 
 Automatic retained-component base consultations below the root share a
 per-worker offer budget. The initial allowance covers the ordinary numerical

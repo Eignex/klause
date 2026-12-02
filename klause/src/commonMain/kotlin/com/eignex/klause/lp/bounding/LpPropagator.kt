@@ -102,6 +102,7 @@ internal class LpPropagator(
     private var onPreparation: ((LpSolveMetrics) -> Unit)? = null,
     private val continuationAllowance: () -> Long? = { null },
     private val emptyScopeCharge: (componentOwner: Any?, width: Long) -> Long = { _, width -> width },
+    private val onOwnerReleased: () -> Unit = {},
 ) : SearchComponent,
     SearchBrancher,
     SearchBranchProposal,
@@ -687,6 +688,7 @@ internal class LpPropagator(
         val current = owner ?: return
         val retained = current.state
         owner = null
+        onOwnerReleased()
         current.close()
         solved = false
         preparedWork = 0L
@@ -703,6 +705,7 @@ internal class LpPropagator(
         floatContinuation = 0L
         val previous = owner
         owner = null
+        if (previous != null) onOwnerReleased()
         invalidated = false
         modelKey = null
         proofContext = null

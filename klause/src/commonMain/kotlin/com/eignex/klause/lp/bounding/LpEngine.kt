@@ -1186,7 +1186,7 @@ internal class LpEngine(
         params.componentReuseWorkHorizon, params.cancellation.deadline() != null)
     private val nodeQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
         LpEffortLadder.DEFAULT_WARMUP)
-    private val overdrawnRootFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
+    private val startupQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
         LpEffortLadder.DEFAULT_WARMUP)
     private var nodeWorkFunding = nodeQueryFunding
     private var initialNodeConsulted = false
@@ -1198,15 +1198,15 @@ internal class LpEngine(
     internal var nodeQueryDeferred = false
         private set
     private val admitNodeQuery: (Boolean) -> Boolean = { retained ->
-        val usesRootCredit = retained && componentCreditApplies()
-        if (usesRootCredit && initialRootOverdrawn) nodeWorkFunding = overdrawnRootFunding
-        val continueRoot = usesRootCredit && !initialRootOverdrawn && !nodeQueryFunding.available
-        var admitted = nodeWorkFunding.available || continueRoot
+        val usesStartupCredit = retained && componentCreditApplies() && startupQueryFunding.available &&
+            (initialRootOverdrawn || !nodeQueryFunding.available)
+        if (usesStartupCredit) nodeWorkFunding = startupQueryFunding
+        var admitted = nodeWorkFunding.available
         if (admitted && retained && !componentOffers.claim()) {
             observeComponentDeferral(afterPreparation = true)
             admitted = false
         }
-        if (admitted && usesRootCredit && initialRootHasBasis) initialComponentOwner = null
+        if (admitted && usesStartupCredit && initialRootHasBasis) initialComponentOwner = null
         nodeQueryDeferred = !admitted
         admitted
     }
@@ -1228,6 +1228,7 @@ internal class LpEngine(
         val fixingCutoffBits: Long,
         val objectiveVar: Int,
         val objectiveAscending: Boolean,
+        val hasIncumbent: Boolean,
         val baseModel: ExactLpModel,
         val rows: LpScopedRows,
         val assertions: List<LpBoundAssertion>,
@@ -1245,6 +1246,7 @@ internal class LpEngine(
             state !== propagator.state || propagator.floatPaused ||
             root.cutoff != cutoff || root.fixingCutoffBits != fixingCutoff.toBits() ||
             root.objectiveVar != objectiveVar || root.objectiveAscending != objectiveAscending ||
+            root.hasIncumbent != hasComponentHintIncumbent() ||
             root.baseModel !== state.baseModel || root.rows !== state.rows ||
             root.assertions.size != state.assertionView.size
         ) {
@@ -1272,7 +1274,7 @@ internal class LpEngine(
         if (state !== propagator.state || propagator.floatPaused || params.cancellation()) return
         noteNodeOverhead(1L + state.assertionView.size)
         settledRetainedRoot = SettledRetainedRoot(owner, cutoff, fixingCutoff.toBits(), objectiveVar, objectiveAscending,
-            state.baseModel, state.rows, state.assertionView)
+            hasComponentHintIncumbent(), state.baseModel, state.rows, state.assertionView)
     }
 
     private fun fundsComponentOffers(session: PropagationSession): Boolean =
@@ -1305,13 +1307,6 @@ internal class LpEngine(
         }
         initialRootOverdrawn = initialComponentOwner != null && overdrawn
         initialRootHasBasis = initialComponentOwner != null && hasBasis
-    }
-
-    private fun nodeQueryCreditAvailable(session: PropagationSession, rootCredit: Boolean): Boolean {
-        if (!rootCredit) return nodeQueryFunding.available
-        if (!initialRootOverdrawn) return true
-        if (automaticNodeComponentOwner(session) != null) return overdrawnRootFunding.available
-        return nodeQueryFunding.available || overdrawnRootFunding.available
     }
 
     private fun shouldRunComponentNode(session: PropagationSession, cutoff: Double): Boolean {
@@ -1588,6 +1583,7 @@ internal class LpEngine(
         cpAdapter,
         onEdit = { noteNodeOverhead(it * LpNodeOverhead.EDIT) },
         emptyScopeCharge = ::emptyScopeCharge,
+        onOwnerReleased = { settledRetainedRoot = null },
         effort = {
             LpEffortProfile(
                 iterations = nodePivotBudget(),
@@ -2072,16 +2068,15 @@ internal class LpEngine(
                 if (initialRootHasBasis && nodeQueryFunding.available) initialComponentOwner = null
             }
             val rootCredit = fundsComponentOffers(session) && componentCreditApplies()
-            if (rootCredit && initialRootOverdrawn) {
-                overdrawnRootFunding.observeNode()
-            }
+            if (rootCredit) startupQueryFunding.observeNode()
             if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
                 sink.lp.observeComponentQueryFundingRestored()
             }
             if (!params.lpPlan.realResidual && (
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
                         ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
-                        (usesNodeCredit && !nodeQueryCreditAvailable(session, rootCredit)) ||
+                        (usesNodeCredit && !nodeQueryFunding.available &&
+                            !(rootCredit && startupQueryFunding.available)) ||
                         !shouldRunComponentNode(session, effectiveBound) ||
                         !lpLadder.shouldRun()
                     )
