@@ -109,10 +109,6 @@ data class TheoryParams(
     val sourceCutBranching: Boolean = false,
     /** Move a pre-incumbent joint repair center using paid conditional refutation advice. */
     val sourceRefutationCenterStep: Boolean = false,
-    /** Compose checked capacity exchanges around a received finite binary incumbent. */
-    val sourceCapacityExchanges: Boolean = false,
-    val numericalCapacityExchanges: Boolean = true,
-    val jointCapacityExchanges: Boolean = true,
 ) {
     init {
         require(!sourceRefutationResolution) { "source-refutation-resolution has been removed" }

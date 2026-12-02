@@ -73,6 +73,7 @@ internal class JointLinearRepair(
     private val repairGuidance: LinearRepairGuidance? = null,
     onObservation: ((JointRepairObservation) -> Unit)? = null,
     private val capacityExchanges: Boolean = false,
+    private val groupedCapacityExchanges: Boolean = false,
     private val capacityGap: OptimalityGap? = null,
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private class CheckedCenter(val sample: Sample, val value: BigFraction?)
@@ -630,7 +631,8 @@ internal class JointLinearRepair(
             offer.started = true
             val cutoff = requireNotNull(offer.condition.cutoff)
             offer.exchange = LinearCapacityExchange.start(source, offer.seed, cutoff,
-                budget, requireNotNull(incumbentCompletionCheck), checking, capacityGap?.floor(cutoff) ?: cutoff)
+                budget, requireNotNull(incumbentCompletionCheck), checking, capacityGap?.floor(cutoff) ?: cutoff,
+                groupSettings = params.takeIf { groupedCapacityExchanges })
             if (offer.exchange != null) observe("jointRepairCapacityOffers")
         }
         val exchange = offer.exchange?.takeUnless { it.finished }

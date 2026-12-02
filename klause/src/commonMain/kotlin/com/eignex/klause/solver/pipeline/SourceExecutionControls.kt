@@ -17,6 +17,7 @@ internal class SourceExecutionControls(
     val nodeBudget: NodeBudget?,
     val presolveConfig: PresolveConfig?,
     val prepareOnly: Boolean,
+    val capacityExchange: CapacityExchangePolicy = CapacityExchangePolicy.Off,
 )
 
 internal fun bindSourceExecutionControls(
@@ -98,6 +99,11 @@ internal fun bindSourceExecutionControls(
             budget,
             resolvedPresolve,
             prepareOnly,
+            if (companions && reader[ExecutionOption.sourceCapacityExchanges] == true) CapacityExchangePolicy(
+                numerical = reader[ExecutionOption.numericalCapacityExchanges] != false,
+                joint = reader[ExecutionOption.jointCapacityExchanges] != false,
+                grouped = reader[ExecutionOption.groupedCapacityExchanges] == true,
+            ) else CapacityExchangePolicy.Off,
         )
     }
     val decisions = reader[ExecutionOption.maxDecisions] ?: BacktrackParams().maxDecisions
@@ -221,9 +227,6 @@ private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionRead
     sourceAggregateCuts = reader[ExecutionOption.sourceAggregateCuts] ?: sourceAggregateCuts,
     sourceIncumbentCompletion = reader[ExecutionOption.sourceIncumbentCompletion]
         ?: sourceIncumbentCompletion,
-    sourceCapacityExchanges = reader[ExecutionOption.sourceCapacityExchanges] ?: sourceCapacityExchanges,
-    numericalCapacityExchanges = reader[ExecutionOption.numericalCapacityExchanges] ?: numericalCapacityExchanges,
-    jointCapacityExchanges = reader[ExecutionOption.jointCapacityExchanges] ?: jointCapacityExchanges,
     sourceRefutationCenterStep = reader[ExecutionOption.sourceRefutationCenterStep]
         ?: sourceRefutationCenterStep,
     sourceRefutationReuse = reader[ExecutionOption.sourceRefutationReuse] ?: sourceRefutationReuse,
@@ -279,5 +282,5 @@ private fun ExecutionOptions.withoutSourceCompanionControls(): ExecutionOptions 
     "source-cuts", "source-point-cuts", "source-cut-branching", "source-aggregate-cuts",
     "source-refutation-reuse", "source-refutation-propagation",
     "source-incumbent-completion", "source-capacity-exchanges", "source-refutation-center-step",
-    "numerical-capacity-exchanges", "joint-capacity-exchanges",
+    "numerical-capacity-exchanges", "joint-capacity-exchanges", "grouped-capacity-exchanges",
 )

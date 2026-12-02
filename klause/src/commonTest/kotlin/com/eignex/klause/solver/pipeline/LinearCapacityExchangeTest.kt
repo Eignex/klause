@@ -21,7 +21,7 @@ import kotlin.test.assertNotNull
 
 class LinearCapacityExchangeTest : RuntimeInitializedTest() {
     @Test
-    fun `capacity search should combine local exchanges below a common target`() {
+    fun `capacity search should release linked openings below a common target`() {
         val integers = List(4) { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
         val reals = List(5) { SourceCoordinate(SourceCoordinate.Kind.Real, it) }
         val one = BigFraction.ONE
@@ -51,7 +51,8 @@ class LinearCapacityExchangeTest : RuntimeInitializedTest() {
             it.grant(SOURCE_LP_WORK_QUANTUM)
         }
         val exchange = assertNotNull(LinearCapacityExchange.start(source, center, one,
-            SourceLpBudget(funding = funding), { _, _, _ -> true }, ExecutionControl.Never))
+            SourceLpBudget(funding = funding), { _, _, _ -> true }, ExecutionControl.Never,
+            groupSettings = TheoryParams()))
 
         val point = exchange.use { it.advance(ExecutionControl.Never) }
 

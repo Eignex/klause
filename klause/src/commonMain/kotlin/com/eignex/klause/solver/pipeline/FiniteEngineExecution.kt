@@ -86,6 +86,7 @@ internal class FiniteExecutionRequest(
     val anchoredTour: PreparedAnchoredTour? = null,
     val sourceControls: SourceFiniteControls? = null,
     val numericalCompanionParams: TheoryParams? = null,
+    val capacityExchange: CapacityExchangePolicy = CapacityExchangePolicy.Off,
     val objectiveCoordinates: ObjectiveCoordinateView? = null,
     val onPortfolioLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
     val onPortfolioGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
@@ -628,6 +629,7 @@ private fun executePortfolio(
         onSession = request.onPortfolioSession,
         onRootPoint = request.onPortfolioRootPoint,
         numericalCompanions = request.numericalCompanionParams,
+        capacityExchange = request.capacityExchange,
         sourceHints = request.sourceInvocation?.let { invocation ->
             { strategies ->
                 invocation.heuristicHints(

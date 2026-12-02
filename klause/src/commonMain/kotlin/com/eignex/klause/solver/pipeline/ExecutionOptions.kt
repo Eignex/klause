@@ -170,7 +170,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
             ExecutionOption("source-incumbent-completion", ValueKind.BOOLEAN)
 
         /** Checked private capacity exchanges for finite companions with incumbent completion. */
-        val sourceCapacityExchanges: ExecutionOption<Boolean> =
+        internal val sourceCapacityExchanges: ExecutionOption<Boolean> =
             ExecutionOption("source-capacity-exchanges", ValueKind.BOOLEAN)
 
         internal val numericalCapacityExchanges: ExecutionOption<Boolean> =
@@ -178,6 +178,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
 
         internal val jointCapacityExchanges: ExecutionOption<Boolean> =
             ExecutionOption("joint-capacity-exchanges", ValueKind.BOOLEAN)
+
+        internal val groupedCapacityExchanges: ExecutionOption<Boolean> =
+            ExecutionOption("grouped-capacity-exchanges", ValueKind.BOOLEAN)
 
         /** Opt-in advisory integer center steps within the existing joint repair allowance. */
         val sourceRefutationCenterStep: ExecutionOption<Boolean> =
@@ -653,7 +656,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 presolveProbePerVar, presolveProbeTotal,
                 nodeLimit, openWorkLimit, sourceLpWorkLimit, sourceLpAllocationLimit, sourceLpOperations, sourceCuts,
                 sourcePointCuts, sourceCutBranching, sourceAggregateCuts, sourceIncumbentCompletion,
-                sourceCapacityExchanges, numericalCapacityExchanges, jointCapacityExchanges,
+                sourceCapacityExchanges, numericalCapacityExchanges, jointCapacityExchanges, groupedCapacityExchanges,
                 sourceRefutationCenterStep,
                 sourceRefutationReuse,
                 sourceRefutationPropagation,

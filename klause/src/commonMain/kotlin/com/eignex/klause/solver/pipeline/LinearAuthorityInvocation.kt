@@ -74,6 +74,9 @@ internal class LinearAuthorityInvocation(
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     private val capacityExchanges: Boolean = false,
+    private val groupedCapacityExchanges: Boolean = false,
+    private val useExistingGrant: Boolean = false,
+    private val containingPause: () -> Boolean = { false },
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -215,7 +218,9 @@ internal class LinearAuthorityInvocation(
             if (!context.affineObjectiveAvailable || !context.linearCoordinatesSupported()) {
                 return finish(null, TerminationReason.Unsupported)
             }
-            funding.grant(maxOf(SOURCE_LP_WORK_QUANTUM, work.coerceIn(0L, 150_000L) * LP_WORK_PER_NODE))
+            if (!useExistingGrant) {
+                funding.grant(maxOf(SOURCE_LP_WORK_QUANTUM, work.coerceIn(0L, 150_000L) * LP_WORK_PER_NODE))
+            }
             external()?.takeUnless { it === incumbent }?.let { sample ->
                 val before = incumbentRevision
                 val completed = if (completion != null)
@@ -281,7 +286,8 @@ internal class LinearAuthorityInvocation(
         else -> component.allocationStop ?: TerminationReason.Unsupported
     }
 
-    private fun paused(): Boolean = work > startWork && (work >= endWork || sliceEnd?.hasPassedNow() == true)
+    private fun paused(): Boolean = containingPause() ||
+        (work > startWork && (work >= endWork || sliceEnd?.hasPassedNow() == true))
 
     private fun offer(sample: Sample) = offer(sample, external = false)
 
@@ -304,7 +310,7 @@ internal class LinearAuthorityInvocation(
             capacitySeed = seed
             capacityAttempts++
             capacityExchange = LinearCapacityExchange.start(context, seed, cutoff, budget, originalCheck, checking,
-                gap?.floor(cutoff) ?: cutoff)
+                gap?.floor(cutoff) ?: cutoff, groupSettings = params.takeIf { groupedCapacityExchanges })
             if (capacityExchange != null) {
                 countCapacity("Offers", 1L)
                 consumeImport(seed)

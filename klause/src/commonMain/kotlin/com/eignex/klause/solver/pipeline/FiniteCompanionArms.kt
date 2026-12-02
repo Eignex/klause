@@ -14,6 +14,12 @@ import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
+internal class CapacityExchangePolicy(val numerical: Boolean, val joint: Boolean, val grouped: Boolean) {
+    companion object {
+        val Off = CapacityExchangePolicy(numerical = false, joint = false, grouped = false)
+    }
+}
+
 internal class FiniteCompanionControls(
     val params: TheoryParams? = null,
     val incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
@@ -21,6 +27,7 @@ internal class FiniteCompanionControls(
     val waitForImprovement: Boolean = false,
     val adaptiveRepair: Boolean = false,
     val onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
+    val capacityExchange: CapacityExchangePolicy = CapacityExchangePolicy.Off,
 )
 
 // Admission, construction, arm order, preparation telemetry and scheduler shares of the companions; the finite
@@ -50,7 +57,8 @@ internal class FiniteCompanionArms private constructor(
 
     // The numerical arm first, joint repair after the finite workers.
     fun arrange(plan: PreparedSourcePlan, finite: List<PortfolioArmFactory>): List<PortfolioArmFactory> {
-        val additional = companions?.factories(plan, finite.size, gap = gap).orEmpty()
+        val additional = companions?.factories(plan, finite.size, gap = gap,
+            capacityExchange = controls.capacityExchange).orEmpty()
         return additional.take(1) + finite + additional.drop(1)
     }
 
