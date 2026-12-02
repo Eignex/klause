@@ -307,6 +307,8 @@ class PropagationState private constructor(
     internal var integerRowPropagationWork = 0L
     internal var integerRowPostInitialFires = 0L
     internal var integerRowPostInitialUsefulFires = 0L
+    internal var integerRowTrailSlackHits = 0L
+    internal var integerRowTrailSlackVisits = 0L
     internal var arithmeticLearningLimits = ArithmeticLearningLimits()
     internal var factorAttribution: FactorAttribution? = null
     internal var historicalTableReasons = false
@@ -591,6 +593,7 @@ class PropagationState private constructor(
     internal var retractingListener: ((Int) -> Unit)? = null
 
     internal val undo: UndoLog = UndoLog()
+    internal var integerRowTrailEpoch = -1L
 
     // Shared by marks taken with no live payload; read-only.
     internal val emptyPayloads: MutableIntObjectMap<SnapshottablePayload> = MutableIntObjectMap(1)
@@ -600,6 +603,10 @@ class PropagationState private constructor(
 
     /** When false, mutators skip undo-log recording, so one-shot propagation and the bake fixpoint pay nothing. */
     var undoLogging: Boolean = false
+        set(value) {
+            if (field && !value && integerRowTrailEpoch != -1L) integerRowTrailEpoch++
+            field = value
+        }
 
     // Incremental bool part of the trivial objective lower bound: `Σ_b contribution(b)` with
     // `contribution(b) = pinned ? (value ? w : 0) : min(w, 0)`. Pinning only raises it, so it lives on the

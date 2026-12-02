@@ -551,7 +551,16 @@ internal fun propagateWordSafeLinearUpperBound(
     bound: Long,
     extraLit: Int,
     includeExtraLit: Boolean,
+    previousSlack: WordLinearSlackCertificate? = null,
 ): Boolean {
+    if (previousSlack?.covers(state, coeffs, vars) == true) {
+        val visits = 2L * vars.size
+        state.work += visits
+        state.integerRowTrailSlackHits++
+        state.integerRowTrailSlackVisits += visits
+        return true
+    }
+    previousSlack?.invalidate()
     var minimum = 0L
     var widestTerm = 0L
     for (index in vars.indices) {
@@ -566,6 +575,7 @@ internal fun propagateWordSafeLinearUpperBound(
     }
     if (minimum > bound) return false
     if (!subOverflows(bound, minimum) && bound - minimum >= widestTerm) {
+        previousSlack?.remember(state, bound - minimum - widestTerm)
         state.work += vars.size
         return true
     }

@@ -1444,6 +1444,8 @@ class PropagationSession private constructor(
             "learningIntegerPropagationWork" to it.integerRowPropagationWork,
             "learningIntegerPostInitialFires" to it.integerRowPostInitialFires,
             "learningIntegerPostInitialUsefulFires" to it.integerRowPostInitialUsefulFires,
+            "learningIntegerTrailSlackHits" to it.integerRowTrailSlackHits,
+            "learningIntegerTrailSlackVisits" to it.integerRowTrailSlackVisits,
         ) else counts
     } ?: retiredLifecycle
 

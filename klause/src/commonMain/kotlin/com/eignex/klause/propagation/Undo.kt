@@ -117,6 +117,7 @@ internal fun PropagationState.prepareMark(): Iterator<PropagationState.LevelMark
 // bookkeeping is cleared: callers mark and undo only between propagation cycles, when it is idle.
 internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
     pendingFiniteMutation = null
+    if (integerRowTrailEpoch != -1L && mark.undoSize < undo.size) integerRowTrailEpoch++
     replayVarUndo(mark.undoSize)
     undo.truncateTo(mark.undoSize)
     restoreReversibleCells(mark.revSize)

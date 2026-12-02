@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.LinearPropagator
+import com.eignex.klause.factor.arithmetic.internals.WordLinearSlackCertificate
 import com.eignex.klause.factor.arithmetic.internals.propagateLinearBounds
 import com.eignex.klause.factor.arithmetic.internals.propagateWordSafeLinearUpperBound
 import com.eignex.klause.ir.LinearOp
@@ -29,6 +30,7 @@ internal class LearnedIntegerPropagator(
     override val intVars: IntArray = row.variables
     internal val compact: LinearPropagator? = compactRow()
     private val wordSafe = admissionState != null && compact != null && wordActivityFits(compact, admissionState)
+    internal val previousSlack = if (wordSafe) WordLinearSlackCertificate(intVars.size) else null
     override val initialIntEventWatches: IntArray = compact?.initialIntEventWatches ?: IntArray(intVars.size * 2) {
         IntEvent.pack(intVars[it / 2], if (it % 2 == 0) IntEvent.LB_RAISED else IntEvent.UB_LOWERED)
     }
@@ -56,7 +58,7 @@ internal class LearnedIntegerPropagator(
         compact?.let {
             if (wordSafe) {
                 return propagateWordSafeLinearUpperBound(state, it.coeffs, intVars, it.bound,
-                    extraLit = row.guard xor 1, includeExtraLit = row.guard != Lit.NONE)
+                    extraLit = row.guard xor 1, includeExtraLit = row.guard != Lit.NONE, previousSlack = previousSlack)
             }
             return propagateLinearBounds(state, it.coeffs, intVars, LinearOp.LE, it.bound,
                 extraLit = row.guard xor 1, includeExtraLit = row.guard != Lit.NONE, factorId = -1)
