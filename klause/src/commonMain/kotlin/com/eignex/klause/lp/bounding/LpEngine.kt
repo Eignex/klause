@@ -1190,6 +1190,8 @@ internal class LpEngine(
         LpEffortLadder.DEFAULT_WARMUP)
     private var nodeWorkFunding = nodeQueryFunding
     private var chargeUnfinishedRootDebt = false
+    private var lateStartupRemaining: Long? = null
+    private var chargeLateStartup = false
     private var initialNodeConsulted = false
     private var initialComponentOwner: Any? = null
     private var initialRootOverdrawn = false
@@ -1199,13 +1201,16 @@ internal class LpEngine(
     internal var nodeQueryDeferred = false
         private set
     private val admitNodeQuery: (Boolean) -> Boolean = { retained ->
-        val usesStartupCredit = retained && componentCreditApplies() && startupQueryFunding.available &&
-            (initialRootOverdrawn || !nodeQueryFunding.available)
-        if (usesStartupCredit) {
+        val usesStartupCredit = retained && componentCreditApplies() && componentStartupCreditAvailable()
+        if (usesStartupCredit && initialRootOverdrawn) {
             nodeWorkFunding = startupQueryFunding
-            chargeUnfinishedRootDebt = initialRootOverdrawn && !initialRootHasBasis
+            chargeUnfinishedRootDebt = !initialRootHasBasis
         }
-        var admitted = nodeWorkFunding.available
+        chargeLateStartup = usesStartupCredit && !initialRootOverdrawn
+        if (chargeLateStartup && lateStartupRemaining == null) {
+            lateStartupRemaining = componentReusePreparationWork(lpEffortGovernor.remainingWork())
+        }
+        var admitted = nodeWorkFunding.available || chargeLateStartup
         if (admitted && retained && !componentOffers.claim()) {
             observeComponentDeferral(afterPreparation = true)
             admitted = false
@@ -1306,6 +1311,17 @@ internal class LpEngine(
     private fun componentCreditApplies(): Boolean {
         val root = initialComponentOwner ?: return false
         return root === propagator.componentOwnerIdentity && !hasComponentHintIncumbent()
+    }
+
+    private fun componentStartupCreditAvailable(): Boolean = if (initialRootOverdrawn) {
+        startupQueryFunding.available
+    } else {
+        !nodeQueryFunding.available && lateStartupRemaining != 0L
+    }
+
+    private fun chargeLateStartupWork(work: Long) {
+        val remaining = lateStartupRemaining ?: return
+        lateStartupRemaining = if (nodeQueryFunding.spendsWarmupBudget(work)) 0L else (remaining - work).coerceAtLeast(0L)
     }
 
     private fun emptyScopeCharge(componentOwner: Any?, width: Long): Long =
@@ -2085,7 +2101,7 @@ internal class LpEngine(
                 if (initialRootHasBasis && nodeQueryFunding.available) initialComponentOwner = null
             }
             val rootCredit = fundsComponentOffers(session) && componentCreditApplies()
-            if (rootCredit) startupQueryFunding.observeNode()
+            if (rootCredit && initialRootOverdrawn) startupQueryFunding.observeNode()
             if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
                 sink.lp.observeComponentQueryFundingRestored()
             }
@@ -2093,7 +2109,7 @@ internal class LpEngine(
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
                         ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
                         (usesNodeCredit && !nodeQueryFunding.available &&
-                            !(rootCredit && startupQueryFunding.available)) ||
+                            !(rootCredit && componentStartupCreditAvailable())) ||
                         !shouldRunComponentNode(session, effectiveBound) ||
                         !lpLadder.shouldRun()
                     )
@@ -2111,6 +2127,8 @@ internal class LpEngine(
             nodeWorkStoppedAfterProgress = false
             nodeWorkFunding = nodeQueryFunding
             chargeUnfinishedRootDebt = false
+            chargeLateStartup = false
+            val workBeforeQuery = totalSolveOps
             val outcome = try {
                 lpBoundAndFix(
                     lpRelaxerL,
@@ -2128,6 +2146,7 @@ internal class LpEngine(
             } finally {
                 if (usesNodeCredit) {
                     nodeQueryFunding.observeWork(totalSolveWork(), nodeWorkFunding, chargeUnfinishedRootDebt)
+                    if (chargeLateStartup) chargeLateStartupWork(totalSolveOps - workBeforeQuery)
                 }
             }
             if (outcome.queryDeferred) {
