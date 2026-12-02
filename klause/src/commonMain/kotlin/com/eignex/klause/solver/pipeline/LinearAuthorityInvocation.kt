@@ -318,10 +318,12 @@ internal class LinearAuthorityInvocation(
         }
         val exchange = capacityExchange
         val previousHits = exchange?.refutationHits ?: 0
+        val previousAffine = exchange?.usedAffineSupport == true
         val sample = exchange?.advance(checking)
         if (funding.spent > before) countCapacity("Work", funding.spent - before)
         val hits = (exchange?.refutationHits ?: 0) - previousHits
         if (hits > 0) countCapacity("RefutationsReused", hits.toLong())
+        if (!previousAffine && exchange?.usedAffineSupport == true) countCapacity("AffineCenters", 1L)
         if (exchange?.unsupportedCenter == true) countCapacity("UnsuitableCenters", 1L)
         if (sample != null) {
             countCapacity("OriginalChecked", 1L)

@@ -83,6 +83,8 @@ internal class LinearCapacityExchange private constructor(
         private set
     var unsupportedCenter: Boolean = false
         private set
+    var usedAffineSupport: Boolean = false
+        private set
 
     fun advance(cancellation: ExecutionControl): Sample? {
         if (finished) return null
@@ -106,9 +108,11 @@ internal class LinearCapacityExchange private constructor(
     private fun prepareSupports(stop: ExecutionControl): Boolean {
         if (supports != null) return true
         if (stop() || !charge(64L * centers.size, 32L * centers.size, stop)) return false
-        val candidate = LinearCapacitySupports(base, centers, proofStop) { work, bytes ->
-            charge(work, bytes, proofStop)
-        }
+        val chargeSupport = { work: Long, bytes: Long -> charge(work, bytes, proofStop) }
+        val direct = LinearCapacitySupports(base, centers, proofStop, chargeSupport)
+        val affine = groupSettings != null && direct.captured && !direct.canExchange() && !stop()
+        val candidate = if (affine) LinearCapacitySupports(base, centers, proofStop, chargeSupport,
+            includeAffineSwitches = true) else direct
         if (stop()) return false
         if (!candidate.captured || !candidate.canExchange()) {
             unsupportedCenter = candidate.captured
@@ -116,6 +120,7 @@ internal class LinearCapacityExchange private constructor(
             return false
         }
         supports = candidate
+        usedAffineSupport = affine
         return true
     }
 

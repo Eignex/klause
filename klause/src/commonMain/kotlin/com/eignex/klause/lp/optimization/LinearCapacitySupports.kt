@@ -12,13 +12,15 @@ internal class LinearCapacitySupports(
     private val center: BooleanArray,
     private val stop: ExecutionControl,
     private val charge: (Long, Long) -> Boolean,
+    includeAffineSwitches: Boolean = false,
 ) {
     private val adjacent = Array(center.size) { linkedSetOf<Int>() }
     private val activator = hashMapOf<SourceCoordinate, Int>()
-    val captured = buildAdjacency(source)
+    val captured = buildAdjacency(source, includeAffineSwitches)
 
-    private fun buildAdjacency(source: SourceProofContext): Boolean {
+    private fun buildAdjacency(source: SourceProofContext, includeAffineSwitches: Boolean): Boolean {
         val short = mutableListOf<SourceInequality>()
+        val switches = if (includeAffineSwitches) hashMapOf<SourceCoordinate, MutableSet<Int>>() else null
         for (premise in source.premises.values) {
             if (stop()) return false
             val row = premise.inequality
@@ -31,6 +33,17 @@ internal class LinearCapacitySupports(
                 if (positive && terms.values.any { it < BigFraction.ZERO }) short += row
                 continue
             }
+            if (switches != null && terms.size <= 4) {
+                val control = terms.keys.singleOrNull { it.kind == SourceCoordinate.Kind.Integer }
+                if (control != null && control.id in center.indices &&
+                    terms.keys.all { it == control || it.kind == SourceCoordinate.Kind.Real }
+                ) {
+                    if (!charge(32L * terms.size, 96L * terms.size)) return false
+                    for (coordinate in terms.keys) {
+                        if (coordinate != control) switches.getOrPut(coordinate) { linkedSetOf() }.add(control.id)
+                    }
+                }
+            }
             if (terms.size != 2 || !row.rhs.isZero) continue
             val real = terms.entries.singleOrNull { it.key.kind == SourceCoordinate.Kind.Real } ?: continue
             val integer = terms.entries.singleOrNull { it.key.kind == SourceCoordinate.Kind.Integer } ?: continue
@@ -38,10 +51,15 @@ internal class LinearCapacitySupports(
                 activator.getOrPut(real.key) { integer.key.id }
             }
         }
+        for (linked in switches?.values.orEmpty()) {
+            if (stop() || !charge(16L * linked.size * linked.size, 64L * linked.size)) return false
+            for (id in linked) adjacent[id].addAll(linked.filter { it != id })
+        }
         for (row in short) {
             val coordinates = row.coefficients.keys
             if (stop() || !charge(128L * coordinates.size, 96L * coordinates.size)) return false
-            val linked = coordinates.mapNotNull(activator::get).distinct()
+            val linked = if (switches == null) coordinates.mapNotNull(activator::get).distinct()
+            else coordinates.flatMap { switches[it].orEmpty() + listOfNotNull(activator[it]) }.distinct()
             for (id in linked) adjacent[id].addAll(linked.filter { it != id })
         }
         return true
