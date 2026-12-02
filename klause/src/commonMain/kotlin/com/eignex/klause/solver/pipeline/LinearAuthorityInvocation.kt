@@ -67,12 +67,13 @@ internal class LinearAuthorityInvocation(
     private val onIncumbentUse: (() -> Unit)? = null,
     private val observeExternalIncumbents: Boolean = false,
     sharedCompletions: LinearIncumbentSharing? = null,
-    incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
+    private val incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
     repairGuidance: LinearRepairGuidance? = null,
     gap: OptimalityGap? = null,
     useSourceGap: Boolean = true,
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
+    private val capacityExchanges: Boolean = false,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -100,6 +101,9 @@ internal class LinearAuthorityInvocation(
     private val externalOffers = mutableMapOf<String, Long>()
     private var importedIncumbent: Sample? = null
     private var consumedIncumbent: Sample? = null
+    private var capacitySeed: Sample? = null
+    private var capacityAttempts = 0
+    private var capacityExchange: LinearCapacityExchange? = null
     private var result: LinearInvocationResult? = null
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
         onWork = state.smt::observeSourceLp, funding = funding)
@@ -135,10 +139,7 @@ internal class LinearAuthorityInvocation(
         {
             incumbent?.let { sample ->
                 value?.let {
-                    if (sample === importedIncumbent && sample !== consumedIncumbent) {
-                        consumedIncumbent = sample
-                        onIncumbentUse?.invoke()
-                    }
+                    consumeImport(sample)
                     sample to it
                 }
             }
@@ -229,6 +230,7 @@ internal class LinearAuthorityInvocation(
             if (stop()) return finish(null, if (params.timeout()) TerminationReason.Timeout
             else TerminationReason.Cancelled)
             if (funding.exhausted) return finish(null, TerminationReason.BudgetExhausted)
+            if (capacityExchanges && advanceCapacity()) return null
             if (!initialized) {
                 initialized = true
                 if (session.initialize() !is ComponentResult.Consistent) {
@@ -277,6 +279,47 @@ internal class LinearAuthorityInvocation(
     private fun paused(): Boolean = work > startWork && (work >= endWork || sliceEnd?.hasPassedNow() == true)
 
     private fun offer(sample: Sample) = offer(sample, external = false)
+
+    private fun consumeImport(sample: Sample) {
+        if (sample === importedIncumbent && sample !== consumedIncumbent) {
+            consumedIncumbent = sample
+            onIncumbentUse?.invoke()
+        }
+    }
+
+    private fun advanceCapacity(): Boolean {
+        val originalCheck = incumbentCompletionCheck ?: return false
+        if (completion == null) return false
+        val checking = stop or ExecutionControl { paused() }
+        val seed = importedIncumbent
+        val cutoff = value
+        if (seed != null && seed === incumbent && seed !== capacitySeed && cutoff != null && capacityAttempts < 2) {
+            capacityExchange?.close()
+            capacitySeed = seed
+            capacityAttempts++
+            capacityExchange = LinearCapacityExchange.start(context, seed, cutoff, budget, originalCheck, checking)
+            if (capacityExchange != null) {
+                countCapacity("Offers", 1L)
+                consumeImport(seed)
+            }
+        }
+        val exchange = capacityExchange ?: return false
+        val before = funding.spent
+        val sample = exchange.advance(checking)
+        countCapacity("Work", funding.spent - before)
+        if (sample != null) {
+            countCapacity("OriginalChecked", 1L)
+            offer(sample)
+            if (incumbent === sample) countCapacity("Accepted", 1L)
+        }
+        if (exchange.finished) capacityExchange = null
+        return paused() && !stop() && !funding.exhausted
+    }
+
+    private fun countCapacity(stage: String, units: Long) {
+        val key = "numericalCapacity$stage"
+        externalOffers[key] = (externalOffers[key] ?: 0L) + units
+    }
 
     private fun observeExternalOffer(external: Boolean, stage: String) {
         if (external && observeExternalIncumbents) {
@@ -351,8 +394,12 @@ internal class LinearAuthorityInvocation(
             try {
                 component.close()
             } finally {
-                completion?.close()
-                callback = { _, _ -> }
+                try {
+                    capacityExchange?.close()
+                } finally {
+                    completion?.close()
+                    callback = { _, _ -> }
+                }
             }
         }
     }

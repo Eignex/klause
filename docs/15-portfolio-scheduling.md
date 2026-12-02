@@ -603,6 +603,17 @@ Within an existing repair turn, a checked query that makes native progress can
 resume private pauses while the turn has instructions and time left. A pause without
 progress yields; the turn, active lifetime and global funding keep their original limits.
 
+With `source-capacity-exchanges=true` and incumbent completion enabled, a finite
+binary companion can search a private radius around a checked received incumbent.
+Short source rows connect binary-controlled capacities. A checked center dual ranks
+closures and openings. The worker checks local exchanges with fixed binary values,
+combines their best moves, and tests the resulting pose at the exact improvement
+target. The numerical worker offers a checked point to its frontier. Joint repair
+offers it through a separate scoped neighborhood and keeps its ordinary proposal
+as fallback. The private queries use the existing work, memory and active lifetime.
+A strict improvement must pass the full working and original-source checks before
+ordinary publication. Private bounds and failures stay within their scoped search.
+
 With explicit incumbent completion, from the availability of a dimension-compatible
 incumbent through root and center preparation and the first proposal, joint repair
 receives continuation after owed complete-worker coverage, within its active cap, until the proposal finishes or the
