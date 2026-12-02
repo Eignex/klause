@@ -18,6 +18,7 @@ import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.solver.ProblemClass
 import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.objective.LinearObjective
+import kotlin.time.TimeSource
 
 // What an arm needs from a model to do anything its siblings do not. A curated pool builds an arm only on
 // a model that offers all of them, and gives the slot to the next arm in its order.
@@ -48,6 +49,7 @@ internal class ProblemFacts(
     val extensionalSupports: Boolean = false,
     val construction: WorkerConstructionCost = WorkerConstructionCost(0, 0),
     val defaultSparseCeiling: LpConfig? = null,
+    val sparseDefaultScreen: SparseDefaultScreen? = null,
     private val observer: ((String, WorkerEligibility) -> Unit)? = null,
     private val relaxation: (LpEmphasis) -> PortfolioLpSupport,
 ) {
@@ -93,6 +95,7 @@ internal class ProblemFacts(
             } == true
             val continuous = objective?.realCoefficientValues?.any { it != 0.0 } == true
             val sparseRows = if (inspectSparseSourceRows) SparseSourceRowOverlap() else null
+            val screenStart = sparseRows?.let { TimeSource.Monotonic.markNow() }
             val integerLinear = problem.factors.any { it !is SymmetryHandling } && problem.factors.all {
                 sparseRows?.include(it)
                 if (it is SymmetryHandling || (binaryView && it is DifferenceSystem)) return@all true
@@ -113,6 +116,10 @@ internal class ProblemFacts(
                 construction = WorkerConstructionCost(problem.numBoolVars.toLong() + problem.numIntVars +
                     problem.numRealVars, problem.factors.size),
                 defaultSparseCeiling = defaultSparseCeiling,
+                sparseDefaultScreen = sparseRows?.let {
+                    SparseDefaultScreen(problem.factors.size, it.inspectedRows, defaultSparseCeiling != null,
+                        checkNotNull(screenStart).elapsedNow().inWholeNanoseconds)
+                },
                 observer = observer,
                 binaryIntegers = binary,
                 binaryEqualityObjective = binaryEquality,

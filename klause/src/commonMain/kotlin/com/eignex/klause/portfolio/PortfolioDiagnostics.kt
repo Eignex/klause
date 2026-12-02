@@ -206,3 +206,11 @@ internal data class ClauseDrain(
     /** Ordered clause key and origin fingerprint, or the string `declined` on resource decline. */
     val fingerprint: String,
 )
+
+/** Lab observation of the existing sparse default row screen within the finite factor walk. */
+internal data class SparseDefaultScreen(
+    val sourceRows: Int,
+    val inspectedRows: Int,
+    val permitted: Boolean,
+    val factorWalkNanos: Long,
+) : PortfolioEvent

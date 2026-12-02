@@ -103,12 +103,15 @@ internal class SparseSourceRowOverlap {
     private var entries = 0L
     private var nonzeros = 0L
     private var rowPairs = 0L
+    var inspectedRows = 0
+        private set
 
     val permitsDefault: Boolean
         get() = supported && rowPairs <= MAX_SPARSE_PAIR_RATIO * nonzeros
 
     fun include(factor: Factor) {
         if (!supported) return
+        inspectedRows++
         val size = compactSourceRowSize(factor)
         if (size == UNSUPPORTED_SOURCE_ROW || entries + size > MAX_ENTRIES) {
             supported = false
