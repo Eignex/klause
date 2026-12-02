@@ -383,6 +383,15 @@ internal fun pinIntTowardLp(
     return session.probeInt(v, second)?.let { it !is PropagationResult.Unsat } ?: false
 }
 
+internal class LpPumpRoundContinuation(
+    val step: Int,
+    val solved: Pair<LpRelaxation, DoubleArray>,
+    val seed: Sample?,
+    val seen: HashSet<String>,
+    val rng: Random,
+    val restarts: Int,
+)
+
 /**
  * Feasibility pump for when root rounding fails: alternate between an LP solution and its rounding,
  * re-solving under an L1-distance objective toward the rounding. The distance is linear only for targets at
@@ -397,18 +406,29 @@ internal fun LpEngine.lpFeasibilityPump(
     objective: LinearObjective,
     cancellation: ExecutionControl,
     initial: Sample? = null,
+    resume: LpPumpRoundContinuation? = null,
+    retainOnSliceWork: ((LpPumpRoundContinuation) -> Boolean)? = null,
     accept: (Sample) -> Sample? = { it },
 ): Sample? {
-    val seed = initial?.takeIf { it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars }
-    var solved = solveRelaxation(objective, cancellation) ?: return null
-    val seen = HashSet<String>()
-    val rng = Random(params.randomSeed ?: 0L)
-    var restarts = 0
-    var preparedRoot = if (sourcePreparation == LpSourcePreparation.ADMITTED) {
+    val seed = if (resume != null) resume.seed else
+        initial?.takeIf { it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars }
+    var solved = resume?.solved ?: solveRelaxation(objective, cancellation) ?: return null
+    val seen = resume?.seen ?: HashSet<String>()
+    val rng = resume?.rng ?: Random(params.randomSeed ?: 0L)
+    var restarts = resume?.restarts ?: 0
+    var preparedRoot = if (resume == null && sourcePreparation == LpSourcePreparation.ADMITTED) {
         admitPumpPreparation(solved.first, cancellation)
     } else null
-    repeat(PUMP_ROUNDS) { step ->
-        if (cancellation()) return null
+    for (step in (resume?.step ?: 0) until PUMP_ROUNDS) {
+        if (cancellation()) {
+            if (resume == null && step <= 1 && preparedRoot == null && retainOnSliceWork != null &&
+                pumpPointFits(solved.first) &&
+                retainOnSliceWork(LpPumpRoundContinuation(step, solved, seed, seen, rng, restarts))
+            ) {
+                sink.lp.observePrimalPhase("PRIMAL_PUMP_CONTINUATION", "RETAINED", 0L)
+            }
+            return null
+        }
         val (relaxation, primal) = solved
         val intTarget = LongArray(problem.numIntVars) { v ->
             val col = relaxation.intColOf[v]
@@ -451,6 +471,13 @@ internal fun LpEngine.lpFeasibilityPump(
         if (preparedRoot?.valid == false) preparedRoot = null
     }
     return null
+}
+
+// One pending heuristic point owns only a small relaxation and its primal, with no numerical solver or factors.
+private fun pumpPointFits(relaxation: LpRelaxation): Boolean {
+    val model = relaxation.model
+    val entries = model.doubleView?.rowIdx?.size ?: model.csc.rowIdx.size
+    return model.m <= 512 && model.n <= 512 && entries <= 16_384
 }
 
 private fun pumpKey(intTarget: LongArray, boolTarget: BooleanArray): String =
