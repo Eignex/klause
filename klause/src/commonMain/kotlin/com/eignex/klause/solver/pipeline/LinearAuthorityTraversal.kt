@@ -15,6 +15,7 @@ import com.eignex.klause.lp.optimization.floorSplit
 import com.eignex.klause.lp.optimization.strongerLinearBound
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.evidence.SourceBoundImport
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -671,9 +672,10 @@ internal class LinearAuthorityTraversal(
             val claim = inherited.claim as? SourceClaim.Bound ?: continue
             val value = (claim.value as? SourceValue.Rational)?.value ?: continue
             if (if (minimizes) value < standing else value > standing) continue
-            val branch = proofSource.atScope(source.scope.copy(condition = current.condition))
-            val evidence = SourceEvidence(branch.scope, claim, inherited.derivation)
-            if (SourceEvidenceVerifier(branch).verify(evidence, cancellation) != SourceEvidenceCheck.Checked) continue
+            val scope = source.scope.copy(condition = current.condition)
+            val retainedCutoff = ancestor.checkedCutoff
+            val evidence = inheritedCutoff(ancestor, inherited, scope) ?: continue
+            if (cancellation()) return false
             authority.invalidateGuidance()
             current.pending = false
             current.result = LinearAuthorityResult(bound = evidence)
@@ -682,10 +684,32 @@ internal class LinearAuthorityTraversal(
             authority.observeCutConsumption(current.coveredCutFamilies, "INHERITED_BOUND_PRUNE")
             pending--
             observe("numericalInheritedBoundClosures")
+            if (evidence.derivation === retainedCutoff) observe("numericalInheritedCutoffProofReuses")
             observe("numericalClosedLeaves")
             return true
         }
         return false
+    }
+
+    private fun inheritedCutoff(owner: CoverageNode, bound: SourceEvidence, scope: SourceScope): SourceEvidence? {
+        val original = bound.scope
+        if (scope.revision != original.revision || scope.objective != original.objective ||
+            !scope.condition.implies(original.condition)
+        ) return null
+        val checked = owner.checkedCutoff
+        if (checked?.evidence === bound) return SourceEvidence(scope, bound.claim, checked)
+        if (SourceEvidenceVerifier(proofSource.atScope(original)).verify(bound, cancellation) ==
+            SourceEvidenceCheck.Checked
+        ) {
+            val imported = SourceBoundImport(bound)
+            owner.checkedCutoff = imported
+            return SourceEvidence(scope, bound.claim, imported)
+        }
+        if (cancellation()) return null
+        val evidence = SourceEvidence(scope, bound.claim, bound.derivation)
+        return evidence.takeIf {
+            SourceEvidenceVerifier(proofSource.atScope(scope)).verify(it, cancellation) == SourceEvidenceCheck.Checked
+        }
     }
 
     fun completed(): SourceEvidence? {
@@ -752,6 +776,7 @@ private class CoverageNode(val condition: SourceCondition) {
     var split: CoverageSplit? = null
     var result: LinearAuthorityResult? = null
     var coveredBound: SourceEvidence? = null
+    var checkedCutoff: SourceBoundImport? = null
     var pending: Boolean = false
     var partialBound: SourceEvidence? = null
     var partialCutFamilies: Set<CutFamily> = emptySet()

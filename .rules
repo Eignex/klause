@@ -86,6 +86,10 @@ Read `klause-bench/README.md` before benchmarking. In short:
 - A normal A/B row runs all arms for one workload, seed and repetition on the same machine in one worker attempt.
   Different rows, preparation and replacement attempts may use different compatible machines. Keep automatic
   placement; do not pin the whole job or reject completed pairs merely because the job's node changed.
+- Submit without placement tags and declare no `requiredTags` in a bench manifest or recipe. The lab runs work on
+  its own machine first and adds cloud workers when the queue has piled up; a platform tag buys a cloud node for
+  every job. Comparisons are fresh A/B runs inside one job, never against an earlier job, so no result needs a fixed
+  platform. Tag only an artifact bound to a platform (a Native executable) or a measurement about that hardware.
 - Planning (`plan`, `select`) makes no network requests and finishes in seconds. Select from committed metadata —
   `klause-bench/sets` and the committed `klause-bench/corpus-index` — and declare corpus inputs by sha256 so the lab
   fetches each case's bytes at execution. Never fetch, clone, download or compile candidates while planning; refresh
@@ -126,6 +130,18 @@ Read `klause-bench/README.md` before benchmarking. In short:
   correct encoding is fine; refusing a solvable model is not.
 - When an encoding cannot match the source semantics, reject the input. A wrong answer is worse than a
   missing feature.
+
+## Eignex dependencies
+
+- koblas, kumulant, skema, kpermute, util and kbuild are eignex repositories, checked out beside this one.
+  When one of them is slow, wrong or missing something klause needs, fix it in that repository and then
+  bump its pin in `build.gradle.kts` to the published snapshot.
+- Never work around an eignex dependency in klause. That includes hand-rolled copies of its kernels,
+  pinning an engine or adding size thresholds to bypass its dispatch, and casts or wrappers that patch
+  over its API.
+- The upstream change follows that repository's own rules and evidence requirements. If it cannot land
+  in the same session, open an issue there and leave klause unchanged rather than shipping a workaround.
+- Existing workarounds are debt. Remove each one when its upstream fix lands.
 
 ## Documentation
 

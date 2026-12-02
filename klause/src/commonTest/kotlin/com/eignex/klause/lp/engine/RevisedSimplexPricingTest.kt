@@ -115,7 +115,7 @@ class RevisedSimplexPricingTest {
     }
 
     @Test
-    fun `short column accumulation should retain stored arithmetic for finite and nonfinite multipliers`() {
+    fun `short column accumulation should retain stored arithmetic for nonzero and nonfinite multipliers`() {
         for (rows in listOf(3, 4, 8)) {
             val builder = LpBuilder()
             builder.addRealVar(0.0, 10.0)
@@ -125,7 +125,7 @@ class RevisedSimplexPricingTest {
             val model = builder.build(Sense.MINIMIZE)
             assertNotNull(model.doubleView).colVal[2] = 0.0
             RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
-                for (alpha in listOf(0.0, -0.0, 2.0, -2.0, Double.POSITIVE_INFINITY, Double.NaN)) {
+                for (alpha in listOf(2.0, -2.0, Double.POSITIVE_INFINITY, Double.NaN)) {
                     val destination = DoubleArray(rows) { -0.0 }
                     val expected = destination.copyOf()
                     model.forEachInColumnD(0) { row, value -> expected[row] += alpha * value }
@@ -137,6 +137,24 @@ class RevisedSimplexPricingTest {
                             "rows $rows alpha $alpha row $row")
                     }
                 }
+            }
+        }
+    }
+
+    @Test
+    fun `column accumulation should leave the destination untouched for a zero multiplier`() {
+        val builder = LpBuilder()
+        builder.addRealVar(0.0, 10.0)
+        repeat(3) { builder.addRealRow(intArrayOf(0), doubleArrayOf(1.0), Relation.LE, 10.0) }
+        val model = builder.build(Sense.MINIMIZE)
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            for (alpha in listOf(0.0, -0.0)) {
+                val destination = DoubleArray(3) { -0.0 }
+
+                solver.sparseAxpy(destination, alpha, 0)
+
+                assertEquals(DoubleArray(3) { -0.0 }.map { it.toBits() }, destination.map { it.toBits() },
+                    "alpha $alpha")
             }
         }
     }
