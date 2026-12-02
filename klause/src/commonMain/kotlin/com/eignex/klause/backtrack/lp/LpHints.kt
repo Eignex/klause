@@ -252,6 +252,15 @@ internal class LpHints(
     private fun referenceGain(variable: VarRef, point: Double): Double =
         if (separatedVariableGainsOnly) history.upperEstimate(variable, point) else history.estimate(variable, point)
 
+    private fun ordinaryAllowsReplacement(ordinary: LpPassiveVariableChoice.Candidate): Boolean {
+        if (!separatedVariableGainsOnly || !history.predictedChildrenReachCutoff(
+                ordinary.variable, ordinary.point, cutoff - scopeConstant.toDouble(),
+            )
+        ) return true
+        observe("PASSIVE_VARIABLE_BASELINE_REACHES_CUTOFF")
+        return false
+    }
+
     fun selectVariable(proposal: VarRef?, baseline: VarRef?, cancelled: () -> Boolean = { false }): VarRef? {
         val choice = passiveChoice ?: return baseline
         if (proposal == null || baseline == null) {
@@ -279,7 +288,8 @@ internal class LpHints(
                 if (!baselineGain.isFinite()) observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
                 history.hasReliableHistory && gain.isFinite() && baselineGain.isFinite() &&
                     (proposal == baseline || gain > baselineGain &&
-                        (!separatedVariableGainsOnly || gain - baselineGain > gain * 1e-9))
+                        (!separatedVariableGainsOnly || gain - baselineGain > gain * 1e-9) &&
+                        ordinaryAllowsReplacement(reference))
             })
         if (choice.nominatedVariable != null && !current()) {
             choice.clear()

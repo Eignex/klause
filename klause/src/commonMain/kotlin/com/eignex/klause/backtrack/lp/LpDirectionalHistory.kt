@@ -231,6 +231,17 @@ internal class LpDirectionalHistory(
             maxOf(history.up.latest, history.up.previous))
     }
 
+    fun predictedChildrenReachCutoff(variable: VarRef, value: Double, cutoff: Double): Boolean {
+        val gap = cutoff - objective
+        if (!gap.isFinite() || gap <= 0.0) return false
+        val history = reliable(variable, value) ?: return false
+        charge(3L)
+        val fraction = value - floor(value)
+        val down = history.down.gain * fraction
+        val up = history.up.gain * (1.0 - fraction)
+        return down.isFinite() && up.isFinite() && down >= gap && up >= gap
+    }
+
     private fun projectedScore(value: Double, downGain: Double, upGain: Double): Double {
         if (downGain == 0.0 || upGain == 0.0) return 0.0
         charge(2L)

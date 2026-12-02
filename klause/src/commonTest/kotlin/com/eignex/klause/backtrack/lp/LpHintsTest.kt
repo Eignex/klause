@@ -256,7 +256,7 @@ class LpHintsTest {
     }
 
     @Test
-    fun `automatic variable advice requires separated geometric gain ranges`() {
+    fun `automatic variable advice replaces an ordinary split with an open predicted child`() {
         val builder = LpBuilder()
         repeat(2) { builder.addVar(0, 10, cost = 1L) }
         val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
@@ -285,10 +285,14 @@ class LpHintsTest {
             }
         }
 
-        for ((point, expected) in listOf(3.25 to baseline, 3.5 to proposal)) {
+        for ((point, objective, expected) in listOf(
+            Triple(3.25, 10.0, baseline),
+            Triple(3.5, 10.0, proposal),
+            Triple(3.5, 99.0, baseline),
+        )) {
             hints.beginNode(0, 100.0)
             hints.record(relaxation, doubleArrayOf(2.25, point), DoubleArray(0))
-            hints.recordObjective(relaxation, 10.0)
+            hints.recordObjective(relaxation, objective)
 
             assertEquals(expected, hints.pickVariable(baseline, 1e-9, { true }, { false }))
         }
