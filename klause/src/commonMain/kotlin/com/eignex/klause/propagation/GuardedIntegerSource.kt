@@ -21,11 +21,14 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.subExact
 
-internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int): Boolean =
+private fun PropagationState.allowsIntegerRowReuse(forBoundReason: Boolean): Boolean =
+    if (forBoundReason) integerRowEndpointReuse else integerRowSeedReuse
+
+internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int, forBoundReason: Boolean = false): Boolean =
     factorId in 0 until totalFactorCount && when (factorAt(factorId)) {
         is LinearPropagator, is WideLinearPropagator, is ReifiedLinearPropagator,
         is WideReifiedLinearPropagator, is ElementPropagator -> true
-        is LearnedIntegerPropagator -> integerRowReuse
+        is LearnedIntegerPropagator -> allowsIntegerRowReuse(forBoundReason)
         else -> false
     }
 
@@ -60,6 +63,9 @@ internal class GuardedIntegerSource(
 
     fun source(factorId: Int, trail: Int = state.undo.size, forBoundReason: Boolean = false): IntegerSourceRow? {
         budget.spend()
+        if (factorId in state.baseFactorCount until state.totalFactorCount &&
+            !state.allowsIntegerRowReuse(forBoundReason)
+        ) return decline("retained-reuse-disabled", factorId)
         if (forBoundReason && factorId in 0 until state.baseFactorCount && state.problem.factors[factorId] is Element) {
             return decline("element-support-reason", factorId)
         }
@@ -75,7 +81,6 @@ internal class GuardedIntegerSource(
     private fun discover(factorId: Int, trail: Int, forBoundReason: Boolean): IntegerSourceRow? {
         budget.spend()
         if (factorId >= state.baseFactorCount && factorId < state.totalFactorCount) {
-            if (!state.integerRowReuse) return decline("retained-reuse-disabled", factorId)
             val retained = state.factorAt(factorId) as? LearnedIntegerPropagator
                 ?: return decline("not-arithmetic", factorId)
             if (!state.integerGuardTrueAt(retained.row.guard, trail)) return decline("guard-history", factorId)

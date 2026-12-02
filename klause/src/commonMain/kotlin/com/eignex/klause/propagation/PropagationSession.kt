@@ -977,9 +977,15 @@ class PropagationSession private constructor(
         state.arithmeticLearningLimits = ArithmeticLearningLimits(workLimit, allocationBytes)
     }
 
-    internal fun configureIntegerRowAdmission(enabled: Boolean, reuse: Boolean = true) {
+    internal fun configureIntegerRowAdmission(
+        enabled: Boolean,
+        reuse: Boolean = true,
+        seedReuse: Boolean = reuse,
+        endpointReuse: Boolean = reuse,
+    ) {
         state.integerRowAdmission = enabled
-        state.integerRowReuse = reuse
+        state.integerRowSeedReuse = seedReuse
+        state.integerRowEndpointReuse = endpointReuse
     }
 
     /** Enable exact mandatory integer-row learning for subsequent finite conflicts. */

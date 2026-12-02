@@ -137,7 +137,9 @@ internal class CpSatisfactionTraversal(
         )).also {
             if (params.integerRowLearning) it.enableIntegerRowLearning()
             it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
-            it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
+            it.configureIntegerRowAdmission(params.integerRowAdmission,
+                seedReuse = params.integerRowReuse && params.integerRowSeedReuse,
+                endpointReuse = params.integerRowReuse && params.integerRowEndpointReuse)
             it.configureAttribution(params.propagationAttribution, params.historicalTableReasons,
                 params.costAwarePropagation, params.reasonPreflight)
         },

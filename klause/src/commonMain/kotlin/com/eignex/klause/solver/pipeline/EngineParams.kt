@@ -225,6 +225,8 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
     val integerRowLearning = p[ExecutionOption.integerRowLearning]
     val integerRowAdmission = p[ExecutionOption.integerRowAdmission]
     val integerRowReuse = p[ExecutionOption.integerRowReuse]
+    val integerRowSeedReuse = p[ExecutionOption.integerRowSeedReuse]
+    val integerRowEndpointReuse = p[ExecutionOption.integerRowEndpointReuse]
     val arithmeticLearningWork = p[ExecutionOption.arithmeticLearningWork]?.also {
         if (it < 0) pipelineConfigError("arithmetic learning allowances must be non-negative")
     }
@@ -253,6 +255,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         lpCone, lpAutoOff, lpKnapsack, lpComponentSplit, lpBoundMaxPivots, lpAdaptiveWork,
         lpBranching, lpVariableShaving, lpPruneHulls, lpRootCuts, pbLearning,
         pbObjectiveCutoff, integerRowLearning, integerRowAdmission, integerRowReuse,
+        integerRowSeedReuse, integerRowEndpointReuse,
         arithmeticLearningWork, arithmeticLearningAllocationBytes,
         propagationAttribution, historicalTableReasons, costAwarePropagation,
         reasonPreflight,
@@ -318,6 +321,8 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         integerRowLearning?.let { out = out.copy(integerRowLearning = it) }
         integerRowAdmission?.let { out = out.copy(integerRowAdmission = it) }
         integerRowReuse?.let { out = out.copy(integerRowReuse = it) }
+        integerRowSeedReuse?.let { out = out.copy(integerRowSeedReuse = it) }
+        integerRowEndpointReuse?.let { out = out.copy(integerRowEndpointReuse = it) }
         arithmeticLearningWork?.let { out = out.copy(arithmeticLearningWork = it) }
         arithmeticLearningAllocationBytes?.let { out = out.copy(arithmeticLearningAllocationBytes = it) }
         propagationAttribution?.let { out = out.copy(propagationAttribution = it) }

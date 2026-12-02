@@ -117,7 +117,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             val variable = row.variables[index]
             val lower = row.coefficients[index] > BIG_ZERO
             val factorId = if (lower) state.intMinReason[variable] else state.intMaxReason[variable]
-            if (!state.hasIntegerArithmeticSource(factorId)) continue
+            if (!state.hasIntegerArithmeticSource(factorId, forBoundReason = true)) continue
             val trail = endpointTrail(variable, lower, factorId) ?: continue
             val key = variable to if (lower) trail else trail.inv()
             if (key in used) continue
