@@ -1,7 +1,7 @@
 package com.eignex.klause.lp.bounding
 
 internal class LpNodeQueryFunding(private val opsPerNode: Long, warmup: Int) {
-    private val capacity = if (opsPerNode <= 0L) 0L else {
+    val capacity = if (opsPerNode <= 0L) 0L else {
         val count = warmup.coerceAtLeast(1).toLong()
         if (opsPerNode > Long.MAX_VALUE / count) Long.MAX_VALUE else opsPerNode * count
     }
