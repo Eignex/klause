@@ -42,19 +42,33 @@ internal class LinearCheckedBranchHistory(
         val up = Direction()
     }
 
+    @Suppress("LongParameterList")
     private class Forecast(
         val floor: Double,
         val ceiling: Double,
         val weakerGain: Double,
         val strongerGain: Double,
         val strongerCeiling: Double,
-        val rateFloor: Double? = null,
-        val rateCeiling: Double? = null,
+        private val rateFloor: Double = Double.NaN,
+        private val rateCeiling: Double = Double.NaN,
+        private val workFloor: Double = Double.NaN,
+        private val workCeiling: Double = Double.NaN,
     ) {
-        fun floorAgainst(other: Forecast): Double = if (other.rateFloor != null) rateFloor ?: floor else floor
-        fun ceilingAgainst(other: Forecast): Double = if (other.rateFloor != null) rateCeiling ?: ceiling else ceiling
+        fun floorAgainst(other: Forecast): Double =
+            if (rateFloor.isNaN() || other.rateFloor.isNaN()) floor else rateFloor
+
+        fun ceilingAgainst(other: Forecast): Double =
+            if (rateCeiling.isNaN() || other.rateFloor.isNaN()) ceiling else rateCeiling
+
         fun expectsExtraClosure(other: Forecast, distance: Double): Boolean =
             distance > 0.0 && distance.isFinite() && strongerGain >= distance && other.strongerCeiling < distance
+
+        fun cheaperWithZeroGain(other: Forecast): Boolean =
+            ceiling == 0.0 && other.ceiling == 0.0 && workCeiling < other.workFloor
+
+        fun preferredTo(other: Forecast): Boolean = if (ceiling == 0.0 && other.ceiling == 0.0) {
+            workCeiling < other.workCeiling
+        } else floorAgainst(other) > other.floorAgainst(this)
     }
 
     private val history = MutableIntObjectMap<History>()
@@ -106,8 +120,9 @@ internal class LinearCheckedBranchHistory(
             if (!pay(8L)) return null
             val candidate = candidates[index]
             val predicted = forecast(candidate) ?: continue
-            if (!(predicted.floorAgainst(baseline) > baseline.ceilingAgainst(predicted))) continue
-            if (!(predicted.weakerGain > 0.0)) {
+            val separated = predicted.floorAgainst(baseline) > baseline.ceilingAgainst(predicted)
+            if (!separated && !predicted.cheaperWithZeroGain(baseline)) continue
+            if (separated && !(predicted.weakerGain > 0.0)) {
                 if (cutoffDistance.isNaN()) cutoffDistance = distanceToCutoff(incumbent, evidence, condition)
                 if (!predicted.expectsExtraClosure(baseline, cutoffDistance)) {
                     observe("HistoryDeclinedWithoutCutoffGain", 1L)
@@ -115,13 +130,15 @@ internal class LinearCheckedBranchHistory(
                 }
             }
             val prior = bestForecast
-            if (prior == null || predicted.floorAgainst(prior) > prior.floorAgainst(predicted)) {
+            if (prior == null || predicted.preferredTo(prior)) {
                 best = candidate
                 bestForecast = predicted
             }
         }
         if (best == null || !pay(1L, 64L)) return null
-        if (checkNotNull(bestForecast).weakerGain == 0.0) observe("RecommendationsReachingCutoff", 1L)
+        val selected = checkNotNull(bestForecast)
+        if (selected.ceiling == 0.0) observe("RecommendationsOnZeroGain", 1L)
+        else if (selected.weakerGain == 0.0) observe("RecommendationsReachingCutoff", 1L)
         observe("RecommendationsFromHistory", 1L)
         return best
     }
@@ -164,7 +181,9 @@ internal class LinearCheckedBranchHistory(
         }
         return Forecast(floor, ceiling, weakerGain, strongerGain, strongerCeiling,
             rateFloor = score(downFloor / downWork.ceiling, upFloor / upWork.ceiling),
-            rateCeiling = score(downCeiling / downWork.gain, upCeiling / upWork.gain))
+            rateCeiling = score(downCeiling / downWork.gain, upCeiling / upWork.gain),
+            workFloor = downWork.gain + upWork.gain,
+            workCeiling = downWork.ceiling + upWork.ceiling)
     }
 
     private fun checkedBound(evidence: SourceEvidence?, condition: SourceCondition): BigFraction? {

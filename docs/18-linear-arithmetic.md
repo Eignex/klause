@@ -307,6 +307,9 @@ reaching the checked incumbent in one child while neither source-order child
 is expected to reach it. This forecast supplies no cutoff authority. The traversal
 checks both complementary alternatives in their own source scopes. An explicit
 cut-support ordering policy takes precedence.
+When both candidates have stable measurements of zero gain in both directions,
+the challenger can replace source order if even its upper estimate of combined
+child work is below the lower estimate for source order.
 
 ### State and resources
 

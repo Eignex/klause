@@ -35,7 +35,14 @@ class LinearCheckedBranchHistoryTest {
         assertEquals(1, assertNotNull(recommendation(downGain = 100L, upGain = 0L, incumbent = 10L)).first.id)
     }
 
-    private fun recommendation(downGain: Long, upGain: Long, incumbent: Long? = null): LinearFractionalCoordinate? {
+    @Test
+    fun `stable zero gains should favor the split with clearly lower measured work`() {
+        assertEquals(1, assertNotNull(recommendation(downGain = 0L, upGain = 0L, baselineGain = 0L)).first.id)
+    }
+
+    private fun recommendation(
+        downGain: Long, upGain: Long, incumbent: Long? = null, baselineGain: Long = 3L,
+    ): LinearFractionalCoordinate? {
         val scope = SourceScope(SourceRevision("branches", "exact"),
             objective = SourceObjective("cost", ObjectiveSense.MINIMIZE))
         val funding = SourceLpFunding(1_000_000L, 1_000_000L).apply { grant(1_000_000L) }
@@ -53,8 +60,8 @@ class LinearCheckedBranchHistoryTest {
                 history.beginObservation()
                 val parent = assertNotNull(history.parent(candidate, bound(coordinate, true, 0L, scope.condition),
                     scope.condition))
-                val down = if (coordinate.id == 0) 3L else downGain
-                val up = if (coordinate.id == 0) 3L else upGain
+                val down = if (coordinate.id == 0) baselineGain else downGain
+                val up = if (coordinate.id == 0) baselineGain else upGain
                 val work = if (coordinate.id == 0) 20L else 10L
                 val below = scope.condition.bound(coordinate, BigFraction.ZERO, true)
                 val above = scope.condition.bound(coordinate, BigFraction.ONE, false)
