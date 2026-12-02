@@ -221,6 +221,7 @@ private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionRead
     sourceAggregateCuts = reader[ExecutionOption.sourceAggregateCuts] ?: sourceAggregateCuts,
     sourceIncumbentCompletion = reader[ExecutionOption.sourceIncumbentCompletion]
         ?: sourceIncumbentCompletion,
+    sourceCapacityExchanges = reader[ExecutionOption.sourceCapacityExchanges] ?: sourceCapacityExchanges,
     sourceRefutationCenterStep = reader[ExecutionOption.sourceRefutationCenterStep]
         ?: sourceRefutationCenterStep,
     sourceRefutationReuse = reader[ExecutionOption.sourceRefutationReuse] ?: sourceRefutationReuse,
@@ -275,5 +276,5 @@ private fun ExecutionOptions.withoutSourceCompanionControls(): ExecutionOptions 
     "source-lp-work-limit", "source-lp-allocation-limit", "source-lp-operations",
     "source-cuts", "source-point-cuts", "source-cut-branching", "source-aggregate-cuts",
     "source-refutation-reuse", "source-refutation-propagation",
-    "source-incumbent-completion", "source-refutation-center-step",
+    "source-incumbent-completion", "source-capacity-exchanges", "source-refutation-center-step",
 )

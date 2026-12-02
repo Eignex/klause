@@ -186,6 +186,7 @@ internal class FiniteNumericalCompanions private constructor(
             sharedCompletions = completionSharing,
             repairGuidance = repairGuidance,
             incumbentCompletionCheck = incumbentCompletionCheck,
+            capacityExchanges = limits.sourceCapacityExchanges && model.binaryIntegers && sharePoints,
             onObservation = onObservation?.let { report -> { observation -> report(slot.seed, observation) } },
             onComparison = onComparison?.let { report ->
                 { comparison ->
@@ -232,7 +233,8 @@ internal class FiniteNumericalCompanions private constructor(
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
                 }, observeExternalIncumbents = true, sharedCompletions = completionSharing,
                 incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = repairGuidance,
-                gap = gap, useSourceGap = false)
+                gap = gap, useSourceGap = false,
+                capacityExchanges = limits.sourceCapacityExchanges && model.binaryIntegers && sharePoints)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
