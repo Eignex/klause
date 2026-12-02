@@ -78,14 +78,19 @@ internal class DiffnOrderScope private constructor(
                 }
 
                 val anchors = ArrayList<Anchor>()
+                val widest = arrayOfNulls<Box>(graph.size)
                 for ((axis, orders) in graph.withIndex()) {
                     val sizeCost = HashMap<Int, Double>()
                     for (box in rectangles) {
                         yield(null)
                         val edge = box.side(axis)
+                        val width = edge.length(center)
+                        if (edge.dimension >= 0 && width > problem.rootIntDomain(edge.dimension).min &&
+                            width > (widest[axis]?.side(axis)?.length(center) ?: Long.MIN_VALUE)
+                        ) widest[axis] = box
                         val weight = if (edge.dimension < 0) 0.0
                         else abs(objective.intCoefficientValues.getOrElse(edge.dimension) { 0L }.toDouble())
-                        val cost = edge.length(center).toDouble() * (1.0 + weight)
+                        val cost = width.toDouble() * (1.0 + weight)
                         sizeCost[edge.origin] = maxOf(sizeCost[edge.origin] ?: 0.0, cost)
                     }
                     for ((incoming, arcs) in listOf(true to orders.previous, false to orders.next)) {
@@ -114,6 +119,9 @@ internal class DiffnOrderScope private constructor(
                     while (pending.isNotEmpty()) for (neighbor in arcs[pending.removeFirst()].orEmpty()) {
                         yield(null)
                         if (block.add(neighbor)) pending.addLast(neighbor)
+                    }
+                    widest[anchor.axis]?.let { largest ->
+                        releaseOrthogonalPath(block, rectangles, graph[1 - anchor.axis], anchor.axis, largest, center)
                     }
                     if (!proposed[anchor.axis].add(block)) continue
                     val released = HashSet<Int>()
@@ -148,6 +156,59 @@ internal class DiffnOrderScope private constructor(
                     )))
                 }
             }.iterator()
+
+        private suspend fun SequenceScope<DiffnOrderScope?>.releaseOrthogonalPath(
+            block: MutableSet<Int>,
+            rectangles: Set<Box>,
+            orders: Orders,
+            axis: Int,
+            largest: Box,
+            center: Sample,
+        ) {
+            if (largest.side(axis).origin in block) return
+            val length = largest.side(axis).length(center)
+            val otherAxis = 1 - axis
+            val targets = HashSet<Int>()
+            val correspondingOrigins = HashMap<Int, MutableSet<Int>>()
+            for (box in rectangles) {
+                yield(null)
+                val along = box.side(axis)
+                val across = box.side(otherAxis).origin
+                correspondingOrigins.getOrPut(across) { LinkedHashSet() }.add(along.origin)
+                if (along.origin in block) {
+                    if (along.length(center) >= length) return
+                    targets.add(across)
+                }
+            }
+
+            val first = largest.side(otherAxis).origin
+            val pending = ArrayDeque<Int>().apply { add(first) }
+            val parent = hashMapOf(first to first)
+            val neighbors = listOf(orders.previous, orders.next)
+            while (pending.isNotEmpty()) {
+                val node = pending.removeFirst()
+                yield(null)
+                if (node in targets) {
+                    var vertex = node
+                    while (true) {
+                        for (origin in correspondingOrigins.getValue(vertex)) {
+                            yield(null)
+                            block.add(origin)
+                        }
+                        if (vertex == first) return
+                        vertex = parent.getValue(vertex)
+                    }
+                }
+                for (direction in neighbors) {
+                    for (other in direction[node].orEmpty()) {
+                        yield(null)
+                        if (other in parent) continue
+                        parent[other] = node
+                        pending.addLast(other)
+                    }
+                }
+            }
+        }
 
         private fun side(origin: Int, variables: IntArray?, sizes: LongArray, index: Int): Side =
             if (variables == null) Side(origin, -1, sizes[index]) else Side(origin, variables[index], 0L)
