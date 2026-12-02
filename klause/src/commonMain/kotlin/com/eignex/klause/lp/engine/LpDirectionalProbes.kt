@@ -79,6 +79,7 @@ internal data class LpProbePricingWork(
     val storagePivot: Int?,
     val refusedWork: Long,
     val refusedBasisOperation: SimplexBasisOperation?,
+    val fundedPivotalWork: Long,
 )
 
 internal data class LpProbeParentValues(

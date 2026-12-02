@@ -28,6 +28,7 @@ internal class SimplexObservations {
     var dualPriceStoragePivot: Int? = null
     var enteringFtranRequested = 0L
     var unfundedBasisOperation: SimplexBasisOperation? = null
+    var fundedPivotalWork = 0L
     var dualTerminalColumnEntries = 0L
     var dualPivotRowEntries = 0L
     var lastHarrisMinistepSelections: Int = 0
@@ -99,6 +100,7 @@ internal class SimplexObservations {
         dualPriceStoragePivot = null
         enteringFtranRequested = 0L
         unfundedBasisOperation = null
+        fundedPivotalWork = 0L
         dualTerminalColumnEntries = 0L
         dualPivotRowEntries = 0L
         lastHarrisMinistepSelections = 0

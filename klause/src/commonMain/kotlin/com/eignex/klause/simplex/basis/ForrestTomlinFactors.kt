@@ -71,10 +71,14 @@ internal class ForrestTomlinFactors private constructor(
         return lastSolveEntries
     }
 
-    fun backward(work: BasisWorkspace): Long {
+    fun backward(work: BasisWorkspace, charge: BasisSolveCharge? = null): Long {
         lastSolveEntries = 0
         for (i in transforms.size - 1 downTo 0) {
             val transform = transforms[i]
+            charge?.pay(1L)
+            if (charge != null && work.values[transform.pivot] != 0.0) {
+                charge.pay(transform.entries.count.toLong())
+            }
             try {
                 transform.transpose(work)
             } finally {

@@ -15,9 +15,11 @@ internal class LpWork {
         add(n.toLong())
     }
 
+    fun canAdd(n: Long): Boolean = limit == 0L || n <= limit - ops
+
     fun add(n: Long) {
         require(n >= 0)
-        if (limit > 0L && n > limit - ops) {
+        if (!canAdd(n)) {
             refused = n
             throw LpWorkExhausted()
         }

@@ -130,6 +130,10 @@ internal class BasisOrdering(columns: IntArray, unitRows: IntArray, rows: IntArr
     val slots: IntArray get() = pivotSlots.copyOf()
 }
 
+internal fun interface BasisSolveCharge {
+    fun pay(work: Long)
+}
+
 // One mutable owner per fixed source matrix. Headings name source columns in original basis-slot order;
 // a repaired slot may instead name a synthesized unit row. Accepted updates adopt the new basis even when
 // advising a rebuild; SINGULAR preserves the old factors. Numerical repair rejection is not an exact rank claim.
@@ -149,6 +153,8 @@ internal interface BasisSolver : AutoCloseable {
     fun refactorize(basicIndex: IntArray): Boolean
     fun ftran(x: IndexedVector, expectedDensity: Double = 1.0)
     fun btran(x: IndexedVector, expectedDensity: Double = 1.0)
+    // A backend without a funded transpose leaves the vector untouched and declines the attempt.
+    fun btranFunded(x: IndexedVector, expectedDensity: Double, charge: BasisSolveCharge): Boolean = false
     fun update(pivotRow: Int, entering: Int, spike: IndexedVector, pivotEta: IndexedVector? = null): BasisUpdate
     fun solveQuality(rhs: DoubleArray, solution: IndexedVector, transpose: Boolean = false): BasisSolveQuality
 

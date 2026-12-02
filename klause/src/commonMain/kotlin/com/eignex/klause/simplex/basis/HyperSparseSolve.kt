@@ -111,7 +111,9 @@ internal class HyperSparseSolve(
         require(densityThreshold.isFinite() && densityThreshold in 0.0..1.0)
     }
 
-    fun solve(work: BasisWorkspace, expectedDensity: Double): TriangularSolveWork {
+    fun solve(
+        work: BasisWorkspace, expectedDensity: Double, charge: BasisSolveCharge? = null,
+    ): TriangularSolveWork {
         require(work.size == n)
         require(expectedDensity.isFinite() && expectedDensity in 0.0..1.0)
         reachCount = 0
@@ -122,33 +124,34 @@ internal class HyperSparseSolve(
         var visits = 0
         var arithmetic = 0L
         try {
-            sparse = expectedDensity <= densityThreshold && reach(work)
+            sparse = expectedDensity <= densityThreshold && reach(work, charge)
             if (sparse) {
                 for (k in postCount - 1 downTo 0) {
                     visits++
-                    arithmetic += eliminate(postorder[k], work)
+                    arithmetic += eliminate(postorder[k], work, charge)
                 }
             } else {
                 for (k in 0 until n) {
                     visits++
-                    arithmetic += eliminate(matrix.order[if (lower) k else n - 1 - k], work)
+                    arithmetic += eliminate(matrix.order[if (lower) k else n - 1 - k], work, charge)
                 }
             }
             return TriangularSolveWork(sparse, reachCount, reachEntries, visits, arithmetic).also { lastWork = it }
-        } catch (failure: BasisArithmeticException) {
-            lastWork = TriangularSolveWork(sparse, reachCount, reachEntries, visits, arithmetic)
-            throw failure
+        } finally {
+            if (lastWork == null) lastWork = TriangularSolveWork(sparse, reachCount, reachEntries, visits, arithmetic)
         }
     }
 
-    private fun reach(work: BasisWorkspace): Boolean {
+    private fun reach(work: BasisWorkspace, charge: BasisSolveCharge?): Boolean {
         try {
+            charge?.pay(work.count.toLong())
             for (k in 0 until work.count) {
                 val root = work.indices[k]
                 if (work.values[root] == 0.0 || seen[root]) continue
                 var depth = 0
                 stack[0] = root
                 cursor[0] = 0
+                charge?.pay(2L + matrix.columns[root].count)
                 seen[root] = true
                 reached[reachCount++] = root
                 while (depth >= 0) {
@@ -164,6 +167,7 @@ internal class HyperSparseSolve(
                     reachEntries++
                     val i = column.indices[entry]
                     if (i == j || column.values[entry] == 0.0 || seen[i]) continue
+                    charge?.pay(2L + matrix.columns[i].count)
                     seen[i] = true
                     reached[reachCount++] = i
                     depth++
@@ -177,10 +181,12 @@ internal class HyperSparseSolve(
         }
     }
 
-    private fun eliminate(j: Int, work: BasisWorkspace): Long {
+    private fun eliminate(j: Int, work: BasisWorkspace, charge: BasisSolveCharge?): Long {
+        charge?.pay(1L)
         val rhs = work.values[j]
         if (rhs == 0.0) return 0
         val column = matrix.columns[j]
+        charge?.pay(1L + 2L * column.count)
         val pivot = if (unitDiagonal) 1.0 else column[j]
         val value = basisQuotient(rhs, pivot)
         // The diagonal is a solve, not a scatter contribution. CSC support is sorted.

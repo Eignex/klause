@@ -15,6 +15,43 @@ import kotlin.test.assertTrue
 
 class KotlinBasisSolverTest {
     @Test
+    fun `a funded transpose should solve the same basis as an ordinary transpose`() {
+        val rhs = doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0)
+        val ordinary = IndexedVector(rhs.size).also { it.scatter(rhs) }
+        val funded = IndexedVector(rhs.size).also { it.scatter(rhs) }
+        KotlinBasisSolver(ftSource("dense", rhs.size)).use { solver ->
+            assertTrue(solver.refactorize(IntArray(rhs.size) { it }))
+            solver.btran(ordinary, expectedDensity = 0.0)
+            var paid = 0L
+
+            assertTrue(solver.btranFunded(funded, expectedDensity = 0.0) { paid += it })
+
+            assertContentEquals(DoubleArray(rhs.size) { ordinary[it] }, DoubleArray(rhs.size) { funded[it] })
+            assertTrue(paid > 0L)
+        }
+    }
+
+    @Test
+    fun `a refused transpose charge should preserve the original right hand side`() {
+        val rhs = doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0)
+        val funded = IndexedVector(rhs.size).also { it.scatter(rhs) }
+        class ChargeRefused : RuntimeException()
+        KotlinBasisSolver(ftSource("dense", rhs.size)).use { solver ->
+            assertTrue(solver.refactorize(IntArray(rhs.size) { it }))
+            var remaining = 8L
+
+            assertFailsWith<ChargeRefused> {
+                solver.btranFunded(funded, expectedDensity = 0.0) { units ->
+                    if (units > remaining) throw ChargeRefused()
+                    remaining -= units
+                }
+            }
+
+            assertContentEquals(rhs, DoubleArray(rhs.size) { funded[it] })
+        }
+    }
+
+    @Test
     fun `quality checks should retain short sparse column products in both directions`() {
         for (size in listOf(3, 4, 8)) {
             val source = SparseMatrix.ofColumns(size, size, List(size) { column ->

@@ -429,7 +429,14 @@ internal class KotlinBasisSolver private constructor(
 
     override fun btran(x: IndexedVector, expectedDensity: Double) = solve(x, expectedDensity, transpose = true)
 
-    private fun solve(x: IndexedVector, expectedDensity: Double, transpose: Boolean) {
+    override fun btranFunded(x: IndexedVector, expectedDensity: Double, charge: BasisSolveCharge): Boolean {
+        solve(x, expectedDensity, transpose = true, charge = charge)
+        return true
+    }
+
+    private fun solve(
+        x: IndexedVector, expectedDensity: Double, transpose: Boolean, charge: BasisSolveCharge? = null,
+    ) {
         requireOpen()
         val current = checkNotNull(cache) { "basis has no usable factors" }
         require(x.size == n)
@@ -452,19 +459,21 @@ internal class KotlinBasisSolver private constructor(
             val second: TriangularSolveWork
             val transformEntries: Long
             if (transpose) {
+                charge?.pay(solveWorkspace.count.toLong() + x.count)
                 solveWorkspace.load(x, symbolic.columnPosition)
                 activeSolve = current.upperTranspose
-                first = checkNotNull(activeSolve).solve(solveWorkspace, expectedDensity)
+                first = checkNotNull(activeSolve).solve(solveWorkspace, expectedDensity, charge)
                 completedUnits = saturatedAdd(completedUnits, first.units)
                 activeSolve = null
                 transformStarted = true
-                transformEntries = current.ft.backward(solveWorkspace)
+                transformEntries = current.ft.backward(solveWorkspace, charge)
                 completedUnits = saturatedAdd(completedUnits, transformEntries)
                 transformStarted = false
                 activeSolve = current.lowerTranspose
-                second = checkNotNull(activeSolve).solve(solveWorkspace, expectedDensity)
+                second = checkNotNull(activeSolve).solve(solveWorkspace, expectedDensity, charge)
                 completedUnits = saturatedAdd(completedUnits, second.units)
                 activeSolve = null
+                charge?.pay(x.count.toLong() + 2L * solveWorkspace.count)
                 solveWorkspace.write(x, symbolic.rowOrder)
             } else {
                 solveWorkspace.load(x, symbolic.rowPosition)

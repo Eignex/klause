@@ -578,6 +578,7 @@ internal class RevisedSimplex(
     internal fun probePricingWork(): LpProbePricingWork = LpProbePricingWork(
         observations.dualPriceStorageRequested, observations.dualPriceStoragePaid, observations.enteringFtranRequested,
         observations.dualPriceStoragePivot, work.refused, observations.unfundedBasisOperation,
+        observations.fundedPivotalWork,
     )
 
     private var probeCheckpoint: ProbeCheckpoint? = null
@@ -793,11 +794,13 @@ internal class RevisedSimplex(
         basisLifecycle.kept = false
     }
 
+    private fun basisSolveUnits(): Long = nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m
+
     // nnz(B) plus m per folded update: the model's shape and pivot path, never the solver's fill. An empty
     // right-hand side traverses nothing.
     private fun chargeSolve(rhs: IndexedVector, operation: SimplexBasisOperation) {
         if (rhs.count == 0) return
-        val charge = nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m
+        val charge = basisSolveUnits()
         if (operation == SimplexBasisOperation.ENTERING_FTRAN && progressTrace != null) {
             observations.enteringFtranRequested = charge
         }
@@ -949,10 +952,14 @@ internal class RevisedSimplex(
     // ρ = B⁻ᵀeᵣ, left as the solver filled it.
     private fun pivotalRow(r: Int) {
         pivotEtaVec.unit(r)
-        chargeSolve(pivotEtaVec, SimplexBasisOperation.PIVOTAL_BTRAN)
+        val ordinary = !hasImportedParentPrices || observations.pivots == 0 || work.canAdd(basisSolveUnits())
+        if (ordinary) chargeSolve(pivotEtaVec, SimplexBasisOperation.PIVOTAL_BTRAN)
         val solver = solver()
         val before = operationWork(solver)
-        profiled(SimplexProfilePhase.BTRAN) { solver.btran(pivotEtaVec, btranDensity) }
+        if (ordinary || !fundPivotalRowWithinRemaining(solver)) {
+            if (!ordinary) chargeSolve(pivotEtaVec, SimplexBasisOperation.PIVOTAL_BTRAN)
+            profiled(SimplexProfilePhase.BTRAN) { solver.btran(pivotEtaVec, btranDensity) }
+        }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
         if (shouldSampleQuality()) {
             val rhs = qualityRhs.also {
@@ -962,6 +969,25 @@ internal class RevisedSimplex(
             sampleSolveQuality(solver, rhs, pivotEtaVec, transpose = true, cadenceChecked = true)
         }
         btranDensity = pivotEtaVec.density
+    }
+
+    private fun fundPivotalRowWithinRemaining(solver: BasisSolver): Boolean {
+        val before = work.ops
+        val solved = try {
+            profiled(SimplexProfilePhase.BTRAN) {
+                solver.btranFunded(pivotEtaVec, btranDensity) { units ->
+                    if (cancellation()) throw LpWorkExhausted()
+                    work.add(units)
+                }
+            }
+        } catch (stop: LpWorkExhausted) {
+            observations.unfundedBasisOperation = SimplexBasisOperation.PIVOTAL_BTRAN
+            throw stop
+        } finally {
+            observations.fundedPivotalWork += work.ops - before
+        }
+        if (solved) progressTrace?.basisSolve(SimplexBasisOperation.PIVOTAL_BTRAN, work.ops - before)
+        return solved
     }
 
     // [basicVar] must already name the new basis, since a rebuild here factorizes it. [withPivotEta] offers
