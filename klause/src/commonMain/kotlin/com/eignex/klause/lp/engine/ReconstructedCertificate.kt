@@ -338,12 +338,16 @@ private class ReconstructionRun(private val a: ReconstructionAuthority, private 
         meter.phase = ReconstructionPhase.POINT
         meter.pointChecks++
         val checked = try {
-            val verifier = FixedReconstructionVerifier(a, meter)
-            verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            meter.certificateCost.time(CertificateCostSlice.FIXED_POINT) {
+                val verifier = FixedReconstructionVerifier(a, meter)
+                verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            }
         } catch (_: ReconstructionOverflow) {
             meter.verificationRestarts++
-            val verifier = BigReconstructionVerifier(a, meter)
-            verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            meter.certificateCost.time(CertificateCostSlice.BIG_POINT) {
+                val verifier = BigReconstructionVerifier(a, meter)
+                verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            }
         } ?: return
         val matches = statusesMatch(checked.coordinates, basis)
         meter.step()
@@ -358,10 +362,14 @@ private class ReconstructionRun(private val a: ReconstructionAuthority, private 
         meter.phase = if (ray) ReconstructionPhase.RAY else ReconstructionPhase.DUAL
         if (ray) meter.rayChecks++ else meter.dualChecks++
         val checked = try {
-            FixedReconstructionVerifier(a, meter).dual(candidate, ray)
+            meter.certificateCost.time(CertificateCostSlice.FIXED_DUAL) {
+                FixedReconstructionVerifier(a, meter).dual(candidate, ray)
+            }
         } catch (_: ReconstructionOverflow) {
             meter.verificationRestarts++
-            BigReconstructionVerifier(a, meter).dual(candidate, ray)
+            meter.certificateCost.time(CertificateCostSlice.BIG_DUAL) {
+                BigReconstructionVerifier(a, meter).dual(candidate, ray)
+            }
         } ?: run {
             if (usesBasis) meter.basisDualRejection = meter.dualRejection?.let {
                 it.copy(basic = basis?.status?.get(it.column) == VarStatus.BASIC)
@@ -410,10 +418,12 @@ private class ReconstructionRun(private val a: ReconstructionAuthority, private 
     }
 
     fun seated(candidate: List<BigFraction>, basis: Basis?): List<BigFraction>? {
-        if (!validHeadings(basis)) return null
-        return candidate.mapIndexed { j, value ->
-            endpoint(j, requireNotNull(basis).status[j]) ?: run {
-                if (basis.status[j] == VarStatus.BASIC) value else return null
+        return meter.certificateCost.time(CertificateCostSlice.SEATING) {
+            if (!validHeadings(basis)) return null
+            candidate.mapIndexed { j, value ->
+                endpoint(j, requireNotNull(basis).status[j]) ?: run {
+                    if (basis.status[j] == VarStatus.BASIC) value else return null
+                }
             }
         }
     }
@@ -576,14 +586,16 @@ private fun reconstructCandidates(
         val inputTimer = inputObserver?.let { LpPhaseTimer(it, LpSolvePhase.BOUND_RECONSTRUCTION_INPUT) }
         var inputComplete = false
         val authority = try {
-            meter.step()
-            if ((primal != null && primalSize != model.n) || (duals != null && dualSize != model.m) ||
-                (ray != null && raySize != model.m)
-            ) {
-                throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
+            meter.certificateCost.time(CertificateCostSlice.ADMISSION) {
+                meter.step()
+                if ((primal != null && primalSize != model.n) || (duals != null && dualSize != model.m) ||
+                    (ray != null && raySize != model.m)
+                ) {
+                    throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
+                }
+                validate(meter)
+                ReconstructionAuthority(model, meter).also { inputComplete = true }
             }
-            validate(meter)
-            ReconstructionAuthority(model, meter).also { inputComplete = true }
         } finally {
             inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }
@@ -591,7 +603,9 @@ private fun reconstructCandidates(
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
-            values(meter).mapIndexed { j, value -> meter.fraction(value - authority.origins[j]) }
+            meter.certificateCost.time(CertificateCostSlice.INPUT_VECTOR) {
+                values(meter).mapIndexed { j, value -> meter.fraction(value - authority.origins[j]) }
+            }
         }
         fun checkPoint() {
             if (x == null) return
@@ -633,14 +647,8 @@ private fun reconstructCandidates(
                 val defect = violation ?: reconstructionViolation(authority, x, y ?: rho,
                     ray = y == null && rho != null, meter).also { violation = it }
                 meter.phase = ReconstructionPhase.SCHEDULE
-                val denominator = if (defect.isZero) {
-                    RECONSTRUCTION_FLOOR
-                } else {
-                    reconstructionDenominator(
-                        defect,
-                        correction,
-                        meter,
-                    )
+                val denominator = meter.certificateCost.time(CertificateCostSlice.SCHEDULE) {
+                    if (defect.isZero) RECONSTRUCTION_FLOOR else reconstructionDenominator(defect, correction, meter)
                 }
                 if (denominator == previous) break
                 previous = denominator
@@ -705,6 +713,17 @@ private fun reconstructCandidates(
         decline = ReconstructionDecline.CANCELLED
         run = null
     }
+    val outcome = decline?.name ?: when {
+        run?.point != null -> "WITNESS"
+        run?.conflict != null -> "CONFLICT"
+        else -> "BOUND"
+    }
+    meter.certificateCost.report(
+        "rational-${if (primal != null) "point" else if (ray != null) "ray" else "bound"}",
+        model.n, model.m, outcome, meter.spentWork,
+        "${meter.attempts}/${meter.pointChecks}/${meter.pointSuccesses}/${meter.rayChecks}/" +
+            "${meter.raySuccesses}/${meter.vectorRestarts}/${meter.verificationRestarts}/${meter.phase}",
+    )
     return ReconstructedCertificate(
         run?.point?.witness,
         run?.bound,
@@ -722,11 +741,11 @@ private fun reconstructRationalEntries(
     values: List<BigFraction>,
     denominator: BigInt,
     meter: ReconstructionMeter,
-): List<BigFraction>? {
+): List<BigFraction>? = meter.certificateCost.time(CertificateCostSlice.ENTRY_REPAIR) {
     meter.phase = ReconstructionPhase.VECTOR
     meter.storage(values.size.toLong() * 32L)
     val limit = if (denominator.magnitudeBitLength() > 63) Long.MAX_VALUE else denominator.toLongExact()
-    return values.mapIndexed { row, value ->
+    values.mapIndexed { row, value ->
         meter.step()
         val floating = value.toDouble()
         val part = reconstructRational(floating, maxDenominator = limit,
@@ -746,7 +765,7 @@ private fun reconstructionViolation(
     multipliers: List<BigFraction>?,
     ray: Boolean,
     meter: ReconstructionMeter,
-): BigFraction {
+): BigFraction = meter.certificateCost.time(CertificateCostSlice.VIOLATION) {
     meter.phase = ReconstructionPhase.VIOLATION
     meter.storage(a.size.toLong() * 32L)
     val x = primal?.toMutableList()
@@ -789,7 +808,7 @@ private fun reconstructionViolation(
             }
         }
     }
-    return violation
+    violation
 }
 
 private fun larger(a: BigFraction, b: BigFraction): BigFraction = if (a >= b) a else b

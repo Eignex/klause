@@ -16,25 +16,31 @@ internal fun exactPointWitness(
     observer: LpCertificationObserver? = null,
     scans: LpScanCount = LpScanCount(model),
 ): ExactLpWitness? {
+    val cost = CertificateCost()
     val point = if (primal.size == model.n && primal.all { it.isFinite() } && model.finiteExactInput()) {
-        val direct = primal.map { checkNotNull(BigFraction.ofDouble(it)) }
+        val direct = cost.time(CertificateCostSlice.EXACT_POINT_INPUT) {
+            primal.map { checkNotNull(BigFraction.ofDouble(it)) }
+        }
         scans.scan(exactBits(direct))
-        checkedLpWitness(model, direct) ?: run {
+        cost.time(CertificateCostSlice.EXACT_POINT_CHECK) { checkedLpWitness(model, direct) } ?: run {
             var common = BIG_ONE
             val limit = bigIntOf(MAX_POINT_DENOMINATOR)
-            val candidate = primal.map { value ->
-                val part = reconstructRational(value, maxDenominator = MAX_POINT_DENOMINATOR) ?: return@run null
-                val denominator = bigIntOf(part.denominator)
-                common = common / common.gcd(denominator) * denominator
-                if (common > limit) return@run null
-                BigFraction.of(bigIntOf(part.numerator), denominator)
+            val candidate = cost.time(CertificateCostSlice.EXACT_POINT_GENERATION) {
+                primal.map { value ->
+                    val part = reconstructRational(value, maxDenominator = MAX_POINT_DENOMINATOR) ?: return@run null
+                    val denominator = bigIntOf(part.denominator)
+                    common = common / common.gcd(denominator) * denominator
+                    if (common > limit) return@run null
+                    BigFraction.of(bigIntOf(part.numerator), denominator)
+                }
             }
             scans.scan(exactBits(candidate))
-            checkedLpWitness(model, candidate)
+            cost.time(CertificateCostSlice.EXACT_POINT_CHECK) { checkedLpWitness(model, candidate) }
         }
     } else {
         null
     }
+    cost.report("ordinary-point", model.n, model.m, if (point == null) "DECLINED" else "WITNESS", 0L, "-")
     observer?.observe(LpCertifier.EXACT_POINT, point != null, scans.cost())
     return point
 }

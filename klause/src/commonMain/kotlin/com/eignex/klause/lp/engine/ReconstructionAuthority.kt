@@ -114,6 +114,7 @@ internal class ReconstructionMeter(
     val limits: ReconstructionLimits = ReconstructionLimits(),
     val cancellation: ExecutionControl = ExecutionControl.Never,
 ) {
+    val certificateCost = CertificateCost()
     var phase = ReconstructionPhase.INPUT
     var attempts = 0
     var pointChecks = 0

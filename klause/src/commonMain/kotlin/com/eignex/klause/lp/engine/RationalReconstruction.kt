@@ -166,11 +166,13 @@ internal fun reconstructExactVector(
 ): List<BigFraction>? {
     require(denominator.signum() > 0)
     meter.phase = ReconstructionPhase.VECTOR
-    return try {
-        reconstructLongVector(values, denominator, meter)
-    } catch (_: ReconstructionOverflow) {
-        meter.vectorRestarts++
-        reconstructBigVector(values, denominator, meter)
+    return meter.certificateCost.time(CertificateCostSlice.CONVERGENTS) {
+        try {
+            reconstructLongVector(values, denominator, meter)
+        } catch (_: ReconstructionOverflow) {
+            meter.vectorRestarts++
+            reconstructBigVector(values, denominator, meter)
+        }
     }
 }
 

@@ -182,31 +182,47 @@ internal class CheckedStateFarkas(
 internal fun exactStateConflict(model: LpModel, candidate: DoubleArray, scans: LpScanCount): CheckedStateFarkas? {
     val state = model.exactState ?: return null
     if (!model.finiteExactInput() || candidate.size != model.m || candidate.any { !it.isFinite() }) return null
-    val candidates = listOfNotNull(reconstructIntegerVector(candidate), roundDuals(model, candidate)?.mult)
-    for (integers in candidates) {
-        for (sign in listOf(BigFraction.ONE, BigFraction.MINUS_ONE)) {
-            val y = integers.map { BigFraction.ofLong(it) * sign }
-            // Reserve a full-model scan for the dense candidate as well as its exact bound-side check.
-            scans.scan()
-            val rows = ArrayList<Int>()
-            var rhs = BigFraction.ZERO
-            for (row in y.indices) {
-                val multiplier = y[row]
-                if (multiplier.isZero) continue
-                rows += row
-                rhs += multiplier * model.exactRhs(row)
-            }
-            val sides = ArrayList<ExactSimplexBound>()
-            scans.scan()
-            if (model.contradictsExactBox(y, rhs) { column, upper ->
-                    sides += ExactSimplexBound(column, upper)
-                    true
+    val cost = CertificateCost()
+    val reconstructed = cost.time(CertificateCostSlice.FARKAS_INTEGER) { reconstructIntegerVector(candidate) }
+    val rounded = cost.time(CertificateCostSlice.FARKAS_ROUNDED) { roundDuals(model, candidate)?.mult }
+    val candidates = listOfNotNull(reconstructed, rounded)
+    var route = "DECLINED"
+    var supportRows = 0
+    try {
+        for (integers in candidates) {
+            for (sign in listOf(BigFraction.ONE, BigFraction.MINUS_ONE)) {
+                val checked = cost.time(CertificateCostSlice.FARKAS_CHECK) {
+                    val y = integers.map { BigFraction.ofLong(it) * sign }
+                    // Reserve a full-model scan for the dense candidate as well as its exact bound-side check.
+                    scans.scan()
+                    val rows = ArrayList<Int>()
+                    var rhs = BigFraction.ZERO
+                    for (row in y.indices) {
+                        val multiplier = y[row]
+                        if (multiplier.isZero) continue
+                        rows += row
+                        rhs += multiplier * model.exactRhs(row)
+                    }
+                    val sides = ArrayList<ExactSimplexBound>()
+                    scans.scan()
+                    if (model.contradictsExactBox(y, rhs) { column, upper ->
+                            sides += ExactSimplexBound(column, upper)
+                            true
+                        }
+                    ) {
+                        BigRationalConflict(rows.toIntArray(), rows.map { y[it] }, sides)
+                    } else null
                 }
-            ) {
-                val conflict = BigRationalConflict(rows.toIntArray(), rows.map { y[it] }, sides)
-                return CheckedStateFarkas(conflict, state)
+                if (checked != null) {
+                    route = (if (integers === reconstructed) "INTEGER" else "ROUNDED") +
+                        (if (sign.signum() > 0) "_POSITIVE" else "_NEGATIVE")
+                    supportRows = checked.rows.size
+                    return CheckedStateFarkas(checked, state)
+                }
             }
         }
+    } finally {
+        cost.report("state-farkas", model.n, model.m, route, 0L, "${candidates.size}/$supportRows")
     }
     return null
 }
