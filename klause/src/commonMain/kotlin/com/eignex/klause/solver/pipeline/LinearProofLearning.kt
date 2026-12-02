@@ -28,6 +28,7 @@ internal class LinearProofLearning(
     private val funding: SourceLpFunding,
     private val stop: ExecutionControl,
     private val wholeRegionsOnly: Boolean = false,
+    private val twoBoundsOnly: Boolean = false,
     private val observe: (String) -> Unit,
 ) {
     internal sealed interface Offer
@@ -138,6 +139,13 @@ internal class LinearProofLearning(
         val condition = proof.scope.condition
         val restrictionCount = condition.coordinateRestrictionCount
         if (restrictionCount > 40L || !pay(restrictionCount + 1L, 384L + 64L * restrictionCount)) return
+        val requiredBounds = if (wholeRegionsOnly && kind == LearnedKind.SourceRefutation) {
+            twoRequiredBounds(condition)
+        } else null
+        if (twoBoundsOnly && kind == LearnedKind.SourceRefutation && requiredBounds == null) {
+            observe("numericalProofLearningOtherRefutationScopes")
+            return
+        }
         if (!pay(entries.size * (1L + restrictionCount))) return
         if (entries.any { !it.rejected && it.proof.scope == proof.scope && it.proof.claim == proof.claim }) {
             metrics.duplicateEntries++
@@ -145,9 +153,6 @@ internal class LinearProofLearning(
         }
         val anchors = anchors(condition, kind)
         val value = ((evidence.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
-        val requiredBounds = if (wholeRegionsOnly && kind == LearnedKind.SourceRefutation) {
-            twoRequiredBounds(condition)
-        } else null
         if (stop()) return
         if (entries.size == MAX_ENTRIES) evict()
         val entry = Entry(proof, kind, value, anchors, requiredBounds, reduced)

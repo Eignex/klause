@@ -172,6 +172,7 @@ class LinearProofLearningTest {
             "sum" to SourcePremise(SourceInequality(mapOf(x to one, y to one), zero), mapOf(0 to true)),
         ))
         val policy = learning(local, wholeRegionsOnly = true)
+        val narrow = learning(local, wholeRegionsOnly = true, twoBoundsOnly = true)
         val whole = scope.condition.bound(x, one, upper = false).bound(y, zero, upper = false)
         val original = whole.pin(0, true).bound(other, one, upper = false)
         val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
@@ -179,10 +180,13 @@ class LinearProofLearningTest {
             SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(x, upper = false)),
             SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(y, upper = false)),
         )))
-        policy.retain(SourceEvidence(scope.copy(condition = original), SourceClaim.Refutation, proof))
+        val evidence = SourceEvidence(scope.copy(condition = original), SourceClaim.Refutation, proof)
+        policy.retain(evidence)
+        narrow.retain(evidence)
 
         assertNull(policy.find(whole) { null })
         assertNotNull(policy.find(whole.pin(0, true)) { null })
+        assertNull(narrow.find(whole.pin(0, true)) { null })
     }
 
     @Test
@@ -370,10 +374,13 @@ class LinearProofLearningTest {
     }
 
     private fun learning(
-        local: SourceProofContext, stop: ExecutionControl = ExecutionControl.Never, wholeRegionsOnly: Boolean = false,
+        local: SourceProofContext,
+        stop: ExecutionControl = ExecutionControl.Never,
+        wholeRegionsOnly: Boolean = false,
+        twoBoundsOnly: Boolean = false,
     ): LinearProofLearning {
         val funding = SourceLpFunding(1_000_000L, 1_000_000L).also { it.grant(1_000_000L) }
-        return LinearProofLearning(local, SourceLpBudget(funding = funding), funding, stop, wholeRegionsOnly) {}
+        return LinearProofLearning(local, SourceLpBudget(funding = funding), funding, stop, wholeRegionsOnly, twoBoundsOnly) {}
     }
 
     @Test
