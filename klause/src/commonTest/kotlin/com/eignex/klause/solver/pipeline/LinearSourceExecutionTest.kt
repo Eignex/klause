@@ -85,6 +85,25 @@ class LinearSourceExecutionTest {
     }
 
     @Test
+    fun `an integer tolerance envelope should solve when its LP projection underflows`() {
+        val tiny = SemanticRational.of(BIG_ONE, parseBigInt("1" + "0".repeat(400)))
+        val source = LinearSourceProblem(
+            listOf(LinearSourceVariable("x", true, SemanticRational.ofLong(-1), SemanticRational.ONE)),
+            listOf(LinearSourceRow(listOf(LinearSourceTerm(0, tiny)), lower = SemanticRational.ZERO)),
+            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
+            SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
+                feasibilityTolerance = SourceTolerance(SemanticRational.of(BIG_ONE, bigIntOf(10)))).resolve(),
+        )
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(),
+            presolveConfig = PresolveConfig.NONE))
+
+        assertEquals(BigFraction.MINUS_ONE, assertNotNull(result.linearSource).incumbent?.objective)
+    }
+
+    @Test
     fun `a fractional source objective should stop with a loose bound in original units`() {
         val source = LinearSourceProblem(
             listOf(LinearSourceVariable("x", true, SemanticRational.ZERO),

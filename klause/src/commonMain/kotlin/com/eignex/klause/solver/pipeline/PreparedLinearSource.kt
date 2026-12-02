@@ -53,17 +53,20 @@ internal fun prepareLinearSource(
         SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null), stop)
     if (stop()) return interrupted()
     val tolerance = source.semantics.effective.feasibilityTolerance
+    val explicitWorking = if (request.linearToleranceEnvelope) {
+        require(source.semantics.effective.format == SourceFormat.MPS && tolerance != null) {
+            "linear tolerance envelopes require an MPS source"
+        }
+        source.absoluteToleranceEnvelope(stop) ?: return interrupted()
+    } else null
     val numerical = tolerance?.isExact == false
     val qualification = if (numerical) source.toleranceQualification(stop) else null
     val covers = !numerical || qualification?.verify() == true
     val acceptedBound = if (covers || source.objective == null) null else qualification?.objectiveBound()
     if (stop()) return interrupted()
-    if (request.linearToleranceEnvelope) require(source.semantics.effective.format == SourceFormat.MPS && tolerance != null) {
-        "linear tolerance envelopes require an MPS source"
-    }
     val typedIntegerEnvelope = source.hasTypedIntegerRows && !covers && tolerance?.relative == SemanticRational.ZERO
-    val envelope = numerical && (request.linearToleranceEnvelope || typedIntegerEnvelope)
-    val working = if (request.linearToleranceEnvelope || envelope) {
+    val envelope = numerical && (explicitWorking != null || typedIntegerEnvelope)
+    val working = explicitWorking ?: if (typedIntegerEnvelope) {
         source.absoluteToleranceEnvelope(stop) ?: return interrupted()
     } else source
     val lowered = lowerLinearSource(working, request.source.settings, numerical && !envelope, stop)
@@ -72,7 +75,7 @@ internal fun prepareLinearSource(
         lowered.columns, lowered.sourceIntegerCoordinates, lowered.sourceRealCoordinates, false, false,
         lowered.objectiveScale, lowered.constraintFactorCount)
     val objective = view.objective?.toLinearObjective()
-    val supported = view.model.finiteRowsSupported()
+    val supported = view.model.finiteRowsSupported(typedIntegerEnvelope)
     val mayRefute = !numerical && request.engine != FiniteEngine.LOCAL_SEARCH && request.engine != FiniteEngine.ALNS
     val model = if (!supported && mayRefute) {
         view.model.withFactors(view.model.factors.take(view.constraintFactorCount))
@@ -126,7 +129,10 @@ private fun PreparedLinearSource.bind(route: SourceProblemRoute): SourceProblemR
     }
 }
 
-private fun Problem.finiteRowsSupported(): Boolean = factors.all { it.finiteRowSupported() }
+private fun Problem.finiteRowsSupported(exactIntegerRows: Boolean): Boolean = factors.all {
+    // Discrete rows in the envelope have an exact finite check even when their optional LP projection underflows.
+    (exactIntegerRows && it.variables.reals.isEmpty()) || it.finiteRowSupported()
+}
 
 private fun Factor.finiteRowSupported(): Boolean = when (this) {
     is ExactLinear -> finiteRelaxationSupported()

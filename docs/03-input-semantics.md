@@ -53,7 +53,8 @@ MPS, SMT-LIB and exact FlatZinc.
 A typed linear source with only integer declarations uses exact working rows and
 bounds widened by its absolute feasibility slack when the nominal model does not
 cover the accepted points. Preparation applies the slack in source units before
-clearing denominators or rounding integer bounds. Relative slack that changes
+clearing denominators or rounding integer bounds. Exact finite checking can own an
+integer row whose optional LP projection underflows. Relative slack that changes
 the accepted set leaves nominal finite refutations and optima without source authority.
 
 `-e` selects complete traversal, local search, ALNS or a mixed portfolio over the
