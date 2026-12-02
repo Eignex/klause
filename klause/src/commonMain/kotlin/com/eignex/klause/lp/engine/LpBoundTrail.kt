@@ -3,8 +3,9 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.pollStop
+import com.eignex.util.collections.LongHashSet
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.unaryMinus
@@ -62,15 +63,19 @@ internal class LpBoundTrail(initial: LpExactState) {
             return assertUnprojectedBounds(assertions, token)
         }
         val before = state.assertionView
-        val witnesses = before.mapTo(HashSet()) { it.witness }
-        val lower = Array(state.model.numVars) { state.activeSide(it, false) }
-        val upper = Array(state.model.numVars) { state.activeSide(it, true) }
+        val witnesses = LongHashSet()
+        for (assertion in before) witnesses.add(assertion.witness)
+        val lower = MutableIntObjectMap<LpBoundAssertion>()
+        val upper = MutableIntObjectMap<LpBoundAssertion>()
+        val columns = state.model.numVars
+        fun activeSide(column: Int, upperSide: Boolean): LpBoundAssertion? =
+            (if (upperSide) upper[column] else lower[column]) ?: state.activeSide(column, upperSide)
         val changed = LinkedHashSet<Int>()
         var count = 0
         var conflict = false
         val stride = PollStride()
         for (assertion in assertions) {
-            if ((stride.due() && token()) || assertion.column !in lower.indices || assertion.depth != state.depth ||
+            if ((stride.due() && token()) || assertion.column !in 0 until columns || assertion.depth != state.depth ||
                 (assertion.column >= state.model.n && !state.rows.row(assertion.column - state.model.n).active) ||
                 assertion.witness < 0L || !witnesses.add(assertion.witness) ||
                 state.boundRevision > Long.MAX_VALUE - count - 1L
@@ -78,16 +83,15 @@ internal class LpBoundTrail(initial: LpExactState) {
                 return LpBoundBatchResult.Declined(count + 1)
             }
             val sides = if (assertion.upper) upper else lower
-            val previous = sides[assertion.column]
-            val comparison = previous?.let { assertion.side.number.value.compareTo(it.side.number.value) }
-            if (comparison == null || (if (assertion.upper) comparison < 0 else comparison > 0) ||
-                (comparison == 0 && assertion.side.strict && !previous.side.strict)
-            ) {
-                sides[assertion.column] = assertion
+            val previous = activeSide(assertion.column, assertion.upper)
+            if (previous == null || assertion.side.strongerThan(previous.side, assertion.upper)) {
+                sides.put(assertion.column, assertion)
             }
             count++
             changed.add(assertion.column)
-            if (!ExactLpBounds(lower[assertion.column]?.side, upper[assertion.column]?.side).consistent) {
+            if (!ExactLpBounds(activeSide(assertion.column, false)?.side,
+                    activeSide(assertion.column, true)?.side).consistent
+            ) {
                 conflict = true
                 break
             }
