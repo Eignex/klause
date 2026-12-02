@@ -942,7 +942,7 @@ internal class ResumableMinimize(
         val seeded = session.reseedFrom(assumptions)
         lpEngine.cpAdapter.resetRoot()
         lpHints?.resetScope()
-        lpEngine.componentGuidanceEvidence.reset()
+        lpEngine.resetComponentFragmentEvidence()
         cp.rebase()
         searchSession.resetRootFacts()
         rootIsExhausted = seeded is PropagationResult.Unsat || session.isUnsatAtRoot

@@ -1444,6 +1444,12 @@ internal class LpEngine(
     var lpHints: LpHintSink? = null
     var hasComponentHintIncumbent: () -> Boolean = { false }
     val componentGuidanceEvidence = LpComponentGuidanceEvidence()
+
+    internal fun resetComponentFragmentEvidence() {
+        componentGuidanceEvidence.reset()
+        componentOffers.resetNativeObservation()
+    }
+
     private var lpBackjump: Learned? = null
 
     // Cutoff that reduced-cost fixing reads in place of a lower pruning cutoff, so fixings never depend on an
