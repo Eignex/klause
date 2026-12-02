@@ -652,6 +652,8 @@ private fun executePortfolio(
         waitForCompanionImprovement = admission == "progress-funded",
         adaptiveCompanionRepair = adaptiveCompanionRepair,
         capacityBranchGuidance = request.executionOptions.reader()[ExecutionOption.capacityBranchGuidance] == true,
+        reliabilityCheckedPairs = request.executionOptions.reader()[ExecutionOption.sourceReliabilityCheckedPairs] ==
+            true,
         bufferedPublications = bufferedPublications,
         privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
             privateScenario !== baseScenario,

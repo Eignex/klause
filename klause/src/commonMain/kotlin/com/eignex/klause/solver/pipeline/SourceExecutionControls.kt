@@ -225,8 +225,6 @@ private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionRead
         "withheld" -> SourceReliabilityBranching.Withheld
         else -> pipelineConfigError("engine param `source-reliability-branching` has unknown value `$policy`")
     },
-    sourceReliabilityCheckedPairs = reader[ExecutionOption.sourceReliabilityCheckedPairs]
-        ?: sourceReliabilityCheckedPairs,
     sourceAggregateCuts = reader[ExecutionOption.sourceAggregateCuts] ?: sourceAggregateCuts,
     sourceIncumbentCompletion = reader[ExecutionOption.sourceIncumbentCompletion]
         ?: sourceIncumbentCompletion,

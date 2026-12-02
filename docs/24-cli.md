@@ -406,7 +406,7 @@ feasible basin. The counters merge across workers and require no debug mode.
 Numerical optimization accepts `--param source-reliability-branching=automatic`
 for the ordinary reliability policy, `source-order` for declaration-order splits,
 or `withheld` to pay for reliability advice and keep the declaration-order choice.
-The `--param source-reliability-checked-pairs=true` diagnostic checks prospective
+The mixed numerical companion uses `--param source-reliability-checked-pairs=true` to check prospective
 child gains against the scoped rational parent bound within the existing probe grant.
 
 Source controls resolve against the selected format's declared semantics before

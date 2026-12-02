@@ -616,7 +616,7 @@ private fun reconstructCandidates(
                     current.dual(it, ray = false, usesBasis = true, basis = basis)
                 }
             }
-            if (current.bound == null) current.dual(y, ray = false)
+            if (!basisFirst || current.bound == null) current.dual(y, ray = false)
         }
         if (rho != null && current.point == null) {
             current.dual(rho, ray = true)
