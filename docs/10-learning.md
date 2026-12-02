@@ -463,6 +463,11 @@ the native and mapped shared target. An inactive guard withholds arithmetic
 propagation, its activation wakes the row through a literal watch, and guard
 negations remain premises of every retained-row deduction and conflict.
 
+A compact retained row can certify once that its term widths and activity sums fit
+signed words throughout the owning session's root box. Its propagation then uses
+unchecked word activity with the same bound updates and reasons. Other rows keep
+checked word or arbitrary-precision propagation.
+
 Rows belong to the prepared session's coordinates and source factors. Assignment
 reconstruction does not authorize replaying a row in another preparation, assumption
 container or objective context, and only the owning store attaches the typed object.
