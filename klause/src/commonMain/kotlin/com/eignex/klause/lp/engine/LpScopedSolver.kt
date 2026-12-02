@@ -428,6 +428,9 @@ internal class LpScopedSolver(
                     else -> current.solve(warm)
                 }.also {
                     lastFloatTermination = current.lastTermination
+                    println("LP_BASIS_SOLVE depth=${state.depth} pivots=${current.lastMetrics.pivots}" +
+                        " work=${current.lastMetrics.workOps} refactors=${current.lastRefactorizations}" +
+                        " termination=$lastFloatTermination")
                 }
             } catch (primary: Throwable) {
                 failure = primary
