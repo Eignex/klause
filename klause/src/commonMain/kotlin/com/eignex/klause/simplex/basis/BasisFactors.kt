@@ -204,7 +204,9 @@ private class LuConstruction(
     buffers: LuBuffers,
 ) {
     private val n = source.rows
-    private val columns = Array(n) { MutableIntDoubleMap() }
+    private val columns = arrayOfNulls<MutableIntDoubleMap>(n)
+    private val singletonRows = IntArray(n) { -1 }
+    private val singletonValues = DoubleArray(n)
     private val rows = Array(n) { IntHashSet() }
     private val rowBuckets = LuCountBuckets(n)
     private val columnBuckets = LuCountBuckets(n)
@@ -300,32 +302,78 @@ private class LuConstruction(
             if (unitRow >= 0) {
                 inputEntries++
                 if (!reserveEntry()) return false
-                columns[j].put(unitRow, 1.0)
-                rows[unitRow].add(j)
+                loadColumnEntry(unitRow, j, 1.0)
             } else {
                 source.forEachInColumn(basisColumns[j]) { i, value ->
                     inputEntries++
                     if (!value.isFinite()) finite = false
-                    if (value != 0.0 && reserveEntry()) {
-                        columns[j].put(i, value)
-                        rows[i].add(j)
-                    }
+                    if (value != 0.0 && reserveEntry()) loadColumnEntry(i, j, value)
                 }
             }
             if (storageStopped || !permitted()) return false
         }
         for (i in n - 1 downTo 0) {
             rowBuckets.move(i, rows[i].size)
-            columnBuckets.move(i, columns[i].size)
+            columnBuckets.move(i, columnSize(i))
         }
         return finite
+    }
+
+    private fun loadColumnEntry(row: Int, column: Int, value: Double) {
+        val entries = columns[column]
+        val singletonRow = singletonRows[column]
+        when {
+            entries != null -> entries.put(row, value)
+            singletonRow < 0 -> {
+                singletonRows[column] = row
+                singletonValues[column] = value
+            }
+            else -> {
+                val expanded = MutableIntDoubleMap()
+                expanded.put(singletonRow, singletonValues[column])
+                expanded.put(row, value)
+                columns[column] = expanded
+                singletonRows[column] = -1
+            }
+        }
+        rows[row].add(column)
+    }
+
+    private fun columnSize(column: Int): Int {
+        val entries = columns[column]
+        return if (entries != null) entries.size else if (singletonRows[column] < 0) 0 else 1
+    }
+
+    private fun columnValue(row: Int, column: Int): Double {
+        val entries = columns[column]
+        if (entries != null) return entries.getOrDefault(row, 0.0)
+        return if (row >= 0 && singletonRows[column] == row) singletonValues[column] else 0.0
+    }
+
+    private inline fun visitColumn(column: Int, visit: (Int, Double) -> Unit) {
+        val entries = columns[column]
+        if (entries != null) {
+            entries.forEach(visit)
+        } else {
+            val row = singletonRows[column]
+            if (row >= 0) visit(row, singletonValues[column])
+        }
+    }
+
+    private fun removeColumnEntry(row: Int, column: Int) {
+        val entries = columns[column]
+        if (entries != null) {
+            entries.remove(row)
+        } else if (singletonRows[column] == row) {
+            singletonRows[column] = -1
+        }
     }
 
     private fun singleton(): LuPivot? {
         var j = columnBuckets.first(1)
         while (j >= 0) {
             var row = -1
-            columns[j].forEach { i, _ -> row = i }
+            visitColumn(j) { i, _ -> row = i }
             if (acceptable(row, j)) return LuPivot(row, j)
             j = columnBuckets.next(j)
         }
@@ -341,9 +389,9 @@ private class LuConstruction(
 
     private fun acceptable(row: Int, column: Int): Boolean {
         candidates++
-        val magnitude = abs(columns[column].getOrDefault(row, 0.0))
+        val magnitude = abs(columnValue(row, column))
         if (!(magnitude > 0.0 && magnitude >= policy.absoluteTolerance)) return false
-        if (columns[column].size == 1) return true
+        if (columnSize(column) == 1) return true
         val cached = columnMax[column]
         if (cached >= 0.0) return magnitude >= policy.relativeThreshold * cached
         if (!permitted()) return false
@@ -359,8 +407,8 @@ private class LuConstruction(
         var bestMagnitude = 0.0
         var searched = 0
         fun considerAccepted(i: Int, j: Int) {
-            val merit = (rows[i].size - 1).toLong() * (columns[j].size - 1)
-            val magnitude = abs(columns[j].getOrDefault(i, 0.0))
+            val merit = (rows[i].size - 1).toLong() * (columnSize(j) - 1)
+            val magnitude = abs(columnValue(i, j))
             val previous = best
             val better = when {
                 merit != bestMerit -> merit < bestMerit
@@ -412,7 +460,7 @@ private class LuConstruction(
     private fun eliminate(pivot: LuPivot): Boolean {
         val i = pivot.row
         val j = pivot.column
-        val diagonal = columns[j].getOrDefault(i, 0.0)
+        val diagonal = columnValue(i, j)
         val affectedRowCount = collectAffectedRows(i, j)
         val affectedColumnCount = collectAffectedColumns(i)
         if (!recordMultipliers(j, diagonal, affectedRowCount)) return false
@@ -421,25 +469,25 @@ private class LuConstruction(
         columnBuckets.remove(j)
         for (position in 0 until affectedColumnCount) {
             val column = affectedColumns[position]
-            val top = columns[column].getOrDefault(i, 0.0)
+            val top = columnValue(i, column)
             if (!reserveEntry()) return false
             upper.add(pivots, column, top)
-            columns[column].remove(i)
+            removeColumnEntry(i, column)
             if (column == j) continue
             if (!schurUpdate(column, top, affectedRowCount)) return false
-            columnBuckets.move(column, columns[column].size)
+            columnBuckets.move(column, columnSize(column))
             // Singleton elimination can retire several entries before any pivot tests this column.
             columnMax[column] = -1.0
         }
         detachPivotColumn(j, affectedRowCount)
-        columns[j].clear()
+        columns[j] = null
         rows[i].clear()
         return true
     }
 
     private fun collectAffectedRows(i: Int, j: Int): Int {
         var count = 0
-        columns[j].forEach { row, _ -> if (row != i) affectedRows[count++] = row }
+        visitColumn(j) { row, _ -> if (row != i) affectedRows[count++] = row }
         affectedRows.sort(0, count)
         return count
     }
@@ -454,7 +502,7 @@ private class LuConstruction(
     // Each affected row's multiplier into [multipliers] and the lower factor; false on a zero or nonfinite one.
     private fun recordMultipliers(j: Int, diagonal: Double, affectedRowCount: Int): Boolean {
         for (k in 0 until affectedRowCount) {
-            val multiplier = columns[j].getOrDefault(affectedRows[k], 0.0) / diagonal
+            val multiplier = columnValue(affectedRows[k], j) / diagonal
             if (!multiplier.isFinite() || multiplier == 0.0) return false
             multipliers[k] = multiplier
             if (!reserveEntry()) return false
@@ -465,23 +513,29 @@ private class LuConstruction(
 
     // Subtract the pivot row's [top] entry times each multiplier from [column]; false on a nonfinite update.
     private fun schurUpdate(column: Int, top: Double, affectedRowCount: Int): Boolean {
+        // The pivot row was already removed. An original singleton has no other entry to copy into the core.
+        var entries = columns[column]
         for (k in 0 until affectedRowCount) {
             if (!permitted()) return false
             val row = affectedRows[k]
             val product = multipliers[k] * top
-            val before = columns[column].getOrDefault(row, 0.0)
+            val before = if (entries == null) 0.0 else entries.getOrDefault(row, 0.0)
             val after = before - product
             schurUpdates++
             if (!product.isFinite() || product == 0.0 || !after.isFinite()) return false
             when {
                 after == 0.0 -> {
-                    columns[column].remove(row)
+                    entries?.remove(row)
                     rows[row].remove(column)
                 }
 
                 else -> {
                     if (before == 0.0 && !reserveEntry()) return false
-                    columns[column].put(row, after)
+                    if (entries == null) {
+                        entries = MutableIntDoubleMap()
+                        columns[column] = entries
+                    }
+                    entries.put(row, after)
                     if (before == 0.0) {
                         rows[row].add(column)
                         fillCreated++
@@ -518,7 +572,7 @@ private class LuConstruction(
 
     private fun stageColumn(column: Int): Int {
         var count = 0
-        columns[column].forEach { row, value ->
+        visitColumn(column) { row, value ->
             stagedRows[count] = row
             stagedValues[count] = value
             count++
