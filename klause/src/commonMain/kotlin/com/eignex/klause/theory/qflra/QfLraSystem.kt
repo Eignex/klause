@@ -29,6 +29,7 @@ import com.eignex.klause.lp.exactColumnLower
 import com.eignex.klause.lp.exactColumnUpper
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.exactForm
+import com.eignex.klause.lp.unitDifferenceCoefficients
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchIntValue
@@ -147,12 +148,17 @@ internal class LiveQfLraSystem(
     },
     strictMargin: Boolean = false,
     private val preparationStop: ExecutionControl = ExecutionControl.Never,
+    closedRealDifferenceBounds: Boolean = false,
 ) {
     private val columns = source.numRealVars + source.numIntVars
-    private val marginColumn = columns.takeIf { strictMargin }
-    val pointColumns = columns + if (strictMargin) 1 else 0
-    val usesStrictMargin get() = marginColumn != null
     private val sourceColumns = source.exactLpSourceColumns()
+    private val differenceSpacing = if (strictMargin && closedRealDifferenceBounds) {
+        integralDifferenceSpacing(rowForms)
+    } else null
+    private val marginColumn = columns.takeIf { strictMargin && differenceSpacing == null }
+    val pointColumns = columns + if (marginColumn == null) 0 else 1
+    val usesStrictMargin get() = marginColumn != null
+    val usesDifferenceSpacing get() = differenceSpacing != null
     private val declaredFixed = sourceColumns.mapIndexedNotNull { index, column ->
         val lower = column.lower ?: return@mapIndexedNotNull null
         val upper = column.upper ?: return@mapIndexedNotNull null
@@ -236,6 +242,27 @@ internal class LiveQfLraSystem(
         checkedState = null
         definitionPoint = HashMap()
         sourcePoint = HashMap()
+    }
+
+    // Rank the distinct fractional parts, including the zero anchor, at distance at least this spacing.
+    // Keeping integer parts then preserves every integral difference side and separates each strict side.
+    private fun integralDifferenceSpacing(rowForms: List<List<ExactRowForm>>): BigFraction? {
+        if (source.numIntVars != 0 || columns == 0) return null
+        for (column in sourceColumns) {
+            preparationStop.charge(1L)
+            if (preparationStop.pollStop() || !column.origin.value.isInteger() ||
+                column.lower?.value?.isInteger() == false || column.upper?.value?.isInteger() == false
+            ) return null
+        }
+        for ((factor, forms) in rowForms.withIndex()) {
+            val rows = source.factors[factor].linearRows
+            for ((index, form) in forms.withIndex()) {
+                preparationStop.charge(rows[index].size.toLong() + 1L)
+                if (preparationStop.pollStop() || !form.hasIntegralUnitDifferenceBounds()) return null
+            }
+        }
+        val denominator = 1L shl (Long.SIZE_BITS - columns.toLong().countLeadingZeroBits())
+        return BigFraction.ofLong(denominator).reciprocal()
     }
 
     fun hasPositiveMargin(point: List<BigFraction>?): Boolean = marginColumn?.let {
@@ -531,6 +558,9 @@ internal class LiveQfLraSystem(
             columns[index] = column
             coefficients[index] = term.coefficient
         }
+        if (differenceSpacing != null &&
+            (!atom.threshold.isInteger() || !unitDifferenceCoefficients(coefficients))
+        ) return false
         return assertTerms(SmtTermKey(columns, coefficients), atom.upper, atom.threshold, atom.strict, premise)
     }
 
@@ -608,6 +638,12 @@ internal class LiveQfLraSystem(
         premise: SearchAtomPremise,
         beforeDefinition: () -> Boolean = { true },
     ): List<LpPremisedBound>? {
+        val spacing = differenceSpacing
+        if (strict && spacing != null) {
+            val separated = if (upper) threshold - spacing else threshold + spacing
+            val bound = prepareBound(key, upper, separated, false, premise, beforeDefinition) ?: return null
+            return listOf(bound)
+        }
         val original = prepareBound(key, upper, threshold, strict, premise, beforeDefinition) ?: return null
         val margin = marginColumn ?: return listOf(original)
         if (!strict) return listOf(original)

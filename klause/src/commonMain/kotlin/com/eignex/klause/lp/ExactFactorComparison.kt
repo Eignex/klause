@@ -112,6 +112,20 @@ internal class ExactRowTermPool {
         terms.getOrPut(coefficients) { ExactRowTerms(coefficients) }
 }
 
+internal fun unitDifferenceCoefficients(coefficients: Collection<BigFraction>): Boolean {
+    var positive = false
+    var negative = false
+    for (coefficient in coefficients) {
+        when {
+            coefficient.isZero -> Unit
+            coefficient == BigFraction.ONE && !positive -> positive = true
+            coefficient == BigFraction.MINUS_ONE && !negative -> negative = true
+            else -> return false
+        }
+    }
+    return true
+}
+
 // Booleans are left open: a Boolean term only moves the right-hand side and the activator only picks the
 // operator, so one form serves the row under every assignment.
 internal class ExactRowForm(
@@ -128,6 +142,9 @@ internal class ExactRowForm(
     private val fixedComparison = if (booleanLiterals.isEmpty()) {
         ExactComparison(terms, rhs, relation, strict, hasReals, ordered)
     } else null
+
+    fun hasIntegralUnitDifferenceBounds(): Boolean = rhs.den == BIG_ONE &&
+        booleanCoefficients.all { it.den == BIG_ONE } && unitDifferenceCoefficients(terms.values)
 
     fun sameNumericInputs(previous: List<BigFraction>, current: List<BigFraction>, visit: () -> Boolean): Boolean =
         terms.keys.all { visit() && previous[it] == current[it] }

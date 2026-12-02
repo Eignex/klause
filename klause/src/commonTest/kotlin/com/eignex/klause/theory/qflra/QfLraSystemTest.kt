@@ -581,6 +581,50 @@ class QfLraSystemTest {
     }
 
     @Test
+    fun `integral unit difference rows should admit a strict witness without a margin column`() {
+        val factors = arrayOf<Factor>(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, true),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0, true),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.LE, 1.0, true),
+        )
+        val source = source().withFactors(factors)
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            val system = LiveQfLraSystem(source, lp, strictMargin = true, closedRealDifferenceBounds = true)
+            assertTrue(system.install())
+            for (factor in factors) {
+                val comparison = factor.linearRows.single().exactForm(2).comparison(true) { false }
+                assertTrue(system.assertComparison(comparison, null, axiom))
+            }
+
+            val point = assertNotNull(assertNotNull(lp.solve()).exactPrimal)
+
+            assertEquals(2, system.pointColumns)
+            assertTrue(BigFraction.ZERO < point[0] && point[0] < point[1] && point[1] < BigFraction.ONE)
+        }
+    }
+
+    @Test
+    fun `fractional difference thresholds should permit a narrower strict interval`() {
+        val factors = arrayOf<Factor>(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, true),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.125, true),
+        )
+        val source = source().withFactors(factors)
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            val system = LiveQfLraSystem(source, lp, strictMargin = true, closedRealDifferenceBounds = true)
+            assertTrue(system.install())
+            for (factor in factors) {
+                val comparison = factor.linearRows.single().exactForm(2).comparison(true) { false }
+                assertTrue(system.assertComparison(comparison, null, axiom))
+            }
+
+            val point = assertNotNull(assertNotNull(lp.solve()).exactPrimal)
+
+            assertTrue(point[0] > BigFraction.ZERO && point[0] < BigFraction.ofLong(8).reciprocal())
+        }
+    }
+
+    @Test
     fun `a strict row should strengthen an equal nonstrict bound on either side`() {
         for (upper in listOf(false, true)) {
             LpPropagator(object : LpSearchPolicy {}).use { lp ->

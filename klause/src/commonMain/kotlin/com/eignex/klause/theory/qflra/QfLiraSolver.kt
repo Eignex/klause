@@ -337,8 +337,12 @@ class ExactLiraSearchComponent internal constructor(
         )
     }
     private val lp: LpPropagator by lpDelegate
+    private var closedRealDifferenceBounds = false
     private val systemDelegate = lazy {
-        LiveQfLraSystem(model, lp, exactForms, strictMargin = model.numIntVars == 0, preparationStop = lpStop)
+        LiveQfLraSystem(
+            model, lp, exactForms, strictMargin = model.numIntVars == 0, preparationStop = lpStop,
+            closedRealDifferenceBounds = closedRealDifferenceBounds,
+        )
     }
     private val system by systemDelegate
 
@@ -395,6 +399,11 @@ class ExactLiraSearchComponent internal constructor(
         completeTraversalObserved = true
         smtStats?.observeCompleteSearchBooleans(bools.size, unassignedBooleans)
         observeCompleteStage("OPENING")
+    }
+
+    internal fun useClosedRealDifferenceBounds() {
+        check(context == null && !systemDelegate.isInitialized() && model.numIntVars == 0)
+        closedRealDifferenceBounds = true
     }
 
     internal fun deferAlternatePartialNumericalChecks() {
@@ -1424,7 +1433,10 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun installSource(): Boolean {
         if (sourceInstalled) return true
-        return system.install().also { sourceInstalled = it }
+        return system.install().also { installed ->
+            sourceInstalled = installed
+            if (installed && system.usesDifferenceSpacing) observeCompleteStage("STRICT_DIFFERENCE_SPACING")
+        }
     }
 
     private fun assertSource(context: SearchContext): Boolean {

@@ -38,7 +38,16 @@ normalized multi-column term gets one slack column defined by an equality row, s
 every asserted atom becomes a bound on a single column, and asserting or retracting
 an atom only moves a bound.
 
-Pure-real feasibility retains a private margin column `e` in `[0, 1]` and minimizes
+A closed pure-real search over unit difference rows with integral thresholds can
+tighten each strict side by a common positive dyadic spacing. A spacing whose
+reciprocal exceeds the number of real coordinates permits ordering the distinct
+fractional parts, including the zero anchor, while keeping their integer parts.
+This preserves each integral weak side and separates each strict side by at least
+the spacing. Boolean choices retain integral thresholds, and each asserted side
+keeps its original premise. The LP solves the tightened bounds on the existing
+slack columns and certifies source witnesses and conflicts.
+
+Other pure-real feasibility retains a private margin column `e` in `[0, 1]` and minimizes
 `-e`. Each strict side `t < b` also asserts the closed side `t + e <= b`; the
 original strict bound stays available to explained interval deductions. A finite
 strict system has an interior point exactly when a common positive margin exists.
