@@ -524,11 +524,11 @@ class SearchSession(
         conflictResolver = null
         conflictOwner = null
         for (component in components) {
-            val check = measureAdvance(component, "theoryCheck", "clauseCheck") { component.check(this) }
-            when (check) {
+            val result = measureAdvance(component, "theoryCheck", "clauseCheck") { component.check(this) }
+            when (result) {
                 ComponentCheck.Feasible -> Unit
 
-                is ComponentCheck.Infeasible -> return check
+                is ComponentCheck.Infeasible -> return result
 
                 ComponentCheck.Paused -> return result
 
