@@ -694,8 +694,7 @@ private fun FiniteExecutionRequest.admitsAutomaticIntegerRows(
         preparedPlan.sourceRealCount != 0
     ) return false
     val options = executionOptions.reader()
-    if (options[ExecutionOption.integerRowLearning] != null || options[ExecutionOption.integerRowAdmission] != null ||
-        options[ExecutionOption.integerRowReuse] != null
+    if (options[ExecutionOption.integerRowLearning] != null || options[ExecutionOption.integerRowReuse] != null
     ) return false
     val source = preparedPlan.sourceModel ?: return false
     return source.factors.isNotEmpty() && source.factors.all { it is Linear || it is ExactLinear }
