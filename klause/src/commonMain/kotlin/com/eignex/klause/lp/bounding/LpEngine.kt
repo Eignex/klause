@@ -1288,8 +1288,10 @@ internal class LpEngine(
             if (expensiveRetainedRootOwner !== owner) return
         }
         noteNodeOverhead(1L + state.assertionView.size)
-        settledRetainedRoot = SettledRetainedRoot(owner, cutoff, fixingCutoff.toBits(), objectiveVar, objectiveAscending,
-            hasIncumbent, state.baseModel, state.rows, state.assertionView)
+        settledRetainedRoot = SettledRetainedRoot(
+            owner, cutoff, fixingCutoff.toBits(), objectiveVar, objectiveAscending, hasIncumbent,
+            state.baseModel, state.rows, state.assertionView,
+        )
     }
 
     private fun fundsComponentOffers(session: PropagationSession): Boolean =
