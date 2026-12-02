@@ -1167,6 +1167,13 @@ internal class LpEngine(
         return x
     }
     private var lpCheckCounter = 0
+    private var traceNodeCheck = 0L
+    private var tracePaidConsultations = 0L
+
+    internal fun traceNodeIncumbent(session: PropagationSession, value: Double) {
+        println("c lp-inc-work incumbent $traceNodeCheck ${session.work} ${session.decisionLevel} " +
+            "$value $tracePaidConsultations ${totalSolveWork()}")
+    }
 
     // The count-based lpLadder needs a warmup window of solves to demote, so it cannot shed an LP whose
     // single solve spends the whole budget. The cumulative work allowance can; each solve is capped at what
@@ -1983,6 +1990,7 @@ internal class LpEngine(
             if (lpEffortGovernor.allowanceSpent) return false
             if (rootBoundHandedOff && session.decisionLevel == 0) return false
             if (sparseTrialActive && session.decisionLevel == 0 && retainedRootCumulativeWork() <= 0L) return false
+            traceNodeCheck++
             lpEffortGovernor.observeNode()
             val usesNodeCredit = !params.lpPlan.realResidual && !sparseTrialActive
             if (usesNodeCredit) {
@@ -2012,6 +2020,11 @@ internal class LpEngine(
                 null
             }
             nodeWorkStoppedAfterProgress = false
+            val traceBefore = totalSolveWork()
+            val traceOverhead = totalOverheadOps
+            val traceNative = session.work
+            val traceHadOffer = rootWithoutComponentBasis != null
+            val traceHadCredit = nodeQueryFunding.available
             val outcome = try {
                 lpBoundAndFix(
                     lpRelaxerL,
@@ -2031,6 +2044,13 @@ internal class LpEngine(
                     nodeQueryFunding.observeWork(totalSolveWork())
                 }
             }
+            if (!outcome.queryDeferred) tracePaidConsultations++
+            val traceUsedOffer = traceHadOffer && rootWithoutComponentBasis == null
+            println("c lp-inc-work query $traceNodeCheck $traceNative $depth $effectiveBound " +
+                "$traceHadCredit $traceUsedOffer ${totalSolveWork() - traceBefore} " +
+                "${totalOverheadOps - traceOverhead} ${propagator.lastMetrics.pivots} " +
+                "${propagator.componentOwnerIdentity != null} ${outcome.queryDeferred} ${outcome.prune} " +
+                "${outcome.basis != null} ${session.work}")
             if (outcome.queryDeferred) {
                 pendingSolveOps = 0L
                 return false
