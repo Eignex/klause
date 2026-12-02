@@ -1272,9 +1272,11 @@ internal class LpEngine(
         val owner = automaticNodeComponentOwner(session) ?: return
         val state = model.exactState?.takeIf { it.depth == 0 } ?: return
         if (state !== propagator.state || propagator.floatPaused || params.cancellation()) return
+        val hasIncumbent = hasComponentHintIncumbent()
+        if (!hasIncumbent && !nodeQueryFunding.spendsWarmupBudget(pendingSolveOps)) return
         noteNodeOverhead(1L + state.assertionView.size)
         settledRetainedRoot = SettledRetainedRoot(owner, cutoff, fixingCutoff.toBits(), objectiveVar, objectiveAscending,
-            hasComponentHintIncumbent(), state.baseModel, state.rows, state.assertionView)
+            hasIncumbent, state.baseModel, state.rows, state.assertionView)
     }
 
     private fun fundsComponentOffers(session: PropagationSession): Boolean =

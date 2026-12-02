@@ -10,6 +10,8 @@ internal class LpNodeQueryFunding(private val opsPerNode: Long, warmup: Int) {
 
     val available: Boolean get() = opsPerNode <= 0L || credit > 0L
 
+    fun spendsWarmupBudget(work: Long): Boolean = capacity > 0L && work >= capacity
+
     fun observeWork(totalWork: Long, funding: LpNodeQueryFunding = this) {
         if (opsPerNode <= 0L) return
         val previous = observedWork
