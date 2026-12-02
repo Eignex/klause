@@ -554,6 +554,7 @@ internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): Str
             "selected=${e.selected}${e.role?.let { role -> " role=$role" }.orEmpty()} " +
             "${e.requirements} declines=${e.declines}"
         is SearchEvent.PortfolioDiagnostic -> "portfolio ${e.event}"
+        is SearchEvent.FiniteChildTrace -> "finite-child-trace$who ${e.row}"
         is SearchEvent.CompanionComparison -> "companion $e"
     }
 }

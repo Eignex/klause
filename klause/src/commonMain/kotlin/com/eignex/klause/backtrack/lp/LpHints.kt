@@ -23,9 +23,13 @@ internal class LpHints(
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
     automaticChildOrder: Boolean = false,
+    traceChildren: Boolean = false,
 ) : LpHintSink {
     private val collect = (directionalGains || automaticChildOrder) && numIntVars.toLong() + numBoolVars <= 8192L
-    private val history = LpDirectionalHistory(observe, charge = charge, indexCandidates = directionalGains)
+    val childTrace: List<String> get() = traceRows.orEmpty()
+    private val traceRows = if (traceChildren && automaticChildOrder) ArrayList<String>() else null
+    private val history = LpDirectionalHistory(observe, charge = charge, indexCandidates = directionalGains,
+        trace = traceRows?.let { rows -> { row -> rows.add(row); Unit } })
     private val passiveChoice = if (collect && directionalGains) LpPassiveVariableChoice(applyAdvice, observe, charge)
     else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge,
@@ -165,10 +169,10 @@ internal class LpHints(
             charge(2L)
             passiveChoice.commit(decision) { !cancelled() && passivePointCurrent() }
         }
-        passiveValues?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
+        val changed = passiveValues?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() } == true
         passiveCollection?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
         if (collect && scopeModel != null) {
-            history.commit(decision, depth)
+            history.commit(decision, depth, changed, cutoff - scopeConstant.toDouble())
         }
     }
 

@@ -700,7 +700,8 @@ internal class ResumableMinimize(
             lpHints = LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice,
-                automaticChildOrder = params.lpAutomaticChildOrder && lpEngine.params.lpPlan.bounding)
+                automaticChildOrder = params.lpAutomaticChildOrder && lpEngine.params.lpPlan.bounding,
+                traceChildren = params.onEvent != null)
         }
         lpEngine.lpHints = lpHints
         yield(Unit)
@@ -899,6 +900,7 @@ internal class ResumableMinimize(
         installation = null
         lpHints?.resetHistory()
         resources.close()
+        lpHints?.childTrace?.forEach { params.onEvent?.invoke(SearchEvent.FiniteChildTrace(it)) }
     }
 
     // A lazy sequence can be abandoned while suspended, so it must not carry native factors across a yield.
