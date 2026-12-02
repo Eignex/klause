@@ -78,9 +78,11 @@ internal object ConflictDirectedEgoutProfile {
         Refutation("conflict-directed"),
         Nearest("bound-directed"),
         Predicted("predicted-objective"),
-        SeededPrediction("initial-binary-projection");
+        SeededPrediction("initial-binary-projection"),
+        BinaryCandidates("binary-candidates");
 
-        val ranksObjective: Boolean get() = this == Predicted || this == SeededPrediction
+        val ranksObjective: Boolean get() = this == Predicted || seedsProjection
+        val seedsProjection: Boolean get() = this == SeededPrediction || this == BinaryCandidates
     }
 
     @JvmStatic
@@ -91,6 +93,7 @@ internal object ConflictDirectedEgoutProfile {
             "objective-bound" -> listOf(Strategy.Traversal, Strategy.Nearest)
             "predicted-objective" -> listOf(Strategy.Nearest, Strategy.Predicted)
             "initial-binary-projection" -> listOf(Strategy.Predicted, Strategy.SeededPrediction)
+            "binary-candidates" -> listOf(Strategy.SeededPrediction, Strategy.BinaryCandidates)
             else -> error("unknown replay strategy")
         }
         configureLabPaths()
@@ -212,11 +215,8 @@ internal object ConflictDirectedEgoutProfile {
         fun run(repeat: Int, strategy: Strategy, suppliedPose: String? = null): String {
             val started = System.nanoTime()
             funding.grant(funding.remainingWork)
-            if (strategy == Strategy.SeededPrediction) {
-                val projected = InitialBinaryProjection(target, checking) { work, allocation ->
-                    budget.observe(preparation = work)
-                    funding.charge(0, allocation)
-                }.project()
+            if (strategy.seedsProjection) {
+                val projected = InitialBinaryProjection(target, checking, ::chargePreparation).project()
                 for ((name, row) in projected) {
                     nextRows[name] = SourcePremise(row)
                 }
@@ -258,9 +258,14 @@ internal object ConflictDirectedEgoutProfile {
         private fun recover(authority: LinearAuthority, suppliedPose: String?, strategy: Strategy) {
             val objectiveBound = strategy != Strategy.Refutation
             var pose = suppliedPose ?: CENTER
+            val tried = hashSetOf<String>()
             val maximum = if (suppliedPose == null) MAX_POSES else 1
             repeat(maximum) { round ->
                 if (checking()) return
+                if (!tried.add(pose)) {
+                    disposition = "duplicate-pose"
+                    return
+                }
                 val pins = binary.associateWith { BigFraction.ofLong(pose[it.id].digitToInt().toLong()) }
                 val fixed = SourceCondition(lower = pins, upper = pins)
                 val recourse = if (objectiveBound) base else target
@@ -287,9 +292,23 @@ internal object ConflictDirectedEgoutProfile {
                 if (round + 1 == maximum || checking()) return
                 if (strategy.ranksObjective && proof.derivation is LinearPinnedObjective) estimate(round, cut)
                 val ranked = strategy.ranksObjective && leastEstimate != null
-                val choice = search(master(round, ranked), null, seekBetter = ranked) ?: return
-                pose = choice.ints.joinToString("")
+                pose = if (strategy == Strategy.BinaryCandidates) {
+                    val search = ProjectedBinarySearch(CENTER, 6, nextRows.values.map { it.inequality },
+                        estimates.values.map { it.inequality }, checking, ::chargePreparation)
+                    search.next(1 + (round + 1) % 6, tried) ?: run {
+                        disposition = "no-binary-proposal"
+                        return
+                    }
+                } else {
+                    val choice = search(master(round, ranked), null, seekBetter = ranked) ?: return
+                    choice.ints.joinToString("")
+                }
             }
+        }
+
+        private fun chargePreparation(work: Long, allocation: Long) {
+            budget.observe(preparation = work)
+            funding.charge(0, allocation)
         }
 
         private fun estimate(round: Int, cut: SourceInequality) {
