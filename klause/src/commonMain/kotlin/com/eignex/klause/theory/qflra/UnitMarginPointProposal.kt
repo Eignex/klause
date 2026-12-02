@@ -52,6 +52,7 @@ internal class UnitMarginPointProposal(private val stop: ExecutionControl) : Aut
         observe("ATTEMPTS", 1L)
         val start = monotonicNanos()
         var accepted = false
+        var stage = "LAYOUT"
         try {
             val current = layout?.takeIf {
                 it.revision == source.matrixRevision && it.destination.size == source.model.m
@@ -60,9 +61,11 @@ internal class UnitMarginPointProposal(private val stop: ExecutionControl) : Aut
                 layout = it
                 observe("LAYOUTS", 1L)
             } ?: return null
+            stage = "BOUNDS"
             val columns = projectedBounds(source, current, margin, budget) ?: return null
             val projected = LpExactState(current.base.withBoundColumns(columns))
             if (budget()) return null
+            stage = "PREPARATION"
             val owner = current.owner
             val preparedBefore = owner.metrics.preparationWork
             val ready = try {
@@ -74,6 +77,7 @@ internal class UnitMarginPointProposal(private val stop: ExecutionControl) : Aut
                 budget.charge(preparation)
             }
             if (!ready || budget()) return null
+            stage = "NUMERICAL"
             val result = try {
                 owner.solveFloat(
                     token = numericalStop,
@@ -81,7 +85,10 @@ internal class UnitMarginPointProposal(private val stop: ExecutionControl) : Aut
                 )?.second
             } finally {
                 budget.charge(saturatedAdd(owner.lastMetrics.workOps, owner.lastMetrics.preparationOps))
-            } ?: return null
+            }
+            observe("FLOAT_" + (owner.lastFloatTermination?.name ?: "NONE"), 1L)
+            if (result == null) return null
+            stage = "CANDIDATE"
             if (budget() || result.primal.size != margin) return null
             val point = ArrayList<BigFraction>(margin + 1)
             for (value in result.primal) {
@@ -92,11 +99,16 @@ internal class UnitMarginPointProposal(private val stop: ExecutionControl) : Aut
                 point += BigFraction.ofLong(value.roundToLong())
             }
             point += BigFraction.ONE
+            stage = "EXACT_CHECK"
             if (!accepts(point, budget) || budget()) return null
             accepted = true
             return point
         } finally {
             observe(if (accepted) "HITS" else "FALLBACKS", 1L)
+            if (!accepted) {
+                observe("DECLINE_" + stage, 1L)
+                if (budget.limitReached) observe("LIMIT_" + stage, 1L)
+            }
             observe(if (accepted) "HIT_NANOS" else "FALLBACK_NANOS", monotonicNanos() - start)
             observe("WORK", budget.spent)
         }
