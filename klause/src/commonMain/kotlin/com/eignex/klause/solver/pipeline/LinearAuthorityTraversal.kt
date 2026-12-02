@@ -82,6 +82,7 @@ internal class LinearAuthorityTraversal(
     private val useSourceGap: Boolean = true,
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
+    private val capacityBranchAllowNearOpen: Boolean = false,
     private val preferCapacityClosure: ((SourceCoordinate) -> Boolean)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
@@ -594,7 +595,9 @@ internal class LinearAuthorityTraversal(
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition)
             if (preferCapacityClosure != null && selected.second.isZero && current.capacityClosures < 2) {
                 val value = result.fractional.firstOrNull { it.first == selected.first }?.second
-                current.canPreferCapacityClosure = value != null && value + value <= BigFraction.ONE
+                val nearZero = value != null && value + value <= BigFraction.ONE
+                if (value != null && !nearZero) observe("numericalCapacityNearOpenSplits")
+                current.canPreferCapacityClosure = value != null && (nearZero || capacityBranchAllowNearOpen)
             }
             observe("numericalFractionalSplits")
             return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))

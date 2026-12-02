@@ -649,6 +649,7 @@ internal class JointLinearRepair(
                 feedbackRequest = if (refutationGuidance) LinearAuthorityFeedbackRequest(refutation = true) else null,
                 useSourceGap = false, guideIncumbent = seed != null,
                 capacityBranchGuidance = guideCapacityClosures && seed != null,
+                capacityBranchAllowNearOpen = true,
                 observeExternalIncumbents = observeExternalIncumbents)
             val freed = (sourceIntegers?.size ?: model.numIntVars) - pinnedIntegers
             queryFreedIntegers = freed
