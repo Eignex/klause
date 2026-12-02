@@ -1,6 +1,8 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.solver.ResumableSearch
+import com.eignex.klause.solver.SliceWorkAccounting
+import com.eignex.klause.solver.SliceWorkParts
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -13,6 +15,25 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
 class PortfolioDiagnosticsTest {
+    @Test
+    fun `first LP slice reports work through the owning session`() {
+        var countedWork = 0L
+        val source = TrackingResumableSearch(null, onRun = { countedWork = 2L })
+        val handle = object : ResumableSearch by source, SliceWorkAccounting {
+            override val work: Long get() = countedWork
+            override val repaidWork: Long get() = 0L
+            override fun workParts() = SliceWorkParts(countedWork, 0L, 0L, 0L, null)
+        }
+        val trace = mutableListOf<PortfolioEvent>()
+
+        Portfolio.thompson(listOf(trackingWorker("bt/lp-default", 0, handle)), baseSliceWork = 2,
+            diagnostics = PortfolioDiagnostics(2, onEvent = trace::add)).use {
+            it.minimize(ExecutionControl.Never)
+        }
+
+        assertEquals(2L, trace.filterIsInstance<PortfolioEvent.FirstLpSlice>().single().work)
+    }
+
     @Test
     fun `charged coverage should ignore different arm durations`() {
         val traces = listOf(1L, 10_000L).map { duration ->
