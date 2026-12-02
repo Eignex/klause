@@ -451,9 +451,10 @@ constructing integer discovery state. A box reduction whose degree already cover
 every coefficient and needs no rounding retains its normalized row without rebuilding
 term storage.
 
-Each combination must remain conflicting. A retained row must propagate against the
-session's historical domains at its first-UIP clause's native backjump and at the
-mapped shared target, preserving clausal backjump selection. The raw assertion target
+Each combination must remain conflicting. An unchanged combination keeps its
+checked conflict against the live domains through box reduction. A retained row
+must propagate against the session's historical domains at the native first-UIP
+backjump and mapped shared target, preserving clausal backjump selection. The raw assertion target
 must have been a member of its historical domain: a later carve cannot remove that
 earlier membership, and a historical hole cannot supply a raw bound assertion.
 Foreign unavailable bound premises keep clause analysis. A retained row suppresses a
