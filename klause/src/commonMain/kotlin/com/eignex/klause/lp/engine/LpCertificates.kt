@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.exact.BigRationalConflict
 import com.eignex.klause.simplex.exact.ExactSimplexBound
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
@@ -182,30 +183,41 @@ internal class CheckedStateFarkas(
 internal fun exactStateConflict(model: LpModel, candidate: DoubleArray, scans: LpScanCount): CheckedStateFarkas? {
     val state = model.exactState ?: return null
     if (!model.finiteExactInput() || candidate.size != model.m || candidate.any { !it.isFinite() }) return null
-    val candidates = listOfNotNull(reconstructIntegerVector(candidate), roundDuals(model, candidate)?.mult)
-    for (integers in candidates) {
-        for (sign in listOf(BigFraction.ONE, BigFraction.MINUS_ONE)) {
-            val y = integers.map { BigFraction.ofLong(it) * sign }
-            // Reserve a full-model scan for the dense candidate as well as its exact bound-side check.
-            scans.scan()
-            val rows = ArrayList<Int>()
-            var rhs = BigFraction.ZERO
-            for (row in y.indices) {
-                val multiplier = y[row]
-                if (multiplier.isZero) continue
-                rows += row
-                rhs += multiplier * model.exactRhs(row)
+    val conflict = reconstructIntegerVector(candidate)?.let { model.checkStateFarkas(it, scans) }
+        ?: roundDuals(model, candidate)?.let { model.checkStateFarkas(it.mult, scans) }
+    return conflict?.let { CheckedStateFarkas(it, state) }
+}
+
+private fun LpModel.checkStateFarkas(integers: LongArray, scans: LpScanCount): BigRationalConflict? {
+    val multipliers = Array(m) { BigFraction.ZERO }
+    val support = IntArrayList()
+    var rhs = BigFraction.ZERO
+    for (row in integers.indices) {
+        val value = integers[row]
+        if (value == 0L) continue
+        val multiplier = BigFraction.ofLong(value)
+        multipliers[row] = multiplier
+        support.add(row)
+        rhs += multiplier * exactRhs(row)
+    }
+
+    val rows = support.toIntArray()
+    val sides = ArrayList<ExactSimplexBound>()
+    for (orientation in 0..1) {
+        if (orientation == 1) {
+            for (row in rows) multipliers[row] = multipliers[row].negated()
+            rhs = rhs.negated()
+            sides.clear()
+        }
+        // Each candidate orientation is charged for its preparation and exact bound-side check.
+        scans.scan()
+        scans.scan()
+        if (contradictsExactBox(multipliers, rhs, rows) { column, upper ->
+                sides += ExactSimplexBound(column, upper)
+                true
             }
-            val sides = ArrayList<ExactSimplexBound>()
-            scans.scan()
-            if (model.contradictsExactBox(y, rhs) { column, upper ->
-                    sides += ExactSimplexBound(column, upper)
-                    true
-                }
-            ) {
-                val conflict = BigRationalConflict(rows.toIntArray(), rows.map { y[it] }, sides)
-                return CheckedStateFarkas(conflict, state)
-            }
+        ) {
+            return BigRationalConflict(rows, rows.map { multipliers[it] }, sides)
         }
     }
     return null
@@ -236,7 +248,7 @@ internal fun sourceFarkasValid(model: LpModel, ray: LongArray): Boolean {
 
 internal fun checkedLpConflict(model: LpModel, conflict: BigRationalConflict): Boolean {
     if (!model.finiteExactInput() || conflict.rows.size != conflict.multipliers.size) return false
-    val multipliers = MutableList(model.m) { BigFraction.ZERO }
+    val multipliers = Array(model.m) { BigFraction.ZERO }
     var rhs = BigFraction.ZERO
     for (entry in conflict.rows.indices) {
         val row = conflict.rows[entry]
@@ -257,17 +269,25 @@ internal fun checkedLpConflict(model: LpModel, conflict: BigRationalConflict): B
 }
 
 private inline fun LpModel.contradictsExactBox(
-    multipliers: List<BigFraction>,
+    multipliers: Array<BigFraction>,
     rhs: BigFraction,
+    supportRows: IntArray? = null,
     cite: (column: Int, upper: Boolean) -> Boolean,
 ): Boolean {
     var minimum = BigFraction.ZERO
     var strict = false
-    for (j in 0 until numVars) {
-        var coefficient = BigFraction.ZERO
-        forEachRationalColumn(j) { row, a ->
-            val multiplier = multipliers[row]
-            if (!multiplier.isZero) coefficient += multiplier * a
+    // The logical block is the identity, so only rows in the ray's support can cite a logical bound.
+    for (index in 0 until n + (supportRows?.size ?: m)) {
+        val j = if (index < n || supportRows == null) index else slackCol(supportRows[index - n])
+        val coefficient = if (j >= n) {
+            multipliers[j - n]
+        } else {
+            var combined = BigFraction.ZERO
+            forEachRationalColumn(j) { row, a ->
+                val multiplier = multipliers[row]
+                if (!multiplier.isZero) combined += multiplier * a
+            }
+            combined
         }
         val sign = coefficient.signum()
         if (sign == 0) continue
