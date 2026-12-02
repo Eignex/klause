@@ -110,8 +110,9 @@ private object FrozenRectangleRepair : BenchSuite {
     override fun plan(request: BenchRequest): List<BenchCase> {
         val p = request.parameters
         val policy = p.getValue("policy")
-        require(policy in setOf("check-center", "single-release", "adjacent-release", "screen-improve",
+        require(policy in setOf("reference-source", "check-center", "single-release", "adjacent-release", "screen-improve",
             "screen-target", "target-free", "target-held"))
+        val reference = policy == "reference-source"
         p["exact-value-order"]?.let {
             require(policy.startsWith("target-") && it in setOf("random", "compact"))
         }
@@ -122,28 +123,40 @@ private object FrozenRectangleRepair : BenchSuite {
         }
         val wall = p.getValue("timeout-ms").toLong()
         require(wall > 0)
-        if (policy != "check-center" && !policy.startsWith("screen-")) {
+        if (!reference && policy != "check-center" && !policy.startsWith("screen-")) {
             require(p.getValue("work-per-trial").toLong() > 0)
         }
         val source = p.getValue("problem")
+        val suite = if (reference) "mzn-bench" else "rectangle-repair"
+        val referenceIdentity = if (reference) mapOf(
+            "collection" to "mzn-challenge",
+            "family" to source.substringBeforeLast('/'),
+            "category" to "OPTIMIZATION",
+            "sourcePlainSha256" to p.getValue("model-sha"),
+            "sourceDataPlainSha256" to p.getValue("data-sha"),
+            "budgetMs" to wall.toString(),
+        ) else emptyMap()
         return p.getValue("seeds").split(',').map(String::toLong).distinct().map { seed ->
             val key = "$source/$seed/0"
             BenchCase(
-                id = "rectangle-repair/$key",
+                id = "$suite/$key",
                 parameters = p - "seeds" + ("seed" to "$seed"),
                 resources = BenchResources(cpus = 1, memoryMiB = 16_384, timeoutSeconds = wall / 1000 + 600L,
-                    requiredTags = LabSettings.runtimeTags()),
+                    requiredTags = if (reference) emptySet() else LabSettings.runtimeTags()),
                 inputs = inputs,
                 attributes = mapOf(
-                    "suite" to "rectangle-repair", "problem" to source, "seed" to "$seed",
+                    "suite" to suite, "problem" to source, "seed" to "$seed",
                     "repeat" to "0", "pairKey" to key, "comparisonKey" to key,
-                    "recordSchema" to "rectangle-repair-v1", "format" to "MINIZINC",
-                ),
+                    "recordSchema" to if (reference) "solver-v1" else "rectangle-repair-v1", "format" to "MINIZINC",
+                ) + referenceIdentity,
             )
         }
     }
 
     override fun run(case: BenchCase, context: BenchContext): BenchResult {
+        require(case.parameters.getValue("policy") != "reference-source") {
+            "Reference sources run through the lab reference backend"
+        }
         LabInputs.verify(case, context)
         val p = case.parameters
         val out = context.outputDirectory.toFile().apply { mkdirs() }
