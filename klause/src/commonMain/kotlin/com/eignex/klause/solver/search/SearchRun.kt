@@ -85,7 +85,9 @@ class SearchRun internal constructor(
     }
 
     /** Advance until the next model or terminal verdict. */
-    fun next(): SearchRunEvent {
+    fun next(): SearchRunEvent = session.observeDecisionPhase("runNext") { nextWithin() }
+
+    private fun nextWithin(): SearchRunEvent {
         if (!retryingLeaves) {
             val event = advance()
             if (!coverageComplete || leafRetries?.pending != true) return event
@@ -262,7 +264,9 @@ class SearchRun internal constructor(
                 }
                 cancellationPoller.rearm()
             }
-            when (val node = if (pendingCheck) SearchNodeDisposition.Expand else nodePolicy.beforeBranch(session)) {
+            val disposition = if (pendingCheck) SearchNodeDisposition.Expand else
+                session.observeDecisionPhase("nodePolicy") { nodePolicy.beforeBranch(session) }
+            when (val node = disposition) {
                 SearchNodeDisposition.Expand -> Unit
 
                 SearchNodeDisposition.Prune -> {
@@ -468,7 +472,10 @@ class SearchRun internal constructor(
             ?: finish(SearchRunEvent.Indeterminate.Cancelled)
     }
 
-    private fun alternatives(): Alternatives {
+    private fun alternatives(): Alternatives =
+        session.observeDecisionPhase("selectAlternatives") { alternativesWithin() }
+
+    private fun alternativesWithin(): Alternatives {
         val decisions = if (branchSources == null) {
             booleanBranching.alternatives(session) ?: session.branchAlternatives()
         } else {
@@ -477,7 +484,9 @@ class SearchRun internal constructor(
         return if (decisions == null) Alternatives.Leaf else Alternatives.Branch(decisions)
     }
 
-    private fun advanceFrame(): Advance {
+    private fun advanceFrame(): Advance = session.observeDecisionPhase("advanceFrame") { advanceFrameWithin() }
+
+    private fun advanceFrameWithin(): Advance {
         val frame = frames.last()
         while (frame.next < frame.decisions.size) {
             if (pauseBeforeDecision()) {

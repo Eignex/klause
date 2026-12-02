@@ -194,6 +194,14 @@ class SearchSession(
         literal: Int,
         explanation: SearchExplanation?,
         publishedTheory: Boolean = false,
+    ): ComponentResult = observeDecisionPhase("assignImplied") {
+        assignImpliedWithin(literal, explanation, publishedTheory)
+    }
+
+    private fun assignImpliedWithin(
+        literal: Int,
+        explanation: SearchExplanation?,
+        publishedTheory: Boolean,
     ): ComponentResult {
         if (!acceptsLiteral(literal)) return ComponentResult.Indeterminate
         val reason = namedExplanation(explanation)
@@ -277,6 +285,9 @@ class SearchSession(
 
     private var advanceCensus: SearchRootCensus? = null
 
+    internal inline fun <T> observeDecisionPhase(name: String, action: () -> T): T =
+        advanceCensus.measure(name, action)
+
     internal fun <T> observeSearchAdvance(action: () -> T): T {
         val probe = SearchRootCensus {}
         advanceCensus = probe
@@ -355,7 +366,10 @@ class SearchSession(
 
     internal fun lastPushCreatedLevel(): Boolean = lastPushCreatedLevel
 
-    private fun recordAndDispatch(decision: SearchDecision, source: SearchComponent?): ComponentResult {
+    private fun recordAndDispatch(decision: SearchDecision, source: SearchComponent?): ComponentResult =
+        observeDecisionPhase("recordAndDispatch") { recordAndDispatchWithin(decision, source) }
+
+    private fun recordAndDispatchWithin(decision: SearchDecision, source: SearchComponent?): ComponentResult {
         conflictResolver = null
         conflictOwner = null
         if (atoms != null) {
@@ -469,7 +483,9 @@ class SearchSession(
     }
 
     /** Run all components until each has observed the current shared state once. */
-    fun propagate(): ComponentResult {
+    fun propagate(): ComponentResult = observeDecisionPhase("propagateTotal") { propagateWithin() }
+
+    private fun propagateWithin(): ComponentResult {
         val probe = rootCensus
         while (true) {
             if (probe != null) probe.rounds++
