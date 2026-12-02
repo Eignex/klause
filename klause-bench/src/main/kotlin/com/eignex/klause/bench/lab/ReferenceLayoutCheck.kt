@@ -12,7 +12,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 private const val REFERENCE_OUTPUT_LIMIT = 16 * 1024 * 1024
-private val solutionSeparator = Regex("(?m)^----------[ \\t]*$")
+private val solutionSeparator = Regex("(?m)^[ \\t]*----------[ \\t]*$")
 private val assignment = Regex("^\\s*[A-Za-z_][A-Za-z_0-9]*\\s*=")
 private val sourceObjective = Regex("(?m)^_objective\\s*=\\s*(-?\\d+);\\s*$")
 
