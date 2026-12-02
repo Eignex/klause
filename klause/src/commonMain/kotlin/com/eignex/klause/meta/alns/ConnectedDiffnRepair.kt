@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.RepairSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
@@ -141,7 +142,12 @@ internal class ConnectedDiffnRepair(
 
     private fun open(): RepairSearch {
         val preset = BacktrackPresets.conflictDriven(randomSeed = params.randomSeed)
-        return source.openRepair(objective, preset.copy(
+        val observedSource = params.onEvent?.let { emit ->
+            BacktrackSolver(source.problem, source.lpSolveContext.copy(onQuery = { query ->
+                emit(SearchEvent.ConnectedDiffnNumericalTrace(query.route.name, query.workLimit, query.retained))
+            }))
+        } ?: source
+        return observedSource.openRepair(objective, preset.copy(
             lpConfig = lp,
             lpPlan = preset.lpPlan.copy(lbTreeSearch = true),
             nodeBudget = decisions,

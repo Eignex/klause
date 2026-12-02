@@ -235,8 +235,8 @@ internal class Alns(
         private var connectedWorkRemainder = 0L
         private val connected = connectedRepairLp?.let { lp ->
             val solver = backtrack as? BacktrackSolver ?: return@let null
-            val params = backtrackParams ?: return@let null
-            ConnectedDiffnRepair(solver, objective, params, lp)
+            val repairParams = backtrackParams ?: return@let null
+            ConnectedDiffnRepair(solver, objective, repairParams.copy(onEvent = params.onEvent), lp)
         }
         private var tracedRepair: RepairTrace.Attempt? = null
         private var repairOpened = false

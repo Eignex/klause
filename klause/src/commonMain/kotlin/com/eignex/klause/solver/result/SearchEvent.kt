@@ -12,6 +12,8 @@ import com.eignex.klause.solver.search.SearchStopCause
  * thread: keep them cheap and non-blocking, and don't touch engine state from them.
  */
 sealed interface SearchEvent {
+    data class ConnectedDiffnNumericalTrace(val route: String, val workLimit: Long, val retained: Boolean) : SearchEvent
+
     data class ConnectedDiffnRootTrace(
         val phase: String,
         val netWork: Long,
