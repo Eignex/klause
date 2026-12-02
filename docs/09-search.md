@@ -409,9 +409,11 @@ Index growth, visits and reclamation charge the LP allowance. Reset invalidates 
 active visit, and equal scores retain Boolean-before-integer, ascending-ID precedence.
 
 The same recent directional estimates can order the selected variable's two
-existing adjacent alternatives. It visits the lower predicted gain first to seek
-an incumbent, unless a predicted child gain reaches the current objective gap;
-then it visits the higher predicted gain first to seek early pruning.
+existing adjacent alternatives. Each direction projects the range of its two
+recent samples onto the current split. Separated ranges permit visiting the
+lower-gain child first if the higher range stays below the current objective gap,
+or the higher-gain child first if its whole range reaches the gap. Overlapping
+ranges or a higher range that straddles the gap keep ordinary order.
 Predicted gains carry no pruning authority.
 Both directions need two in-age observations; equal or unavailable
 estimates keep ordinary order. Pooled point replay keeps precedence. This consumer

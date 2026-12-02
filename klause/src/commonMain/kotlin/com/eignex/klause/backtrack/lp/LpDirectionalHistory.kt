@@ -2,7 +2,6 @@ package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
-import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.sqrt
 
@@ -235,14 +234,27 @@ internal class LpDirectionalHistory(
 
     fun preferGainDirection(variable: VarRef, value: Double, cutoff: Double = Double.POSITIVE_INFINITY): Boolean? {
         val history = reliable(variable, value) ?: return null
-        val fraction = value - floor(value)
-        val down = history.down.gain * fraction
-        val up = history.up.gain * (1.0 - fraction)
-        if (!down.isFinite() || !up.isFinite() || abs(down - up) <= 1e-9 * maxOf(1.0, down, up)) return null
         val gap = cutoff - objective
         if (gap.isNaN() || gap <= 0.0) return null
-        val preferHighGain = maxOf(down, up) >= gap
-        return if (preferHighGain) up > down else up < down
+        charge(8L)
+        val fraction = value - floor(value)
+        val downLower = history.down.gain * fraction
+        val downUpper = maxOf(history.down.latest, history.down.previous) * fraction
+        val upLower = history.up.gain * (1.0 - fraction)
+        val upUpper = maxOf(history.up.latest, history.up.previous) * (1.0 - fraction)
+        val tolerance = 1e-9 * maxOf(1.0, downUpper, upUpper)
+        val higherUp = when {
+            upLower - downUpper > tolerance -> true
+            downLower - upUpper > tolerance -> false
+            else -> return null.also { observe("PASSIVE_VALUE_RANGES_OVERLAP") }
+        }
+        val higherLower = if (higherUp) upLower else downLower
+        val higherUpper = if (higherUp) upUpper else downUpper
+        return when {
+            higherLower >= gap -> higherUp
+            higherUpper < gap -> !higherUp
+            else -> null.also { observe("PASSIVE_VALUE_CUTOFF_UNCERTAIN") }
+        }
     }
 
     private fun reliable(variable: VarRef, value: Double): Gains? {
