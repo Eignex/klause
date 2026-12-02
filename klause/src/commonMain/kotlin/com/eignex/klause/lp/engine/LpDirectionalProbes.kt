@@ -52,6 +52,7 @@ internal data class LpProbePreflight(
     val siblingProjectionFloor: Long = 0L,
     val remainingChildren: Int = 0,
     val upper: Boolean = false,
+    val checkpointAdmissionWork: Long = 0L,
 )
 
 internal data class LpProbeNumerical(
@@ -364,7 +365,8 @@ internal class LpDirectionalProbes(
             existing != null, preparationStop, if (existing == null) factorPreparation else 0L,
             if (existing == null) factorEntries else 0L, savedSourceWork,
             if (existing == null) parentValuePreparation else 0L,
-            state.minimumProbeBoundWork(), budget.remainingChildren, upper)
+            state.minimumProbeBoundWork(), budget.remainingChildren, upper,
+            checkpointAdmissionWork = if (checkpointReference == null) 0L else matrixEntries + child.numVars)
         if (preparationStop != null) {
             budget.decline = LpProbeDecline.ALLOWANCE
             return null

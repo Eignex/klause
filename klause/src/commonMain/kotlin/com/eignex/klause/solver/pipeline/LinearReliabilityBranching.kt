@@ -559,6 +559,7 @@ internal class LinearReliabilityBranching(
             record(prefix + "SiblingProjectionFloor", it.siblingProjectionFloor)
             record(prefix + "RemainingChildren", it.remainingChildren.toLong())
             record(prefix + "UpperBoundSide", if (it.upper) 1L else 0L)
+            record(prefix + "CheckpointAdmissionWork", it.checkpointAdmissionWork)
             it.stop?.let { stop -> record(prefix + "Preflight" + stop.name, 1L) }
         }
         metrics.numerical?.let {
@@ -580,6 +581,7 @@ internal class LinearReliabilityBranching(
             it.pricingWork.storagePivot?.let { pivot -> record(prefix + "PriceStorageAfterPivots", pivot.toLong()) }
             it.termination?.let { reason -> record(prefix + reason.name, 1L) }
         }
+        record(prefix + "CheckpointTarget", metrics.checkpointTarget)
         metrics.decline?.let { record(prefix + "Declined" + it.name, 1L) }
     }
 
