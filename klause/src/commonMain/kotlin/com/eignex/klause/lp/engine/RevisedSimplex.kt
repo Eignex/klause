@@ -933,7 +933,7 @@ internal class RevisedSimplex(
     private fun spike(q: Int) {
         scatterColumn(q, spikeVec)
         val operation = SimplexBasisOperation.ENTERING_FTRAN
-        val ordinary = spikeVec.count == 0 || useOrdinaryBasisCharge()
+        val ordinary = spikeVec.count == 0 || !hasImportedParentPrices
         if (ordinary) chargeSolve(spikeVec, operation)
         else observations.enteringFtranRequested = basisSolveUnits()
         val solver = solver()

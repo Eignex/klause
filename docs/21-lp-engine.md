@@ -64,8 +64,9 @@ factorization and scaled costs. The entering pass reads the
 finite parent vector. A pivot that carries the vector charges a copy into the
 child workspace before updating prices. The full reduced-cost cache is allocated
 when a later pivot can fund it. A private paired solve can fund later pivotal
-and entering solves by visited factor work when the full-basis estimate exceeds
-its grant. An interrupted solve leaves its right-hand side unpublished. The solve accumulates the objective without its common constant
+solves by visited factor work when the full-basis estimate exceeds
+its grant, and it funds entering solves by visited work after importing parent
+prices. An interrupted solve leaves its right-hand side unpublished. The solve accumulates the objective without its common constant
 while building the optimal result. This avoids a second walk over the same basis
 and seats. A single-sibling query can spend part of its allowance capturing and checking
 duals at a completed dual iteration before the hard work limit. Its exact bound is
