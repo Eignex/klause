@@ -1235,6 +1235,12 @@ internal class LpEngine(
     )
 
     private var settledRetainedRoot: SettledRetainedRoot? = null
+    private var expensiveRetainedRootOwner: Any? = null
+
+    private fun forgetRetainedRoot() {
+        settledRetainedRoot = null
+        expensiveRetainedRootOwner = null
+    }
 
     internal fun deferSettledRetainedRoot(
         session: PropagationSession, model: LpModel, cutoff: Double, objectiveVar: Int, objectiveAscending: Boolean,
@@ -1273,7 +1279,10 @@ internal class LpEngine(
         val state = model.exactState?.takeIf { it.depth == 0 } ?: return
         if (state !== propagator.state || propagator.floatPaused || params.cancellation()) return
         val hasIncumbent = hasComponentHintIncumbent()
-        if (!hasIncumbent && !nodeQueryFunding.spendsWarmupBudget(pendingSolveOps)) return
+        if (!hasIncumbent) {
+            if (nodeQueryFunding.spendsWarmupBudget(pendingSolveOps)) expensiveRetainedRootOwner = owner
+            if (expensiveRetainedRootOwner !== owner) return
+        }
         noteNodeOverhead(1L + state.assertionView.size)
         settledRetainedRoot = SettledRetainedRoot(owner, cutoff, fixingCutoff.toBits(), objectiveVar, objectiveAscending,
             hasIncumbent, state.baseModel, state.rows, state.assertionView)
@@ -1547,7 +1556,7 @@ internal class LpEngine(
         componentGuidanceEvidence.reset()
         componentOffers.resetNativeObservation()
         initialComponentOwner = null
-        settledRetainedRoot = null
+        forgetRetainedRoot()
     }
 
     private var lpBackjump: Learned? = null
@@ -1585,7 +1594,7 @@ internal class LpEngine(
         cpAdapter,
         onEdit = { noteNodeOverhead(it * LpNodeOverhead.EDIT) },
         emptyScopeCharge = ::emptyScopeCharge,
-        onOwnerReleased = { settledRetainedRoot = null },
+        onOwnerReleased = ::forgetRetainedRoot,
         effort = {
             LpEffortProfile(
                 iterations = nodePivotBudget(),
