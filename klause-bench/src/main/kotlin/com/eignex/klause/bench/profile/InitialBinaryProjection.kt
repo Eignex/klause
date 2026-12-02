@@ -10,7 +10,6 @@ import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.div
 import com.eignex.util.numbers.times
 
 internal class InitialBinaryProjection(
@@ -53,7 +52,7 @@ internal class InitialBinaryProjection(
                     if (steps > 64 || stop()) continue
                     val magnitude = if (value > BigFraction.ZERO) value else value.negated()
                     val rhs = (row.inequality.rhs + contribution -
-                        (available[coordinate]?.contribution ?: BigFraction.ZERO)) / magnitude
+                        (available[coordinate]?.contribution ?: BigFraction.ZERO)) * magnitude.reciprocal()
                     val side = Side(coordinate, value > BigFraction.ZERO)
                     if (bounds[side]?.let { it.rhs <= rhs } == true) continue
                     charge(16L * steps, 128L * (eliminated.size + 2))
