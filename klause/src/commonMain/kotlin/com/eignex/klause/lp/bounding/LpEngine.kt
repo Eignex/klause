@@ -1177,7 +1177,7 @@ internal class LpEngine(
         traceLastCredit = credit
         val record = ++traceSupportChecks <= 24 || (changed && traceCreditChanges++ < 12)
         if (record) {
-            println("c lp-support-credit check ${sink.backend.replace(' ', '-')} ${hashCode()} " +
+            println("c lp-support-credit check ${params.lpConfig?.emphasis}:${params.lpPlan.lbTreeSearch}:${params.lpPlan.boundEvery} ${hashCode()} " +
                 "$traceSupportChecks ${session.decisionLevel} ${session.work} " +
                 "${nodeQueryFunding.traceBalance} ${propagator.componentOwnerIdentity != null}")
         }
@@ -2007,7 +2007,7 @@ internal class LpEngine(
             }
             if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
                 sink.lp.observeComponentQueryFundingRestored()
-                println("c lp-support-credit restored ${sink.backend.replace(' ', '-')} ${hashCode()} " +
+                println("c lp-support-credit restored ${params.lpConfig?.emphasis}:${params.lpPlan.lbTreeSearch}:${params.lpPlan.boundEvery} ${hashCode()} " +
                     "$traceSupportChecks ${session.decisionLevel} ${session.work} ${nodeQueryFunding.traceBalance}")
             }
             val traceCheck = traceSupportCheck(session)
@@ -2052,7 +2052,7 @@ internal class LpEngine(
                 }
             }
             if (traceCheck) {
-                println("c lp-support-credit query ${sink.backend.replace(' ', '-')} ${hashCode()} " +
+                println("c lp-support-credit query ${params.lpConfig?.emphasis}:${params.lpPlan.lbTreeSearch}:${params.lpPlan.boundEvery} ${hashCode()} " +
                     "$traceSupportChecks $depth ${session.work} ${nodeQueryFunding.traceBalance} " +
                     "${totalSolveWork() - traceWorkBefore} ${propagator.componentOwnerIdentity != null} " +
                     "${outcome.queryDeferred} ${outcome.prune} ${outcome.basis != null}")
