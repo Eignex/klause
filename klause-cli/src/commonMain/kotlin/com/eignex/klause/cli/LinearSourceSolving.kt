@@ -46,7 +46,7 @@ internal fun solveLinearSource(
         return lastAccepted
     }
     val result = SourceSetup.execute(
-        controls,
+        if (common.verbose) controls.withDiagnosticRootQueryLog(common.diagnostic) else controls,
         SourceExecutionCallbacks(
             onLinearSourceIncumbent = { publish(it) },
             finite = FiniteSolveCallbacks({}, { improvement ->
