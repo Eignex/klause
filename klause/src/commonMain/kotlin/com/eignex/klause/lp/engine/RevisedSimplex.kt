@@ -16,6 +16,7 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.monotonicNanos
 import com.eignex.klause.util.pollStop
 import com.eignex.koblas.DenseVector
 import com.eignex.koblas.SparseMatrix
@@ -23,6 +24,28 @@ import com.eignex.koblas.koblas
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.time.TimeSource
+
+internal class FreeLogicalObservation(val rows: BooleanArray) {
+    val rhs = Operation()
+    val bounds = Operation()
+    val spike = Operation()
+    val pivotal = Operation()
+    val update = Operation()
+    var basicRhsCalls = 0
+    var basicRhsNanos = 0L
+    var basicRhsWork = 0L
+
+    class Operation {
+        var calls = 0
+        var entries = 0L
+        var free = 0L
+        var nanos = 0L
+        var work = 0L
+
+        fun fields(prefix: String): String = "$prefix.calls=$calls $prefix.entries=$entries $prefix.free=$free" +
+            " $prefix.nanos=$nanos $prefix.work=$work"
+    }
+}
 
 // Double-precision guides only; the authoritative bound comes from exact certification of [basis].
 internal class FloatLpResult(
@@ -218,6 +241,25 @@ internal class RevisedSimplex(
     private val basisLifecycle = SimplexBasisLifecycle(m, numVars)
     private val basicVar = basisLifecycle.basicVar
     private val status = basisLifecycle.status
+    var freeLogicalObservation: FreeLogicalObservation? = null
+
+    private fun recordFreeLogicalVector(
+        operation: FreeLogicalObservation.Operation,
+        vector: IndexedVector,
+        started: Long,
+        before: Long,
+        basisCoordinates: Boolean,
+    ) {
+        val observer = requireNotNull(freeLogicalObservation)
+        operation.calls++
+        operation.nanos += monotonicNanos() - started
+        operation.work += work.ops - before
+        operation.entries += vector.count
+        vector.forEachStored { index, _ ->
+            val row = if (basisCoordinates) basicVar[index] - n else index
+            if (row >= 0 && observer.rows[row]) operation.free++
+        }
+    }
 
     // Basis capture cannot recover an imported general status declaration, so it stays off through reuse.
     private var basisCaptureEligible = model.exactState == null
@@ -832,6 +874,9 @@ internal class RevisedSimplex(
         carrier: IndexedVector,
         boundUpdateFtran: Boolean = false,
     ): DoubleArray {
+        val observation = freeLogicalObservation?.let { if (boundUpdateFtran) it.bounds else it.rhs }
+        val started = if (observation == null) 0L else monotonicNanos()
+        val priorWork = work.ops
         requireFiniteRhs(b)
         carrier.scatter(b)
         chargeSolve(carrier, SimplexBasisOperation.DENSE_FTRAN)
@@ -843,7 +888,9 @@ internal class RevisedSimplex(
             boundUpdateFtran,
         )
         sampleSolveQuality(solver, b, carrier, transpose = false)
-        return carrier.gather(out)
+        val values = carrier.gather(out)
+        if (observation != null) recordFreeLogicalVector(observation, carrier, started, priorWork, true)
+        return values
     }
 
     private fun requireFiniteRhs(b: DoubleArray) {
@@ -873,6 +920,9 @@ internal class RevisedSimplex(
 
     // Left exactly as the solver filled it, so [foldPivot] can hand it back without another solve.
     private fun spike(q: Int) {
+        val observation = freeLogicalObservation?.spike
+        val started = if (observation == null) 0L else monotonicNanos()
+        val priorWork = work.ops
         scatterColumn(q, spikeVec)
         chargeSolve(spikeVec, SimplexBasisOperation.ENTERING_FTRAN)
         val solver = solver()
@@ -883,6 +933,7 @@ internal class RevisedSimplex(
             sampleSolveQuality(solver, denseColumn(q), spikeVec, transpose = false, cadenceChecked = true)
         }
         ftranDensity = spikeVec.density
+        if (observation != null) recordFreeLogicalVector(observation, spikeVec, started, priorWork, true)
     }
 
     // Ratio tests choosing by strictly better step, or lowest index under Bland's rule, resolve near-ties in visit
@@ -894,6 +945,9 @@ internal class RevisedSimplex(
 
     // ρ = B⁻ᵀeᵣ, left as the solver filled it.
     private fun pivotalRow(r: Int) {
+        val observation = freeLogicalObservation?.pivotal
+        val started = if (observation == null) 0L else monotonicNanos()
+        val priorWork = work.ops
         pivotEtaVec.unit(r)
         chargeSolve(pivotEtaVec, SimplexBasisOperation.PIVOTAL_BTRAN)
         val solver = solver()
@@ -908,6 +962,7 @@ internal class RevisedSimplex(
             sampleSolveQuality(solver, rhs, pivotEtaVec, transpose = true, cadenceChecked = true)
         }
         btranDensity = pivotEtaVec.density
+        if (observation != null) recordFreeLogicalVector(observation, pivotEtaVec, started, priorWork, false)
     }
 
     // [basicVar] must already name the new basis, since a rebuild here factorizes it. [withPivotEta] offers
@@ -917,11 +972,22 @@ internal class RevisedSimplex(
         nnzB += columnNnz(q) - columnNnz(leaving)
         val solver = solver()
         val before = operationWork(solver)
+        val observation = freeLogicalObservation?.update
+        val started = if (observation == null) 0L else monotonicNanos()
         val outcome = profiled(SimplexProfilePhase.UPDATE) {
             solver.update(r, q, spikeVec, if (withPivotEta) pivotEtaVec else null)
         }
+        val elapsed = if (observation == null) 0L else monotonicNanos() - started
+        val updateWork = if (outcome != BasisUpdate.SINGULAR || observation != null) {
+            operationDelta(before, operationWork(solver)) { it.update }
+        } else null
+        if (observation != null) {
+            observation.calls++
+            observation.nanos += elapsed
+            observation.work += updateWork ?: 0L
+        }
         if (outcome != BasisUpdate.SINGULAR) {
-            refactorPolicy.recordAcceptedUpdate(operationDelta(before, operationWork(solver)) { it.update })
+            refactorPolicy.recordAcceptedUpdate(updateWork)
         }
         // APPLIED leaves the factors fit to carry on; REFACTORIZE leaves them fit but worn, and SINGULAR
         // parted them from the basis so only a rebuild recovers. The policy rebuilds on either of the
@@ -2501,7 +2567,15 @@ internal class RevisedSimplex(
     }
 
     private fun basicValues(out: DoubleArray): DoubleArray {
+        val observation = freeLogicalObservation
+        val started = if (observation == null) 0L else monotonicNanos()
+        val priorWork = work.ops
         adjustedRhs(basicRhs)
+        if (observation != null) {
+            observation.basicRhsCalls++
+            observation.basicRhsNanos += monotonicNanos() - started
+            observation.basicRhsWork += work.ops - priorWork
+        }
         return ftranDense(basicRhs, out, rhsVec)
     }
 

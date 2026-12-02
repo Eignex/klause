@@ -4,8 +4,10 @@ import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.monotonicNanos
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.saturatedAdd
 
 @Suppress("TooGenericExceptionCaught") // Ownership boundaries preserve arbitrary primary and cleanup failures.
@@ -74,6 +76,9 @@ internal class LpScopedSolver(
     private var pendingAppendSolveWorkComplete = false
     private var pendingAppendSolve = false
     private var pendingAppendSolveOwner: RetainedLpSolver? = null
+    private var initialFreeLogicalRows: LongHashSet? = null
+    private val laterBoundLogicalRows = LongHashSet()
+    private var freeLogicalQuery = 0
 
     val state: LpExactState get() = trail.state
     internal val proofPolicy: LpCertificationPolicy get() = context.certificationPolicy
@@ -411,6 +416,7 @@ internal class LpScopedSolver(
         val previous = solver
         if (!prepare(token)) return null
         val current = requireNotNull(solver)
+        val numerical = current as? RevisedSimplex
         var failure: Throwable? = null
         var solveStarted = false
         val result = try {
@@ -421,6 +427,9 @@ internal class LpScopedSolver(
                     LpFloatAllowance(workLimit, iterationLimit)
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
+                val observation = numerical?.let { observeFreeLogicalShape() }
+                numerical?.freeLogicalObservation = observation
+                val started = monotonicNanos()
                 when {
                     warm == null -> current.resolveBounds(queryAllowance)
                     allowance != null && current is PersistentLpSolver ->
@@ -428,11 +437,24 @@ internal class LpScopedSolver(
                     else -> current.solve(warm)
                 }.also {
                     lastFloatTermination = current.lastTermination
+                    if (observation != null) {
+                        val elapsed = monotonicNanos() - started
+                        println("LP_FREE_LOGICAL depth=${state.depth} query=${freeLogicalQuery++} rows=${observation.rows.size}" +
+                            " free=${observation.rows.count { it }} rootFree=${initialFreeLogicalRows?.size}" +
+                            " laterBound=${laterBoundLogicalRows.size} nanos=$elapsed pivots=${current.lastMetrics.pivots}" +
+                            " work=${current.lastMetrics.workOps} rhsBuild.calls=${observation.basicRhsCalls}" +
+                            " rhsBuild.nanos=${observation.basicRhsNanos} rhsBuild.work=${observation.basicRhsWork}" +
+                            " ${observation.rhs.fields("rhs")} ${observation.bounds.fields("bounds")}" +
+                            " ${observation.spike.fields("spike")} ${observation.pivotal.fields("pivotal")}" +
+                            " update.calls=${observation.update.calls} update.nanos=${observation.update.nanos}" +
+                            " update.work=${observation.update.work}")
+                    }
                 }
             } catch (primary: Throwable) {
                 failure = primary
                 throw primary
             } finally {
+                numerical?.freeLogicalObservation = null
                 completeSolveCompletion(current, failure, solveStarted)
             }
         } catch (primary: Throwable) {
@@ -444,6 +466,23 @@ internal class LpScopedSolver(
             return null
         }
         return current to result
+    }
+
+    private fun observeFreeLogicalShape(): FreeLogicalObservation {
+        val exact = state.model
+        val initial = initialFreeLogicalRows
+        val first = initial ?: LongHashSet().also { initialFreeLogicalRows = it }
+        val free = BooleanArray(exact.m) { row ->
+            val column = exact.n + row
+            val bounds = exact.column(column).bounds
+            val unbounded = bounds.lower == null && bounds.upper == null
+            val eligible = state.rows.row(row).active && unbounded && exact.objective.cost(column).value.isZero
+            val id = state.rows.row(row).id
+            if (initial == null && eligible) first.add(id)
+            if (initial != null && !unbounded && id in initial) laterBoundLogicalRows.add(id)
+            eligible
+        }
+        return FreeLogicalObservation(free)
     }
 
     fun advanceFloat(
