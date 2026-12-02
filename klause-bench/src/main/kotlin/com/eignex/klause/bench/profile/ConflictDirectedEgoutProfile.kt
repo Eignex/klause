@@ -189,7 +189,7 @@ internal object ConflictDirectedEgoutProfile {
                 put("checkedObjective", value?.toString())
                 put("pose", witness?.ints?.joinToString(""))
                 witness?.exactReals?.let { values ->
-                    put("workingReals", JsonArray(values.map { JsonPrimitive(it.toString()) }))
+                    put("liftedReals", JsonArray(values.map { JsonPrimitive(it.toString()) }))
                 }
                 put("masterConsultations", masterTurns)
                 put("traversalConsultations", traversalTurns)
@@ -255,7 +255,8 @@ internal object ConflictDirectedEgoutProfile {
             LinearAuthorityInvocation(query, settings, borrowedAuthority = authority, boundOrdered = true,
                 guidance = true, funding = funding, cuts = false, useSourceGap = false).use { search ->
                 var sample: Sample? = null
-                for (turn in 1..12) {
+                var remaining = 12
+                while (remaining-- > 0) {
                     if (checking()) break
                     if (authority == null) masterTurns++ else traversalTurns++
                     val done = search.runSlice(ExecutionControl { sample != null }, 10L, 64L) { point, _ ->
@@ -323,8 +324,9 @@ internal object ConflictDirectedEgoutProfile {
             val cut = SourceInequality(coefficients, rhs)
             val evidence = SourceEvidence(target.scope, SourceClaim.Consequence(cut),
                 SourceDerivation.Combination(weights))
-            return cut.takeIf { SourceEvidenceVerifier(target).verify(evidence, checking) ==
-                SourceEvidenceCheck.Checked && !checking() }
+            return cut.takeIf {
+                SourceEvidenceVerifier(target).verify(evidence, checking) == SourceEvidenceCheck.Checked && !checking()
+            }
         }
     }
 
