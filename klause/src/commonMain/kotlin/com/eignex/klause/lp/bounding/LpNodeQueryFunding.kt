@@ -12,12 +12,16 @@ internal class LpNodeQueryFunding(private val opsPerNode: Long, warmup: Int) {
 
     fun spendsWarmupBudget(work: Long): Boolean = capacity > 0L && work >= capacity
 
-    fun observeWork(totalWork: Long, funding: LpNodeQueryFunding = this) {
+    fun observeWork(
+        totalWork: Long, funding: LpNodeQueryFunding = this, recordOrdinaryDebt: Boolean = false,
+    ) {
         if (opsPerNode <= 0L) return
         val previous = observedWork
         observedWork = totalWork
         if (previous >= 0L) {
-            funding.recordWork(if (totalWork == Long.MAX_VALUE) Long.MAX_VALUE else totalWork - previous)
+            val work = if (totalWork == Long.MAX_VALUE) Long.MAX_VALUE else totalWork - previous
+            funding.recordWork(work)
+            if (recordOrdinaryDebt) recordWork(work)
         }
     }
 
