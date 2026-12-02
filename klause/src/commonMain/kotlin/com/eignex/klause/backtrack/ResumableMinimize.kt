@@ -733,11 +733,11 @@ internal class ResumableMinimize(
         lpEngine.preparation().forEach { yield(Unit) }
         if (params.lpPlan.branching) {
             val plan = lpEngine.params.lpPlan
-            val automatic = params.lpAutomaticTiedVariable && !params.lpDirectionalGains &&
+            val automatic = params.lpAutomaticVariableOrder && !params.lpDirectionalGains &&
                 problem.numRealVars == 0 && plan.bounding && plan.branching
             lpHints = LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains || automatic,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice, tiedVariablesOnly = automatic)
+                applyAdvice = params.lpDirectionalAdvice, separatedVariableGainsOnly = automatic)
         }
         lpEngine.lpHints = lpHints
         yield(Unit)
