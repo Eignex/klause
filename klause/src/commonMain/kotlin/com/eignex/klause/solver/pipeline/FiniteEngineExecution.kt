@@ -537,7 +537,7 @@ private fun executePortfolio(
             executionOptions = request.executionOptions.without(
                 "portfolio-proof-share", "portfolio-proof-workers", "portfolio-lp-start", "portfolio-probes",
                 "boolean-proof-tasks", "companion-admission", "companion-repair", "portfolio-publications",
-                "source-capacity-branch-guidance", "source-joint-capacity-poses",
+                "source-capacity-branch-guidance", "source-joint-capacity-poses", "source-joint-mixed-residual",
             ),
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
@@ -655,6 +655,7 @@ private fun executePortfolio(
         adaptiveCompanionRepair = adaptiveCompanionRepair,
         capacityBranchGuidance = request.executionOptions.reader()[ExecutionOption.capacityBranchGuidance] == true,
         jointCapacityPoses = request.executionOptions.reader()[ExecutionOption.jointCapacityPoses] == true,
+        jointMixedResidual = request.executionOptions.reader()[ExecutionOption.jointMixedResidual] == true,
         bufferedPublications = bufferedPublications,
         privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
             privateScenario !== baseScenario,
