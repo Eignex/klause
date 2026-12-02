@@ -222,7 +222,7 @@ internal class ResumableMinimize(
     private val scopedSearch = rebindable && deferredInstallation
     private var installationWorkAllowance: (() -> Long)? = null
     private var scopedLpWorkEnd = Long.MAX_VALUE
-    internal val lpWork: Long
+    private val lpWork: Long
         get() = (if (::lpEngine.isInitialized) lpEngine.totalSolveWork() else 0L) + sink.lp.standaloneWork + leafSearchWork
     private val slice = SliceBudget(
         {

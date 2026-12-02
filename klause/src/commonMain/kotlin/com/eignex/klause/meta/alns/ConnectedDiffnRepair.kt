@@ -18,7 +18,7 @@ internal class ConnectedDiffnRepair(
     private val params: BacktrackParams,
     private val lp: LpConfig,
 ) : AutoCloseable {
-    class Step(val work: Long, val sample: Sample? = null, val axis: Int = 0, val blockSize: Int = 0)
+    class Step(val work: Long, val sample: Sample? = null, val nodes: Long = 0L)
 
     private var cancellation = ExecutionControl.Never
     // Track the child's debits independently of sibling workers on the containing allowance.
@@ -34,25 +34,13 @@ internal class ConnectedDiffnRepair(
     }
     private var handle: RepairSearch? = null
     private var proposalCenter: Sample? = null
-    private var proposals: Iterator<DiffnOrderScope?>? = null
-    private var scope: DiffnOrderScope? = null
+    private var proposals: Iterator<Assumptions?>? = null
+    private var scope: Assumptions? = null
     private var scopeAssumptions: Assumptions? = null
     private var bound = false
-    private var debt = 0L
-    var installed = false
+    var debt = 0L
         private set
-    var scopes = 0L
-        private set
-    var nodes = 0L
-        private set
-    var work = 0L
-        private set
-    var installWork = 0L
-        private set
-    var bindWork = 0L
-        private set
-    var lpWork = 0L
-        private set
+    private var installed = false
 
     fun advance(
         center: Sample,
@@ -68,7 +56,6 @@ internal class ConnectedDiffnRepair(
         if (remaining == 0L || stop()) return Step(repaid)
 
         fun charge(cost: Long, native: Long = 0L) {
-            work = saturatedAdd(work, cost)
             params.nodeBudget?.allowance?.spendWork((cost - native).coerceAtLeast(0L))
         }
 
@@ -99,27 +86,21 @@ internal class ConnectedDiffnRepair(
         if (!installed) {
             val before = search.work
             installed = search.prepare(this.stop, remaining)
-            val cost = (search.work - before).coerceAtLeast(0L)
-            installWork = saturatedAdd(installWork, cost)
-            pay(cost)
+            pay((search.work - before).coerceAtLeast(0L))
         }
         if (!installed || remaining == 0L || stop()) return Step(grant - remaining)
         if (!bound) {
             val before = search.work
-            val pins = scopeAssumptions ?: params.assumptions.mergedWith(assumptions).mergedWith(selected.pins)
+            val pins = scopeAssumptions ?: params.assumptions.mergedWith(assumptions).mergedWith(selected)
                 .also { scopeAssumptions = it }
             val complete = search.beginExact(pins, FRAGMENT_DECISIONS, objective.evaluateExact(center), stop, remaining)
-            val cost = (search.work - before).coerceAtLeast(0L)
-            bindWork = saturatedAdd(bindWork, cost)
-            pay(cost)
+            pay((search.work - before).coerceAtLeast(0L))
             if (!complete) return Step(grant - remaining)
             bound = true
-            scopes++
         }
         if (remaining == 0L || stop()) return Step(grant - remaining)
         val before = search.work
         val beforeNodes = search.stats.search.nodes.sum
-        val beforeLp = search.lpWork
         val beforeDecisions = decisions?.spent ?: 0L
         val bounded = minOf(remaining, params.nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
         if (bounded == 0L) return Step(grant - remaining)
@@ -129,14 +110,13 @@ internal class ConnectedDiffnRepair(
         charge(measured, (decisions?.spent ?: 0L) - beforeDecisions)
         remaining -= measured - over
         debt = saturatedAdd(debt, over)
-        nodes += (search.stats.search.nodes.sum - beforeNodes).toLong()
-        lpWork = saturatedAdd(lpWork, search.lpWork - beforeLp)
+        val nodes = (search.stats.search.nodes.sum - beforeNodes).toLong()
         if (step.reason != null || step.sample != null) {
             bound = false
             scope = null
             scopeAssumptions = null
         }
-        return Step(grant - remaining, step.sample, selected.axis, selected.size)
+        return Step(grant - remaining, step.sample, nodes)
     }
 
     private fun open(): RepairSearch {

@@ -27,7 +27,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.AlnsStats
 import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.checkPointRestrictions
@@ -443,25 +442,14 @@ internal class Alns(
                 if (adopt(sample, publish = false)) onIncumbent?.invoke(result())
             }
             val started = TimeSource.Monotonic.markNow()
-            val nodesBefore = repair.nodes
             val step = repair.advance(bestSample, params.assumptions,
                 params.cancellation.shorten(1.0 / CONNECTED_SHARE), work)
             telemetry.repairNanos += started.elapsedNow().inWholeNanoseconds
-            telemetry.connectedInstalled = if (repair.installed) 1L else 0L
-            telemetry.connectedScopes = repair.scopes
-            telemetry.connectedWork = repair.work
-            telemetry.connectedInstallWork = repair.installWork
-            telemetry.connectedBindWork = repair.bindWork
-            telemetry.connectedLpWork = repair.lpWork
-            telemetry.connectedNodes = repair.nodes
-            telemetry.repairCpNodes += repair.nodes - nodesBefore
+            telemetry.repairCpNodes += step.nodes
+            if (params.cancellation.workScheduled()) telemetry.repairDebt = repair.debt
             val charged = ceil(step.work * instructionsPerWork).toLong().coerceAtMost(instructions)
             telemetry.outerAllowance += charged
             if (step.sample != null && adopt(step.sample)) {
-                telemetry.connectedIncumbents++
-                params.onEvent?.invoke(SearchEvent.ConnectedDiffnIncumbent(
-                    objective.evaluateExact(bestSample).toString(), step.axis, step.blockSize,
-                ))
                 onIncumbent?.invoke(result())
             }
             return charged
@@ -533,6 +521,7 @@ internal class Alns(
 
         override var chargedInstructions = 0L
             private set
+        override val auxiliaryWork: Long get() = telemetry.repairDebt
 
         override val isDone: Boolean get() = verdict != null
         override val bootstrapPending: Boolean get() = neighborhood == null && !closed
@@ -798,20 +787,11 @@ internal class Alns(
         var bootstrapCpMillis = 0L
         var bootstrapLsMillis = 0L
         var repairNanos = 0L
-        var connectedInstalled = 0L
-        var connectedScopes = 0L
-        var connectedWork = 0L
-        var connectedInstallWork = 0L
-        var connectedBindWork = 0L
-        var connectedLpWork = 0L
-        var connectedNodes = 0L
-        var connectedIncumbents = 0L
+        var repairDebt = 0L
 
         fun snapshot() = AlnsStats(
             bootstrapCpNodes, bootstrapLsMoves, repairCpNodes, repairLsMoves, outerAllowance,
             bootstrapCpMillis, bootstrapLsMillis, repairNanos / 1_000_000,
-            connectedInstalled, connectedScopes, connectedWork, connectedNodes, connectedIncumbents,
-            connectedInstallWork, connectedBindWork, connectedLpWork,
         )
     }
 

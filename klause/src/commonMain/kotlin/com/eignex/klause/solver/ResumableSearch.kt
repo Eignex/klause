@@ -149,6 +149,7 @@ internal interface IncumbentBootstrapSearch : ResumableSearch {
 internal interface InstructionSlicedSearch : ResumableSearch {
     /** Cumulative scheduling instructions; LNS allowances can differ from observed inner-engine work. */
     val chargedInstructions: Long get() = stats.ls.moves.sum.toLong()
+    // Work outside the charged instructions. Its balance can fall when a later offer repays an earlier overrun.
     val auxiliaryWork: Long get() = 0L
 
     fun runScheduledSlice(
@@ -178,7 +179,6 @@ interface ResumableSolver<P : SolverParams> : Solver<P> {
 
 // One persistent search for the LNS repair loop: learned clauses and the LP warm start carry across fragments.
 internal interface RepairSearch : AutoCloseable {
-    val lpWork: Long get() = 0L
     val stats: SolveStats get() = SolveStats.EMPTY
     val work: Long get() = stats.search.nodes.sum.toLong()
     fun prepare(cancellation: ExecutionControl, work: Long): Boolean = true

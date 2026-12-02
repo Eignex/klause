@@ -8,11 +8,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.numbers.addExactOrNull
 import kotlin.math.abs
 
-internal class DiffnOrderScope private constructor(
-    val axis: Int,
-    val size: Int,
-    val pins: Assumptions,
-) {
+internal object DiffnOrderScope {
     private data class Side(val origin: Int, val dimension: Int, val fixedSize: Long) {
         fun length(center: Sample): Long = if (dimension < 0) fixedSize else center.intValue(dimension)
         fun before(other: Side, center: Sample): Boolean =
@@ -42,27 +38,27 @@ internal class DiffnOrderScope private constructor(
 
     private data class Anchor(val axis: Int, val origin: Int, val incoming: Boolean, val pressure: Double)
 
-    companion object {
-        // Null steps let the caller meter the source scan, graph traversal and pin construction separately
-        // from the retained search. All original disjunctions and their booleans remain available to repair.
-        fun proposals(problem: BakedProblem, objective: LinearObjective, center: Sample): Iterator<DiffnOrderScope?> =
-            sequence {
-                val rectangles = LinkedHashSet<Box>()
-                val graph = Array(2) { Orders() }
-                for (factor in problem.factors) {
+    // Null steps let the caller meter the source scan, graph traversal and pin construction separately
+    // from the retained search. All original disjunctions and their booleans remain available to repair.
+    fun proposals(problem: BakedProblem, objective: LinearObjective, center: Sample): Iterator<Assumptions?> =
+        sequence {
+            val rectangles = LinkedHashSet<Box>()
+            val graph = Array(2) { Orders() }
+            for (factor in problem.factors) {
+                yield(null)
+                if (factor !is Diffn || !factor.varSize) continue
+                val boxes = ArrayList<Box>(factor.n)
+                for (i in 0 until factor.n) {
                     yield(null)
-                    if (factor !is Diffn || !factor.varSize) continue
-                    val boxes = ArrayList<Box>(factor.n)
-                    for (i in 0 until factor.n) {
-                        yield(null)
-                        val box = Box(
-                            side(factor.xs[i], factor.widthVars, factor.widths, i),
-                            side(factor.ys[i], factor.heightVars, factor.heights, i),
-                        )
-                        boxes.add(box)
-                        rectangles.add(box)
-                    }
-                    for ((i, a) in boxes.withIndex()) for (j in i + 1 until boxes.size) {
+                    val box = Box(
+                        side(factor.xs[i], factor.widthVars, factor.widths, i),
+                        side(factor.ys[i], factor.heightVars, factor.heights, i),
+                    )
+                    boxes.add(box)
+                    rectangles.add(box)
+                }
+                for ((i, a) in boxes.withIndex()) {
+                    for (j in i + 1 until boxes.size) {
                         yield(null)
                         val b = boxes[j]
                         if (factor.nonStrict && (zeroArea(a, center) || zeroArea(b, center))) continue
@@ -76,83 +72,85 @@ internal class DiffnOrderScope private constructor(
                         if (order % 2 == 0) graph[axis].add(first, second) else graph[axis].add(second, first)
                     }
                 }
+            }
 
-                val anchors = ArrayList<Anchor>()
-                for ((axis, orders) in graph.withIndex()) {
-                    val sizeCost = HashMap<Int, Double>()
-                    for (box in rectangles) {
-                        yield(null)
-                        val edge = box.side(axis)
-                        val weight = if (edge.dimension < 0) 0.0
-                        else abs(objective.intCoefficientValues.getOrElse(edge.dimension) { 0L }.toDouble())
-                        val cost = edge.length(center).toDouble() * (1.0 + weight)
-                        sizeCost[edge.origin] = maxOf(sizeCost[edge.origin] ?: 0.0, cost)
-                    }
-                    for ((incoming, arcs) in listOf(true to orders.previous, false to orders.next)) {
-                        for ((origin, neighbors) in arcs) {
-                            var pressure = sizeCost[origin] ?: 0.0
-                            for (neighbor in neighbors) {
-                                yield(null)
-                                pressure += sizeCost[neighbor] ?: 0.0
-                            }
-                            anchors.add(Anchor(axis, origin, incoming, pressure))
+            val anchors = ArrayList<Anchor>()
+            for ((axis, orders) in graph.withIndex()) {
+                val sizeCost = HashMap<Int, Double>()
+                for (box in rectangles) {
+                    yield(null)
+                    val edge = box.side(axis)
+                    val weight = if (edge.dimension < 0) 0.0
+                    else abs(objective.intCoefficientValues.getOrElse(edge.dimension) { 0L }.toDouble())
+                    val cost = edge.length(center).toDouble() * (1.0 + weight)
+                    sizeCost[edge.origin] = maxOf(sizeCost[edge.origin] ?: 0.0, cost)
+                }
+                for ((incoming, arcs) in listOf(true to orders.previous, false to orders.next)) {
+                    for ((origin, neighbors) in arcs) {
+                        var pressure = sizeCost[origin] ?: 0.0
+                        for (neighbor in neighbors) {
+                            yield(null)
+                            pressure += sizeCost[neighbor] ?: 0.0
                         }
+                        anchors.add(Anchor(axis, origin, incoming, pressure))
                     }
                 }
-                val proposed = Array(2) { HashSet<Set<Int>>() }
-                while (anchors.isNotEmpty()) {
-                    var best = 0
-                    for (i in 1 until anchors.size) {
-                        yield(null)
-                        if (anchors[i].pressure > anchors[best].pressure) best = i
-                    }
-                    val anchor = anchors.removeAt(best)
-                    val orders = graph[anchor.axis]
-                    val arcs = if (anchor.incoming) orders.previous else orders.next
-                    val block = linkedSetOf(anchor.origin)
-                    val pending = ArrayDeque<Int>().apply { add(anchor.origin) }
-                    while (pending.isNotEmpty()) for (neighbor in arcs[pending.removeFirst()].orEmpty()) {
+            }
+            val proposed = Array(2) { HashSet<Set<Int>>() }
+            while (anchors.isNotEmpty()) {
+                var best = 0
+                for (i in 1 until anchors.size) {
+                    yield(null)
+                    if (anchors[i].pressure > anchors[best].pressure) best = i
+                }
+                val anchor = anchors.removeAt(best)
+                val orders = graph[anchor.axis]
+                val arcs = if (anchor.incoming) orders.previous else orders.next
+                val block = linkedSetOf(anchor.origin)
+                val pending = ArrayDeque<Int>().apply { add(anchor.origin) }
+                while (pending.isNotEmpty()) {
+                    for (neighbor in arcs[pending.removeFirst()].orEmpty()) {
                         yield(null)
                         if (block.add(neighbor)) pending.addLast(neighbor)
                     }
-                    if (!proposed[anchor.axis].add(block)) continue
-                    val released = HashSet<Int>()
-                    val outside = HashSet<Int>()
-                    val orthogonalOrigins = HashSet<Int>()
-                    val axisColumns = HashSet<Int>()
-                    for (box in rectangles) {
-                        yield(null)
-                        if (box.side(anchor.axis).origin !in block) {
-                            box.mark(outside)
-                            continue
-                        }
-                        box.mark(released)
-                        val along = box.side(anchor.axis)
-                        axisColumns.add(along.origin)
-                        if (along.dimension >= 0) axisColumns.add(along.dimension)
-                        orthogonalOrigins.add(box.side(1 - anchor.axis).origin)
-                    }
-                    val fixed = outside.filterNot { it in released }.ifEmpty {
-                        // If the block covers the model, keep its orthogonal origins as the scope boundary.
-                        orthogonalOrigins.filterNot { it in axisColumns }
-                    }.sorted()
-                    if (fixed.isEmpty()) continue
-                    val keys = fixed.toIntArray()
-                    val values = LongArray(keys.size)
-                    for ((i, variable) in keys.withIndex()) {
-                        yield(null)
-                        values[i] = center.intValue(variable)
-                    }
-                    yield(DiffnOrderScope(anchor.axis, block.size, Assumptions(
-                        intArrayOf(), booleanArrayOf(), keys, values,
-                    )))
                 }
-            }.iterator()
+                if (!proposed[anchor.axis].add(block)) continue
+                val released = HashSet<Int>()
+                val outside = HashSet<Int>()
+                val orthogonalOrigins = HashSet<Int>()
+                val axisColumns = HashSet<Int>()
+                for (box in rectangles) {
+                    yield(null)
+                    if (box.side(anchor.axis).origin !in block) {
+                        box.mark(outside)
+                        continue
+                    }
+                    box.mark(released)
+                    val along = box.side(anchor.axis)
+                    axisColumns.add(along.origin)
+                    if (along.dimension >= 0) axisColumns.add(along.dimension)
+                    orthogonalOrigins.add(box.side(1 - anchor.axis).origin)
+                }
+                val fixed = outside.filterNot { it in released }.ifEmpty {
+                    // If the block covers the model, keep its orthogonal origins as the scope boundary.
+                    orthogonalOrigins.filterNot { it in axisColumns }
+                }.sorted()
+                if (fixed.isEmpty()) continue
+                val keys = fixed.toIntArray()
+                val values = LongArray(keys.size)
+                for ((i, variable) in keys.withIndex()) {
+                    yield(null)
+                    values[i] = center.intValue(variable)
+                }
+                yield(Assumptions(
+                    intArrayOf(), booleanArrayOf(), keys, values,
+                ))
+            }
+        }.iterator()
 
-        private fun side(origin: Int, variables: IntArray?, sizes: LongArray, index: Int): Side =
-            if (variables == null) Side(origin, -1, sizes[index]) else Side(origin, variables[index], 0L)
+    private fun side(origin: Int, variables: IntArray?, sizes: LongArray, index: Int): Side =
+        if (variables == null) Side(origin, -1, sizes[index]) else Side(origin, variables[index], 0L)
 
-        private fun zeroArea(box: Box, center: Sample): Boolean =
-            box.x.length(center) == 0L || box.y.length(center) == 0L
-    }
+    private fun zeroArea(box: Box, center: Sample): Boolean =
+        box.x.length(center) == 0L || box.y.length(center) == 0L
 }
