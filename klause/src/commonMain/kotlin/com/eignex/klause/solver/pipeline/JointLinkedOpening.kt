@@ -5,6 +5,7 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.optimization.LinearAuthority
+import com.eignex.klause.lp.optimization.LinearAuthorityResult
 import com.eignex.klause.lp.optimization.LinearCapacitySupports
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.withLinearAuthority
@@ -133,7 +134,12 @@ internal class JointLinkedOpening(
                 val posed = scoped.atScope(scoped.scope.copy(condition = original.copy(
                     lower = lower + pins, upper = upper + pins)))
                 funding.grant(minOf(32_000_000L, funding.remainingWork))
-                val result = authority.check(posed, token)
+                var previousWork: Long
+                var result: LinearAuthorityResult
+                do {
+                    previousWork = funding.spent
+                    result = authority.advance(posed, token, cuts = false)
+                } while (result.paused && funding.spent > previousWork && !token() && !funding.paused)
                 val mark = TimeSource.Monotonic.markNow()
                 val before = funding.spent
                 try {
