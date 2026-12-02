@@ -87,6 +87,7 @@ internal object ConflictDirectedEgoutProfile {
         AdaptiveDive("adaptive-source-dive"),
         RadiusBoundedBeam("radius-bounded-beam"),
         CapacityExchanges("compose-capacity-exchanges"),
+        ReleasedCapacityGroups("released-capacity-groups"),
         PromotedCapacityExchanges("promoted-capacity-exchanges"),
         ReusedCapacityBounds("reused-capacity-bounds");
 
@@ -95,7 +96,8 @@ internal object ConflictDirectedEgoutProfile {
         val searchesBinary: Boolean get() = this == BinaryCandidates || diversifies
         val diversifies: Boolean get() = this == DiversifiedCandidates || linksCapacities
         val linksCapacities: Boolean get() = this == LinkedCapacities || this == RadiusBoundedBeam
-        val exploresSource: Boolean get() = this == ForcedSupport || this == AdaptiveDive || this == CapacityExchanges
+        val exploresSource: Boolean get() = this == ForcedSupport || this == AdaptiveDive ||
+            this == CapacityExchanges || this == ReleasedCapacityGroups
     }
 
     @JvmStatic
@@ -113,6 +115,7 @@ internal object ConflictDirectedEgoutProfile {
             "adaptive-source-dive" -> listOf(Strategy.ForcedSupport, Strategy.AdaptiveDive)
             "radius-bounded-beam" -> listOf(Strategy.LinkedCapacities, Strategy.RadiusBoundedBeam)
             "compose-capacity-exchanges" -> listOf(Strategy.AdaptiveDive, Strategy.CapacityExchanges)
+            "released-capacity-groups" -> listOf(Strategy.CapacityExchanges, Strategy.ReleasedCapacityGroups)
             "promoted-capacity-exchanges" -> listOf(Strategy.CapacityExchanges, Strategy.PromotedCapacityExchanges)
             "reused-capacity-bounds" -> listOf(Strategy.PromotedCapacityExchanges, Strategy.ReusedCapacityBounds)
             else -> error("unknown replay strategy")
@@ -325,6 +328,7 @@ internal object ConflictDirectedEgoutProfile {
                         Strategy.ForcedSupport -> exploreForcedSupport(authority, cut)
                         Strategy.AdaptiveDive -> exploreAdaptiveDive(authority, cut)
                         Strategy.CapacityExchanges -> exploreCapacityExchanges(authority, cut)
+                        Strategy.ReleasedCapacityGroups -> exploreReleasedCapacityGroups(authority, cut)
                         else -> error("strategy does not explore source scopes")
                     }
                     return
@@ -466,6 +470,32 @@ internal object ConflictDirectedEgoutProfile {
                 poseReceipts += "promoted-consultations:${it.consultations}"
                 poseReceipts += "center-bound-rechecks:${it.reusedCenterBounds}"
                 if (point != null) accept(target, point)
+            }
+        }
+
+        private fun exploreReleasedCapacityGroups(authority: LinearAuthority, cut: SourceInequality) {
+            disposition = "capacity-groups-exhausted"
+            val graph = SourceCapacityExchanges(base, CENTER, checking, ::spendPreparation)
+            val roots = forcedRoots(cut, closes = true, limit = 3)
+            val opening = forcedRoots(cut, closes = false, limit = 3).map { it.id }
+            for ((index, first) in roots.withIndex()) {
+                for (second in roots.drop(index + 1)) {
+                    if (!spendPreparation(32L * binary.size, 128L * binary.size)) return
+                    val released = (graph.nearbyOpenings(first.id) + graph.nearbyOpenings(second.id) + opening).toSet()
+                    if (checking()) return
+                    val pins = (binary.filter { it.id !in released }).associateWith { coordinate ->
+                        fixedValue(coordinate != first && coordinate != second && CENTER[coordinate.id] == '1')
+                    }
+                    val condition = SourceCondition(lower = pins, upper = pins)
+                    val query = target.atScope(target.scope.copy(condition = condition))
+                    val label = "capacity-group/${first.id},${second.id}/${released.sorted().joinToString(",")}"
+                    val sample = search(query, authority)
+                    poseReceipts += "$label:${if (sample == null) disposition else "witness"}"
+                    if (sample != null) {
+                        accept(query, sample)
+                        if (witness != null) return
+                    }
+                }
             }
         }
 
