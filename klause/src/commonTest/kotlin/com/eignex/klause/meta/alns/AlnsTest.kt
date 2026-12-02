@@ -66,7 +66,7 @@ import kotlin.test.assertTrue
 
 class AlnsTest {
     @Test
-    fun `incumbent repair should reverse a variable size rectangle order`() {
+    fun `incumbent repair should compact a variable size rectangle pair`() {
         val rectangles = Diffn(
             intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(), longArrayOf(1, 1),
             widthVars = intArrayOf(4, 5),
@@ -75,8 +75,8 @@ class AlnsTest {
             IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 0), IntDomain(0, 0),
             IntDomain(2, 2), IntDomain(2, 2),
         ), listOf(rectangles)).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 0, 0, 0, 0, 0))
-        val center = Sample(booleanArrayOf(), longArrayOf(2, 0, 0, 0, 2, 2))
+        val objective = LinearObjective(intCoefficients = longArrayOf(0, 1, 0, 0, 0, 0))
+        val center = Sample(booleanArrayOf(), longArrayOf(0, 4, 0, 0, 2, 2))
         for (slice in longArrayOf(-1L, 1L)) {
             val grant = NodeBudget(200L)
             val alns = Alns(
@@ -91,10 +91,10 @@ class AlnsTest {
                 var sample = center
                 for (step in 0 until 128) {
                     val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, slice) { sample = it.sample }
-                    if (sample.intValue(0) == 0L || result != null) break
+                    if (sample.intValue(1) == 2L || result != null) break
                 }
 
-                assertEquals(0L, sample.intValue(0), "slice work $slice")
+                assertEquals(2L, sample.intValue(1), "slice work $slice")
                 assertTrue(sample.intValue(1) >= sample.intValue(0) + sample.intValue(4))
                 assertTrue(search.stats.alns.outerAllowance in 1L..20_200L)
             }

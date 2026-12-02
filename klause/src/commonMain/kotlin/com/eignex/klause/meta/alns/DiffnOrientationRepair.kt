@@ -32,9 +32,8 @@ internal class DiffnOrientationRepair(
     private var fragmentDebt = 0L
     private var retiredDebt = 0L
     private var center: Sample? = null
-    private var neighborhood: OrientationCalculation<DiffnOrientationPlan.Neighborhood>? = null
     private var scopeCalculation: OrientationCalculation<Assumptions>? = null
-    private var next = 0
+    private var tried = false
     private var candidate: Sample? = null
     private var verificationCredit = 0L
     private var verificationLimit = INITIAL_VERIFICATION_WORK
@@ -45,8 +44,7 @@ internal class DiffnOrientationRepair(
         private set
 
     fun pending(incumbent: Sample): Boolean = retiredDebt > 0L ||
-        (workLeft > 0L && !declined && (center !== incumbent || candidate != null ||
-            neighborhood?.completed == false || next < (neighborhood?.result?.replacements?.size ?: 0)))
+        (workLeft > 0L && !declined && (center !== incumbent || candidate != null || !tried))
 
     fun advance(incumbent: Sample, stop: ExecutionControl, work: Long): Sample? {
         if (!pending(incumbent) || stop()) return null
@@ -75,44 +73,45 @@ internal class DiffnOrientationRepair(
             retiredDebt -= repaid
             grant.repay(repaid)
             center = incumbent
-            neighborhood = prepared.neighborhood(incumbent)
-            scopeCalculation = null
-            next = 0
+            scopeCalculation = prepared.scope(incumbent)
+            tried = false
             clearCandidate()
         }
         candidate?.let { return check(it, grant) }
-        val scopes = neighborhood?.advance(grant) ?: return null
-        while (grant.remaining > 0L && !grant.stop()) {
-            val replacement = scopes.replacements.getOrNull(next) ?: return null
-            val engine = search ?: open(prepared, scopes, replacement, incumbent, grant) ?: return null
-            if (grant.remaining == 0L || grant.stop()) return null
-            val before = engine.stats.search.nodes.sum
-            val workBefore = engine.work
-            var sample: Sample? = null
-            val offer = grant.remaining
-            val result = engine.runSlice(grant.stop, Long.MAX_VALUE, offer) { sample = it.sample }
-            val repaid = engine.repaidWork.coerceIn(0L, offer)
-            val work = (engine.work - workBefore).coerceAtLeast(0L)
-            grant.repay(repaid)
-            grant.account(work)
-            fragmentDebt = saturatedAdd(
-                (fragmentDebt - repaid).coerceAtLeast(0L), (work - (offer - repaid)).coerceAtLeast(0L),
-            )
-            nodes += (engine.stats.search.nodes.sum - before).toLong()
-            if (result != null) {
-                closeFragment()
-                next++
-                scopeCalculation = null
-                sample = result.assignment ?: sample
+        if (tried) return null
+        val scope = checkNotNull(scopeCalculation)
+        val held = scope.advance(grant)
+        if (held == null) {
+            tried = scope.completed
+            return null
+        }
+        val engine = search ?: open(prepared, held, incumbent, grant) ?: return null
+        if (grant.remaining == 0L || grant.stop()) return null
+        val before = engine.stats.search.nodes.sum
+        val workBefore = engine.work
+        var sample: Sample? = null
+        val offer = grant.remaining
+        val result = engine.runSlice(grant.stop, Long.MAX_VALUE, offer) { sample = it.sample }
+        val repaid = engine.repaidWork.coerceIn(0L, offer)
+        val work = (engine.work - workBefore).coerceAtLeast(0L)
+        grant.repay(repaid)
+        grant.account(work)
+        fragmentDebt = saturatedAdd(
+            (fragmentDebt - repaid).coerceAtLeast(0L), (work - (offer - repaid)).coerceAtLeast(0L),
+        )
+        nodes += (engine.stats.search.nodes.sum - before).toLong()
+        if (result != null) {
+            closeFragment()
+            tried = true
+            scopeCalculation = null
+            sample = result.assignment ?: sample
+        }
+        sample?.let { point ->
+            val projected = Sample(BooleanArray(source.numBoolVars) { point.boolValue(it) }, point.ints)
+            if (objective.evaluateExact(projected) < objective.evaluateExact(incumbent)) {
+                candidate = projected
+                return check(projected, grant)
             }
-            sample?.let { point ->
-                val projected = Sample(BooleanArray(source.numBoolVars) { point.boolValue(it) }, point.ints)
-                if (objective.evaluateExact(projected) < objective.evaluateExact(incumbent)) {
-                    candidate = projected
-                    return check(projected, grant)
-                }
-            }
-            if (result == null || retiredDebt > 0L) return null
         }
         return null
     }
@@ -156,16 +155,13 @@ internal class DiffnOrientationRepair(
 
     private fun open(
         prepared: DiffnOrientationPlan,
-        scopes: DiffnOrientationPlan.Neighborhood,
-        replacement: DiffnOrientationPlan.Replacement,
+        scope: Assumptions,
         incumbent: Sample,
         grant: OrientationGrant,
     ): PreparingMinimize? {
         val modelBuilder = model ?: prepared.extendedProblem().also { model = it }
         val problem = modelBuilder.advance(grant)
             ?: return null
-        val scopeBuilder = scopeCalculation ?: scopes.scope(replacement).also { scopeCalculation = it }
-        val scope = scopeBuilder.advance(grant) ?: return null
         if (!grant.take()) return null
         val cutoff = objective.evaluateExact(incumbent)
         val bound = SourceObjectiveScore(cutoff.toDouble(), cutoff).pruningBound
@@ -198,7 +194,6 @@ internal class DiffnOrientationRepair(
         center = null
         plan.clear()
         model = null
-        neighborhood = null
         scopeCalculation = null
         clearCandidate()
         closeFragment()

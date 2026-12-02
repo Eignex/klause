@@ -69,59 +69,29 @@ internal class DiffnOrientationPlan private constructor(
         val fixedPositive: Boolean,
     )
 
-    internal data class Replacement(val previous: Int, val next: Int)
-
-    internal class Neighborhood(private val retained: List<Int>, val replacements: List<Replacement>) {
-        fun scope(replacement: Replacement): OrientationCalculation<Assumptions> = OrientationCalculation(sequence {
-            val insertion = retained.binarySearch(replacement.next).inv()
-            val keys = IntArray(retained.size + 1)
-            val values = BooleanArray(keys.size)
-            var sourceIndex = 0
-            for (i in keys.indices) {
-                yield(null)
-                val order = if (i == insertion) replacement.next else retained[sourceIndex++]
-                keys[i] = order
-                values[i] = order != replacement.previous
-            }
-            yield(Assumptions(keys, values, emptyIntArray(), emptyLongArray()))
-        })
-    }
-
-    fun neighborhood(center: Sample): OrientationCalculation<Neighborhood> = OrientationCalculation(sequence {
+    fun scope(center: Sample): OrientationCalculation<Assumptions> = OrientationCalculation(sequence {
         val heldOrders = HashSet<Int>()
-        val ranked = Array(4) { LinkedHashSet<Replacement>() }
         for (pair in pairs) {
             yield(null)
             if (!pair.fixedPositive || pair.positiveSizes.any { center.intValue(it) <= 0 }) continue
             val slack = pair.alternatives.map { orders[it - source.numBoolVars].slack(center) }
             if (slack.any { it == null }) continue
             val held = slack.indices.singleOrNull { checkNotNull(slack[it]) >= 0 } ?: continue
-            val prior = pair.alternatives[held]
-            heldOrders.add(prior)
-            for (alternative in slack.indices) {
-                if (alternative == held) continue
-                val next = pair.alternatives[alternative]
-                val replacement = Replacement(prior, next)
-                val axis = if (held / 2 == alternative / 2) 0 else 2
-                val tight = if (slack[held] == 0L) 0 else 1
-                ranked[axis + tight].add(replacement)
-            }
+            heldOrders.add(pair.alternatives[held])
         }
-        val replacements = ArrayList<Replacement>()
-        val seen = HashSet<Replacement>()
-        for (bucket in ranked) for (entry in bucket) {
+        if (heldOrders.isEmpty()) return@sequence
+        val keys = IntArray(heldOrders.size)
+        val values = BooleanArray(heldOrders.size)
+        var index = 0
+        for (id in orders.indices) {
             yield(null)
-            if (seen.add(entry)) replacements.add(entry)
+            val order = source.numBoolVars + id
+            if (order !in heldOrders) continue
+            keys[index] = order
+            values[index] = true
+            index++
         }
-        if (replacements.isNotEmpty()) {
-            val retained = ArrayList<Int>(heldOrders.size)
-            for (index in orders.indices) {
-                yield(null)
-                val order = source.numBoolVars + index
-                if (order in heldOrders) retained.add(order)
-            }
-            yield(Neighborhood(retained, replacements))
-        }
+        yield(Assumptions(keys, values, emptyIntArray(), emptyLongArray()))
     })
 
     fun extendedProblem(): OrientationCalculation<BakedProblem> = OrientationCalculation(sequence {
