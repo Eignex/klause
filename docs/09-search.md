@@ -224,6 +224,12 @@ partial points supply no model or bound, so complete queries remain required.
 Preparation, numerical work and source checking
 share the containing cumulative source LP allowances.
 
+For fractional splits in a checked objective relaxation, directional history
+trains on paired certified bounds from the two children of one committed split.
+Recent pairs at the same checked parent objective value compare the predicted
+bound gains and available charged query work. Source order supplies the
+ordinary fallback, and both integer alternatives remain in the coverage tree.
+
 Opt-in numerical refutation propagation names integer alternatives with source-bound
 atoms. At a Boolean-complete prefix, one missing integral restriction in a retained
 checked refutation can imply its adjacent complement. The shared trail retains a

@@ -30,11 +30,25 @@ internal class LinearCheckedBranchHistory(
     private val stop: ExecutionControl,
     private val observe: (String, Long) -> Unit,
 ) {
-    class Parent(val coordinate: SourceCoordinate, val bound: BigFraction, val fraction: Double)
+    class Parent(val coordinate: SourceCoordinate, val bound: BigFraction, val fraction: Double) {
+        var firstSampleStamp = -1L
+        var downGain = Double.NaN
+        var upGain = Double.NaN
+        var downWork = 0.0
+        var upWork = 0.0
+        val paired: Boolean get() = downGain.isFinite() && upGain.isFinite()
+    }
 
     private class Direction {
         val gain = LpDirectionalSamples()
         val work = LpDirectionalSamples()
+
+        fun observe(gainValue: Double, workValue: Double, stamp: Long) {
+            gain.expire(stamp, HISTORY_AGE)
+            gain.add(gainValue, stamp)
+            work.expire(stamp, HISTORY_AGE)
+            work.add(workValue, stamp)
+        }
     }
 
     private class History(val parentBound: BigFraction) {
@@ -61,29 +75,39 @@ internal class LinearCheckedBranchHistory(
 
     fun parent(candidate: LinearFractionalCoordinate, evidence: SourceEvidence?, condition: SourceCondition): Parent? {
         val value = checkedBound(evidence, condition) ?: return null
-        if (!pay(8L, 64L)) return null
+        if (!pay(8L, 112L)) return null
         val fraction = fraction(candidate)
         if (!validFraction(fraction)) return null
         return Parent(candidate.first, value, fraction)
     }
 
     fun observeChild(parent: Parent, down: Boolean, evidence: SourceEvidence?, condition: SourceCondition, work: Long) {
+        if (parent.paired) return
         val bound = checkedBound(evidence, condition) ?: return
         if (!pay(8L)) return
         val change = if (sourceScope.objective?.sense == ObjectiveSense.MINIMIZE) bound - parent.bound
         else parent.bound - bound
         val gain = change.toDouble() / if (down) parent.fraction else 1.0 - parent.fraction
         if (!gain.isFinite() || gain < 0.0) return
+        if (parent.firstSampleStamp == -1L) parent.firstSampleStamp = stamp
+        if (stamp - parent.firstSampleStamp > HISTORY_AGE) return
+        val effort = maxOf(1L, work).toDouble()
+        if (down) {
+            parent.downGain = gain
+            parent.downWork = effort
+        } else {
+            parent.upGain = gain
+            parent.upWork = effort
+        }
+        observe(if (down) "BoundDown" else "BoundUp", 1L)
+        if (!parent.paired) return
         val entry = history[parent.coordinate.id]?.takeIf { it.parentBound == parent.bound } ?: run {
             if (!pay(8L, 512L)) return
             History(parent.bound).also { history.put(parent.coordinate.id, it) }
         }
-        val direction = if (down) entry.down else entry.up
-        direction.gain.expire(stamp, HISTORY_AGE)
-        direction.gain.add(gain, stamp)
-        direction.work.expire(stamp, HISTORY_AGE)
-        direction.work.add(maxOf(1L, work).toDouble(), stamp)
-        observe(if (down) "BoundDown" else "BoundUp", 1L)
+        entry.down.observe(parent.downGain, parent.downWork, stamp)
+        entry.up.observe(parent.upGain, parent.upWork, stamp)
+        observe("PairedParentObservations", 1L)
     }
 
     fun recommend(

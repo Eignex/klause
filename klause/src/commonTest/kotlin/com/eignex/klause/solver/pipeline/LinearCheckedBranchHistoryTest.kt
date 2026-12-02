@@ -30,7 +30,12 @@ class LinearCheckedBranchHistoryTest {
         assertNull(recommendationAt(1L))
     }
 
-    private fun recommendationAt(parentBound: Long): LinearFractionalCoordinate? {
+    @Test
+    fun `children of different parents should not train a directional pair`() {
+        assertNull(recommendationAt(0L, paired = false))
+    }
+
+    private fun recommendationAt(parentBound: Long, paired: Boolean = true): LinearFractionalCoordinate? {
         val scope = SourceScope(SourceRevision("branches", "exact"),
             objective = SourceObjective("cost", ObjectiveSense.MINIMIZE))
         val funding = SourceLpFunding(1_000_000L, 1_000_000L).apply { grant(1_000_000L) }
@@ -53,7 +58,11 @@ class LinearCheckedBranchHistoryTest {
                 val below = scope.condition.bound(coordinate, BigFraction.ZERO, true)
                 val above = scope.condition.bound(coordinate, BigFraction.ONE, false)
                 history.observeChild(parent, true, bound(coordinate, true, gain, below), below, work)
-                history.observeChild(parent, false, bound(coordinate, false, gain, above), above, work)
+                val upperParent = if (paired) parent else {
+                    assertNotNull(history.parent(candidate, bound(coordinate, true, 0L, scope.condition),
+                        scope.condition))
+                }
+                history.observeChild(upperParent, false, bound(coordinate, false, gain, above), above, work)
             }
         }
 
