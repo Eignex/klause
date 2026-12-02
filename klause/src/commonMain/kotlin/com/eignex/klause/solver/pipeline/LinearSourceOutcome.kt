@@ -396,6 +396,8 @@ internal fun executeLinearSource(
         true
     }
     val equivalent = prepared.view.exact && prepared.claimsCoverTolerance && nativeClaimsUnrestricted
+    val coversNumericalTerminal = numerical &&
+        (!prepared.view.source.hasTypedIntegerRows || prepared.acceptedModelExact)
     val acceptedOptimal = incumbent?.objective?.let { value -> value == prepared.acceptedObjectiveBound } == true
     val nativeOptimalAttained = nativeOptimum?.let { point ->
         prepared.matchesNativeObjective(point, nativeOptimalValue, samePoint = true, stop) && incumbent?.let {
@@ -414,12 +416,12 @@ internal fun executeLinearSource(
         acceptedOptimal -> LinearSourceConclusion.OPTIMAL
 
         native == LinearSourceConclusion.UNSATISFIABLE && incumbent == null && nativeClaimsUnrestricted &&
-            (numerical || (prepared.view.constraintsExact && prepared.claimsCoverTolerance)) -> native
+            (coversNumericalTerminal || (prepared.view.constraintsExact && prepared.claimsCoverTolerance)) -> native
 
         invocation.operation != ExecutionOperation.OPTIMIZE && incumbent != null -> LinearSourceConclusion.SATISFIABLE
 
         native == LinearSourceConclusion.OPTIMAL && nativeClaimsUnrestricted && nativeOptimalAttained && gapClosed &&
-            (numerical || (equivalent && incumbent?.exact == true)) -> native
+            (coversNumericalTerminal || (equivalent && incumbent?.exact == true)) -> native
 
         native == LinearSourceConclusion.LIMIT && equivalent -> native
 
