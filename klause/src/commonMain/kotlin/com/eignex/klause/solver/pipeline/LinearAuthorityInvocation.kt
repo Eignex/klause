@@ -196,7 +196,7 @@ internal class LinearAuthorityInvocation(
                 else -> requireNotNull(left.second).compareTo(requireNotNull(right.second))
             }
         }, ::paused, { incumbentRevision },
-        inheritOrder = if (frontierProofLearning == SourceProofLearning.Automatic)
+        inheritOrder = if (frontierProofLearning == SourceProofLearning.Automatic && nameLearnedBranches)
             component::inheritLearnedOrder else null,
     )
 

@@ -208,8 +208,9 @@ trail level. The atom registry checks the active path assertions directly to
 form the explanation. Replay restores the consequence under the same premises
 and can reuse the explanation while every premise is active. Both children
 remain in the coverage tree.
-A surviving alternative that needs a queue entry keeps its parent's tie-break
-order and takes its rank from the current checked bounds.
+A surviving named alternative that needs a queue entry keeps its parent's
+tie-break order. Ordinary unnamed alternatives use the current checked bound
+and their queue insertion order.
 Replayed decisions charge the ordinary work and
 decision allowances; the retained queue is capped at 4,096 alternatives. A failed
 required check or exhausted queue allowance withholds completion.
