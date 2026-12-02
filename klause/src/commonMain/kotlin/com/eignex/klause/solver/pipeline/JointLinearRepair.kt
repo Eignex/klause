@@ -109,6 +109,9 @@ internal class JointLinearRepair(
     private var mixedResidualEnabled = false
     private var mixedResidualAttempted = false
     private var mixedResidualWitness: Sample? = null
+    private var mixedResidualValue: BigFraction? = null
+    private var mixedRefreshAttempted = false
+    private var mixedRefreshExamined: Sample? = null
     private var relaxationProposal: ExactNeighborhoodCondition? = null
     private var retainedProposal: ExactNeighborhoodCondition? = null
     private var publishedQueryIncumbent: Sample? = null
@@ -667,6 +670,8 @@ internal class JointLinearRepair(
             observe("jointRepairCandidates")
         }
         val active = requireNotNull(query)
+        advanceMixedRefresh(condition, cancellation)?.let { return it }
+        if (mixedResidualValue != null && cancellation()) return JointRepairAttempt(ExactNeighborhoodResult.Paused)
         val millis = cancellation.deadline()?.let { (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds }
             ?.coerceIn(1, QUERY_SLICE_MILLIS) ?: QUERY_SLICE_MILLIS
         val result = active.runSlice(ExecutionControl.Never, millis, QUERY_SLICE_WORK) { _, _ -> }
@@ -933,27 +938,87 @@ internal class JointLinearRepair(
         if (token()) return null
         mixedResidualAttempted = true
         observe("jointRepairMixedResidualAttempts")
-        traceMixedOpening(condition, checked.sample, cutoff)
+        return tryMixedResidual(condition, checked.sample, cutoff, token, originalCheck, wider = false)
+    }
+
+    private fun advanceMixedRefresh(condition: ExactNeighborhoodCondition,
+        cancellation: ExecutionControl): JointRepairAttempt? {
+        val prior = mixedResidualValue ?: return null
+        val cutoff = condition.cutoff ?: return null
+        val originalCheck = incumbentCompletionCheck ?: return null
+        val hint = repairGuidance?.find(source) ?: return null
+        val neighborhood = selection ?: return null
+        val token = stop or cancellation
+        if (mixedRefreshAttempted || token() || funding.paused) return null
+        val sample = external()?.takeUnless { it === mixedResidualWitness || it === mixedRefreshExamined } ?: return null
+        if (sample.exactReals == null) return null
+        val screenBefore = funding.spent
+        val value = objectiveValue(sample)
+        val screen = "jointRepairMixedRefreshScreenWork"
+        stages[screen] = (stages[screen] ?: 0L) + funding.spent - screenBefore
+        if (value == null) return null
+        mixedRefreshExamined = sample
+        if (value >= cutoff || value >= prior || token()) return null
+        mixedRefreshAttempted = true
+        observe("jointRepairMixedRefreshAttempts")
         val beforeWork = funding.spent
         val beforeAllocation = funding.allocated
-        val result = JointMixedResidual.improve(source, condition, checked.sample, cutoff, budget, token) {
-                sample, value, checkStop ->
+        val center = SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
+        val checking = requireNotNull(completion).checking(token)
+        val prepared = if (SourceEvidenceVerifier(source.withLinearAuthority()).verify(center, checking) ==
+            SourceEvidenceCheck.Checked && originalCheck(sample, value, checking) && !checking()) {
+            val entries = 1L + model.numIntVars
+            if (funding.availableWork <= entries || !funding.reserveAllocation(32L * entries)) null
+            else {
+                budget.observe(preparation = entries)
+                val centers = List(model.numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE) }
+                neighborhood.binaryNeighborhood(hint, centers, model.intBounds, sample.bools, value, budget, token)
+            }
+        } else null
+        stages["jointRepairMixedRefreshSetupWork"] = funding.spent - beforeWork
+        stages["jointRepairMixedRefreshSetupAllocation"] = funding.allocated - beforeAllocation
+        if (prepared == null) {
+            observe("jointRepairMixedRefreshSetupDeclined")
+            return null
+        }
+        observe("jointRepairMixedRefreshCenterChecked")
+        onIncumbentImport?.invoke()
+        onIncumbentUse?.invoke()
+        return tryMixedResidual(prepared, sample, value, token, originalCheck, wider = true)
+    }
+
+    private fun tryMixedResidual(
+        condition: ExactNeighborhoodCondition,
+        center: Sample,
+        cutoff: BigFraction,
+        token: ExecutionControl,
+        originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
+        wider: Boolean,
+    ): JointRepairAttempt? {
+        val stage = if (wider) "jointRepairMixedRefresh" else "jointRepairMixedResidual"
+        val opening = if (wider) "mixed-refresh-opening" else "mixed-opening"
+        val proof = if (wider) "mixed-refresh-proof" else "mixed-proof"
+        traceMixedOpening(condition, center, cutoff, opening)
+        val beforeWork = funding.spent
+        val beforeAllocation = funding.allocated
+        val result = JointMixedResidual.improve(source, condition, center, cutoff, budget, token, wider) {
+            sample, value, checkStop ->
             val checkWork = funding.spent
             val checkAllocation = funding.allocated
             val accepted = originalCheck(sample, value, checkStop)
-            stages["jointRepairMixedResidualOriginalCheckWork"] = funding.spent - checkWork
-            stages["jointRepairMixedResidualOriginalCheckAllocation"] = funding.allocated - checkAllocation
-            observe(if (accepted) "jointRepairMixedResidualOriginalChecked" else "jointRepairMixedResidualOriginalDeclined")
+            stages["${stage}OriginalCheckWork"] = funding.spent - checkWork
+            stages["${stage}OriginalCheckAllocation"] = funding.allocated - checkAllocation
+            observe(stage + if (accepted) "OriginalChecked" else "OriginalDeclined")
             accepted
         }
-        stages["jointRepairMixedResidualWork"] = funding.spent - beforeWork
-        stages["jointRepairMixedResidualAllocation"] = funding.allocated - beforeAllocation
-        stages["jointRepairMixedResidualVisited"] = result.visited
-        observe("jointRepairMixedResidual${result.status}")
+        stages["${stage}Work"] = funding.spent - beforeWork
+        stages["${stage}Allocation"] = funding.allocated - beforeAllocation
+        stages["${stage}Visited"] = result.visited
+        observe(stage + result.status)
         val sample = result.sample ?: return null
         val value = requireNotNull(result.value)
         if (onComparison != null) {
-            onComparison.invoke(JointRepairComparison(conditionSequence, "mixed-proof", cutoff = cutoff,
+            onComparison.invoke(JointRepairComparison(conditionSequence, proof, cutoff = cutoff,
                 candidateValue = value, disposition = traceMixedPoint(sample)))
         }
         if (token()) return null
@@ -961,13 +1026,16 @@ internal class JointLinearRepair(
         observe("jointRepairCheckedIncumbents")
         retire()
         mixedResidualWitness = sample
+        mixedResidualValue = value
         anchor = sample
         selection?.clearRefutation()
         refutedConditions.clear()
         return JointRepairAttempt(ExactNeighborhoodResult.Witness(sample), feasiblePoint = sample)
     }
 
-    private fun traceMixedOpening(condition: ExactNeighborhoodCondition, sample: Sample, cutoff: BigFraction) {
+    private fun traceMixedOpening(
+        condition: ExactNeighborhoodCondition, sample: Sample, cutoff: BigFraction, phase: String,
+    ) {
         if (onComparison == null) return
         val ordered = buildString {
             append("grant=").append(funding.availableWork)
@@ -979,7 +1047,7 @@ internal class JointLinearRepair(
             append(";upper=").append(condition.upper.entries.joinToString(","))
             append(';').append(traceMixedPoint(sample))
         }
-        onComparison.invoke(JointRepairComparison(conditionSequence, "mixed-opening", cutoff = cutoff,
+        onComparison.invoke(JointRepairComparison(conditionSequence, phase, cutoff = cutoff,
             disposition = ordered))
     }
 

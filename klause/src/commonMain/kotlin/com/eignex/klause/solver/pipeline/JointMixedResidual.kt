@@ -160,6 +160,7 @@ internal class JointMixedResidual private constructor(
 
         fun improve(source: SourceProofContext, condition: ExactNeighborhoodCondition, center: Sample,
             cutoff: BigFraction, budget: SourceLpBudget, cancellation: ExecutionControl,
+            wider: Boolean = false,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): Result {
             val cutoffLong = whole(cutoff) ?: return Result("CutoffDeclined")
             val funding = checkNotNull(budget.funding)
@@ -210,14 +211,13 @@ internal class JointMixedResidual private constructor(
                 }
                 return max
             }
-            fun check(first: Int, second: Int?, estimate: Long): Result {
+            fun check(flip: Long, estimate: Long): Result {
                 val work = 1L + model.rows.size.toLong() * (2L + columns) + model.reals
                 val bytes = 256L + 64L * (columns + model.reals)
                 if (stop() || funding.availableWork <= work || !funding.reserveAllocation(bytes)) {
                     return Result("Stopped", visited)
                 }
                 budget.observe(preparation = work)
-                val flip = (1L shl first) or if (second == null) 0L else (1L shl second)
                 val (sample, value) = model.witness(bits xor flip)
                 val pins = source.scope.condition.copy(
                     lower = condition.lower.mapKeys { integer(it.key) },
@@ -235,14 +235,45 @@ internal class JointMixedResidual private constructor(
             for (id in free) {
                 val value = score(id, null)
                 if (value == Long.MAX_VALUE) return Result("Stopped", visited)
-                if (value < cutoffLong) return check(id, null, value)
+                if (value < cutoffLong) return check(1L shl id, value)
             }
             for ((i, first) in free.withIndex()) {
                 for (j in i + 1 until free.size) {
                     val second = free[j]
                     val value = score(first, second)
                     if (value == Long.MAX_VALUE) return Result("Stopped", visited)
-                    if (value < cutoffLong) return check(first, second, value)
+                    if (value < cutoffLong) return check((1L shl first) or (1L shl second), value)
+                }
+            }
+            if (wider) {
+                for (radius in 3..minOf(4, free.size)) {
+                    fun probe(start: Int, depth: Int, flip: Long): Result? {
+                        if (depth < radius) {
+                            for (i in start..(free.size - radius + depth)) {
+                                probe(i + 1, depth + 1, flip or (1L shl free[i]))?.let { return it }
+                            }
+                            return null
+                        }
+                        val work = 1L + model.rows.size.toLong() * (2L + 2L * radius)
+                        if (stop() || funding.availableWork <= work) return Result("Stopped", visited)
+                        budget.observe(preparation = work)
+                        visited++
+                        var maximum = 0L
+                        for (i in model.rows.indices) {
+                            val weights = model.rows[i].weights
+                            var value = origin[i]
+                            var moved = flip
+                            while (moved != 0L) {
+                                val id = moved.countTrailingZeroBits()
+                                value += if (bits and (1L shl id) == 0L) -weights[id] else weights[id]
+                                moved = moved and (moved - 1L)
+                            }
+                            maximum = maxOf(maximum, abs(value))
+                            if (maximum >= cutoffLong) break
+                        }
+                        return if (maximum < cutoffLong) check(flip, maximum) else null
+                    }
+                    probe(0, 0, 0L)?.let { return it }
                 }
             }
             return Result("Closed", visited)
