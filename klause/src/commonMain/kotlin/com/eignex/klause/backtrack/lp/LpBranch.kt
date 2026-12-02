@@ -12,13 +12,17 @@ internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?)
     if (problem.numBoolVars + problem.numIntVars > LP_BRANCH_SCAN_CAP) return null
     var best: VarRef? = null
     var bestScore = LP_BRANCH_MIN_SCORE
+    var tied = false
+    val directionalReady = hints.hasDirectionalCandidates
+    val scanTies = hints.tiedVariablesOnly && directionalReady
     for (b in 0 until problem.numBoolVars) {
         if (session.boolValue(b) != null) continue
         val s = hints.branchScore(b, isBool = true)
         if (!s.isNaN() && s > bestScore) {
             bestScore = s
             best = VarRef.Bool(b)
-        }
+            tied = false
+        } else if (scanTies && s == bestScore) tied = true
     }
     for (i in 0 until problem.numIntVars) {
         if (session.intDomain(i).isFixed) continue
@@ -26,9 +30,12 @@ internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?)
         if (!s.isNaN() && s > bestScore) {
             bestScore = s
             best = VarRef.IntVar(i)
-        }
+            tied = false
+        } else if (scanTies && s == bestScore) tied = true
     }
-    if (!hints.hasDirectionalCandidates) return best.also { hints.selected(null) }
+    if (!directionalReady || (scanTies && (!tied || best == null || !bestScore.isFinite()))) {
+        return best.also { hints.selected(null) }
+    }
     return hints.pickVariable(best, LP_BRANCH_MIN_SCORE,
         available = { variable ->
             when (variable) {
