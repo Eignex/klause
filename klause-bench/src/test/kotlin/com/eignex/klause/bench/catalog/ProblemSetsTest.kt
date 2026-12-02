@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 
 class ProblemSetsTest {
     @ParameterizedTest
-    @ValueSource(strings = ["bench.json", "bench-linux.json"])
+    @ValueSource(strings = ["bench.json", "bench-mps.json"])
     fun `declared private workspaces should retain every frozen set`(manifest: String) {
         val inputs = Json.parseToJsonElement(File("lab/$manifest").readText()).jsonObject
             .getValue("workspaceInputs").jsonArray.map { it.jsonPrimitive.content.trimEnd('/') }

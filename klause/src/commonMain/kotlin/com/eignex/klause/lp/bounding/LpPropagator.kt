@@ -43,6 +43,7 @@ import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
+import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -232,12 +233,21 @@ internal class LpPropagator(
         val current = owner ?: return false
         if (depth < current.state.depth) {
             onEdit(current.state.model.numVars.toLong())
-            if (!current.pop(depth, token)) return invalidate()
-            retainWitnesses()
+            if (!popScope(current, depth, token)) return false
         }
         while (current.state.depth < depth) {
             onEdit(current.state.model.numVars.toLong())
             if (!current.push(token)) return invalidate()
+        }
+        return true
+    }
+
+    private fun popScope(current: LpScopedSolver, depth: Int, token: ExecutionControl): Boolean {
+        val assertions = current.state.assertionView
+        if (!current.pop(depth, token)) return invalidate()
+        // The exact trail keeps the former assertion prefix when it pops scopes.
+        for (index in current.state.assertionView.size until assertions.size) {
+            witnesses.remove(assertions[index].witness)
         }
         return true
     }
@@ -604,19 +614,18 @@ internal class LpPropagator(
 
     override fun retract(decisionLevel: Int) {
         val current = owner
-        if (current != null && current.state.depth > decisionLevel &&
-            !current.pop(decisionLevel, ExecutionControl.Never)
-        ) {
-            invalidate()
+        if (current != null && current.state.depth > decisionLevel) {
+            popScope(current, decisionLevel, ExecutionControl.Never)
         }
         lastMetrics = LpSolveMetrics()
-        retainWitnesses()
         policy.retract(decisionLevel)
     }
 
     private fun retainWitnesses() {
-        val active = state?.assertions?.map { it.witness }?.toSet().orEmpty()
-        witnesses.keys.retainAll(active)
+        if (witnesses.isEmpty()) return
+        val active = LongHashSet()
+        state?.assertionView?.forEach { active.add(it.witness) }
+        witnesses.keys.removeAll { it !in active }
     }
 
     override fun onRestart(context: SearchContext) = policy.restart(context)

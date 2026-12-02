@@ -106,7 +106,7 @@ internal object KlauseLabSuite : BenchSuite {
                             BenchCase(
                                 "${selected.suite}/${ref.name}/$engine/$seed/$repeat$suffix",
                                 settings.caseParameters(engine, seed, control),
-                                settings.resources(),
+                                settings.resources(compilerStaged = inputs.any { it.role == "compiler" }),
                                 inputs = inputs,
                                 attributes = trees + features + mapOf(
                                     "suite" to selected.suite,

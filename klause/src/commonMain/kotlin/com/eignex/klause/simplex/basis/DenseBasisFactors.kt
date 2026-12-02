@@ -146,7 +146,7 @@ internal class DenseBasisFactors(private val source: SparseMatrix) {
 
     private fun transpose(source: SparseMatrix): SparseMatrix {
         visits += 3L * n + 2L * source.nnz
-        return source.transpose() as SparseMatrix
+        return source.transpose()
     }
 
     private fun work(entries: Int = 0) = LuBuildWork(

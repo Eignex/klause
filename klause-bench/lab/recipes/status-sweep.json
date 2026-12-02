@@ -1,15 +1,11 @@
 {
   "name": "status-sweep",
-  "description": "Per-commit SDK Linux x86 sweep v2: frozen sweep-v2 membership, solver/compiler seed 1, CPU1 and a 10s CLI deadline. Platform/compiler/harness migrations require a retained matched bridge; historical Mac/legacy series remain distinct.",
+  "description": "Per-commit SDK sweep v2: frozen sweep-v2 membership, solver/compiler seed 1, CPU1 and a 10s CLI deadline.",
   "base": {},
-  "tags": [
-    "platform:linux",
-    "arch:x86_64"
-  ],
   "priority": 100,
   "repository": "Eignex/klause",
   "bench": {
-    "manifest": "klause-bench/lab/bench-linux.json",
+    "manifest": "klause-bench/lab/bench.json",
     "sourceValidation": true,
     "request": {
       "parameters": {
@@ -27,7 +23,7 @@
         "measurement": "none",
         "exact": "false",
         "complete-assignment": "true",
-        "comparison-series": "sdk-linux-v2"
+        "comparison-series": "sdk-v2"
       }
     },
     "referenceFilters": {}

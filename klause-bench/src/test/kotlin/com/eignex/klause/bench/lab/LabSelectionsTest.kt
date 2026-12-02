@@ -95,9 +95,8 @@ class LabSelectionsTest {
                 val sweep = name.startsWith("status-sweep")
                 if (sweep) {
                     assertEquals("1", recipe.getValue("parallel").jsonPrimitive.content)
-                    val tags = recipe.getValue("tags").toString()
-                    assertEquals("[\"platform:linux\",\"arch:x86_64\"]", tags)
-                    assertEquals("sdk-linux-v2", parameters["comparison-series"])
+                    assertEquals(null, recipe["tags"], "the sweep runs wherever the lab places it")
+                    assertEquals("sdk-v2", parameters["comparison-series"])
                     assertEquals(listOf(mapOf("set" to "sweep-v2")), LabSettings(parameters).selections)
                     assertEquals("1", parameters["compiler-seed"])
                     assertEquals("1", parameters["cpus"])
@@ -105,7 +104,7 @@ class LabSelectionsTest {
                     assertEquals("[\"local\"]", recipe.getValue("tags").toString())
                 }
                 val reference = recipe["base"]?.jsonObject?.get("backend")?.jsonPrimitive?.content == "reference"
-                val manifest = if (reference) "reference" else if (sweep) "bench-linux" else "bench"
+                val manifest = if (reference) "reference" else "bench"
                 assertEquals("klause-bench/lab/$manifest.json", bench.getValue("manifest").jsonPrimitive.content)
                 LabSettings(parameters)
             }
