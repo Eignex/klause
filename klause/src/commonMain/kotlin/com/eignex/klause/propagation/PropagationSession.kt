@@ -1444,7 +1444,7 @@ class PropagationSession private constructor(
             "learningIntegerPropagationWork" to it.integerRowPropagationWork,
             "learningIntegerPostInitialFires" to it.integerRowPostInitialFires,
             "learningIntegerPostInitialUsefulFires" to it.integerRowPostInitialUsefulFires,
-        ) else counts
+        ) + (it.integerDiscoveryCensus?.snapshot() ?: emptyMap()) else counts
     } ?: retiredLifecycle
 
     internal fun affineParityStatistics(factorId: Int): Map<String, Long> {

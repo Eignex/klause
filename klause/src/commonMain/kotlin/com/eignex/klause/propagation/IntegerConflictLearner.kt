@@ -3,6 +3,8 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.IntegerDiscoveryCensus.Outcome
+import com.eignex.klause.propagation.IntegerDiscoveryCensus.Phase
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.abs
@@ -14,25 +16,50 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     private val sources = GuardedIntegerSource(state, budget)
     private val normalized = mutableMapOf<Pair<Any, Boolean>, IntegerConflictRow?>()
     private val eagerMarkers = mutableMapOf<Pair<Int, Boolean>, IntArray?>()
+    private val census = state.integerDiscoveryCensus ?: IntegerDiscoveryCensus().also {
+        state.integerDiscoveryCensus = it
+    }
+    private var outcome = Outcome.Interrupted
+    private var madePivot = false
 
     fun learn(
         factorId: Int,
         currentLevel: Int,
         fallback: ConflictAnalyzer.AnalysisResult.Learned,
     ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? = try {
-        derive(factorId, currentLevel, fallback)
+        derive(factorId, currentLevel, fallback).also { if (it != null) outcome = Outcome.Completed }
     } catch (stop: ArithmeticLearningDeclined) {
         decline(stop.reason)
     } catch (_: CheckedLongOverflowException) {
+        outcome = Outcome.Overflow
         state.arithmeticLearningTrace?.record("integer.decline.overflow")
         null
     } finally {
-        state.integerRowAnalysisWork += state.work - initialWork
+        val work = state.work - initialWork
+        state.integerRowAnalysisWork += work
+        census.record(outcome, work)
     }
 
     private fun decline(cause: String): Nothing? {
+        outcome = when (cause) {
+            "work" -> Outcome.LimitedWork
+            "allocation" -> Outcome.LimitedAllocation
+            "seed-source", "seed-normalization", "seed-not-conflicting" -> Outcome.Seed
+            "no-qualified-endpoint" -> if (madePivot) Outcome.NoLaterEndpoint else Outcome.NoFirstEndpoint
+            "combination-lost-conflict" -> Outcome.LostConflict
+            else -> Outcome.Precondition
+        }
         state.arithmeticLearningTrace?.record("integer.decline.$cause")
         return null
+    }
+
+    private inline fun <T> measure(phase: Phase, action: () -> T): T {
+        val before = state.work
+        return try {
+            action()
+        } finally {
+            census.record(phase, state.work - before)
+        }
     }
 
     private fun derive(
@@ -47,16 +74,18 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val target = fallback.backjumpLevel
         val trail = state.integerLearningTrailAtLevel?.invoke(target) ?: return decline("assertion-unavailable")
         state.arithmeticLearningTrace?.record("integer.fallback-target", target.toLong(), trail.toLong())
-        val source = sourceFactor(factorId) ?: return decline("seed-source")
-        var row = when (source.op) {
-            LinearOp.LE -> normalizedSource(source, useLo = true)
-            LinearOp.GE -> normalizedSource(source, useLo = false)
-            LinearOp.EQ -> {
-                val lower = normalizedSource(source, useLo = true) ?: return decline("seed-normalization")
-                if (lower.minimum(state, budget = budget) > lower.bound) lower else
-                    normalizedSource(source, useLo = false)
+        val source = measure(Phase.SeedSource) { sourceFactor(factorId) } ?: return decline("seed-source")
+        var row = measure(Phase.SeedSource) {
+            when (source.op) {
+                LinearOp.LE -> normalizedSource(source, useLo = true)
+                LinearOp.GE -> normalizedSource(source, useLo = false)
+                LinearOp.EQ -> {
+                    val lower = normalizedSource(source, useLo = true) ?: return decline("seed-normalization")
+                    if (lower.minimum(state, budget = budget) > lower.bound) lower else
+                        normalizedSource(source, useLo = false)
+                }
+                LinearOp.NE -> null
             }
-            LinearOp.NE -> null
         } ?: return decline("seed-normalization")
         state.arithmeticLearningTrace?.row("integer.seed-row", row, state)
         if (row.minimum(state, budget = budget) <= row.bound) return decline("seed-not-conflicting")
@@ -64,11 +93,12 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val used = mutableSetOf<Pair<Int, Int>>()
         while (true) {
             budget.spend()
-            val event = reason(row, used) ?: return decline("no-qualified-endpoint")
+            val event = measure(Phase.ReasonSearch) { reason(row, used) } ?: return decline("no-qualified-endpoint")
+            madePivot = true
             budget.spend(bytes = 48)
             used.add(event.key)
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
-            row = event.combination.reduced(state, budget = budget) ?: event.combination
+            row = measure(Phase.Reduction) { event.combination.reduced(state, budget = budget) } ?: event.combination
             if (row.minimum(state, budget = budget) <= row.bound) return decline("combination-lost-conflict")
             val duplicate = state.learned.integerRows?.any {
                 budget.spend()
@@ -76,7 +106,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 it.row.subsumes(row)
             } == true
             if (duplicate) continue
-            val asserts = row.assertsAt(state, trail, budget)
+            val asserts = measure(Phase.Assertion) { row.assertsAt(state, trail, budget) }
             state.arithmeticLearningTrace?.record("integer.assertion", target.toLong(), trail.toLong(),
                 if (asserts) 1 else 0)
             if (!asserts) continue
@@ -253,7 +283,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val sourceRow = normalizedSource(source, useLo) ?: return null
         if ((sourceRow.coefficient(variable) > BIG_ZERO) == lower) return null
         state.arithmeticLearningTrace?.row("integer.endpoint-row", sourceRow, state, marker[2])
-        val proposed = sourceRow.boundFor(state, variable, marker[2], budget)
+        val proposed = measure(Phase.HistoricalEndpoint) { sourceRow.boundFor(state, variable, marker[2], budget) }
         if (proposed == null) {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.unavailable-bound")
             return null
@@ -264,19 +294,22 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 domain.min, domain.max, marker[2].toLong())
             return null
         }
-        var combination = row.resolve(sourceRow, variable, budget) ?: run {
-            state.arithmeticLearningTrace?.record("integer.endpoint-decline.combination-shape-or-guard")
-            return null
-        }
         var roundedReason = false
-        if (combination.minimum(state, budget = budget) <= combination.bound) {
-            val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget)
-            reduced?.let { row.resolve(it, variable, budget) }?.let {
-                combination = it
-                roundedReason = true
+        val combination = measure(Phase.Combination) {
+            var combined = row.resolve(sourceRow, variable, budget) ?: run {
+                state.arithmeticLearningTrace?.record("integer.endpoint-decline.combination-shape-or-guard")
+                return null
             }
+            if (combined.minimum(state, budget = budget) <= combined.bound) {
+                val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget)
+                reduced?.let { row.resolve(it, variable, budget) }?.let {
+                    combined = it
+                    roundedReason = true
+                }
+            }
+            if (combined.minimum(state, budget = budget) <= combined.bound) return null
+            combined
         }
-        if (combination.minimum(state, budget = budget) <= combination.bound) return null
         if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
         state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
             marker[2].toLong(), if (roundedReason) 1L else 0L)
