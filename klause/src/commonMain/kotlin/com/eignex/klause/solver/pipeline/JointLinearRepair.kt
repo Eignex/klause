@@ -836,7 +836,7 @@ internal class JointLinearRepair(
         val probe = rankedProbe?.takeIf { it.condition === condition } ?: return null
         val beforeWork = funding.spent
         val beforeAllocation = funding.allocated
-        val sample = probe.advance(token)
+        val sample = probe.advance(token, stop)
         val value = sample?.let(objective::evaluateExact)
         val accepted = sample != null && value != null && value < cutoff && run {
             val verification = stop or (publicationLifetime ?: cancellation)
@@ -849,6 +849,8 @@ internal class JointLinearRepair(
         stages[work] = (stages[work] ?: 0L) + (funding.spent - beforeWork)
         stages[allocation] = (stages[allocation] ?: 0L) + (funding.allocated - beforeAllocation)
         stages["jointRepairRankedPoseVisited"] = probe.posesVisited.toLong()
+        stages["jointRepairRankedPoseUnresolved"] = probe.unresolved.toLong()
+        stages["jointRepairRankedPosePaused"] = probe.paused.toLong()
         if (accepted) {
             val acceptedSample = requireNotNull(sample)
             compare("discovery", "checked-ranked-pose", cutoff = cutoff, candidate = comparisonValue(acceptedSample))

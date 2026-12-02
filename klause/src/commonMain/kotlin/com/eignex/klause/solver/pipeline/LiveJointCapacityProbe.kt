@@ -25,16 +25,26 @@ internal class LiveJointCapacityProbe(
 
     var posesVisited = 0
         private set
+    var unresolved = 0
+        private set
+    var paused = 0
+        private set
     val isDone: Boolean get() = posesVisited == count || funding.paused
 
-    fun advance(stop: ExecutionControl): Sample? {
-        if (isDone || stop()) return null
-        val scoped = current ?: propose(stop) ?: return null
-        val result = authority.advance(scoped, stop, cuts = false)
-        if (!result.paused) {
-            posesVisited++
-            current = null
+    fun advance(slice: ExecutionControl, owner: ExecutionControl): Sample? {
+        if (isDone || slice()) return null
+        val scoped = current ?: propose(slice) ?: return null
+        // A paid consultation may retain its LP state across slices while the owner stays live.
+        val result = authority.advance(scoped, owner, cuts = false)
+        if (result.paused || owner()) {
+            paused++
+            return result.incumbent
         }
+        if (result.evidence == null && result.bound == null && result.incumbent == null) {
+            unresolved++
+        }
+        posesVisited++
+        current = null
         return result.incumbent
     }
 
