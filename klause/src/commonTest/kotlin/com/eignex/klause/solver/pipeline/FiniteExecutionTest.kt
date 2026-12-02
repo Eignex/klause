@@ -652,19 +652,21 @@ class FiniteExecutionTest {
     }
 
     @Test
-    fun `parsed capacity guidance should reach the finite portfolio`() {
-        val options = ExecutionOptions.parse(listOf("source-capacity-branch-guidance=true"))
-        val model = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0))
-        val shape = FiniteSolveShape(model, true, false, null,
-            LinearObjective(intCoefficients = longArrayOf(1)), 0, null)
-        val request = SourceExecutionPolicy().finiteRequest(shape, FiniteEngine.MIXED,
-            presolveConfig = PresolveConfig.NONE, executionOptions = options, nodeBudget = NodeBudget(8))
+    fun `parsed numerical diagnostics should reach the finite portfolio`() {
+        for (control in listOf("source-capacity-branch-guidance=true", "source-reliability-checked-pairs=true")) {
+            val options = ExecutionOptions.parse(listOf(control))
+            val model = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray(), numRealVars = 1,
+                realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0))
+            val shape = FiniteSolveShape(model, true, false, null,
+                LinearObjective(intCoefficients = longArrayOf(1)), 0, null)
+            val request = SourceExecutionPolicy().finiteRequest(shape, FiniteEngine.MIXED,
+                presolveConfig = PresolveConfig.NONE, executionOptions = options, nodeBudget = NodeBudget(8))
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}),
-            TheoryParams(sourceIncumbentCompletion = true))
+            val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}),
+                TheoryParams(sourceIncumbentCompletion = true))
 
-        assertIs<FiniteSolveOutcome.Completed>(result.outcome)
+            assertIs<FiniteSolveOutcome.Completed>(result.outcome)
+        }
     }
 
     @Test
