@@ -18,8 +18,6 @@ data class AlnsStats(
     val bootstrapLsMillis: Long = 0,
     /** Wall milliseconds in repair operators, including construction and reseeding. */
     val repairMillis: Long = 0,
-    /** Scheduler instructions reserved for orientation repairs, including preparation. */
-    val orientationAllowance: Long = 0,
 ) {
     /** Combine independent ALNS runs by adding their observations. */
     fun mergedWith(other: AlnsStats): AlnsStats = AlnsStats(
@@ -31,6 +29,5 @@ data class AlnsStats(
         bootstrapCpMillis + other.bootstrapCpMillis,
         bootstrapLsMillis + other.bootstrapLsMillis,
         repairMillis + other.repairMillis,
-        orientationAllowance + other.orientationAllowance,
     )
 }
