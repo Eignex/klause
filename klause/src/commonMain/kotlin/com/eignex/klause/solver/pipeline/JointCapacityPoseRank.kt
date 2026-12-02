@@ -16,6 +16,7 @@ internal data class JointCapacityPoseRank(
 ) {
     companion object {
         private data class Exchange(val closing: Int, val opening: Int, val saving: BigFraction)
+        private data class SharedOpening(val closures: List<Int>, val opening: Int, val saving: BigFraction)
 
         fun prepare(source: SourceProofContext, center: Sample, supports: LinearCapacityTopology,
             budget: SourceLpBudget, stop: ExecutionControl, onDecline: (String) -> Unit): JointCapacityPoseRank? {
@@ -44,8 +45,12 @@ internal data class JointCapacityPoseRank(
                 }
             }
             val ranked = exchanges.sortedWith { a, b -> b.saving.compareTo(a.saving) }.take(8)
-            if (ranked.isEmpty()) return decline("NoSaving")
-            val ids = ranked.flatMap { listOf(it.closing, it.opening) }.distinct().sorted()
+            val shared = if (ranked.isEmpty()) {
+                sharedOpenings(costs, active, supports, budget, stop) ?: return decline("SharedOpeningUnavailable")
+            } else emptyList()
+            if (ranked.isEmpty() && shared.isEmpty()) return decline("NoSaving")
+            val ids = (ranked.flatMap { listOf(it.closing, it.opening) } +
+                shared.flatMap { it.closures + it.opening }).distinct().sorted()
             val choices = ranked.map { it.opening }.distinct()
             val positions = ids.withIndex().associate { it.value to it.index }
             val scored = linkedMapOf<Int, BigFraction>()
@@ -86,9 +91,56 @@ internal data class JointCapacityPoseRank(
                     for (extra in choices) offer(closing, opening + extra)
                 }
             }
+            for (candidate in shared) {
+                if (stop()) return decline("Cancellation")
+                offer(candidate.closures, listOf(candidate.opening))
+            }
             val scope = source.atScope(source.scope.copy(condition = original.copy(lower = lower, upper = upper)))
             return JointCapacityPoseRank(scope, ids.map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) },
                 scored.entries.sortedWith { a, b -> b.value.compareTo(a.value) }.map { it.key })
+        }
+
+        private fun sharedOpenings(costs: Map<Int, BigFraction>, active: BooleanArray,
+            supports: LinearCapacityTopology, budget: SourceLpBudget, stop: ExecutionControl): List<SharedOpening>? {
+            val funding = checkNotNull(budget.funding)
+            val columns = active.size.toLong()
+            val work = 1L + 12L * columns * columns + 64L * columns
+            val bytes = 4096L + 64L * columns * columns + 1024L * columns
+            if (stop() || funding.availableWork <= work || !funding.reserveAllocation(bytes)) return null
+            budget.observe(preparation = work)
+            val byOpening = Array(active.size) { ArrayList<Int>(4) }
+            for (closing in active.indices) {
+                if (stop()) return null
+                val saving = costs[closing] ?: continue
+                if (!active[closing] || saving.signum() <= 0) continue
+                supports.forEachLinked(closing) { opening ->
+                    if (!active[opening]) {
+                        val best = byOpening[opening]
+                        val position = best.indexOfFirst { saving > costs.getValue(it) }
+                        if (position >= 0) best.add(position, closing)
+                        else if (best.size < 4) best.add(closing)
+                        if (best.size > 4) best.removeAt(4)
+                    }
+                }
+            }
+            val proposals = mutableListOf<SharedOpening>()
+            for ((opening, closings) in byOpening.withIndex()) {
+                if (stop()) return null
+                val cost = costs[opening] ?: BigFraction.ZERO
+                fun offer(closures: List<Int>) {
+                    val saving = closures.fold(BigFraction.ZERO) { total, id -> total + costs.getValue(id) } - cost
+                    if (saving > BigFraction.ZERO) proposals += SharedOpening(closures, opening, saving)
+                }
+                for (first in closings.indices) {
+                    for (second in first + 1 until closings.size) {
+                        offer(listOf(closings[first], closings[second]))
+                        for (third in second + 1 until closings.size) {
+                            offer(listOf(closings[first], closings[second], closings[third]))
+                        }
+                    }
+                }
+            }
+            return proposals.sortedWith { a, b -> b.saving.compareTo(a.saving) }.take(6)
         }
 
         private fun activationCosts(source: SourceProofContext, onDecline: (String) -> Unit): Map<Int, BigFraction>? {
