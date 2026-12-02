@@ -41,6 +41,37 @@ import kotlin.test.assertTrue
 
 class QfLraSystemTest {
     @Test
+    fun `a shifted affine side should explain its strict implication until retracted`() {
+        val factors = arrayOf<Factor>(
+            ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                doubleArrayOf(-1.0, 1.0), LinearOp.LE, 0.0, true),
+            ReifiedRealLinear(1, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                doubleArrayOf(1.0, -1.0), LinearOp.GE, 0.0, true),
+        )
+        val forms = factors.map { listOf(it.linearRows.single().exactForm(2)) }
+        val stop = ExecutionControl.Never
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            val system = LiveQfLraSystem(source().withFactors(factors), lp, forms,
+                strictMargin = true, positiveMarginOnly = true)
+            assertTrue(system.install())
+            val session = SearchSession(listOf(lp))
+            session.initialize()
+            session.push(SearchDecision.Bool(Lit.make(0, true)))
+            assertTrue(system.assertComparison(forms[0].single().comparison(true) { false }, null, premise(0)))
+            val comparison = forms[1].single().comparison(true) { false }
+
+            val implication = assertNotNull(system.affineImplication(comparison, stop))
+
+            assertTrue(implication.truth)
+            assertEquals(listOf(Lit.make(0, false)),
+                assertNotNull(session.explainAtoms(implication.premise)).literals.toList())
+            assertEquals(listOf(PartialLinearSide(BigFraction.ZERO, true), null), system.affineInputSides(comparison, stop))
+            session.popTo(0)
+            assertNull(system.affineImplication(comparison, stop))
+        }
+    }
+
+    @Test
     fun `a positive margin should yield a point inside a narrow strict interval`() {
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
             val system = LiveQfLraSystem(source(), lp, strictMargin = true, positiveMarginOnly = true)

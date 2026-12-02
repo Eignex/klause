@@ -440,20 +440,21 @@ internal class LiveQfLraSystem(
     fun affineInputSides(comparison: ExactComparison, stop: ExecutionControl): List<PartialLinearSide?>? {
         stop.charge(comparison.terms.size.toLong() + 1L)
         if (stop.pollStop()) return null
-        val key = preparedTerms[comparison.ordered]?.positive
-        val slot = key?.let { it.slot ?: normalized[it] }
-        val column = slot?.let(::affineColumn)
         val state = lp.state ?: return null
-        if (column == null) return EMPTY_AFFINE_INPUTS
-        val lower = state.activeSide(column, false)
-        val upper = state.activeSide(column, true)
+        val keys = preparedTerms[comparison.ordered] ?: return EMPTY_AFFINE_INPUTS
+        val key = keys.positive
+        val slot = key.slot ?: normalized[key] ?: return EMPTY_AFFINE_INPUTS
+        val column = affineColumn(slot)
+        if (column == null && (!positiveMarginOnly || slot.term.coefficients.size < 2)) return EMPTY_AFFINE_INPUTS
+        val lower = affineSide(keys, slot, state, column, false, stop)
+        val upper = affineSide(keys, slot, state, column, true, stop)
         val retained = slot.inputSides
         if (retained != null && lower === slot.inputLower && upper === slot.inputUpper) return retained
-        val sides = listOf(lower, upper).mapIndexed { index, active ->
-            if (active == null) return@mapIndexed null
-            val premise = lp.activeBoundPremise(column, index == 1) ?: return null
+        val sides = listOf(lower, upper).map { active ->
+            if (active == null) return@map null
+            val premise = lp.activeBoundPremise(active.column, active.upper) ?: return null
             if (premise === SearchAtomPremise.Unavailable) return null
-            PartialLinearSide(active.side.number.value, active.side.strict)
+            PartialLinearSide(active.side.number.value, active.side.strict || active.column != column)
         }
         slot.inputLower = lower
         slot.inputUpper = upper
@@ -464,26 +465,57 @@ internal class LiveQfLraSystem(
     fun affineImplication(comparison: ExactComparison, stop: ExecutionControl): PartialLinearImplication? {
         stop.charge(comparison.terms.size.toLong() + 1L)
         if (stop()) return null
-        val key = preparedTerms[comparison.ordered]?.positive ?: return null
+        val keys = preparedTerms[comparison.ordered] ?: return null
+        val key = keys.positive
         val slot = key.slot ?: normalized[key] ?: return null
         val term = slot.term
         if (term.coefficients.size < 2) return null
         stop.charge(term.coefficients.size.toLong() + 1L)
         if (stop()) return null
-        val column = affineColumn(slot) ?: return null
+        val column = affineColumn(slot)
+        if (column == null && !positiveMarginOnly) return null
         val state = lp.state ?: return null
         val arithmetic = PartialImplicationArithmetic(stop)
         if (!arithmetic.admit(comparison.bound)) return null
         return partialLinearActivityImplication(comparison, { upper ->
             val columnUpper = if (term.scale.signum() > 0) upper else !upper
-            val active = state.activeSide(column, columnUpper) ?: return@partialLinearActivityImplication null
+            val active = affineSide(keys, slot, state, column, columnUpper, stop)
+                ?: return@partialLinearActivityImplication null
             val value = arithmetic.affineValue(active.side.number.value, term.scale, term.offset)
                 ?: return@partialLinearActivityImplication null
-            val premise = lp.activeBoundPremise(column, columnUpper)
+            val premise = lp.activeBoundPremise(active.column, active.upper)
                 ?: return@partialLinearActivityImplication null
             if (premise === SearchAtomPremise.Unavailable) return@partialLinearActivityImplication null
-            ExplainedLinearBound(value, active.side.strict, term.premise(premise))
+            ExplainedLinearBound(value, active.side.strict || active.column != column, term.premise(premise))
         }, stop)
+    }
+
+    private fun affineSide(
+        keys: SmtRowKeys,
+        slot: SmtTermSlot,
+        state: LpExactState,
+        column: Int?,
+        upper: Boolean,
+        stop: ExecutionControl,
+    ): LpBoundAssertion? {
+        val direct = column?.let { state.activeSide(it, upper) }
+        val margin = marginColumn ?: return direct
+        if (!positiveMarginOnly) return direct
+        stop.charge(4L)
+        if (stop.pollStop()) return null
+        // The shifted slack uses the same canonical source term. Its positive margin supplies strictness.
+        val oriented = if (upper == (slot.term.scale.signum() > 0)) keys.positive else keys.negative
+        val shifted = oriented.withMargin(margin, true)
+        val shiftedSlot = shifted.slot ?: normalized[shifted] ?: return direct
+        val shiftedColumn = affineColumn(shiftedSlot) ?: return direct
+        val shiftedUpper = shiftedSlot.term.scale.signum() > 0
+        if (shiftedUpper != upper) return direct
+        val implied = state.activeSide(shiftedColumn, shiftedUpper) ?: return direct
+        if (direct == null) return implied
+        val comparison = implied.side.number.value.compareTo(direct.side.number.value)
+        return if ((comparison == 0 && !direct.side.strict) || (if (upper) comparison < 0 else comparison > 0)) {
+            implied
+        } else direct
     }
 
     private fun affineColumn(slot: SmtTermSlot): Int? = slot.column.takeIf { it >= pointColumns }
