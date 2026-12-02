@@ -6,7 +6,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.localsearch.Invariant
+import com.eignex.klause.localsearch.DegreeUpdatingInvariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.util.collections.IntIntMap
@@ -43,7 +43,7 @@ internal class ExactLinearInvariant(
     private val op: LinearOp,
     // -1 for a plain row.
     private val auxBoolVar: Int = -1,
-) : Invariant {
+) : DegreeUpdatingInvariant {
     private val coeffs: Array<BigInt> = Array(vars.size) { constants.exactCoeff(it) }
     private val bound: BigInt = constants.exactBound
 
@@ -213,10 +213,20 @@ internal class ExactLinearInvariant(
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
         val sum = sumOf(state, factorId)
-        val new = state.assignment.intValue(intVar)
         val aux = aux(state)
         val softCap = state.violationSoftCap
         val before = currentDegree(sum, aux, softCap)
+        updateSum(sum, intVar, oldValue, state.assignment.intValue(intVar))
+        return currentDegree(sum, aux, softCap) - before
+    }
+
+    override fun applyIntSetDegree(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+        val sum = sumOf(state, factorId)
+        updateSum(sum, intVar, oldValue, state.assignment.intValue(intVar))
+        return currentDegree(sum, aux(state), state.violationSoftCap)
+    }
+
+    private fun updateSum(sum: Sum, intVar: Int, oldValue: Long, new: Long) {
         val c = if (longCoeffs != null) longCoeffOf(intVar) else 0L
         when {
             sum.form == LONG && longStep(sum.long, c, oldValue, new) -> sum.long += c * (new - oldValue)
@@ -237,7 +247,6 @@ internal class ExactLinearInvariant(
                 store(sum, exact(sum) + coeffOf(intVar) * step)
             }
         }
-        return currentDegree(sum, aux, softCap) - before
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -251,6 +260,9 @@ internal class ExactLinearInvariant(
         val aux = aux(state)
         return currentDegree(sum, aux, state.violationSoftCap) - currentDegree(sum, !aux, state.violationSoftCap)
     }
+
+    override fun applyBoolFlipDegree(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
+        violationDegree(state, factorId)
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val sum = sumOf(state, factorId)
