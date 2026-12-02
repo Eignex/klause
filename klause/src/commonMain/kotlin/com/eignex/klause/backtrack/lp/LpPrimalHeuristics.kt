@@ -397,6 +397,7 @@ internal fun LpEngine.lpFeasibilityPump(
     objective: LinearObjective,
     cancellation: ExecutionControl,
     initial: Sample? = null,
+    observeCallerSlice: () -> String,
     accept: (Sample) -> Sample? = { it },
 ): Sample? {
     val seed = initial?.takeIf { it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars }
@@ -415,7 +416,7 @@ internal fun LpEngine.lpFeasibilityPump(
             val lpSpent = lpWorkAllowanceSpent(sink.lp.standaloneWork)
             observeRootPoint(LpRootPointStage.PUMP_ROUND,
                 if (cancelled) LpRootPointDisposition.CANCELLED else LpRootPointDisposition.ENTERED,
-                stopDetail = "round_${step}_nanos_${nanosLeft}_root_${rootSpent}_lp_$lpSpent",
+                stopDetail = "round_${step}_nanos_${nanosLeft}_root_${rootSpent}_lp_$lpSpent" + observeCallerSlice(),
                 solveWork = totalSolveWork())
         }
         if (cancelled) return null
