@@ -166,7 +166,7 @@ class LinearProofLearningTest {
     }
 
     @Test
-    fun `a refutation needs a represented receiver when retention is gated`() {
+    fun `a refutation waits for both bounds in a reachable region`() {
         val other = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
         val local = SourceProofContext(scope, setOf(x, y, other), mapOf(
             "sum" to SourcePremise(SourceInequality(mapOf(x to one, y to one), zero)),
@@ -182,10 +182,12 @@ class LinearProofLearningTest {
         val evidence = SourceEvidence(scope.copy(condition = original), SourceClaim.Refutation, proof)
         val policy = learning(local, wholeRegionsOnly = true, twoBoundsOnly = true)
 
-        policy.retain(evidence) { visit, covers -> visit() && covers(partial) }
+        val incompatible = partial.bound(y, BigFraction.MINUS_ONE, upper = true)
+        policy.retain(evidence) { visit, canReceive -> visit() && canReceive(incompatible) }
         assertNull(policy.find(receiver) { null })
 
-        policy.retain(evidence) { visit, covers -> visit() && covers(receiver) }
+        policy.retain(evidence) { visit, canReceive -> visit() && canReceive(partial) }
+        assertNull(policy.find(partial) { null })
         val match = assertNotNull(policy.find(receiver) { null })
         assertEquals(SourceEvidenceCheck.Checked,
             SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence))

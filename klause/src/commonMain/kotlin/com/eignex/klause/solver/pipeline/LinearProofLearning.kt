@@ -52,6 +52,15 @@ internal class LinearProofLearning(
     private class TwoRequiredBounds(private val first: Restriction, private val second: Restriction) {
         fun holds(condition: SourceCondition): Boolean = holds(condition, first) && holds(condition, second)
 
+        fun canReach(condition: SourceCondition): Boolean =
+            if (holds(condition, first)) compatible(condition, second)
+            else holds(condition, second) && compatible(condition, first)
+
+        private fun compatible(condition: SourceCondition, bound: Restriction): Boolean {
+            val opposite = condition.boundValue(bound.coordinate, !bound.upper) ?: return true
+            return if (bound.upper) opposite <= bound.endpoint else opposite >= bound.endpoint
+        }
+
         private fun holds(condition: SourceCondition, bound: Restriction): Boolean {
             val current = condition.boundValue(bound.coordinate, bound.upper) ?: return false
             return if (bound.upper) current <= bound.endpoint else current >= bound.endpoint
@@ -153,7 +162,7 @@ internal class LinearProofLearning(
             return
         }
         if (requiredBounds != null && hasReceiver != null) {
-            if (!hasReceiver({ pay(3L) }, requiredBounds::holds)) {
+            if (!hasReceiver({ pay(4L) }, requiredBounds::canReach)) {
                 observe("numericalProofLearningReceiverDeclines")
                 return
             }

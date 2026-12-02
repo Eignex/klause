@@ -801,7 +801,7 @@ internal class LinearAuthorityTraversal(
         return SearchNodeDisposition.Indeterminate
     }
 
-    private fun hasProofReceiver(visit: () -> Boolean, covers: (SourceCondition) -> Boolean): Boolean {
+    private fun hasProofReceiver(visit: () -> Boolean, canReceive: (SourceCondition) -> Boolean): Boolean {
         for (index in path.lastIndex - 1 downTo 0) {
             if (!visit()) return false
             val split = path[index].second.split ?: continue
@@ -812,7 +812,7 @@ internal class LinearAuthorityTraversal(
                 else -> continue
             }
             if (sibling.result == null && sibling.split == null && !sibling.pending &&
-                covers(sibling.condition)
+                canReceive(sibling.condition)
             ) return true
         }
         return false
