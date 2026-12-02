@@ -132,18 +132,19 @@ internal fun LpEngine.solveNode(
     warm: Basis?,
     cancellation: ExecutionControl,
     continuationWorkAllowance: (() -> Long?)? = null,
-    componentOffer: (() -> Boolean)? = null,
+    queryAdmission: ((Boolean) -> Boolean)? = null,
 ): Pair<LpSolver, FloatLpResult?>? {
     nodeUsesTrail = cpAdapter.currentModel === model
     if (nodeUsesTrail) {
-        return propagator.solveFloat(warm, cancellation, continuationWorkAllowance, componentOffer = componentOffer)
+        return propagator.solveFloat(warm, cancellation, continuationWorkAllowance, queryAdmission = queryAdmission)
     }
     model.authoritativeModel()?.let { exact ->
         nodeUsesTrail = true
         cpAdapter.localModel()
         if (!propagator.install(model, exact)) return null
-        return propagator.solveFloat(warm, cancellation, continuationWorkAllowance, componentOffer = componentOffer)
+        return propagator.solveFloat(warm, cancellation, continuationWorkAllowance, queryAdmission = queryAdmission)
     }
+    if (queryAdmission?.invoke(false) == false) return null
     noteNodeOverhead(model.extent() * LpNodeOverhead.SETUP)
     val fresh = newPersistentLpSolver(
         model,
@@ -193,7 +194,7 @@ internal class LpNodeOutcome(
     val prune: Boolean,
     val basis: Basis?,
     val explanation: IntArray? = null,
-    val componentDeferred: Boolean = false,
+    val queryDeferred: Boolean = false,
 )
 
 // Bounded, restart-spanning dedup of LP clauses. Entries record whether the persistent CP session
@@ -436,8 +437,8 @@ internal fun LpEngine.sparseSafePrune(
         strictSourcePrune(relaxation, session, bound, sink, cancellation, learn)?.let { return it }
     }
     val attempted = solveNode(model, warm, cancellation,
-        componentOffer = componentOfferFor(session, strictSourceCheck))
-    if (componentQueryDeferred) return LpNodeOutcome(false, null, componentDeferred = true)
+        queryAdmission = queryAdmissionFor(session, strictSourceCheck))
+    if (nodeQueryDeferred) return LpNodeOutcome(false, null, queryDeferred = true)
     if (!strictSourceCheck) sink.lp.observeSolve()
     if (attempted == null) {
         sink.lp.observeEngineCost(LpRoute.NODE, propagator.lastMetrics)

@@ -239,7 +239,7 @@ class LpPropagatorTest {
             assertNotNull(lp.solveFloat()?.second)
             assertTrue(lp.lastMetrics.workOps > 0L)
 
-            assertNull(lp.solveFloat(componentOffer = { false }))
+            assertNull(lp.solveFloat(queryAdmission = { retained -> !retained }))
             assertEquals(0L, lp.lastMetrics.workOps)
         }
     }
@@ -255,7 +255,7 @@ class LpPropagatorTest {
         ).use { lp ->
             assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
 
-            val result = lp.solveFloat(componentOffer = { false })
+            val result = lp.solveFloat(queryAdmission = { retained -> !retained })
 
             assertNotNull(result?.second)
         }

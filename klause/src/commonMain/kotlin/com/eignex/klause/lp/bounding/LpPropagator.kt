@@ -449,9 +449,9 @@ internal class LpPropagator(
         token: ExecutionControl = cancellation,
         continuationWorkAllowance: (() -> Long?)? = null,
         queryAllowance: (() -> Long?)? = null,
-        componentOffer: (() -> Boolean)? = null,
+        queryAdmission: ((Boolean) -> Boolean)? = null,
     ): Pair<LpSolver, FloatLpResult?>? =
-        solveOwned(token.takeIf { onPreparation != null }, componentOffer) { current ->
+        solveOwned(token.takeIf { onPreparation != null }, queryAdmission) { current ->
             val standard = queryWorkAllowance()
             val requested = queryAllowance?.invoke()
             val offered = when {
@@ -499,7 +499,7 @@ internal class LpPropagator(
 
     private inline fun <T> solveOwned(
         prepareToken: ExecutionControl? = null,
-        noinline componentOffer: (() -> Boolean)? = null,
+        noinline queryAdmission: ((Boolean) -> Boolean)? = null,
         action: (LpScopedSolver) -> T,
     ): T? = withOwner { current ->
         var queryStarted = false
@@ -510,7 +510,7 @@ internal class LpPropagator(
                 }
                 if (!ready) return@withOwner null
             }
-            if (componentOffer != null && current.componentOwnerIdentity != null && !componentOffer()) {
+            if (queryAdmission?.invoke(current.componentOwnerIdentity != null) == false) {
                 return@withOwner null
             }
             queryStarted = true

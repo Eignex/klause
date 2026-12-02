@@ -6,6 +6,19 @@ import kotlin.test.assertTrue
 
 class LpNodeQueryFundingTest {
     @Test
+    fun `a retained consultation leaves ordinary credit available`() {
+        val ordinary = LpNodeQueryFunding(10L, 2)
+        val retained = LpNodeQueryFunding(10L, 2)
+        ordinary.observeWork(1_000L)
+
+        ordinary.observeWork(1_023L, retained)
+        ordinary.observeWork(1_023L)
+
+        assertTrue(ordinary.available)
+        assertFalse(retained.available)
+    }
+
+    @Test
     fun `initial setup should stay outside optional node funding`() {
         val funding = LpNodeQueryFunding(10L, 2)
 

@@ -1183,14 +1183,22 @@ internal class LpEngine(
         params.componentReuseWorkHorizon, params.cancellation.deadline() != null)
     private val nodeQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
         LpEffortLadder.DEFAULT_WARMUP)
+    private val componentQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
+        LpEffortLadder.DEFAULT_WARMUP)
+    private var nodeWorkFunding = nodeQueryFunding
     private val componentNodeCadence = LpComponentNodeCadence()
     private val componentOffers = LpComponentOfferBudget { sink.lp.observeComponentDeferredWork(it) }
-    internal var componentQueryDeferred = false
+    internal var nodeQueryDeferred = false
         private set
-    private val claimComponentOffer: () -> Boolean = {
-        componentQueryDeferred = !componentOffers.claim()
-        if (componentQueryDeferred) observeComponentDeferral(afterPreparation = true)
-        !componentQueryDeferred
+    private val admitNodeQuery: (Boolean) -> Boolean = { retained ->
+        if (retained && numericalDeductions) nodeWorkFunding = componentQueryFunding
+        var admitted = nodeWorkFunding.available
+        if (admitted && retained && !componentOffers.claim()) {
+            observeComponentDeferral(afterPreparation = true)
+            admitted = false
+        }
+        nodeQueryDeferred = !admitted
+        admitted
     }
 
     private val automaticComponentReuse: Boolean
@@ -1208,9 +1216,17 @@ internal class LpEngine(
         session.decisionLevel > 0 && automaticComponentReuse &&
             !params.lpPlan.componentOwnership && !params.lpPlan.realResidual
 
-    internal fun componentOfferFor(session: PropagationSession, strictSourceCheck: Boolean): (() -> Boolean)? {
-        componentQueryDeferred = false
-        return claimComponentOffer.takeIf { !strictSourceCheck && fundsComponentOffers(session) }
+    internal fun queryAdmissionFor(session: PropagationSession, strictSourceCheck: Boolean): ((Boolean) -> Boolean)? {
+        nodeQueryDeferred = false
+        return admitNodeQuery.takeIf { !strictSourceCheck && fundsComponentOffers(session) }
+    }
+
+    private fun nodeQueryCreditAvailable(session: PropagationSession, usesComponentCredit: Boolean): Boolean {
+        if (!usesComponentCredit) return nodeQueryFunding.available
+        if (automaticNodeComponentOwner(session) != null) return componentQueryFunding.available
+        // A refresh may replace an admitted owner with a monolithic solver. The prepared route decides which credit pays.
+        return nodeQueryFunding.available ||
+            (propagator.componentOwnerIdentity != null && componentQueryFunding.available)
     }
 
     private fun shouldRunComponentNode(session: PropagationSession, cutoff: Double): Boolean {
@@ -1962,9 +1978,11 @@ internal class LpEngine(
             if (sparseTrialActive && session.decisionLevel == 0 && retainedRootCumulativeWork() <= 0L) return false
             lpEffortGovernor.observeNode()
             val usesNodeCredit = !params.lpPlan.realResidual && !sparseTrialActive
+            val usesComponentCredit = numericalDeductions && fundsComponentOffers(session)
             if (usesNodeCredit) {
                 nodeQueryFunding.observeWork(totalSolveWork())
                 nodeQueryFunding.observeNode()
+                if (usesComponentCredit) componentQueryFunding.observeNode()
             }
             if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
                 sink.lp.observeComponentQueryFundingRestored()
@@ -1972,7 +1990,7 @@ internal class LpEngine(
             if (!params.lpPlan.realResidual && (
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
                         ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
-                        (usesNodeCredit && !nodeQueryFunding.available) ||
+                        (usesNodeCredit && !nodeQueryCreditAvailable(session, usesComponentCredit)) ||
                         !shouldRunComponentNode(session, effectiveBound) ||
                         !lpLadder.shouldRun()
                     )
@@ -1988,6 +2006,7 @@ internal class LpEngine(
                 null
             }
             nodeWorkStoppedAfterProgress = false
+            nodeWorkFunding = nodeQueryFunding
             val outcome = try {
                 lpBoundAndFix(
                     lpRelaxerL,
@@ -2004,10 +2023,10 @@ internal class LpEngine(
                 )
             } finally {
                 if (usesNodeCredit) {
-                    nodeQueryFunding.observeWork(totalSolveWork())
+                    nodeQueryFunding.observeWork(totalSolveWork(), nodeWorkFunding)
                 }
             }
-            if (outcome.componentDeferred) {
+            if (outcome.queryDeferred) {
                 pendingSolveOps = 0L
                 return false
             }
