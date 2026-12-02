@@ -18,7 +18,7 @@ import com.eignex.klause.lp.relaxation.LpSourceEdit
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.lp.relaxation.SessionDomains
 import com.eignex.klause.lp.relaxation.authoritativeWithTemplates
-import com.eignex.klause.lp.relaxation.columnBounds
+import com.eignex.klause.lp.relaxation.forEachColumnBound
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.result.LpPhaseStats
@@ -283,12 +283,11 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
             session.decisionLevel
         }
         if (!core.atLevel(depth)) return null
-        val (lower, upper) = base.columnBounds(session)
-        val bounds = fixedColumnBounds?.takeIf { it.base === base } ?: FixedColumnBounds(base, lower.size).also {
+        val bounds = fixedColumnBounds?.takeIf { it.base === base } ?: FixedColumnBounds(base).also {
             fixedColumnBounds = it
         }
         val current = requireNotNull(core.state).model
-        bounds.refresh(current, lower, upper)
+        bounds.refresh(current, session)
         // Standalone callers may replace a root or sibling without delivering shared retract events.
         if (bounds.weakens(current)) {
             if (!core.resetRoot()) {
@@ -302,7 +301,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
                 cuts.retract(0)
             }
             if (!core.atLevel(depth)) return null
-            bounds.refresh(requireNotNull(core.state).model, lower, upper)
+            bounds.refresh(requireNotNull(core.state).model, session)
         }
         val result = core.assertBounds(bounds.lower, bounds.upper)
         if (result !is LpBoundBatchResult.Applied) return null
@@ -315,26 +314,26 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         return rebound
     }
 
-    private class FixedColumnBounds(val base: LpRelaxation, size: Int) {
-        private val origins = arrayOfNulls<BigFraction>(size)
-        private val lowerValues = LongArray(size)
-        private val upperValues = LongArray(size)
-        private val lowerSides = arrayOfNulls<ExactLpSide>(size)
-        private val upperSides = arrayOfNulls<ExactLpSide>(size)
+    private class FixedColumnBounds(val base: LpRelaxation) {
+        private val origins = arrayOfNulls<BigFraction>(base.model.n)
+        private val lowerValues = LongArray(base.model.n)
+        private val upperValues = LongArray(base.model.n)
+        private val lowerSides = arrayOfNulls<ExactLpSide>(base.model.n)
+        private val upperSides = arrayOfNulls<ExactLpSide>(base.model.n)
         val lower = view(lowerSides)
         val upper = view(upperSides)
 
-        fun refresh(model: ExactLpModel, lower: LongArray, upper: LongArray) {
-            for (column in origins.indices) {
+        fun refresh(model: ExactLpModel, session: PropagationSession) {
+            base.forEachColumnBound(session) { column, lower, upper ->
                 val origin = model.column(column).origin.value
                 val changedOrigin = origins[column] != origin
-                if (changedOrigin || lowerValues[column] != lower[column]) {
-                    lowerSides[column] = side(lower[column], origin)
-                    lowerValues[column] = lower[column]
+                if (changedOrigin || lowerValues[column] != lower) {
+                    lowerSides[column] = side(lower, origin)
+                    lowerValues[column] = lower
                 }
-                if (changedOrigin || upperValues[column] != upper[column]) {
-                    upperSides[column] = side(upper[column], origin)
-                    upperValues[column] = upper[column]
+                if (changedOrigin || upperValues[column] != upper) {
+                    upperSides[column] = side(upper, origin)
+                    upperValues[column] = upper
                 }
                 origins[column] = origin
             }
@@ -342,8 +341,13 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
 
         fun weakens(model: ExactLpModel): Boolean = origins.indices.any { column ->
             val bounds = model.column(column).bounds
-            bounds.lower?.let { lower[column].number.value < it.number.value } == true ||
-                bounds.upper?.let { upper[column].number.value > it.number.value } == true
+            bounds.lower?.let {
+                val side = lower[column]
+                side !== it && side.number.value < it.number.value
+            } == true || bounds.upper?.let {
+                val side = upper[column]
+                side !== it && side.number.value > it.number.value
+            } == true
         }
 
         private fun side(endpoint: Long, origin: BigFraction): ExactLpSide =

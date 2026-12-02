@@ -155,11 +155,11 @@ internal fun LpRelaxation.gatedEnforcement(session: PropagationSession, out: Boo
     }
 }
 
-internal fun LpRelaxation.columnBounds(session: PropagationSession): Pair<LongArray, LongArray> {
-    val n = model.n
-    val lo = LongArray(n)
-    val hi = LongArray(n)
-    for (j in 0 until n) {
+internal inline fun LpRelaxation.forEachColumnBound(
+    session: PropagationSession,
+    accept: (column: Int, lower: Long, upper: Long) -> Unit,
+) {
+    for (j in 0 until model.n) {
         val req = colReq[j]
         when {
             req != null -> {
@@ -172,24 +172,20 @@ internal fun LpRelaxation.columnBounds(session: PropagationSession): Pair<LongAr
                     }
                     k += 2
                 }
-                lo[j] = 0L
-                hi[j] = if (present) colPresentUpper[j] else 0L
+                accept(j, 0L, if (present) colPresentUpper[j] else 0L)
             }
 
             colIsBool[j] -> {
                 val pinned = session.boolValue(colVarId[j])
-                lo[j] = if (pinned == true) 1L else 0L
-                hi[j] = if (pinned == false) 0L else 1L
+                accept(j, if (pinned == true) 1L else 0L, if (pinned == false) 0L else 1L)
             }
 
             else -> {
                 val d = session.intDomain(colVarId[j])
-                lo[j] = d.min
-                hi[j] = d.max
+                accept(j, d.min, d.max)
             }
         }
     }
-    return lo to hi
 }
 
 internal fun LpRelaxation.withModel(
