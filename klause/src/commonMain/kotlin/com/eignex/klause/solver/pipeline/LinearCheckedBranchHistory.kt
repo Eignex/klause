@@ -46,11 +46,15 @@ internal class LinearCheckedBranchHistory(
         val floor: Double,
         val ceiling: Double,
         val weakerGain: Double,
+        val strongerGain: Double,
+        val strongerCeiling: Double,
         val rateFloor: Double? = null,
         val rateCeiling: Double? = null,
     ) {
         fun floorAgainst(other: Forecast): Double = if (other.rateFloor != null) rateFloor ?: floor else floor
         fun ceilingAgainst(other: Forecast): Double = if (other.rateFloor != null) rateCeiling ?: ceiling else ceiling
+        fun expectsExtraClosure(other: Forecast, distance: Double): Boolean =
+            distance > 0.0 && distance.isFinite() && strongerGain >= distance && other.strongerCeiling < distance
     }
 
     private val history = MutableIntObjectMap<History>()
@@ -87,19 +91,28 @@ internal class LinearCheckedBranchHistory(
         observe(if (down) "BoundDown" else "BoundUp", 1L)
     }
 
-    fun recommend(candidates: List<LinearFractionalCoordinate>): LinearFractionalCoordinate? {
+    fun recommend(
+        candidates: List<LinearFractionalCoordinate>,
+        evidence: SourceEvidence? = null,
+        condition: SourceCondition = sourceScope.condition,
+        incumbent: BigFraction? = null,
+    ): LinearFractionalCoordinate? {
         if (candidates.size < 2 || !pay(8L)) return null
         val baseline = forecast(candidates.first()) ?: return null
         var best: LinearFractionalCoordinate? = null
         var bestForecast: Forecast? = null
+        var cutoffDistance = Double.NaN
         for (index in 1 until minOf(candidates.size, MAX_CANDIDATES)) {
             if (!pay(8L)) return null
             val candidate = candidates[index]
             val predicted = forecast(candidate) ?: continue
             if (!(predicted.floorAgainst(baseline) > baseline.ceilingAgainst(predicted))) continue
             if (!(predicted.weakerGain > 0.0)) {
-                observe("HistoryDeclinedWithoutTwoGains", 1L)
-                continue
+                if (cutoffDistance.isNaN()) cutoffDistance = distanceToCutoff(incumbent, evidence, condition)
+                if (!predicted.expectsExtraClosure(baseline, cutoffDistance)) {
+                    observe("HistoryDeclinedWithoutCutoffGain", 1L)
+                    continue
+                }
             }
             val prior = bestForecast
             if (prior == null || predicted.floorAgainst(prior) > prior.floorAgainst(predicted)) {
@@ -108,8 +121,18 @@ internal class LinearCheckedBranchHistory(
             }
         }
         if (best == null || !pay(1L, 64L)) return null
+        if (checkNotNull(bestForecast).weakerGain == 0.0) observe("RecommendationsReachingCutoff", 1L)
         observe("RecommendationsFromHistory", 1L)
         return best
+    }
+
+    private fun distanceToCutoff(
+        incumbent: BigFraction?, evidence: SourceEvidence?, condition: SourceCondition,
+    ): Double {
+        val parent = checkedBound(evidence, condition)
+        if (incumbent == null || parent == null || !pay(8L)) return 0.0
+        return (if (sourceScope.objective?.sense == ObjectiveSense.MINIMIZE) incumbent - parent
+        else parent - incumbent).toDouble()
     }
 
     private fun forecast(candidate: LinearFractionalCoordinate): Forecast? {
@@ -134,8 +157,12 @@ internal class LinearCheckedBranchHistory(
         downWork.expire(stamp, HISTORY_AGE)
         upWork.expire(stamp, HISTORY_AGE)
         val weakerGain = minOf(downFloor, upFloor)
-        if (!downWork.stable || !upWork.stable) return Forecast(floor, ceiling, weakerGain)
-        return Forecast(floor, ceiling, weakerGain,
+        val strongerGain = maxOf(downFloor, upFloor)
+        val strongerCeiling = maxOf(downCeiling, upCeiling)
+        if (!downWork.stable || !upWork.stable) {
+            return Forecast(floor, ceiling, weakerGain, strongerGain, strongerCeiling)
+        }
+        return Forecast(floor, ceiling, weakerGain, strongerGain, strongerCeiling,
             rateFloor = score(downFloor / downWork.ceiling, upFloor / upWork.ceiling),
             rateCeiling = score(downCeiling / downWork.gain, upCeiling / upWork.gain))
     }

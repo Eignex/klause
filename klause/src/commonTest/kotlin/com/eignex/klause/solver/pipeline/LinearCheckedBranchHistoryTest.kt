@@ -26,11 +26,16 @@ class LinearCheckedBranchHistoryTest {
     }
 
     @Test
-    fun `a challenger should need a positive gain on the weaker direction`() {
+    fun `a one sided challenger should need a checked cutoff distance`() {
         assertNull(recommendation(downGain = 100L, upGain = 0L))
     }
 
-    private fun recommendation(downGain: Long, upGain: Long): LinearFractionalCoordinate? {
+    @Test
+    fun `a one sided challenger can predict closing a child against the incumbent`() {
+        assertEquals(1, assertNotNull(recommendation(downGain = 100L, upGain = 0L, incumbent = 10L)).first.id)
+    }
+
+    private fun recommendation(downGain: Long, upGain: Long, incumbent: Long? = null): LinearFractionalCoordinate? {
         val scope = SourceScope(SourceRevision("branches", "exact"),
             objective = SourceObjective("cost", ObjectiveSense.MINIMIZE))
         val funding = SourceLpFunding(1_000_000L, 1_000_000L).apply { grant(1_000_000L) }
@@ -58,6 +63,7 @@ class LinearCheckedBranchHistoryTest {
             }
         }
 
-        return history.recommend(candidates)
+        return history.recommend(candidates, bound(candidates.first().first, true, 0L, scope.condition),
+            scope.condition, incumbent?.let(BigFraction::ofLong))
     }
 }
