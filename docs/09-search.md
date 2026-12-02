@@ -368,7 +368,7 @@ sample. These advisory observations supply no certified bound or pruning authori
 The common objective constant stays in the scope key and is excluded from gain
 subtraction, preserving small gains when the constant exceeds floating precision.
 
-The default LP backtracking recipe uses passive child order when LP bounding and
+The aggressive LP backtracking recipe uses passive child order when LP bounding and
 branching are enabled. It learns from ordinary visits and keeps variable selection
 and missing-direction exploration under ordinary search. Independent portfolio
 workers retain their own branching rules. An explicit `lp-directional-gains=false`
