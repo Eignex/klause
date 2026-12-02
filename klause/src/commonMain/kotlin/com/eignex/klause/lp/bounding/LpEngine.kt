@@ -1203,7 +1203,6 @@ internal class LpEngine(
             observeComponentDeferral(afterPreparation = true)
             admitted = false
         }
-        if (admitted && usesRootCredit && initialRootHasBasis) initialComponentOwner = null
         nodeQueryDeferred = !admitted
         admitted
     }

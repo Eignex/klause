@@ -556,8 +556,9 @@ Preparation confirms the retained route. A different owner, a repair fragment
 or a monolithic fallback follows ordinary credit. A root that exhausts ordinary
 credit can fund the same retained owner with a separate node bucket. An
 unfinished root can use this bucket until the first incumbent. A root with a
-reusable basis can use it for one retained child query before ordinary credit
-recovers. The root, intervening work and ordinary routes charge the shared ledger.
+reusable basis can use it during the initial ordinary debt. The first recovery
+returns its child queries to shared funding. The root, intervening work and
+ordinary routes charge the shared ledger.
 All queries charge the containing LP allowance.
 
 Automatic retained-component base consultations below the root share a
