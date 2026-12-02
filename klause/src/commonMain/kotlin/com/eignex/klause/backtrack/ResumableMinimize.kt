@@ -161,8 +161,8 @@ internal class ResumableMinimize(
     private val hasPreparation = preparationBudget != null
     override val canReseed: Boolean
         get() = !preparationPending && clausePrimal?.isDone != false && !rootRoundingPending && !rootLayoutPending &&
-            pendingPumpRound == null && pendingRealLeaf == null && pendingRealResult == null && pendingOptimization == null &&
-            (!::run.isInitialized || !run.learnedPropagationPending)
+            pendingPumpRound == null && pendingRealLeaf == null && pendingRealResult == null &&
+            pendingOptimization == null && (!::run.isInitialized || !run.learnedPropagationPending)
     override val canContinuePreparation: Boolean get() = clausePrimal?.isDone == false
     private var initialCandidate = initialCandidate
     private var initialPoolVersion = 0L
