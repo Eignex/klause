@@ -317,6 +317,31 @@ class LpBoundCertificationTest {
     }
 
     @Test
+    fun `a probe should check the contribution of a fractional column coefficient and cost`() {
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val two = BigFraction.ofLong(2L)
+        val five = BigFraction.ofLong(5L)
+        val model = assertNotNull(LpExactState(ExactLpModel(
+            listOf(
+                listOf(ExactLpEntry(0, ExactLpNumber.of(BigFraction.ofLong(3L) / two))),
+                listOf(ExactLpEntry(0, ExactLpNumber.of((two * five).reciprocal()))),
+            ),
+            listOf(one),
+            listOf(ExactLpColumn(ExactLpBounds()), ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one))),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
+            listOf(ExactLpRow()),
+            ExactLpObjective(listOf(ExactLpNumber.of(-1L), ExactLpNumber.of(five.reciprocal().negated()), zero)),
+        )).toWorkingModel())
+        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_UPPER, VarStatus.AT_LOWER))
+
+        val result = checkLpProbeBound(model, doubleArrayOf(-2.0 / 3.0), ReconstructionLimits(maxAttempts = 1),
+            ExecutionControl.Never, basis, ProbeReconstructionMatrix())
+
+        assertEquals(BigFraction.ofLong(-4L) / five, result.value)
+    }
+
+    @Test
     fun `probe bounds should check the current box when the matrix is shared`() {
         val parent = assertNotNull(model().exactState)
         val upper = assertNotNull(parent.probeBound(0, true, 2L, LpProjectionMeter())?.toWorkingModel())

@@ -365,7 +365,7 @@ private class ReconstructionRun(
         if (ray) meter.rayChecks++ else meter.dualChecks++
         val retainSupport = ray || retainBoundSupport
         val checked = (if (!retainSupport) {
-            BigReconstructionVerifier(a, meter).dual(candidate, ray, retainSupport = false)
+            checkProbeDual(candidate)
         } else {
             try {
                 FixedReconstructionVerifier(a, meter).dual(candidate, ray)
@@ -408,6 +408,17 @@ private class ReconstructionRun(
                 dual = checked
                 boundUsesBasis = usesBasis
             }
+        }
+    }
+
+    private fun checkProbeDual(candidate: List<BigFraction>): ReconstructedDual? {
+        if (!a.hasOpenStructuralBounds) return BigReconstructionVerifier(a, meter).dual(candidate, false, false)
+        return try {
+            scaledProbeBound(a, candidate)?.let { ReconstructedDual(it, emptyList(), emptyList(), false) }
+        } catch (stop: ReconstructionStop) {
+            if (stop.reason != ReconstructionDecline.BITS) throw stop
+            meter.verificationRestarts++
+            BigReconstructionVerifier(a, meter).dual(candidate, false, false)
         }
     }
 

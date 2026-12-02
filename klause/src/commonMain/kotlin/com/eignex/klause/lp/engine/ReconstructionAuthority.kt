@@ -6,6 +6,7 @@ import com.eignex.klause.simplex.exact.BigRationalConflict
 import com.eignex.klause.simplex.exact.ExactSimplexBound
 import com.eignex.klause.simplex.exact.Frac128
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.magnitudeBitLength
@@ -253,6 +254,29 @@ internal class ProbeReconstructionMatrix {
     private var columns: List<List<Pair<Int, BigFraction>>>? = null
     private var entries = 0
     private var bits = 0
+    private var coefficientScale: BigInt? = null
+
+    fun coefficientScale(matrix: List<List<Pair<Int, BigFraction>>>, meter: ReconstructionMeter): BigInt {
+        val cached = coefficientScale.takeIf { columns === matrix }
+        if (cached != null) {
+            meter.admitRetainedBits(cached.magnitudeBitLength())
+            return cached
+        }
+        meter.storage(96L)
+        val denominators = hashSetOf<BigInt>()
+        var scale = BIG_ONE
+        for (column in matrix) {
+            for ((_, value) in column) {
+                meter.step()
+                if (value.den != BIG_ONE && denominators.add(value.den)) {
+                    meter.storage(48L)
+                    scale = extendScale(scale, value.den, meter)
+                }
+            }
+        }
+        if (columns === matrix) coefficientScale = scale
+        return scale
+    }
 
     fun admit(matrix: List<List<Pair<Int, BigFraction>>>, meter: ReconstructionMeter): Boolean {
         if (columns !== matrix) return false
@@ -262,6 +286,7 @@ internal class ProbeReconstructionMatrix {
     }
 
     fun remember(matrix: List<List<Pair<Int, BigFraction>>>, entryCount: Int, maximumBits: Int) {
+        if (columns !== matrix) coefficientScale = null
         columns = matrix
         entries = entryCount
         bits = maximumBits
@@ -272,7 +297,7 @@ internal class ReconstructionAuthority private constructor(
     private val state: LpExactState?,
     private val floating: LpModel?,
     val meter: ReconstructionMeter,
-    probeMatrix: ProbeReconstructionMatrix?,
+    private val probeMatrix: ProbeReconstructionMatrix?,
 ) {
     constructor(model: LpModel, meter: ReconstructionMeter, probeMatrix: ProbeReconstructionMatrix? = null) :
         this(model.exactState, model, meter, probeMatrix)
@@ -362,6 +387,8 @@ internal class ReconstructionAuthority private constructor(
         scale = meter.fraction(source?.objective?.scale?.value ?: BigFraction.ONE)
         external = meter.fraction(source?.objective?.externalConstant?.value ?: BigFraction.ZERO)
     }
+
+    fun probeCoefficientScale(): BigInt = checkNotNull(probeMatrix).coefficientScale(matrix, meter)
 
     private inline fun forEachColumn(column: Int, action: (Int, BigFraction) -> Unit) {
         val exact = source
