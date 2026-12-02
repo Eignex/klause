@@ -1182,7 +1182,7 @@ internal class LpEngine(
             println("c lp-credit-trace credit $creditTraceCheck ${session.work} " +
                 "${session.decisionLevel} ${nodeQueryFunding.traceBalance} $available")
         }
-        return !available
+        return !available && creditTraceCheck != 3L
     }
 
     // The count-based lpLadder needs a warmup window of solves to demote, so it cannot shed an LP whose
