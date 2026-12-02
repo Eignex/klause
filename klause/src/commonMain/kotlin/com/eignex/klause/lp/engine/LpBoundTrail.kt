@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.monotonicNanos
 import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.compareTo
@@ -57,14 +58,18 @@ internal class LpBoundTrail(initial: LpExactState) {
         if (token()) return LpBoundBatchResult.Declined(0)
         state.conflict?.let { return LpBoundBatchResult.Conflict(0, it) }
         if (assertions.isEmpty()) return LpBoundBatchResult.Applied(0)
+        val started = monotonicNanos()
         if (!state.canProjectWorkingModel(token)) {
             if (token()) return LpBoundBatchResult.Declined(0)
             return assertUnprojectedBounds(assertions, token)
         }
+        val projected = monotonicNanos()
         val before = state.assertionView
         val witnesses = before.mapTo(HashSet()) { it.witness }
+        val seededWitnesses = monotonicNanos()
         val lower = Array(state.model.numVars) { state.activeSide(it, false) }
         val upper = Array(state.model.numVars) { state.activeSide(it, true) }
+        val copiedSides = monotonicNanos()
         val changed = LinkedHashSet<Int>()
         var count = 0
         var conflict = false
@@ -92,12 +97,22 @@ internal class LpBoundTrail(initial: LpExactState) {
                 break
             }
         }
+        val staged = monotonicNanos()
+        val timing = ExactBoundStateTiming()
         val next = snapshot(
             assertions = before + assertions.take(count),
             boundRevision = state.boundRevision + count,
             changedColumns = changed.sorted(),
+            timing = timing,
         )
+        val finished = monotonicNanos()
         if (!commit(next, token)) return LpBoundBatchResult.Declined(count)
+        println("LP_EXACT_TRAIL depth=${next.depth} columns=${next.model.numVars} new=$count before=${before.size}" +
+            " touched=${timing.touched} predecessor=${timing.predecessor} total=${finished - started}" +
+            " projection=${projected - started} witnessSeed=${seededWitnesses - projected}" +
+            " stagedCopy=${copiedSides - seededWitnesses} staging=${staged - copiedSides} snapshot=${finished - staged}" +
+            " prefix=${timing.prefix} snapshotCopy=${timing.sideCopy} rebuild=${timing.sideRebuild}" +
+            " columnCopy=${timing.columns} conflictAndVectors=${timing.conflictAndVectors}")
         return if (conflict) {
             LpBoundBatchResult.Conflict(count, requireNotNull(state.conflict))
         } else {
@@ -435,6 +450,7 @@ internal class LpBoundTrail(initial: LpExactState) {
         matrixRevision: Long = state.matrixRevision,
         rows: LpScopedRows = state.rows,
         rowRevision: Long = state.rowRevision,
+        timing: ExactBoundStateTiming? = null,
     ): LpExactState = LpExactState(
         baseModel,
         assertions,
@@ -447,6 +463,7 @@ internal class LpBoundTrail(initial: LpExactState) {
         rows,
         rowRevision,
         previous = state,
+        timing = timing,
     ).also { if (matrixRevision == state.matrixRevision) it.inheritProjection(state) }
 
     private fun commit(next: LpExactState, token: ExecutionControl): Boolean {

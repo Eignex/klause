@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.monotonicNanos
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.LongHashSet
@@ -69,6 +70,16 @@ internal data class LpBoundConflict(val column: Int, val lower: LpBoundAssertion
 
 internal class LpProjectedScalarChanges(val bounds: IntArray, val costs: IntArray)
 
+internal class ExactBoundStateTiming {
+    var predecessor = false
+    var touched = 0
+    var prefix = 0L
+    var sideCopy = 0L
+    var sideRebuild = 0L
+    var columns = 0L
+    var conflictAndVectors = 0L
+}
+
 internal class LpExactState internal constructor(
     val baseModel: ExactLpModel,
     assertions: List<LpBoundAssertion> = emptyList(),
@@ -83,6 +94,7 @@ internal class LpExactState internal constructor(
     // The predecessor on the trail. When it shares the base model and rows, only columns whose assertions differ
     // are rebuilt; rebuilding and rechecking every column per push costs more than the node on a large model.
     previous: LpExactState? = null,
+    timing: ExactBoundStateTiming? = null,
 ) {
     private val activeAssertions: List<LpBoundAssertion> = if (
         previous != null && assertions === previous.activeAssertions
@@ -182,6 +194,7 @@ internal class LpExactState internal constructor(
             inconsistent = BooleanArray(model.numVars) { !model.column(it).bounds.consistent }
             firstConflict = inconsistent.indexOfFirst { it }
         } else {
+            var started = if (timing == null) 0L else monotonicNanos()
             if (source.baseModel.objective !== baseModel.objective) validateRowCosts()
             val shared = sharedPrefix(source.activeAssertions)
             var storage = source.trailStorageUnits - source.scopeMarks.size + scopeMarks.size
@@ -198,17 +211,35 @@ internal class LpExactState internal constructor(
             val appended = if (source.baseModel === baseModel && shared == source.activeAssertions.size &&
                 activeAssertions.size == shared + 1
             ) activeAssertions.last() else null
+            if (timing != null) {
+                timing.predecessor = true
+                timing.touched = touched.size
+                timing.prefix = monotonicNanos() - started
+                started = monotonicNanos()
+            }
             if (appended != null) {
                 lower = if (appended.upper) source.lower else source.lower.copyOf()
                 upper = if (appended.upper) source.upper.copyOf() else source.upper
+                if (timing != null) {
+                    timing.sideCopy = monotonicNanos() - started
+                    started = monotonicNanos()
+                }
                 tighten(appended)
             } else {
                 lower = if (touched.isEmpty()) source.lower else source.lower.copyOf()
                 upper = if (touched.isEmpty()) source.upper else source.upper.copyOf()
+                if (timing != null) {
+                    timing.sideCopy = monotonicNanos() - started
+                    started = monotonicNanos()
+                }
                 for (j in touched) seedDeclared(j)
                 if (touched.isNotEmpty()) {
                     for (assertion in activeAssertions) if (assertion.column in touched) tighten(assertion)
                 }
+            }
+            if (timing != null) {
+                timing.sideRebuild = monotonicNanos() - started
+                started = monotonicNanos()
             }
             val region = if (touched.isEmpty()) {
                 source.model
@@ -218,6 +249,10 @@ internal class LpExactState internal constructor(
                 source.model.withBoundColumns(columns)
             }
             model = if (region.objective === baseModel.objective) region else region.withObjective(baseModel.objective)
+            if (timing != null) {
+                timing.columns = monotonicNanos() - started
+                started = monotonicNanos()
+            }
             if (appended != null) {
                 val column = appended.column
                 val invalid = !model.column(column).bounds.consistent
@@ -233,6 +268,7 @@ internal class LpExactState internal constructor(
                 firstConflict = inconsistent.indexOfFirst { it }
             }
             deriveVectors(source, touched.toIntArray())
+            if (timing != null) timing.conflictAndVectors = monotonicNanos() - started
         }
         conflict = firstConflict.takeIf { it >= 0 }?.let {
             LpBoundConflict(it, requireNotNull(lower[it]), requireNotNull(upper[it]))

@@ -35,6 +35,7 @@ import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.monotonicNanos
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
@@ -243,6 +244,26 @@ internal class LiveQfLraSystem(
     } ?: (point != null)
 
     fun acceptsPoint(point: List<BigFraction>, stop: ExecutionControl): Boolean {
+        val started = monotonicNanos()
+        var columns = 0
+        var route = "early"
+        var checkStarted = started
+        return acceptsPoint(point, stop, { columns++ }, { next ->
+            route = next
+            checkStarted = monotonicNanos()
+        }).also { accepted ->
+            val finished = monotonicNanos()
+            println("LP_EXACT_POINT depth=${lp.state?.depth} route=$route accepted=$accepted columns=$columns" +
+                " check=${finished - checkStarted} total=${finished - started}")
+        }
+    }
+
+    private fun acceptsPoint(
+        point: List<BigFraction>,
+        stop: ExecutionControl,
+        visit: () -> Unit,
+        route: (String) -> Unit,
+    ): Boolean {
         val state = lp.state ?: return false
         if (point.size != pointColumns || !hasPositiveMargin(point) || state.conflict != null || stop()) return false
         val arithmetic = MixedPointArithmetic(stop)
@@ -255,6 +276,7 @@ internal class LiveQfLraSystem(
             sourcePoint.clear()
         }
         if (state.model === checkedState?.model) {
+            route("same")
             val accepted = !stop()
             if (accepted) checkedState = state
             return accepted
@@ -278,6 +300,7 @@ internal class LiveQfLraSystem(
 
         // Every auxiliary column is defined by its source affine term; retraction changes only its bounds.
         fun acceptsColumn(column: Int): Boolean {
+            visit()
             if (column < pointColumns) return holds(column, point[column])
             stop.charge(2L)
             if (stop.pollStop()) return false
@@ -295,9 +318,11 @@ internal class LiveQfLraSystem(
             }
             return holds(column, value)
         }
+        route("delta")
         val changed = checkedState?.let { previous -> state.checkChangedBounds(previous, ::acceptsColumn) }
         if (changed == false) return false
         if (changed == null) {
+            route("full")
             for (column in point.indices) if (!acceptsColumn(column)) return false
             for (column in definitions.values) if (!acceptsColumn(column)) return false
         }
