@@ -408,7 +408,17 @@ internal fun LpEngine.lpFeasibilityPump(
         admitPumpPreparation(solved.first, cancellation)
     } else null
     repeat(PUMP_ROUNDS) { step ->
-        if (cancellation()) return null
+        val cancelled = cancellation()
+        if (rootPointObservationEnabled && step <= 1) {
+            val nanosLeft = cancellation.deadline()?.let { (it - TimeSource.Monotonic.markNow()).inWholeNanoseconds }
+            val rootSpent = workSpentExceeds(params.lpPlan.rootMaxWork, sink.lp.standaloneWork)
+            val lpSpent = lpWorkAllowanceSpent(sink.lp.standaloneWork)
+            observeRootPoint(LpRootPointStage.PUMP_ROUND,
+                if (cancelled) LpRootPointDisposition.CANCELLED else LpRootPointDisposition.ENTERED,
+                stopDetail = "round_${step}_nanos_${nanosLeft}_root_${rootSpent}_lp_$lpSpent",
+                solveWork = totalSolveWork())
+        }
+        if (cancelled) return null
         val (relaxation, primal) = solved
         val intTarget = LongArray(problem.numIntVars) { v ->
             val col = relaxation.intColOf[v]
