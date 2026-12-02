@@ -154,11 +154,14 @@ private object FrozenRectangleRepair : BenchSuite {
             it.readNBytes(128 * 1024 + 1)
         }
         require(centerBytes.size <= 128 * 1024 && sha256(centerBytes) == p.getValue("center-sha"))
+        val sourceCenter = centerBytes.decodeToString(throwOnInvalidSequence = true)
         val starting = p.getValue("center-score").toLong()
-        val compiler = requireNotNull(context.worktree).resolve(LabInputs.RUNTIME)
-        val checker = RectEulerPointCheck(context, sources.getValue("model").toPath(), sources.getValue("data").toPath(), compiler)
+        val checker by lazy {
+            val compiler = requireNotNull(context.worktree).resolve(LabInputs.RUNTIME)
+            RectEulerPointCheck(context, sources.getValue("model").toPath(), sources.getValue("data").toPath(), compiler)
+        }
         if (p.getValue("policy") == "check-center") {
-            val receipt = checker.point("center", centerBytes.decodeToString(), starting)
+            val receipt = checker.point("center", sourceCenter, starting)
             return BenchResult(case.id, artifacts = context.artifacts("source-check"), details = receipt)
         }
         val ref = ProblemRef(
@@ -172,7 +175,7 @@ private object FrozenRectangleRepair : BenchSuite {
         val render = OznApplier(runner.outputFile(fzn).readText())
         val original = program.problem.bake()
         val centerBudget = NodeBudget(1000L)
-        val center = seedPoint(program, original, centerBytes.decodeToString(), centerBudget)
+        val center = seedPoint(program, original, sourceCenter, centerBudget)
         val objective = requireNotNull(program.linearObjective())
         require(objective.evaluateLong(center) == starting)
         val retained = decodeOrders(program, p.getValue("retained"))
