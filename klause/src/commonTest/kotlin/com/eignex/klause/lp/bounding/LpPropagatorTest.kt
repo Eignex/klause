@@ -819,6 +819,35 @@ class LpPropagatorTest {
     }
 
     @Test
+    fun `advancing across empty scopes adopts only the destination scope`() {
+        val source = ExactLpModel(
+            listOf(emptyList()),
+            emptyList(),
+            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(5L))))),
+            emptyList(),
+            ExactLpObjective(listOf(ExactLpNumber.of(1L))),
+        )
+        val adoptedDepths = ArrayList<Int>()
+        val factory = wrappingFactory { delegate ->
+            object : PersistentLpSolver by delegate {
+                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean {
+                    adoptedDepths.add(state.depth)
+                    return delegate.adopt(state, token)
+                }
+            }
+        }
+        LpPropagator(object : LpSearchPolicy {}, solveContext = LpSolveContext(factory)).use { lp ->
+            assertTrue(lp.install(Any(), source))
+            assertNotNull(lp.solve())
+            adoptedDepths.clear()
+
+            assertTrue(lp.atLevel(8))
+
+            assertEquals(listOf(8), adoptedDepths)
+        }
+    }
+
+    @Test
     fun `cancelled rollback should restore bounds and a declined adoption should invalidate authority`() {
         var cancelled = false
         var reject = false
