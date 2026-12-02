@@ -96,6 +96,10 @@ internal class LinearCheckedBranchHistory(
             val candidate = candidates[index]
             val predicted = forecast(candidate) ?: continue
             if (!(predicted.floorAgainst(baseline) > baseline.ceilingAgainst(predicted))) continue
+            if (!(predicted.floor > baseline.ceiling)) {
+                observe("HistoryDeclinedWithoutGainSeparation", 1L)
+                continue
+            }
             val prior = bestForecast
             if (prior == null || predicted.floorAgainst(prior) > prior.floorAgainst(predicted)) {
                 best = candidate

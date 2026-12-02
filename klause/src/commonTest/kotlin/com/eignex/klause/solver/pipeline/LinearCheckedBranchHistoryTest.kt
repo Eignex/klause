@@ -17,10 +17,20 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class LinearCheckedBranchHistoryTest {
     @Test
-    fun `a challenger should replace source order when both checked directions gain more per unit of work`() {
+    fun `a challenger with stronger gain and gain per work should replace source order`() {
+        assertEquals(1, assertNotNull(recommendation(challengerGain = 4L)).first.id)
+    }
+
+    @Test
+    fun `a faster challenger with weaker gain should keep source order`() {
+        assertNull(recommendation(challengerGain = 2L))
+    }
+
+    private fun recommendation(challengerGain: Long): LinearFractionalCoordinate? {
         val scope = SourceScope(SourceRevision("branches", "exact"),
             objective = SourceObjective("cost", ObjectiveSense.MINIMIZE))
         val funding = SourceLpFunding(1_000_000L, 1_000_000L).apply { grant(1_000_000L) }
@@ -38,7 +48,7 @@ class LinearCheckedBranchHistoryTest {
                 history.beginObservation()
                 val parent = assertNotNull(history.parent(candidate, bound(coordinate, true, 0L, scope.condition),
                     scope.condition))
-                val gain = if (coordinate.id == 0) 3L else 2L
+                val gain = if (coordinate.id == 0) 3L else challengerGain
                 val work = if (coordinate.id == 0) 20L else 10L
                 val below = scope.condition.bound(coordinate, BigFraction.ZERO, true)
                 val above = scope.condition.bound(coordinate, BigFraction.ONE, false)
@@ -47,8 +57,6 @@ class LinearCheckedBranchHistoryTest {
             }
         }
 
-        val recommendation = history.recommend(candidates)
-
-        assertEquals(candidates[1], recommendation)
+        return history.recommend(candidates)
     }
 }
