@@ -217,6 +217,10 @@ internal class RevisedSimplex(
 
     private val basisLifecycle = SimplexBasisLifecycle(m, numVars)
     private val basicVar = basisLifecycle.basicVar
+    var freeLogicalBasisTrace: FreeLogicalBasisTrace? = null
+
+    fun freeLogicalBasisCheckpoint(trace: FreeLogicalBasisTrace): String =
+        trace.checkpoint(basicVar, n, basisLifecycle.kept && basisLifecycle.factorized)
     private val status = basisLifecycle.status
 
     // Basis capture cannot recover an imported general status declaration, so it stays off through reuse.
@@ -598,9 +602,16 @@ internal class RevisedSimplex(
     private var repairStop: BasisRepairStop? = null
     private var repairCallbackFailure: Throwable? = null
 
+    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor {
+        val trace = freeLogicalBasisTrace ?: return rebuildBasis(reason)
+        return trace.measureRefactor(reason, basicVar, n, artificialBounds.active) {
+            rebuildBasis(reason)
+        }
+    }
+
     // A singular factorization goes to basis repair; [SimplexBasisRefactor.FAILED] leaves this engine unable to solve
     // until a later call succeeds.
-    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
+    private fun rebuildBasis(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
         if (repairStop != null) {
             observations.termination = repairTermination()
             return@profiled SimplexBasisRefactor.FAILED
@@ -912,7 +923,14 @@ internal class RevisedSimplex(
 
     // [basicVar] must already name the new basis, since a rebuild here factorizes it. [withPivotEta] offers
     // [pivotEtaVec], which a dual pivot has in hand and a primal one does not.
-    private fun foldPivot(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): PivotFold {
+    private fun foldPivot(
+        r: Int,
+        q: Int,
+        leaving: Int,
+        withPivotEta: Boolean,
+        kind: LogicalBasisPivot = LogicalBasisPivot.SEARCH,
+    ): PivotFold {
+        freeLogicalBasisTrace?.pivot(kind, r, q - n, leaving - n)
         work.add(m)
         nnzB += columnNnz(q) - columnNnz(leaving)
         val solver = solver()
@@ -1818,7 +1836,7 @@ internal class RevisedSimplex(
         observations.pivots++
         progress.dualIterations++
         observations.numericalMetrics.singletonStarts++
-        when (foldPivot(row, q, leaving, withPivotEta = false)) {
+        when (foldPivot(row, q, leaving, withPivotEta = false, kind = LogicalBasisPivot.SINGLETON)) {
             PivotFold.UPDATED, PivotFold.REBUILT -> Unit
             PivotFold.BASIS_CHANGED -> return IterationResult.BASIS_CHANGED
             PivotFold.FAILED -> return IterationResult.FAILED
@@ -1914,7 +1932,7 @@ internal class RevisedSimplex(
             observations.pivots++
             // No pivotal row here: this is a designated primal-style pivot, so the solver computes the
             // transposed solve itself if its update needs one.
-            when (foldPivot(r, sc, evicted, withPivotEta = false)) {
+            when (foldPivot(r, sc, evicted, withPivotEta = false, kind = LogicalBasisPivot.RECONCILE)) {
                 PivotFold.UPDATED, PivotFold.REBUILT -> Unit
                 PivotFold.BASIS_CHANGED -> return IterationResult.BASIS_CHANGED
                 PivotFold.FAILED -> return IterationResult.FAILED
