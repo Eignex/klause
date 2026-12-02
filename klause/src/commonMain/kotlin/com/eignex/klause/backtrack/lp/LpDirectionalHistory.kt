@@ -222,8 +222,16 @@ internal class LpDirectionalHistory(
 
     fun estimate(variable: VarRef, value: Double): Double {
         val history = reliable(variable, value) ?: return Double.NaN
-        val downGain = history.down.gain
-        val upGain = history.up.gain
+        return projectedScore(value, history.down.gain, history.up.gain)
+    }
+
+    fun upperEstimate(variable: VarRef, value: Double): Double {
+        val history = reliable(variable, value) ?: return Double.NaN
+        return projectedScore(value, maxOf(history.down.latest, history.down.previous),
+            maxOf(history.up.latest, history.up.previous))
+    }
+
+    private fun projectedScore(value: Double, downGain: Double, upGain: Double): Double {
         if (downGain == 0.0 || upGain == 0.0) return 0.0
         charge(2L)
         val fraction = value - floor(value)

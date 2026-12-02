@@ -22,14 +22,14 @@ internal class LpHints(
     private val observe: (String) -> Unit = {},
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
-    val tiedVariablesOnly: Boolean = false,
+    private val separatedVariableGainsOnly: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
-    private val passiveValues = if (collect && !tiedVariablesOnly) LpPassiveValueChoice(applyAdvice, observe, charge)
+    private val passiveValues = if (collect && !separatedVariableGainsOnly) LpPassiveValueChoice(applyAdvice, observe, charge)
     else null
-    private val passiveCollection = if (collect && !tiedVariablesOnly) LpPassiveCollection(observe, charge) else null
+    private val passiveCollection = if (collect && !separatedVariableGainsOnly) LpPassiveCollection(observe, charge) else null
     private var passivePoint: LpRelaxation? = null
     private var passiveState: LpExactState? = null
     private var freshRecord = false
@@ -224,17 +224,16 @@ internal class LpHints(
                 stamp == solveStamp && passivePointCurrent()
         }
         charge(1L)
-        val reference = history.estimate(baseline, value(baseline))
+        val reference = referenceGain(baseline, value(baseline))
         if (!current()) return baseline.also { selected(null) }
         if (!reference.isFinite()) {
             observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
             return baseline.also { selected(null) }
         }
-        val ordinaryScore = if (tiedVariablesOnly) branchScore(baseline) else 0.0
         var proposal: VarRef? = null
         var bestScore = minimumScore
         history.forEachCandidate(current) { variable ->
-            if (available(variable) && matchesOrdinaryScore(variable, ordinaryScore)) {
+            if (available(variable)) {
                 val score = readyDirectionalScore(variable)
                 val previous = proposal
                 val precedes = previous != null && if ((variable is VarRef.Bool) == (previous is VarRef.Bool))
@@ -250,11 +249,8 @@ internal class LpHints(
         else selectVariable(proposal, baseline, cancelled)
     }
 
-    private fun matchesOrdinaryScore(variable: VarRef, ordinaryScore: Double): Boolean {
-        if (!tiedVariablesOnly) return true
-        charge(1L)
-        return branchScore(variable) == ordinaryScore
-    }
+    private fun referenceGain(variable: VarRef, point: Double): Double =
+        if (separatedVariableGainsOnly) history.upperEstimate(variable, point) else history.estimate(variable, point)
 
     fun selectVariable(proposal: VarRef?, baseline: VarRef?, cancelled: () -> Boolean = { false }): VarRef? {
         val choice = passiveChoice ?: return baseline
@@ -279,10 +275,11 @@ internal class LpHints(
             reliable = {
                 charge(2L)
                 val gain = history.score(proposal, proposed.point)
-                val baselineGain = if (proposal == baseline) gain else history.estimate(baseline, reference.point)
+                val baselineGain = if (proposal == baseline) gain else referenceGain(baseline, reference.point)
                 if (!baselineGain.isFinite()) observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
                 history.hasReliableHistory && gain.isFinite() && baselineGain.isFinite() &&
-                    (proposal == baseline || gain > baselineGain)
+                    (proposal == baseline || gain > baselineGain &&
+                        (!separatedVariableGainsOnly || gain - baselineGain > gain * 1e-9))
             })
         if (choice.nominatedVariable != null && !current()) {
             choice.clear()
