@@ -244,7 +244,8 @@ retained candidate pays for a reduced-scope check over the cited source premises
 on its first applicable lookup. A successful check is reused on subsequent matches.
 The traversal closes a region that implies the retained scope. Two indexed
 sides keep an infeasibility proof visible when one integral bound is absent.
-Such a proof can partition the region once and close its proved child.
+The ordinary frontier can close the proved child when the missing bound matches
+an alternative of the selected fractional split.
 The surviving child can close directly on a matching proof or reach a
 numerical query before an additional learned unit split applies.
 An infeasibility import applies independently of the incumbent and supplies

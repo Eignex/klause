@@ -39,7 +39,9 @@ internal class LinearProofLearning(
 
     internal class Restriction(
         val coordinate: SourceCoordinate, val endpoint: BigFraction, val upper: Boolean,
-    ) : RegionFit
+    ) : RegionFit {
+        val splitThreshold: BigFraction get() = if (upper) endpoint else endpoint - BigFraction.ONE
+    }
 
     private class Entry(
         val proof: SourceEvidence, val kind: LearnedKind, val value: BigFraction?,
