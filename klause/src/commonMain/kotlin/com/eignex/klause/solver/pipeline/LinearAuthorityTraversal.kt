@@ -82,6 +82,7 @@ internal class LinearAuthorityTraversal(
     private val useSourceGap: Boolean = true,
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
+    private val preferCapacityClosure: ((SourceCoordinate, BigFraction) -> Boolean)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val booleanCoordinates = source.coordinates.asSequence()
@@ -290,6 +291,7 @@ internal class LinearAuthorityTraversal(
                     if (aggregate.row != split.row) return ComponentResult.Indeterminate
                     val selected = if (aggregate.upper) split.below else split.above
                     selected.assertion = decision
+                    selected.capacityClosures = maxOf(selected.capacityClosures, current.capacityClosures)
                     path += context.decisionLevel to selected
                     return ComponentResult.Consistent
                 }
@@ -315,6 +317,7 @@ internal class LinearAuthorityTraversal(
             else -> return ComponentResult.Indeterminate
         }
         child.assertion = decision
+        child.capacityClosures = maxOf(child.capacityClosures, current.capacityClosures)
         path += context.decisionLevel to child
         return ComponentResult.Consistent
     }
@@ -497,7 +500,7 @@ internal class LinearAuthorityTraversal(
             current.partialBound = result.bound
             current.partialCutFamilies = result.cutBoundFamilies
             if (current === root) rootBound = result.bound
-            result.incumbent?.let(onIncumbent)
+            result.incumbent?.let(::offerWitness)
             feedback?.consume(branch, paused = true)?.let { onNumericalFeedback?.invoke(it) }
             current.pending = true
             observe("numericalLpPauses")
@@ -507,7 +510,7 @@ internal class LinearAuthorityTraversal(
         current.result = LinearAuthorityResult(evidence = result.evidence, bound = result.bound,
             cutBoundFamilies = result.cutBoundFamilies)
         if (current === root) rootBound = result.bound
-        result.incumbent?.let(onIncumbent)
+        result.incumbent?.let(::offerWitness)
         if (current === root && repairGuidance?.remember(source, result.relaxedPoint, budget, cancellation) == true) {
             observe("numericalRepairGuidancePublished")
         }
@@ -587,6 +590,10 @@ internal class LinearAuthorityTraversal(
             }
             if (!reserveSplit()) return SearchNodeDisposition.Pause
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition)
+            if (preferCapacityClosure != null && selected.second.isZero && current.capacityClosures < 2) {
+                val value = result.fractional.firstOrNull { it.first == selected.first }?.second
+                current.prefersCapacityClosure = value != null && preferCapacityClosure.invoke(selected.first, value)
+            }
             observe("numericalFractionalSplits")
             return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
                 SearchNodeDisposition.Pause
@@ -612,12 +619,17 @@ internal class LinearAuthorityTraversal(
         return SearchNodeDisposition.Indeterminate
     }
 
+    private fun offerWitness(sample: Sample) {
+        if (current.capacityClosures > 0) sample.capacityBranchWitness = true
+        onIncumbent(sample)
+    }
+
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
         (current.split as? CoverageSplit.Aggregate)?.let { split ->
             return listOf(true, false).map { SearchDecision.Theory(AggregateAlternative(split.row, it)) }
         }
         val split = current.split as? CoverageSplit.Integer ?: return null
-        val preferUpper = if (guideIncumbent && !cancellation() &&
+        val ordinaryUpper = if (guideIncumbent && !cancellation() &&
             (budget.funding?.availableWork ?: Long.MAX_VALUE) > 1L) {
             budget.observe(preparation = 1L)
             incumbent()?.first?.let { sample ->
@@ -626,7 +638,14 @@ internal class LinearAuthorityTraversal(
                     split.threshold
             } ?: false
         } else false
-        if (preferUpper) observe("numericalIncumbentBranchPreferences")
+        if (ordinaryUpper) observe("numericalIncumbentBranchPreferences")
+        val preferClosure = ordinaryUpper && current.prefersCapacityClosure
+        if (preferClosure) {
+            val guided = split.below
+            if (guided.capacityClosures <= current.capacityClosures) observe("numericalCapacityGuidedBranches")
+            guided.capacityClosures = maxOf(guided.capacityClosures, current.capacityClosures + 1)
+        }
+        val preferUpper = ordinaryUpper && !preferClosure
         if (propagateRefutations) {
             return integerAtom(context, split.coordinate, split.threshold)?.alternatives()?.let {
                 if (preferUpper) it.asReversed() else it
@@ -776,6 +795,8 @@ private class CoverageNode(val condition: SourceCondition) {
     var coveredBound: SourceEvidence? = null
     var checkedCutoff: SourceBoundImport? = null
     var pending: Boolean = false
+    var prefersCapacityClosure = false
+    var capacityClosures = 0
     var partialBound: SourceEvidence? = null
     var partialCutFamilies: Set<CutFamily> = emptySet()
     var coveredCutFamilies: Set<CutFamily> = emptySet()
