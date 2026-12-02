@@ -1,8 +1,16 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.Relation
+import com.eignex.klause.lp.relaxation.CpToLpRelaxation
+import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -10,6 +18,27 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ImpliedBoundSeparatorTest {
+
+    @Test
+    fun `cancelled probing should leave the separator free to retry`() {
+        val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))))
+            .bake()
+        val session = PropagationSession(problem)
+        val relaxation = CpToLpRelaxation(problem, LinearObjective(boolWeights = LongArray(2))).build(session)
+        val point = DoubleArray(relaxation.model.n)
+        point[relaxation.boolColOf[0]] = 1.0
+        val separator = ImpliedBoundSeparator(maxCandidates = 1)
+        val budget = PresolveBudget(Long.MAX_VALUE)
+        val stopDuringProbe = budget.orSpent(ExecutionControl { budget.rootConstructionEntries > 0L })
+
+        val interrupted = separator.separate(CutContext(problem, relaxation, point, session, stopDuringProbe))
+        val retried = separator.separate(CutContext(problem, relaxation, point, session))
+
+        assertTrue(interrupted.isEmpty())
+        val cut = retried.single()
+        assertTrue(cut.global)
+        assertTrue(!holds(cut, point))
+    }
 
     private fun holds(cut: Cut, x: DoubleArray): Boolean {
         var lhs = 0.0
