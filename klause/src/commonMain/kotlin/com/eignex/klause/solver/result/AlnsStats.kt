@@ -28,6 +28,12 @@ data class AlnsStats(
     val connectedNodes: Long = 0,
     /** Strict improvements produced by connected rectangle scopes. */
     val connectedIncumbents: Long = 0,
+    /** Scheduled work spent installing connected rectangle repair handles. */
+    val connectedInstallWork: Long = 0,
+    /** Scheduled work spent binding connected rectangle scopes. */
+    val connectedBindWork: Long = 0,
+    /** LP operations during connected rectangle search, including assembly and solving. */
+    val connectedLpWork: Long = 0,
 ) {
     /** Combine independent ALNS runs by adding their observations. */
     fun mergedWith(other: AlnsStats): AlnsStats = AlnsStats(
@@ -44,5 +50,8 @@ data class AlnsStats(
         connectedWork + other.connectedWork,
         connectedNodes + other.connectedNodes,
         connectedIncumbents + other.connectedIncumbents,
+        connectedInstallWork + other.connectedInstallWork,
+        connectedBindWork + other.connectedBindWork,
+        connectedLpWork + other.connectedLpWork,
     )
 }

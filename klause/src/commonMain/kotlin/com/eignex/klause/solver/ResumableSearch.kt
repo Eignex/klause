@@ -178,6 +178,7 @@ interface ResumableSolver<P : SolverParams> : Solver<P> {
 
 // One persistent search for the LNS repair loop: learned clauses and the LP warm start carry across fragments.
 internal interface RepairSearch : AutoCloseable {
+    val lpWork: Long get() = 0L
     val stats: SolveStats get() = SolveStats.EMPTY
     val work: Long get() = stats.search.nodes.sum.toLong()
     fun prepare(cancellation: ExecutionControl, work: Long): Boolean = true
