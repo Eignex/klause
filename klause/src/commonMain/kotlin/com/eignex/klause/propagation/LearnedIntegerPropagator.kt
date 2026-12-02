@@ -17,9 +17,21 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
 
+internal enum class IntegerRowOrigin { Original, RetainedSeed, RetainedEndpoint, RetainedSeedAndEndpoint }
+
+internal class IntegerRowOriginCounts {
+    var admitted = 0L
+    var terms = 0L
+    var laterFires = 0L
+    var laterUsefulFires = 0L
+    var laterWork = 0L
+    var fullWork = 0L
+}
+
 internal class LearnedIntegerPropagator(
     val row: IntegerConflictRow,
     admissionState: PropagationState? = null,
+    private val origin: IntegerRowOrigin = IntegerRowOrigin.Original,
 ) : LearnedPropagator {
     // Admission owns this propagator, so its cache owner can unlink it without scanning other rows.
     internal var retentionSlot = -1
@@ -44,10 +56,19 @@ internal class LearnedIntegerPropagator(
             consistent = propagateRow(state)
             return consistent
         } finally {
-            if (!initial && (!consistent || state.propagations != propagationsBefore)) {
+            val useful = !consistent || state.propagations != propagationsBefore
+            if (!initial && useful) {
                 state.integerRowPostInitialUsefulFires++
             }
-            state.integerRowPropagationWork += state.work - workBefore
+            val spent = state.work - workBefore
+            state.integerRowPropagationWork += spent
+            val counts = state.integerRowOrigins[origin.ordinal]
+            counts.fullWork += spent
+            if (!initial) {
+                counts.laterFires++
+                if (useful) counts.laterUsefulFires++
+                counts.laterWork += spent
+            }
         }
     }
 

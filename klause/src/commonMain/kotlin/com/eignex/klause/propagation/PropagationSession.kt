@@ -995,11 +995,12 @@ class PropagationSession private constructor(
         row: IntegerConflictRow,
         lbd: Int,
         captureAttachment: Boolean = false,
+        origin: IntegerRowOrigin = IntegerRowOrigin.Original,
     ): PropagationResult =
         registerAndPropagate(base = state.undoTop, attachmentStage = if (captureAttachment) "row" else null) {
             val before = state.work
             try {
-                state.addLearnedIntegerRow(row, lbd)
+                state.addLearnedIntegerRow(row, lbd, origin)
             } finally {
                 state.integerRowAttachmentWork += state.work - before
             }
@@ -1009,7 +1010,7 @@ class PropagationSession private constructor(
         val publicationBase = state.undoTop
         val capture = state.arithmeticLearningTrace?.beginIntegerAttachment(state, decisionLevel) == true
         if (state.integerRowAdmission) {
-            val result = addLearnedIntegerRow(learned.row, learned.lbd, capture)
+            val result = addLearnedIntegerRow(learned.row, learned.lbd, capture, learned.origin)
             if (result is PropagationResult.Unsat || fixpointCancelled) return result
         } else {
             state.integerRowAdmissionsDeclined++
@@ -1444,8 +1445,21 @@ class PropagationSession private constructor(
             "learningIntegerPropagationWork" to it.integerRowPropagationWork,
             "learningIntegerPostInitialFires" to it.integerRowPostInitialFires,
             "learningIntegerPostInitialUsefulFires" to it.integerRowPostInitialUsefulFires,
-        ) else counts
+        ) + integerRowOriginStatistics(it) else counts
     } ?: retiredLifecycle
+
+    private fun integerRowOriginStatistics(state: PropagationState): Map<String, Long> = buildMap {
+        for (origin in IntegerRowOrigin.entries) {
+            val counts = state.integerRowOrigins[origin.ordinal]
+            val prefix = "learningIntegerOrigin${origin.name}"
+            put("${prefix}Admitted", counts.admitted)
+            put("${prefix}Terms", counts.terms)
+            put("${prefix}LaterFires", counts.laterFires)
+            put("${prefix}LaterUsefulFires", counts.laterUsefulFires)
+            put("${prefix}LaterWork", counts.laterWork)
+            put("${prefix}FullWork", counts.fullWork)
+        }
+    }
 
     internal fun affineParityStatistics(factorId: Int): Map<String, Long> {
         val owner = retainedState ?: return emptyMap()

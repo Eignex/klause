@@ -122,6 +122,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             override val lbd: Int,
             override val decisionLevels: IntArray,
             val fallbackClause: Learned,
+            val origin: IntegerRowOrigin = IntegerRowOrigin.Original,
         ) : LearnedConstraint {
             override val asserting: Boolean = true
             override val guardLiterals: IntArray = emptyIntArray()

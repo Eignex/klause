@@ -307,6 +307,7 @@ class PropagationState private constructor(
     internal var integerRowPropagationWork = 0L
     internal var integerRowPostInitialFires = 0L
     internal var integerRowPostInitialUsefulFires = 0L
+    internal val integerRowOrigins by lazy { Array(IntegerRowOrigin.entries.size) { IntegerRowOriginCounts() } }
     internal var arithmeticLearningLimits = ArithmeticLearningLimits()
     internal var factorAttribution: FactorAttribution? = null
     internal var historicalTableReasons = false

@@ -60,11 +60,14 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         } ?: return decline("seed-normalization")
         state.arithmeticLearningTrace?.row("integer.seed-row", row, state)
         if (row.minimum(state, budget = budget) <= row.bound) return decline("seed-not-conflicting")
-        if (factorId >= state.baseFactorCount) state.integerRowRetainedSeedUses++
+        val retainedSeed = factorId >= state.baseFactorCount
+        if (retainedSeed) state.integerRowRetainedSeedUses++
+        var retainedEndpoint = false
         val used = mutableSetOf<Pair<Int, Int>>()
         while (true) {
             budget.spend()
             val event = reason(row, used) ?: return decline("no-qualified-endpoint")
+            retainedEndpoint = retainedEndpoint || event.retained
             budget.spend(bytes = 48)
             used.add(event.key)
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
@@ -90,7 +93,13 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 val domain = state.intDomains[variable]
                 state.boundEstablishmentLevel(variable, if (lower) domain.min else domain.max, lower) ?: 0
             }.plus(fallback.decisionLevels.toList()).distinct().sorted().toIntArray()
-            return ConflictAnalyzer.AnalysisResult.LearnedIntegerRow(row, target, levels.size, levels, fallback)
+            val origin = when {
+                retainedSeed && retainedEndpoint -> IntegerRowOrigin.RetainedSeedAndEndpoint
+                retainedSeed -> IntegerRowOrigin.RetainedSeed
+                retainedEndpoint -> IntegerRowOrigin.RetainedEndpoint
+                else -> IntegerRowOrigin.Original
+            }
+            return ConflictAnalyzer.AnalysisResult.LearnedIntegerRow(row, target, levels.size, levels, fallback, origin)
         }
     }
 
@@ -277,10 +286,11 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             }
         }
         if (combination.minimum(state, budget = budget) <= combination.bound) return null
-        if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
+        val retained = factorId >= state.baseFactorCount
+        if (retained) state.integerRowRetainedEndpointUses++
         state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
             marker[2].toLong(), if (roundedReason) 1L else 0L)
-        return BoundEvent(sourceRow, marker[2], key, combination)
+        return BoundEvent(sourceRow, marker[2], key, combination, retained)
     }
 
     private class BoundEvent(
@@ -288,5 +298,6 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val trail: Int,
         val key: Pair<Int, Int>,
         val combination: IntegerConflictRow,
+        val retained: Boolean,
     )
 }
