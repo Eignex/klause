@@ -110,7 +110,7 @@ internal object FinitePortfolioLpCapture {
             it in setOf("timeout-ms", "captures", "cutoff-bits", "capture-worker", "capture-route", "capture-guidance",
                 "portfolio-policy", "portfolio-progress", "capture-mode", "inspect-rays",
                 "source-refutation-center-step", "capture-root-points", "lp-ceiling", "automatic-sparse",
-                "source-archive-sha256", "frozen-opening", "frozen-opening-sha256")
+                "source-archive-sha256", "frozen-opening", "frozen-opening-sha256", "mixed-chain")
         })
         val mode = options["capture-mode"] ?: "portfolio"
         require(mode in setOf("portfolio", "joint-before", "joint-ordinary", "joint-handoff", "joint-ranked"))
@@ -417,7 +417,7 @@ internal object FinitePortfolioLpCapture {
                         rankedOpening?.let {
                             val frozen = options["frozen-opening"]
                             if (frozen == null) replayRankedOpening(it, out, sourceHash, seed)
-                            else replayMixedOpening(it, out, sourceHash, seed, frozen)
+                            else replayMixedOpening(it, out, sourceHash, seed, frozen, options["mixed-chain"] == "true")
                         }
                         val finite = (result as? SourceExecutionResult.Finite)?.result?.outcome
                             as? FiniteSolveOutcome.Completed
@@ -590,7 +590,9 @@ internal object FinitePortfolioLpCapture {
         }
     }
 
-    private fun replayMixedOpening(observation: Any, out: File, sourceHash: String, seed: Long, text: String) {
+    private fun replayMixedOpening(
+        observation: Any, out: File, sourceHash: String, seed: Long, text: String, chain: Boolean,
+    ) {
         val opening = get(observation, "RankedOpening")
         val source = get(opening, "Source") as SourceProofContext
         val system = NumericalFrontierSnapshot.system(source).toString()
@@ -635,10 +637,12 @@ internal object FinitePortfolioLpCapture {
         val allocation = field("remainingAllocation").toLong()
         val operations = field("remainingOperations").toInt()
         val wallNs = minOf(1_000_000_000L, field("ownerRemainingNs").toLong())
+        val arms = if (chain) listOf("pair-chain" to false, "widened-chain" to true)
+        else listOf("distance-first" to false, "residual-ranked" to true)
         out.resolve("mixed-replay.jsonl").bufferedWriter().use { rows ->
-            for ((name, ranked) in listOf("distance-first" to false, "residual-ranked" to true)) {
+            for ((name, wider) in arms) {
                 val replay = requireNotNull(call(opening, "replayMixed", center, pins, cutoff, work, allocation,
-                    operations, wallNs, ranked))
+                    operations, wallNs, chain || wider, wider.takeIf { chain }))
                 rows.appendLine(buildJsonObject {
                     put("arm", name)
                     put("openingSha256", hash)

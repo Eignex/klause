@@ -158,6 +158,7 @@ internal class JointMixedResidual private constructor(
 
         fun compare(source: SourceProofContext, center: Sample, pins: IntArray, cutoff: BigFraction,
             work: Long, allocation: Long, operations: Int, wallNs: Long, ranked: Boolean,
+            chainWider: Boolean?,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): JointRankedReplay {
             val elapsed = TimeSource.Monotonic.markNow()
             val wall = ExecutionControl.after(wallNs.nanoseconds)
@@ -211,31 +212,40 @@ internal class JointMixedResidual private constructor(
             var best = Long.MAX_VALUE
             var bestFlip = 0L
             var complete = false
+            var chainSteps = 0
+            var widePasses = 0
+            var chainSetupWork = 0L
+            var chainStop = "not-requested"
+            val passes = linkedMapOf<String, String>()
             if (checkedCenter && model != null) {
                 val movable = (0 until columns).filter { pinBits and (1L shl it) == 0L }
-                val origin = model.residuals(bits)
+                var origin = LongArray(0)
                 val flip = IntArray(4)
-                fun check(mask: Long, estimate: Long) {
+                var target = cutoff
+                fun check(mask: Long, estimate: Long): Boolean {
                     val before = funding.spent
                     val beforeBytes = funding.allocated
                     val price = 1L + model.rows.size.toLong() * (2L + columns) + model.reals
                     val bytes = 256L + 64L * (columns + model.reals)
-                    if (stop() || funding.availableWork <= price || !funding.reserveAllocation(bytes)) return
+                    if (stop() || funding.availableWork <= price || !funding.reserveAllocation(bytes)) return false
                     funding.charge(price)
                     val (sample, value) = model.witness(bits xor mask)
                     check(value == BigFraction.ofLong(estimate))
-                    val accepted = value < cutoff && verifies(sample, value)
+                    val accepted = value < target && verifies(sample, value)
                     recourseWork += funding.spent - before
                     recourseBytes += funding.allocated - beforeBytes
                     val ids = (0 until columns).filter { mask and (1L shl it) != 0L }
-                    poses[ids.joinToString(",")] = if (accepted) "original-checked:$value" else "unresolved:$value"
+                    val key = ids.joinToString(",")
+                    poses[if (chainWider == null) key else "$target/$key"] =
+                        if (accepted) "original-checked:$value" else "unresolved:$value"
                     if (accepted) {
                         witness = sample
                         checkedValue = value
                     }
+                    return accepted
                 }
                 fun enumerate(start: Int, depth: Int, radius: Int, mask: Long): Boolean {
-                    if (stop() || witness != null) return false
+                    if (stop() || (!ranked && witness != null)) return false
                     if (depth < radius) {
                         for (i in start..(movable.size - radius + depth)) {
                             flip[depth] = movable[i]
@@ -262,10 +272,59 @@ internal class JointMixedResidual private constructor(
                         bestFlip = mask
                     }
                     if (!ranked && value < cutoffLong) check(mask, value)
-                    return witness == null
+                    return ranked || witness == null
                 }
-                complete = (1..4).all { enumerate(0, 0, it, 0L) }
-                if (ranked && bestFlip != 0L && best < cutoffLong) check(bestFlip, best)
+                if (chainWider == null) {
+                    origin = model.residuals(bits)
+                    complete = (1..4).all { enumerate(0, 0, it, 0L) }
+                    if (ranked && bestFlip != 0L && best < cutoffLong) check(bestFlip, best)
+                } else {
+                    require(ranked)
+                    chainStop = "step-limit"
+                    while (chainSteps < 3) {
+                        val setupWork = 1L + model.rows.size.toLong() * (2L + columns)
+                        val setupBytes = 32L + 8L * model.rows.size
+                        if (stop() || funding.availableWork <= setupWork || !funding.reserveAllocation(setupBytes)) {
+                            chainStop = "center-preparation-stopped"
+                            break
+                        }
+                        funding.charge(setupWork)
+                        chainSetupWork += setupWork
+                        origin = model.residuals(bits)
+                        best = Long.MAX_VALUE
+                        bestFlip = 0L
+                        val stepCutoff = requireNotNull(whole(target))
+                        fun rank(radii: IntRange): Boolean {
+                            val before = visited
+                            val finished = radii.all { enumerate(0, 0, it, 0L) }
+                            passes["$chainSteps/$target/${radii.last}"] =
+                                "${visited - before}/${best.takeIf { bestFlip != 0L } ?: "none"}/$finished"
+                            return finished
+                        }
+                        if (!rank(1..2)) {
+                            chainStop = "pair-ranking-stopped"
+                            break
+                        }
+                        if (best >= stepCutoff && chainWider && chainSteps > 0 && widePasses == 0) {
+                            widePasses++
+                            if (!rank(3..4)) {
+                                chainStop = "wider-ranking-stopped"
+                                break
+                            }
+                        }
+                        if (best >= stepCutoff || bestFlip == 0L) {
+                            chainStop = "support-closed"
+                            break
+                        }
+                        if (!check(bestFlip, best)) {
+                            chainStop = "recourse-unavailable"
+                            break
+                        }
+                        target = requireNotNull(checkedValue)
+                        bits = bits xor bestFlip
+                        chainSteps++
+                    }
+                }
             }
             return JointRankedReplay(mapOf(
                 "projectionVerified" to (model != null).toString(), "checkedCenter" to checkedCenter.toString(),
@@ -279,8 +338,10 @@ internal class JointMixedResidual private constructor(
                 "exhaustiveRadiusFour" to complete.toString(), "wallExpired" to wall().toString(),
                 "bestScore" to (best.takeIf { visited > 0 }?.toString() ?: "none"),
                 "checkedObjective" to (checkedValue?.toString() ?: "none"),
+                "chainSteps" to chainSteps.toString(), "chainWidePasses" to widePasses.toString(),
+                "chainCenterWork" to chainSetupWork.toString(), "chainStop" to chainStop,
                 "elapsedNs" to elapsed.elapsedNow().inWholeNanoseconds.toString(),
-            ), poses, witness)
+            ) + passes.mapKeys { (key, _) -> "chainPass/$key" }, poses, witness)
         }
     }
 }

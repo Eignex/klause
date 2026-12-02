@@ -51,9 +51,9 @@ internal class JointRankedOpening(
     }
 
     fun replayMixed(frozenCenter: Sample, pins: IntArray, frozenCutoff: BigFraction, work: Long,
-        allocation: Long, operations: Int, wallNs: Long, ranked: Boolean): JointRankedReplay =
+        allocation: Long, operations: Int, wallNs: Long, ranked: Boolean, chainWider: Boolean?): JointRankedReplay =
         JointMixedResidual.compare(source, frozenCenter, pins, frozenCutoff, work, allocation, operations,
-            wallNs, ranked, originalCheck)
+            wallNs, ranked, chainWider, originalCheck)
 
     fun checkCenter(): Map<String, String> {
         val funding = SourceLpFunding(1_000_000L, 4_194_304L)
