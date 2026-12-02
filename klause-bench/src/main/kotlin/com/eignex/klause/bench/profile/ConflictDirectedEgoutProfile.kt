@@ -88,7 +88,7 @@ internal object ConflictDirectedEgoutProfile {
         RadiusBoundedBeam("radius-bounded-beam"),
         CapacityExchanges("compose-capacity-exchanges"),
         PromotedCapacityExchanges("promoted-capacity-exchanges"),
-        FeasibleCapacityExchanges("feasible-capacity-exchanges");
+        ReusedCapacityBounds("reused-capacity-bounds");
 
         val ranksObjective: Boolean get() = this == Predicted || seedsProjection
         val seedsProjection: Boolean get() = this == SeededPrediction || searchesBinary || exploresSource
@@ -114,7 +114,7 @@ internal object ConflictDirectedEgoutProfile {
             "radius-bounded-beam" -> listOf(Strategy.LinkedCapacities, Strategy.RadiusBoundedBeam)
             "compose-capacity-exchanges" -> listOf(Strategy.AdaptiveDive, Strategy.CapacityExchanges)
             "promoted-capacity-exchanges" -> listOf(Strategy.CapacityExchanges, Strategy.PromotedCapacityExchanges)
-            "feasible-capacity-exchanges" -> listOf(Strategy.PromotedCapacityExchanges, Strategy.FeasibleCapacityExchanges)
+            "reused-capacity-bounds" -> listOf(Strategy.PromotedCapacityExchanges, Strategy.ReusedCapacityBounds)
             else -> error("unknown replay strategy")
         }
         configureLabPaths()
@@ -298,8 +298,8 @@ internal object ConflictDirectedEgoutProfile {
                 val pinned = recourse.atScope(recourse.scope.copy(condition = fixed))
                 val result: LinearAuthorityResult = checkPose(authority, pinned)
                 val sample = result.incumbent
-                if (strategy == Strategy.PromotedCapacityExchanges || strategy == Strategy.FeasibleCapacityExchanges) {
-                    if (sample != null) replayPromoted(sample, strategy == Strategy.FeasibleCapacityExchanges)
+                if (strategy == Strategy.PromotedCapacityExchanges || strategy == Strategy.ReusedCapacityBounds) {
+                    if (sample != null) replayPromoted(sample, strategy == Strategy.ReusedCapacityBounds)
                     else disposition = "no-checked-center"
                     return
                 }
@@ -453,17 +453,18 @@ internal object ConflictDirectedEgoutProfile {
 
         private class LocalExchange(val changes: Set<Int>, val objective: BigFraction)
 
-        private fun replayPromoted(center: Sample, feasibility: Boolean) {
+        private fun replayPromoted(center: Sample, reuseBounds: Boolean) {
             val source = SourceProofContext(base.scope, base.coordinates, base.premises - "proximity-radius",
                 base.objective, base.objectiveConstant, base.semanticsChecker, base.semantics)
             disposition = "promoted-declined"
             val exchange: LinearCapacityExchange =
                 LinearCapacityExchange.start(source, center, cutoff, budget, originalCheck, checking,
-                    aspiration + source.objectiveConstant, solveComposedForFeasibility = feasibility) ?: return
+                    aspiration + source.objectiveConstant, reuseCenterBounds = reuseBounds) ?: return
             exchange.use {
                 disposition = "promoted-no-witness"
                 val point = it.advance(checking)
                 poseReceipts += "promoted-consultations:${it.consultations}"
+                poseReceipts += "center-bound-rechecks:${it.reusedCenterBounds}"
                 if (point != null) accept(target, point)
             }
         }

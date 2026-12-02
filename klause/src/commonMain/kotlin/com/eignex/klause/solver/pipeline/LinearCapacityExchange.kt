@@ -32,7 +32,7 @@ internal class LinearCapacityExchange private constructor(
     private val aspiration: BigFraction,
     private val budget: SourceLpBudget,
     private val originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
-    solveComposedForFeasibility: Boolean,
+    private val reuseCenterBounds: Boolean,
 ) : AutoCloseable {
     private class Pose(val root: Int?, val changes: Set<Int>)
     private class Local(val changes: Set<Int>, val value: BigFraction)
@@ -48,23 +48,20 @@ internal class LinearCapacityExchange private constructor(
     private val base = privateContext("base", source.premises + ("proximity-radius" to SourcePremise(radiusRow)))
     private val target = privateContext("target", base.premises + ("proximity-target" to SourcePremise(
         SourceInequality(source.objective, aspiration - source.objectiveConstant))))
-    private val feasibleTarget = target.takeIf { solveComposedForFeasibility }?.let {
-        val scope = it.scope.copy(revision = it.scope.revision.copy(identity = "${it.scope.revision.identity}/feasible"),
-            objective = it.scope.objective?.copy(identity = "${it.scope.revision.identity}/zero-cost"))
-        SourceProofContext(scope, it.coordinates, it.premises, emptyMap(), BigFraction.ZERO,
-            it.semanticsChecker, it.semantics)
-    }
     private val authority = LinearAuthority(budget, retainLp = true)
     private val local = linkedMapOf<Int, Local>()
     private val pending = ArrayDeque<Pose>()
     private val seen = hashSetOf<Set<Int>>()
     private var opening = emptyList<Int>()
     private var active: Probe? = null
+    private var centerBound: SourceDerivation? = null
     private var started = false
     private var composing = false
     var finished: Boolean = false
         private set
     var consultations: Int = 0
+        private set
+    var reusedCenterBounds: Int = 0
         private set
 
     fun advance(cancellation: ExecutionControl): Sample? {
@@ -77,6 +74,12 @@ internal class LinearCapacityExchange private constructor(
         }
         while (!checking()) {
             val probe = active ?: next(checking)?.also { active = it } ?: break
+            if (excludesComposedPose(probe, checking)) {
+                reusedCenterBounds++
+                active = null
+                continue
+            }
+            if (checking()) break
             val before = funding.spent
             val result = authority.advance(probe.query, checking, cuts = false)
             if (checking()) break
@@ -104,6 +107,16 @@ internal class LinearCapacityExchange private constructor(
         return null
     }
 
+    private fun excludesComposedPose(probe: Probe, checking: ExecutionControl): Boolean {
+        val bound = centerBound ?: return false
+        if (probe.pose.root != null || probe.pose.changes.isEmpty()) return false
+        val scope = base.scope.copy(condition = probe.query.scope.condition)
+        val receiving = base.atScope(scope).withLinearAuthority()
+        val goal = SourceClaim.Bound(aspiration, strict = aspiration < cutoff)
+        return SourceEvidenceVerifier(receiving).verify(SourceEvidence(scope, goal, bound), checking) ==
+            SourceEvidenceCheck.Checked && !checking()
+    }
+
     private fun admissible(probe: Probe, sample: Sample, value: BigFraction, stop: ExecutionControl): Boolean {
         if (value >= cutoff || value > aspiration) return false
         val scope = target.scope.copy(condition = probe.query.scope.condition)
@@ -124,7 +137,7 @@ internal class LinearCapacityExchange private constructor(
         while (!stop()) {
             val pose = pending.firstOrNull()
             if (pose != null) {
-                val context = if (pose.root == null) feasibleTarget ?: target else base
+                val context = if (pose.root == null) target else base
                 val query = scoped(context, pose, stop) ?: return null
                 pending.removeFirst()
                 return query
@@ -155,6 +168,7 @@ internal class LinearCapacityExchange private constructor(
 
     private fun enlist(bound: SourceEvidence?, query: SourceProofContext, stop: ExecutionControl) {
         val scores = scores(bound, query, stop) ?: return
+        if (reuseCenterBounds) centerBound = bound?.derivation
         val supports = LinearCapacitySupports(base, centers, stop) { work, bytes -> charge(work, bytes, stop) }
         val fixed = supports.fixedActivators()
         val roots = scores.entries.filter { (id, value) ->
@@ -247,7 +261,7 @@ internal class LinearCapacityExchange private constructor(
         fun start(source: SourceProofContext, seed: Sample, cutoff: BigFraction, budget: SourceLpBudget,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
             stop: ExecutionControl, aspiration: BigFraction = cutoff,
-            solveComposedForFeasibility: Boolean = false): LinearCapacityExchange? {
+            reuseCenterBounds: Boolean = false): LinearCapacityExchange? {
             if (stop() || seed.numBoolVars != 0 || seed.numIntVars !in 2..96 || seed.numRealVars == 0 ||
                 seed.exactReals == null || source.coordinateCount != seed.numIntVars + seed.numRealVars ||
                 source.coordinateCount > 512 || source.premiseCount > 4_096 || !source.linearCoordinatesSupported() ||
@@ -267,7 +281,7 @@ internal class LinearCapacityExchange private constructor(
                 centers[id] = value.signum() != 0
             }
             return LinearCapacityExchange(source, centers, cutoff, aspiration, budget, originalCheck,
-                solveComposedForFeasibility).let { trial ->
+                reuseCenterBounds).let { trial ->
                 if (stop()) {
                     trial.close()
                     null
