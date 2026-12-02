@@ -17,7 +17,7 @@ class LpHintsCollectionTest {
     @Test
     fun `advice withholding preserves collection and its completed child observation`() {
         val costs = ArrayList<Long>()
-        for (apply in listOf(false, true)) {
+        for ((separated, apply) in listOf(false to false, false to true, true to false, true to true)) {
             val builder = LpBuilder()
             builder.addVar(0, 10, cost = 1L)
             val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
@@ -26,7 +26,7 @@ class LpHintsCollectionTest {
             val events = ArrayList<String>()
             var work = 0L
             val hints = LpHints(1, 0, directionalGains = true, applyAdvice = apply,
-                observe = events::add, charge = { work += it })
+                observe = events::add, charge = { work += it }, separatedVariableGainsOnly = separated)
             val variable = VarRef.IntVar(0)
             val down = SearchDecision.IntAtMost(0, 2)
             val up = SearchDecision.IntAtLeast(0, 3)
@@ -61,8 +61,10 @@ class LpHintsCollectionTest {
             assertEquals(2, events.count { it == "DOWN" })
             costs.add(work)
         }
-        assertTrue(costs.first() > 0L)
-        assertEquals(costs.first(), costs.last())
+        for ((withheld, applied) in costs.chunked(2)) {
+            assertTrue(withheld > 0L)
+            assertEquals(withheld, applied)
+        }
     }
 
     @Test
