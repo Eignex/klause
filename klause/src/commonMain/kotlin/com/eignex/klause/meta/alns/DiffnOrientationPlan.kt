@@ -162,8 +162,8 @@ internal class DiffnOrientationPlan private constructor(
                 val heights = factor.heightVars
                 val rectangles = List(factor.n) { index ->
                     yield(null)
-                    val xEnd = widths?.let { links.link(factor.xs[index], it[index]) { yield(null) } }
-                    val yEnd = heights?.let { links.link(factor.ys[index], it[index]) { yield(null) } }
+                    val xEnd = widths?.let { linkedEnd(links, factor.xs[index], it[index]) }
+                    val yEnd = heights?.let { linkedEnd(links, factor.ys[index], it[index]) }
                     Rectangle(
                         axis(factor.xs, widths, factor.widths, xEnd, index),
                         axis(factor.ys, heights, factor.heights, yEnd, index),
@@ -185,6 +185,18 @@ internal class DiffnOrientationPlan private constructor(
             }
             if (pairs.isNotEmpty()) yield(DiffnOrientationPlan(problem, unique.keys.toList(), pairs.toList()))
         })
+
+        private suspend fun SequenceScope<DiffnOrientationPlan?>.linkedEnd(
+            index: DiffnEndIndex,
+            origin: Int,
+            dimension: Int,
+        ): DiffnEnd? {
+            for (end in index.linkCandidates(origin, dimension)) {
+                yield(null)
+                if (end != null) return end
+            }
+            return null
+        }
 
         private fun axis(
             origins: IntArray,

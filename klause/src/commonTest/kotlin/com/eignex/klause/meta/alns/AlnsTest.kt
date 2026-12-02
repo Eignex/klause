@@ -77,7 +77,7 @@ class AlnsTest {
         ), listOf(rectangles)).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 0, 0, 0, 0, 0))
         val center = Sample(booleanArrayOf(), longArrayOf(2, 0, 0, 0, 2, 2))
-        for (slice in longArrayOf(-1L, 2L)) {
+        for (slice in longArrayOf(-1L, 1L)) {
             val grant = NodeBudget(200L)
             val alns = Alns(
                 inner = NoFeasibleLs(problem),
