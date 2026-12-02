@@ -324,7 +324,7 @@ class LpBoundCertificationTest {
         val five = BigFraction.ofLong(5L)
         val model = assertNotNull(LpExactState(ExactLpModel(
             listOf(
-                listOf(ExactLpEntry(0, ExactLpNumber.of(BigFraction.ofLong(3L) / two))),
+                listOf(ExactLpEntry(0, ExactLpNumber.of(BigFraction.ofLong(3L) * two.reciprocal()))),
                 listOf(ExactLpEntry(0, ExactLpNumber.of((two * five).reciprocal()))),
             ),
             listOf(one),
@@ -338,7 +338,7 @@ class LpBoundCertificationTest {
         val result = checkLpProbeBound(model, doubleArrayOf(-2.0 / 3.0), ReconstructionLimits(maxAttempts = 1),
             ExecutionControl.Never, basis, ProbeReconstructionMatrix())
 
-        assertEquals(BigFraction.ofLong(-4L) / five, result.value)
+        assertEquals(BigFraction.ofLong(-4L) * five.reciprocal(), result.value)
     }
 
     @Test
