@@ -218,6 +218,16 @@ internal class RevisedSimplex(
     private val basisLifecycle = SimplexBasisLifecycle(m, numVars)
     private val basicVar = basisLifecycle.basicVar
     var freeLogicalBasisTrace: FreeLogicalBasisTrace? = null
+    private var logicalComplementObservation: LogicalComplementObservation? = null
+
+    fun beginLogicalComplementObservation(trace: FreeLogicalBasisTrace) {
+        val observer = logicalComplementObservation ?: LogicalComplementObservation(m).also {
+            logicalComplementObservation = it
+        }
+        observer.begin(basicVar, n, trace.currentlyFree, basisLifecycle.kept && basisLifecycle.factorized)
+    }
+
+    fun emitLogicalComplementObservation(query: Int) = logicalComplementObservation?.emit(query)
 
     fun freeLogicalBasisCheckpoint(trace: FreeLogicalBasisTrace): String =
         trace.checkpoint(basicVar, n, basisLifecycle.kept && basisLifecycle.factorized)
@@ -606,6 +616,9 @@ internal class RevisedSimplex(
         val trace = freeLogicalBasisTrace ?: return rebuildBasis(reason)
         return trace.measureRefactor(reason, basicVar, n, artificialBounds.active) {
             rebuildBasis(reason)
+        }.also {
+            logicalComplementObservation?.rebuilt(basicVar, n, trace.currentlyFree,
+                it != SimplexBasisRefactor.FAILED)
         }
     }
 
@@ -956,6 +969,10 @@ internal class RevisedSimplex(
             backendSingular = outcome == BasisUpdate.SINGULAR,
             quality = pendingSolveQuality.also { pendingSolveQuality = null },
         )
+        freeLogicalBasisTrace?.let { trace ->
+            logicalComplementObservation?.pivot(r, leaving, basicVar, n, trace.currentlyFree,
+                solver.updateCount, trigger != null)
+        }
         if (trigger == null) return PivotFold.UPDATED
         val reason = trigger.refactorReason()
         return when (refactorize(reason)) {

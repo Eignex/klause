@@ -456,7 +456,8 @@ internal class LpScopedSolver(
                 val numerical = current as? RevisedSimplex
                 val basisTrace = if (numerical != null) traceFreeLogicalBasis() else null
                 val start = if (basisTrace != null) {
-                    requireNotNull(numerical).freeLogicalBasisCheckpoint(basisTrace)
+                    requireNotNull(numerical).beginLogicalComplementObservation(basisTrace)
+                    numerical.freeLogicalBasisCheckpoint(basisTrace)
                 } else ""
                 numerical?.freeLogicalBasisTrace = basisTrace
                 when {
@@ -468,6 +469,7 @@ internal class LpScopedSolver(
                     lastFloatTermination = current.lastTermination
                     if (basisTrace != null) {
                         val metrics = current.lastMetrics
+                        requireNotNull(numerical).emitLogicalComplementObservation(logicalBasisQuery)
                         basisTrace.emit(logicalBasisQuery++, state.depth, start,
                             requireNotNull(numerical).freeLogicalBasisCheckpoint(basisTrace), metrics.pivots, metrics.workOps)
                     }

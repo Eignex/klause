@@ -8,7 +8,7 @@ internal enum class LogicalBasisPivot {
 
 internal class FreeLogicalBasisTrace(
     private val initiallyFree: BooleanArray,
-    private val currentlyFree: BooleanArray,
+    val currentlyFree: BooleanArray,
     private val laterBound: Int,
 ) {
     private val exits = Array(LogicalBasisPivot.entries.size) { IntArray(3) }
