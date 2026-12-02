@@ -13,6 +13,7 @@ internal class ProjectedBinarySearch(
     private val refutedFlips: IntArray,
     private val stop: ExecutionControl,
     private val charge: (Long, Long) -> Boolean,
+    excludeRedundantRows: Boolean = false,
 ) {
     private data class ScoringRow(val initial: Double, val changes: DoubleArray, val estimate: Boolean)
     private data class Pose(val flips: Long, val values: DoubleArray, val violations: Int,
@@ -20,9 +21,10 @@ internal class ProjectedBinarySearch(
     private val ordering = compareBy<Pose>(
         { it.violations }, { it.loss }, { it.previousFailures }, { it.objective }, { it.flips },
     )
-    private val scoring = rows.map { scoring(it, false) } + estimates.map { scoring(it, true) }
-    private val exactRows = rows
-    private val fixed = rows.fold(0L) { mask, row -> mask or fixedBit(row) }
+    private val exactRows = if (excludeRedundantRows) rows.filterNot(::redundantAtRadius) else rows
+    val redundantRows: Int = rows.size - exactRows.size
+    private val scoring = exactRows.map { scoring(it, false) } + estimates.map { scoring(it, true) }
+    private val fixed = exactRows.fold(0L) { mask, row -> mask or fixedBit(row) }
 
     init {
         require(center.length in 1..63 && radius in 1..center.length && refutedFlips.size == center.length)
@@ -58,6 +60,24 @@ internal class ProjectedBinarySearch(
             }
         }
         return backup?.let { bits(it.flips) }
+    }
+
+    private fun redundantAtRadius(row: SourceInequality): Boolean {
+        val coefficients = row.coefficients
+        val entries = coefficients.size.toLong() + 1L
+        if (row.strict || stop() || !charge(16L * entries * (1L + radius), 32L * entries)) return false
+        var maximum = BigFraction.ZERO
+        val increasing = mutableListOf<BigFraction>()
+        for ((coordinate, value) in coefficients) {
+            if (coordinate.kind != SourceCoordinate.Kind.Integer || coordinate.id !in center.indices) return false
+            val active = center[coordinate.id] == '1'
+            if (active) maximum += value
+            val change = if (active) value.negated() else value
+            if (change > BigFraction.ZERO) increasing += change
+        }
+        increasing.sortWith { left, right -> right.compareTo(left) }
+        for (increase in increasing.take(radius)) maximum += increase
+        return maximum <= row.rhs
     }
 
     private fun fixedBit(row: SourceInequality): Long {

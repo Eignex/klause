@@ -83,12 +83,14 @@ internal object ConflictDirectedEgoutProfile {
         DiversifiedCandidates("diversified-candidates"),
         LinkedCapacities("capacity-projection"),
         ForcedSupport("forced-move-support"),
-        AdaptiveDive("adaptive-source-dive");
+        AdaptiveDive("adaptive-source-dive"),
+        RadiusBoundedBeam("radius-bounded-beam");
 
         val ranksObjective: Boolean get() = this == Predicted || seedsProjection
         val seedsProjection: Boolean get() = this == SeededPrediction || searchesBinary || exploresSource
         val searchesBinary: Boolean get() = this == BinaryCandidates || diversifies
-        val diversifies: Boolean get() = this == DiversifiedCandidates || this == LinkedCapacities
+        val diversifies: Boolean get() = this == DiversifiedCandidates || linksCapacities
+        val linksCapacities: Boolean get() = this == LinkedCapacities || this == RadiusBoundedBeam
         val exploresSource: Boolean get() = this == ForcedSupport || this == AdaptiveDive
     }
 
@@ -105,6 +107,7 @@ internal object ConflictDirectedEgoutProfile {
             "capacity-projection" -> listOf(Strategy.DiversifiedCandidates, Strategy.LinkedCapacities)
             "forced-move-support" -> listOf(Strategy.LinkedCapacities, Strategy.ForcedSupport)
             "adaptive-source-dive" -> listOf(Strategy.ForcedSupport, Strategy.AdaptiveDive)
+            "radius-bounded-beam" -> listOf(Strategy.LinkedCapacities, Strategy.RadiusBoundedBeam)
             else -> error("unknown replay strategy")
         }
         configureLabPaths()
@@ -222,12 +225,13 @@ internal object ConflictDirectedEgoutProfile {
         private var disposition = "pose-cap"
         private var masterTurns = 0
         private var traversalTurns = 0
+        private var redundantScoringRows = 0
 
         fun run(repeat: Int, strategy: Strategy, suppliedPose: String? = null): String {
             val started = System.nanoTime()
             funding.grant(funding.remainingWork)
             if (strategy.seedsProjection) {
-                val linkCapacities = strategy == Strategy.LinkedCapacities || strategy.exploresSource
+                val linkCapacities = strategy.linksCapacities || strategy.exploresSource
                 val projected = InitialBinaryProjection(target, checking, ::chargePreparation)
                     .project(linkCapacities)
                 for ((name, row) in projected) {
@@ -252,6 +256,7 @@ internal object ConflictDirectedEgoutProfile {
                 }
                 put("masterConsultations", masterTurns)
                 put("traversalConsultations", traversalTurns)
+                put("maximumRedundantScoringRows", redundantScoringRows)
                 put("poses", JsonArray(poseReceipts.map(::JsonPrimitive)))
                 put("projectedRows", buildJsonObject {
                     for ((name, premise) in nextRows) {
@@ -316,7 +321,9 @@ internal object ConflictDirectedEgoutProfile {
                 val ranked = strategy.ranksObjective && leastEstimate != null
                 pose = if (strategy.searchesBinary) {
                     val search = ProjectedBinarySearch(CENTER, 6, nextRows.values.map { it.inequality },
-                        estimates.values.map { it.inequality }, refutedFlips, checking, ::spendPreparation)
+                        estimates.values.map { it.inequality }, refutedFlips, checking, ::spendPreparation,
+                        excludeRedundantRows = strategy == Strategy.RadiusBoundedBeam)
+                    redundantScoringRows = maxOf(redundantScoringRows, search.redundantRows)
                     search.next(1 + (round + 1) % 6, tried) ?: run {
                         disposition = "no-binary-proposal"
                         return
