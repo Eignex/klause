@@ -372,6 +372,8 @@ mismatched split supplies no numeric
 sample. These advisory observations supply no certified bound or pruning authority.
 The common objective constant stays in the scope key and is excluded from gain
 subtraction, preserving small gains when the constant exceeds floating precision.
+The parent observation retains its split for matching a later commitment. An
+empty parent trail discards pending observations without decoding the decision.
 
 Full variable selection, child order and exploratory collection are opt-in through `BacktrackParams.lpDirectionalGains` or
 `lp-directional-gains=true`, with LP bounding and branching enabled. Two recent samples
