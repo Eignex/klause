@@ -270,7 +270,7 @@ private class LuConstruction(
             val proposed = proposedOrder?.let {
                 LuPivot(it.rowOrder[pivots], it.columnOrder[pivots]).takeIf { pivot ->
                     acceptable(pivot.row, pivot.column)
-                } ?: return rejected(LuBuildRejection.NO_USABLE_PIVOT)
+                } ?: return rejected(stopReason(LuBuildRejection.NO_USABLE_PIVOT))
             }
             val singleton = if (proposed == null) singleton() else null
             if (proposed == null && singleton == null && !inKernel) {
