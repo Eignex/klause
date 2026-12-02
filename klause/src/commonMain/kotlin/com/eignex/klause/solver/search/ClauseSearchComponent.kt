@@ -19,7 +19,14 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
     private var unitsPending = false
 
     override fun initialize(context: SearchContext): ComponentResult = withContext(context) {
-        if (sourceClauses.any { clause -> clause.any { context.atomLiteral(SearchDecision.Bool(it)) == null } }) {
+        val sharedSession = context as? SearchSession
+        val unnamed = sourceClauses.any { clause ->
+            clause.any { literal ->
+                if (sharedSession != null) !sharedSession.acceptsLiteral(literal)
+                else context.atomLiteral(SearchDecision.Bool(literal)) == null
+            }
+        }
+        if (unnamed) {
             return@withContext ComponentResult.Indeterminate
         }
         for (literals in sourceClauses) {

@@ -101,7 +101,7 @@ class SearchSession(
         atoms.literal(decision)
     }
 
-    private fun acceptsLiteral(literal: Int): Boolean = atoms?.accepts(literal) ?: true
+    internal fun acceptsLiteral(literal: Int): Boolean = atoms?.accepts(literal) ?: true
 
     private fun namedExplanation(explanation: SearchExplanation?): SearchExplanation? =
         if (atoms == null) explanation else explanation?.takeIf { it.literals.all(::acceptsLiteral) }
