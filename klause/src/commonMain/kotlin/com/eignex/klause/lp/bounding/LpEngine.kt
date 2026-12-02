@@ -1189,6 +1189,7 @@ internal class LpEngine(
     private val startupQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
         LpEffortLadder.DEFAULT_WARMUP)
     private var nodeWorkFunding = nodeQueryFunding
+    private var chargeUnfinishedRootDebt = false
     private var initialNodeConsulted = false
     private var initialComponentOwner: Any? = null
     private var initialRootOverdrawn = false
@@ -1200,7 +1201,10 @@ internal class LpEngine(
     private val admitNodeQuery: (Boolean) -> Boolean = { retained ->
         val usesStartupCredit = retained && componentCreditApplies() && startupQueryFunding.available &&
             (initialRootOverdrawn || !nodeQueryFunding.available)
-        if (usesStartupCredit) nodeWorkFunding = startupQueryFunding
+        if (usesStartupCredit) {
+            nodeWorkFunding = startupQueryFunding
+            chargeUnfinishedRootDebt = initialRootOverdrawn && !initialRootHasBasis
+        }
         var admitted = nodeWorkFunding.available
         if (admitted && retained && !componentOffers.claim()) {
             observeComponentDeferral(afterPreparation = true)
@@ -2093,6 +2097,7 @@ internal class LpEngine(
             }
             nodeWorkStoppedAfterProgress = false
             nodeWorkFunding = nodeQueryFunding
+            chargeUnfinishedRootDebt = false
             val outcome = try {
                 lpBoundAndFix(
                     lpRelaxerL,
@@ -2109,7 +2114,7 @@ internal class LpEngine(
                 )
             } finally {
                 if (usesNodeCredit) {
-                    nodeQueryFunding.observeWork(totalSolveWork(), nodeWorkFunding)
+                    nodeQueryFunding.observeWork(totalSolveWork(), nodeWorkFunding, chargeUnfinishedRootDebt)
                 }
             }
             if (outcome.queryDeferred) {
