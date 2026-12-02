@@ -329,8 +329,9 @@ maps source decisions to bound assertions, retracts through the trail and suppli
 bounds, fixings and Farkas conflicts under an effort governor. Farkas
 explanations cite the selected bound witnesses and all contributing row premises;
 every learned literal is false at the conflict and implied by the cited antecedents.
-An advance through empty LP scopes retains a rollback mark and allowance charge
-for each level. The ordinary owner adopts numerical state once at the destination.
+An advance through empty LP scopes retains a rollback mark for each level.
+The ordinary owner charges one model-width edit for adopting state at the
+destination and one unit for each additional rollback mark.
 Popping a scope removes witness premises for the discarded assertion suffix.
 A structural remap reconciles the premises against the remaining assertions.
 One integer or disjunction leaf cannot refute its sibling branches.

@@ -249,7 +249,10 @@ internal class LpPropagator(
         }
         if (current.state.depth < depth) {
             val width = current.state.model.numVars.toLong()
-            if (!current.pushToDepth(depth, token) { onEdit(width) }) return invalidate()
+            val advanced = current.pushToDepth(depth, token) { requiresSnapshot ->
+                onEdit(if (requiresSnapshot) width else 1L)
+            }
+            if (!advanced) return invalidate()
         }
         return true
     }
