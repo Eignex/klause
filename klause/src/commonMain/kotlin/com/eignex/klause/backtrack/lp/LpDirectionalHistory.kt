@@ -1,29 +1,21 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.lp.LpDirectionalSamples
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.sqrt
+import com.eignex.klause.lp.LpDirectionalSamples.Companion.REQUIRED as RELIABILITY
 
 internal class LpDirectionalHistory(
     private val observe: (String) -> Unit,
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
 ) {
-    private class Direction {
-        var count = 0
-        var latest = 0.0
-        var previous = 0.0
-        var stamp = 0L
-        var previousStamp = 0L
-
-        val gain: Double get() = if (count >= RELIABILITY) minOf(latest, previous) else latest
-
-        val stable: Boolean get() = count >= RELIABILITY && maxOf(latest, previous) <= minOf(latest, previous) * 2.0
-    }
-
-    private class Gains(val variable: VarRef, val down: Direction = Direction(), val up: Direction = Direction()) {
+    private class Gains(val variable: VarRef) {
+        val down = LpDirectionalSamples()
+        val up = LpDirectionalSamples()
         var indexed = false
     }
     private class Parent(val objective: Double, val variable: VarRef, val value: Double)
@@ -93,11 +85,7 @@ internal class LpDirectionalHistory(
         expire(history.down)
         expire(history.up)
         val direction = if (child.up) history.up else history.down
-        direction.previous = direction.latest
-        direction.previousStamp = direction.stamp
-        direction.latest = normalized
-        direction.count = minOf(direction.count + 1, RELIABILITY)
-        direction.stamp = stamp
+        direction.add(normalized, stamp)
         observed = true
         if (history.down.count > 0 && history.up.count > 0 && history.down.count != history.up.count) {
             val majority = if (history.down.count > history.up.count) history.down else history.up
@@ -275,23 +263,13 @@ internal class LpDirectionalHistory(
         return history.up.count < history.down.count
     }
 
-    private fun expire(direction: Direction) {
-        if (direction.count > 0 && stamp - direction.stamp > maxAge) {
-            direction.count = 0
-            direction.latest = 0.0
-            direction.previous = 0.0
-            observe("EXPIRED")
-        } else if (direction.count >= RELIABILITY && stamp - direction.previousStamp > maxAge) {
-            direction.count = 1
-            direction.previous = 0.0
-            observe("EXPIRED")
-        }
+    private fun expire(direction: LpDirectionalSamples) {
+        if (direction.expire(stamp, maxAge)) observe("EXPIRED")
     }
 
     private companion object {
         const val MAX_DEPTH = 128
         const val MAX_CANDIDATES = 8192
-        const val RELIABILITY = 2
         const val DISTANCE_TOL = 1e-6
     }
 }

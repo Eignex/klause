@@ -21,6 +21,7 @@ internal class FiniteCompanionControls(
     val waitForImprovement: Boolean = false,
     val adaptiveRepair: Boolean = false,
     val onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
+    val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
 )
 
 // Admission, construction, arm order, preparation telemetry and scheduler shares of the companions; the finite
@@ -115,13 +116,14 @@ internal class FiniteCompanionArms private constructor(
                 FiniteNumericalCompanions.prepare(problem, requireNotNull(objective), requireNotNull(params),
                     cancellation, eligibility.requirements.construction, scenario.companionAfterIncumbent,
                     controls.incumbentCompletionCheck, adaptiveRepair = adaptive, onComparison = comparison,
-                    onObservation = observation)
+                    onObservation = observation, reliabilityBranching = controls.reliabilityBranching)
             } else null
             val companions = if (admission?.initiallyFunded == true) {
                 FiniteNumericalCompanions.deferred(problem, requireNotNull(objective), requireNotNull(params),
                     cancellation, requireNotNull(eligibility).requirements.construction, admission,
                     controls.incumbentCompletionCheck, afterImprovement = controls.waitForImprovement,
-                    adaptiveRepair = adaptive, onComparison = comparison, onObservation = observation)
+                    adaptiveRepair = adaptive, onComparison = comparison, onObservation = observation,
+                    reliabilityBranching = controls.reliabilityBranching)
             } else preparation?.companions
             eligibility?.let { reportAdmission(it, admission, companions, onEvent) }
             return FiniteCompanionArms(controls, admission, preparation, companions, scenario.optimalityGap)

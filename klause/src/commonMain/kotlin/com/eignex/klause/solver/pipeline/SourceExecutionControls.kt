@@ -17,6 +17,7 @@ internal class SourceExecutionControls(
     val nodeBudget: NodeBudget?,
     val presolveConfig: PresolveConfig?,
     val prepareOnly: Boolean,
+    val reliabilityBranching: SourceReliabilityBranching,
 )
 
 internal fun bindSourceExecutionControls(
@@ -98,6 +99,7 @@ internal fun bindSourceExecutionControls(
             budget,
             resolvedPresolve,
             prepareOnly,
+            if (companions) reader.reliabilityBranching() else SourceReliabilityBranching.SourceOrder,
         )
     }
     val decisions = reader[ExecutionOption.maxDecisions] ?: BacktrackParams().maxDecisions
@@ -206,8 +208,17 @@ internal fun bindSourceExecutionControls(
     reader.finish("source ${kind.name.lowercase()}", "common strategy controls and the selected family's native limits")
     return SourceExecutionControls(
         theory, polynomial, integer, functions, finite, budget, resolvedPresolve, prepareOnly,
+        SourceReliabilityBranching.SourceOrder,
     )
 }
+
+private fun ExecutionOptionReader.reliabilityBranching(): SourceReliabilityBranching =
+    when (val mode = this[ExecutionOption.sourceReliabilityBranching]) {
+        null, "automatic" -> SourceReliabilityBranching.Automatic
+        "source-order" -> SourceReliabilityBranching.SourceOrder
+        "withheld" -> SourceReliabilityBranching.Withheld
+        else -> pipelineConfigError("engine param source-reliability-branching has unknown value " + mode)
+    }
 
 private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionReader): TheoryParams = copy(
     sourceLpWorkLimit = reader.defaulted(ExecutionOption.sourceLpWorkLimit,
@@ -274,6 +285,6 @@ private fun FiniteSolveRequest.withSourceControls(
 private fun ExecutionOptions.withoutSourceCompanionControls(): ExecutionOptions = without(
     "source-lp-work-limit", "source-lp-allocation-limit", "source-lp-operations",
     "source-cuts", "source-point-cuts", "source-cut-branching", "source-aggregate-cuts",
-    "source-refutation-reuse", "source-refutation-propagation",
+    "source-refutation-reuse", "source-refutation-propagation", "source-reliability-branching",
     "source-incumbent-completion", "source-refutation-center-step",
 )

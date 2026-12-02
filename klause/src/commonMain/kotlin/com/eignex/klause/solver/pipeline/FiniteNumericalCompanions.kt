@@ -96,6 +96,7 @@ internal class FiniteNumericalCompanions private constructor(
     private val adaptiveRepair: Boolean = false,
     private val onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
     private val onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
+    private val reliabilityBranching: SourceReliabilityBranching,
 ) {
     class Preparation(val companions: FiniteNumericalCompanions?, val elapsedNanos: Long)
 
@@ -232,7 +233,7 @@ internal class FiniteNumericalCompanions private constructor(
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
                 }, observeExternalIncumbents = true, sharedCompletions = completionSharing,
                 incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = repairGuidance,
-                gap = gap, useSourceGap = false)
+                gap = gap, useSourceGap = false, reliabilityBranching = reliabilityBranching)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
@@ -273,9 +274,12 @@ internal class FiniteNumericalCompanions private constructor(
             incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)?,
             afterImprovement: Boolean = false, adaptiveRepair: Boolean = false,
             onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
-            onObservation: ((Long, JointRepairObservation) -> Unit)? = null): FiniteNumericalCompanions =
+            onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
+            reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
+        ): FiniteNumericalCompanions =
             FiniteNumericalCompanions(model, objective, null, params, cancellation, cost, true,
-                incumbentCompletionCheck, admission, afterImprovement, adaptiveRepair, onComparison, onObservation)
+                incumbentCompletionCheck, admission, afterImprovement, adaptiveRepair, onComparison, onObservation,
+                reliabilityBranching)
 
         fun prepare(model: BakedProblem, objective: LinearObjective, params: TheoryParams,
             cancellation: ExecutionControl, cost: WorkerConstructionCost,
@@ -285,13 +289,14 @@ internal class FiniteNumericalCompanions private constructor(
             adaptiveRepair: Boolean = false,
             onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
             onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
+            reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
         ): Preparation {
             val started = clock.markNow()
             val context = captureContext(model, objective, cancellation)
             val companions = context?.let {
                 FiniteNumericalCompanions(model, objective, it, params, cancellation, cost, afterIncumbent,
                     incumbentCompletionCheck, adaptiveRepair = adaptiveRepair, onComparison = onComparison,
-                    onObservation = onObservation)
+                    onObservation = onObservation, reliabilityBranching = reliabilityBranching)
             }
             return Preparation(companions, started.elapsedNow().inWholeNanoseconds)
         }

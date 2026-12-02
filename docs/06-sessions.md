@@ -406,6 +406,8 @@ Other source LP clients retain their operation-based admission policy.
 Optional numerical decision feedback debits journal construction, latest-query
 replacement, retention and support scoring to the same cumulative source funding. Exhausted feedback retains
 source-order branching and every complementary alternative.
+The numerical frontier debits checked branch-history retention and scoring to
+that funding. Withheld branching pays for the same advice and commits source order.
 Point-based source separation debits its scoring and projection storage to that
 same ledger; its extra relaxation receives no renewed work or allocation ceiling.
 
