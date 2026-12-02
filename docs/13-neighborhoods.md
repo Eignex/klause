@@ -392,9 +392,10 @@ realized separation induces a directed edge on that axis. Inbound and outbound
 closures release the geometry of the connected rectangles, keeping unrelated
 rectangle coordinates fixed. Source disjunctions and dependent coordinates
 remain available to repair. Each scope rebinds one retained LP-first source
-search with a monotone exact cutoff. LP preparation and queries share the scope's
-grant with CP search, which retains allowance for its next decision. LP queries
-read the rebound trail. Excess work carries forward. The scoped
+search with a monotone exact cutoff. LP queries read the rebound trail.
+Numerical preparation and LP query offers use up to half of each bounded
+search grant, leaving allowance for CP. Layout and atomic edits also spend
+the scope's grant, with excess carried forward. The scoped
 search can contribute checked improvements to the worker and supplies no
 source-level exhaustion claim.
 
