@@ -146,6 +146,20 @@ sealed interface PortfolioEvent {
         val failed: Boolean,
     ) : PortfolioEvent
 
+    /** Raw cumulative work readings for the initial LP-default claim. */
+    data class FirstLpSlice(
+        /** Schedule segment that produced the readings. */
+        val segment: Long,
+        /** Opening work included in the containing charge. */
+        val openingWork: Long,
+        /** Measured worker charge before witness checking. */
+        val work: Long,
+        /** Raw readings before running the claim. */
+        val before: String,
+        /** Raw readings after running the claim. */
+        val after: String,
+    ) : PortfolioEvent
+
     /** A worker leaves the live schedule. */
     data class Retired(
         /** Retired worker slot. */

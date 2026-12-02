@@ -615,7 +615,12 @@ class Portfolio(
                 failure = openingFailure
                 work = (openingFailure as? SearchInitializationCancelled)?.work ?: 0L
             } else if (handle != null) {
-                val workBefore = handle.work - if (opening) handle.initialWork else 0L
+                val openingWork = if (opening) handle.initialWork else 0L
+                val workBefore = handle.work - openingWork
+                val accounting = (handle as? SliceWorkAccounting).takeIf {
+                    diagnostics != null && claim.segment <= 2L && worker.label == "bt/lp-default"
+                }
+                val firstLpBefore = accounting?.workParts()
                 val auxiliaryBefore = (handle as? InstructionSlicedSearch)?.auxiliaryWork ?: 0L
                 val instructionsBefore = if (worker.acceptsInstructionBudget) {
                     (handle as? InstructionSlicedSearch)?.chargedInstructions ?: handle.stats.ls.moves.sum.toLong()
@@ -649,6 +654,12 @@ class Portfolio(
                     )
                 } else {
                     handle.work - workBefore
+                }
+                val firstLpAfter = accounting?.workParts()
+                if (firstLpBefore != null && firstLpAfter != null) {
+                    checkNotNull(diagnostics).onEvent(PortfolioEvent.FirstLpSlice(
+                        claim.segment, openingWork, work, firstLpBefore.toString(), firstLpAfter.toString(),
+                    ))
                 }
             } else {
                 // Local-search segments restart from the shared incumbent, bounded by their own counted work.

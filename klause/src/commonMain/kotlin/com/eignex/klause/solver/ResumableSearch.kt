@@ -87,7 +87,16 @@ internal interface GapBoundedSearch {
 
 internal interface SliceWorkAccounting {
     val repaidWork: Long?
+    fun workParts(): SliceWorkParts? = null
 }
+
+internal data class SliceWorkParts(
+    val nodes: Long,
+    val lpOps: Long,
+    val propagationOps: Long,
+    val directionalOps: Long,
+    val firstChangedDirection: String?,
+)
 
 /**
  * An [Optimizer] whose search state can be paused and resumed across slices, such as

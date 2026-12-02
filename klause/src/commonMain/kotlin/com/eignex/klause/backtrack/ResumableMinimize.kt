@@ -47,6 +47,7 @@ import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SliceWorkAccounting
+import com.eignex.klause.solver.SliceWorkParts
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.incumbent.Verification
@@ -217,6 +218,8 @@ internal class ResumableMinimize(
     // overspend remains as debt against later slices.
     private var leafSearchWork = 0L
     private var stripEnergyWork = 0L
+    private var directionalWork = 0L
+    private var firstChangedDirection: String? = null
     private val slice = SliceBudget(
         {
             sink.search.searchWork + (clausePrimal?.work ?: 0L) +
@@ -575,10 +578,23 @@ internal class ResumableMinimize(
     private val lpHints: LpHints? =
         if (params.lpPlan.branching) {
             LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
-                sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
+                ::observeDirectionalBranch, charge = ::chargeDirectionalWork,
                 applyAdvice = params.lpDirectionalAdvice)
         } else
             null
+
+    private fun observeDirectionalBranch(event: String) {
+        sink.lp.observeDirectionalBranch(event)
+        if (firstChangedDirection == null &&
+            (event == "PASSIVE_VARIABLE_COMMIT_CHANGED" || event == "PASSIVE_VARIABLE_COMMIT_WITHHELD_CHANGED")) {
+            firstChangedDirection = event
+        }
+    }
+
+    private fun chargeDirectionalWork(ops: Long) {
+        directionalWork = saturatedAdd(directionalWork, ops)
+        lpEngine.noteNodeOverhead(ops)
+    }
 
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
@@ -614,6 +630,7 @@ internal class ResumableMinimize(
     override val stats: SolveStats get() = sink.snapshot()
 
     override val work: Long get() = slice.spent()
+    override fun workParts(): SliceWorkParts = slice.workParts(directionalWork, firstChangedDirection)
 
     override var initialWork: Long = 0L
         private set
