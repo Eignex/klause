@@ -7,8 +7,7 @@
   "runtime": {
     "java": 25,
     "tools": [],
-    "environment": {},
-    "requiredTags": ["platform:linux", "arch:x86_64"]
+    "environment": {}
   },
   "workspaceInputs": [".git", "klause-bench/lab", "klause-bench/corpus-index", "klause-bench/build/install",
     "klause-cli/build/install", "klause-mzn-lib"]
