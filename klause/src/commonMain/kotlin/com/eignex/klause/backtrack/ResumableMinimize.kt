@@ -1247,6 +1247,7 @@ internal class ResumableMinimize(
             return null
         }
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
+        lpEngine.traceCreditIncumbent(session, score.display)
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
             brancher.onSolution(sample)

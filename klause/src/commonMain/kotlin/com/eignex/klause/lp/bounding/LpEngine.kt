@@ -1170,6 +1170,13 @@ internal class LpEngine(
         return x
     }
     private var lpCheckCounter = 0
+    private var traceCheck = 0L
+    private var traceOrdinaryAvailable = false
+    private var traceOfferAvailable = false
+
+    internal fun traceCreditIncumbent(session: PropagationSession, value: Double) {
+        println("c lp-credit-path incumbent $traceCheck ${session.decisionLevel} ${session.work} $value")
+    }
 
     // The count-based lpLadder needs a warmup window of solves to demote, so it cannot shed an LP whose
     // single solve spends the whole budget. The cumulative work allowance can; each solve is capped at what
@@ -2064,6 +2071,7 @@ internal class LpEngine(
             if (lpEffortGovernor.allowanceSpent) return false
             if (rootBoundHandedOff && session.decisionLevel == 0) return false
             if (sparseTrialActive && session.decisionLevel == 0 && retainedRootCumulativeWork() <= 0L) return false
+            traceCheck++
             lpEffortGovernor.observeNode()
             val usesNodeCredit = !params.lpPlan.realResidual && !sparseTrialActive
             if (usesNodeCredit) {
@@ -2075,6 +2083,14 @@ internal class LpEngine(
             if (rootCredit && initialRootOverdrawn) startupQueryFunding.observeNode()
             if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
                 sink.lp.observeComponentQueryFundingRestored()
+            }
+            val traceOrdinary = nodeQueryFunding.available
+            val traceOffer = componentOffers.available
+            if (traceCheck <= 64L || traceOrdinary != traceOrdinaryAvailable || traceOffer != traceOfferAvailable) {
+                println("c lp-credit-path gate $traceCheck ${session.decisionLevel} ${session.work} " +
+                    "${nodeQueryFunding.traceCredit} ${startupQueryFunding.traceCredit} $rootCredit $traceOffer")
+                traceOrdinaryAvailable = traceOrdinary
+                traceOfferAvailable = traceOffer
             }
             if (!params.lpPlan.realResidual && (
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
@@ -2097,6 +2113,8 @@ internal class LpEngine(
             }
             nodeWorkStoppedAfterProgress = false
             nodeWorkFunding = nodeQueryFunding
+            val traceBefore = totalSolveWork()
+            val traceNative = session.work
             val outcome = try {
                 lpBoundAndFix(
                     lpRelaxerL,
@@ -2116,6 +2134,10 @@ internal class LpEngine(
                     nodeQueryFunding.observeWork(totalSolveWork(), nodeWorkFunding)
                 }
             }
+            println("c lp-credit-path query $traceCheck $depth $traceNative " +
+                "${totalSolveWork() - traceBefore} ${nodeQueryFunding.traceCredit} " +
+                "${startupQueryFunding.traceCredit} ${nodeWorkFunding === startupQueryFunding} " +
+                "${outcome.queryDeferred} ${outcome.prune} ${outcome.basis != null}")
             if (outcome.queryDeferred) {
                 pendingSolveOps = 0L
                 return false
