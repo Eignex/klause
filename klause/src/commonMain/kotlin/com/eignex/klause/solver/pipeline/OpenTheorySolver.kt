@@ -495,6 +495,7 @@ class OpenTheoryEngine internal constructor(
                     SearchBranchKind.Finite)) else SearchBranchSelection.Default,
             )
             handedOff = true
+            (planned.theory as? ExactLiraSearchComponent)?.finishCensusBegin()
             return OpenTheoryStart.Running(OpenTheoryRun(planned, run, prepared, stats, state, params))
         } catch (primary: Throwable) {
             failure = primary
