@@ -1189,7 +1189,7 @@ internal class LpEngine(
         private set
     private val claimComponentOffer: () -> Boolean = {
         componentQueryDeferred = !componentOffers.claim()
-        if (componentQueryDeferred) sink.lp.observeComponentQueryDeferral(afterPreparation = true)
+        if (componentQueryDeferred) observeComponentDeferral(afterPreparation = true)
         !componentQueryDeferred
     }
 
@@ -1216,10 +1216,15 @@ internal class LpEngine(
     private fun shouldRunComponentNode(session: PropagationSession, cutoff: Double): Boolean {
         val owner = automaticNodeComponentOwner(session)
         if (owner != null && numericalDeductions && session.decisionLevel > 0 && !componentOffers.available) {
-            sink.lp.observeComponentQueryDeferral(afterPreparation = false)
+            observeComponentDeferral(afterPreparation = false)
             return false
         }
         return componentNodeCadence.shouldRun(owner, cutoff)
+    }
+
+    private fun observeComponentDeferral(afterPreparation: Boolean) {
+        componentOffers.observeDeferral()
+        sink.lp.observeComponentQueryDeferral(afterPreparation)
     }
 
     private var componentFundingDeclineObserved = false
@@ -1955,7 +1960,9 @@ internal class LpEngine(
                 nodeQueryFunding.observeWork(totalSolveWork())
                 nodeQueryFunding.observeNode()
             }
-            if (fundsComponentOffers(session)) componentOffers.observeCheck()
+            if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
+                sink.lp.observeComponentQueryFundingRestored()
+            }
             if (!params.lpPlan.realResidual && (
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
                         ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||

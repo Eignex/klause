@@ -547,7 +547,10 @@ per-worker offer budget. The initial allowance covers the ordinary numerical
 warmup. A further offer is earned after 256 finite node LP checks and unused
 offers accumulate up to the initial allowance. This limits repeated
 consultations even when cheap child solves and frequent refutations keep
-numerical funding available. A stable numerical layout can defer before
+numerical funding available. When a full warmup-length window without offers
+more than doubles native propagation work per check, the worker returns to
+ordinary numerical funding for subsequent consultations. Work deltas stay
+within one native session. A stable numerical layout can defer before
 assembly. Other layouts check after preparation identifies the numerical owner
 and charge that preparation. The budget governs base consultations. Associated
 cut re-solves use the consultation's ordinary work accounting. Strict-source

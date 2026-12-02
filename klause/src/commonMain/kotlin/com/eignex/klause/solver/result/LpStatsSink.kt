@@ -21,6 +21,7 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     private var directionalCalls = 0L
     private var componentDeferredBeforePreparation = 0L
     private var componentDeferredAfterPreparation = 0L
+    private var componentQueryFundingRestored = 0L
     private var templatePreparationSeen = false
     private var templateAssemblySeen = false
     private var templateNanos = 0L
@@ -107,15 +108,16 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     }
 
     private fun phaseSnapshot(): Map<String, LpPhaseStats> {
-        val componentDeferrals = componentDeferredBeforePreparation + componentDeferredAfterPreparation
-        if (!templatePreparationSeen && !templateAssemblySeen && directionalCalls == 0L && componentDeferrals == 0L) {
+        val componentEvents = componentDeferredBeforePreparation + componentDeferredAfterPreparation +
+            componentQueryFundingRestored
+        if (!templatePreparationSeen && !templateAssemblySeen && directionalCalls == 0L && componentEvents == 0L) {
             return phases.toMap()
         }
         return phases.toMutableMap().apply {
-            if (componentDeferrals != 0L) put("COMPONENT_QUERY_${probeRoute.name}", LpPhaseStats(
-                calls = componentDeferrals,
+            if (componentEvents != 0L) put("COMPONENT_QUERY_${probeRoute.name}", LpPhaseStats(
+                calls = componentEvents,
                 outcomes = mapOf("BEFORE_PREPARATION" to componentDeferredBeforePreparation,
-                    "AFTER_PREPARATION" to componentDeferredAfterPreparation),
+                    "AFTER_PREPARATION" to componentDeferredAfterPreparation, "RESTORED" to componentQueryFundingRestored),
             ))
             if (directionalCalls != 0L) {
                 val key = "DIRECTIONAL_BRANCH_NODE"
@@ -187,6 +189,10 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
 
     fun observeComponentQueryDeferral(afterPreparation: Boolean) {
         if (afterPreparation) componentDeferredAfterPreparation++ else componentDeferredBeforePreparation++
+    }
+
+    fun observeComponentQueryFundingRestored() {
+        componentQueryFundingRestored++
     }
 
     val solves: CountStat = CountStat()
