@@ -1,7 +1,9 @@
 package com.eignex.klause.lp.bounding
 
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.times
 
 // Cheap retained solves can consume the numerical credit without leaving time for native search.
 internal class LpComponentOfferBudget {
