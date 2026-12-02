@@ -543,14 +543,14 @@ their normal cadence. A tighter incumbent cutoff or replacement owner opens
 a fresh window. Node work accounting and query allowances also apply to the probes.
 
 An automatic numerical root consultation that spends work without producing
-a reusable basis or a refutation can leave its retained owner eligible for
-separate below-root credit. This gives native search a chance to consult that
-owner before shared debt from the root is repaid. The eligibility ends with the
-first incumbent, a replacement owner or a repair fragment. Root queries,
-intervening LP work and monolithic fallback charge ordinary credit. Each base
-consultation charges the prepared route for assembly, preparation and cut
-re-solves and also spends the containing LP allowance. A refreshed dynamic
-owner checks the matching credit before solving.
+a reusable basis or a refutation can leave its retained owner one continuation
+offer. The same owner can use it below the root while ordinary credit is
+exhausted and before the first incumbent. Replacement ownership, a repair
+fragment or a new root query retires the offer. Preparation confirms the
+retained route before the offer can be consumed. A monolithic fallback waits
+for ordinary credit. Assembly, preparation, numerical work and cut re-solves
+charge ordinary credit and the containing LP allowance, including when the
+continuation offer admits the query.
 
 Automatic retained-component base consultations below the root share a
 per-worker offer budget. The initial allowance covers the ordinary numerical
