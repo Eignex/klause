@@ -701,7 +701,7 @@ internal fun buildPortfolioScenario(
     val companionAfterIncumbent = p[ExecutionOption.companionAfterIncumbent] ?: false
     val companionActiveMillis = p[ExecutionOption.companionActiveMillis] ?: 4_000L
     val portfolioProgress = p[ExecutionOption.portfolioProgress] ?: false
-    val integerRowWorkers = p[ExecutionOption.integerRowWorkers]?.toSet()
+    val mixedIntegerBlockWorkers = p[ExecutionOption.mixedIntegerBlockWorkers]?.toSet()
     if (companionActiveMillis !in 1..60_000) pipelineConfigError("companion-active-ms must be in [1, 60000]")
     val coreRefinement = p[ExecutionOption.coreRefinement] ?: CoreRefinementMode.AUTO
     if (diagnosticWorkLimit != null && (diagnosticWorkLimit <= 0L || cores != 1)) {
@@ -729,7 +729,7 @@ internal fun buildPortfolioScenario(
     if (sliceGrowth != null && (!sliceGrowth.isFinite() || sliceGrowth < 1.0)) {
         pipelineConfigError("slice-growth must be finite and >= 1")
     }
-    p.finish("portfolio", "arms, ls, bt, seed, lambda, clause-share-lbd, clause-share-len, slice-work, slice-max-work, slice-growth, portfolio-work, root-maintenance, sharing-memory, sharing-memory-bytes, sharing-memory-work, sharing-memory-scratch, portfolio-progress, portfolio-reward, core-early, companion-integers, companion-after-incumbent, companion-active-ms, core-refinement, phase-retention, reseed-stale-threshold, ls-residuals, ls-phase-times, integer-row-workers")
+    p.finish("portfolio", "arms, ls, bt, seed, lambda, clause-share-lbd, clause-share-len, slice-work, slice-max-work, slice-growth, portfolio-work, root-maintenance, sharing-memory, sharing-memory-bytes, sharing-memory-work, sharing-memory-scratch, portfolio-progress, portfolio-reward, core-early, companion-integers, companion-after-incumbent, companion-active-ms, core-refinement, phase-retention, reseed-stale-threshold, ls-residuals, ls-phase-times, mixed-integer-block-workers")
     if (armsParam != null && (ls != null || bt != null)) {
         pipelineConfigError("portfolio: set either `arms=N` or `ls=/bt=`, not both")
     }
@@ -762,7 +762,7 @@ internal fun buildPortfolioScenario(
         lsPool = lsPool,
         btPool = btPool,
         btEdit = btEdit,
-        integerRowWorkers = integerRowWorkers,
+        mixedIntegerBlockWorkers = mixedIntegerBlockWorkers,
         annotationArm = annotationArm,
         nodeBudget = nodeBudget,
         reportLsResiduals = reportLsResiduals,

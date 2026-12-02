@@ -114,10 +114,11 @@ object PortfolioBuilder {
                     "Integer costs require exact feasibility and closed source bounds.",
             )
         }
-        val selected = scenario.integerRowWorkers?.let { learners ->
+        val selected = scenario.mixedIntegerBlockWorkers?.let { shortcuts ->
             plan.arms.map { config ->
-                if (config is BacktrackWorkerConfig && config.label !in learners) config.withoutIntegerRows()
-                else config
+                if (config is BacktrackWorkerConfig && config.label !in shortcuts) {
+                    config.withoutMixedIntegerBlockFastPath()
+                } else config
             }
         } ?: plan.arms
         val residuals = if (scenario.reportLsResiduals) selected.map { it.withLsResiduals() } else selected

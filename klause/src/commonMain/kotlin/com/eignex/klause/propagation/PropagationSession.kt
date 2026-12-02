@@ -982,6 +982,10 @@ class PropagationSession private constructor(
         state.integerRowReuse = reuse
     }
 
+    internal fun configureMixedIntegerBlockFastPath(enabled: Boolean) {
+        state.mixedIntegerBlockFastPath = enabled
+    }
+
     /** Enable exact mandatory integer-row learning for subsequent finite conflicts. */
     fun enableIntegerRowLearning() {
         check(!state.incremental)
