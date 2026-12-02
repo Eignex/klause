@@ -48,7 +48,7 @@ internal object OrdinaryArithmeticLearningProfile {
         val options = args.associate { it.substringBefore('=') to it.substringAfter('=') }
         require(options.keys.all {
             it in setOf("suite", "problem", "sha256", "timeout-ms", "nodes", "lp", "trace", "source64", "format",
-                "attribution", "learning", "route", "seed")
+                "attribution", "learning", "route", "seed", "paired-seeds", "trace-worker")
         })
         val suite = requireNotNull(options["suite"])
         val name = requireNotNull(options["problem"])
@@ -108,11 +108,26 @@ internal object OrdinaryArithmeticLearningProfile {
         require(route in setOf("single", "catalog"))
         require(traceMode != "first-integer-attachment" || (route == "catalog" && learningKind != "pb"))
         if (route == "catalog") {
-            require(!attribution && "nodes" !in options)
-            PortfolioArithmeticLearningCapture.inspect(options, ref, bytes, out, fingerprint)
+            require(!attribution)
+            val pairedSeeds = options["paired-seeds"]
+            if (pairedSeeds == null) {
+                require("nodes" !in options && "trace-worker" !in options)
+                PortfolioArithmeticLearningCapture.inspect(options, ref, bytes, sourceFile, out, fingerprint)
+            } else {
+                require("seed" !in options && "nodes" in options && traceMode == "first-integer-attachment")
+                val worker = requireNotNull(options["trace-worker"])
+                require(worker.isNotBlank())
+                val seeds = pairedSeeds.split(',').map(String::toLong)
+                require(seeds.size in 2..4 && seeds.distinct().size == seeds.size)
+                for ((index, seed) in seeds.withIndex()) {
+                    val row = out.resolve("seed-$seed").apply { mkdirs() }
+                    PortfolioArithmeticLearningCapture.inspect(options + ("seed" to seed.toString()), ref, bytes,
+                        sourceFile, row, fingerprint, retainedFirst = index % 2 == 1)
+                }
+            }
             return
         }
-        require("seed" !in options)
+        require("seed" !in options && "paired-seeds" !in options && "trace-worker" !in options)
         val codec = ProblemJson()
         out.resolve("ordinary-learning.jsonl").bufferedWriter().use { output ->
             for (learning in listOf(false, true)) {

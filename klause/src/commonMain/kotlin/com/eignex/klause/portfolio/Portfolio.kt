@@ -1144,9 +1144,11 @@ class Portfolio(
                 if (initialIncumbentVersion > 0) incumbentAvailable(initialIncumbentVersion)
                 diagnostics?.onEvent?.invoke(PortfolioEvent.Started(diagnostics.seed, diagnostics.workLimit))
                 for ((arm, worker) in workers.withIndex()) {
-                    if (diagnostics != null) {
+                    if (diagnostics != null || onProgress != null) {
                         worker.sharingMeter?.onImport = { channel, cursor, count ->
-                            diagnostics.onEvent(PortfolioEvent.Imported(arm, channel, cursor, count))
+                            val event = PortfolioEvent.Imported(arm, channel, cursor, count)
+                            diagnostics?.onEvent?.invoke(event)
+                            onProgress?.invoke(event)
                         }
                     }
                 }
@@ -1295,8 +1297,11 @@ class Portfolio(
             ).also { claim ->
                 claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT
                 else PortfolioPhase.FEASIBILITY
-                diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
-                    claim.sliceWork))
+                if (diagnostics != null || onProgress != null) {
+                    val event = PortfolioEvent.Selected(claim.segment, arm, workers[arm].label, claim.sliceWork)
+                    diagnostics?.onEvent?.invoke(event)
+                    onProgress?.invoke(event)
+                }
             }
         }
 
@@ -1509,7 +1514,11 @@ class Portfolio(
             val charge = searchCharge + minOf(checking, Long.MAX_VALUE - searchCharge)
             armWork[arm] += charge
             chargedWork += minOf(charge, Long.MAX_VALUE - chargedWork)
-            diagnostics?.onEvent?.invoke(PortfolioEvent.Charged(claim.segment, arm, work, checking, charge, failed))
+            if (diagnostics != null || onProgress != null) {
+                val event = PortfolioEvent.Charged(claim.segment, arm, work, checking, charge, failed)
+                diagnostics?.onEvent?.invoke(event)
+                onProgress?.invoke(event)
+            }
             val observer = if (workers[arm].auxiliaryProof) checkNotNull(proofProgress) else progress
             if (newSearch) observer.startSearch(arm)
             if (stats != null) {

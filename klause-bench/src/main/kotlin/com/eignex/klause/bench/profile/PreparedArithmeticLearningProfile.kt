@@ -309,6 +309,10 @@ internal object PreparedArithmeticLearningProfile {
             trace.javaClass.getMethod("record", String::class.java, LongArray::class.java).invoke(trace, kind, data)
         }
 
+        fun atPortfolioSegment(segment: Long) {
+            trace.javaClass.getMethod("setPortfolioSegment", Long::class.javaObjectType).invoke(trace, segment)
+        }
+
         fun release() {
             LivePropagationState.current(native)?.let { field.set(it, null) }
         }
