@@ -22,6 +22,9 @@ internal class LiveJointCapacityProbe(
     private val upper = original.upper
     private var current: SourceProofContext? = null
     private val count = minOf(plan.poses.size, 12)
+    private var position = 0
+    var declined = false
+        private set
 
     var posesVisited = 0
         private set
@@ -29,7 +32,7 @@ internal class LiveJointCapacityProbe(
         private set
     var paused = 0
         private set
-    val isDone: Boolean get() = posesVisited == count || funding.paused
+    val isDone: Boolean get() = declined || position == count || funding.paused
 
     fun advance(slice: ExecutionControl, owner: ExecutionControl): Sample? {
         if (isDone || slice()) return null
@@ -43,6 +46,7 @@ internal class LiveJointCapacityProbe(
         if (result.evidence == null && result.bound == null && result.incumbent == null) {
             unresolved++
         }
+        position++
         posesVisited++
         current = null
         return result.incumbent
@@ -52,11 +56,11 @@ internal class LiveJointCapacityProbe(
         val work = 1L + original.coordinateRestrictionCount + 4L * plan.coordinates.size
         val bytes = 256L + 128L * (original.coordinateRestrictionCount + plan.coordinates.size)
         if (funding.availableWork <= work || !funding.reserveAllocation(bytes)) {
-            posesVisited = count
+            declined = true
             return null
         }
         budget.observe(preparation = work)
-        val mask = plan.poses[posesVisited]
+        val mask = plan.poses[position]
         val pins = plan.coordinates.mapIndexed { bit, id ->
             id to if (mask and (1 shl bit) == 0) BigFraction.ZERO else BigFraction.ONE
         }
@@ -64,7 +68,7 @@ internal class LiveJointCapacityProbe(
                 lower[id]?.let { value < it } == true || upper[id]?.let { value > it } == true
             }
         ) {
-            posesVisited++
+            position++
             return null
         }
         if (stop()) return null

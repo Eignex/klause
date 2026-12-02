@@ -311,7 +311,7 @@ internal class LinearAuthorityInvocation(
                 shareTopology = guidance != null && guidance.findCapacity(context) == null)
             if (graph.captured && !checking()) {
                 capacityBranchSupports = graph
-                graph.topology?.let { guidance?.rememberCapacity(context, it) }
+                graph.captureTopology()?.let { guidance?.rememberCapacity(context, it) }
             }
             val stage = "numericalCapacityBranchPreparation"
             externalOffers[stage] = (externalOffers[stage] ?: 0L) + (funding.spent - before)

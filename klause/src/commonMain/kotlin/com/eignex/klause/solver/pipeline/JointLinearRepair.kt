@@ -949,6 +949,7 @@ internal class JointLinearRepair(
         stages["jointRepairRankedPoseVisited"] = probe.posesVisited.toLong()
         stages["jointRepairRankedPoseUnresolved"] = probe.unresolved.toLong()
         stages["jointRepairRankedPosePaused"] = probe.paused.toLong()
+        if (probe.declined) observe("jointRepairRankedPoseFundingDeclined")
         if (accepted) {
             val acceptedSample = requireNotNull(sample)
             compare("discovery", "checked-ranked-pose", cutoff = cutoff, candidate = comparisonValue(acceptedSample))

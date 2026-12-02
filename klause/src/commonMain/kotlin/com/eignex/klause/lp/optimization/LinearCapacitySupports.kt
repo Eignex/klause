@@ -14,8 +14,7 @@ internal class LinearCapacitySupports(
     private val shareTopology: Boolean = false,
 ) {
     private val opposite = BooleanArray(center.size)
-    var topology: LinearCapacityTopology? = null
-        private set
+    private var topologyInput: Pair<List<SourceInequality>, Map<SourceCoordinate, Int>>? = null
     val captured = buildAdjacency(source)
 
     private fun buildAdjacency(source: SourceProofContext): Boolean {
@@ -62,14 +61,13 @@ internal class LinearCapacitySupports(
                 for (i in 0 until linkedCount) opposite[linked[i]] = true
             }
         }
-        if (shareTopology) topology = captureTopology(short, activator)
+        if (shareTopology) topologyInput = short to activator
         return true
     }
 
-    private fun captureTopology(
-        rows: List<SourceInequality>,
-        activator: Map<SourceCoordinate, Int>,
-    ): LinearCapacityTopology? {
+    fun captureTopology(): LinearCapacityTopology? {
+        val (rows, activator) = topologyInput ?: return null
+        topologyInput = null
         val words = (center.size + Long.SIZE_BITS - 1) / Long.SIZE_BITS
         val count = center.size * words
         val work = 1L + count + rows.sumOf { 4L * it.supportSize * it.supportSize }
