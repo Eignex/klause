@@ -611,7 +611,10 @@ internal class LinearReliabilityBranching(
                 record(prefix + "CheckpointNonzeroRhsMultipliers", trace.nonzeroRhsMultipliers)
             }
         }
-        metrics.rationalCheckpoint?.let { record(prefix + "RationalCheckpoint" + it.outcome, it.work) }
+        metrics.rationalCheckpoint?.let {
+            record(prefix + "RationalCheckpoint" + it.outcome, it.work)
+            if (it.basisWork > 0L) record(prefix + "RationalCheckpointBasisWork", it.basisWork)
+        }
         metrics.decline?.let { record(prefix + "Declined" + it.name, 1L) }
     }
 

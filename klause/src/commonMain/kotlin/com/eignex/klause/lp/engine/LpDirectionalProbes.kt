@@ -101,6 +101,7 @@ internal data class LpProbeParentValues(
 
 internal class LpProbeCheckpointReceipt(
     val outcome: String, val work: Long, val integerTrace: IntegerCheckpointTrace? = null,
+    val basisWork: Long = 0L,
 )
 
 internal data class LpProbeMetrics(
@@ -520,7 +521,8 @@ internal class LpDirectionalProbes(
             }.gain
         } else null
         val gain = fixed ?: if (allowance.limits.maxWork > 0L && allowance.limits.maxAllocation > 0L && !token()) {
-            val checked = certifyLpBoundOnly(child, duals, allowance.limits, token, basis = basis)
+            val checked = certifyLpBoundOnly(child, duals, allowance.limits, token,
+                basis = basis, preferBasis = basis != null)
             allowance.gain(objective, checked, parentObjective, checkedReference, token).also {
                 budget.rationalCheckpoint = it.receipt
             }.gain
@@ -552,7 +554,8 @@ internal class LpDirectionalProbes(
             val work = checked.metrics.work
             charge(work, checked.metrics.allocation)
             val bound = checked.bound ?: return CheckpointAttempt(
-                LpProbeCheckpointReceipt(checked.metrics.decline?.name ?: "NO_BOUND", work),
+                LpProbeCheckpointReceipt(checked.metrics.decline?.name ?: "NO_BOUND", work,
+                    basisWork = checked.metrics.basisWork),
             )
             val meter = RefinementMeter(LpRefinementLimits(
                 maxWork = limits.maxWork,
@@ -571,7 +574,9 @@ internal class LpDirectionalProbes(
                 val difference = meter.add(bound.value, parent.negated())
                 val gain = difference.lowerBoundDouble(meter::pointCompare)?.takeIf { it > 0.0 }
                 val outcome = if (gain == null) "NO_POSITIVE_GAIN" else "ACCEPTED"
-                CheckpointAttempt(LpProbeCheckpointReceipt(outcome, work + meter.spentWork), gain)
+                val receipt = LpProbeCheckpointReceipt(outcome, work + meter.spentWork,
+                    basisWork = checked.metrics.basisWork)
+                CheckpointAttempt(receipt, gain)
             } catch (stop: RefinementStop) {
                 CheckpointAttempt(LpProbeCheckpointReceipt("PROJECTION_" + stop.reason.name, work + meter.spentWork))
             } finally {

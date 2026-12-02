@@ -76,6 +76,10 @@ duals at a completed dual iteration before the hard work limit. Its exact bound 
 checked against that child's model, using fixed-point arithmetic for supported
 integral data and rational reconstruction within the remaining allowance. The
 bound is compared with the current numerical parent objective for ranking.
+A checked pair diagnostic instead uses the supplied exact parent bound. A
+finished child can give its exact-owned basis to the funded rational check
+before it scans a floating multiplier candidate. Both directions must produce
+positive certified differences for a complete checked pair.
 The fixed-point path reserves work from the matrix shape for the check and
 the transpose solve, leaving the rest of the numerical grant for dual progress.
 Probe results supply no pruning or certificate authority.
