@@ -27,7 +27,6 @@ internal class KotlinBasisSolver private constructor(
     private val denseDimensionLimit: Int = 6,
     private val denseMinimumDensity: Double = 0.5,
     initialOrder: SymbolicLu? = null,
-    retainedBuilder: BasisFactors? = null,
 ) : BasisSolver {
     constructor(
         matrix: SparseMatrix,
@@ -43,10 +42,9 @@ internal class KotlinBasisSolver private constructor(
         denseDimensionLimit, denseMinimumDensity, initialOrder)
 
     private val sourcePointers = ownedSource.pointers
-    private val sourceRows = ownedSource.rows
     private val sourceValues = ownedSource.values
     private val source = ownedSource.matrix
-    private val builder = retainedBuilder ?: BasisFactors(source)
+    private val builder = BasisFactors(ownedSource)
     private var denseBuilder: DenseBasisFactors? = null
     override val n = source.rows
     private val solveWorkspace = BasisWorkspace(n)
@@ -227,9 +225,9 @@ internal class KotlinBasisSolver private constructor(
         fun run(): BasisRepair? {
             charge(requested.size.toLong())
             if (!control.check()) return null
-            val owner = KotlinBasisSolver(source, policy, updateLimit, fillFactor, densityThreshold, reusePivotOrder)
+            val owner = KotlinBasisSolver(ownedSource, policy, updateLimit, fillFactor, densityThreshold, reusePivotOrder)
             scratch = owner
-            charge(2L * (sourcePointers.size.toLong() + sourceRows.size + sourceValues.size) + 6L * n + 2)
+            charge(6L * n + 2)
             if (!control.check()) return null
             val repairedColumns = IntArray(n) { -1 }
             val repairedUnits = IntArray(n) { it }
@@ -603,13 +601,14 @@ internal class KotlinBasisSolver private constructor(
             if (!columns.contentEquals(this@KotlinBasisSolver.columns) ||
                 !unitRows.contentEquals(this@KotlinBasisSolver.unitRows)
             ) return null
-            val copied = KotlinBasisSolver(ownedSource,
+            val copied = KotlinBasisSolver(
+                ownedSource,
                 this@KotlinBasisSolver.policy.copy(
                     maxEntries = minOf(this@KotlinBasisSolver.policy.maxEntries, policy.maxEntries),
                     maxWork = minOf(this@KotlinBasisSolver.policy.maxWork, policy.maxWork),
                     cancelled = policy.cancelled),
                 updateLimit, fillFactor, densityThreshold, reusePivotOrder, denseDimensionLimit, denseMinimumDensity,
-                retainedBuilder = builder.fork())
+            )
             var published = false
             try {
                 val factors = observed.factors
