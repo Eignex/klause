@@ -141,7 +141,7 @@ internal class ResumableMinimize(
     private val ownsWorkDebt: Boolean = true,
     initialCandidate: Sample? = null,
     private val problem: BakedProblem = solver.problem,
-    preparedSession: PropagationSession? = null,
+    private val preparedSession: PropagationSession? = null,
     preparationBudget: SliceBudget? = null,
     private val sink: SolveStatsSink = SolveStatsSink(backend = "backtrack"),
     private val deferredInstallation: Boolean = false,
