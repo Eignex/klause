@@ -296,7 +296,7 @@ internal class FiniteNumericalCompanions private constructor(
             return Preparation(companions, started.elapsedNow().inWholeNanoseconds)
         }
 
-        private fun captureContext(model: BakedProblem, objective: LinearObjective,
+        internal fun captureContext(model: BakedProblem, objective: LinearObjective,
             cancellation: ExecutionControl): SourceProofContext? {
             // The propagated difference graph duplicates affine rows and bounds in these coordinates.
             val affine = model.withFactors(model.factors.filterNot { it is DifferenceSystem }.toTypedArray())

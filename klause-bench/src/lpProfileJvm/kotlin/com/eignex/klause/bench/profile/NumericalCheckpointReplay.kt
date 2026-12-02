@@ -9,6 +9,7 @@ import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceMagnitudes
@@ -24,13 +25,23 @@ import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.ExecutionOptions
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.FiniteNumericalCompanions
+import com.eignex.klause.solver.pipeline.FinitePipelinePreparation
 import com.eignex.klause.solver.pipeline.LinearAuthorityInvocation
 import com.eignex.klause.solver.pipeline.LinearCheckpointQueryObserver
 import com.eignex.klause.solver.pipeline.LinearInvocationResult
+import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.pipeline.SourceExecutionPolicy
+import com.eignex.klause.solver.pipeline.SourceExecutionRequest
+import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceReliabilityBranching
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.TheoryParams
-import com.eignex.klause.solver.pipeline.linearAuthorityContext
+import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -63,10 +74,13 @@ internal fun runNumericalCheckpointReplay(
     val source = checkNotNull(parsed.toLinearSourceProblem(policy, stop))
     val compiled = parsed.toProblem(semanticOverrides = policy)
     require(compiled.sourceExact && compiled.model.numBoolVars == 0)
-    val objective = checkNotNull(compiled.objective).toLinearObjective()
-    val minimized = if (compiled.maximize) objective.negated() else objective
-    val context = checkNotNull(compiled.model.linearAuthorityContext(
-        minimized, ObjectiveSense.MINIMIZE, stop, numericalIndicators = true,
+    val seed = options.getValue("seed").toLong()
+    val preparation = prepareNumericalReplay(source, seed, stop)
+    val model = preparation.executableProblem()
+    require(model.numBoolVars == 0 && model.numIntVars == compiled.model.numIntVars &&
+        model.numRealVars == compiled.model.numRealVars)
+    val context = checkNotNull(FiniteNumericalCompanions.captureContext(
+        model, checkNotNull(preparation.objective), stop,
     ))
     val verifier = SourceEvidenceVerifier(context.withLinearAuthority())
     val slices = Json.decodeFromString<List<CheckpointSlice>>(options.getValue("checkpoint-schedule"))
@@ -89,7 +103,7 @@ internal fun runNumericalCheckpointReplay(
     val params = TheoryParams(nodeBudget = NodeBudget(nodes), maxDecisions = nodes,
         sourceLpWorkLimit = options.getValue("producer-work").toLong(),
         sourceLpAllocationLimit = options.getValue("checkpoint-allocation").toLong(),
-        randomSeed = options.getValue("seed").toLong(), cancellation = stop,
+        randomSeed = seed, cancellation = stop,
         sourceReliabilityBranching = branching,
     )
     val trace = CheckpointWorkTrace()
@@ -121,7 +135,22 @@ internal fun runNumericalCheckpointReplay(
     println("c checkpointReplayQueries=${trace.queries}")
     println("c checkpointReplayReason=${result.reason}")
     for ((key, count) in result.stats.smt.completeSearchStages.orEmpty()) println("c $key=$count")
-    reportCheckpointResult(result, compiled, verifier, source, stop)
+    reportCheckpointResult(result, compiled, verifier, source, preparation, stop)
+}
+
+private fun prepareNumericalReplay(
+    source: LinearSourceProblem, seed: Long, stop: ExecutionControl,
+): FinitePipelinePreparation {
+    val engine = FiniteEngine.MIXED
+    val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+        ExecutionOperation.OPTIMIZE, engine,
+        maximize = source.objective?.sense == ObjectiveSense.MAXIMIZE, cancellation = stop))
+    val policy = SourceExecutionPolicy()
+    val prepared = SourceSetup.execute(SourceExecutionRequest(invocation, policy,
+        ExecutionOptions.parse(emptyList()), finiteRequest = { shape ->
+            policy.finiteRequest(shape, engine, cancellation = stop, randomSeed = seed, prepareOnly = true)
+        }, randomSeed = seed, timeout = stop, cancellation = stop))
+    return (prepared as SourceExecutionResult.Finite).result.preparation
 }
 
 private fun reportCheckpointResult(
@@ -129,16 +158,18 @@ private fun reportCheckpointResult(
     compiled: MpsCompiled,
     verifier: SourceEvidenceVerifier,
     source: LinearSourceProblem,
+    preparation: FinitePipelinePreparation,
     stop: ExecutionControl,
 ) {
     result.bound?.let {
         check(verifier.verify(it, stop) == SourceEvidenceCheck.Checked)
         val bound = ((it.claim as SourceClaim.Bound).value as SourceValue.Rational).value
-        val units = bound * BigFraction.ofLong(compiled.objectiveScale).reciprocal()
+        val sourceBound = preparation.sourceMapping?.objectiveAdjustment?.sourceValue(bound) ?: bound
+        val units = sourceBound * BigFraction.ofLong(compiled.objectiveScale).reciprocal()
         println("c checkpointReplaySourceBound=${if (compiled.maximize) units.negated() else units}")
     }
     result.terminal?.let { check(verifier.verify(it, stop) == SourceEvidenceCheck.Checked) }
-    result.incumbent?.let { sample ->
+    result.incumbent?.let(preparation.reconstruct)?.let { sample ->
         val values = compiled.columns.map { column ->
             if (column.real) checkNotNull(sample.exactReals)[column.id]
             else BigFraction.of(sample.exactIntValue(column.id), BIG_ONE)
