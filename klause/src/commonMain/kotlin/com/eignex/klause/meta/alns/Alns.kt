@@ -429,7 +429,8 @@ internal class Alns(
         ): Long {
             val repair = orientationRepair ?: return 0L
             val exclusive = iter >= maxIterations
-            val allowance = (params.maxInstructions ?: ORIENTATION_SLICE_WORK) / (if (exclusive) 1L else 4L)
+            val instructions = params.maxInstructions?.takeUnless { it == Long.MAX_VALUE } ?: ORIENTATION_SLICE_WORK
+            val allowance = instructions / (if (exclusive) 1L else 4L)
             if (allowance == 0L || params.cancellation()) return 0L
             pooled.acquire(bestSample, params.cancellation)?.let { sample ->
                 if (adopt(sample, publish = false)) onIncumbent?.invoke(result())

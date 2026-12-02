@@ -86,11 +86,16 @@ class AlnsTest {
             orientationLp = LpConfig(),
         )
 
-        val result = alns.minimize(objective, LocalSearchParams(initialAssignment = center, nodeBudget = grant))
+        val params = LocalSearchParams(initialAssignment = center, nodeBudget = grant)
+        alns.resumable(objective, params).use { search ->
+            var sample: Sample? = null
+            search.runSlice(ExecutionControl.Never, Long.MAX_VALUE) { sample = it.sample }
 
-        val point = assertNotNull(result.assignment)
-        assertEquals(0L, point.intValue(0))
-        assertTrue(point.intValue(1) >= point.intValue(0) + point.intValue(4))
+            val point = assertNotNull(sample)
+            assertEquals(0L, point.intValue(0))
+            assertTrue(point.intValue(1) >= point.intValue(0) + point.intValue(4))
+            assertTrue(search.stats.alns.orientationAllowance in 1L..20_000L)
+        }
     }
 
     @Test
