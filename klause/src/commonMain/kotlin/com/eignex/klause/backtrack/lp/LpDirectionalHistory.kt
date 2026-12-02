@@ -26,7 +26,7 @@ internal class LpDirectionalHistory(
     private class Gains(val variable: VarRef, val down: Direction = Direction(), val up: Direction = Direction()) {
         var indexed = false
     }
-    private class Parent(val objective: Double, val variable: VarRef, val value: Double)
+    private class Parent(val objective: Double, val variable: VarRef, val value: Double, val split: Double)
     private class Pending(val parent: Parent, val up: Boolean, val distance: Double, val depth: Int)
 
     private val gains = HashMap<VarRef, Gains>()
@@ -67,7 +67,7 @@ internal class LpDirectionalHistory(
         val retainedCandidates = candidateCount
         candidates = null
         candidateCount = 0
-        charge(gains.size.toLong() + retainedCandidates)
+        charge(1L + gains.size + retainedCandidates)
         gains.clear()
         trimParents(0)
         pending = null
@@ -150,26 +150,32 @@ internal class LpDirectionalHistory(
     }
 
     fun branch(variable: VarRef, value: Double) {
-        charge(8L)
         trimParents(depth)
-        if (depth !in 0 until MAX_DEPTH || !objective.isFinite() || !value.isFinite()) return
-        val fraction = value - floor(value)
-        if (fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) return
+        if (depth !in 0 until MAX_DEPTH || !objective.isFinite() || !value.isFinite()) {
+            charge(3L)
+            return
+        }
+        val split = floor(value)
+        val fraction = value - split
+        if (fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) {
+            charge(5L)
+            return
+        }
+        charge(8L)
         val records = parents ?: run {
             charge(MAX_DEPTH.toLong())
             arrayOfNulls<Parent>(MAX_DEPTH).also { parents = it }
         }
-        records[depth] = Parent(objective, variable, value)
+        records[depth] = Parent(objective, variable, value, split)
         parentCount++
         parentLimit = depth + 1
     }
 
     private fun trimParents(firstRemoved: Int) {
-        charge(1L)
         if (firstRemoved >= parentLimit) return
         val records = parents ?: return
         val start = firstRemoved.coerceAtLeast(0)
-        charge((parentLimit - start).toLong())
+        charge(1L + parentLimit - start)
         for (index in start until parentLimit) {
             if (records[index] != null) {
                 records[index] = null
@@ -180,29 +186,39 @@ internal class LpDirectionalHistory(
     }
 
     fun commit(decision: SearchDecision, level: Int) {
-        charge(8L)
+        if (parentLimit == 0) {
+            charge(2L)
+            pending = null
+            return
+        }
         trimParents(level)
         pending = null
-        val parent = parents?.getOrNull(level - 1) ?: return
-        val floor = floor(parent.value)
+        val parent = parents?.getOrNull(level - 1) ?: run {
+            charge(3L)
+            return
+        }
+        charge(7L)
+        val variable = parent.variable
         val up = when (decision) {
             is SearchDecision.Bool -> {
-                if (parent.variable != VarRef.Bool(decision.literal ushr 1)) return
+                if (variable !is VarRef.Bool || variable.varId != (decision.literal ushr 1)) return
                 decision.literal and 1 == 0
             }
             is SearchDecision.IntAtMost -> {
-                if (parent.variable != VarRef.IntVar(decision.variable) || decision.upper.toDouble() != floor) return
+                if (variable !is VarRef.IntVar || variable.varId != decision.variable ||
+                    decision.upper.toDouble() != parent.split
+                ) return
                 false
             }
             is SearchDecision.IntAtLeast -> {
-                if (parent.variable != VarRef.IntVar(decision.variable) ||
-                    decision.lower.toDouble() != floor + 1.0
+                if (variable !is VarRef.IntVar || variable.varId != decision.variable ||
+                    decision.lower.toDouble() != parent.split + 1.0
                 ) return
                 true
             }
             else -> return
         }
-        val distance = if (up) floor + 1.0 - parent.value else parent.value - floor
+        val distance = if (up) parent.split + 1.0 - parent.value else parent.value - parent.split
         if (distance <= DISTANCE_TOL || distance >= 1.0 - DISTANCE_TOL) return
         pending = Pending(parent, up, distance, level)
     }
