@@ -71,7 +71,7 @@ internal class LinearAuthorityInvocation(
     private val observeExternalIncumbents: Boolean = false,
     sharedCompletions: LinearIncumbentSharing? = null,
     incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
-    repairGuidance: LinearRepairGuidance? = null,
+    private val repairGuidance: LinearRepairGuidance? = null,
     gap: OptimalityGap? = null,
     useSourceGap: Boolean = true,
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
@@ -306,8 +306,13 @@ internal class LinearAuthorityInvocation(
             capacityBranchSeed = seed
             capacityBranchSupports = null
             val center = BooleanArray(seed.numIntVars) { seed.exactIntValue(it) == BIG_ONE }
-            val graph = LinearCapacitySupports(context, center, checking, ::chargeCapacityPreparation)
-            if (graph.captured && !checking()) capacityBranchSupports = graph
+            val guidance = repairGuidance
+            val graph = LinearCapacitySupports(context, center, checking, ::chargeCapacityPreparation,
+                shareTopology = guidance != null && guidance.findCapacity(context) == null)
+            if (graph.captured && !checking()) {
+                capacityBranchSupports = graph
+                graph.topology?.let { guidance?.rememberCapacity(context, it) }
+            }
             val stage = "numericalCapacityBranchPreparation"
             externalOffers[stage] = (externalOffers[stage] ?: 0L) + (funding.spent - before)
         }

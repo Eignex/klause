@@ -598,6 +598,13 @@ binary-controlled capacity to an inactive one. The frontier prefers at most two
 linked closures on any path and retains both sides of each exact split. Graph
 capture uses the worker's existing grant, and points found on these paths pass the
 ordinary source publication checks.
+Joint repair can use the same paid capacity links for the matching source.
+From a checked center it ranks linked exchanges by the fixed part of the affine
+source objective and consults a bounded sequence of fully pinned poses with
+continuous recourse before the agreement query. A paid pause retains its current
+pose under the owner's grant and lifetime. The ranked query can offer a point after
+the working and original source checks. Its proof stays within its own pins, and the
+ordinary proposal remains available when ranked repair finds no improvement.
 
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces
