@@ -2411,7 +2411,7 @@ internal class RevisedSimplex(
             val down = value - split.toDouble()
             val up = (split + 1L).toDouble() - value
             if (!(down > 0.0 && up > 0.0)) return decline(LpProbeDecline.SPLIT)
-            preferUp[index] = up < down
+            preferUp[index] = if (seedEnteringPrices) down < up else up < down
         }
         val factorCopy = probeFactorCopy()
         val scan = 2L * numVars + m + 1L + columns.size + if (factorCopy != null) m.toLong() else 0L
