@@ -185,6 +185,7 @@ class PropagationSession private constructor(
     private val trail: IntArrayList = IntArrayList()
     private var seededRestrictions: DeducedRestrictions = DeducedRestrictions.None
     private var scopedLearnedAssertion = false
+    private var firstIntegerPublication = true
     internal val canProjectTreeConflict: Boolean get() = !scopedLearnedAssertion && !fixpointCancelled
     private var simplifiedRootSources: MutableSet<Int>? = null
     private var inprocessingRootPending = false
@@ -999,8 +1000,9 @@ class PropagationSession private constructor(
         row: IntegerConflictRow,
         lbd: Int,
         captureAttachment: Boolean = false,
+        reportBase: Int = state.undoTop,
     ): PropagationResult =
-        registerAndPropagate(base = state.undoTop, attachmentStage = if (captureAttachment) "row" else null) {
+        registerAndPropagate(base = reportBase, attachmentStage = if (captureAttachment) "row" else null) {
             val before = state.work
             try {
                 state.addLearnedIntegerRow(row, lbd)
@@ -1012,17 +1014,26 @@ class PropagationSession private constructor(
     internal fun addLearnedIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): PropagationResult {
         val publicationBase = state.undoTop
         val capture = state.arithmeticLearningTrace?.beginIntegerAttachment(state, decisionLevel) == true
+        val fallback = learned.fallbackClause
+        fun publishFallback() =
+            registerAndPropagate(base = publicationBase, attachmentStage = if (capture) "clause" else null) {
+                state.addLearnedClause(Clause(fallback.literals), fallback.lbd)
+            }
+
         if (state.integerRowAdmission) {
+            if (firstIntegerPublication) {
+                firstIntegerPublication = false
+                val result = publishFallback()
+                if (result is PropagationResult.Unsat || fixpointCancelled) return result
+                return addLearnedIntegerRow(learned.row, learned.lbd, capture, reportBase = publicationBase)
+            }
             val result = addLearnedIntegerRow(learned.row, learned.lbd, capture)
             if (result is PropagationResult.Unsat || fixpointCancelled) return result
         } else {
             state.integerRowAdmissionsDeclined++
             state.arithmeticLearningTrace?.record("integer.decline.admission-disabled")
         }
-        val fallback = learned.fallbackClause
-        return registerAndPropagate(base = publicationBase, attachmentStage = if (capture) "clause" else null) {
-            state.addLearnedClause(Clause(fallback.literals), fallback.lbd)
-        }
+        return publishFallback()
     }
 
     internal fun learnedConstraintSatisfied(learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint): Boolean =
