@@ -80,6 +80,7 @@ internal class LinearAuthorityInvocation(
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     proofLearning: SourceProofLearning = SourceProofLearning.Automatic,
+    trailProofUnits: Boolean = false,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -138,7 +139,7 @@ internal class LinearAuthorityInvocation(
         openTheory = state.work.snapshot(),
         search = state.progress(if (closed) null else session))
     private val frontierProofLearning = if (boundOrdered) proofLearning else SourceProofLearning.Disabled
-    private val nameLearnedBranches = borrowedAuthority == null &&
+    private val nameLearnedBranches = trailProofUnits && borrowedAuthority == null &&
         !params.sourceRefutationReuse && !params.sourceRefutationPropagation &&
         frontierProofLearning != SourceProofLearning.Disabled &&
         context.coordinates.any { it.kind == com.eignex.klause.solver.evidence.SourceCoordinate.Kind.Integer }

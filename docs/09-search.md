@@ -247,7 +247,8 @@ numerical query before an additional learned unit split applies.
 An infeasibility import applies independently of the incumbent and supplies
 coverage for the refuted region.
 
-An infeasibility unit can retain a trail reason whose active named bounds,
+An invocation that names learned branches can retain a trail reason for an
+infeasibility unit whose active named bounds,
 opening conditions and excluded alternative imply the checked proof scope.
 The traversal uses the full named prefix if these bounds cannot establish
 the scope, and checks that each cited literal is active on replay.

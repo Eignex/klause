@@ -535,7 +535,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             mapOf(real to BigFraction.ofLong(10), y to one, z to quarter, integer to half.negated()))
         val params = TheoryParams(sourceCuts = false, maxDecisions = 8L)
 
-        val result = LinearAuthorityInvocation(source, params, boundOrdered = true).use { it.run { _, _ -> } }
+        val result = LinearAuthorityInvocation(source, params, boundOrdered = true, trailProofUnits = true)
+            .use { it.run { _, _ -> } }
 
         val terminal = assertNotNull(result.terminal)
         assertEquals(SourceValue.Rational(BigFraction.of(bigIntOf(43L), bigIntOf(4L))),
