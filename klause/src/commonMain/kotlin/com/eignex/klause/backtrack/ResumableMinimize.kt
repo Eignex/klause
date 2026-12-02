@@ -217,16 +217,16 @@ internal class ResumableMinimize(
     // overspend remains as debt against later slices.
     private var leafSearchWork = 0L
     private var stripEnergyWork = 0L
+    internal val decisionWork: Long get() = sink.search.searchWork + (clausePrimal?.work ?: 0L) +
+        (if (::lpEngine.isInitialized) lpEngine.primalSearchWork else 0L)
+    internal val linearWork: Long get() = (if (::lpEngine.isInitialized) lpEngine.totalSolveWork() else 0L) +
+        sink.lp.standaloneWork + leafSearchWork
+    internal val propagationWork: Long get() = (if (::cp.isInitialized) session.work else preparedSession?.work ?: 0L) +
+        (if (::lpEngine.isInitialized) lpEngine.primalPropagationWork else 0L) + stripEnergyWork
     private val slice = SliceBudget(
-        {
-            sink.search.searchWork + (clausePrimal?.work ?: 0L) +
-                (if (::lpEngine.isInitialized) lpEngine.primalSearchWork else 0L)
-        },
-        { (if (::lpEngine.isInitialized) lpEngine.totalSolveWork() else 0L) + sink.lp.standaloneWork + leafSearchWork },
-        {
-            (if (::cp.isInitialized) session.work else preparedSession?.work ?: 0L) +
-                (if (::lpEngine.isInitialized) lpEngine.primalPropagationWork else 0L) + stripEnergyWork
-        },
+        { decisionWork },
+        { linearWork },
+        { propagationWork },
         preparationBudget,
         ownsWorkDebt = ownsWorkDebt,
     )
