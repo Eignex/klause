@@ -297,6 +297,7 @@ class PropagationState private constructor(
     internal var integerRowLearning = false
     internal var integerRowAdmission = true
     internal var integerRowReuse = true
+    internal var mixedIntegerBlockFastPath = false
     internal var integerRowsDerived = 0L
     internal var integerRowModelBlockSkips = 0L
     internal var integerRowMixedModelBlockSkips = 0L

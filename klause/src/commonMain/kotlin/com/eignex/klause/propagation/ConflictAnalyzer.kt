@@ -40,6 +40,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     inline fun <T> withoutUnappliedIntegerRows(action: () -> T): T {
         if (!state.integerRowLearning || state.historicalTableReasons) return action()
+        if (state.problem.numBoolVars != 0 && !state.mixedIntegerBlockFastPath) return action()
         val previous = withholdIntegerRows
         withholdIntegerRows = true
         return try {
