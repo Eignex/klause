@@ -342,3 +342,8 @@ pb-comp/normalized-PB24/OPT-LIN/pettersson/StableMatchings/SMTI/SMTI_PBO/SMTI_50
 # Custody: https://github.com/Eignex/klause/issues/4695#issuecomment-7261015282
 klause-generated-4657-v3/canal-batches
 klause-generated-4657-v3/gauge-transfer
+
+# #4657 v4 ordered first use covers two MPS primaries and all related encodings.
+# Custody: https://github.com/Eignex/klause/issues/4695#issuecomment-7340440883
+klause-generated-4657-v4/relief-rosters
+klause-generated-4657-v4/anneal-reactors
