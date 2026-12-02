@@ -40,6 +40,7 @@ private class HandleOwnership<T : Any>(private val source: AutoCloseable, privat
 private open class OwnedSearch(protected val source: ResumableSearch, release: () -> Unit) :
     ResumableSearch by source, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
     override val repaidWork: Long? get() = (source as? SliceWorkAccounting)?.repaidWork
+    override fun workParts(): SliceWorkParts? = (source as? SliceWorkAccounting)?.workParts()
     override val appliedOptimalityGap: Boolean get() = (source as? GapBoundedSearch)?.appliedOptimalityGap == true
     override val gapFloor: Double get() = (source as? GapBoundedSearch)?.gapFloor ?: Double.POSITIVE_INFINITY
     override val exhaustionBound: Double get() = (source as? GapBoundedSearch)?.exhaustionBound ?: Double.NaN
