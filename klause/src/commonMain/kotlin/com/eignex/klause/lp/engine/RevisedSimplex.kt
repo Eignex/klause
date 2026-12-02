@@ -1287,6 +1287,8 @@ internal class RevisedSimplex(
         progress: SolveProgress,
         block: suspend (reset: Boolean) -> FloatLpResult?,
     ): FloatLpResult? {
+        val recordingDepth = model.exactState?.depth ?: -1
+        recordPivotBoundary("numerical-entry", recordingDepth)
         val previous = progressTrace?.takeIf { it.profile }
         val checkpoints = previous?.checkpointNanos ?: 0L
         val started = previous?.let { TimeSource.Monotonic.markNow() }
@@ -1303,6 +1305,7 @@ internal class RevisedSimplex(
                     maxOf(0L, started.elapsedNow().inWholeNanoseconds - excluded))
                 profileSink?.invoke(lastMetrics, trace)
             }
+            recordPivotBoundary("numerical-exit", recordingDepth, observations.pivots)
         }
     }
 

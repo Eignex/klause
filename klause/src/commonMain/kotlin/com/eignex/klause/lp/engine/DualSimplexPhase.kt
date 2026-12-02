@@ -76,6 +76,7 @@ internal class DualSimplexPhase(
         cachedValues: Boolean,
         zeroObjective: Boolean,
     ): DualPhaseResult {
+        if (observations.pivots == 0) recordPivotBoundary("dual-entry", model.exactState?.depth ?: -1)
         infeasibleRow = -1
         publishStoppedBound = false
         termination = null
@@ -340,6 +341,7 @@ internal class DualSimplexPhase(
                 }
             }
             observations.pivots++
+            if (observations.pivots == 1) recordPivotBoundary("first-pivot", model.exactState?.depth ?: -1, 1)
             // Hand the solver back the spike and the pivotal row it just produced, so folding the pivot
             // in costs one FTRAN rather than a recomputation. A rebuild opens a fresh Devex reference
             // frame; a failed one gives up soundly.

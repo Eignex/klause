@@ -409,6 +409,7 @@ internal class LpScopedSolver(
         lastMetrics = LpSolveMetrics()
         lastFloatTermination = null
         val previous = solver
+        recordPivotBoundary("scoped-prepare-entry", state.depth)
         if (!prepare(token)) return null
         val current = requireNotNull(solver)
         var failure: Throwable? = null
@@ -421,6 +422,7 @@ internal class LpScopedSolver(
                     LpFloatAllowance(workLimit, iterationLimit)
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
+                recordPivotBoundary("scoped-resolve-entry", state.depth)
                 when {
                     warm == null -> current.resolveBounds(queryAllowance)
                     allowance != null && current is PersistentLpSolver ->
