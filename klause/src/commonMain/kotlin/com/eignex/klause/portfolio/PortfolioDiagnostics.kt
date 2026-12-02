@@ -187,6 +187,10 @@ internal data class ProofSlice(
     val checks: Long,
     /** Whether the slice produced an accepted native incumbent. */
     val accepted: Boolean,
+    /** Number of clause drains before the first witness check, when present. */
+    val drainsAtFirstCheck: Int?,
+    /** Search-handle work at the first witness check, when present. */
+    val workAtFirstCheck: Long?,
     /** Observed shared-clause drains in call order. */
     val clauseImports: List<ClauseDrain>,
 ) : PortfolioEvent
