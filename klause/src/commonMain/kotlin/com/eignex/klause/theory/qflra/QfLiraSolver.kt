@@ -1467,9 +1467,12 @@ class ExactLiraSearchComponent internal constructor(
             if (prepared.disjunction && asserted == null) continue
             val truth = node.rowTruth(prepared, bools) ?: continue
             val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
-            val leaves = prepared.booleans.map { variable ->
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(variable, bools[variable] == LIRA_TRUE)))
-            }.toMutableList<SearchAtomPremise>()
+            val premiseCount = prepared.booleans.size + if (asserted == null) 0 else 1
+            val leaves = ArrayList<SearchAtomPremise>(premiseCount)
+            for (variable in prepared.booleans) {
+                val decision = SearchDecision.Bool(Lit.make(variable, bools[variable] == LIRA_TRUE))
+                leaves.add(SearchAtomPremise.Asserted(decision))
+            }
             if (asserted != null) leaves += SearchAtomPremise.Asserted(SearchDecision.Theory(asserted))
             val premise = SearchAtomPremise.All(leaves)
             if (comparison.op == LinearOp.NE) {
