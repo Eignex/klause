@@ -137,6 +137,8 @@ class BacktrackSolver internal constructor(
             override fun deadline(): ComparableTimeMark? = activeCancellation.deadline()
             override val accounting get() = activeCancellation.accounting
             override val admission get() = admissionFrom(activeCancellation)
+            override val workScheduled get() = deferredPreparation && activeCancellation.workScheduled
+            override val stopPolling get() = if (deferredPreparation) activeCancellation.stopPolling else null
         }
         val handle = ResumableMinimize(
             this,

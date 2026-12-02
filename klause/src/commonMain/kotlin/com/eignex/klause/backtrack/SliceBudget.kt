@@ -81,11 +81,11 @@ internal class SliceBudget(
         return if (workBounded) (nodeAllowance - sliceSpent()).coerceAtLeast(0L) else -1L
     }
 
-    fun remainingLpWork(): Long? {
+    fun remainingLpWork(reserveNodes: Long = 0L): Long? {
         val nodes = remainingNodes()
         if (nodes < 0L) return null
         val fractional = (lpWork() - lpWorkMark).coerceAtLeast(0L)
-        val allowance = nodes.coerceAtMost(Long.MAX_VALUE / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
+        val allowance = (nodes - reserveNodes).coerceIn(0L, Long.MAX_VALUE / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
         return (allowance - fractional).coerceAtLeast(0L)
     }
 
