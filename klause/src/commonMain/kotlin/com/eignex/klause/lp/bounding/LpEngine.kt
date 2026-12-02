@@ -1237,6 +1237,7 @@ internal class LpEngine(
         val fixingCutoffBits: Long,
         val objectiveVar: Int,
         val objectiveAscending: Boolean,
+        val confirmed: Boolean,
         val hasIncumbent: Boolean,
         val baseModel: ExactLpModel,
         val rows: LpScopedRows,
@@ -1244,10 +1245,12 @@ internal class LpEngine(
     )
 
     private var settledRetainedRoot: SettledRetainedRoot? = null
+    private var confirmingRetainedRoot: SettledRetainedRoot? = null
     private var expensiveRetainedRootOwner: Any? = null
 
     private fun forgetRetainedRoot() {
         settledRetainedRoot = null
+        confirmingRetainedRoot = null
         expensiveRetainedRootOwner = null
     }
 
@@ -1255,6 +1258,7 @@ internal class LpEngine(
         session: PropagationSession, model: LpModel, cutoff: Double, objectiveVar: Int, objectiveAscending: Boolean,
     ): Boolean {
         if (session.decisionLevel != 0) return false
+        confirmingRetainedRoot = null
         val root = settledRetainedRoot ?: return false
         val state = model.exactState
         if (root.owner !== automaticNodeComponentOwner(session) || state == null || state.depth != 0 ||
@@ -1274,6 +1278,10 @@ internal class LpEngine(
             settledRetainedRoot = null
             return false
         }
+        if (!root.hasIncumbent && expensiveRetainedRootOwner !== root.owner && !root.confirmed) {
+            confirmingRetainedRoot = root
+            return false
+        }
         sink.lp.observeComponentQueryDeferral(afterPreparation = true)
         return true
     }
@@ -1288,13 +1296,18 @@ internal class LpEngine(
         val state = model.exactState?.takeIf { it.depth == 0 } ?: return
         if (state !== propagator.state || propagator.floatPaused || params.cancellation()) return
         val hasIncumbent = hasComponentHintIncumbent()
-        if (!hasIncumbent) {
-            if (nodeQueryFunding.spendsWarmupBudget(pendingSolveOps)) expensiveRetainedRootOwner = owner
-            if (expensiveRetainedRootOwner !== owner) return
-        }
+        if (!hasIncumbent && nodeQueryFunding.spendsWarmupBudget(pendingSolveOps)) expensiveRetainedRootOwner = owner
+        val fixingBits = fixingCutoff.toBits()
+        val previous = confirmingRetainedRoot
+        confirmingRetainedRoot = null
         noteNodeOverhead(1L + state.assertionView.size)
+        val confirmed = previous != null && previous.owner === owner && previous.cutoff == cutoff &&
+            previous.fixingCutoffBits == fixingBits && previous.objectiveVar == objectiveVar &&
+            previous.objectiveAscending == objectiveAscending && previous.hasIncumbent == hasIncumbent &&
+            previous.baseModel === state.baseModel && previous.rows === state.rows &&
+            previous.assertions == state.assertionView
         settledRetainedRoot = SettledRetainedRoot(
-            owner, cutoff, fixingCutoff.toBits(), objectiveVar, objectiveAscending, hasIncumbent,
+            owner, cutoff, fixingBits, objectiveVar, objectiveAscending, confirmed, hasIncumbent,
             state.baseModel, state.rows, state.assertionView,
         )
     }
