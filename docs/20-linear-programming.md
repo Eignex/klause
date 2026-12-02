@@ -516,6 +516,15 @@ the cut mapper's proof allowance. A violated clique that crosses rows produces a
 global cut with those premises. Complemented literals contribute `1 − x`;
 when both polarities occur, their combined contribution is one.
 
+The knapsack cover separator lifts a minimal cover using disjoint cliques of
+positive literals. Source row incidence supplies conflicts from negative binary
+clauses and positive at-most-one rows. Terms enter the earliest compatible
+clique in row order. A common source row certifies all conflicts within a
+clique, and cliques that span source rows require a conflict for every pair.
+Wide at-most-one rows contribute one index entry per distinct member.
+The lifting calculation allows at most one term from each clique and ignores
+conflicts between cliques, so its maximum bounds the activity from above.
+
 The scheduling separator orders tasks by their LP midpoints and scans prefixes
 for each common release. For a subset with total energy `E`, release `r` and
 capacity ceiling `C`, the energy-weighted sum of midpoints is at least
