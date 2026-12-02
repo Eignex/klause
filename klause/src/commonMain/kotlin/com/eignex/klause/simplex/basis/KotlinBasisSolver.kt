@@ -724,8 +724,10 @@ internal class BasisSolveCache(
     val ft: ForrestTomlinFactors = ForrestTomlinFactors(factors),
 ) {
 
-    val lower = HyperSparseSolve(factors.lower, lower = true, unitDiagonal = true, threshold)
-    val upper = HyperSparseSolve(ft.upper, lower = false, unitDiagonal = false, threshold)
-    val lowerTranspose = HyperSparseSolve(factors.lowerTranspose, lower = false, unitDiagonal = true, threshold)
-    val upperTranspose = HyperSparseSolve(ft.transpose, lower = true, unitDiagonal = false, threshold)
+    private val reachWorkspace = BasisReachWorkspace(factors.lower.rows)
+    val lower = HyperSparseSolve(factors.lower, lower = true, unitDiagonal = true, threshold, reachWorkspace)
+    val upper = HyperSparseSolve(ft.upper, lower = false, unitDiagonal = false, threshold, reachWorkspace)
+    val lowerTranspose = HyperSparseSolve(factors.lowerTranspose, lower = false, unitDiagonal = true, threshold,
+        reachWorkspace)
+    val upperTranspose = HyperSparseSolve(ft.transpose, lower = true, unitDiagonal = false, threshold, reachWorkspace)
 }

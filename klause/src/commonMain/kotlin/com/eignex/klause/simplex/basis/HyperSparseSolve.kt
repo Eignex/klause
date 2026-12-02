@@ -79,6 +79,14 @@ internal class BasisWorkspace(val size: Int) {
 }
 
 // Owns reach scratch and structural copies; numerical values belong to the enclosing factor cache.
+internal class BasisReachWorkspace(val size: Int) {
+    val seen = BooleanArray(size)
+    val reached = IntArray(size)
+    val stack = IntArray(size)
+    val cursor = IntArray(size)
+    val postorder = IntArray(size)
+}
+
 // CSC edges run from a solved column to its dependent rows. Reverse DFS postorder is a solve order: the
 // symbolic reach of J. R. Gilbert and T. Peierls, "Sparse partial pivoting in time proportional to arithmetic
 // operations", SIAM J. Sci. Stat. Comput. 9(5), 1988, https://doi.org/10.1137/0909058.
@@ -87,20 +95,17 @@ internal class HyperSparseSolve(
     private val lower: Boolean,
     private val unitDiagonal: Boolean,
     private val densityThreshold: Double = 0.2,
+    private val reachWorkspace: BasisReachWorkspace = BasisReachWorkspace(matrix.columns.size),
 ) {
     constructor(
         matrix: SparseMatrix,
         lower: Boolean,
         unitDiagonal: Boolean,
         densityThreshold: Double = 0.2,
-    ) : this(BasisTriangularMatrix(matrix), lower, unitDiagonal, densityThreshold)
+        reachWorkspace: BasisReachWorkspace = BasisReachWorkspace(matrix.rows),
+    ) : this(BasisTriangularMatrix(matrix), lower, unitDiagonal, densityThreshold, reachWorkspace)
 
     private val n = matrix.columns.size
-    private val seen = BooleanArray(n)
-    private val reached = IntArray(n)
-    private val stack = IntArray(n)
-    private val cursor = IntArray(n)
-    private val postorder = IntArray(n)
     private var reachCount = 0
     private var postCount = 0
     private var reachEntries = 0L
@@ -108,6 +113,7 @@ internal class HyperSparseSolve(
         private set
 
     init {
+        require(reachWorkspace.size == n)
         require(densityThreshold.isFinite() && densityThreshold in 0.0..1.0)
     }
 
@@ -126,7 +132,7 @@ internal class HyperSparseSolve(
             if (sparse) {
                 for (k in postCount - 1 downTo 0) {
                     visits++
-                    arithmetic += eliminate(postorder[k], work)
+                    arithmetic += eliminate(reachWorkspace.postorder[k], work)
                 }
             } else {
                 for (k in 0 until n) {
@@ -142,6 +148,11 @@ internal class HyperSparseSolve(
     }
 
     private fun reach(work: BasisWorkspace): Boolean {
+        val seen = reachWorkspace.seen
+        val reached = reachWorkspace.reached
+        val stack = reachWorkspace.stack
+        val cursor = reachWorkspace.cursor
+        val postorder = reachWorkspace.postorder
         try {
             for (k in 0 until work.count) {
                 val root = work.indices[k]
