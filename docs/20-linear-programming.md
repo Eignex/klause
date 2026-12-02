@@ -553,10 +553,8 @@ continuation when it starts at the root and supplies neither a reusable basis
 nor a refutation. Before the first incumbent, the same automatic numerical owner
 can use component offers below the root while ordinary credit is exhausted.
 Preparation confirms the retained route. A different owner, a repair fragment
-or a monolithic fallback follows ordinary credit. An unfinished root that
-already exhausts ordinary credit can fund the same retained owner with a separate
-node bucket until the first incumbent. The root, intervening work and ordinary
-routes charge the shared ledger. All queries charge the containing LP allowance.
+or a monolithic fallback follows ordinary credit. The root, preparation and each
+retained node query charge ordinary credit and the containing LP allowance.
 
 Automatic retained-component base consultations below the root share a
 per-worker offer budget. The initial allowance covers the ordinary numerical
