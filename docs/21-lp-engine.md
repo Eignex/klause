@@ -17,6 +17,8 @@ the workspace and seated basis. `DualSimplexPhase` owns dual iteration, leaving
 selection, Devex correction and bound-flipping entering selection. Basis operations
 return the retained indexed spike used by incremental values and pivot updates;
 dense ratio scans gather that same carrier in row order.
+The four triangular solves of a factorization share one private set of reach
+buffers. Each reach clears its touched marks before the next solve can use them.
 `SimplexArtificialBounds` owns boxed-dual seats
 and widening state. `SimplexBasicValues` retains the coupled basic values, model,
 scaling view and nonbasic statuses, invalidating them together. Its restoration
