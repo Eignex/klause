@@ -368,8 +368,13 @@ sample. These advisory observations supply no certified bound or pruning authori
 The common objective constant stays in the scope key and is excluded from gain
 subtraction, preserving small gains when the constant exceeds floating precision.
 
-The finite consumer is opt-in through `BacktrackParams.lpDirectionalGains` or
-`lp-directional-gains=true`, with LP bounding and branching enabled. Two recent samples
+The LP backtracking recipes select the finite consumer on bounded 0–1 working
+models with at least four free discrete columns per constraint and LP bounding
+and branching enabled. This admits passive collection where many branch
+coordinates share a small constraint system. An explicit `lp-directional-gains=false`
+disables automatic selection. `BacktrackParams.lpDirectionalGains` or
+`lp-directional-gains=true` enables the consumer directly when LP guidance is available.
+Two recent samples
 in each direction permit the geometric mean of the predicted child gains; a zero
 gain in either direction keeps the fallback. Otherwise reduced-cost/fractionality
 scoring and the configured selector keep their precedence. Directional scores compete

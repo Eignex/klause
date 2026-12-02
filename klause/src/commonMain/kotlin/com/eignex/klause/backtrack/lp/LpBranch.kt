@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.VarRef
@@ -44,3 +45,20 @@ private const val LP_BRANCH_MIN_SCORE = 1e-9
 
 // The per-decision scan is O(vars).
 private const val LP_BRANCH_SCAN_CAP = 8192
+
+internal fun Problem.supportsAutomaticDirectionalGains(): Boolean {
+    if (numRealVars > 0 || numFactors == 0) return false
+    val requiredColumns = numFactors * 4L
+    val columns = numBoolVars.toLong() + numIntVars
+    if (columns < requiredColumns || columns > LP_BRANCH_SCAN_CAP) return false
+    val bounds = intBounds
+    var freeColumns = numBoolVars.toLong()
+    for (variable in 0 until numIntVars) {
+        if (!bounds.hasLower(variable) || !bounds.hasUpper(variable)) return false
+        val lower = bounds.lower(variable)
+        val upper = bounds.upper(variable)
+        if (lower < 0L || upper > 1L) return false
+        if (lower < upper) freeColumns++
+    }
+    return freeColumns >= requiredColumns
+}
