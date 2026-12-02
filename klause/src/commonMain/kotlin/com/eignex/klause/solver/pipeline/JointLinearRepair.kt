@@ -106,6 +106,8 @@ internal class JointLinearRepair(
     private var checkedProposal: CheckedProposal? = null
     private var rankedProbe: LiveJointCapacityProbe? = null
     private var rankedProbeAttempted = false
+    private var mixedResidualEnabled = false
+    private var mixedResidualAttempted = false
     private var relaxationProposal: ExactNeighborhoodCondition? = null
     private var retainedProposal: ExactNeighborhoodCondition? = null
     private var publishedQueryIncumbent: Sample? = null
@@ -600,6 +602,7 @@ internal class JointLinearRepair(
         if (stop() || exhausted) return stoppedAttempt()
         if (cancellation()) return JointRepairAttempt(ExactNeighborhoodResult.Paused)
         advanceRankedProbe(condition, cancellation)?.let { return it }
+        advanceMixedResidual(condition, cancellation)?.let { return it }
         if (pending != condition) {
             retire()
             val key = refutationKey(condition, cancellation)
@@ -906,6 +909,42 @@ internal class JointLinearRepair(
         selection?.clearRefutation()
         observe("jointRepairAdvisoryCenterMoves")
         observation?.event(proposalSequence, observationQuery, "center", "advisory-step")
+    }
+
+    fun enableMixedResidual() {
+        mixedResidualEnabled = true
+    }
+
+    private fun advanceMixedResidual(
+        condition: ExactNeighborhoodCondition,
+        cancellation: ExecutionControl,
+    ): JointRepairAttempt? {
+        if (!mixedResidualEnabled || mixedResidualAttempted || sourceIntegers != null ||
+            repairGuidance?.findCapacity(source)?.hasLinks != false) return null
+        val checked = checkedProposal?.takeIf { it.condition === condition } ?: return null
+        val cutoff = condition.cutoff ?: return null
+        val originalCheck = incumbentCompletionCheck ?: return null
+        val token = stop or cancellation
+        if (token()) return null
+        mixedResidualAttempted = true
+        observe("jointRepairMixedResidualAttempts")
+        val beforeWork = funding.spent
+        val beforeAllocation = funding.allocated
+        val result = JointMixedResidual.improve(source, condition, checked.sample, cutoff, budget, token, originalCheck)
+        stages["jointRepairMixedResidualWork"] = funding.spent - beforeWork
+        stages["jointRepairMixedResidualAllocation"] = funding.allocated - beforeAllocation
+        stages["jointRepairMixedResidualVisited"] = result.visited
+        observe("jointRepairMixedResidual${result.status}")
+        val sample = result.sample ?: return null
+        val value = requireNotNull(result.value)
+        if (token()) return null
+        compare("discovery", "checked-mixed-residual", cutoff = cutoff, candidate = value)
+        observe("jointRepairCheckedIncumbents")
+        retire()
+        anchor = sample
+        selection?.clearRefutation()
+        refutedConditions.clear()
+        return JointRepairAttempt(ExactNeighborhoodResult.Witness(sample), feasiblePoint = sample)
     }
 
     private fun advanceRankedProbe(
