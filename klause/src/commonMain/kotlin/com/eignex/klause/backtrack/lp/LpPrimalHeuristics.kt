@@ -477,7 +477,9 @@ internal fun LpEngine.lpFeasibilityPump(
 private fun pumpPointFits(relaxation: LpRelaxation): Boolean {
     val model = relaxation.model
     val entries = model.doubleView?.rowIdx?.size ?: model.csc.rowIdx.size
-    return model.m <= 512 && model.n <= 512 && entries <= 16_384
+    // Retaining the point also retains the full source column maps and at most one rounding key.
+    val discreteVariables = relaxation.intColOf.size.toLong() + relaxation.boolColOf.size
+    return model.m <= 512 && model.n <= 512 && entries <= 16_384 && discreteVariables <= 512L
 }
 
 private fun pumpKey(intTarget: LongArray, boolTarget: BooleanArray): String =

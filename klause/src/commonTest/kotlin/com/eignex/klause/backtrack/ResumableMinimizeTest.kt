@@ -31,9 +31,12 @@ import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
+import com.eignex.klause.lp.engine.TableauCutSolver
+import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationResult
@@ -268,6 +271,54 @@ class ResumableMinimizeTest {
 
         assertEquals(0.0, assertIs<MinimizeResult.Optimal>(result).objective)
         assertEquals(3, batches)
+    }
+
+    @Test
+    fun `a paid pump point should survive to the next admitted slice`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf<Factor>(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1))).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
+        var pumpSolves = 0
+        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
+            override fun newTableauSolver(
+                model: LpModel,
+                cancellation: ExecutionControl,
+                iterationLimit: Int,
+                workLimit: Long,
+                trackDegeneracy: Boolean,
+                pricing: LpPricingOptions,
+            ): TableauCutSolver {
+                val delegate = ProductionLpEngineFactory.newTableauSolver(
+                    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing)
+                return object : TableauCutSolver by delegate {
+                    private var spent = 0L
+                    override val lastMetrics get() = LpSolveMetrics(workOps = spent)
+                    override fun solve(warm: Basis?): FloatLpResult? = null
+                    override fun solvePrimal(warm: Basis?): FloatLpResult? = delegate.solve(warm).also {
+                        pumpSolves++
+                        spent = 60_600L
+                    }
+                }
+            }
+        }
+        val solver = BacktrackSolver(problem, LpSolveContext(factory))
+        val plan = LpPlan(bounding = true, probe = true, rootMaxWork = 1_000_000L,
+            sourcePreparation = LpSourcePreparation.DISABLED)
+        val witnesses = ArrayList<Sample>()
+        ResumableMinimize(solver, objective, BacktrackParams(lpPlan = plan), pausable = true).use { search ->
+            assertNull(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 100L) { witnesses += it.sample })
+            assertTrue(witnesses.isEmpty())
+            assertEquals(1, pumpSolves)
+            assertTrue(!search.canReseed)
+
+            search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1_000L) { witnesses += it.sample }
+
+            assertTrue(search.repaidWork > 0L)
+            assertTrue(witnesses.first().ints.sum() >= 1L)
+            assertEquals(1, pumpSolves)
+            val outcomes = assertNotNull(search.stats.lp.phases["PRIMAL_PUMP_CONTINUATION_ROOT"]).outcomes
+            assertEquals(1L, outcomes["HANDED_OFF"])
+        }
     }
 
     @Test

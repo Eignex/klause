@@ -161,7 +161,7 @@ internal class ResumableMinimize(
     private val hasPreparation = preparationBudget != null
     override val canReseed: Boolean
         get() = !preparationPending && clausePrimal?.isDone != false && !rootRoundingPending && !rootLayoutPending &&
-            pendingRealLeaf == null && pendingRealResult == null && pendingOptimization == null &&
+            pendingPumpRound == null && pendingRealLeaf == null && pendingRealResult == null && pendingOptimization == null &&
             (!::run.isInitialized || !run.learnedPropagationPending)
     override val canContinuePreparation: Boolean get() = clausePrimal?.isDone == false
     private var initialCandidate = initialCandidate
@@ -1471,7 +1471,8 @@ internal class ResumableMinimize(
     }
 
     private fun retainPumpRound(rootToken: ExecutionControl, round: LpPumpRoundContinuation): Boolean {
-        if (!pausable || rebindable || lpEngine.sparseTrialActive || lpEngine.automaticSparseTrial ||
+        if (!pausable || rebindable || params.componentFactory != null ||
+            lpEngine.sparseTrialActive || lpEngine.automaticSparseTrial ||
             lpEngine.params.lpPlan.componentOwnership || !slice.workExpired() ||
             slice.deadline?.hasPassedNow() != false || rootToken.deadline()?.hasPassedNow() == true ||
             lpEngine.workSpentExceeds(lpEngine.params.lpPlan.rootMaxWork, sink.lp.standaloneWork) ||
