@@ -47,7 +47,10 @@ internal class LinearIncumbentCompletion(
 
     private class ExactCheck(val key: LinearIncumbentSharing.Key, val accepted: Boolean)
 
-    private class RowLayout(val source: SourceProofContext, val template: LinearAuthorityTemplate)
+    private class RowLayout(
+        val source: SourceProofContext, val template: LinearAuthorityTemplate,
+        val preparation: Long, val allocation: Long,
+    )
 
     // Entries are never evicted: exhausting retention cannot renew a failed attempt.
     private val attempts = ArrayList<Attempt>()
@@ -261,10 +264,9 @@ internal class LinearIncumbentCompletion(
         val scoped = source.atScope(source.scope.copy(condition = condition))
         val retained = rowLayout?.takeIf { it.source === source }
         if (retained != null) {
-            val entries = 1L + coordinates.size + source.premiseCount +
-                condition.coordinateRestrictionCount + condition.integerRowStorageEntries
-            if (budget.funding?.reserveAllocation(128L * entries) == false) return null
-            budget.observe(preparation = entries)
+            // Rebuilding fewer arrays does not expand the worker's existing per-offer grant.
+            budget.observe(preparation = retained.preparation)
+            budget.funding?.charge(0L, retained.allocation)
             if (token()) return null
             return LinearAuthorityQuery.prepare(scoped, retained.template, token)?.also {
                 observe("RowLayoutsReused", 1L)
@@ -272,24 +274,34 @@ internal class LinearIncumbentCompletion(
         }
         var allocation = 128L * coordinates.size
         var entries = 0L
-        var unconditional = seed.numBoolVars == 0
         for (premise in source.premises.values) {
             if (token()) return null
             entries += premise.inequality.supportSize + 1L
             if (entries > 65_536L) return null
-            unconditional = unconditional && premise.guardCount == 0 && premise.integerPinCount == 0
             allocation += 128L + 128L * premise.inequality.supportSize
             budget.observe(preparation = premise.inequality.supportSize.toLong() + 1L)
         }
         budget.funding?.charge(0L, allocation)
         if (token()) return null
-        val template = if (unconditional) LinearAuthorityTemplate.prepare(source, token) ?: return null else null
-        return LinearAuthorityQuery.prepare(scoped, template, token)?.also {
-            if (template != null) {
-                rowLayout = RowLayout(source, template)
-                observe("RowLayoutsRetained", 1L)
-            }
+        if (seed.numBoolVars != 0) return LinearAuthorityQuery.prepare(scoped, null, token)
+        return LinearAuthorityQuery.prepare(scoped, null, token) { capture ->
+            retainRowLayout(source, entries, allocation, token, capture)
         }
+    }
+
+    private fun retainRowLayout(
+        source: SourceProofContext, entries: Long, allocation: Long, token: ExecutionControl,
+        capture: () -> LinearAuthorityTemplate,
+    ) {
+        val rows = source.premiseCount.toLong()
+        val funding = budget.funding
+        if (token() || (funding != null && (funding.availableWork <= rows ||
+                !funding.reserveAllocation(64L + rows * 8L)))) {
+            return
+        }
+        budget.observe(preparation = rows)
+        rowLayout = RowLayout(source, capture(), entries + rows, allocation)
+        observe("RowLayoutsRetained", 1L)
     }
 
     private fun bindDiscreteSeed(condition: SourceCondition, coordinates: Set<SourceCoordinate>, seed: Sample,

@@ -63,6 +63,7 @@ internal class LinearAuthorityQuery private constructor(
             onCut: (CutFamily, String, Long) -> Unit = { _, _, _ -> },
             checkUnselectedCuts: Boolean = true,
             retainMaskedCuts: Boolean = false,
+            retainUnconditionalRows: ((() -> LinearAuthorityTemplate) -> Unit)? = null,
         ): LinearAuthorityQuery? {
             val coordinates = template?.coordinates ?: source.numericCoordinates()
             val numeric = template?.numeric ?: source.numericContext()
@@ -148,6 +149,13 @@ internal class LinearAuthorityQuery private constructor(
             val sign = if (source.scope.objective?.sense == ObjectiveSense.MINIMIZE) BigFraction.ONE
             else BigFraction.MINUS_ONE
             val costs = coordinates.map { sign * (numeric.objective[it] ?: BigFraction.ZERO) }
+            if (retainUnconditionalRows != null && template == null && unconditional &&
+                source.scope.condition.bools.isEmpty()
+            ) {
+                retainUnconditionalRows {
+                    LinearAuthorityTemplate.retainUnconditionalRows(source, numeric, coordinates, indices, rows)
+                }
+            }
             return LinearAuthorityQuery(source, coordinates, cited, rows, inactive,
                 unconditional && (inactive.isEmpty() || retainMaskedCuts),
                 costs, numeric.objectiveConstant * sign, sign, template?.cuts != null, activeCuts, activeMixedCuts,

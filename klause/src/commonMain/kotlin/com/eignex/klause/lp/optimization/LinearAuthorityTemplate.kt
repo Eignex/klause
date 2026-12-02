@@ -76,6 +76,13 @@ internal class LinearAuthorityTemplate private constructor(
         source.scope.condition.bools == other.scope.condition.bools && source.hasSameLinearData(other)
 
     companion object {
+        fun retainUnconditionalRows(
+            source: SourceProofContext, numeric: SourceProofContext, coordinates: List<SourceCoordinate>,
+            indices: Map<SourceCoordinate, Int>, rows: List<ExactRationalInequality>,
+        ): LinearAuthorityTemplate = LinearAuthorityTemplate(
+            source, numeric, coordinates, indices, rows.take(numeric.premiseCount), null,
+        )
+
         fun prepare(
             source: SourceProofContext, cancellation: ExecutionControl, cuts: Boolean = false,
             complementaryCuts: Boolean = false,
