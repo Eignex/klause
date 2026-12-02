@@ -505,6 +505,9 @@ internal class LpDirectionalProbes(
         token: ExecutionControl,
         basis: Basis? = null,
     ): Double? {
+        val model = checkNotNull(child.exactState).model
+        val objective = model.objective
+        val basisFirst = objective.fixedCheckpointUnits && basis != null && hasOpenBasicColumn(model, basis, budget)
         val remaining = budget.remaining()
         val defaults = ReconstructionLimits()
         val allowance = CheckpointAllowance(defaults.copy(
@@ -512,28 +515,43 @@ internal class LpDirectionalProbes(
             maxAllocation = minOf(remaining, defaults.maxAllocation / CHECKPOINT_BYTES_PER_WORK) *
                 CHECKPOINT_BYTES_PER_WORK,
         ), budget)
-        val objective = checkNotNull(child.exactState).model.objective
-        val fixed = if (objective.fixedCheckpointUnits) {
+        fun fixedGain(): Double? {
+            if (!objective.fixedCheckpointUnits || !allowance.available(token)) return null
             val trace = IntegerCheckpointTrace()
             val checked = certifyLpIntegerCheckpointBound(child, duals, allowance.limits, token, trace)
-            allowance.gain(objective, checked, parentObjective, checkedReference, token).also {
+            return allowance.gain(objective, checked.bound?.value, checked.metrics, parentObjective,
+                checkedReference, token).also {
                 budget.fixedPointCheckpoint = LpProbeCheckpointReceipt(it.receipt.outcome, it.receipt.work, trace)
             }.gain
-        } else null
-        val gain = fixed ?: if (allowance.limits.maxWork > 0L && allowance.limits.maxAllocation > 0L && !token()) {
-            val checked = certifyLpBoundOnly(child, duals, allowance.limits, token,
-                basis = basis, preferBasis = basis != null)
-            allowance.gain(objective, checked, parentObjective, checkedReference, token).also {
-                budget.rationalCheckpoint = it.receipt
-            }.gain
-        } else {
-            null
         }
+        fun rationalGain(): Double? {
+            if (!allowance.available(token)) return null
+            val checked = if (checkedReference != null) {
+                checkLpProbeBound(child, duals, allowance.limits, token, basis, budget.exactMatrix)
+            } else {
+                val certificate = certifyLpBoundOnly(child, duals, allowance.limits, token)
+                CheckedLpProbeBound(certificate.bound?.value, certificate.metrics)
+            }
+            return allowance.gain(objective, checked.value, checked.metrics, parentObjective, checkedReference, token)
+                .also { budget.rationalCheckpoint = it.receipt }.gain
+        }
+        val gain = if (basisFirst) rationalGain() ?: fixedGain() else fixedGain() ?: rationalGain()
         if (token()) return budget.stop(LpProbeDecline.CANCELLED)
         if (gain == null || budget.overspent()) return budget.stop(LpProbeDecline.ALLOWANCE)
         budget.completed++
         budget.checkpointGain = true
         return gain
+    }
+
+    private fun hasOpenBasicColumn(model: ExactLpModel, basis: Basis, budget: ProbeSession): Boolean {
+        for (column in 0 until model.n) {
+            if (budget.remaining() <= 0L) return false
+            budget.prepare(1L)
+            if (basis.status[column] != VarStatus.BASIC) continue
+            val bounds = model.effectiveBounds(column)
+            if (bounds.lower == null || bounds.upper == null) return true
+        }
+        return false
     }
 
     private class CheckpointAttempt(val receipt: LpProbeCheckpointReceipt, val gain: Double? = null)
@@ -544,18 +562,20 @@ internal class LpDirectionalProbes(
             limits = limits.copy(maxWork = limits.maxWork - work, maxAllocation = limits.maxAllocation - allocation)
         }
 
+        fun available(token: ExecutionControl): Boolean = limits.maxWork > 0L && limits.maxAllocation > 0L && !token()
+
         fun gain(
             objective: ExactLpObjective,
-            checked: ReconstructedCertificate,
+            bound: BigFraction?,
+            metrics: ReconstructionMetrics,
             parentObjective: Double,
             checkedReference: BigFraction?,
             token: ExecutionControl,
         ): CheckpointAttempt {
-            val work = checked.metrics.work
-            charge(work, checked.metrics.allocation)
-            val bound = checked.bound ?: return CheckpointAttempt(
-                LpProbeCheckpointReceipt(checked.metrics.decline?.name ?: "NO_BOUND", work,
-                    basisWork = checked.metrics.basisWork),
+            val work = metrics.work
+            charge(work, metrics.allocation)
+            if (bound == null) return CheckpointAttempt(
+                LpProbeCheckpointReceipt(metrics.decline?.name ?: "NO_BOUND", work, basisWork = metrics.basisWork),
             )
             val meter = RefinementMeter(LpRefinementLimits(
                 maxWork = limits.maxWork,
@@ -571,11 +591,11 @@ internal class LpDirectionalProbes(
                     )
                     meter.add(constant, checkNotNull(BigFraction.ofDouble(parentObjective)))
                 }
-                val difference = meter.add(bound.value, parent.negated())
+                val difference = meter.add(bound, parent.negated())
                 val gain = difference.lowerBoundDouble(meter::pointCompare)?.takeIf { it > 0.0 }
                 val outcome = if (gain == null) "NO_POSITIVE_GAIN" else "ACCEPTED"
                 val receipt = LpProbeCheckpointReceipt(outcome, work + meter.spentWork,
-                    basisWork = checked.metrics.basisWork)
+                    basisWork = metrics.basisWork)
                 CheckpointAttempt(receipt, gain)
             } catch (stop: RefinementStop) {
                 CheckpointAttempt(LpProbeCheckpointReceipt("PROJECTION_" + stop.reason.name, work + meter.spentWork))
@@ -597,6 +617,7 @@ internal class LpDirectionalProbes(
         private var reportedCompleted = 0
         private var allocationMeasuredWork = 0L
         private var measuredAllocation = 0L
+        val exactMatrix by lazy { ProbeReconstructionMatrix() }
         var owner: RevisedSimplex? = null
         var entryLimit = 0L
         var completed = 0

@@ -138,8 +138,8 @@ private class FixedReconstructionVerifier(
         return ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
     }
 
-    fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {
-        meter.storage((a.m.toLong() + a.size) * 48L)
+    fun dual(multipliers: List<BigFraction>, ray: Boolean, retainSupport: Boolean): ReconstructedDual? {
+        meter.storage((a.m.toLong() + if (retainSupport || a.hasOpenStructuralBounds) a.size else 0) * 48L)
         val y = multipliers.map { from(it) }
         var value = if (ray) from(BigFraction.ZERO) else from(a.constant)
         if (!a.hasOpenStructuralBounds) {
@@ -148,7 +148,7 @@ private class FixedReconstructionVerifier(
                 else value = plus(value, times(y[i], from(a.rhs[i])))
             }
         }
-        val reduced = ArrayList<BigFraction>(a.size)
+        val reduced = if (retainSupport) ArrayList<BigFraction>(a.size) else null
         val selected = ArrayList<ExactSimplexBound>()
         val selectedReduced = if (a.hasOpenStructuralBounds) {
             meter.storage(64L + a.size.toLong() * 8L)
@@ -171,10 +171,10 @@ private class FixedReconstructionVerifier(
                     if (side.number.value.isZero) meter.step()
                     else value = plus(value, times(d, from(side.number.value)))
                 } else selectedReduced += d
-                selected += ExactSimplexBound(j, upper)
+                if (retainSupport || selectedReduced != null) selected += ExactSimplexBound(j, upper)
                 strict = strict || side.strict
             }
-            reduced += big(d)
+            reduced?.add(big(d))
         }
         if (selectedReduced != null) {
             for (i in y.indices) {
@@ -192,7 +192,7 @@ private class FixedReconstructionVerifier(
             }
         }
         if (!ray) value = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        return ReconstructedDual(big(value), reduced, selected.toList(), strict)
+        return ReconstructedDual(big(value), reduced.orEmpty(), selected, strict)
     }
 }
 
@@ -257,8 +257,8 @@ private class BigReconstructionVerifier(
         return ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
     }
 
-    fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {
-        meter.storage((a.m.toLong() + a.size) * 48L)
+    fun dual(multipliers: List<BigFraction>, ray: Boolean, retainSupport: Boolean): ReconstructedDual? {
+        meter.storage((a.m.toLong() + if (retainSupport || a.hasOpenStructuralBounds) a.size else 0) * 48L)
         val y = multipliers.map { from(it) }
         var value = if (ray) from(BigFraction.ZERO) else from(a.constant)
         if (!a.hasOpenStructuralBounds) {
@@ -267,7 +267,7 @@ private class BigReconstructionVerifier(
                 else value = plus(value, times(y[i], from(a.rhs[i])))
             }
         }
-        val reduced = ArrayList<BigFraction>(a.size)
+        val reduced = if (retainSupport || a.hasOpenStructuralBounds) ArrayList<BigFraction>(a.size) else null
         val selected = ArrayList<ExactSimplexBound>()
         var strict = false
         for (j in 0 until a.size) {
@@ -286,10 +286,10 @@ private class BigReconstructionVerifier(
                     if (side.number.value.isZero) meter.step()
                     else value = plus(value, times(d, from(side.number.value)))
                 }
-                selected += ExactSimplexBound(j, upper)
+                if (retainSupport || a.hasOpenStructuralBounds) selected += ExactSimplexBound(j, upper)
                 strict = strict || side.strict
             }
-            reduced += big(d)
+            reduced?.add(if (retainSupport) big(d) else d)
         }
         if (a.hasOpenStructuralBounds) {
             for (i in y.indices) {
@@ -302,11 +302,11 @@ private class BigReconstructionVerifier(
                     if (cited.upper) a.bounds[cited.column].upper else a.bounds[cited.column].lower,
                 )
                 if (side.number.value.isZero) meter.step()
-                else value = plus(value, times(reduced[cited.column], from(side.number.value)))
+                else value = plus(value, times(checkNotNull(reduced)[cited.column], from(side.number.value)))
             }
         }
         if (!ray) value = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        return ReconstructedDual(big(value), reduced, selected.toList(), strict)
+        return ReconstructedDual(big(value), reduced.orEmpty(), selected, strict)
     }
 }
 
@@ -321,7 +321,11 @@ private fun classifyPointRejection(column: Int, structuralColumns: Int, strictEn
         if (column < structuralColumns) LpPointRejection.COLUMN_BOUND else LpPointRejection.LOGICAL_BOUND
     }
 
-private class ReconstructionRun(private val a: ReconstructionAuthority, private val meter: ReconstructionMeter) {
+private class ReconstructionRun(
+    private val a: ReconstructionAuthority,
+    private val meter: ReconstructionMeter,
+    private val retainBoundSupport: Boolean = true,
+) {
     var pointRejection: LpPointRejection? = null
         private set
     var point: ReconstructedPoint? = null
@@ -357,11 +361,12 @@ private class ReconstructionRun(private val a: ReconstructionAuthority, private 
     fun dual(candidate: List<BigFraction>, ray: Boolean, usesBasis: Boolean = false, basis: Basis? = null) {
         meter.phase = if (ray) ReconstructionPhase.RAY else ReconstructionPhase.DUAL
         if (ray) meter.rayChecks++ else meter.dualChecks++
+        val retainSupport = ray || retainBoundSupport
         val checked = try {
-            FixedReconstructionVerifier(a, meter).dual(candidate, ray)
+            FixedReconstructionVerifier(a, meter).dual(candidate, ray, retainSupport)
         } catch (_: ReconstructionOverflow) {
             meter.verificationRestarts++
-            BigReconstructionVerifier(a, meter).dual(candidate, ray)
+            BigReconstructionVerifier(a, meter).dual(candidate, ray, retainSupport)
         } ?: run {
             if (usesBasis) meter.basisDualRejection = meter.dualRejection?.let {
                 it.copy(basic = basis?.status?.get(it.column) == VarStatus.BASIC)
@@ -369,8 +374,11 @@ private class ReconstructionRun(private val a: ReconstructionAuthority, private 
             return
         }
         if (ray && !(checked.value.signum() > 0 || (checked.value.isZero && checked.strict))) return
-        val support = a.support(candidate, checked.selected)
-        meter.storage((candidate.size.toLong() + checked.selected.size) * 32L)
+        val support = if (retainSupport) {
+            a.support(candidate, checked.selected).also {
+                meter.storage((candidate.size.toLong() + checked.selected.size) * 32L)
+            }
+        } else null
         if (ray) {
             val rows = candidate.indices.filter { !candidate[it].isZero }
             // Conflict storage uses RHS below the box minimum, the opposite orientation to this ray.
@@ -384,8 +392,9 @@ private class ReconstructionRun(private val a: ReconstructionAuthority, private 
             conflictSupport = support
             meter.raySuccesses++
         } else {
-            meter.storage(candidate.size.toLong() * 8L)
-            val proof = CertifiedLpBound(checked.value, support = support, dualMultipliers = candidate)
+            if (retainSupport) meter.storage(candidate.size.toLong() * 8L)
+            val proof = CertifiedLpBound(checked.value, support = support,
+                dualMultipliers = candidate.takeIf { retainSupport })
             meter.step()
             meter.dualSuccesses++
             if (bound == null || proof.value > requireNotNull(bound).value) {
@@ -568,6 +577,7 @@ private fun reconstructCandidates(
     goal: ReconstructionGoal = ReconstructionGoal.ATTAINMENT,
     inputObserver: LpCertificationObserver? = null,
     preferBasis: Boolean = false,
+    probeMatrix: ProbeReconstructionMatrix? = null,
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
     val meter = ReconstructionMeter(limits, cancellation)
@@ -584,11 +594,11 @@ private fun reconstructCandidates(
                 throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
             }
             validate(meter)
-            ReconstructionAuthority(model, meter).also { inputComplete = true }
+            ReconstructionAuthority(model, meter, probeMatrix).also { inputComplete = true }
         } finally {
             inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }
-        val current = ReconstructionRun(authority, meter)
+        val current = ReconstructionRun(authority, meter, retainBoundSupport = probeMatrix == null)
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
@@ -1059,6 +1069,21 @@ internal fun certifyLpBoundOnly(
     return checked
 }
 
+internal class CheckedLpProbeBound(val value: BigFraction?, val metrics: ReconstructionMetrics)
+
+internal fun checkLpProbeBound(
+    model: LpModel,
+    duals: DoubleArray,
+    limits: ReconstructionLimits,
+    cancellation: ExecutionControl,
+    basis: Basis?,
+    matrix: ProbeReconstructionMatrix,
+): CheckedLpProbeBound {
+    val checked = certifyLpBoundOnlyWithin(model, duals, limits, cancellation, basis = basis,
+        preferBasis = basis != null, probeMatrix = matrix)
+    return CheckedLpProbeBound(checked.bound?.value, checked.metrics)
+}
+
 private fun certifyLpBoundOnlyWithin(
     model: LpModel,
     duals: DoubleArray,
@@ -1068,6 +1093,7 @@ private fun certifyLpBoundOnlyWithin(
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
     basis: Basis? = null,
     preferBasis: Boolean = false,
+    probeMatrix: ProbeReconstructionMatrix? = null,
 ): ReconstructedCertificate {
     val timer = LpPhaseTimer(observer, LpSolvePhase.BOUND_CERTIFICATE)
     val checked = reconstructCandidates(
@@ -1076,6 +1102,7 @@ private fun certifyLpBoundOnlyWithin(
         goal = ReconstructionGoal.BOUND,
         inputObserver = observer,
         preferBasis = preferBasis,
+        probeMatrix = probeMatrix,
         validate = { meter ->
             meter.poll()
             meter.step(duals.size.toLong())

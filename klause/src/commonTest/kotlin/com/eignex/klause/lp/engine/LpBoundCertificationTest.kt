@@ -306,6 +306,36 @@ class LpBoundCertificationTest {
     }
 
     @Test
+    fun `probe bounds should check the current box when the matrix is shared`() {
+        val parent = assertNotNull(model().exactState)
+        val upper = assertNotNull(parent.probeBound(0, true, 2L, LpProjectionMeter())?.toWorkingModel())
+        val lower = assertNotNull(parent.probeBound(0, false, 3L, LpProjectionMeter())?.toWorkingModel())
+        val matrix = ProbeReconstructionMatrix()
+        val limits = ReconstructionLimits(maxAttempts = 0)
+
+        val upperBound = checkLpProbeBound(upper, doubleArrayOf(0.0), limits, ExecutionControl.Never, null, matrix)
+        val lowerBound = checkLpProbeBound(lower, doubleArrayOf(0.0), limits, ExecutionControl.Never, null, matrix)
+
+        assertEquals(BigFraction.ofLong(-2L), upperBound.value)
+        assertEquals(BigFraction.ofLong(-10L), lowerBound.value)
+    }
+
+    @Test
+    fun `probe readmission should respect a smaller coefficient allowance`() {
+        val source = model(coefficient = 1L shl 30)
+        val matrix = ProbeReconstructionMatrix()
+        val dual = doubleArrayOf(0.0)
+        val wide = checkLpProbeBound(source, dual, ReconstructionLimits(), ExecutionControl.Never, null, matrix)
+
+        val limited = checkLpProbeBound(source, dual, ReconstructionLimits(maxBits = 24),
+            ExecutionControl.Never, null, matrix)
+
+        assertNotNull(wide.value)
+        assertNull(limited.value)
+        assertEquals(ReconstructionDecline.BITS, limited.metrics.decline)
+    }
+
+    @Test
     fun `exhausted reconstruction attempts should withhold a basis derived bound`() {
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER))
 

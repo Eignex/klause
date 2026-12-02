@@ -131,6 +131,7 @@ internal class ReconstructionMeter(
     var basisWork = 0L
     var basisDualRejection: ReconstructionDualRejection? = null
     val spentWork: Long get() = work
+    val observedBits: Int get() = maxBits
 
     @JvmField var work = 0L
     private var allocation = 0L
@@ -218,6 +219,12 @@ internal class ReconstructionMeter(
         storage(48L)
     }
 
+    fun admitRetainedBits(bits: Int) {
+        step()
+        require(bits <= limits.maxBits, ReconstructionDecline.BITS)
+        maxBits = maxOf(maxBits, bits)
+    }
+
     fun snapshot(decline: ReconstructionDecline?) = ReconstructionMetrics(
         attempts, pointChecks, dualChecks, rayChecks, pointSuccesses, dualSuccesses, raySuccesses,
         vectorRestarts, verificationRestarts, work, allocation, maxBits, decline, phase, dualRejection, vectorRejection,
@@ -241,13 +248,35 @@ internal class ReconstructionMeter(
     }
 }
 
+// A probe can verify multiple child boxes against the same immutable coefficient matrix.
+internal class ProbeReconstructionMatrix {
+    private var columns: List<List<Pair<Int, BigFraction>>>? = null
+    private var entries = 0
+    private var bits = 0
+
+    fun admit(matrix: List<List<Pair<Int, BigFraction>>>, meter: ReconstructionMeter): Boolean {
+        if (columns !== matrix) return false
+        meter.require(entries <= meter.limits.maxEntries, ReconstructionDecline.DIMENSION)
+        meter.admitRetainedBits(bits)
+        return true
+    }
+
+    fun remember(matrix: List<List<Pair<Int, BigFraction>>>, entryCount: Int, maximumBits: Int) {
+        columns = matrix
+        entries = entryCount
+        bits = maximumBits
+    }
+}
+
 internal class ReconstructionAuthority private constructor(
     private val state: LpExactState?,
     private val floating: LpModel?,
     val meter: ReconstructionMeter,
+    probeMatrix: ProbeReconstructionMatrix?,
 ) {
-    constructor(model: LpModel, meter: ReconstructionMeter) : this(model.exactState, model, meter)
-    constructor(state: LpExactState, meter: ReconstructionMeter) : this(state, null, meter)
+    constructor(model: LpModel, meter: ReconstructionMeter, probeMatrix: ProbeReconstructionMatrix? = null) :
+        this(model.exactState, model, meter, probeMatrix)
+    constructor(state: LpExactState, meter: ReconstructionMeter) : this(state, null, meter, null)
 
     private val source = state?.model
     val n = source?.n ?: requireNotNull(floating).n
@@ -293,12 +322,15 @@ internal class ReconstructionAuthority private constructor(
                 column.toList()
             }.also { source?.retainReconstructionColumns(it) }
         } else {
-            for (column in retained) {
-                meter.step()
-                for ((_, value) in column) admit(value)
+            if (probeMatrix?.admit(retained, meter) != true) {
+                for (column in retained) {
+                    meter.step()
+                    for ((_, value) in column) admit(value)
+                }
             }
             retained
         }
+        if (entries > 0) probeMatrix?.remember(matrix, entries, meter.observedBits)
         var openStructuralBounds = false
         bounds = List(size) { j ->
             (source?.effectiveBounds(j) ?: requireNotNull(floating).exactBounds(j)).also { b ->
