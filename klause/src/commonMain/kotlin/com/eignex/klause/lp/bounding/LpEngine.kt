@@ -169,6 +169,7 @@ internal class LpEngine(
     private val eagerSourcePreparation: Boolean = false,
     rootPointObserver: LpRootPointObserver? = null,
     private val scopedSearch: Boolean = false,
+    private val scopedWorkTrace: ((String, Long, Long?) -> Unit)? = null,
 ) : AutoCloseable {
     init {
         projections?.requireSource(problem)
@@ -1252,6 +1253,10 @@ internal class LpEngine(
 
     internal fun scopedNodeAllowance(): Long? = if (scopedSearch) nodeWorkAllowance() else null
 
+    internal fun observeScopedWork(phase: String, allowance: Long? = null) {
+        scopedWorkTrace?.invoke(phase, totalSolveWork(), allowance ?: scopedNodeAllowance())
+    }
+
     internal fun nodePreparationWorkBudget(): Long = if (sparseRootWork) {
         retainedRootCumulativeWork().coerceAtLeast(1L)
     } else if (separateNodePreparation) {
@@ -1912,6 +1917,7 @@ internal class LpEngine(
                 null
             }
             nodeWorkStoppedAfterProgress = false
+            observeScopedWork("NODE_START")
             val outcome = lpBoundAndFix(
                 lpRelaxerL,
                 session,
@@ -1925,6 +1931,7 @@ internal class LpEngine(
                 warm = warm,
                 cutsAllowed = cutsAllowed,
             )
+            observeScopedWork("NODE_DONE")
             lpEffortGovernor.observeSolve(pendingSolveOps, outcome.prune,
                 nodeWorkStoppedAfterProgress && outcome.basis == null)
             pendingSolveOps = 0L

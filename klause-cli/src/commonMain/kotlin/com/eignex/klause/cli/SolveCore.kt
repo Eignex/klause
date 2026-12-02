@@ -541,6 +541,8 @@ internal object SolveCore {
 internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): String {
     val who = worker?.let { " $it" }.orEmpty()
     return when (e) {
+        is SearchEvent.ConnectedDiffnQueryTrace ->
+            "[$t ms]$who connected Diffn node ${e.phase} lpOps=${e.cumulative} availableOps=${e.allowance}"
         is SearchEvent.ConnectedDiffnIncumbent ->
             "[$t ms]$who connected Diffn incumbent ${e.exactObjective} axis=${e.axis} rectangles=${e.blockSize}"
         is SearchEvent.BacktrackIncomplete ->

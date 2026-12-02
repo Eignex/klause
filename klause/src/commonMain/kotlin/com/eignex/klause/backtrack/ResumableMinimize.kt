@@ -724,6 +724,9 @@ internal class ResumableMinimize(
                 problem, objective, params.lpParams(), sink, slackContext(), deferred = true,
                 rootPointObserver = params.branchObserver as? LpRootPointObserver,
                 scopedSearch = scopedSearch,
+                scopedWorkTrace = params.onEvent?.takeIf { scopedSearch }?.let { emit ->
+                    { phase, total, allowance -> emit(SearchEvent.ConnectedDiffnQueryTrace(phase, total, allowance)) }
+                },
                 nodeWorkAllowance = {
                     if (scopedSearch) {
                         installationWorkAllowance?.invoke() ?: slice.remainingLpWork(reserveNodes = 1L)
@@ -1443,9 +1446,11 @@ internal class ResumableMinimize(
     private fun firstRunWorkBody(): MinimizeResult.WithSample? {
         rootLayoutPending = false
         if (scopedSearch) {
+            lpEngine.observeScopedWork("LAYOUT_START")
             // The traversal's node LP reads the rebound trail. The source-root primal owners have
             // their own assumptions and allowance, so a private scope has no use for those owners.
             rootLayoutPending = !lpEngine.prepareRootLayout(runEndToken(), runToken(includeSlice = true))
+            lpEngine.observeScopedWork(if (rootLayoutPending) "LAYOUT_PAUSED" else "LAYOUT_DONE")
             return null
         }
         if (initialCandidate == null && pausable && !rebindable && externalShared && restart === NoRestartSchedule) {

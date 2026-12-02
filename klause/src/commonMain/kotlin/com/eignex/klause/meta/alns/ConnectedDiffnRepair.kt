@@ -145,6 +145,7 @@ internal class ConnectedDiffnRepair(
             lpConfig = lp,
             nodeBudget = decisions,
             toleranceCheck = params.toleranceCheck,
+            onEvent = params.onEvent,
         ), deferredPreparation = true)
     }
 

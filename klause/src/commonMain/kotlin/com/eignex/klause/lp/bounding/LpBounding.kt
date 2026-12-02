@@ -136,17 +136,19 @@ internal fun LpEngine.solveNode(
         propagator.resetSolveMetrics()
         if (work == 0L) return null
     }
+    val preparationAllowance = { scopedAllowance().also { observeScopedWork("NUMERICAL_PREP_GRANT", it) } }
+    val queryAllowance = { scopedAllowance().also { observeScopedWork("FLOAT_GRANT", it) } }
     nodeUsesTrail = cpAdapter.currentModel === model
     if (nodeUsesTrail) return propagator.solveFloat(
-        warm, cancellation, continuationWorkAllowance, queryAllowance = scopedAllowance,
-        preparationAllowance = scopedAllowance,
+        warm, cancellation, continuationWorkAllowance, queryAllowance = queryAllowance,
+        preparationAllowance = preparationAllowance,
     )
     model.authoritativeModel()?.let { exact ->
         nodeUsesTrail = true
         cpAdapter.localModel()
         if (!propagator.install(model, exact)) return null
-        return propagator.solveFloat(warm, cancellation, continuationWorkAllowance, queryAllowance = scopedAllowance,
-            preparationAllowance = scopedAllowance)
+        return propagator.solveFloat(warm, cancellation, continuationWorkAllowance, queryAllowance = queryAllowance,
+            preparationAllowance = preparationAllowance)
     }
     noteNodeOverhead(model.extent() * LpNodeOverhead.SETUP)
     if (scopedAllowance() == 0L) return null
@@ -398,7 +400,9 @@ internal fun LpEngine.sparseSafePrune(
             }
         }
     }
-    val relaxation = nodeRelaxation(relaxer, session) ?: return LpNodeOutcome(false, null)
+    val relaxation = nodeRelaxation(relaxer, session)
+    observeScopedWork("NODE_ASSEMBLY_DONE")
+    if (relaxation == null) return LpNodeOutcome(false, null)
     activateCutAttribution(relaxation)
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     if (relaxation.model.n == 0 && relaxation.model.m == 0 && cutPool.size == 0) return LpNodeOutcome(false, null)
