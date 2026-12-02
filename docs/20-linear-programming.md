@@ -440,7 +440,9 @@ guards, including preparation and query allowances at the producer and helper.
 The default screen requires ordering work within the factor cap and total pair
 incidence in rows and columns within eight times the nonzero count. Before
 materializing the portfolio, its integer-linear factor inspection counts declared
-row pairs and nonzeros. A qualifying declared shape can retain an LP worker beyond
+row pairs and nonzeros. The overlap screen can stop once even the most favorable
+remaining rows cannot bring total row pairs within the limit. A qualifying
+declared shape can retain an LP worker beyond
 the dense ceiling. The roster checks the sparse source dimensions, supported row
 forms and hard preparation limits. The worker applies its funded checks when opened. The
 best-bound tree requires dense bounding. The ordinary configuration applies when the ordering size
