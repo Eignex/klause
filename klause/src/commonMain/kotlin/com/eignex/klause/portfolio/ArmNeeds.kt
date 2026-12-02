@@ -9,9 +9,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.SparseSourceRowOverlap
-import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.presolve.binaryChannelLiteral
 import com.eignex.klause.propagation.BakedProblem
@@ -48,7 +46,7 @@ internal class ProblemFacts(
     val binaryEqualityObjective: Boolean = false,
     val extensionalSupports: Boolean = false,
     val construction: WorkerConstructionCost = WorkerConstructionCost(0, 0),
-    val permitsSparseSourceRows: Boolean = false,
+    val defaultSparseCeiling: LpConfig? = null,
     private val observer: ((String, WorkerEligibility) -> Unit)? = null,
     private val relaxation: (LpEmphasis) -> Boolean,
 ) {
@@ -102,11 +100,14 @@ internal class ProblemFacts(
                     row.isLongUnconditional && (row.isIntegerOnly || binaryView)
                 }
             }
+            val defaultSparseCeiling = if (integerLinear && sparseRows?.permitsDefault == true) {
+                lpCeiling.withDefaultSparseAdmission()
+            } else null
             return ProblemFacts(
                 profile,
                 construction = WorkerConstructionCost(problem.numBoolVars.toLong() + problem.numIntVars +
                     problem.numRealVars, problem.factors.size),
-                permitsSparseSourceRows = integerLinear && sparseRows?.permitsDefault == true,
+                defaultSparseCeiling = defaultSparseCeiling,
                 observer = observer,
                 binaryIntegers = binary,
                 binaryEqualityObjective = binaryEquality,
@@ -122,9 +123,9 @@ internal class ProblemFacts(
                             factor.xs.all { problem.rootIntDomain(it).spanOrNull(32L) != null }
                     },
                 relaxation = { emphasis ->
-                    LpAutoConfig.resolve(
-                        problem, LpConfig(emphasis).cappedUnder(lpCeiling), LpPlan(), objective,
-                    ).hasDefaultNumericalSettings().not()
+                    LpAutoConfig.offersPortfolioRelaxation(
+                        problem, LpConfig(emphasis).cappedUnder(defaultSparseCeiling ?: lpCeiling), objective,
+                    )
                 },
             )
         }

@@ -255,7 +255,7 @@ class SparseLpAdmissionTest {
         val (explicit, declined) = admissions
         assertTrue(explicit.admitted)
         assertEquals(1L, declined.metrics["DeclineSourceOverlap"])
-        assertEquals(rowCount.toLong(), declined.work)
+        assertEquals(rowCount.toLong() * (width + 1L), declined.work)
     }
 
     @Test

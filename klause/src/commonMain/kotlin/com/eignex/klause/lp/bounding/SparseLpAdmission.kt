@@ -9,6 +9,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactConstant
@@ -57,10 +58,11 @@ internal fun permitsDefaultSparseShape(problem: Problem): Boolean {
 internal class SparseSourceRowOverlap {
     private var supported = true
     private var entries = 0L
+    private var nonzeros = 0L
     private var rowPairs = 0L
 
     val permitsDefault: Boolean
-        get() = supported && rowPairs <= MAX_SPARSE_PAIR_RATIO * entries
+        get() = supported && rowPairs <= MAX_SPARSE_PAIR_RATIO * nonzeros
 
     fun include(factor: Factor) {
         if (!supported) return
@@ -70,11 +72,19 @@ internal class SparseSourceRowOverlap {
             return
         }
         entries += size
-        rowPairs += sourceRowPairs(size)
+        val nonzeroCount = sourceRowNonzeros(factor)
+        nonzeros += nonzeroCount
+        rowPairs += sourceRowPairs(nonzeroCount)
     }
 }
 
 private fun sourceRowPairs(size: Int): Long = size.toLong() * maxOf(0, size - 1)
+
+private fun sourceRowNonzeros(factor: Factor): Int {
+    val row = factor as? LinearRow ?: return 0
+    val coefficients = (row.constants as IntegerConstants).coefficients
+    return if (coefficients is UnitConsts) row.size else (0 until row.size).count { coefficients.at(it) != 0L }
+}
 
 private fun compactSourceRowSize(factor: Factor): Int = when (factor) {
     is Linear -> if (factor.integerConstants != null && factor.op != LinearOp.NE) factor.vars.size
@@ -102,6 +112,7 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
     val columns = problem.numIntVars.toLong() + problem.numBoolVars + problem.numRealVars
     val rows = problem.factors.size.toLong()
     var entries = 0L
+    var sourceNonzeros = 0L
     var inspected = 0L
     var assemblyWork = 0L
     var sourceFillRisk = 0L
@@ -153,11 +164,16 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
         val size = compactSourceRowSize(factor)
         if (size == UNSUPPORTED_SOURCE_ROW) return decline("Source")
         entries += size
-        sourceFillRisk += sourceRowPairs(size)
+        val exceedsPreparation = entries > MAX_ENTRIES || 32L * (entries + columns + rows) > preparationAllowance
+        if (lowOverlapOnly && exceedsPreparation) return decline("PreparationWork")
+        val nonzeros = if (lowOverlapOnly) {
+            inspected += size
+            sourceRowNonzeros(factor)
+        } else size
+        sourceNonzeros += nonzeros
+        sourceFillRisk += sourceRowPairs(nonzeros)
         if (automatic && sourceFillRisk > MAX_AUTOMATIC_FILL_RISK) return decline("FillRisk")
-        if (entries > MAX_ENTRIES || 32L * (entries + columns + rows) > preparationAllowance) {
-            return decline("PreparationWork")
-        }
+        if (exceedsPreparation) return decline("PreparationWork")
         if ((index + 1) % CONSTRUCTION_BATCH_SIZE == 0) {
             // Additional rows only increase the forecast for this fixed layout shape.
             unaffordableSourcePass()?.let { return it }
@@ -170,7 +186,7 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
     val sourceAssemblyWork = 32L * (entries + rows + columns)
     val sourcePassWork = sparsePassWork(rows, columns, entries, sourceFillRisk)
     if (lowOverlapOnly) {
-        val pairAllowance = MAX_SPARSE_PAIR_RATIO * entries - sourceFillRisk
+        val pairAllowance = MAX_SPARSE_PAIR_RATIO * sourceNonzeros - sourceFillRisk
         if (pairAllowance < 0L) return decline("SourceOverlap")
         val overlapWork = rows + columns + entries
         if (sourceAssemblyWork + overlapWork > preparationAllowance) return decline("PreparationWork")
@@ -233,9 +249,12 @@ private suspend fun SequenceScope<Unit>.sourceColumnPairs(
         }
         charge(1L)
         val row = factor as? LinearRow ?: continue
+        val coefficients = (row.constants as IntegerConstants).coefficients
         for (k in 0 until row.size) {
-            val column = Term.intVar(row.ref(k))
-            columnPairs += 2L * degree[column]++
+            if (coefficients.at(k) != 0L) {
+                val column = Term.intVar(row.ref(k))
+                columnPairs += 2L * degree[column]++
+            }
             if (++termsSinceYield == CONSTRUCTION_BATCH_SIZE) {
                 charge(termsSinceYield.toLong())
                 termsSinceYield = 0

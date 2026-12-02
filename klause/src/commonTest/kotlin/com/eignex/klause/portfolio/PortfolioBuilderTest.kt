@@ -55,13 +55,37 @@ import kotlin.test.assertTrue
 
 class PortfolioBuilderTest {
     @Test
-    fun `the default single-core mixed ceiling should consult a funded sparse root`() {
+    fun `the default portfolio consults a funded sparse root beyond the dense ceiling`() {
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) }, listOf(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
             Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
             Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-        ), settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1_000L)).bake()
+        ), settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1L)).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
+        val workers = PortfolioBuilder.build(problem, scenario, objective)
+
+        try {
+            val worker = workers.first { it.label == "bt/lp-default" }
+            val result = worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256)
+                .last()
+
+            assertEquals(1L, result.stats.lp.sparseTrial["Admitted"])
+        } finally {
+            workers.forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun `the default portfolio consults sparse roots with zero coefficient padding`() {
+        val columns = 12
+        val factors = List(3) { row ->
+            Linear(IntArray(columns) { if (it == row || it == (row + 1) % 3) 1 else 0 },
+                IntArray(columns) { it }, LinearOp.LE, 1)
+        }
+        val problem = Problem(0, columns, Array(columns) { IntDomain(0, 1) }, factors,
+            settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1_000L)).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(columns) { -1L })
         val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
         val workers = PortfolioBuilder.build(problem, scenario, objective)
 

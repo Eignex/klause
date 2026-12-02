@@ -109,9 +109,7 @@ object PortfolioBuilder {
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
         }
-        val plannedScenario = if (facts.permitsSparseSourceRows) {
-            scenario.copy(lpCeiling = scenario.lpCeiling.withDefaultSparseAdmission())
-        } else scenario
+        val plannedScenario = facts.defaultSparseCeiling?.let { scenario.copy(lpCeiling = it) } ?: scenario
         val plan = PortfolioComposition.plan(plannedScenario, facts)
         if (scenario.btPool != null &&
             plan.arms.any { it is BacktrackWorkerConfig && it.label == BacktrackArm.CoreGuided.label } &&

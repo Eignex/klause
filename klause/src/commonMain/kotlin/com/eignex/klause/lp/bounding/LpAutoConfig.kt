@@ -40,6 +40,7 @@ import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.prepareCandidateArcCount
 import com.eignex.klause.lp.relaxation.prepareSchedulingViews
 import com.eignex.klause.lp.rootDomainOf
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
@@ -56,6 +57,7 @@ internal data class LpAdmission(
     val elementIndexes: Set<Int>? = null,
     val sparseTrial: SparseLpAdmission? = null,
     val observation: LpRootAdmissionObservation? = null,
+    val automaticSparseApplicable: Boolean = false,
 )
 
 /**
@@ -111,15 +113,23 @@ object LpAutoConfig {
         return checkNotNull(result)
     }
 
-    internal fun resolve(
+    internal fun offersPortfolioRelaxation(
         problem: Problem,
         config: LpConfig,
-        base: LpPlan,
         objective: LinearObjective?,
-    ): LpPlan {
+    ): Boolean {
+        val inspectSparse = config.requiresLowOverlap &&
+            (problem as? BakedProblem)?.factorProjections?.builtInRelaxation != false
+        var offersSparse = false
+        val observe: ((LpAdmission) -> Unit)? = if (inspectSparse) {
+            { offersSparse = it.automaticSparseApplicable }
+        } else null
         var result: LpPlan? = null
-        sequence<Unit> { result = prepare(problem, config, base, objective) }.forEach { }
-        return checkNotNull(result)
+        sequence<Unit> {
+            result = prepare(problem, config, LpPlan(), objective, allowAutomaticSparse = inspectSparse,
+                deferAutomaticSparse = inspectSparse, observe = observe)
+        }.forEach { }
+        return offersSparse || !checkNotNull(result).hasDefaultNumericalSettings()
     }
 
     internal fun admission(problem: Problem, config: LpConfig, base: LpPlan): LpAdmission {
@@ -140,6 +150,7 @@ object LpAutoConfig {
         sourcePreparation: LpSourcePreparation = config.sourcePreparation ?: base.sourcePreparation,
         allowAutomaticSparse: Boolean = false,
         captureSparseAdmission: Boolean = false,
+        deferAutomaticSparse: Boolean = false,
         observe: ((LpAdmission) -> Unit)? = null,
     ): LpPlan {
         var visits = 0
@@ -384,13 +395,13 @@ object LpAutoConfig {
             sparseGuard(trace, true, 14, config.overrides.none { (technique, enabled) ->
                 enabled && technique.timing == LpTiming.EXHAUSTIVE
             })
-        val sparse = if (sparseGuard(trace, false, 0, true) &&
+        val sparseApplicable = sparseGuard(trace, false, 0, true) &&
             sparseGuard(trace, false, 1, sparsePermitted) &&
             sparseGuard(trace, false, 2, !base.bounding) &&
             sparseGuard(trace, false, 3, explicitSparse || automaticSparse) &&
             sparseGuard(trace, false, 4, structApplicable) &&
             sparseGuard(trace, false, 5, config.resolved(LpTechnique.BOUNDING))
-        ) {
+        val sparse = if (sparseApplicable && !(automaticSparse && deferAutomaticSparse)) {
             if (sparseTrialAllowed) prepareSparseLpAdmission(problem, objective, cancellation,
                 minOf(sparseTrialWork, base.rootMaxWork.takeIf { it > 0L } ?: SPARSE_LP_MAX_WORK).also {
                     trace?.helperPreparationWork = it
@@ -425,7 +436,8 @@ object LpAutoConfig {
             if (base.element) null else selection.elementIndexes.toSet(), sparse,
             trace?.snapshot(config.emphasis, sparseOverride, sparsePermitted, automaticSparse,
                 rows, baseCols, cells, baseCap, ceilingCap, structApplicable, sparseTrialAllowed,
-                sparseTrialQueryWork, sparseTrialWork, plan, sparse?.metrics.orEmpty())))
+                sparseTrialQueryWork, sparseTrialWork, plan, sparse?.metrics.orEmpty()),
+            automaticSparseApplicable = automaticSparse && sparseApplicable))
         return plan
     }
 
