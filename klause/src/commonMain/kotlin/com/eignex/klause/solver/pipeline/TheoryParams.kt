@@ -123,6 +123,7 @@ data class TheoryParams(
     val sourceRefutationCenterStep: Boolean = false,
     /** Admission and consumption of integer branching advice in numerical optimization. */
     val sourceReliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
+    internal val sourceReliabilityCheckedPairs: Boolean = false,
 ) {
     init {
         require(!sourceRefutationResolution) { "source-refutation-resolution has been removed" }
