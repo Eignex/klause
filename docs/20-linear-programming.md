@@ -542,14 +542,16 @@ An empty pruning window backs off those queries, and a pruning probe restores
 their normal cadence. A tighter incumbent cutoff or replacement owner opens
 a fresh window. Node work accounting and query allowances also apply to the probes.
 
-Automatic retained-component queries below the root share a per-worker offer
-budget. The initial allowance covers the ordinary numerical warmup. A further
-offer is earned after 256 finite node LP checks and unused offers accumulate up
-to the initial allowance. This limits repeated consultations even when cheap
-child solves and frequent refutations keep numerical funding available. A
-stable retained layout can defer before assembly. Other layouts check after
-preparation identifies the numerical owner, charging that preparation while
-leaving shared and monolithic queries eligible under their usual policy. A
+Automatic retained-component base consultations below the root share a
+per-worker offer budget. The initial allowance covers the ordinary numerical
+warmup. A further offer is earned after 256 finite node LP checks and unused
+offers accumulate up to the initial allowance. This limits repeated
+consultations even when cheap child solves and frequent refutations keep
+numerical funding available. A stable numerical layout can defer before
+assembly. Other layouts check after preparation identifies the numerical owner
+and charge that preparation. The budget governs base consultations. Associated
+cut re-solves use the consultation's ordinary work accounting. Strict-source
+checks, shared queries and monolithic queries follow their ordinary policy. A
 deferred offer supplies no pruning or solve outcome.
 
 Finite node bounding retains one numerical owner per admitted row-coupled block.

@@ -1208,14 +1208,14 @@ internal class LpEngine(
         session.decisionLevel > 0 && automaticComponentReuse &&
             !params.lpPlan.componentOwnership && !params.lpPlan.realResidual
 
-    internal fun componentOfferFor(session: PropagationSession): (() -> Boolean)? {
+    internal fun componentOfferFor(session: PropagationSession, strictSourceCheck: Boolean): (() -> Boolean)? {
         componentQueryDeferred = false
-        return claimComponentOffer.takeIf { fundsComponentOffers(session) }
+        return claimComponentOffer.takeIf { !strictSourceCheck && fundsComponentOffers(session) }
     }
 
     private fun shouldRunComponentNode(session: PropagationSession, cutoff: Double): Boolean {
         val owner = automaticNodeComponentOwner(session)
-        if (owner != null && session.decisionLevel > 0 && !componentOffers.available) {
+        if (owner != null && numericalDeductions && session.decisionLevel > 0 && !componentOffers.available) {
             sink.lp.observeComponentQueryDeferral(afterPreparation = false)
             return false
         }

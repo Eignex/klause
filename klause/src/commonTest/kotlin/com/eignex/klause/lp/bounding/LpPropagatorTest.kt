@@ -224,6 +224,44 @@ class LpPropagatorTest {
     }
 
     @Test
+    fun `a deferred component offer does not repeat the preceding numerical work`() {
+        val problem = Problem(0, 4, Array(4) { IntDomain(0, 5) }, listOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
+        ))
+        val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = LongArray(4) { 1L }))
+            .build(PropagationSession(problem))
+        LpPropagator(object : LpSearchPolicy {},
+            effort = { LpEffortProfile(work = 100_000L, componentSplit = true) },
+            onPreparation = {},
+        ).use { lp ->
+            assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
+            assertNotNull(lp.solveFloat()?.second)
+            assertTrue(lp.lastMetrics.workOps > 0L)
+
+            assertNull(lp.solveFloat(componentOffer = { false }))
+            assertEquals(0L, lp.lastMetrics.workOps)
+        }
+    }
+
+    @Test
+    fun `a monolithic fallback remains eligible with a spent component offer`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
+        val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L)))
+            .build(PropagationSession(problem))
+        LpPropagator(object : LpSearchPolicy {},
+            effort = { LpEffortProfile(work = 100_000L, componentSplit = true) },
+            onPreparation = {},
+        ).use { lp ->
+            assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
+
+            val result = lp.solveFloat(componentOffer = { false })
+
+            assertNotNull(result?.second)
+        }
+    }
+
+    @Test
     fun `declined source preparation should report its spent work`() {
         val problem = Problem(0, 8, Array(8) { IntDomain(0, 3) }, arrayOf(
             Linear(IntArray(8) { 1 }, IntArray(8) { it }, LinearOp.GE, 1),

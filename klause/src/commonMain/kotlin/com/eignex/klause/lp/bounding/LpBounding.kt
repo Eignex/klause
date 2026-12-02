@@ -430,15 +430,15 @@ internal fun LpEngine.sparseSafePrune(
             spread.rowRatio,
         )
     }
-    if (!numericalDeductions && model.rowStrict.any { it }) {
-        strictSourcePrune(relaxation, session, bound, sink, cancellation, learn)?.let {
-            sink.lp.observeSolve()
-            return it
-        }
+    val strictSourceCheck = !numericalDeductions && model.rowStrict.any { it }
+    if (strictSourceCheck) {
+        sink.lp.observeSolve()
+        strictSourcePrune(relaxation, session, bound, sink, cancellation, learn)?.let { return it }
     }
-    val attempted = solveNode(model, warm, cancellation, componentOffer = componentOfferFor(session))
+    val attempted = solveNode(model, warm, cancellation,
+        componentOffer = componentOfferFor(session, strictSourceCheck))
     if (componentQueryDeferred) return LpNodeOutcome(false, null, componentDeferred = true)
-    sink.lp.observeSolve()
+    if (!strictSourceCheck) sink.lp.observeSolve()
     if (attempted == null) {
         sink.lp.observeEngineCost(LpRoute.NODE, propagator.lastMetrics)
         noteSolveOps(propagator.lastMetrics.workOps)
