@@ -170,10 +170,19 @@ internal class LpScopedSolver(
         }
         // Empty scopes all retain the same assertion prefix and numerical model.
         onPush()
-        if (!edit(token) { it.pushToDepth(targetDepth, token, onPush) }) return false
-        editAttempts += added - 1L
-        editSuccesses += added - 1L
-        return true
+        var additionalAttempts = 0L
+        return try {
+            val advanced = edit(token) { trail ->
+                trail.pushToDepth(targetDepth, token) {
+                    onPush()
+                    additionalAttempts++
+                }
+            }
+            if (advanced) editSuccesses += additionalAttempts
+            advanced
+        } finally {
+            editAttempts += additionalAttempts
+        }
     }
 
     fun assertBound(

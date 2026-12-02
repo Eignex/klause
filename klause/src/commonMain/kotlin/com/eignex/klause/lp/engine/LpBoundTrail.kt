@@ -37,7 +37,7 @@ internal class LpBoundTrail(initial: LpExactState) {
         marks.add(mark)
         while (marks.size < targetDepth) {
             onAdditionalPush()
-            if (token()) return false
+            if (token.admission?.exhausted == true || token()) return false
             marks.add(mark)
         }
         return commit(snapshot(scopes = marks), token)
