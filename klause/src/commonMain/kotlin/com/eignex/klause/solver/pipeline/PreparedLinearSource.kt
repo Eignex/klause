@@ -56,6 +56,9 @@ internal fun prepareLinearSource(
     val semantics = source.semantics.effective
     val tolerance = semantics.feasibilityTolerance
     val explicitWorking = if (request.linearToleranceEnvelope) {
+        require(semantics.format == SourceFormat.MPS && tolerance != null) {
+            "linear tolerance envelopes require an MPS source"
+        }
         source.absoluteToleranceEnvelope(stop) ?: return interrupted()
     } else null
     val numerical = tolerance?.isExact == false
@@ -63,12 +66,12 @@ internal fun prepareLinearSource(
     val covers = !numerical || qualification?.verify() == true
     val acceptedBound = if (covers || source.objective == null) null else qualification?.objectiveBound()
     if (stop()) return interrupted()
-    // Integer propagation uses exact rows. A binary64 equality can need its source slack even over integer points.
-    val integerMpsEnvelope = !covers && tolerance?.relative == SemanticRational.ZERO &&
-        semantics.format == SourceFormat.MPS && semantics.numericAuthority == NumericAuthority.BINARY64_LITERALS &&
-        source.variableValues.all { it.integer }
-    val envelope = numerical && (explicitWorking != null || integerMpsEnvelope)
-    val working = explicitWorking ?: if (integerMpsEnvelope) {
+    val binary64Mps = semantics.format == SourceFormat.MPS &&
+        semantics.numericAuthority == NumericAuthority.BINARY64_LITERALS
+    val integerEnvelope = !covers && tolerance.relative == SemanticRational.ZERO &&
+        (source.hasTypedIntegerRows || (binary64Mps && source.variableValues.all { it.integer }))
+    val envelope = numerical && (explicitWorking != null || integerEnvelope)
+    val working = explicitWorking ?: if (integerEnvelope) {
         source.absoluteToleranceEnvelope(stop) ?: return interrupted()
     } else source
     val lowered = lowerLinearSource(working, request.source.settings, numerical && !envelope, stop)
@@ -77,7 +80,7 @@ internal fun prepareLinearSource(
         lowered.columns, lowered.sourceIntegerCoordinates, lowered.sourceRealCoordinates, false, false,
         lowered.objectiveScale, lowered.constraintFactorCount)
     val objective = view.objective?.toLinearObjective()
-    val supported = view.model.finiteRowsSupported(integerMpsEnvelope)
+    val supported = view.model.finiteRowsSupported(integerEnvelope)
     val mayRefute = !numerical && request.engine != FiniteEngine.LOCAL_SEARCH && request.engine != FiniteEngine.ALNS
     val model = if (!supported && mayRefute) {
         view.model.withFactors(view.model.factors.take(view.constraintFactorCount))
@@ -105,6 +108,9 @@ internal fun prepareLinearSource(
     if (stop()) return interrupted()
     return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
 }
+
+internal val LinearSourceProblem.hasTypedIntegerRows: Boolean
+    get() = semantics.effective.floats != null && variableValues.all { it.integer }
 
 private fun PreparedLinearSource.bind(route: SourceProblemRoute): SourceProblemRoute {
     fun bound(plan: PreparedSourcePlan): PreparedSourcePlan =

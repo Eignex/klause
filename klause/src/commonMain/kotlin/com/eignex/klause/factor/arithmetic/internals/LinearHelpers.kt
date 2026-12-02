@@ -544,6 +544,37 @@ internal fun propagateLinearBounds(
     )
 }
 
+internal fun propagateWordSafeLinearUpperBound(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    bound: Long,
+    extraLit: Int,
+    includeExtraLit: Boolean,
+): Boolean {
+    var minimum = 0L
+    var widestTerm = 0L
+    for (index in vars.indices) {
+        state.work++
+        val domain = state.intDomains[vars[index]]
+        val coefficient = coeffs[index]
+        val first = coefficient * domain.min
+        val second = coefficient * domain.max
+        val lower = minOf(first, second)
+        minimum += lower
+        widestTerm = maxOf(widestTerm, maxOf(first, second) - lower)
+    }
+    if (minimum > bound) return false
+    if (!subOverflows(bound, minimum) && bound - minimum >= widestTerm) {
+        state.work += vars.size
+        return true
+    }
+    return tightenLinearTerms(
+        state, coeffs, vars, LinearOp.LE, bound, minimum, sumHi = 0L, loOverflow = false, hiOverflow = false,
+        extraLit = extraLit, includeExtraLit = includeExtraLit, factorId = -1,
+    )
+}
+
 // The `≠` pass and the bound-tightening pass are their own methods so each compiles apart from the summing loop: in one
 // body every loop entered on-stack recompiled the whole of it.
 @Suppress("LongParameterList")

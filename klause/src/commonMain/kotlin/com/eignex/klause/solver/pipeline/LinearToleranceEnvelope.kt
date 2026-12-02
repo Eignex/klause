@@ -4,16 +4,12 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
 internal fun LinearSourceProblem.absoluteToleranceEnvelope(stop: ExecutionControl): LinearSourceProblem? {
-    val policy = semantics.effective.feasibilityTolerance
-    require(semantics.effective.format == SourceFormat.MPS && policy != null) {
-        "linear tolerance envelopes require an MPS source"
-    }
+    val policy = requireNotNull(semantics.effective.feasibilityTolerance)
     require(policy.relative == SemanticRational.ZERO) {
         "linear tolerance envelopes require zero relative feasibility tolerance"
     }
