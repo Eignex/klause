@@ -1492,25 +1492,7 @@ internal class RevisedSimplex(
         // A kept factorization implies the basis it factorizes is still seated, so that is the warmest
         // start there is; a warm basis alone still pays for a factorization.
         observations.warmStarted = if (reset) kept else observations.warmStarted || kept
-        // A warm basis can be singular; the slack cold start never is.
-        if (!kept) {
-            artificialBounds.clear()
-            if (warm == null) {
-                coldStart()
-            } else {
-                if (!tryWarmStart(warm)) coldStart() else observations.warmStarted = true
-            }
-            if (refactorize(
-                    if (observations.warmStarted) LpRefactorReason.WARM_START else LpRefactorReason.INITIAL,
-                ) == SimplexBasisRefactor.FAILED
-            ) {
-                if (repairStop != null || factorCopyFailed) return null
-                // The warm basis factorized singular, so the solve runs from the slack start after all.
-                coldStart()
-                observations.warmStarted = false
-                if (refactorize(LpRefactorReason.SINGULAR_RECOVERY) == SimplexBasisRefactor.FAILED) return null
-            }
-        }
+        if (!kept && !prepareDualStartingBasis(warm)) return null
         val seeded = pendingProbeValues && hasImportedFactors
         if (seeded) kept = true
         pendingProbeValues = false
@@ -1583,12 +1565,7 @@ internal class RevisedSimplex(
             null
         }
         val beta = dualBeta
-        // Cached basic values were seated on the real bounds, which an artificial seat does not match.
-        val useCached = kept && model.exactState != null && !artificialBounds.active && basicValueCache.restore(
-            model, numerical, status, beta, workspace, work, colPtr,
-            accumulate = { rhs, delta, column -> sparseAxpy(rhs, delta, column) },
-            solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
-        )
+        val useCached = kept && restoreDualBasicValues(beta)
         hasImportedParentValues = seeded && useCached
         return when (dualPhase.run(
             model, numerical, enforced, progress, finiteLower, finiteUpper, rowCols, rowVals, useCached,
@@ -1616,6 +1593,28 @@ internal class RevisedSimplex(
                 checkNotNull(dualPhase.termination), if (dualPhase.publishStoppedBound) boundOnly(beta) else null,
             )
         }
+    }
+
+    private fun prepareDualStartingBasis(warm: Basis?): Boolean {
+        artificialBounds.clear()
+        if (warm != null && tryWarmStart(warm)) observations.warmStarted = true else coldStart()
+        val reason = if (observations.warmStarted) LpRefactorReason.WARM_START else LpRefactorReason.INITIAL
+        if (refactorize(reason) != SimplexBasisRefactor.FAILED) return true
+        if (repairStop != null || factorCopyFailed) return false
+        // A singular warm start can fall back to the slack basis.
+        coldStart()
+        observations.warmStarted = false
+        return refactorize(LpRefactorReason.SINGULAR_RECOVERY) != SimplexBasisRefactor.FAILED
+    }
+
+    private fun restoreDualBasicValues(beta: DoubleArray): Boolean {
+        // Cached basic values were seated on the real bounds, which an artificial seat does not match.
+        if (model.exactState == null || artificialBounds.active) return false
+        return basicValueCache.restore(
+            model, numerical, status, beta, workspace, work, colPtr,
+            accumulate = { rhs, delta, column -> sparseAxpy(rhs, delta, column) },
+            solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
+        )
     }
 
     @Suppress("ReturnCount")
