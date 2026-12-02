@@ -2,6 +2,7 @@ package com.eignex.klause.simplex.basis
 
 import com.eignex.klause.util.SparseSlices
 import com.eignex.koblas.SparseMatrix
+import com.eignex.koblas.transpose
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntDoubleMap
@@ -288,8 +289,8 @@ private class LuConstruction(
         val symbolic = SymbolicLu(rowOrder, columnOrder)
         val l = lower.matrix(n, symbolic.rowPosition, null)
         val u = upper.matrix(n, null, symbolic.columnPosition)
-        val lt = lower.matrix(n, symbolic.rowPosition, null, transpose = true)
-        val ut = upper.matrix(n, null, symbolic.columnPosition, transpose = true)
+        val lt = l.transpose()
+        val ut = u.transpose()
         return LuAttemptResult.Built(LuFactors(basisColumns, unitRows, symbolic, l, u, lt, ut), work())
     }
 
@@ -567,15 +568,9 @@ private class LuEntries {
         columns.add(column)
     }
 
-    fun matrix(n: Int, rowMap: IntArray?, columnMap: IntArray?, transpose: Boolean = false): SparseMatrix {
+    fun matrix(n: Int, rowMap: IntArray?, columnMap: IntArray?): SparseMatrix {
         val row = IntArray(size) { rowMap?.get(rows[it]) ?: rows[it] }
         val column = IntArray(size) { columnMap?.get(columns[it]) ?: columns[it] }
-        return SparseMatrix.ofTriplets(
-            n,
-            n,
-            if (transpose) column else row,
-            if (transpose) row else column,
-            values.copyOf(size),
-        )
+        return SparseMatrix.ofTriplets(n, n, row, column, values.copyOf(size))
     }
 }
