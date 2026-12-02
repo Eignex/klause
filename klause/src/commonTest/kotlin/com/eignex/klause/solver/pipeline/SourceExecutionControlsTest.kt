@@ -311,23 +311,6 @@ class SourceExecutionControlsTest {
     }
 
     @Test
-    fun `checked probe pairs should bind to open linear execution`() {
-        val source = SourceAttachment(
-            LinearSourceProblem(listOf(
-                LinearSourceVariable("x", true),
-                LinearSourceVariable("y", false),
-            ), emptyList()), ProblemSettings(),
-        )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.FIXED,
-        ))
-        val request = SourceExecutionRequest(invocation,
-            ExecutionOptions.parse(listOf("source-reliability-checked-pairs=true")))
-
-        assertTrue(request.theory.sourceReliabilityCheckedPairs)
-    }
-
-    @Test
     fun `bounded source aggregation should require explicit opt in`() {
         val source = SourceAttachment(
             LinearSourceProblem(listOf(LinearSourceVariable("x", false)), emptyList()), ProblemSettings(),

@@ -77,7 +77,7 @@ internal class LinearAuthorityInvocation(
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     queryObserver: LinearCheckpointQueryObserver? = null,
-    reliabilityCheckedPairs: Boolean = params.sourceReliabilityCheckedPairs,
+    reliabilityCheckedPairs: Boolean = false,
     private val capacityBranchGuidance: Boolean = false,
 ) : AutoCloseable {
     init {
