@@ -421,6 +421,32 @@ class LpEngineTest {
     }
 
     @Test
+    fun `an overdrawn retained root with a basis funds a child during ordinary credit debt`() {
+        val problem = independentCycles()
+        val sink = SolveStatsSink("overdrawn-solved-root")
+        val params = LpParams(
+            lpPlan = LpPlan(bounding = true, probe = false, cuts = false,
+                rootCutHarvest = false, boundMaxOpsPerNode = 1L),
+        ).withComponentReuseWorkHorizon(100_000_000L)
+        LpEngine(problem, LinearObjective(intCoefficients = LongArray(32) { 1L }), params, sink,
+            LpSolveContext(ProductionLpEngineFactory, numericalDeductions = true),
+            nodeWorkAllowance = { 1_000_000L }).use { engine ->
+            val cp = CpSearchComponent(PropagationSession(problem))
+            engine.cpAdapter.attach(cp.session, feasibility = false)
+            val shared = SearchSession(listOf(cp, engine.propagator))
+            shared.initialize()
+            assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
+            assertNotNull(engine.propagator.componentOwnerIdentity)
+            assertEquals(1.0, sink.snapshot().lp.nodePasses.sum)
+            shared.push(SearchDecision.IntAtLeast(0, 1L))
+
+            assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
+
+            assertEquals(2.0, sink.snapshot().lp.nodePasses.sum)
+        }
+    }
+
+    @Test
     fun `linear bound should release branch costs when first read after a backtrack`() {
         val problem = Problem(2, 1, arrayOf(IntDomain(0, 1)), emptyArray())
         val session = PropagationSession(problem)
