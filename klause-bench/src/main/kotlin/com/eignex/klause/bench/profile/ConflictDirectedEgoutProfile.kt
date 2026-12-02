@@ -73,11 +73,20 @@ internal object ConflictDirectedEgoutProfile {
     private val cutoff = BigFraction.of(bigIntOf(2553121107218655L), bigIntOf(4398046511104L))
     private val aspiration = BigFraction.of(bigIntOf(5105731590215866269L), bigIntOf(8796093022208000L))
 
+    private enum class Strategy(val label: String) {
+        Traversal("full-radius"), Refutation("conflict-directed"),
+        Nearest("bound-directed"), Predicted("predicted-objective"),
+    }
+
     @JvmStatic
     fun main(args: Array<String>) {
-        require(args.size in 1..2 && args[0].matches(Regex("[01]{55}")) &&
-            (args.size == 1 || args[1] == "objective-bound"))
-        val objectiveBound = args.size == 2
+        require(args.size in 1..2 && args[0].matches(Regex("[01]{55}")))
+        val arms = when (args.getOrNull(1)) {
+            null -> listOf(Strategy.Traversal, Strategy.Refutation)
+            "objective-bound" -> listOf(Strategy.Traversal, Strategy.Nearest)
+            "predicted-objective" -> listOf(Strategy.Nearest, Strategy.Predicted)
+            else -> error("unknown replay strategy")
+        }
         configureLabPaths()
         val out = File(requireNotNull(System.getenv("OUT"))).apply { mkdirs() }
         val stop = ExecutionControl.after(30.seconds)
@@ -143,17 +152,17 @@ internal object ConflictDirectedEgoutProfile {
         val originalCheck = requireNotNull(invocation.linearSource).incumbentCompletionCheck(prepared.sourceMapping)
         out.resolve("arms.jsonl").bufferedWriter().use { report ->
             for (repeat in 0..1) {
-                for (conflict in (if (repeat == 0) listOf(false, true) else listOf(true, false))) {
+                for (strategy in (if (repeat == 0) arms else arms.reversed())) {
                     val trial = Trial(target, request.theory, integer.toSet(), hamming, stop,
                         originalCheck, prepared.reconstruct)
-                    report.appendLine(trial.run(repeat, conflict, objectiveBound = objectiveBound))
+                    report.appendLine(trial.run(repeat, strategy))
                     report.flush()
                 }
             }
         }
         val oracle = Trial(target, request.theory, integer.toSet(), hamming, stop,
             originalCheck, prepared.reconstruct)
-        out.resolve("positive-control.json").writeText(oracle.run(0, conflicts = true, suppliedPose = args[0]))
+        out.resolve("positive-control.json").writeText(oracle.run(0, Strategy.Refutation, suppliedPose = args[0]))
     }
 
     private class Trial(
@@ -180,6 +189,9 @@ internal object ConflictDirectedEgoutProfile {
             row.guards.isEmpty() && row.integerPins.isEmpty() &&
                 row.inequality.coefficients.keys.all { it.kind == SourceCoordinate.Kind.Integer }
         }.toMutableMap()
+        private val estimates = linkedMapOf<String, SourcePremise>()
+        private val estimateCoordinate = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
+        private var leastEstimate: BigFraction? = null
         private val base = SourceProofContext(
             target.scope.copy(revision = target.scope.revision.copy(identity = SOURCE_SHA + "/recourse")),
             target.coordinates, target.premises - "proximity-target", target.objective, target.objectiveConstant,
@@ -191,30 +203,19 @@ internal object ConflictDirectedEgoutProfile {
         private var masterTurns = 0
         private var traversalTurns = 0
 
-        fun run(
-            repeat: Int,
-            conflicts: Boolean,
-            suppliedPose: String? = null,
-            objectiveBound: Boolean = false,
-        ): String {
+        fun run(repeat: Int, strategy: Strategy, suppliedPose: String? = null): String {
             val started = System.nanoTime()
-            val arm = when {
-                suppliedPose != null -> "positive-control"
-                conflicts && objectiveBound -> "bound-directed"
-                conflicts -> "conflict-directed"
-                else -> "full-radius"
-            }
             funding.grant(funding.remainingWork)
             LinearAuthority(budget, retainLp = true).use { authority ->
-                if (conflicts) {
-                    recover(authority, suppliedPose, objectiveBound)
-                } else {
+                if (strategy == Strategy.Traversal) {
                     search(target, authority)?.let { sample -> accept(target, sample) }
+                } else {
+                    recover(authority, suppliedPose, strategy)
                 }
             }
             return buildJsonObject {
                 put("repeat", repeat)
-                put("arm", arm)
+                put("arm", if (suppliedPose == null) strategy.label else "positive-control")
                 put("disposition", disposition)
                 put("checkedObjective", value?.toString())
                 put("pose", witness?.ints?.joinToString(""))
@@ -239,7 +240,8 @@ internal object ConflictDirectedEgoutProfile {
             }.toString()
         }
 
-        private fun recover(authority: LinearAuthority, suppliedPose: String?, objectiveBound: Boolean) {
+        private fun recover(authority: LinearAuthority, suppliedPose: String?, strategy: Strategy) {
+            val objectiveBound = strategy != Strategy.Refutation
             var pose = suppliedPose ?: CENTER
             val maximum = if (suppliedPose == null) MAX_POSES else 1
             repeat(maximum) { round ->
@@ -268,14 +270,36 @@ internal object ConflictDirectedEgoutProfile {
                 poseReceipts += "$pose:checked-projection:$certificate:${cut.supportSize}"
                 nextRows["feedback/$round"] = SourcePremise(cut)
                 if (round + 1 == maximum || checking()) return
-                val master = SourceProofContext(
-                    SourceScope(SourceRevision("$SOURCE_SHA/master/$round", target.scope.revision.semantics),
-                        objective = SourceObjective("hamming", ObjectiveSense.MINIMIZE)),
-                    binary, nextRows, hamming,
-                )
-                val choice = search(master, null) ?: return
+                if (strategy == Strategy.Predicted && proof?.derivation is LinearPinnedObjective) estimate(round, cut)
+                val ranked = strategy == Strategy.Predicted && leastEstimate != null
+                val choice = search(master(round, ranked), null, seekBetter = ranked) ?: return
                 pose = choice.ints.joinToString("")
             }
+        }
+
+        private fun estimate(round: Int, cut: SourceInequality) {
+            val coefficients = cut.coefficients
+            budget.observe(preparation = 16L * (coefficients.size + 1))
+            funding.charge(0, 256L * (coefficients.size + 1))
+            val intercept = cut.rhs - aspiration
+            val lower = coefficients.values.fold(intercept.negated()) { sum, coefficient ->
+                if (coefficient < BigFraction.ZERO) sum + coefficient else sum
+            }
+            leastEstimate = leastEstimate?.takeIf { it >= lower } ?: lower
+            estimates["estimate/$round"] = SourcePremise(SourceInequality(
+                coefficients + (estimateCoordinate to BigFraction.MINUS_ONE), intercept,
+            ))
+        }
+
+        private fun master(round: Int, ranked: Boolean): SourceProofContext {
+            val objective = if (ranked) mapOf(estimateCoordinate to BigFraction.ONE) else hamming
+            val scope = SourceScope(SourceRevision("$SOURCE_SHA/master/$round", target.scope.revision.semantics),
+                objective = SourceObjective(if (ranked) "predicted-objective" else "hamming", ObjectiveSense.MINIMIZE))
+            if (!ranked) return SourceProofContext(scope, binary, nextRows, objective)
+            val condition = SourceCondition(lower = mapOf(estimateCoordinate to requireNotNull(leastEstimate)),
+                upper = mapOf(estimateCoordinate to aspiration))
+            return SourceProofContext(scope.copy(condition = condition), binary + estimateCoordinate,
+                nextRows + estimates, objective)
         }
 
         private fun checkPose(authority: LinearAuthority, pinned: SourceProofContext): LinearAuthorityResult {
@@ -287,23 +311,27 @@ internal object ConflictDirectedEgoutProfile {
             return result
         }
 
-        private fun search(query: SourceProofContext, authority: LinearAuthority?): Sample? {
+        private fun search(
+            query: SourceProofContext, authority: LinearAuthority?, seekBetter: Boolean = false,
+        ): Sample? {
             LinearAuthorityInvocation(query, settings, borrowedAuthority = authority, boundOrdered = true,
                 guidance = true, funding = funding, cuts = false, useSourceGap = false).use { search ->
                 var sample: Sample? = null
+                val receive: (Sample, BigFraction) -> Unit = { point, _ -> sample = point }
+                val completed = ExecutionControl { !seekBetter && sample != null }
                 var remaining = 12
                 while (remaining-- > 0) {
                     if (checking()) break
                     if (authority == null) masterTurns++ else traversalTurns++
-                    val done = search.runSlice(ExecutionControl { sample != null }, 10L, 64L) { point, _ ->
-                        sample = point
-                    }
-                    sample?.let { return it }
+                    val done = search.runSlice(completed, 10L, 64L, receive)
+                    if (!seekBetter) sample?.let { return it }
                     if (done != null) {
+                        sample?.let { return it }
                         disposition = "search-${done.reason}"
                         return null
                     }
                 }
+                sample?.let { return it }
                 disposition = if (checking()) "grant-or-time" else "consultation-limit"
                 return null
             }
