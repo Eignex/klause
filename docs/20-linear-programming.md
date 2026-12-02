@@ -578,13 +578,13 @@ An exact fallback retains its query's checked cut recipe and selected mask. A ch
 guidance bound survives a weaker exact fallback with its supporting cut families;
 only a stronger checked replacement changes that attribution.
 
-An opt-in absolute-tolerance envelope prepares MPS declarations and each stated row
-side widened by the captured absolute feasibility slack before lowering and separation.
+The MPS absolute-tolerance envelope prepares declarations and each stated row side
+widened by the captured absolute feasibility slack before lowering and separation.
 It preserves missing sides, exact integrality, indicator activation and the original
 objective. Relative feasibility tolerance is unsupported. Its working model requires
 exact deductions and exact leaf completion, so no second band enlarges the accepted set.
 Ordinary backtracking uses the numerical source's declared objective gap over those exact working bounds.
-Source publication still checks the original decimal source. Bound metadata identifies
+Source publication checks the captured source numbers. Bound metadata identifies
 the accepted-set envelope separately from nominal-source bounds; neither establishes
 independent proof validation. Exact source requests retain their original model.
 

@@ -115,9 +115,11 @@ binary64 numbers as exact dyadic rationals, including when a binary64 product or
 sum would overflow. Rows
 permit `max(absolute, relative * max(abs(bound), sum(abs(a(i) * x(i)))))` and
 column bounds `max(absolute, relative * abs(bound))`; integrality stays exact.
-The opt-in absolute-tolerance envelope states those widened sides as exact rational
-rows before source separation. It requires zero relative tolerance, retains open
-sides and indicators, and uses exact completion without adding another slack.
+For binary64 MPS with only integer columns, source preparation widens the working
+rows and bounds before exact integer propagation when nominal equivalence cannot be
+established and relative tolerance is zero. The absolute-tolerance envelope can
+also be requested explicitly for MPS with continuous columns. It retains open sides
+and indicators, and uses exact completion without adding another slack.
 Its native accepted-set bounds have scope `absolute-tolerance-envelope`; nominal
 source bounds keep their separate scope.
 Under the default policy both reduce to the absolute slack, so a row whose terms
