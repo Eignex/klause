@@ -542,14 +542,15 @@ An empty pruning window backs off those queries, and a pruning probe restores
 their normal cadence. A tighter incumbent cutoff or replacement owner opens
 a fresh window. Node work accounting and query allowances also apply to the probes.
 
-Automatic numerical base consultations with retained components below the root
-have separate work credit. Root consultations, intervening LP work and
-monolithic fallback charge ordinary credit. A base consultation charges the
-credit for the prepared owner, including its assembly, preparation and cut
-re-solves, and also charges the containing LP allowance. A retained consultation
-can use its own credit when ordinary debt remains. A refreshed dynamic owner
-checks the matching credit before solving, so a monolithic fallback cannot
-borrow retained credit. Preparation before route selection still spends work.
+An automatic numerical root consultation that spends work without producing
+a reusable basis or a refutation can leave its retained owner eligible for
+separate below-root credit. This gives native search a chance to consult that
+owner before shared debt from the root is repaid. The eligibility ends with the
+first incumbent, a replacement owner or a repair fragment. Root queries,
+intervening LP work and monolithic fallback charge ordinary credit. Each base
+consultation charges the prepared route for assembly, preparation and cut
+re-solves and also spends the containing LP allowance. A refreshed dynamic
+owner checks the matching credit before solving.
 
 Automatic retained-component base consultations below the root share a
 per-worker offer budget. The initial allowance covers the ordinary numerical
