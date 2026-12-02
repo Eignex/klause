@@ -265,7 +265,9 @@ internal class LpDirectionalProbes(
             val downFirst = preferUp?.get(index) != true
             val floor = splits[index]
             val ceil = floor + 1L
-            val checkpoint = parentObjective.takeIf { mapping.reportFirstChild && columns.size == 2 && index == 0 }
+            val checkpoint = parentObjective.takeIf {
+                mapping.reportFirstChild && index == 0 && (columns.size == 2 || mapping.checkedReference != null)
+            }
             val first = childValue(columns[index], if (downFirst) floor else ceil,
                 downFirst, budget, token, checkpointReference = checkpoint, checkedReference = mapping.checkedReference,
                 value = mapping.value)

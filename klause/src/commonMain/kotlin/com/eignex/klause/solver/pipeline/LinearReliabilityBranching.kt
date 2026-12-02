@@ -162,6 +162,7 @@ internal class LinearReliabilityBranching(
     private var probeAvailable = true
     private var twoCandidateProbeAvailable = true
     private var coldBootstrapAvailable = true
+    private var scopedChallengerAttempted = false
     private var referenceProbeUsed = false
     private var retiredFirstChildWork = 0L
     private var probeWork = 0L
@@ -227,6 +228,7 @@ internal class LinearReliabilityBranching(
     fun recommend(
         candidates: List<LinearFractionalCoordinate>, probe: LinearDirectionalProbe?,
         sideProbe: LinearSideProbe? = null,
+        checkedPairs: Boolean = false,
     ): Recommendation? {
         if (candidates.size < 2 || !pay(8L)) return null
         val baseline = candidates.first()
@@ -293,6 +295,8 @@ internal class LinearReliabilityBranching(
                 else if (challenger == null) listOf(baseline) else listOf(challenger, baseline)
                 val deferPair = wanted.size == 2 && !twoCandidateProbeAvailable
                 val coldBootstrap = wanted.size == 2 && !coldHasHistory && !hasCheckedHistory(baseline)
+                val singleChallenger = checkedPairs && wanted.size == 2 && challenger != null &&
+                    !coldBootstrap && !scopedChallengerAttempted
                 trace?.invoke("ColdBootstrap", if (coldBootstrap) 1L else 0L)
                 val batchesBeforeSide = probeBatches
                 if (sideProbe != null && wanted.size == 2 && !coldBootstrap && probeAvailable) {
@@ -305,11 +309,12 @@ internal class LinearReliabilityBranching(
                 } else if (probeAvailable && probe != null && deferPair) {
                     observe("ProbeDeferredWithoutReference", 1L)
                 } else if (probeAvailable && probe != null) {
-                    measure(wanted, probe, coldBootstrap)?.let { measurement ->
+                    val measured = if (singleChallenger) listOf(checkNotNull(challenger)) else wanted
+                    measure(measured, probe, coldBootstrap, singleChallenger)?.let { measurement ->
                         recommendationOrigin = "RecommendationsAfterProbe"
                         val gains = measurement.pairs
-                        for (index in 0 until minOf(gains.size, wanted.size)) {
-                            val candidate = wanted[index]
+                        for (index in 0 until minOf(gains.size, measured.size)) {
+                            val candidate = measured[index]
                             val gain = gains[index]
                             if (candidate !== baseline && measurement.checked(index) &&
                                 gain.down.isFinite() && gain.down > 0.0 && gain.up.isFinite() && gain.up > 0.0) {
@@ -320,7 +325,7 @@ internal class LinearReliabilityBranching(
                             }
                         }
                         measurement.firstChild?.let { sample ->
-                            val candidate = wanted.getOrNull(sample.candidate)
+                            val candidate = measured.getOrNull(sample.candidate)
                             if (candidate != null && retainFirstChild(candidate, sample)) refreshForecast(candidate)
                         }
                     }
@@ -492,11 +497,20 @@ internal class LinearReliabilityBranching(
         candidates: List<LinearFractionalCoordinate>,
         probe: LinearDirectionalProbe,
         coldBootstrap: Boolean,
+        singleChallenger: Boolean,
     ): Measurement? = fundedProbe(
-        if (coldBootstrap) MIN_PROBE_WORK_PER_CANDIDATE else MIN_PROBE_WORK_PER_CANDIDATE * candidates.size,
+        when {
+            coldBootstrap -> MIN_PROBE_WORK_PER_CANDIDATE
+            singleChallenger -> 2L * MIN_PROBE_WORK_PER_CANDIDATE
+            else -> MIN_PROBE_WORK_PER_CANDIDATE * candidates.size
+        },
         if (coldBootstrap) ProbeKind.ColdPair else ProbeKind.Pair,
         if (coldBootstrap) MIN_PROBE_WORK_PER_CANDIDATE else MAX_PROBE_WORK,
     ) { childAllowance, token, storage ->
+        if (singleChallenger) {
+            scopedChallengerAttempted = true
+            observe("ProbeSingleCheckedChallengers", 1L)
+        }
         val partial = ArrayList<LpDirectionalGain>(candidates.size)
         var charged = 0L
         var solveWork = 0L

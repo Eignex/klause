@@ -727,7 +727,9 @@ internal class LinearAuthorityTraversal(
                                 token.includingStop(probeStop), report)
                         }
                     } else null
-                    traceBranching(policy, result.fractional) { policy.recommend(result.fractional, probe, sideProbe) }
+                    traceBranching(policy, result.fractional) {
+                        policy.recommend(result.fractional, probe, sideProbe, checkedPairs = reliabilityCheckedPairs)
+                    }
                 }
             } else null
             if (cancellation()) return SearchNodeDisposition.Indeterminate

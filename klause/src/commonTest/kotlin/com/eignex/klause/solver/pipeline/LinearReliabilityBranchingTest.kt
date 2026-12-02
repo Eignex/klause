@@ -491,6 +491,24 @@ class LinearReliabilityBranchingTest {
     }
 
     @Test
+    fun `a funded checked challenger reserves its two exhaustive children`() {
+        val policy = policy()
+        policy.beginObservation()
+        val challenger = candidates[1]
+        val funded: LinearDirectionalProbe = { wanted, work, _, _, report ->
+            assertEquals(listOf(challenger), wanted)
+            assertEquals(130_048L, work)
+            report(LpProbeMetrics(32L, 32L, 2, gainSample = LpProbeGainSample(0, high, checked = true)))
+            listOf(high)
+        }
+
+        val recommendation = assertNotNull(policy.recommend(candidates, funded, checkedPairs = true))
+
+        assertEquals(challenger, recommendation.candidate)
+        assertEquals(true, recommendation.fromScopedProbePair)
+    }
+
+    @Test
     fun `a checked reference should admit a challenger after a partial pair probe`() {
         val policy = policy()
         val baseline = candidates[0]
