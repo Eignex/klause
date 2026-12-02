@@ -587,7 +587,8 @@ internal class KotlinBasisSolver private constructor(
         override val dimension: Int = n
         override val entries: Long = observed.factors.lower.nnz.toLong() +
             observed.ft.upperEntries + observed.ft.transformEntries
-        override val additionalWork: Long = 56L * n +
+        // The four triangular solves need only one set of five dimension-sized reach buffers.
+        override val additionalWork: Long = 41L * n +
             2L * (observed.factors.lower.nnz.toLong() + observed.factors.upper.nnz) +
             4L * observed.ft.updateCount + 64L
 
@@ -724,8 +725,10 @@ internal class BasisSolveCache(
     val ft: ForrestTomlinFactors = ForrestTomlinFactors(factors),
 ) {
 
-    val lower = HyperSparseSolve(factors.lower, lower = true, unitDiagonal = true, threshold)
-    val upper = HyperSparseSolve(ft.upper, lower = false, unitDiagonal = false, threshold)
-    val lowerTranspose = HyperSparseSolve(factors.lowerTranspose, lower = false, unitDiagonal = true, threshold)
-    val upperTranspose = HyperSparseSolve(ft.transpose, lower = true, unitDiagonal = false, threshold)
+    private val reachWorkspace = BasisReachWorkspace(factors.lower.rows)
+    val lower = HyperSparseSolve(factors.lower, lower = true, unitDiagonal = true, threshold, reachWorkspace)
+    val upper = HyperSparseSolve(ft.upper, lower = false, unitDiagonal = false, threshold, reachWorkspace)
+    val lowerTranspose = HyperSparseSolve(factors.lowerTranspose, lower = false, unitDiagonal = true, threshold,
+        reachWorkspace)
+    val upperTranspose = HyperSparseSolve(ft.transpose, lower = true, unitDiagonal = false, threshold, reachWorkspace)
 }
