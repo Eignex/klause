@@ -128,8 +128,8 @@ class SourceProofContext private constructor(
         val objectiveConstant: BigFraction,
         knownBooleanCoordinates: Boolean?,
     ) {
-        val hasBooleanCoordinates = knownBooleanCoordinates ?:
-            coordinates.any { it.kind == SourceCoordinate.Kind.Boolean }
+        val hasBooleanCoordinates =
+            knownBooleanCoordinates ?: coordinates.any { it.kind == SourceCoordinate.Kind.Boolean }
 
         constructor(
             coordinates: Set<SourceCoordinate>,
