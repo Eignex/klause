@@ -2003,6 +2003,11 @@ internal class RevisedSimplex(
     private fun objectiveAt(beta: DoubleArray): Double {
         // The shifted model's constant includes the objective contribution from its origins.
         var objective = model.objConstantD
+        val column = objectiveCostColumn()
+        if (column == NO_OBJECTIVE_COST) return objective
+        if (column >= 0 && status[column] != VarStatus.BASIC) {
+            return objective + cost(column) * seat(numerical, status[column], column)
+        }
         for (j in 0 until numVars) {
             val c = cost(j)
             if (c != 0.0 && status[j] != VarStatus.BASIC) objective += c * seat(numerical, status[j], j)
