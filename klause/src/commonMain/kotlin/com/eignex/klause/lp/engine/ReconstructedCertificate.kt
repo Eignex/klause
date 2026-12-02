@@ -923,17 +923,27 @@ internal fun certifyLpIntegerBoundOnly(
     observer: LpCertificationObserver? = null,
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
     allowMixed: Boolean = false,
-    checkpointTrace: IntegerCheckpointTrace? = null,
 ): ReconstructedCertificate {
     val observation = observer?.takeUnless { it is LpClaimObservation }?.let {
         LpClaimObservation(LpClaim.BOUND, it)
     }
     val checked = certifyLpIntegerBoundWithin(model, duals, limits, cancellation, observation ?: observer,
-        policy, allowMixed, checkpointTrace)
+        policy, allowMixed, checkpointTrace = null)
     observation?.finish(CertifiedLpResult(null, checked.bound, null, null, null,
         false, { null }, reconstruction = checked.metrics))
     return checked
 }
+
+internal fun certifyLpIntegerCheckpointBound(
+    model: LpModel,
+    duals: DoubleArray,
+    limits: ReconstructionLimits,
+    cancellation: ExecutionControl,
+    trace: IntegerCheckpointTrace,
+): ReconstructedCertificate = certifyLpIntegerBoundWithin(
+    model, duals, limits, cancellation, null, ProductionLpCertificationPolicy, allowMixed = true,
+    checkpointTrace = trace,
+)
 
 private fun admitIntegerBoundInput(
     model: LpModel,

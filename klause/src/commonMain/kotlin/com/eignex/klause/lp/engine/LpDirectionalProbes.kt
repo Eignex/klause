@@ -500,8 +500,7 @@ internal class LpDirectionalProbes(
         val objective = checkNotNull(child.exactState).model.objective
         val fixed = if (objective.fixedCheckpointUnits) {
             val trace = IntegerCheckpointTrace()
-            val checked = certifyLpIntegerBoundOnly(child, duals, allowance.limits, token, allowMixed = true,
-                checkpointTrace = trace)
+            val checked = certifyLpIntegerCheckpointBound(child, duals, allowance.limits, token, trace)
             allowance.gain(objective, checked, parentObjective, token).also {
                 budget.fixedPointCheckpoint = LpProbeCheckpointReceipt(it.receipt.outcome, it.receipt.work, trace)
             }.gain
