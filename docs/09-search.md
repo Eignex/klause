@@ -419,6 +419,11 @@ replacement when the proposal's conservative geometric gain exceeds the upper
 geometric gain from the ordinary variable's recent samples. A relative tolerance
 keeps close scores in ordinary order. Automatic variable advice retains ordinary
 child order.
+With a usable incumbent gap, automatic advice retains the ordinary split when both
+of its conservative child gains reach the cutoff. When one reaches the cutoff and
+the other stays below it across its recent range, a replacement must improve the
+weaker projected gain. Otherwise both sorted conservative gains of the replacement
+must meet the corresponding ordinary upper estimates.
 
 The same recent directional estimates can order the selected variable's two
 existing adjacent alternatives. It visits the lower predicted gain first to seek

@@ -267,7 +267,7 @@ class LpHintsTest {
         val hints = LpHints(2, 0, directionalGains = true, separatedVariableGainsOnly = true)
         repeat(2) { sample ->
             for (variable in listOf(baseline, proposal)) {
-                hints.beginNode(0, 100.0)
+                hints.beginNode(0, Double.POSITIVE_INFINITY)
                 hints.record(relaxation, doubleArrayOf(2.25, 3.25), DoubleArray(0))
                 hints.recordObjective(relaxation, 10.0)
                 hints.branch(variable)
@@ -275,7 +275,7 @@ class LpHintsTest {
                 for (up in listOf(false, true)) {
                     hints.commit(if (up) SearchDecision.IntAtLeast(variable.varId, split + 1L)
                     else SearchDecision.IntAtMost(variable.varId, split), 1)
-                    hints.beginNode(1, 100.0)
+                    hints.beginNode(1, Double.POSITIVE_INFINITY)
                     val child = doubleArrayOf(2.25, 3.25)
                     child[variable.varId] = if (up) split + 1.0 else split.toDouble()
                     hints.record(relaxation, child, DoubleArray(0))
@@ -286,11 +286,64 @@ class LpHintsTest {
         }
 
         for ((point, expected) in listOf(3.25 to baseline, 3.5 to proposal)) {
-            hints.beginNode(0, 100.0)
+            hints.beginNode(0, Double.POSITIVE_INFINITY)
             hints.record(relaxation, doubleArrayOf(2.25, point), DoubleArray(0))
             hints.recordObjective(relaxation, 10.0)
 
             assertEquals(expected, hints.pickVariable(baseline, 1e-9, { true }, { false }))
+        }
+    }
+
+    @Test
+    fun `automatic variable selection keeps the best cutoff compatible split`() {
+        data class Case(
+            val gap: Double,
+            val ordinary: Pair<Double, Double>,
+            val proposal: Pair<Double, Double>,
+            val expected: Int,
+            val alternative: Pair<Double, Double> = 0.0 to 0.0,
+            val recentOrdinary: Pair<Double, Double> = ordinary,
+        )
+        val cases = listOf(
+            Case(1.0, 2.0 to 2.0, 4.0 to 4.0, 0),
+            Case(6.0, 1.0 to 8.0, 3.0 to 5.0, 1),
+            Case(12.0, 1.0 to 9.0, 4.0 to 5.0, 0),
+            Case(12.0, 2.0 to 4.0, 3.0 to 5.0, 1),
+            Case(6.0, 1.0 to 5.0, 3.0 to 6.0, 0, recentOrdinary = 1.0 to 7.0),
+            Case(12.0, 1.0 to 9.0, 8.0 to 8.0, 2, alternative = 2.0 to 10.0),
+        )
+        val builder = LpBuilder()
+        repeat(3) { builder.addVar(0, 1, cost = 1L) }
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val columns = intArrayOf(0, 1, 2)
+        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), columns,
+            BooleanArray(3), 0L, columns, IntArray(0))
+        val point = DoubleArray(3) { 0.5 }
+        val dual = DoubleArray(0)
+        for (case in cases) {
+            val cutoff = 10.0 + case.gap
+            val hints = LpHints(3, 0, directionalGains = true, separatedVariableGainsOnly = true)
+            repeat(2) { sample ->
+                val ordinary = if (sample == 0) case.ordinary else case.recentOrdinary
+                val gains = listOf(ordinary, case.proposal, case.alternative)
+                for ((variable, directions) in gains.withIndex()) {
+                    hints.beginNode(0, cutoff)
+                    hints.record(relaxation, point, dual)
+                    hints.recordObjective(relaxation, 10.0)
+                    hints.branch(VarRef.IntVar(variable))
+                    for ((up, gain) in listOf(false to directions.first, true to directions.second)) {
+                        hints.commit(if (up) SearchDecision.IntAtLeast(variable, 1) else SearchDecision.IntAtMost(variable, 0), 1)
+                        hints.beginNode(1, cutoff)
+                        hints.record(relaxation, point.copyOf().also { it[variable] = if (up) 1.0 else 0.0 }, dual)
+                        hints.recordObjective(relaxation, 10.0 + gain)
+                    }
+                }
+            }
+            hints.beginNode(0, cutoff)
+            hints.record(relaxation, point, dual)
+            hints.recordObjective(relaxation, 10.0)
+
+            assertEquals(VarRef.IntVar(case.expected), hints.pickVariable(VarRef.IntVar(0), 1e-9, { true }, { false }), "$case")
         }
     }
 

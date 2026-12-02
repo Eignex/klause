@@ -224,12 +224,20 @@ internal class LpHints(
                 stamp == solveStamp && passivePointCurrent()
         }
         charge(1L)
-        val reference = referenceGain(baseline, value(baseline))
+        val baselinePoint = value(baseline)
+        val reference = referenceGain(baseline, baselinePoint)
         if (!current()) return baseline.also { selected(null) }
         if (!reference.isFinite()) {
             observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
             return baseline.also { selected(null) }
         }
+        val gap = if (separatedVariableGainsOnly) history.cutoffGap(cutoff - scopeConstant.toDouble()) else Double.NaN
+        val childGainFloor = if (gap.isFinite() && gap > 0.0) {
+            history.childGainFloor(baseline, baselinePoint, gap) ?: return baseline.also {
+                selected(null)
+                if (current()) observe("PASSIVE_VARIABLE_CUTOFF_REFERENCE_DECLINED")
+            }
+        } else null
         var proposal: VarRef? = null
         var bestScore = minimumScore
         history.forEachCandidate(current) { variable ->
@@ -239,6 +247,12 @@ internal class LpHints(
                 val precedes = previous != null && if ((variable is VarRef.Bool) == (previous is VarRef.Bool))
                     variable.varId < previous.varId else variable is VarRef.Bool
                 if (score > bestScore || (score == bestScore && precedes)) {
+                    if (childGainFloor != null && variable != baseline && score > reference &&
+                        !history.meetsChildGainFloor(variable, value(variable), childGainFloor)
+                    ) {
+                        if (current()) observe("PASSIVE_VARIABLE_CUTOFF_PROPOSAL_DECLINED")
+                        return@forEachCandidate
+                    }
                     bestScore = score
                     proposal = variable
                 }

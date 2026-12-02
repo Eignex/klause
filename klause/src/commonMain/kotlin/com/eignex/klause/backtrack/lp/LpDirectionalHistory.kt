@@ -247,6 +247,38 @@ internal class LpDirectionalHistory(
             maxOf(history.up.latest, history.up.previous))
     }
 
+    class ChildGainFloor(val weaker: Double, val stronger: Double, val strictWeakGain: Boolean)
+
+    fun cutoffGap(cutoff: Double): Double = cutoff - objective
+
+    fun childGainFloor(variable: VarRef, value: Double, gap: Double): ChildGainFloor? {
+        val history = reliable(variable, value) ?: return null
+        charge(12L)
+        val fraction = value - floor(value)
+        val downLower = history.down.gain * fraction
+        val upLower = history.up.gain * (1.0 - fraction)
+        if (minOf(downLower, upLower) >= gap) return null
+        val downUpper = maxOf(history.down.latest, history.down.previous) * fraction
+        val upUpper = maxOf(history.up.latest, history.up.previous) * (1.0 - fraction)
+        val weaker = minOf(downUpper, upUpper)
+        return if (maxOf(downLower, upLower) >= gap && weaker < gap) {
+            ChildGainFloor(weaker, 0.0, strictWeakGain = true)
+        } else {
+            ChildGainFloor(weaker, maxOf(downUpper, upUpper), strictWeakGain = false)
+        }
+    }
+
+    fun meetsChildGainFloor(variable: VarRef, value: Double, gainFloor: ChildGainFloor): Boolean {
+        val history = reliable(variable, value) ?: return false
+        charge(8L)
+        val fraction = value - floor(value)
+        val down = history.down.gain * fraction
+        val up = history.up.gain * (1.0 - fraction)
+        val weaker = minOf(down, up)
+        return if (gainFloor.strictWeakGain) weaker > gainFloor.weaker
+        else weaker >= gainFloor.weaker && maxOf(down, up) >= gainFloor.stronger
+    }
+
     private fun projectedScore(value: Double, downGain: Double, upGain: Double): Double {
         if (downGain == 0.0 || upGain == 0.0) return 0.0
         charge(2L)
