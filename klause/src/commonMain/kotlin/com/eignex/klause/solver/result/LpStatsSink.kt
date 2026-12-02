@@ -11,6 +11,7 @@ import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.kumulant.stat.summary.CountStat
 import com.eignex.kumulant.stat.summary.MaxStat
 import com.eignex.kumulant.stat.summary.SumResult
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource.Monotonic
 
@@ -23,8 +24,7 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     private var componentDeferredAfterPreparation = 0L
     private var componentQueryFundingRestored = 0L
     private var componentDeferredWorkWindows = 0L
-    private var firstComponentDeferredWork = 0L
-    private var maximumComponentDeferredWork = 0L
+    private var componentDeferredWindowWork = 0L
     private var templatePreparationSeen = false
     private var templateAssemblySeen = false
     private var templateNanos = 0L
@@ -124,8 +124,7 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
                     "AFTER_PREPARATION" to componentDeferredAfterPreparation,
                     "RESTORED" to componentQueryFundingRestored,
                     "DEFERRED_WINDOWS" to componentDeferredWorkWindows,
-                    "FIRST_DEFERRED_WORK" to firstComponentDeferredWork,
-                    "MAX_DEFERRED_WORK" to maximumComponentDeferredWork,
+                    "DEFERRED_WORK_SUM" to componentDeferredWindowWork,
                 ),
             ))
             if (directionalCalls != 0L) {
@@ -205,8 +204,7 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     }
 
     fun observeComponentDeferredWork(work: Long) {
-        if (componentDeferredWorkWindows == 0L) firstComponentDeferredWork = work
-        maximumComponentDeferredWork = maxOf(maximumComponentDeferredWork, work)
+        componentDeferredWindowWork = saturatedAdd(componentDeferredWindowWork, work)
         componentDeferredWorkWindows++
     }
 
