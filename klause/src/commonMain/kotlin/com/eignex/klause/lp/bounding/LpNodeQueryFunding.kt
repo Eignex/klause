@@ -9,6 +9,7 @@ internal class LpNodeQueryFunding(private val opsPerNode: Long, warmup: Int) {
     private var observedWork = -1L
 
     val available: Boolean get() = opsPerNode <= 0L || credit > 0L
+    val traceBalance: Long get() = credit
 
     fun observeWork(totalWork: Long, funding: LpNodeQueryFunding = this) {
         if (opsPerNode <= 0L) return
