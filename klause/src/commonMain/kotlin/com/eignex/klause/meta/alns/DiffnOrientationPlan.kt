@@ -1,17 +1,14 @@
 package com.eignex.klause.meta.alns
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.DiffnEnd
 import com.eignex.klause.propagation.DiffnEndIndex
+import com.eignex.klause.propagation.PROPAGATION_PREPARATION_BATCH_SIZE
 import com.eignex.klause.solver.Sample
-import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.subExactOrNull
 
@@ -28,10 +25,14 @@ internal class DiffnOrientationPlan private constructor(
             return subExactOrNull(upper, difference)
         }
 
-        fun channel(id: Int): ReifiedLinear = if (size < 0) {
-            ReifiedLinear(id, longArrayOf(1L, -1L), intArrayOf(left, right), LinearOp.LE, upper)
-        } else {
-            ReifiedLinear(id, longArrayOf(1L, 1L, -1L), intArrayOf(left, size, right), LinearOp.LE, upper)
+        fun row(holds: Boolean): Linear {
+            val op = if (holds) LinearOp.LE else LinearOp.GE
+            val bound = if (holds) upper else upper + 1L
+            return if (size < 0) {
+                Linear(longArrayOf(1L, -1L), intArrayOf(left, right), op, bound)
+            } else {
+                Linear(longArrayOf(1L, 1L, -1L), intArrayOf(left, size, right), op, bound)
+            }
         }
     }
 
@@ -71,29 +72,15 @@ internal class DiffnOrientationPlan private constructor(
 
     internal data class Replacement(val previous: Int, val next: Int)
 
-    internal class Neighborhood(private val retained: List<Int>, val replacements: List<Replacement>) {
-        fun scope(replacement: Replacement): OrientationCalculation<Assumptions> = OrientationCalculation(sequence {
-            val insertion = retained.binarySearch(replacement.next).inv()
-            val keys = IntArray(retained.size + 1)
-            val values = BooleanArray(keys.size)
-            var sourceIndex = 0
-            for (i in keys.indices) {
-                yield(null)
-                val order = if (i == insertion) replacement.next else retained[sourceIndex++]
-                keys[i] = order
-                values[i] = order != replacement.previous
-            }
-            yield(Assumptions(keys, values, emptyIntArray(), emptyLongArray()))
-        })
-    }
+    internal class Neighborhood(val retained: Set<Int>, val replacements: List<Replacement>)
 
     fun neighborhood(center: Sample): OrientationCalculation<Neighborhood> = OrientationCalculation(sequence {
-        val heldOrders = HashSet<Int>()
+        val heldOrders = LinkedHashSet<Int>()
         val ranked = Array(4) { LinkedHashSet<Replacement>() }
         for (pair in pairs) {
             yield(null)
             if (!pair.fixedPositive || pair.positiveSizes.any { center.intValue(it) <= 0 }) continue
-            val slack = pair.alternatives.map { orders[it - source.numBoolVars].slack(center) }
+            val slack = pair.alternatives.map { orders[it].slack(center) }
             if (slack.any { it == null }) continue
             val held = slack.indices.singleOrNull { checkNotNull(slack[it]) >= 0 } ?: continue
             val prior = pair.alternatives[held]
@@ -113,30 +100,30 @@ internal class DiffnOrientationPlan private constructor(
             yield(null)
             if (seen.add(entry)) replacements.add(entry)
         }
-        if (replacements.isNotEmpty()) {
-            val retained = ArrayList<Int>(heldOrders.size)
-            for (index in orders.indices) {
-                yield(null)
-                val order = source.numBoolVars + index
-                if (order in heldOrders) retained.add(order)
-            }
-            yield(Neighborhood(retained, replacements))
-        }
+        if (replacements.isNotEmpty()) yield(Neighborhood(heldOrders, replacements))
     })
 
-    fun extendedProblem(): OrientationCalculation<BakedProblem> = OrientationCalculation(sequence {
-        val factors = arrayOfNulls<Factor>(source.numFactors + orders.size)
+    fun extendedProblem(
+        neighborhood: Neighborhood,
+        replacement: Replacement,
+        cutoff: Linear?,
+    ): OrientationCalculation<BakedProblem> = OrientationCalculation(sequence {
+        val extra = if (cutoff == null) 1 else 2
+        if (neighborhood.retained.size > Int.MAX_VALUE - source.numFactors - extra) return@sequence
+        val factors = arrayOfNulls<Factor>(source.numFactors + neighborhood.retained.size + extra)
         for ((index, factor) in source.factors.withIndex()) {
-            yield(null)
+            if (index % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             factors[index] = factor
         }
-        for ((index, order) in orders.withIndex()) {
+        for ((index, order) in neighborhood.retained.withIndex()) {
             yield(null)
-            factors[source.numFactors + index] = order.channel(source.numBoolVars + index)
+            factors[source.numFactors + index] = orders[order].row(holds = order != replacement.previous)
         }
+        factors[source.numFactors + neighborhood.retained.size] = orders[replacement.next].row(holds = true)
+        if (cutoff != null) factors[factors.lastIndex] = cutoff
         @Suppress("UNCHECKED_CAST")
         yield(BakedProblem.fromAugmentedRoot(
-            source, source.numBoolVars + orders.size, factors as Array<Factor>,
+            source, source.numBoolVars, factors as Array<Factor>,
             source.impliedFactorMask?.copyOf(factors.size), source.intBounds,
         ))
     })
@@ -145,18 +132,18 @@ internal class DiffnOrientationPlan private constructor(
         fun build(problem: BakedProblem): OrientationCalculation<DiffnOrientationPlan> = OrientationCalculation(sequence {
             if (problem.numRealVars != 0) return@sequence
             val links = DiffnEndIndex()
-            for (factor in problem.factors) {
-                yield(null)
+            for ((id, factor) in problem.factors.withIndex()) {
+                if (id % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
                 if (factor is Diffn) links.addRectangles(factor) { yield(null) }
             }
             for ((id, factor) in problem.factors.withIndex()) {
-                yield(null)
+                if (id % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
                 if (factor is Linear) links.addRow(id, factor)
             }
             val unique = LinkedHashMap<Order, Int>()
             val pairs = LinkedHashSet<PairOrders>()
-            for (factor in problem.factors) {
-                yield(null)
+            for ((id, factor) in problem.factors.withIndex()) {
+                if (id % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
                 if (factor !is Diffn || !factor.varSize) continue
                 val widths = factor.widthVars
                 val heights = factor.heightVars
@@ -178,7 +165,7 @@ internal class DiffnOrientationPlan private constructor(
                     val positive = if (factor.nonStrict) sizes.mapNotNull { it.size.takeIf { size -> size >= 0 } } else emptyList()
                     val fixedPositive = !factor.nonStrict || sizes.none { it.size < 0 && it.fixed <= 0 }
                     val ids = orders.map { order ->
-                        unique.getOrPut(order) { problem.numBoolVars + unique.size }
+                        unique.getOrPut(order) { unique.size }
                     }
                     pairs.add(PairOrders(ids, positive, fixedPositive))
                 }

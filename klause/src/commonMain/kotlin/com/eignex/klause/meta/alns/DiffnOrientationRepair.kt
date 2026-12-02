@@ -6,6 +6,8 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.backtrack.PreparingMinimize
 import com.eignex.klause.backtrack.SourceObjectiveScore
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
@@ -16,6 +18,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.solver.withLifetime
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.saturatedAdd
 
 internal class DiffnOrientationRepair(
@@ -27,13 +30,19 @@ internal class DiffnOrientationRepair(
     private val lpConfig: LpConfig,
 ) : AutoCloseable {
     private val plan = DiffnOrientationPlan.build(source)
-    private var model: OrientationCalculation<BakedProblem>? = null
     private var search: PreparingMinimize? = null
     private var fragmentDebt = 0L
     private var retiredDebt = 0L
     private var center: Sample? = null
+    private val cutoffColumn = objective.intCoefficientValues.indices
+        .singleOrNull { objective.intCoefficientValues[it] != 0L }
+        ?.takeIf {
+            it < source.numIntVars && objective.boolWeightValues.all { weight -> weight == 0L } &&
+                objective.realCoefficientValues.all { weight -> weight == 0.0 }
+        }
+    private var cutoffRow: Linear? = null
     private var neighborhood: OrientationCalculation<DiffnOrientationPlan.Neighborhood>? = null
-    private var scopeCalculation: OrientationCalculation<Assumptions>? = null
+    private var scopeCalculation: OrientationCalculation<BakedProblem>? = null
     private var next = 0
     private var candidate: Sample? = null
     private var verificationCredit = 0L
@@ -75,6 +84,7 @@ internal class DiffnOrientationRepair(
             retiredDebt -= repaid
             grant.repay(repaid)
             center = incumbent
+            cutoffRow = singleColumnCutoff(incumbent)
             neighborhood = prepared.neighborhood(incumbent)
             scopeCalculation = null
             next = 0
@@ -106,10 +116,9 @@ internal class DiffnOrientationRepair(
                 sample = result.assignment ?: sample
             }
             sample?.let { point ->
-                val projected = Sample(BooleanArray(source.numBoolVars) { point.boolValue(it) }, point.ints)
-                if (objective.evaluateExact(projected) < objective.evaluateExact(incumbent)) {
-                    candidate = projected
-                    return check(projected, grant)
+                if (objective.evaluateExact(point) < objective.evaluateExact(incumbent)) {
+                    candidate = point
+                    return check(point, grant)
                 }
             }
             if (result == null || retiredDebt > 0L) return null
@@ -161,18 +170,20 @@ internal class DiffnOrientationRepair(
         incumbent: Sample,
         grant: OrientationGrant,
     ): PreparingMinimize? {
-        val modelBuilder = model ?: prepared.extendedProblem().also { model = it }
-        val problem = modelBuilder.advance(grant)
-            ?: return null
-        val scopeBuilder = scopeCalculation ?: scopes.scope(replacement).also { scopeCalculation = it }
-        val scope = scopeBuilder.advance(grant) ?: return null
+        val scopeBuilder = scopeCalculation ?: prepared.extendedProblem(scopes, replacement, cutoffRow)
+            .also { scopeCalculation = it }
+        val problem = scopeBuilder.advance(grant)
+        if (problem == null) {
+            if (scopeBuilder.completed) close()
+            return null
+        }
         if (!grant.take()) return null
         val cutoff = objective.evaluateExact(incumbent)
         val bound = SourceObjectiveScore(cutoff.toDouble(), cutoff).pruningBound
         val repair = BacktrackPresets.conflictDriven(randomSeed = params.randomSeed)
         return PreparingMinimize(
             BacktrackSolver(problem), objective, repair.copy(
-                assumptions = assumptions.mergedWith(scope),
+                assumptions = assumptions,
                 maxDecisions = FRAGMENT_DECISIONS,
                 nodeBudget = params.nodeBudget,
                 lpConfig = lpConfig,
@@ -183,6 +194,14 @@ internal class DiffnOrientationRepair(
             exactObjectiveBoundSupplier = { cutoff },
             priceInstallationWork = true,
         ).also { search = it }
+    }
+
+    private fun singleColumnCutoff(incumbent: Sample): Linear? {
+        val column = cutoffColumn ?: return null
+        val increasing = objective.intCoefficientValues[column] > 0L
+        val limit = addExactOrNull(incumbent.intValue(column), if (increasing) -1L else 1L) ?: return null
+        val op = if (increasing) LinearOp.LE else LinearOp.GE
+        return Linear(longArrayOf(1L), intArrayOf(column), op, limit)
     }
 
     private fun closeFragment() {
@@ -196,8 +215,8 @@ internal class DiffnOrientationRepair(
     override fun close() {
         declined = true
         center = null
+        cutoffRow = null
         plan.clear()
-        model = null
         neighborhood = null
         scopeCalculation = null
         clearCandidate()
