@@ -9,6 +9,7 @@ internal class LpDirectionalHistory(
     private val observe: (String) -> Unit,
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
+    private val indexCandidates: Boolean = true,
 ) {
     private class Direction {
         var count = 0
@@ -109,7 +110,7 @@ internal class LpDirectionalHistory(
             if (history.down.stable && history.up.stable) {
                 val pairStamp = minOf(history.down.previousStamp, history.up.previousStamp)
                 if (history.down.gain > 0.0 || history.up.gain > 0.0) valueStamp = maxOf(valueStamp, pairStamp)
-                if (history.down.gain > 0.0 && history.up.gain > 0.0) {
+                if (indexCandidates && history.down.gain > 0.0 && history.up.gain > 0.0) {
                     reliableStamp = maxOf(reliableStamp, pairStamp)
                     index(history)
                 }
