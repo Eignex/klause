@@ -25,6 +25,7 @@ import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.strongerThan
+import com.eignex.klause.lp.engine.withLpExactTimeline
 import com.eignex.klause.lp.exactColumnLower
 import com.eignex.klause.lp.exactColumnUpper
 import com.eignex.klause.lp.exactComparison
@@ -328,8 +329,8 @@ internal class LiveQfLraSystem(
         }
     }
 
-    fun install(): Boolean {
-        if (preparationStop()) return false
+    fun install(): Boolean = withLpExactTimeline("source-install", terms.size, pointColumns) {
+        if (preparationStop()) return@withLpExactTimeline false
         val structural = sourceColumns.map { column ->
             ExactLpColumn(
                 ExactLpBounds(
@@ -352,7 +353,7 @@ internal class LiveQfLraSystem(
                 }
             }
         }
-        return lp.install(
+        lp.install(
             source,
             ExactLpModel(
                 entries,

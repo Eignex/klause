@@ -161,6 +161,8 @@ internal class LpExactState internal constructor(
     }
 
     init {
+        val phase = if (previous == null) "state-initial" else "state-successor"
+        val timeline = beginLpExactTimeline(phase, baseModel.m, baseModel.n)
         require(listOf(matrixRevision, boundRevision, objectiveRevision, popRevision, rowRevision).all { it >= 0L })
         require(rows.size == baseModel.m)
         require(scopeMarks.all { it in 0..activeAssertions.size })
@@ -237,6 +239,7 @@ internal class LpExactState internal constructor(
         conflict = firstConflict.takeIf { it >= 0 }?.let {
             LpBoundConflict(it, requireNotNull(lower[it]), requireNotNull(upper[it]))
         }
+        timeline?.finish()
     }
 
     private fun validateRows() {
@@ -442,14 +445,16 @@ internal class LpExactState internal constructor(
         false
     }
 
-    private fun projectWorkingModel(meter: LpProjectionMeter, copyVectors: Boolean): LpModel? {
-        if (!ensureMatrixProjection(meter)) return null
-        val matrix = projection ?: return null
-        val projected = projectVectors(meter) ?: return null
+    private fun projectWorkingModel(meter: LpProjectionMeter, copyVectors: Boolean): LpModel? = withLpExactTimeline(
+        "model-projection", model.m, model.n,
+    ) {
+        if (!ensureMatrixProjection(meter)) return@withLpExactTimeline null
+        val matrix = projection ?: return@withLpExactTimeline null
+        val projected = projectVectors(meter) ?: return@withLpExactTimeline null
         val scalars = if (copyVectors) projected.ownedCopy(model, meter) else projected
         val layout = scalars.layout
         meter.reserve(1L, 512L, matrix = false)
-        return LpModel(
+        LpModel(
             n = model.n,
             m = model.m,
             csc = matrix.csc,

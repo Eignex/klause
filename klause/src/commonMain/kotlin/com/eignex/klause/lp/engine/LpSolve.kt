@@ -396,11 +396,16 @@ internal fun certifyLpResult(
     var completed = false
     var failure: Throwable? = null
     try {
-        val certified = certifyLpResultWithin(
-            model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
-            continuationLimits, fullContinuation, refinement, sparsePointRecovery, claim, pairing,
-            reconstructionLimits, basisLimits, certificationGrant,
-        )
+        val timeline = beginLpExactTimeline("certification", model.m, model.n)
+        val certified = try {
+            certifyLpResultWithin(
+                model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
+                continuationLimits, fullContinuation, refinement, sparsePointRecovery, claim, pairing,
+                reconstructionLimits, basisLimits, certificationGrant,
+            )
+        } finally {
+            timeline?.finish()
+        }
         completed = true
         if (observer !is LpClaimObservation) observation?.finish(certified, certified.certificationReused)
         return certified

@@ -642,6 +642,7 @@ internal class RevisedSimplex(
         for (t in 0 until m) nnzB += columnNnz(basicVar[t])
         // The entries the elimination reads, not the fill it produces.
         work.add(nnzB)
+        val timeline = beginLpExactTimeline(if (reason == LpRefactorReason.INITIAL) "basis-initial" else "basis-refactor", m, n)
         val solver = solver()
         val buildBefore = operationWork(solver)
         try {
@@ -708,6 +709,7 @@ internal class RevisedSimplex(
                     buildAfter.refactorization.declines - buildBefore.refactorization.declines) + maxOf(0L,
                     buildAfter.repair.declines - buildBefore.repair.declines)
             }
+            timeline?.finish()
         }
     }
 
