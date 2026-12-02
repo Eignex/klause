@@ -61,12 +61,12 @@ class BacktrackSolverRepairTest {
         BacktrackSolver(problem).openRepair(objective, BacktrackParams(), deferredPreparation = true).use { repair ->
             assertTrue(repair.prepare(ExecutionControl.Never, 10_000L))
             assertFalse(repair.beginExact(pins, 100L, cutoff, ExecutionControl.Never, work = 1L))
-            val beforePublication = repair.stats.search.propagationWork.sum
+            var publicationPolls = 0
             val interrupted = object : ExecutionControl() {
-                override fun isCancelled(): Boolean =
-                    repair.stats.search.propagationWork.sum - beforePublication >= 64.0
+                override fun isCancelled(): Boolean = ++publicationPolls >= 3
             }
             assertFalse(repair.beginExact(pins, 100L, cutoff, interrupted, work = 10_000L))
+            assertTrue(publicationPolls >= 3)
             val committed = (0 until 16).any {
                 repair.beginExact(pins, 100L, cutoff, ExecutionControl.Never, work = 1L)
             }
