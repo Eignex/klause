@@ -221,6 +221,7 @@ internal class ResumableMinimize(
     private var stripEnergyWork = 0L
     private val scopedSearch = rebindable && deferredInstallation
     private var installationWorkAllowance: (() -> Long)? = null
+    private var scopedLpWorkEnd = Long.MAX_VALUE
     internal val lpWork: Long
         get() = (if (::lpEngine.isInitialized) lpEngine.totalSolveWork() else 0L) + sink.lp.standaloneWork + leafSearchWork
     private val slice = SliceBudget(
@@ -726,7 +727,7 @@ internal class ResumableMinimize(
                 scopedSearch = scopedSearch,
                 nodeWorkAllowance = {
                     if (scopedSearch) {
-                        installationWorkAllowance?.invoke() ?: slice.remainingLpWork(reserveNodes = 1L)
+                        scopedLpWorkRemaining()
                     } else if (pausable && !preparationPending && externalCutoff().isFinite()) {
                         slice.remainingLpWork()
                     } else
@@ -888,6 +889,11 @@ internal class ResumableMinimize(
             val admitted = slice.begin(sliceMillis, sliceNodes)
             repaidWork = slice.repaidWork
             if (!admitted) return null
+            if (scopedSearch && sliceNodes >= 0L) {
+                // Repeated optional LP passes must leave traversal work in the private grant.
+                val lpNodes = (sliceNodes / 2L).coerceAtMost(Long.MAX_VALUE / LP_WORK_PER_NODE)
+                scopedLpWorkEnd = saturatedAdd(lpWork, lpNodes * LP_WORK_PER_NODE)
+            }
         }
         rootRoundingAttempted = false
         clauseExchangeEnded = false
@@ -921,6 +927,12 @@ internal class ResumableMinimize(
             closeAfter(failure)
             throw failure
         }
+    }
+
+    private fun scopedLpWorkRemaining(): Long? {
+        installationWorkAllowance?.let { return it() }
+        val remaining = slice.remainingLpWork(reserveNodes = 1L) ?: return null
+        return minOf(remaining, (scopedLpWorkEnd - lpWork).coerceAtLeast(0L))
     }
 
     internal fun replacingObjective(next: LinearObjective, freshParams: BacktrackParams): ResumableMinimize {
