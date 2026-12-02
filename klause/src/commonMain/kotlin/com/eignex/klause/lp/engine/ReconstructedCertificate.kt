@@ -308,7 +308,8 @@ private class BigReconstructionVerifier(
             }
         }
         if (!ray) value = plus(times(value, reciprocal(input(a.scale))), input(a.external))
-        return ReconstructedDual(big(value), reduced.orEmpty(), if (retainSupport) selected.toList() else selected, strict)
+        val cited = if (retainSupport) selected.toList() else selected
+        return ReconstructedDual(big(value), reduced.orEmpty(), cited, strict)
     }
 }
 
