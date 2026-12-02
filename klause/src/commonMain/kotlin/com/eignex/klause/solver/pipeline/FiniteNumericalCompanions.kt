@@ -131,10 +131,10 @@ internal class FiniteNumericalCompanions private constructor(
                     val limits = local(slot)
                     val search = if (admission == null) {
                         numericalSearch(limits, worker, requireNotNull(context), sharePoints, gap,
-                            guideCapacityClosures)
+                            false)
                     } else DeferredCompanionSearch({ admission.declineReason }) { global, millis ->
                         admission.contextForStart(global, millis)?.let {
-                            numericalSearch(limits, worker, it, sharePoints, gap, guideCapacityClosures)
+                            numericalSearch(limits, worker, it, sharePoints, gap, false)
                         }
                     }
                     BoundedCompanionSearch(search, "finiteNumericalCompanion",
@@ -150,14 +150,17 @@ internal class FiniteNumericalCompanions private constructor(
                 repairGuidance?.let(slot::own)
                 lateinit var companion: PortfolioWorker
                 val limits = local(slot)
-                val worker = context?.let { repairWorker(slot, firstArm + 1, limits, it, sharePoints) { companion } }
+                val worker = context?.let {
+                    repairWorker(slot, firstArm + 1, limits, it, sharePoints, guideCapacityClosures) { companion }
+                }
                 companion = PortfolioWorker.ofMinimize(FiniteCompanionArms.JOINT_REPAIR, firstArm + 1,
                     countsInstructions = true,
                     resumable = {
                         val search = if (worker != null) requireNotNull(worker.newResumableSearch(incumbents::bound))
                         else DeferredCompanionSearch({ requireNotNull(admission).declineReason }) { global, millis ->
                             requireNotNull(admission).contextForStart(global, millis)?.let {
-                                requireNotNull(repairWorker(slot, firstArm + 1, limits, it, sharePoints) { companion }
+                                requireNotNull(repairWorker(slot, firstArm + 1, limits, it, sharePoints,
+                                    guideCapacityClosures) { companion }
                                     .newResumableSearch(incumbents::bound))
                             }
                         }
@@ -174,7 +177,8 @@ internal class FiniteNumericalCompanions private constructor(
     }
 
     private fun repairWorker(slot: PortfolioWorkerSlot, arm: Int, limits: TheoryParams,
-        context: SourceProofContext, sharePoints: Boolean, companion: () -> PortfolioWorker): PortfolioWorker {
+        context: SourceProofContext, sharePoints: Boolean, guideCapacityClosures: Boolean,
+        companion: () -> PortfolioWorker): PortfolioWorker {
         var readVersion = 0L
         var importedVersion = 0L
         val repair = slot.own(JointLinearRepair(model, context, objective, limits,
@@ -188,6 +192,7 @@ internal class FiniteNumericalCompanions private constructor(
             }, publicationLifetime = limits.cancellation or limits.timeout, observeExternalIncumbents = true,
             sharedCompletions = completionSharing,
             repairGuidance = repairGuidance,
+            guideCapacityClosures = guideCapacityClosures,
             incumbentCompletionCheck = incumbentCompletionCheck,
             onObservation = onObservation?.let { report -> { observation -> report(slot.seed, observation) } },
             onComparison = onComparison?.let { report ->
