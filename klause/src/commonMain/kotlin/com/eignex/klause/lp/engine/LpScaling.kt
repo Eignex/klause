@@ -68,8 +68,17 @@ internal class LpScalingView private constructor(
     fun rhsD(row: Int): Double = rhs[row]
     fun costD(column: Int): Double = cost[column]
     fun sharesCostsWith(other: LpScalingView): Boolean = cost === other.cost
+    fun sharesBoundsWith(other: LpScalingView): Boolean = lower === other.lower && upper === other.upper
     fun lowerD(column: Int): Double = lower[column]
     fun upperD(column: Int): Double = upper[column]
+
+    fun writeNonzeroSeatColumns(columns: IntArray): Int {
+        var size = 0
+        for (column in lower.indices) {
+            if (lower[column] != 0.0 || upper[column] != 0.0) columns[size++] = column
+        }
+        return size
+    }
 
     fun objectiveCostColumn(): Int {
         var column = NO_OBJECTIVE_COST

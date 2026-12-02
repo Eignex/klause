@@ -178,11 +178,14 @@ internal class RevisedSimplex(
     private val numVars = model.numVars
     private val constructionState = model.exactState
     private var objectiveCostColumn: Int? = null
+    private var rhsSeatColumns: IntArray? = null
+    private var rhsSeatColumnCount = -1
     private var numerical = initialScaling?.also {
         require(it.source === model && (!it.applied || !allowUnscaledFallback))
     } ?: LpScalingView.create(model, scalingOptions)
         set(value) {
             if (!field.sharesCostsWith(value)) objectiveCostColumn = null
+            if (!field.sharesBoundsWith(value)) rhsSeatColumnCount = -1
             field = value
         }
     private var continuationAvailable = false
@@ -1700,13 +1703,22 @@ internal class RevisedSimplex(
     private fun adjustedRhs(out: DoubleArray) {
         work.add(m)
         for (i in 0 until m) out[i] = numerical.rhsD(i)
-        for (j in 0 until numVars) {
+        val seatColumns = if (model.exactState != null && !artificialBounds.active && m != 0) nonzeroRhsSeats() else null
+        val count = if (seatColumns == null) numVars else rhsSeatColumnCount
+        for (index in 0 until count) {
+            val j = if (seatColumns == null) index else seatColumns[index]
             if (status[j] == VarStatus.BASIC) continue
             val u = currentSeat(status[j], j)
             if (u == 0.0) continue
             work.add(2 * (colPtr[j + 1] - colPtr[j]))
             sparseAxpy(out, -u, j)
         }
+    }
+
+    private fun nonzeroRhsSeats(): IntArray {
+        val columns = rhsSeatColumns ?: IntArray(numVars).also { rhsSeatColumns = it }
+        if (rhsSeatColumnCount < 0) rhsSeatColumnCount = numerical.writeNonzeroSeatColumns(columns)
+        return columns
     }
 
     private fun seat(source: LpScalingView, side: VarStatus, column: Int): Double = when (side) {
