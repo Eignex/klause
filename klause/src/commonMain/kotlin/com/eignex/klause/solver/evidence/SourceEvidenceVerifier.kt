@@ -34,6 +34,9 @@ class SourcePremise(
     /** Exact integer source equalities required to use this premise. */
     val integerPins: Map<SourceCoordinate, BigFraction> get() = capturedIntegers.toMap()
 
+    internal fun guardsHold(condition: SourceCondition): Boolean =
+        captured.all { (id, value) -> condition.booleanValue(id) == value }
+
     init {
         require(capturedIntegers.all { (id, value) ->
             id.kind == SourceCoordinate.Kind.Integer && value.den == BIG_ONE
@@ -108,6 +111,12 @@ class SourceProofContext private constructor(
     }
 
     internal fun containsCoordinate(coordinate: SourceCoordinate): Boolean = coordinate in data.coordinates
+
+    internal fun matchesAffineObjective(inequality: SourceInequality, sign: BigFraction): Boolean {
+        val objective = checkNotNull(data.objective)
+        return inequality.supportSize == objective.size &&
+            objective.all { (id, value) -> inequality.coefficient(id) == sign * value }
+    }
 
     internal fun hasSameLinearData(other: SourceProofContext): Boolean =
         data === other.data || data.matches(other.data)
@@ -187,9 +196,6 @@ class SourceEvidenceVerifier(
         private val allowance: SourceProofAllowance,
     ) {
         private val integerScopes = mutableMapOf<SourceCondition, SourceIntegerBounds>()
-        private val coordinates by lazy { context.coordinates }
-        private val premises by lazy { context.premises }
-        private val objectiveCoefficients by lazy { context.objective }
         private var lastCheckedBound: SourceEvidence? = null
         private var lastCheckedBoundDepth = 0
 
@@ -242,16 +248,15 @@ class SourceEvidenceVerifier(
         }
 
         private fun validCondition(condition: SourceCondition): Boolean =
-            condition.bools.keys.all { SourceCoordinate(SourceCoordinate.Kind.Boolean, it) in coordinates } &&
-                (condition.lower.keys + condition.upper.keys).all { it in coordinates } &&
+            condition.usesDeclaredCoordinates(context::containsCoordinate) &&
                 condition.integerRows.size <= 128 && condition.integerRows.all { validIntegerRow(it) }
 
         private fun validIntegerRow(row: SourceInequality): Boolean =
             !row.strict && row.supportSize in 1..32 && row.rhs.den == BIG_ONE &&
                 row.rhs.num.magnitudeBitLength() <= 4096 && row.coefficients.all { (id, value) ->
                     step(0)
-                    id.kind == SourceCoordinate.Kind.Integer && id in coordinates && value.den == BIG_ONE &&
-                        value.num.magnitudeBitLength() <= 4096
+                    id.kind == SourceCoordinate.Kind.Integer && context.containsCoordinate(id) &&
+                        value.den == BIG_ONE && value.num.magnitudeBitLength() <= 4096
                 }
 
         private fun claim(
@@ -328,7 +333,9 @@ class SourceEvidenceVerifier(
                 is SourceDerivation.BooleanSplit -> {
                     if (derivation.id < 0) return reject("Boolean coverage references an invalid coordinate")
                     val coordinate = SourceCoordinate(SourceCoordinate.Kind.Boolean, derivation.id)
-                    if (coordinate !in coordinates || derivation.id in scope.condition.bools) {
+                    if (!context.containsCoordinate(coordinate) ||
+                        scope.condition.booleanValue(derivation.id) != null
+                    ) {
                         return reject("Boolean coverage must split an unpinned declared coordinate")
                     }
                     return both(
@@ -341,7 +348,7 @@ class SourceEvidenceVerifier(
                 }
                 is SourceDerivation.IntegerSplit -> {
                     val id = derivation.coordinate
-                    if (id.kind != SourceCoordinate.Kind.Integer || id !in coordinates ||
+                    if (id.kind != SourceCoordinate.Kind.Integer || !context.containsCoordinate(id) ||
                         derivation.threshold.den != BIG_ONE
                     ) return reject("integer coverage requires a declared integer and integral threshold")
                     return both(
@@ -373,7 +380,7 @@ class SourceEvidenceVerifier(
                     if (!context.affineObjectiveAvailable) {
                         return SourceEvidenceCheck.Unavailable("original affine objective derivation unavailable")
                     }
-                    if (derived.coefficients != objectiveCoefficients.mapValues { (_, value) -> sign * value }) {
+                    if (!context.matchesAffineObjective(derived, sign)) {
                         return reject("derivation does not establish the source objective coefficients")
                     }
                     val algebraic = AlgebraicArithmetic(PolynomialArithmetic(cancellation))
@@ -405,8 +412,8 @@ class SourceEvidenceVerifier(
                     val discharged = derivation as? SourceDerivation.Discharge
                         ?: return reject("clause requires a checked conditional refutation")
                     if (claim.literals.keys.any {
-                            SourceCoordinate(SourceCoordinate.Kind.Boolean, it) !in coordinates ||
-                                it in scope.condition.bools
+                            !context.containsCoordinate(SourceCoordinate(SourceCoordinate.Kind.Boolean, it)) ||
+                                scope.condition.booleanValue(it) != null
                         }
                     ) return reject("clause discharge requires unpinned declared source Booleans")
                     var condition = scope.condition
@@ -425,7 +432,7 @@ class SourceEvidenceVerifier(
                     SourceEvidenceCheck.Checked
                 } else reject("derivation is not a contradiction")
                 is SourceClaim.Consequence -> if (claim.inequality.coefficients.keys.any {
-                        it !in coordinates
+                        !context.containsCoordinate(it)
                     }
                 ) {
                     reject("consequence references undeclared source coordinates")
@@ -448,12 +455,12 @@ class SourceEvidenceVerifier(
                     derivation.row
                 }
                 is SourceDerivation.Premise -> {
-                    val premise = premises[derivation.id]
+                    val premise = context.premise(derivation.id)
                         ?: rejectProof("unknown original-source premise ${derivation.id}")
-                    if (premise.guards.any { (id, value) -> scope.condition.bools[id] != value }) {
+                    if (!premise.guardsHold(scope.condition)) {
                         rejectProof("original-source premise guard is not established")
                     }
-                    if (premise.integerPins.isNotEmpty()) {
+                    if (premise.integerPinCount != 0) {
                         val bounds = integerScopes[scope.condition] ?: context.integerPinBounds(scope.condition,
                             ExecutionControl {
                                 step(depth)
@@ -470,11 +477,10 @@ class SourceEvidenceVerifier(
                     premise.inequality
                 }
                 is SourceDerivation.Assumption -> {
-                    if (derivation.coordinate !in coordinates) {
+                    if (!context.containsCoordinate(derivation.coordinate)) {
                         rejectProof("assumption references an undeclared coordinate")
                     }
-                    val restrictions = if (derivation.upper) scope.condition.upper else scope.condition.lower
-                    val value = restrictions[derivation.coordinate]
+                    val value = scope.condition.boundValue(derivation.coordinate, derivation.upper)
                         ?: rejectProof("assumption is absent from the invocation")
                     val sign = if (derivation.upper) BigFraction.ONE else BigFraction.ofLong(-1)
                     SourceInequality(mapOf(derivation.coordinate to sign), value * sign)
@@ -501,8 +507,8 @@ class SourceEvidenceVerifier(
                     val coefficients = row.coefficients
                     for ((coordinate, coefficient) in coefficients) {
                         step(depth)
-                        if (coordinate !in coordinates || coordinate.kind != SourceCoordinate.Kind.Integer ||
-                            coefficient.den != BIG_ONE
+                        if (!context.containsCoordinate(coordinate) ||
+                            coordinate.kind != SourceCoordinate.Kind.Integer || coefficient.den != BIG_ONE
                         ) rejectProof("integer rounding requires integral activity over declared integers")
                     }
                     val rhs = if (row.strict) BigFraction.of(row.rhs.ceilInteger(), BIG_ONE) - BigFraction.ONE
@@ -512,7 +518,7 @@ class SourceEvidenceVerifier(
                 is SourceDerivation.MixedIntegerRounding -> {
                     val row = inequality(derivation.inequality, scope, depth + 1)
                     val bounds = derivation.bounds.map { inequality(it, scope, depth + 1) }
-                    if (row.coefficients.keys.any { it !in coordinates }) {
+                    if (row.coefficients.keys.any { !context.containsCoordinate(it) }) {
                         rejectProof("mixed integer rounding references an undeclared coordinate")
                     }
                     mixedIntegerRounding(row, bounds, ExecutionControl {

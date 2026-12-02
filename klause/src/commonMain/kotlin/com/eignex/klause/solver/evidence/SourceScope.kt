@@ -73,6 +73,12 @@ class SourceCondition(
     internal fun boundValue(coordinate: SourceCoordinate, upper: Boolean): BigFraction? =
         if (upper) capturedUpper[coordinate] else capturedLower[coordinate]
 
+    internal fun booleanValue(id: Int): Boolean? = capturedBools[id]
+
+    internal fun usesDeclaredCoordinates(contains: (SourceCoordinate) -> Boolean): Boolean =
+        capturedBools.keys.all { contains(SourceCoordinate(SourceCoordinate.Kind.Boolean, it)) } &&
+            capturedLower.keys.all(contains) && capturedUpper.keys.all(contains)
+
     init {
         require(capturedBools.keys.all { it >= 0 })
         require((capturedLower.keys + capturedUpper.keys).none { it.kind == SourceCoordinate.Kind.Boolean })

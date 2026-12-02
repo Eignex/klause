@@ -57,7 +57,8 @@ import kotlin.time.ComparableTimeMark
 class BacktrackSolver internal constructor(
     override val problem: BakedProblem,
     internal val lpSolveContext: LpSolveContext,
-    private val nativeProjection: PropagationProblem? = null,
+    private val nativeProjection: PropagationProblem?,
+    internal val mixedIntegerBlockFastPath: Boolean,
 ) : Solver<BacktrackParams>,
     Optimizer<BacktrackParams>,
     ResumableOptimizer<BacktrackParams>,
@@ -65,6 +66,9 @@ class BacktrackSolver internal constructor(
 
     /** Solve a baked problem with production LP dependencies. */
     constructor(problem: BakedProblem) : this(problem, LpSolveContext.Production)
+
+    internal constructor(problem: BakedProblem, lpSolveContext: LpSolveContext,
+        nativeProjection: PropagationProblem? = null) : this(problem, lpSolveContext, nativeProjection, false)
 
     internal constructor(problem: BakedProblem, nativeProjection: PropagationProblem) :
         this(problem, LpSolveContext.Production, nativeProjection)
