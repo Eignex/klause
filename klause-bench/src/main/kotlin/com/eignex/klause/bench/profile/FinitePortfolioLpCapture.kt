@@ -740,10 +740,12 @@ internal object FinitePortfolioLpCapture {
                 "LargestComponentColumns",
                 "ScalarBits",
                 "RowIntersectionRisk",
+                "ColumnIntersectionRisk",
                 "FillRiskLimit",
                 "EstimatedMonolithicQueryWork",
                 "EstimatedFactorAttemptWork",
                 "FactorAttemptForecast",
+                "FullFactorGrantForecast",
                 "EstimatedProbeWork",
                 "EstimatedProbeTotalWork",
                 "QueryWorkAllowance",
@@ -759,6 +761,7 @@ internal object FinitePortfolioLpCapture {
                 "SourceInspectedFillRisk",
                 "SourceEstimatedPassWork",
                 "SourceEstimatedPassTotalWork",
+                "SourceColumnIntersectionRisk",
                 "DeclineProjection",
                 "DeclineShape",
                 "DeclineCancelled",
@@ -771,6 +774,8 @@ internal object FinitePortfolioLpCapture {
                 "DeclineScalarWidth",
                 "DeclineEntries",
                 "DeclineFactorForecast",
+                "DeclineSourceOverlap",
+                "DeclineOverlap",
             )
 
             private fun completedGuard(evaluated: Long, passed: Long, count: Int): Boolean {
