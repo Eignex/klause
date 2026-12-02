@@ -506,6 +506,10 @@ the original row count, and root and node separation keep their round, depth, po
 and work allowances. The [portfolio](15-portfolio-scheduling.md#roles-and-the-mixed-roster)
 decides when the aggressive LP emphasis is seated.
 
+Implied-bound separation probes Boolean literals under the active root or node
+separation token. A stopped graph is discarded so a later invocation can retry.
+Only a completed implication graph is retained for reuse within the LP owner.
+
 The clique separator builds a signed conflict graph from binary clauses, at-most-one
 cardinalities and unit-weight pseudo-Boolean rows with an at-most-one side. Source
 row incidence supplies the justification for each conflict without expanding wide
