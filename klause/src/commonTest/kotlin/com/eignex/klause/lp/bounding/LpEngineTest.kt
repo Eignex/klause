@@ -336,16 +336,20 @@ class LpEngineTest {
         }
     }
 
+    private fun independentCycles() = Problem(
+        0, 32, Array(32) { IntDomain(0, 5) },
+        (0 until 2).flatMap { block ->
+            (0 until 64).map { row ->
+                val variable = row % 16
+                Linear(intArrayOf(1, 1), intArrayOf(16 * block + variable, 16 * block + (variable + 1) % 16),
+                    LinearOp.GE, 1)
+            }
+        },
+    )
+
     @Test
     fun `admitted numerical components reuse untouched children to prune without root guidance`() {
-        val problem = Problem(0, 32, Array(32) { IntDomain(0, 5) },
-            (0 until 2).flatMap { block ->
-                (0 until 64).map { row ->
-                    val variable = row % 16
-                    Linear(intArrayOf(1, 1), intArrayOf(16 * block + variable, 16 * block + (variable + 1) % 16),
-                        LinearOp.GE, 1)
-                }
-            })
+        val problem = independentCycles()
         val factory = RecordingLpEngineFactory()
         val sink = SolveStatsSink("automatic-numerical-reuse")
         var offeredWork = 1L
@@ -374,6 +378,45 @@ class LpEngineTest {
             assertNull(engine.rootRoundingWarmStart)
             assertNull(engine.rootPrimalTargets)
             assertEquals(1L, sink.snapshot().lp.phases["COMPONENT_ADMISSION_NODE"]?.outcomes?.get("ADMITTED"))
+        }
+    }
+
+    @Test
+    fun `an unfinished retained root funds a child during ordinary credit debt`() {
+        val problem = independentCycles()
+        val sink = SolveStatsSink("initial-retained-continuation")
+        var rootQuery = true
+        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
+            override fun newPersistentSolver(
+                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
+                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
+            ): PersistentLpSolver {
+                val delegate = ProductionLpEngineFactory.newPersistentSolver(model, cancellation, refactorUpdateLimit,
+                    iterationLimit, workLimit, trackDegeneracy, pricing)
+                return object : PersistentLpSolver by delegate {
+                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
+                        delegate.resolveBounds(if (rootQuery) LpFloatAllowance(1L, 0) else allowance)
+                }
+            }
+        }
+        val params = LpParams(lpPlan = LpPlan(bounding = true, probe = false, cuts = false, rootCutHarvest = false))
+            .withComponentReuseWorkHorizon(100_000_000L)
+        LpEngine(problem, LinearObjective(intCoefficients = LongArray(32) { 1L }), params, sink,
+            LpSolveContext(factory, numericalDeductions = true), nodeWorkAllowance = { 1_000_000L }).use { engine ->
+            val cp = CpSearchComponent(PropagationSession(problem))
+            engine.cpAdapter.attach(cp.session, feasibility = false)
+            val shared = SearchSession(listOf(cp, engine.propagator))
+            shared.initialize()
+            assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
+            assertNotNull(engine.propagator.componentOwnerIdentity)
+            assertEquals(1.0, sink.snapshot().lp.nodePasses.sum)
+            rootQuery = false
+            shared.push(SearchDecision.IntAtLeast(0, 1L))
+            engine.noteNodeOverhead(10_000_000L)
+
+            assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
+
+            assertEquals(2.0, sink.snapshot().lp.nodePasses.sum)
         }
     }
 
