@@ -61,62 +61,87 @@ interface SourceSemanticsChecker {
 }
 
 /** Immutable consumer-owned original-source premises and objective, independent of a proof producer. */
-class SourceProofContext(
+class SourceProofContext private constructor(
     /** Original-source invocation and objective. */
     val scope: SourceScope,
-    coordinates: Set<SourceCoordinate>,
-    premises: Map<String, SourcePremise>,
-    objective: Map<SourceCoordinate, BigFraction>? = null,
-    /** Exact original-source objective constant. */
-    val objectiveConstant: BigFraction = BigFraction.ZERO,
-    internal val semanticsChecker: SourceSemanticsChecker? = null,
+    private val data: LinearData,
+    internal val semanticsChecker: SourceSemanticsChecker?,
     /** Captured source interpretation, absent when the context has no bound source owner. */
-    val semantics: EffectiveSourceSemantics? = null,
+    val semantics: EffectiveSourceSemantics?,
 ) {
-    private val capturedCoordinates = coordinates.toSet()
-    private val capturedPremises = premises.toMap()
-    private val capturedObjective = objective?.filterValues { !it.isZero }?.toMap()
-    internal val coordinateCount: Int get() = capturedCoordinates.size
-    internal val premiseCount: Int get() = capturedPremises.size
-    internal val affineObjectiveAvailable: Boolean get() = capturedObjective != null
+    /** Capture the original source and its exact structural inputs. */
+    constructor(
+        scope: SourceScope,
+        coordinates: Set<SourceCoordinate>,
+        premises: Map<String, SourcePremise>,
+        objective: Map<SourceCoordinate, BigFraction>? = null,
+        objectiveConstant: BigFraction = BigFraction.ZERO,
+        semanticsChecker: SourceSemanticsChecker? = null,
+        semantics: EffectiveSourceSemantics? = null,
+    ) : this(scope, LinearData(coordinates, premises, objective, objectiveConstant), semanticsChecker, semantics)
+
+    internal val coordinateCount: Int get() = data.coordinates.size
+    internal val premiseCount: Int get() = data.premises.size
+    internal val affineObjectiveAvailable: Boolean get() = data.objective != null
 
     /** Declared source coordinates. */
-    val coordinates: Set<SourceCoordinate> get() = capturedCoordinates.toSet()
+    val coordinates: Set<SourceCoordinate> get() = data.coordinates.toSet()
 
     /** Original rows and declarations indexed by stable premise identifiers. */
-    val premises: Map<String, SourcePremise> get() = capturedPremises.toMap()
+    val premises: Map<String, SourcePremise> get() = data.premises.toMap()
 
     /** Exact affine source objective coefficients; an omitted constructor objective has no affine authority. */
-    val objective: Map<SourceCoordinate, BigFraction> get() = capturedObjective.orEmpty().toMap()
+    val objective: Map<SourceCoordinate, BigFraction> get() = data.objective.orEmpty().toMap()
 
-    internal fun premise(id: String): SourcePremise? = capturedPremises[id]
+    /** Exact original-source objective constant. */
+    val objectiveConstant: BigFraction get() = data.objectiveConstant
+
+    internal fun premise(id: String): SourcePremise? = data.premises[id]
 
     internal fun forEachPremise(action: (String, SourcePremise) -> Unit) {
-        for ((name, premise) in capturedPremises) action(name, premise)
+        for ((name, premise) in data.premises) action(name, premise)
     }
 
     internal fun allPremises(predicate: (String, SourcePremise) -> Boolean): Boolean {
-        for ((name, premise) in capturedPremises) if (!predicate(name, premise)) return false
+        for ((name, premise) in data.premises) if (!predicate(name, premise)) return false
         return true
     }
 
-    internal fun containsCoordinate(coordinate: SourceCoordinate): Boolean = coordinate in capturedCoordinates
+    internal fun containsCoordinate(coordinate: SourceCoordinate): Boolean = coordinate in data.coordinates
 
     internal fun hasSameLinearData(other: SourceProofContext): Boolean =
-        capturedCoordinates == other.capturedCoordinates && capturedPremises == other.capturedPremises &&
-            capturedObjective.orEmpty() == other.capturedObjective.orEmpty() &&
-            objectiveConstant == other.objectiveConstant
+        data === other.data || data.matches(other.data)
 
-    init {
-        require(capturedPremises.keys.none { it.isBlank() })
-        require(capturedObjective.orEmpty().keys.all { it in capturedCoordinates })
-        require(capturedPremises.values.all { premise ->
-            premise.inequality.hasOnlyCoordinates(capturedCoordinates) &&
-                premise.guards.keys.all {
-                    SourceCoordinate(SourceCoordinate.Kind.Boolean, it) in capturedCoordinates
-                } &&
-                premise.integerPins.keys.all { it in capturedCoordinates }
-        })
+    internal fun view(
+        scope: SourceScope = this.scope,
+        checker: SourceSemanticsChecker? = semanticsChecker,
+    ): SourceProofContext = SourceProofContext(scope, data, checker, semantics)
+
+    private class LinearData(
+        coordinates: Set<SourceCoordinate>,
+        premises: Map<String, SourcePremise>,
+        objective: Map<SourceCoordinate, BigFraction>?,
+        val objectiveConstant: BigFraction,
+    ) {
+        val coordinates = coordinates.toSet()
+        val premises = premises.toMap()
+        val objective = objective?.filterValues { !it.isZero }?.toMap()
+
+        init {
+            require(this.premises.keys.none { it.isBlank() })
+            require(this.objective.orEmpty().keys.all { it in this.coordinates })
+            require(this.premises.values.all { premise ->
+                premise.inequality.hasOnlyCoordinates(this.coordinates) &&
+                    premise.guards.keys.all {
+                        SourceCoordinate(SourceCoordinate.Kind.Boolean, it) in this.coordinates
+                    } &&
+                    premise.integerPins.keys.all { it in this.coordinates }
+            })
+        }
+
+        fun matches(other: LinearData): Boolean =
+            coordinates == other.coordinates && premises == other.premises &&
+                objective.orEmpty() == other.objective.orEmpty() && objectiveConstant == other.objectiveConstant
     }
 }
 
