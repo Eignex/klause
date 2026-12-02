@@ -275,6 +275,31 @@ internal class ReconstructionAuthority private constructor(
         meter.step(captureSize)
         meter.storage(captureSize * 8L)
         if (floating?.finiteExactInput() == false) throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
+        matrix = admitMatrix()
+        var openStructuralBounds = false
+        bounds = List(size) { j ->
+            val bounds = source?.effectiveBounds(j) ?: requireNotNull(floating).exactBounds(j)
+            if (j < n && (bounds.lower == null || bounds.upper == null)) openStructuralBounds = true
+            admitBound(bounds.lower)
+            admitBound(bounds.upper)
+            bounds
+        }
+        meter.storage(8L)
+        hasOpenStructuralBounds = openStructuralBounds
+        admitRowPremises()
+        costs = List(size) {
+            meter.fraction(source?.objective?.cost(it)?.value ?: requireNotNull(floating).exactCost(it))
+        }
+        rhs = List(m) { meter.fraction(source?.rhs(it)?.value ?: requireNotNull(floating).exactRhs(it)) }
+        origins = List(n) {
+            meter.fraction(source?.column(it)?.origin?.value ?: requireNotNull(floating).exactShift(it))
+        }
+        constant = meter.fraction(source?.objective?.constant?.value ?: requireNotNull(floating).exactConstant())
+        scale = meter.fraction(source?.objective?.scale?.value ?: BigFraction.ONE)
+        external = meter.fraction(source?.objective?.externalConstant?.value ?: BigFraction.ZERO)
+    }
+
+    private fun admitMatrix(): List<List<Pair<Int, BigFraction>>> {
         var entries = 0
         fun admit(value: BigFraction) {
             if (++entries > meter.limits.maxEntries) throw ReconstructionStop(ReconstructionDecline.DIMENSION)
@@ -282,7 +307,7 @@ internal class ReconstructionAuthority private constructor(
             meter.fraction(value)
         }
         val retained = source?.reconstructionColumns()
-        matrix = if (retained == null) {
+        return if (retained == null) {
             List(size) { j ->
                 meter.step()
                 val column = ArrayList<Pair<Int, BigFraction>>()
@@ -299,36 +324,19 @@ internal class ReconstructionAuthority private constructor(
             }
             retained
         }
-        var openStructuralBounds = false
-        bounds = List(size) { j ->
-            (source?.effectiveBounds(j) ?: requireNotNull(floating).exactBounds(j)).also { b ->
-                if (j < n && (b.lower == null || b.upper == null)) openStructuralBounds = true
-                b.lower?.let { side ->
-                    meter.fraction(side.number.value)
-                    chargePremises(side.premises)
-                }
-                b.upper?.let { side ->
-                    meter.fraction(side.number.value)
-                    chargePremises(side.premises)
-                }
-            }
-        }
-        meter.storage(8L)
-        hasOpenStructuralBounds = openStructuralBounds
+    }
+
+    private fun admitBound(side: ExactLpSide?) {
+        if (side == null) return
+        meter.fraction(side.number.value)
+        chargePremises(side.premises)
+    }
+
+    private fun admitRowPremises() {
         for (i in 0 until m) {
             meter.step()
             chargePremises(source?.row(i)?.premises)
         }
-        costs = List(size) {
-            meter.fraction(source?.objective?.cost(it)?.value ?: requireNotNull(floating).exactCost(it))
-        }
-        rhs = List(m) { meter.fraction(source?.rhs(it)?.value ?: requireNotNull(floating).exactRhs(it)) }
-        origins = List(n) {
-            meter.fraction(source?.column(it)?.origin?.value ?: requireNotNull(floating).exactShift(it))
-        }
-        constant = meter.fraction(source?.objective?.constant?.value ?: requireNotNull(floating).exactConstant())
-        scale = meter.fraction(source?.objective?.scale?.value ?: BigFraction.ONE)
-        external = meter.fraction(source?.objective?.externalConstant?.value ?: BigFraction.ZERO)
     }
 
     private inline fun forEachColumn(column: Int, action: (Int, BigFraction) -> Unit) {
