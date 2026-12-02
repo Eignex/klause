@@ -150,21 +150,37 @@ internal class DiffnEndIndex {
         return if (linked != null || floor != null) DiffnEndBounds(linked, floor) else null
     }
 
-    inline fun link(origin: Int, dimension: Int, aliasStep: () -> Unit = {}): DiffnEnd? {
-        val direct = sums[key(origin, dimension)]
-        if (direct != null && direct.offset != Long.MIN_VALUE) {
-            return DiffnEnd(direct.end, direct.offset - 1L, direct.factor)
+    fun linkCandidates(origin: Int, dimension: Int): Sequence<DiffnEnd?> = sequence {
+        val direct = directLink(origin, dimension)
+        if (direct != null) {
+            yield(direct)
+            return@sequence
         }
+        for (alias in offsets[dimension].orEmpty()) yield(aliasLink(origin, alias))
+    }
+
+    private fun directLink(origin: Int, dimension: Int): DiffnEnd? {
+        val direct = sums[key(origin, dimension)]
+        return if (direct != null && direct.offset != Long.MIN_VALUE) {
+            DiffnEnd(direct.end, direct.offset - 1L, direct.factor)
+        } else null
+    }
+
+    private fun link(origin: Int, dimension: Int): DiffnEnd? {
+        directLink(origin, dimension)?.let { return it }
         for (alias in offsets[dimension].orEmpty()) {
-            aliasStep()
-            val sum = sums[key(origin, alias.basis)] ?: continue
-            val offset = sum.offset + alias.offset
-            val overflow = (sum.offset xor offset) and (alias.offset xor offset) < 0L
-            if (!overflow && offset != Long.MIN_VALUE) {
-                return DiffnEnd(sum.end, offset - 1L, sum.factor, alias.factor)
-            }
+            aliasLink(origin, alias)?.let { return it }
         }
         return null
+    }
+
+    private fun aliasLink(origin: Int, alias: Offset): DiffnEnd? {
+        val sum = sums[key(origin, alias.basis)] ?: return null
+        val offset = sum.offset + alias.offset
+        val overflow = (sum.offset xor offset) and (alias.offset xor offset) < 0L
+        return if (!overflow && offset != Long.MIN_VALUE) {
+            DiffnEnd(sum.end, offset - 1L, sum.factor, alias.factor)
+        } else null
     }
 
     private fun floor(origin: Int, dimension: Int): DiffnEnd? {
