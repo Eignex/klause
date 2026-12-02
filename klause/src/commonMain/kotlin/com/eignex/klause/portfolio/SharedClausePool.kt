@@ -510,7 +510,7 @@ internal class PoolClauseExchange(
         )
         if (drained == null) {
             meter?.clauseCount("drainPreparationDeclined", 1L)
-            traceDrain?.invoke(PortfolioEvent.ClauseDrain(cursor, 0, 0, "declined"))
+            traceDrain?.invoke(ClauseDrain(cursor, 0, 0, "declined"))
             return@metered
         }
         cursor = drained.cursor
@@ -542,7 +542,7 @@ internal class PoolClauseExchange(
         meter?.clauseMemory(mapOf("drainReferenceSlots" to drained.clauses.size.toLong(),
             "drainOriginBytes" to drained.origins.size.toLong() * Int.SIZE_BYTES))
         meter?.imported(SharingChannel.Clauses, imported, drained.cursor)
-        traceDrain?.invoke(PortfolioEvent.ClauseDrain(drained.cursor, drained.clauses.size, imported,
+        traceDrain?.invoke(ClauseDrain(drained.cursor, drained.clauses.size, imported,
             fingerprint.toString(16)))
         meter?.duplicates(SharingChannel.Clauses, duplicates)
         countUses(session)

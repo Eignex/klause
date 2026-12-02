@@ -877,7 +877,7 @@ class Portfolio(
     }
 
     private class ProofSliceCapture(val ordinal: Int) {
-        val imports = mutableListOf<PortfolioEvent.ClauseDrain>()
+        val imports = mutableListOf<ClauseDrain>()
         var offeredMillis: Long? = null
         var repaidWork: Long? = null
     }
@@ -1569,7 +1569,7 @@ class Portfolio(
             progressLog.record(settled, claim.checkingNanos)
             onProgress?.invoke(PortfolioEvent.Progressed(settled))
             claim.proofSlice?.let { slice ->
-                onProgress?.invoke(PortfolioEvent.ProofSlice(
+                onProgress?.invoke(ProofSlice(
                     slice.ordinal, claim.segment, claim.handleNodes, slice.offeredMillis, slice.repaidWork,
                     work, claim.verificationWork, claim.improved, slice.imports,
                 ))
