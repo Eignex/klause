@@ -146,6 +146,7 @@ internal class ConnectedDiffnRepair(
             lpPlan = preset.lpPlan.copy(lbTreeSearch = true),
             nodeBudget = decisions,
             toleranceCheck = params.toleranceCheck,
+            onEvent = params.onEvent,
         ), deferredPreparation = true)
     }
 

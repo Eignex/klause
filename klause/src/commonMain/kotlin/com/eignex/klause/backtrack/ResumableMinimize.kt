@@ -1429,6 +1429,16 @@ internal class ResumableMinimize(
 
     private fun firstRunWorkBody(): MinimizeResult.WithSample? {
         rootLayoutPending = false
+        var priorWork = work
+        var priorLp = lpWork
+        fun repairPhase(name: String) {
+            if (!rebindable || !deferredInstallation) return
+            params.onEvent?.invoke(SearchEvent.ConnectedDiffnRootTrace(name, work - priorWork, lpWork - priorLp,
+                slice.remainingNodes(), lpEngine.params.lpPlan.rootMaxWork))
+            priorWork = work
+            priorLp = lpWork
+        }
+        repairPhase("ENTRY")
         if (initialCandidate == null && pausable && !rebindable && externalShared && restart === NoRestartSchedule) {
             params.pooledIncumbents?.current()?.takeIf { it.version > initialPoolVersion }?.let {
                 initialPoolVersion = it.version
@@ -1443,6 +1453,7 @@ internal class ResumableMinimize(
         if (unboundedLeaf != null) return null
         rootLayoutPending = !lpEngine.prepareRootLayout(runEndToken(),
             if (pausable) params.cancellation else ExecutionControl.Never)
+        repairPhase("LAYOUT")
         if (rootLayoutPending) return null
         val rootToken = rootLpBudget()
         val admissionStarted = if (lpEngine.lpRelaxer != null || lpEngine.retainedRootEnabled) {
@@ -1455,6 +1466,7 @@ internal class ResumableMinimize(
             admissionOutcome = if (initRootLp(rootToken)) "QUERIED" else "RELAXER_DECLINED"
             rootLpDutyCycle.record(before, lpEngine.totalSolveWork())
         }
+        repairPhase("ADMISSION")
         admissionStarted?.let {
             sink.lp.observePrimalPhase("ROOT_ADMISSION", admissionOutcome, it.elapsedNow().inWholeNanoseconds)
         }
@@ -1484,12 +1496,16 @@ internal class ResumableMinimize(
         // arm's (root propagation + shaving), before any incumbent-relative fixing runs.
         boundExchange.importGlobalVarBounds()
         boundExchange.publishGlobalVarBounds()
-        rootPrimalWork(rootToken)?.let { return it }
+        repairPhase("POST_ADMISSION")
+        val repairedPrimal = rootPrimalWork(rootToken)
+        repairPhase("PRIMAL")
+        repairedPrimal?.let { return it }
         if (rootRoundingPending) return null
         if (lpEngine.params.lpPlan.lbTreeSearch && lpEngine.lpRelaxer != null && params.componentFactory == null) {
             val before = lpEngine.primalSearchWork
             val seed = lpEngine.lbTreeSearch(objective, rootToken, params.assumptions, params.toleranceCheck,
                 complete = ::completeLeaf, nodeBudget = params.nodeBudget)
+            repairPhase("TREE")
             treeBudgetExhausted = lpEngine.primalSearchWork > before && params.nodeBudget?.exhausted() == true
             if (seed != null && !params.cancellation()) {
                 recordIfImproving(seed.sample, objective.evaluate(seed.sample))?.let { return it }
