@@ -420,10 +420,11 @@ replaces its default independently, and explicit source bounds stay authoritativ
 
 `--source-tolerance-envelope true` opts an MPS source into exact LP separation and
 completion over its absolute-tolerance accepted set. It requires zero relative
-feasibility tolerance and leaves an exact source unchanged. The source's declared
-optimality gap still applies. Statistics publish such original-unit bounds as
-`nativeAcceptedObjectiveBound`, with scope `absolute-tolerance-envelope`, instead
-of `nativeNominalObjectiveBound`. The default route retains its ordinary policy.
+feasibility tolerance. Binary64 MPS with only integer columns selects this
+envelope automatically when relative tolerance is zero and nominal equivalence
+cannot be established. The source's declared optimality gap still applies.
+Statistics publish original-unit bounds over the envelope as
+`nativeAcceptedObjectiveBound`, with scope `absolute-tolerance-envelope`.
 
 Values accept exact decimals, scientific notation and rationals; a value that cannot
 be represented is rejected rather than rounded. Tolerance uses

@@ -57,8 +57,9 @@ execution of one source reads the same rows.
 
 MPS defaults to `SourceTolerance(absolute=1/10000000)`: an absolute slack with no
 relative component. Each component can be replaced independently. Zero in both requires
-exact checks and certificates, including exact finite LP certification; a positive
-component makes finite LP deductions numerical. MPS also declares
+exact checks and certificates, including exact finite LP certification. A positive
+component permits numerical finite LP deductions. An exact tolerance envelope
+certifies deductions over its widened model. MPS also declares
 `OptimalityTolerance(absolute=1/10000000, relative=1/10000)`. Its absolute floor
 is a separate constant equal to the default absolute slack, the amount by which an
 accepted point is already uncertain; replacing the feasibility slack does not move
@@ -98,13 +99,14 @@ retraction removes their authority. Objectives over integer backings use an exac
 positive multiplier when it fits, and an auxiliary equality otherwise; rendering
 undoes either exactly.
 Wide coefficients admit exact positive row normalization for the numerical LP.
-A connected component containing a nonfinite or underflowing projection remains
-unavailable. Under zero feasibility tolerance, complete and mixed execution retain
-exact checks for independent components whose rows admit projection. Feasibility
-connectivity excludes the auxiliary objective definition. A refutation settles
-the conjunction, while component satisfaction leaves the unavailable remainder
-undecided. Positive tolerance retains source-wide decline because a
-nominal refutation need not exclude every accepted point. An infeasible constant
+Rows in the automatically widened integer model have an exact finite check and
+can stay in the model when their optional LP projection is unavailable. A
+component that requires an unavailable LP projection remains unavailable. Under
+zero feasibility tolerance, complete and mixed execution retain exact checks for
+independent components whose rows admit projection. Feasibility connectivity
+excludes the auxiliary objective definition. A refutation settles the conjunction,
+while component satisfaction leaves the unavailable remainder undecided. Positive
+tolerance requires source-wide coverage for a refutation. An infeasible constant
 row stays an explicit contradiction.
 
 ## Tolerance publication
