@@ -378,6 +378,11 @@ The native integer atom prevents the fallback from becoming a shared Boolean
 explanation. `learningIntegerModelBlockSkips` counts supported asserting seeds
 withheld there.
 
+Integer value probes in an integer-only session keep their completed clausal
+refutation and omit an arithmetic proof the caller cannot attach. The probe
+retains its native conflict levels and factors. This path requires alternate table
+reasons to be disabled and reports `learningIntegerProbeSkips`.
+
 `integerRowAdmission=false` keeps the enabled learner's integer decision naming,
 funded row derivations, mapped-target checks and native conflict selection. Attachment
 stores its completed first-UIP clause without attaching the derived row. It does not
