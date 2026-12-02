@@ -50,8 +50,10 @@ class LpEngineTest {
         val problem = boundedLpEngineProblem().bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(2L, 2L, 2L))
         var allowance = 100_000L
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink("scoped-node-budget"), nodeWorkAllowance = { allowance }, scopedSearch = true).use { engine ->
+        LpEngine(
+            problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), SolveStatsSink("scoped-node-budget"),
+            nodeWorkAllowance = { allowance }, scopedSearch = true,
+        ).use { engine ->
             val relaxation = assertNotNull(engine.nodeRelaxation(assertNotNull(engine.lpRelaxer),
                 PropagationSession(problem)))
             assertNotNull(engine.solveNode(relaxation.model, null, ExecutionControl.Never))

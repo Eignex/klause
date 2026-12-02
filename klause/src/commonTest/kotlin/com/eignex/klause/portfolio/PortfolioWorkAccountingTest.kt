@@ -133,6 +133,7 @@ class PortfolioWorkAccountingTest {
     fun `repaying an overrun should charge its work once across both offers`() {
         for ((offer, overrun) in listOf(7L to 3L, 1L to 1L)) {
             var slices = 0
+            val charges = ArrayList<Long>()
             val handle = object : ResumableSearch by TrackingResumableSearch(null), InstructionSlicedSearch {
                 override var chargedInstructions = 0L
                     private set
@@ -154,13 +155,15 @@ class PortfolioWorkAccountingTest {
                 }.also { it.family = ArmFamily.Lns },
             )
 
-            val result = Portfolio(arms, fixedBandit(1, arm = 0), baseSliceWork = offer, maxSliceWork = offer,
-                lsInstructionsPerWork = 1.5, diagnostics = PortfolioDiagnostics(100L)).use {
+            val diagnostics = PortfolioDiagnostics(100L) { event ->
+                if (event is PortfolioEvent.Charged) charges += event.charge
+            }
+            Portfolio(arms, fixedBandit(1, arm = 0), baseSliceWork = offer, maxSliceWork = offer,
+                lsInstructionsPerWork = 1.5, diagnostics = diagnostics).use {
                 it.minimize(ExecutionControl { slices >= 2 })
             }
 
-            assertEquals(2, slices)
-            assertEquals(2L * offer, result.stats.portfolio.arms.single().work)
+            assertEquals(listOf(offer + overrun, offer - overrun), charges)
         }
     }
 

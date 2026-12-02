@@ -149,6 +149,7 @@ internal interface IncumbentBootstrapSearch : ResumableSearch {
 internal interface InstructionSlicedSearch : ResumableSearch {
     /** Cumulative scheduling instructions; LNS allowances can differ from observed inner-engine work. */
     val chargedInstructions: Long get() = stats.ls.moves.sum.toLong()
+
     // Work outside the charged instructions. Its balance can fall when a later offer repays an earlier overrun.
     val auxiliaryWork: Long get() = 0L
 

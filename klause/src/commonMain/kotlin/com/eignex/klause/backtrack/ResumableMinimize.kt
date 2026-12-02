@@ -37,8 +37,8 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.CpBranching
 import com.eignex.klause.propagation.CpSearchComponent
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationPreparation
+import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
@@ -223,7 +223,8 @@ internal class ResumableMinimize(
     private var installationWorkAllowance: (() -> Long)? = null
     private var scopedLpWorkEnd = Long.MAX_VALUE
     private val lpWork: Long
-        get() = (if (::lpEngine.isInitialized) lpEngine.totalSolveWork() else 0L) + sink.lp.standaloneWork + leafSearchWork
+        get() = (if (::lpEngine.isInitialized) lpEngine.totalSolveWork() else 0L) +
+            sink.lp.standaloneWork + leafSearchWork
     private val slice = SliceBudget(
         {
             sink.search.searchWork + (clausePrimal?.work ?: 0L) +

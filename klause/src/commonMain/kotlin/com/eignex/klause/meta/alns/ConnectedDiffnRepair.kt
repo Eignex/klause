@@ -21,8 +21,10 @@ internal class ConnectedDiffnRepair(
     class Step(val work: Long, val sample: Sample? = null, val nodes: Long = 0L)
 
     private var cancellation = ExecutionControl.Never
+
     // Track the child's debits independently of sibling workers on the containing allowance.
     private val decisions = params.nodeBudget?.trackedChild()
+
     // The active scope can outlive the caller's slice deadline, but its decisions still poll that slice.
     private val stop = object : ExecutionControl() {
         override fun isCancelled(): Boolean = cancellation() || params.nodeBudget?.exhausted() == true
