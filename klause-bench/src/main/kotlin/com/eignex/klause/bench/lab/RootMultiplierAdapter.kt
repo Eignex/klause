@@ -104,13 +104,16 @@ internal object RootMultiplierAdapter : BenchSuite {
             "com.eignex.klause.bench.profile.RootMultiplierProfile",
         )
         val invocation = invoke(input, budget, case, report.toFile(), environment, baseCommand, settings)
+        val series = if (producer == "checkpoint-replay") "numerical-checkpoint-replay-v1" else "root-multipliers-v1"
         val controls = KlauseLabSuite.comparisonControls(case) + mapOf(
-            "series" to if (producer == "checkpoint-replay") "numerical-checkpoint-replay-v1" else "root-multipliers-v1",
+            "series" to series,
             "runtimeFingerprint" to ComparisonProvenance.runtimeFingerprint(provenance),
             "harnessFingerprint" to identities.harnessFingerprint,
             "libraryFingerprint" to identities.libraryFingerprint,
         ) + settings.filterKeys { it !in setOf("producer", "checkpoint-mode", "checkpoint-schedule") } +
-            settings["checkpoint-schedule"]?.let { mapOf("checkpointScheduleSha256" to sha256(it.toByteArray())) }.orEmpty()
+            settings["checkpoint-schedule"]?.let {
+                mapOf("checkpointScheduleSha256" to sha256(it.toByteArray()))
+            }.orEmpty()
         val reportedHash = invocation.stats["sourceSha256"]
         val resources = LabRuntime.resourceMetrics(report)
         val measured = resources.associate { it.name to it.value.toString() }
