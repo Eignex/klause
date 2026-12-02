@@ -485,6 +485,9 @@ translation before publication. An active bound or literal check materializes th
 exact facts when it needs them. Bindings share the captured geometry and its facts
 without holding the state's matrix. Each binding replaces CP snapshots and
 exclusions and captures new geometry for a different exact state.
+The fixed CP adapter reuses each projected exact bound when the live endpoint
+and column origin agree. The current native bounds still drive each assertion
+batch, including its scope and weakening check.
 
 The default `lp-component-reuse` setting requires its bounded owner setup to fit
 within a quarter of the worker's LP work horizon. A remaining node quota supplies

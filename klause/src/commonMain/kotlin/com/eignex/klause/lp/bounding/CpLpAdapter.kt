@@ -2,6 +2,7 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutSourceKind
+import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundBatchResult
@@ -40,6 +41,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
     private var sourceRelaxer: CpToLpRelaxation? = null
     private var sources: LpRetainedSources? = null
     private var usesFixedBase = false
+    private var fixedColumnBounds: FixedColumnBounds? = null
     private fun newCuts() = LpRetainedCuts { family, outcome ->
         engine.sink.lp.cutLifecycle.event(family, "ROW_LIFECYCLE", outcome)
     }
@@ -107,6 +109,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         currentModel = null
         sourceRelaxer = null
         sources = null
+        fixedColumnBounds = null
         cuts = newCuts()
     }
 
@@ -127,6 +130,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         usesFixedBase = false
         sourceRelaxer = null
         sources = null
+        fixedColumnBounds = null
         cuts = newCuts()
         currentModel = null
         engine.propagator.reset()
@@ -252,6 +256,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         if (native !== session) {
             engine.propagator.reset()
             cuts = newCuts()
+            fixedColumnBounds = null
             native = session
             sourceRoot = false
         }
@@ -271,16 +276,13 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         }
         if (!core.atLevel(depth)) return null
         val (lower, upper) = base.columnBounds(session)
-        val current = requireNotNull(core.state).model
-        val weakens = lower.indices.any { column ->
-            val bounds = current.column(column).bounds
-            val origin = current.column(column).origin.value
-            val lo = BigFraction.ofLong(lower[column]) - origin
-            val hi = BigFraction.ofLong(upper[column]) - origin
-            bounds.lower?.let { lo < it.number.value } == true || bounds.upper?.let { hi > it.number.value } == true
+        val bounds = fixedColumnBounds?.takeIf { it.base === base } ?: FixedColumnBounds(base, lower.size).also {
+            fixedColumnBounds = it
         }
+        val current = requireNotNull(core.state).model
+        bounds.refresh(current, lower, upper)
         // Standalone callers may replace a root or sibling without delivering shared retract events.
-        if (weakens) {
+        if (bounds.weakens(current)) {
             if (!core.resetRoot()) {
                 cuts = newCuts()
                 if (!core.install(base, base.authoritativeWithTemplates(engine.params.cancellation,
@@ -292,16 +294,9 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
                 cuts.retract(0)
             }
             if (!core.atLevel(depth)) return null
+            bounds.refresh(requireNotNull(core.state).model, lower, upper)
         }
-        val initial = requireNotNull(core.state).model
-        val result = core.assertBounds(
-            lower.indices.map { column ->
-                ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(lower[column]) - initial.column(column).origin.value))
-            },
-            upper.indices.map { column ->
-                ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(upper[column]) - initial.column(column).origin.value))
-            },
-        )
+        val result = core.assertBounds(bounds.lower, bounds.upper)
         if (result !is LpBoundBatchResult.Applied) return null
         val state = requireNotNull(core.state)
         val proof = state.ownerWorkingModel() ?: return null
@@ -311,6 +306,46 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         persistentState = true
         usesFixedBase = true
         return rebound
+    }
+
+    private class FixedColumnBounds(val base: LpRelaxation, size: Int) {
+        private val origins = arrayOfNulls<BigFraction>(size)
+        private val lowerValues = LongArray(size)
+        private val upperValues = LongArray(size)
+        private val lowerSides = arrayOfNulls<ExactLpSide>(size)
+        private val upperSides = arrayOfNulls<ExactLpSide>(size)
+        val lower = view(lowerSides)
+        val upper = view(upperSides)
+
+        fun refresh(model: ExactLpModel, lower: LongArray, upper: LongArray) {
+            for (column in origins.indices) {
+                val origin = model.column(column).origin.value
+                val changedOrigin = origins[column] != origin
+                if (changedOrigin || lowerValues[column] != lower[column]) {
+                    lowerSides[column] = side(lower[column], origin)
+                    lowerValues[column] = lower[column]
+                }
+                if (changedOrigin || upperValues[column] != upper[column]) {
+                    upperSides[column] = side(upper[column], origin)
+                    upperValues[column] = upper[column]
+                }
+                origins[column] = origin
+            }
+        }
+
+        fun weakens(model: ExactLpModel): Boolean = origins.indices.any { column ->
+            val bounds = model.column(column).bounds
+            bounds.lower?.let { lower[column].number.value < it.number.value } == true ||
+                bounds.upper?.let { upper[column].number.value > it.number.value } == true
+        }
+
+        private fun side(endpoint: Long, origin: BigFraction): ExactLpSide =
+            ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(endpoint) - origin))
+
+        private fun view(sides: Array<ExactLpSide?>): List<ExactLpSide> = object : AbstractList<ExactLpSide>() {
+            override val size: Int get() = sides.size
+            override fun get(index: Int): ExactLpSide = checkNotNull(sides[index])
+        }
     }
 
     fun cutRelaxation(
