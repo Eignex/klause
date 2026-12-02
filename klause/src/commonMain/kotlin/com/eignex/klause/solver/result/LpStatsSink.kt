@@ -19,6 +19,8 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     private val phases = LinkedHashMap<String, LpPhaseStats>()
     private val directionalOutcomes = LinkedHashMap<String, Long>()
     private var directionalCalls = 0L
+    private var componentDeferredBeforePreparation = 0L
+    private var componentDeferredAfterPreparation = 0L
     private var templatePreparationSeen = false
     private var templateAssemblySeen = false
     private var templateNanos = 0L
@@ -105,8 +107,16 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     }
 
     private fun phaseSnapshot(): Map<String, LpPhaseStats> {
-        if (!templatePreparationSeen && !templateAssemblySeen && directionalCalls == 0L) return phases.toMap()
+        val componentDeferrals = componentDeferredBeforePreparation + componentDeferredAfterPreparation
+        if (!templatePreparationSeen && !templateAssemblySeen && directionalCalls == 0L && componentDeferrals == 0L) {
+            return phases.toMap()
+        }
         return phases.toMutableMap().apply {
+            if (componentDeferrals != 0L) put("COMPONENT_QUERY_${probeRoute.name}", LpPhaseStats(
+                calls = componentDeferrals,
+                outcomes = mapOf("BEFORE_PREPARATION" to componentDeferredBeforePreparation,
+                    "AFTER_PREPARATION" to componentDeferredAfterPreparation),
+            ))
             if (directionalCalls != 0L) {
                 val key = "DIRECTIONAL_BRANCH_NODE"
                 put(key, getValue(key).mergedWith(LpPhaseStats(
@@ -173,6 +183,10 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
             "BASIS_ENTRY_LIMIT_SUM" to basisEntries, "BASIS_RESERVED_BYTES_SUM" to 256L * basisEntries,
         ))
         phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(delta)
+    }
+
+    fun observeComponentQueryDeferral(afterPreparation: Boolean) {
+        if (afterPreparation) componentDeferredAfterPreparation++ else componentDeferredBeforePreparation++
     }
 
     val solves: CountStat = CountStat()

@@ -132,14 +132,17 @@ internal fun LpEngine.solveNode(
     warm: Basis?,
     cancellation: ExecutionControl,
     continuationWorkAllowance: (() -> Long?)? = null,
+    componentOffer: (() -> Boolean)? = null,
 ): Pair<LpSolver, FloatLpResult?>? {
     nodeUsesTrail = cpAdapter.currentModel === model
-    if (nodeUsesTrail) return propagator.solveFloat(warm, cancellation, continuationWorkAllowance)
+    if (nodeUsesTrail) {
+        return propagator.solveFloat(warm, cancellation, continuationWorkAllowance, componentOffer = componentOffer)
+    }
     model.authoritativeModel()?.let { exact ->
         nodeUsesTrail = true
         cpAdapter.localModel()
         if (!propagator.install(model, exact)) return null
-        return propagator.solveFloat(warm, cancellation, continuationWorkAllowance)
+        return propagator.solveFloat(warm, cancellation, continuationWorkAllowance, componentOffer = componentOffer)
     }
     noteNodeOverhead(model.extent() * LpNodeOverhead.SETUP)
     val fresh = newPersistentLpSolver(
@@ -186,7 +189,12 @@ private fun LpEngine.observeSolveCost(sink: SolveStatsSink, solver: LpSolver) {
 }
 
 // The explanation is null when learning is off or the prune has no expressible reason.
-internal class LpNodeOutcome(val prune: Boolean, val basis: Basis?, val explanation: IntArray? = null)
+internal class LpNodeOutcome(
+    val prune: Boolean,
+    val basis: Basis?,
+    val explanation: IntArray? = null,
+    val componentDeferred: Boolean = false,
+)
 
 // Bounded, restart-spanning dedup of LP clauses. Entries record whether the persistent CP session
 // already holds the clause so restart sharing does not register it twice; retained keys outlive a drain.
@@ -411,7 +419,6 @@ internal fun LpEngine.sparseSafePrune(
     activateCutAttribution(relaxation)
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     if (relaxation.model.n == 0 && relaxation.model.m == 0 && cutPool.size == 0) return LpNodeOutcome(false, null)
-    sink.lp.observeSolve()
     val model = relaxation.model
     // Nodes solve the root's matrix, so a deeper reading would repeat the O(nnz) pass for the same answer.
     if (session.decisionLevel == 0) {
@@ -424,9 +431,14 @@ internal fun LpEngine.sparseSafePrune(
         )
     }
     if (!numericalDeductions && model.rowStrict.any { it }) {
-        strictSourcePrune(relaxation, session, bound, sink, cancellation, learn)?.let { return it }
+        strictSourcePrune(relaxation, session, bound, sink, cancellation, learn)?.let {
+            sink.lp.observeSolve()
+            return it
+        }
     }
-    val attempted = solveNode(model, warm, cancellation)
+    val attempted = solveNode(model, warm, cancellation, componentOffer = componentOfferFor(session))
+    if (componentQueryDeferred) return LpNodeOutcome(false, null, componentDeferred = true)
+    sink.lp.observeSolve()
     if (attempted == null) {
         sink.lp.observeEngineCost(LpRoute.NODE, propagator.lastMetrics)
         noteSolveOps(propagator.lastMetrics.workOps)

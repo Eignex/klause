@@ -1184,6 +1184,15 @@ internal class LpEngine(
     private val nodeQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
         LpEffortLadder.DEFAULT_WARMUP)
     private val componentNodeCadence = LpComponentNodeCadence()
+    private val componentOffers = LpComponentOfferBudget()
+    internal var componentQueryDeferred = false
+        private set
+    private val claimComponentOffer: () -> Boolean = {
+        componentQueryDeferred = !componentOffers.claim()
+        if (componentQueryDeferred) sink.lp.observeComponentQueryDeferral(afterPreparation = true)
+        !componentQueryDeferred
+    }
+
     private val automaticComponentReuse: Boolean
         get() = params.lpPlan.componentReuse && componentReuseFunded && !sparseTrialActive
     internal val automaticRootPumpComponents: Boolean
@@ -1194,6 +1203,25 @@ internal class LpEngine(
         if (automaticComponentReuse && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual &&
             cutPool.size == 0 && cpAdapter.hasFixedNodeLayout(session)
         ) propagator.componentOwnerIdentity else null
+
+    private fun fundsComponentOffers(session: PropagationSession): Boolean =
+        session.decisionLevel > 0 && automaticComponentReuse &&
+            !params.lpPlan.componentOwnership && !params.lpPlan.realResidual
+
+    internal fun componentOfferFor(session: PropagationSession): (() -> Boolean)? {
+        componentQueryDeferred = false
+        return claimComponentOffer.takeIf { fundsComponentOffers(session) }
+    }
+
+    private fun shouldRunComponentNode(session: PropagationSession, cutoff: Double): Boolean {
+        val owner = automaticNodeComponentOwner(session)
+        if (owner != null && session.decisionLevel > 0 && !componentOffers.available) {
+            sink.lp.observeComponentQueryDeferral(afterPreparation = false)
+            return false
+        }
+        return componentNodeCadence.shouldRun(owner, cutoff)
+    }
+
     private var componentFundingDeclineObserved = false
 
     private val lpPivotBudget = LpPivotBudget(
@@ -1927,11 +1955,12 @@ internal class LpEngine(
                 nodeQueryFunding.observeWork(totalSolveWork())
                 nodeQueryFunding.observeNode()
             }
+            if (fundsComponentOffers(session)) componentOffers.observeCheck()
             if (!params.lpPlan.realResidual && (
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
                         ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
                         (usesNodeCredit && !nodeQueryFunding.available) ||
-                        !componentNodeCadence.shouldRun(automaticNodeComponentOwner(session), effectiveBound) ||
+                        !shouldRunComponentNode(session, effectiveBound) ||
                         !lpLadder.shouldRun()
                     )
             ) {
@@ -1964,6 +1993,10 @@ internal class LpEngine(
                 if (usesNodeCredit) {
                     nodeQueryFunding.observeWork(totalSolveWork())
                 }
+            }
+            if (outcome.componentDeferred) {
+                pendingSolveOps = 0L
+                return false
             }
             lpEffortGovernor.observeSolve(pendingSolveOps, outcome.prune,
                 nodeWorkStoppedAfterProgress && outcome.basis == null)
