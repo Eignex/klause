@@ -50,6 +50,8 @@ internal data class LinearInvocationResult(
     val gapClosed: Boolean = false,
 )
 
+internal data class PaidCapacityExchange(val incumbent: Sample, val closing: Int, val opening: Int)
+
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
     private val params: TheoryParams,
@@ -81,6 +83,7 @@ internal class LinearAuthorityInvocation(
     capacityBranchAllowNearOpen: Boolean = false,
     private val capacitySupportSharing: LinearRepairGuidance? = repairGuidance,
     private val capacitySupportParent: SourceProofContext? = null,
+    private val captureCapacityExchange: Boolean = false,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -108,6 +111,8 @@ internal class LinearAuthorityInvocation(
     private val externalOffers = mutableMapOf<String, Long>()
     private var importedIncumbent: Sample? = null
     private var consumedIncumbent: Sample? = null
+    var paidCapacityExchange: PaidCapacityExchange? = null
+        private set
     private var capacityBranchSeed: Sample? = null
     private var capacityBranchSupports: LinearCapacitySupports? = null
     private var capacityBranchAttempts = 0
@@ -307,19 +312,21 @@ internal class LinearAuthorityInvocation(
             else capacitySupportSharing?.findCapacity(parent)) ?: return false
         if (!supports.hasLinkedCapacity(coordinate.id)) return false
         val work = if (parent == null) seed.numIntVars.toLong() else 2L * seed.numIntVars
-        if (!chargeCapacityPreparation(1L + work, 0L)) return false
-        val replacement = supports.connectsInactiveCapacity(coordinate.id) { id ->
+        val capture = captureCapacityExchange && paidCapacityExchange == null
+        if (!chargeCapacityPreparation(1L + work, if (capture) 96L else 0L)) return false
+        val replacement = supports.firstLinkedCapacity(coordinate.id) { id ->
             seed.exactIntValue(id) != BIG_ONE && (parent == null ||
                 condition.upper[SourceCoordinate(SourceCoordinate.Kind.Integer, id)]?.let {
                     it >= BigFraction.ONE
                 } != false)
         }
         if (parent != null) {
-            val stage = if (replacement) "numericalCapacityBorrowedDirection"
+            val stage = if (replacement != null) "numericalCapacityBorrowedDirection"
             else "numericalCapacityBorrowedNoUsableReplacement"
             externalOffers[stage] = (externalOffers[stage] ?: 0L) + 1L
         }
-        if (!replacement) return false
+        if (replacement == null) return false
+        if (capture) paidCapacityExchange = PaidCapacityExchange(seed, coordinate.id, replacement)
         consumeImport(seed)
         return true
     }

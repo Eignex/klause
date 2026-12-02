@@ -74,14 +74,15 @@ internal class LinearCapacitySupports(
 
     fun hasLinkedCapacity(id: Int): Boolean = (0 until words).any { neighbors[id * words + it] != 0L }
 
-    fun connectsInactiveCapacity(id: Int, isInactive: (Int) -> Boolean): Boolean {
+    fun firstLinkedCapacity(id: Int, accepts: (Int) -> Boolean): Int? {
         for (word in 0 until words) {
             var remaining = neighbors[id * words + word]
             while (remaining != 0L) {
-                if (isInactive(word * Long.SIZE_BITS + remaining.countTrailingZeroBits())) return true
+                val linked = word * Long.SIZE_BITS + remaining.countTrailingZeroBits()
+                if (accepts(linked)) return linked
                 remaining = remaining and (remaining - 1)
             }
         }
-        return false
+        return null
     }
 }

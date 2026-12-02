@@ -124,6 +124,8 @@ internal class JointLinearRepair(
     private var rootStarted = false
     private var rootPreparationPending = false
     private var query: LinearAuthorityInvocation? = null
+    private var linkedRegionAttempted = false
+    private var linkedRegionActive = false
     private var anchor: Sample? = null
     private var pending: ExactNeighborhoodCondition? = null
     private val refutedConditions = ArrayDeque<ExactNeighborhoodCondition>()
@@ -307,7 +309,7 @@ internal class JointLinearRepair(
             continuePausedCompletion = {
                 val proposal = checkedProposal
                 val carries = proposal != null && proposal.condition === queryOriginalCondition &&
-                    query?.hasIncumbent == true
+                    (query?.hasIncumbent == true || linkedRegionActive)
                 if (carries) observe("jointRepairGrantedQueryResumeRequests")
                 carries
             },
@@ -549,7 +551,16 @@ internal class JointLinearRepair(
 
     fun attempt(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): JointRepairAttempt {
         readyCenterStep = null
+        val linked = linkedRegionActive && queryOriginalCondition === condition
+        val beforeWork = funding.spent
+        val beforeAllocation = funding.allocated
         val result = advanceAttempt(condition, cancellation)
+        if (linked) {
+            val work = "jointRepairLinkedRegionUseWork"
+            val allocation = "jointRepairLinkedRegionUseAllocation"
+            stages[work] = (stages[work] ?: 0L) + (funding.spent - beforeWork)
+            stages[allocation] = (stages[allocation] ?: 0L) + (funding.allocated - beforeAllocation)
+        }
         if (result.result != ExactNeighborhoodResult.Paused) {
             observation?.event(proposalSequence, observationQuery, "result", when (result.result) {
                 is ExactNeighborhoodResult.Witness -> "checked-source-witness"
@@ -651,6 +662,7 @@ internal class JointLinearRepair(
                 capacityBranchGuidance = guideCapacityClosures && seed != null,
                 capacityBranchAllowNearOpen = true, capacitySupportSharing = repairGuidance,
                 capacitySupportParent = source,
+                captureCapacityExchange = guideCapacityClosures && seed != null && !linkedRegionAttempted,
                 observeExternalIncumbents = observeExternalIncumbents)
             val freed = (sourceIntegers?.size ?: model.numIntVars) - pinnedIntegers
             queryFreedIntegers = freed
@@ -664,8 +676,15 @@ internal class JointLinearRepair(
             ?.coerceIn(1, QUERY_SLICE_MILLIS) ?: QUERY_SLICE_MILLIS
         val result = active.runSlice(ExecutionControl.Never, millis, QUERY_SLICE_WORK) { _, _ -> }
         val snapshot = result ?: active.snapshot(TerminationReason.BudgetExhausted)
+        val wideBound = snapshot.bound.takeUnless { linkedRegionActive }
         val imported = completion != null && active.incumbentIsImported
         if (imported && snapshot.incumbent != null) observe("jointRepairImportedPointWithheld")
+        if (result == null && imported && !linkedRegionAttempted) {
+            val exchange = active.paidCapacityExchange
+            if (exchange != null && exchange.incumbent === snapshot.incumbent &&
+                checkedProposal?.sample === exchange.incumbent && openLinkedRegion(condition, exchange, cancellation)
+            ) return JointRepairAttempt(ExactNeighborhoodResult.Paused, feasiblePoint = exchange.incumbent)
+        }
         val sample = snapshot.incumbent?.takeUnless { imported || it === publishedQueryIncumbent }?.takeIf {
             condition.cutoff == null || requireNotNull(objective).evaluateExact(it) < condition.cutoff
         }
@@ -698,11 +717,12 @@ internal class JointLinearRepair(
             if (publicationLifetime == null && cancellation() && !stop()) {
                 observe("jointRepairPublicationPauses")
                 return JointRepairAttempt(ExactNeighborhoodResult.Paused, feasiblePoint = sample,
-                    bound = snapshot.bound)
+                    bound = wideBound)
             }
             val accepted = checked == SourceEvidenceCheck.Checked && originalChecked
             if (accepted) {
                 compare("discovery", "checked", cutoff = condition.cutoff, candidate = comparisonValue(sample))
+                if (linkedRegionActive) observe("jointRepairLinkedRegionChecked")
             }
             val liveRelaxation = result == null && condition === relaxationProposal
             if (accepted && liveRelaxation && !stop() && !exhausted) {
@@ -716,31 +736,38 @@ internal class JointLinearRepair(
                 refutedConditions.clear()
                 observe("jointRepairCheckedIncumbents")
                 return JointRepairAttempt(ExactNeighborhoodResult.Witness(sample),
-                    feasiblePoint = sample, bound = snapshot.bound)
+                    feasiblePoint = sample, bound = wideBound)
             }
             return JointRepairAttempt(ExactNeighborhoodResult.Undecided, when {
                 params.timeout() -> TerminationReason.Timeout
                 stop() -> TerminationReason.Cancelled
                 else -> TerminationReason.Unsupported
             },
-                bound = snapshot.bound)
+                bound = wideBound)
         }
         if (condition.cutoff != null) {
             val bound = ((snapshot.bound?.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
             val minimized = if (source.scope.objective?.sense == ObjectiveSense.MAXIMIZE) bound?.negated() else bound
             if (minimized != null && minimized >= condition.cutoff) {
                 observe("jointRepairCutoffClosures")
+                val outcome = if (linkedRegionActive) {
+                    observe("jointRepairLinkedRegionClosed")
+                    ExactNeighborhoodResult.Undecided
+                } else ExactNeighborhoodResult.Refuted
                 retire()
-                return JointRepairAttempt(ExactNeighborhoodResult.Refuted, TerminationReason.SearchExhausted,
-                    snapshot.incumbent, snapshot.bound)
+                return JointRepairAttempt(outcome, TerminationReason.SearchExhausted,
+                    snapshot.incumbent, wideBound)
             }
         }
         if (result == null) {
             observe("jointRepairPauses")
             return JointRepairAttempt(ExactNeighborhoodResult.Paused, feasiblePoint = snapshot.incumbent,
-                bound = snapshot.bound)
+                bound = wideBound)
         }
-        val refuted = result.terminal?.claim == SourceClaim.Refutation
+        if (linkedRegionActive && result.terminal?.claim == SourceClaim.Refutation) {
+            observe("jointRepairLinkedRegionClosed")
+        }
+        val refuted = !linkedRegionActive && result.terminal?.claim == SourceClaim.Refutation
         val completedKey = queryRefutationKey.takeIf {
             refuted && !querySawExternal &&
                 result.terminal?.scope == queryRefutationScope
@@ -756,7 +783,77 @@ internal class JointLinearRepair(
             if (refuted) ExactNeighborhoodResult.Refuted
             else ExactNeighborhoodResult.Undecided,
             if (result.terminal?.claim is SourceClaim.Ray) TerminationReason.Unsupported else result.reason,
-            result.incumbent, result.bound)
+            result.incumbent, wideBound)
+    }
+
+    private fun openLinkedRegion(
+        wide: ExactNeighborhoodCondition,
+        exchange: PaidCapacityExchange,
+        cancellation: ExecutionControl,
+    ): Boolean {
+        linkedRegionAttempted = true
+        observe("jointRepairLinkedRegionProposalAttempts")
+        val supports = repairGuidance?.findCapacity(source) ?: return false
+        val columns = model.numIntVars
+        val scanWork = 1L + 16L * columns
+        val scanBytes = 512L + 192L * columns
+        if (wide.cutoff == null || stop() || cancellation() || funding.availableWork <= scanWork ||
+            funding.remainingAllocation <= scanBytes
+        ) return false
+        budget.observe(preparation = scanWork)
+        funding.charge(0L, scanBytes)
+        stages["jointRepairLinkedRegionProposalWork"] = scanWork
+        stages["jointRepairLinkedRegionProposalAllocation"] = scanBytes
+        val center = exchange.incumbent
+        val free = linkedSetOf(exchange.closing, exchange.opening)
+        for (root in listOf(exchange.closing, exchange.opening)) {
+            while (free.size < MAX_LINKED_REGION_INTEGERS && !stop() && !cancellation()) {
+                val linked = supports.firstLinkedCapacity(root) { id ->
+                    id !in free && if (center.exactIntValue(id) == BIG_ONE) {
+                        wide.lower[id]?.let { it <= BigFraction.ZERO } != false
+                    } else {
+                        wide.upper[id]?.let { it >= BigFraction.ONE } != false
+                    }
+                } ?: break
+                free.add(linked)
+            }
+        }
+        if (columns - wide.lower.count { (id, value) -> id < columns && wide.upper[id] == value } <= free.size ||
+            stop() || cancellation()
+        ) return false
+        val lower = wide.lower.toMutableMap()
+        val upper = wide.upper.toMutableMap()
+        for (id in 0 until columns) {
+            if (stop() || cancellation()) return false
+            if (id in free) continue
+            val value = BigFraction.of(center.exactIntValue(id), BIG_ONE)
+            lower[id] = value
+            upper[id] = value
+        }
+        val narrower = wide.copy(lower = lower, upper = upper)
+        val previousWork = funding.spent
+        val previousAllocation = funding.allocated
+        val bounds = queryCondition(narrower, cancellation, required = false)
+        stages["jointRepairLinkedRegionSetupWork"] = funding.spent - previousWork
+        stages["jointRepairLinkedRegionSetupAllocation"] = funding.allocated - previousAllocation
+        if (bounds == null) return false
+        retire()
+        pending = wide
+        queryOriginalCondition = wide
+        queryFreedIntegers = free.size
+        linkedRegionActive = true
+        val querySource = source.atScope(source.scope.copy(condition = bounds))
+        query = LinearAuthorityInvocation(querySource,
+            params.copy(sourceIncumbentCompletion = false, sourceRefutationCenterStep = false),
+            external = { center }, state = state, borrowedAuthority = authority,
+            boundOrdered = boundOrdered, guidance = true, funding = funding, useSourceGap = false,
+            guideIncumbent = true, capacityBranchGuidance = guideCapacityClosures,
+            capacityBranchAllowNearOpen = true, capacitySupportSharing = repairGuidance,
+            capacitySupportParent = source, observeExternalIncumbents = observeExternalIncumbents)
+        observe("jointRepairLinkedRegionOpened")
+        observe("jointRepairLinkedRegionPair_${exchange.closing}_${exchange.opening}")
+        stages["jointRepairLinkedRegionFreedIntegers"] = free.size.toLong()
+        return true
     }
 
     private fun stoppedAttempt() = JointRepairAttempt(ExactNeighborhoodResult.Undecided, when {
@@ -766,15 +863,17 @@ internal class JointLinearRepair(
     })
 
     private fun queryCondition(condition: ExactNeighborhoodCondition,
-        cancellation: ExecutionControl): SourceCondition? {
+        cancellation: ExecutionControl, required: Boolean = true): SourceCondition? {
         val original = source.scope.condition
         val entries = 1L + original.coordinateRestrictionCount + condition.bools.size +
             condition.lower.size + condition.upper.size
         val work = 16L * entries
         val bytes = 256L * entries
         if (stop() || cancellation()) return null
-        if (funding.remainingWork <= work || funding.remainingAllocation <= bytes) {
-            declined = true
+        if ((if (required) funding.remainingWork else funding.availableWork) <= work ||
+            funding.remainingAllocation <= bytes
+        ) {
+            if (required) declined = true
             return null
         }
         budget.observe(preparation = work)
@@ -918,6 +1017,7 @@ internal class JointLinearRepair(
         queryRefutationKey = null
         queryRefutationScope = null
         queryOriginalCondition = null
+        linkedRegionActive = false
         queryCenterStep = null
         querySawExternal = false
         retainedProposal = null
@@ -959,6 +1059,8 @@ internal class JointLinearRepair(
         resources.close()
     }
 }
+
+private const val MAX_LINKED_REGION_INTEGERS = 8
 
 private const val QUERY_SLICE_MILLIS = 10L
 private const val QUERY_SLICE_WORK = 64L
