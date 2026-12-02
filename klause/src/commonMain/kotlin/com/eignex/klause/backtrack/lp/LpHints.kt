@@ -33,6 +33,7 @@ internal class LpHints(
     depthCancellation: ExecutionControl = ExecutionControl.Never,
     private val applyDepthAdvice: Boolean = false,
     private val rankDepthVariables: Boolean = false,
+    traceBoundary: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge, depthRetention = depthRetention,
@@ -61,6 +62,23 @@ internal class LpHints(
     private var nodeStamp = 0L
     private var pruningOutcome: Boolean? = null
     private var pruningScope: LpRelaxation? = null
+    private val boundaryTrace = if (traceBoundary && rankDepthVariables) ArrayList<String>() else null
+    private var boundaryOmitted = 0
+
+    fun tracesBoundary(): Boolean = boundaryTrace != null
+
+    fun traceBoundary(detail: String) {
+        val tape = boundaryTrace ?: return
+        if (tape.size == 2048) {
+            boundaryOmitted++
+            return
+        }
+        tape.add("finite-lp-boundary ${history.boundaryContext()} solve=$solveStamp cutoff=$cutoff $detail")
+    }
+
+    fun renderBoundary(): String? = boundaryTrace?.let {
+        it.joinToString("\n", prefix = "rows=${it.size} omitted=$boundaryOmitted\n")
+    }
 
     fun beginNode(depth: Int, bound: Double) {
         nodeStamp++
@@ -302,8 +320,17 @@ internal class LpHints(
         val state = passiveState
         val stamp = solveStamp
         val bound = cutoff
-        fun current(): Boolean = !cancelled() && nodeStamp == version && passivePoint === point &&
-            passiveState === state && solveStamp == stamp && cutoff == bound && passivePointCurrent()
+        var checkingChoice = false
+        fun current(): Boolean {
+            if (cancelled()) {
+                if (checkingChoice && tracesBoundary()) traceBoundary("CANCELLED")
+                return false
+            }
+            val fresh = nodeStamp == version && passivePoint === point && passiveState === state &&
+                solveStamp == stamp && cutoff == bound && passivePointCurrent()
+            if (checkingChoice && !fresh && tracesBoundary()) traceBoundary("STALE_POINT")
+            return fresh
+        }
         val workingCutoff = bound - scopeConstant.toDouble()
         if (!history.hasPositiveGap(workingCutoff)) return baseline
         val baselinePoint = value(baseline)
@@ -320,6 +347,9 @@ internal class LpHints(
                 depthChecksRemaining--
                 observe("PASSIVE_DEPTH_VARIABLE_LOOKUP")
                 val margin = history.depthPruneMargin(variable, candidatePoint, workingCutoff, ::current)
+                if (tracesBoundary()) {
+                    traceBoundary("LOOKUP baseline=$baseline candidate=$variable point=$candidatePoint margin=$margin")
+                }
                 if (margin.isFinite() && current()) {
                     if (variable == baseline) baselineQualified = true
                     else {
@@ -342,14 +372,25 @@ internal class LpHints(
             if (!current()) return baseline
             depthVariable = LpPassiveVariableChoice(applyDepthAdvice, { event ->
                 observe(event.replaceFirst("PASSIVE_VARIABLE", "PASSIVE_DEPTH_VARIABLE"))
+                if (tracesBoundary()) traceBoundary(event)
             }, charge)
         }
         val candidatePoint = value(proposed)
         val choice = checkNotNull(depthVariable)
+        if (tracesBoundary()) {
+            traceBoundary("NOMINATE baseline=$baseline baselinePoint=$baselinePoint " +
+                "candidate=$proposed candidatePoint=$candidatePoint margin=$bestMargin")
+        }
+        checkingChoice = true
         val selected = choice.select(
             LpPassiveVariableChoice.Candidate(proposed, candidatePoint),
             LpPassiveVariableChoice.Candidate(baseline, baselinePoint), stamp, ::current,
-            reliable = { current() && openSplit(proposed, candidatePoint) },
+            disposition = { if (tracesBoundary()) traceBoundary(it) },
+            reliable = {
+                current() && openSplit(proposed, candidatePoint).also {
+                    if (tracesBoundary()) traceBoundary(if (it) "DOMAIN_OPEN" else "DOMAIN_DECLINED")
+                }
+            },
         )
         if (current()) return selected
         choice.clear()
@@ -497,6 +538,9 @@ internal class LpHints(
     ): List<SearchDecision> {
         if (rankDepthVariables) {
             val choice = depthVariable
+            if (choice?.nominatedVariable != null && tracesBoundary()) {
+                traceBoundary("PARTITION variable=$variable alternatives=$alternatives")
+            }
             choice?.alternatives(variable, alternatives, solveStamp) { !cancelled() && passivePointCurrent() }
             return if (choice?.nominatedVariable != null) alternatives
             else orderProductionAlternatives(variable, alternatives, cancelled)

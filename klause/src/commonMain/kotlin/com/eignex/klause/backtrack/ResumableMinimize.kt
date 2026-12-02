@@ -710,7 +710,8 @@ internal class ResumableMinimize(
                 applyAdvice = params.lpDirectionalAdvice && !params.lpDepthRecovery,
                 depthRetention = params.lpDepthRecovery, depthCancellation = params.cancellation,
                 applyDepthAdvice = params.lpDepthRecovery && params.lpDirectionalAdvice,
-                rankDepthVariables = params.lpDepthRecovery && params.lpDepthVariable)
+                rankDepthVariables = params.lpDepthRecovery && params.lpDepthVariable,
+                traceBoundary = params.onEvent != null)
         } else null
         lpEngine.lpHints = lpHints
         yield(Unit)
@@ -908,6 +909,7 @@ internal class ResumableMinimize(
         installation = null
         lpHints?.resetHistory()
         resources.close()
+        lpHints?.renderBoundary()?.let { params.onEvent?.invoke(SearchEvent.FiniteLpTrace(it)) }
     }
 
     // A lazy sequence can be abandoned while suspended, so it must not carry native factors across a yield.
@@ -1623,8 +1625,14 @@ internal class ResumableMinimize(
                         is VarRef.IntVar -> {
                             val domain = session.intDomain(variable.varId)
                             val split = floor(point).toLong()
-                            session.needsIntDecision(variable.varId) && split >= domain.min && split < domain.max &&
+                            val open = session.needsIntDecision(variable.varId) && split >= domain.min &&
+                                split < domain.max &&
                                 (split > domain.min || domain.spanOrNull() != null)
+                            if (hints.tracesBoundary()) {
+                                hints.traceBoundary("SPLIT variable=$variable point=$point floor=$split " +
+                                    "min=${domain.min} max=${domain.max} open=$open")
+                            }
+                            open
                         }
                     }
                 }

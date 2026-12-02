@@ -33,16 +33,31 @@ internal class LpPassiveVariableChoice(
         stamp: Int,
         crossinline fresh: () -> Boolean,
         crossinline reliable: () -> Boolean,
+        crossinline disposition: (String) -> Unit = {},
     ): VarRef {
         clear()
         observe("PASSIVE_VARIABLE_SELECTION")
         charge(16L)
-        if (!fresh()) return baseline.variable.also { observe("PASSIVE_VARIABLE_STALE") }
-        if (!proposal.fractional() || !baseline.validPoint() || !reliable()) {
+        if (!fresh()) return baseline.variable.also {
+            disposition("STALE_BEFORE")
+            observe("PASSIVE_VARIABLE_STALE")
+        }
+        val decline = when {
+            !proposal.fractional() -> "PROPOSED_POINT"
+            !baseline.validPoint() -> "BASELINE_POINT"
+            !reliable() -> "RECHECK"
+            else -> null
+        }
+        if (decline != null) {
+            disposition(decline)
             observe("PASSIVE_VARIABLE_UNRELIABLE")
             return baseline.variable
         }
-        if (!fresh()) return baseline.variable.also { observe("PASSIVE_VARIABLE_STALE") }
+        if (!fresh()) return baseline.variable.also {
+            disposition("STALE_AFTER")
+            observe("PASSIVE_VARIABLE_STALE")
+        }
+        disposition("COMPARED")
         changed = proposal.variable != baseline.variable
         observe("PASSIVE_VARIABLE_COMPARED")
         observe(if (changed) "PASSIVE_VARIABLE_PROPOSAL_CHANGED" else "PASSIVE_VARIABLE_PROPOSAL_AGREED")

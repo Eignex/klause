@@ -315,6 +315,8 @@ internal class LpDirectionalHistory(
 
     fun hasFormedDepth(): Boolean = formedAtDepth?.getOrNull(depth) != null
 
+    fun boundaryContext(): String = "node=$stamp scope=$generation depth=$depth objective=$objective"
+
     internal inline fun forEachFormedVariable(
         crossinline current: () -> Boolean,
         crossinline visit: (VarRef) -> Unit,
