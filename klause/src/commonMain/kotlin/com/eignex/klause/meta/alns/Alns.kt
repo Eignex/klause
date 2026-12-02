@@ -15,6 +15,7 @@ import com.eignex.klause.solver.IncumbentBootstrapSearch
 import com.eignex.klause.solver.InstructionSlicedSearch
 import com.eignex.klause.solver.Optimizer
 import com.eignex.klause.solver.RepairSearch
+import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
@@ -139,6 +140,7 @@ internal class Alns(
         private val toleranceCheck = incumbentToleranceCheck
         private val assumptions = backtrackParams?.assumptions?.mergedWith(params.assumptions) ?: params.assumptions
         private var supplied = false
+        private var observedReads = 0
 
         fun acquire(current: Sample?, cancellation: ExecutionControl): Sample? {
             if (cancellation() || session?.depth?.let { it > 0 } == true) return null
@@ -152,13 +154,18 @@ internal class Alns(
             if (fresh != null && fresh.version > seenVersion) {
                 // Pooled incumbents are engine results; only this worker's own pins are a new obligation.
                 val point = fresh.assignment
-                if (point !== current && point.numBoolVars == problem.numBoolVars &&
+                val admitted = point !== current && point.numBoolVars == problem.numBoolVars &&
                     point.numIntVars == problem.numIntVars && fresh.objective.isFinite() && improves(point, best) &&
                     checkPointRestrictions(point, assumptions, cancellation) == null
-                ) {
-                    best = point
-                }
+                if (admitted) best = point
                 if (!cancellation()) seenVersion = fresh.version
+                if (admitted && orientationLp != null && problem.numRealVars == 0) {
+                    params.onEvent?.let { trace ->
+                        if (observedReads++ < 16) trace(SearchEvent.HeldOrderTrace(
+                            "exchange", "version=${fresh.version} exact=${objective.evaluateExact(point)}",
+                        ))
+                    }
+                }
             }
             return best.takeUnless { it === current }
         }
@@ -235,8 +242,11 @@ internal class Alns(
         private val orientationRepair = backtrackParams?.let { repairParams ->
             val lp = orientationLp ?: return@let null
             DiffnOrientationRepair(problem, objective, repairParams,
-                repairParams.assumptions.mergedWith(params.assumptions), params.cancellation.lifetimeCancellation(), lp)
+                repairParams.assumptions.mergedWith(params.assumptions), params.cancellation.lifetimeCancellation(),
+                lp, params.onEvent)
         }
+        private var ordinaryRepairObserved = false
+        private var ordinaryCpObserved = false
         private var repairOpened = false
         private var closed = false
         private var currentCancellation = params.cancellation
@@ -371,8 +381,17 @@ internal class Alns(
                     },
                 )
                 val repairStarted = TimeSource.Monotonic.markNow()
+                val workBeforeRepair = telemetry.repairCpNodes
                 val repaired = repairOperators[repairIdx].repair(context)
                 telemetry.repairNanos += repairStarted.elapsedNow().inWholeNanoseconds
+                val nodes = telemetry.repairCpNodes - workBeforeRepair
+                if (orientationRepair != null && (!ordinaryRepairObserved || !ordinaryCpObserved && nodes > 0L)) {
+                    ordinaryRepairObserved = true
+                    if (nodes > 0L) ordinaryCpObserved = true
+                    params.onEvent?.invoke(SearchEvent.HeldOrderTrace(
+                        "ordinary", "allowance=$iterFlips nodes=$nodes candidate=${repaired != null}",
+                    ))
+                }
                 if (repaired == null) {
                     repairTrace?.finish(attempt, RepairEndpoint.Unresolved)
                     destroyBandit.update(destroyIdx, rejectedReward)
@@ -447,7 +466,10 @@ internal class Alns(
             val recovered = repair.advance(bestSample, params.cancellation.shorten(1.0 / divisor), work)
             telemetry.repairCpNodes += repair.nodes - before
             telemetry.repairNanos += started.elapsedNow().inWholeNanoseconds
-            if (recovered != null && adopt(recovered)) onIncumbent?.invoke(result())
+            if (recovered != null && adopt(recovered)) {
+                repair.observeAdoption(recovered)
+                onIncumbent?.invoke(result())
+            }
             return allowance
         }
 

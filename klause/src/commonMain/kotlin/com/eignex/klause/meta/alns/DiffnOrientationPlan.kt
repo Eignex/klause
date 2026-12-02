@@ -21,6 +21,12 @@ internal class DiffnOrientationPlan private constructor(
     private val pairs: List<PairOrders>,
 ) {
     private data class Order(val left: Int, val size: Int, val right: Int, val upper: Long) {
+        fun edge(point: Sample): Long? {
+            val value = point.intValue(left)
+            val extent = if (size < 0) value else addExactOrNull(value, point.intValue(size)) ?: return null
+            return subExactOrNull(extent, upper)
+        }
+
         fun slack(point: Sample): Long? {
             val leftValue = point.intValue(left)
             val extent = if (size < 0) leftValue else addExactOrNull(leftValue, point.intValue(size)) ?: return null
@@ -69,15 +75,18 @@ internal class DiffnOrientationPlan private constructor(
         val fixedPositive: Boolean,
     )
 
-    fun scope(center: Sample): OrientationCalculation<Assumptions> = OrientationCalculation(sequence {
+    fun scope(center: Sample, observe: ((String) -> Unit)? = null) = OrientationCalculation(sequence<Assumptions?> {
         val heldOrders = HashSet<Int>()
+        val observedPairs = observe?.let { ArrayList<Pair<PairOrders, Int>>() }
         for (pair in pairs) {
             yield(null)
             if (!pair.fixedPositive || pair.positiveSizes.any { center.intValue(it) <= 0 }) continue
             val slack = pair.alternatives.map { orders[it - source.numBoolVars].slack(center) }
             if (slack.any { it == null }) continue
             val held = slack.indices.singleOrNull { checkNotNull(slack[it]) >= 0 } ?: continue
-            heldOrders.add(pair.alternatives[held])
+            if (heldOrders.add(pair.alternatives[held]) && observedPairs != null && observedPairs.size < 48) {
+                observedPairs.add(pair to held)
+            }
         }
         if (heldOrders.isEmpty()) return@sequence
         val keys = IntArray(heldOrders.size)
@@ -90,6 +99,17 @@ internal class DiffnOrientationPlan private constructor(
             keys[index] = order
             values[index] = true
             index++
+        }
+        if (observe != null && observedPairs != null) {
+            val rows = observedPairs.joinToString(" ") { (pair, held) ->
+                val (ax, bx, ay, by) = pair.alternatives.map { orders[it - source.numBoolVars] }
+                val order = orders[pair.alternatives[held] - source.numBoolVars]
+                val a = "${center.intValue(bx.right)},${center.intValue(by.right)},${ax.edge(center)},${ay.edge(center)}"
+                val b = "${center.intValue(ax.right)},${center.intValue(ay.right)},${bx.edge(center)},${by.edge(center)}"
+                val row = "${order.left},${order.size},${order.right},${order.upper}"
+                "${pair.alternatives[held]}:${held}:$a:$b:$row:${order.slack(center)}"
+            }
+            observe("logged=${observedPairs.size} total=${heldOrders.size} $rows")
         }
         yield(Assumptions(keys, values, emptyIntArray(), emptyLongArray()))
     })
