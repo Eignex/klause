@@ -173,8 +173,12 @@ internal class Alns(
                     point === current -> "already-center"
                     point.numBoolVars != problem.numBoolVars || point.numIntVars != problem.numIntVars -> "shape"
                     !fresh.objective.isFinite() || !improves(point, best) -> "objective"
-                    checkPointRestrictions(point, assumptions, cancellation) != null -> "pins"
-                    else -> "admitted"
+                    else -> when (checkPointRestrictions(point, assumptions, cancellation)) {
+                        null -> "admitted"
+                        is Verification.Rejected -> "pins-rejected"
+                        is Verification.Indeterminate -> "pins-cancelled"
+                        is Verification.Accepted -> "unexpected-restriction-result"
+                    }
                 }
                 if (disposition == "admitted") best = point
                 if (current == null) observe("seed-read") {
@@ -553,7 +557,10 @@ internal class Alns(
             if (sliceInstructions != Long.MAX_VALUE) charge(sliceInstructions)
             val before = telemetry.bootstrapLsMoves + telemetry.outerAllowance
             try {
-                if (token()) return null
+                if (token()) {
+                    seeds.observe("slice-stopped") { "after charge before seed read" }
+                    return null
+                }
                 if (neighborhood == null) {
                     seeds.acquire(null, token)?.let { acceptBootstrap(it, onIncumbent) }
                     if (neighborhood == null) bootstrapIncumbent(token, sliceInstructions, onIncumbent)
