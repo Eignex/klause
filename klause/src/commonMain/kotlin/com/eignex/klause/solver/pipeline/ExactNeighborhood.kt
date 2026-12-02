@@ -65,6 +65,7 @@ internal class ExactNeighborhood(
     private val reviseRefutedCenter: ((MutableList<BigFraction>, BooleanArray,
         ExactNeighborhoodCondition, ExecutionControl) -> Unit)? = null,
     private val continuePausedCompletion: () -> Boolean = { false },
+    private val publishIncumbent: ((Sample) -> Boolean)? = null,
 ) : AutoCloseable {
     init {
         require(rootCoordinateCount in 0..centers.size)
@@ -77,6 +78,8 @@ internal class ExactNeighborhood(
     private var round = 0L
     private var incumbent: Sample? = null
     private var value: BigFraction? = null
+    private var publishedIncumbent: Sample? = null
+    private var publishedValue: BigFraction? = null
     private val weights = DoubleArray(3) { 1.0 }
     private val sink = SolveStatsSink(if (adaptive) "exact-alns" else "exact-ls").also { it.start() }
     private var moves = 0L
@@ -225,7 +228,11 @@ internal class ExactNeighborhood(
         centers = coordinateValues(sample).toMutableList()
         bools = sample.bools
         sink.ls.recordIncumbent(candidateValue?.toDouble() ?: Double.NaN, 0.0, sink.elapsedMs())
-        onIncumbent(sample, candidateValue)
+        if (publishIncumbent?.invoke(sample) != false) {
+            publishedIncumbent = sample
+            publishedValue = candidateValue
+            onIncumbent(sample, candidateValue)
+        }
         return true
     }
 
@@ -234,8 +241,8 @@ internal class ExactNeighborhood(
     }
         ?: SolveResult.Unknown(reason, resultStats(reason))
 
-    fun minimizeResult(reason: TerminationReason): MinimizeResult = incumbent?.let {
-        MinimizeResult.BestFound(it, requireNotNull(value).toDouble(), reason, resultStats(reason))
+    fun minimizeResult(reason: TerminationReason): MinimizeResult = publishedIncumbent?.let {
+        MinimizeResult.BestFound(it, requireNotNull(publishedValue).toDouble(), reason, resultStats(reason))
     } ?: MinimizeResult.Unknown(reason, resultStats(reason))
 
     override fun close() {

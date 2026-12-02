@@ -656,6 +656,8 @@ private fun executePortfolio(
         capacityBranchGuidance = request.executionOptions.reader()[ExecutionOption.capacityBranchGuidance] == true,
         jointCapacityPoses = request.executionOptions.reader()[ExecutionOption.jointCapacityPoses] == true,
         jointMixedResidual = request.executionOptions.reader()[ExecutionOption.jointMixedResidual] == true,
+        jointMixedResidualProofOnly =
+            request.executionOptions.reader()[ExecutionOption.jointMixedResidualProofOnly] == true,
         bufferedPublications = bufferedPublications,
         privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
             privateScenario !== baseScenario,

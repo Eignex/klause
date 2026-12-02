@@ -108,7 +108,8 @@ internal class FiniteNumericalCompanions private constructor(
 
     fun factories(plan: PreparedSourcePlan, firstArm: Int, sharePoints: Boolean = true,
         gap: OptimalityGap? = null, capacityBranchGuidance: Boolean = false,
-        jointCapacityPoses: Boolean = false, jointMixedResidual: Boolean = false): List<PortfolioArmFactory> {
+        jointCapacityPoses: Boolean = false, jointMixedResidual: Boolean = false,
+        jointMixedResidualProofOnly: Boolean = false): List<PortfolioArmFactory> {
         val identity = ModelIdentity.of(model, objective)
         val guideCapacityClosures = capacityBranchGuidance && sharePoints && model.binaryIntegers &&
             incumbentCompletionCheck != null
@@ -153,7 +154,8 @@ internal class FiniteNumericalCompanions private constructor(
                 lateinit var companion: PortfolioWorker
                 val limits = local(slot)
                 val worker = context?.let {
-                    repairWorker(slot, firstArm + 1, limits, it, sharePoints, jointMixedResidual) { companion }
+                    repairWorker(slot, firstArm + 1, limits, it, sharePoints, jointMixedResidual,
+                        jointMixedResidualProofOnly) { companion }
                 }
                 companion = PortfolioWorker.ofMinimize(FiniteCompanionArms.JOINT_REPAIR, firstArm + 1,
                     countsInstructions = true,
@@ -162,7 +164,7 @@ internal class FiniteNumericalCompanions private constructor(
                         else DeferredCompanionSearch({ requireNotNull(admission).declineReason }) { global, millis ->
                             requireNotNull(admission).contextForStart(global, millis)?.let {
                                 val deferred = repairWorker(slot, firstArm + 1, limits, it, sharePoints,
-                                    jointMixedResidual) { companion }
+                                    jointMixedResidual, jointMixedResidualProofOnly) { companion }
                                 requireNotNull(deferred.newResumableSearch(incumbents::bound))
                             }
                         }
@@ -180,6 +182,7 @@ internal class FiniteNumericalCompanions private constructor(
 
     private fun repairWorker(slot: PortfolioWorkerSlot, arm: Int, limits: TheoryParams,
         context: SourceProofContext, sharePoints: Boolean, jointMixedResidual: Boolean,
+        jointMixedResidualProofOnly: Boolean,
         companion: () -> PortfolioWorker): PortfolioWorker {
         var readVersion = 0L
         var importedVersion = 0L
@@ -218,7 +221,8 @@ internal class FiniteNumericalCompanions private constructor(
         return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, objective,
             limits.cancellation, limits.timeout, { repair.exhausted },
             pendingIncumbentTrial = { repair.incumbentTrialPending },
-            open = { repair.search(adaptive = adaptiveRepair, seed = slot.seed) })
+            open = { repair.search(adaptive = adaptiveRepair, seed = slot.seed,
+                mixedResidualProofOnly = jointMixedResidualProofOnly) })
     }
 
     private fun sharedIncumbent(worker: PortfolioWorker, sharePoints: Boolean, onVersion: (Long) -> Unit): Sample? {

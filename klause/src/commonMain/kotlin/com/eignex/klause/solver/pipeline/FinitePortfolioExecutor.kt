@@ -95,6 +95,7 @@ internal fun FinitePipeline.portfolioExecutor(
     capacityBranchGuidance: Boolean = false,
     jointCapacityPoses: Boolean = false,
     jointMixedResidual: Boolean = false,
+    jointMixedResidualProofOnly: Boolean = false,
     onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
     onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
     onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
@@ -136,7 +137,7 @@ internal fun FinitePipeline.portfolioExecutor(
             funded = fundedCompanions, waitForImprovement = waitForCompanionImprovement,
             adaptiveRepair = adaptiveCompanionRepair, onJointRepair = onJointRepair,
             capacityBranchGuidance = capacityBranchGuidance, jointCapacityPoses = jointCapacityPoses,
-            jointMixedResidual = jointMixedResidual),
+            jointMixedResidual = jointMixedResidual, jointMixedResidualProofOnly = jointMixedResidualProofOnly),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
         problem, scenario, objective, lsObjective, definitionalSweep, onEvent,
