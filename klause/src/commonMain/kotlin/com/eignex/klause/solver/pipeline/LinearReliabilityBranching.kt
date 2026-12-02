@@ -570,6 +570,10 @@ internal class LinearReliabilityBranching(
             record(prefix + "PriceStorageRequested", it.pricingWork.storageRequested)
             record(prefix + "PriceStoragePaid", it.pricingWork.storagePaid)
             record(prefix + "EnteringFtranRequested", it.pricingWork.enteringFtranRequested)
+            record(prefix + "RefusedWork", it.pricingWork.refusedWork)
+            it.pricingWork.refusedBasisOperation?.let { operation ->
+                record(prefix + "Refused" + operation.name, it.pricingWork.refusedWork)
+            }
             it.pricingWork.storagePivot?.let { pivot -> record(prefix + "PriceStorageAfterPivots", pivot.toLong()) }
             it.termination?.let { reason -> record(prefix + reason.name, 1L) }
         }
