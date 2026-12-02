@@ -548,16 +548,15 @@ An empty pruning window backs off those queries, and a pruning probe restores
 their normal cadence. A tighter incumbent cutoff or replacement owner opens
 a fresh window. Node work accounting and query allowances also apply to the probes.
 
-The first paid node consultation can leave its retained owner one continuation
-offer when it starts at the root and supplies neither a reusable basis nor a
-refutation. The same automatic numerical owner can use the offer below the root
-while ordinary credit is exhausted and before the first incumbent. A changed
-owner or a repair fragment makes the offer unavailable. Preparation confirms the
-retained route before the offer can be consumed. A monolithic fallback waits for
-ordinary credit. An unfinished root that already exhausts ordinary credit can
-fund the same retained owner with a separate node bucket until the first
-incumbent. The root, intervening work and ordinary routes charge the shared
-ledger. All queries charge the containing LP allowance.
+The first paid node consultation can leave its retained owner eligible for
+continuation when it starts at the root and supplies neither a reusable basis
+nor a refutation. Before the first incumbent, the same automatic numerical owner
+can use component offers below the root while ordinary credit is exhausted.
+Preparation confirms the retained route. A different owner, a repair fragment
+or a monolithic fallback follows ordinary credit. An unfinished root that
+already exhausts ordinary credit can fund the same retained owner with a separate
+node bucket until the first incumbent. The root, intervening work and ordinary
+routes charge the shared ledger. All queries charge the containing LP allowance.
 
 Automatic retained-component base consultations below the root share a
 per-worker offer budget. The initial allowance covers the ordinary numerical
