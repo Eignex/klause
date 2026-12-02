@@ -447,6 +447,33 @@ class LpEngineTest {
     }
 
     @Test
+    fun `a completed retained root pays for another consultation when the cutoff changes`() {
+        val problem = independentCycles()
+        val sink = SolveStatsSink("repeat-settled-retained-root")
+        val params = LpParams(
+            lpPlan = LpPlan(bounding = true, probe = false, cuts = false,
+                rootCutHarvest = false, boundMaxOpsPerNode = 1_000_000L),
+        ).withComponentReuseWorkHorizon(100_000_000L)
+        LpEngine(problem, LinearObjective(intCoefficients = LongArray(32) { 1L }), params, sink,
+            LpSolveContext(ProductionLpEngineFactory, numericalDeductions = true),
+            nodeWorkAllowance = { 1_000_000L }).use { engine ->
+            val cp = CpSearchComponent(PropagationSession(problem))
+            engine.cpAdapter.attach(cp.session, feasibility = false)
+            val shared = SearchSession(listOf(cp, engine.propagator))
+            shared.initialize()
+            assertFalse(engine.pruneNode(cp.session, Double.POSITIVE_INFINITY, -1, true))
+            assertNotNull(engine.propagator.componentOwnerIdentity)
+            assertEquals(1.0, sink.snapshot().lp.solves.sum)
+            assertFalse(engine.pruneNode(cp.session, Double.POSITIVE_INFINITY, -1, true))
+            assertEquals(1.0, sink.snapshot().lp.solves.sum)
+
+            assertFalse(engine.pruneNode(cp.session, 999.0, -1, true))
+
+            assertEquals(2.0, sink.snapshot().lp.solves.sum)
+        }
+    }
+
+    @Test
     fun `linear bound should release branch costs when first read after a backtrack`() {
         val problem = Problem(2, 1, arrayOf(IntDomain(0, 1)), emptyArray())
         val session = PropagationSession(problem)
