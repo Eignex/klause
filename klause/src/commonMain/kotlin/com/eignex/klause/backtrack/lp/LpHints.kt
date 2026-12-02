@@ -22,10 +22,23 @@ internal class LpHints(
     private val observe: (String) -> Unit = {},
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
+    traceVariable: ((String) -> Unit)? = null,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
-    private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
+    private var tracedVariables = 0
+    private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge,
+        trace = traceVariable?.let { emit -> { proposal, baseline, stamp, decision ->
+            if (tracedVariables < 16) {
+                tracedVariables++
+                emit("stamp=$stamp decision=$decision parent=${history.traceObjective} " +
+                    "cutoff=${cutoff - scopeConstant.toDouble()} " +
+                    "baseline=${baseline.variable} point=${baseline.point} " +
+                    "gains=${history.traceProjectedGains(baseline.variable, baseline.point)} " +
+                    "proposal=${proposal.variable} point=${proposal.point} " +
+                    "gains=${history.traceProjectedGains(proposal.variable, proposal.point)}")
+            }
+        } }) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
     private var passivePoint: LpRelaxation? = null

@@ -571,12 +571,17 @@ internal class ResumableMinimize(
             LeafRealResult(LpVerdict.INDETERMINATE, doubleArrayOf())
     }
 
+    private var variableTraceVisit = 0
+
     // The engine records each node's LP solution here; the descent reads it for variable and value order.
     private val lpHints: LpHints? =
         if (params.lpPlan.branching) {
             LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice)
+                applyAdvice = params.lpDirectionalAdvice,
+                traceVariable = params.onEvent?.let { emit -> { row ->
+                    emit(SearchEvent.FiniteVariableTrace("visit=$variableTraceVisit $row"))
+                } })
         } else
             null
 
@@ -832,6 +837,7 @@ internal class ResumableMinimize(
             repaidWork = slice.repaidWork
             if (!admitted) return null
         }
+        if (params.lpDirectionalGains && params.onEvent != null) variableTraceVisit++
         rootRoundingAttempted = false
         clauseExchangeEnded = false
         // A counted budget only means something if the search polls on a counted cadence: the run stops

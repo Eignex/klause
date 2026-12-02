@@ -220,6 +220,18 @@ internal class LpDirectionalHistory(
     fun score(variable: VarRef, value: Double): Double = estimate(variable, value)
         .takeIf { it > 0.0 } ?: Double.NaN
 
+    fun traceProjectedGains(variable: VarRef, value: Double): String {
+        val history = gains[variable] ?: return "missing"
+        val fraction = value - floor(value)
+        val downLower = history.down.gain * fraction
+        val downUpper = maxOf(history.down.latest, history.down.previous) * fraction
+        val upLower = history.up.gain * (1.0 - fraction)
+        val upUpper = maxOf(history.up.latest, history.up.previous) * (1.0 - fraction)
+        return "[$downLower,$downUpper],[$upLower,$upUpper]"
+    }
+
+    val traceObjective: Double get() = objective
+
     fun estimate(variable: VarRef, value: Double): Double {
         val history = reliable(variable, value) ?: return Double.NaN
         val downGain = history.down.gain
