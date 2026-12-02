@@ -553,12 +553,12 @@ continuation when it starts at the root and supplies neither a reusable basis
 nor a refutation. Before the first incumbent, the same automatic numerical owner
 can use component offers below the root while ordinary credit is exhausted.
 Preparation confirms the retained route. A different owner, a repair fragment
-or a monolithic fallback follows ordinary credit. An unfinished root that
-already exhausts ordinary credit can fund the same retained owner with a separate
-node bucket until the first incumbent. If the overdrawn root supplies a reusable
-basis, that bucket funds one retained child query while ordinary credit is
-exhausted. The root, intervening work and ordinary
-routes charge the shared ledger. All queries charge the containing LP allowance.
+or a monolithic fallback follows ordinary credit. A root that exhausts ordinary
+credit can fund the same retained owner with a separate node bucket. An
+unfinished root can use this bucket until the first incumbent. A root with a
+reusable basis can use it for one retained child query before ordinary credit
+recovers. The root, intervening work and ordinary routes charge the shared ledger.
+All queries charge the containing LP allowance.
 
 Automatic retained-component base consultations below the root share a
 per-worker offer budget. The initial allowance covers the ordinary numerical
@@ -722,6 +722,8 @@ Source maps capture caller collections; derivatives share unchanged private defi
 capture changed facts and parent rows, and expose independent collection copies.
 LP bindings capture immutable column bounds and shifts. The first active-bound
 or literal check that needs LP facts materializes them from that capture.
+The fixed CP adapter reuses a projected exact bound when the live endpoint and
+the column origin agree. Fresh native bounds drive every assertion batch.
 Immutable column bindings retain their exact source expressions. CP bound refreshes
 capture integer endpoints and Boolean pins in private primitive arrays, including
 variables absent from LP columns. Exact endpoint values materialize for requested
