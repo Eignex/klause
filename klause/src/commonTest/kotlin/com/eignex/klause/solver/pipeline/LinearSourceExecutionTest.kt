@@ -64,7 +64,9 @@ class LinearSourceExecutionTest {
         ).resolve()
         val source = LinearSourceProblem(variables, rows, semantics = semantics)
         val invocation = SourceSetup.prepare(
-            SourceSetupRequest(SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.FIXED),
+            SourceSetupRequest(
+                SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.FIXED,
+            ),
         )
 
         val config = PresolveConfig.parse("off,+lp-harvest")
