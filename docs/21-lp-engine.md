@@ -24,7 +24,6 @@ adjusts changed nonbasic seats through the retained factors.
 The engine classifies the scaled objective while its cost vector is shared.
 A single nonbasic objective column gives an empty basic transpose RHS and still
 passes through the backend and the usual quality checks.
-Short update vectors use portable Koblas AXPY; larger vectors use the selected backend.
 `SimplexSolveControl` owns allowance checks and work charging; every phase and
 recovery restart shares one cumulative `SolveProgress`. `RevisedSimplex` coordinates
 starts, recovery, cursor lifetime and result publication.
@@ -75,9 +74,8 @@ The floating LP builder coalesces repeated terms in source order and counts and
 fills primitive CSC arrays in row order. Cancelled entries occupy no slot, but
 rounding during coalescing still marks the coefficients inexact for certification.
 
-Columns with at most eight stored entries price and accumulate directly from the
-installed CSC arrays. Wider sparse columns use Koblas's validated scalar kernels
-for pricing, scatter, accumulation and basis residuals. Dual leaving
+Pricing, scatter, accumulation and basis residuals pass cached Koblas column views to
+the default engine. Dual leaving
 selection uses verified Devex, reselecting when a maintained weight falls below
 `0.25 * norm(rho)^2`. A scan on refreshed basic values can seed a packed index
 of violated rows. Carried pivots maintain membership and scores on the entering

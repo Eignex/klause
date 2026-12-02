@@ -1,15 +1,11 @@
 {
   "name": "status-sweep-multiseed-v2",
-  "description": "Occasional fixed seeds 1,3,5 baseline under SDK Linux x86 sweep controls. Retain every seed and failed case; qualify only matched controlled blocks.",
+  "description": "Occasional fixed seeds 1,3,5 baseline under the SDK sweep controls. Retain every seed and failed case; qualify only matched controlled blocks.",
   "base": {},
-  "tags": [
-    "platform:linux",
-    "arch:x86_64"
-  ],
   "priority": 100,
   "repository": "Eignex/klause",
   "bench": {
-    "manifest": "klause-bench/lab/bench-linux.json",
+    "manifest": "klause-bench/lab/bench.json",
     "sourceValidation": true,
     "request": {
       "parameters": {
@@ -27,7 +23,7 @@
         "measurement": "none",
         "exact": "false",
         "complete-assignment": "true",
-        "comparison-series": "sdk-linux-v2"
+        "comparison-series": "sdk-v2"
       }
     },
     "referenceFilters": {}
