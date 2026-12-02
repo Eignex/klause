@@ -2074,7 +2074,13 @@ internal class RevisedSimplex(
         optimalPrimal = primal
         val scaledDuals = checkedDuals ?: duals()
         recordDegeneracy(scaledDuals)
-        val y = DoubleArray(m) { numerical.sourceDual(it, scaledDuals[it]) }
+        var finitePrices = true
+        val y = DoubleArray(m) { row ->
+            val scaled = scaledDuals[row]
+            if (!scaled.isFinite()) finitePrices = false
+            numerical.sourceDual(row, scaled)
+        }
+        optimalPrices = scaledDuals.takeIf { finitePrices && it === dualValues }
         if (!deferUnscaledSourceDiagnostics || numerical.applied) recordSourceResiduals(beta, y)
         return@profiled FloatLpResult(
             basis,
@@ -2198,6 +2204,7 @@ internal class RevisedSimplex(
     private var optimalBasis: Basis? = null
 
     private var optimalPrimal: DoubleArray? = null
+    private var optimalPrices: DoubleArray? = null
     private var optimalProbeObjective = Double.NaN
 
     internal fun probeObjectiveReadWork(): Long = if (captureProbeObjective) 1L else 2L * numVars + m + 1L
@@ -2288,15 +2295,10 @@ internal class RevisedSimplex(
             parent.activeSolve != null || !parent.basisLifecycle.factorized ||
             parent.numerical !== seed.numerical || !parent.currentProbeValues(seed.point, seed.basis)
         ) return null
-        // The child's reduced-cost updater mutates the vector after a pivot.
-        work.add(m)
-        for (row in 0 until m) {
-            val price = parent.dualValues[row]
-            if (!price.isFinite()) return null
-            dualValues[row] = price
-        }
+        // The synchronous probe reads the retained prices until its first update.
+        val prices = parent.optimalPrices ?: return null
         hasImportedParentPrices = true
-        return dualValues
+        return prices
     }
 
     override fun directionalGains(

@@ -22,6 +22,7 @@ internal class DualReducedCostPricing(
     }
     private var active: Columns? = null
     private var duals: DoubleArray? = null
+    private var borrowedDuals = false
     private var deferredColumns = false
     private var updates = 0
     val carried: Boolean get() = updates > 0
@@ -29,14 +30,17 @@ internal class DualReducedCostPricing(
     fun clear() {
         duals = null
         active = null
+        borrowedDuals = false
         deferredColumns = false
         updates = 0
     }
 
     fun prepare(carry: Boolean) {
         if (duals == null) {
-            duals = operations.objectiveDuals()
-            deferredColumns = carry && operations.importedEnteringPrices
+            val prices = operations.objectiveDuals()
+            duals = prices
+            borrowedDuals = operations.importedEnteringPrices && prices !== workspace.dualValues
+            deferredColumns = carry && borrowedDuals
             if (carry && !deferredColumns) activateColumns()
         } else if (deferredColumns && updates > 0) {
             activateColumns()
@@ -121,7 +125,15 @@ internal class DualReducedCostPricing(
             }
             next[i] = value
         }
-        row.forEachStored { i, _ -> y[i] = next[i] }
+        val updated = if (borrowedDuals) {
+            // Fallible checks above leave the parent vector untouched.
+            work.add(y.size)
+            y.copyInto(workspace.dualValues).also {
+                duals = it
+                borrowedDuals = false
+            }
+        } else y
+        row.forEachStored { i, _ -> updated[i] = next[i] }
         cache?.set(leaving, -step)
         cache?.set(entering, 0.0)
         updates++
