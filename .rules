@@ -90,6 +90,8 @@ Read `klause-bench/README.md` before benchmarking. In short:
   its own machine first and adds cloud workers when the queue has piled up; a platform tag buys a cloud node for
   every job. Comparisons are fresh A/B runs inside one job, never against an earlier job, so no result needs a fixed
   platform. Tag only an artifact bound to a platform (a Native executable) or a measurement about that hardware.
+  `bench.adapterResources` and `measurement=resources` need no `platform:linux` tag: the lab records them with GNU
+  time on its own machine too. Do not copy the tag from an earlier experiment.
 - Planning (`plan`, `select`) makes no network requests and finishes in seconds. Select from committed metadata —
   `klause-bench/sets` and the committed `klause-bench/corpus-index` — and declare corpus inputs by sha256 so the lab
   fetches each case's bytes at execution. Never fetch, clone, download or compile candidates while planning; refresh

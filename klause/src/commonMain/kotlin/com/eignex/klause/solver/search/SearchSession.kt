@@ -3,6 +3,8 @@ package com.eignex.klause.solver.search
 import com.eignex.klause.solver.result.OpenTheoryClauseStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryObservation
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntIntMap
 
 /**
  * Shared trailed coordination for finite-domain and theory components. Finite CP participates through a
@@ -495,10 +497,12 @@ class SearchSession(
     // "Efficient Conflict Driven Learning in a Boolean Satisfiability Solver", ICCAD 2001,
     // https://doi.org/10.1109/ICCAD.2001.968634).
     internal fun explainedConflict(explanation: SearchExplanation?): SearchConflictResolution? {
-        var clause = namedExplanation(explanation)?.literals?.toList() ?: return null
+        var clause = namedExplanation(explanation)?.literals?.copyOf() ?: return null
         if (clause.isEmpty()) return SearchConflictResolution.Exhausted
         if (!clause.all(::isFalseLiteral)) return null
         var remainingResolutions = trail.booleanCount
+        var indexedLevel = -1
+        var assignmentPositions: MutableIntIntMap? = null
         while (true) {
             val conflictLevel = clause.maxOf { literal -> levelOf(literal) }
             if (conflictLevel == 0) return SearchConflictResolution.Exhausted
@@ -510,20 +514,34 @@ class SearchSession(
                 val backjump = levels.lastOrNull { it < conflictLevel } ?: 0
                 learning.onConflict(asserting = true)
                 return SearchConflictResolution.Backjump(
-                    ExplainedLearnedConflict(SearchExplanation(clause.toIntArray()), backjump, levels),
+                    ExplainedLearnedConflict(SearchExplanation(clause), backjump, levels),
                 )
             }
             if (remainingResolutions-- == 0) return retainUnasserting(clause)
-            val pivot = latestResolvableLiteral(clause, conflictLevel) ?: return retainUnasserting(clause)
+            val assignedAtLevel = trail.assignedAtLevel(conflictLevel)
+            val start = if (clause.size < assignedAtLevel.size) {
+                val positions = assignmentPositions ?: MutableIntIntMap(assignedAtLevel.size).also {
+                    assignmentPositions = it
+                }
+                if (indexedLevel != conflictLevel) {
+                    positions.clear()
+                    for (position in 0 until assignedAtLevel.size) positions.put(assignedAtLevel[position], position)
+                    indexedLevel = conflictLevel
+                }
+                clause.maxOf { positions.getOrDefault(it ushr 1, -1) }
+            } else {
+                assignedAtLevel.size - 1
+            }
+            val pivot = latestResolvableLiteral(clause, assignedAtLevel, start) ?: return retainUnasserting(clause)
             clause = resolve(clause, pivot.first, pivot.second) ?: return retainUnasserting(clause)
         }
     }
 
     // A non-asserting resolvent still holds under the root, so it is kept; the caller backtracks
     // chronologically, which cannot loop the way a non-asserting backjump would.
-    private fun retainUnasserting(clause: List<Int>): SearchConflictResolution {
+    private fun retainUnasserting(clause: IntArray): SearchConflictResolution {
         learning.onConflict(asserting = false)
-        learn(SearchExplanation(clause.toIntArray()))
+        learn(SearchExplanation(clause))
         return SearchConflictResolution.Chronological
     }
 
@@ -532,9 +550,12 @@ class SearchSession(
         return value != (literal and 1 == 0)
     }
 
-    private fun latestResolvableLiteral(clause: List<Int>, level: Int): Pair<Int, SearchExplanation>? {
-        val assignedAtLevel = trail.assignedAtLevel(level)
-        for (position in assignedAtLevel.size - 1 downTo 0) {
+    private fun latestResolvableLiteral(
+        clause: IntArray,
+        assignedAtLevel: IntArrayList,
+        start: Int,
+    ): Pair<Int, SearchExplanation>? {
+        for (position in start downTo 0) {
             val variable = assignedAtLevel[position]
             val assigned = trail.rawBoolValue(variable).takeIf { it != UNASSIGNED } ?: continue
             val falsified = (variable shl 1) or assigned
@@ -554,9 +575,9 @@ class SearchSession(
         return published
     }
 
-    private fun resolve(clause: List<Int>, pivot: Int, reason: SearchExplanation): List<Int>? {
-        val resolvent = resolveSearchClauses(clause.toIntArray(), reason.literals, pivot) ?: return null
-        return resolvent.takeIf { it.all(::isFalseLiteral) }?.toList()
+    private fun resolve(clause: IntArray, pivot: Int, reason: SearchExplanation): IntArray? {
+        val resolvent = resolveSearchClauses(clause, reason.literals, pivot) ?: return null
+        return resolvent.takeIf { it.all(::isFalseLiteral) }
     }
 
     private var coordinateOwners: Map<SearchComponent, SearchCoordinateOwnership>? = null

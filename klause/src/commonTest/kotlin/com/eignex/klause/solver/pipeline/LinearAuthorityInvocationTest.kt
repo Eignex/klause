@@ -258,6 +258,48 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a paid split should try closing a linked capacity before keeping it open`() {
+        val alternative = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
+        val replacement = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
+        val excess = SourceCoordinate(SourceCoordinate.Kind.Real, 2)
+        val zero = BigFraction.ZERO
+        val one = BigFraction.ONE
+        val negative = BigFraction.MINUS_ONE
+        val two = BigFraction.ofLong(2)
+        val three = BigFraction.ofLong(3)
+        val integers = listOf(integer, alternative)
+        val reals = listOf(real, replacement, excess)
+        val rows = buildMap {
+            for (column in integers + reals) {
+                put("lower/$column", SourcePremise(SourceInequality(mapOf(column to negative), zero)))
+            }
+            for (column in integers) {
+                put("upper/$column", SourcePremise(SourceInequality(mapOf(column to one), one)))
+            }
+            put("capacity", SourcePremise(SourceInequality(mapOf(real to one, integer to two.negated()), zero)))
+            put("replacement", SourcePremise(SourceInequality(
+                mapOf(replacement to one, alternative to two.negated()), zero)))
+            put("demand", SourcePremise(SourceInequality(mapOf(real to negative, replacement to negative), negative)))
+            put("link", SourcePremise(SourceInequality(mapOf(real to one, replacement to negative), one)))
+        }
+        val source = SourceProofContext(scope, (integers + reals).toSet(), rows,
+            mapOf(integer to two, alternative to three, excess to one))
+        val received = Sample(booleanArrayOf(), longArrayOf(1, 0), doubleArrayOf(1.0, 0.0, 10.0),
+            exactReals = listOf(one, zero, BigFraction.ofLong(10)))
+        var first: BigFraction? = null
+        val stop = ExecutionControl { first != null }
+
+        LinearAuthorityInvocation(source, TheoryParams(sourceIncumbentCompletion = true), external = { received },
+            boundOrdered = true, cuts = false, capacityBranchGuidance = true).use { invocation ->
+            invocation.runSlice(stop, Long.MAX_VALUE, -1) { sample, value ->
+                if (sample !== received) first = value
+            }
+        }
+
+        assertEquals(three, first)
+    }
+
+    @Test
     fun `a checked global relaxation bound should close the declared gap before integer branching`() {
         for (sense in ObjectiveSense.entries) {
             val sign = if (sense == ObjectiveSense.MINIMIZE) BigFraction.ONE else BigFraction.MINUS_ONE

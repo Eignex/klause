@@ -536,6 +536,7 @@ private fun executePortfolio(
             executionOptions = request.executionOptions.without(
                 "portfolio-proof-share", "portfolio-proof-workers", "portfolio-lp-start", "portfolio-probes",
                 "boolean-proof-tasks", "companion-admission", "companion-repair", "portfolio-publications",
+                "source-capacity-branch-guidance",
             ),
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
@@ -652,6 +653,7 @@ private fun executePortfolio(
         fundedCompanions = fundedCompanions,
         waitForCompanionImprovement = admission == "progress-funded",
         adaptiveCompanionRepair = adaptiveCompanionRepair,
+        capacityBranchGuidance = request.executionOptions.reader()[ExecutionOption.capacityBranchGuidance] == true,
         bufferedPublications = bufferedPublications,
         privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
             privateScenario !== baseScenario,
@@ -795,6 +797,6 @@ private fun backtrackDryRun(
 
 private fun AttributedImprovement.toFiniteImprovement(preamble: Duration): FiniteImprovement {
     val improvement = result as MinimizeResult.WithSample
-    return FiniteImprovement(improvement.sample, workerLabel, (elapsed + preamble).inWholeMilliseconds,
-        improvement.objective)
+    val label = if (improvement.sample.capacityBranchWitness) "$workerLabel/capacity-guided-branch" else workerLabel
+    return FiniteImprovement(improvement.sample, label, (elapsed + preamble).inWholeMilliseconds, improvement.objective)
 }

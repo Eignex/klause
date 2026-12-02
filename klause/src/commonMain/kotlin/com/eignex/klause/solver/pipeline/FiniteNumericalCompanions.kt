@@ -108,8 +108,10 @@ internal class FiniteNumericalCompanions private constructor(
     private val repairGuidance = if (completionSharing != null) LinearRepairGuidance() else null
 
     fun factories(plan: PreparedSourcePlan, firstArm: Int, sharePoints: Boolean = true,
-        gap: OptimalityGap? = null): List<PortfolioArmFactory> {
+        gap: OptimalityGap? = null, capacityBranchGuidance: Boolean = false): List<PortfolioArmFactory> {
         val identity = ModelIdentity.of(model, objective)
+        val guideCapacityClosures = capacityBranchGuidance && sharePoints && model.binaryIntegers &&
+            incumbentCompletionCheck != null
         val binding = EngineInvocation(plan, identity, objective)
         fun factory(arm: Int, family: ArmFamily, create: (PortfolioWorkerSlot) -> PortfolioWorker) =
             PortfolioArmFactory(plan, arm, family,
@@ -128,11 +130,12 @@ internal class FiniteNumericalCompanions private constructor(
                 lateinit var worker: PortfolioWorker
                 worker = PortfolioWorker.ofMinimize(FiniteCompanionArms.NUMERICAL_TRAVERSAL, firstArm, resumable = {
                     val limits = local(slot)
-                    val search = if (admission == null)
-                        numericalSearch(limits, worker, requireNotNull(context), sharePoints, gap)
-                    else DeferredCompanionSearch({ admission.declineReason }) { global, millis ->
+                    val search = if (admission == null) {
+                        numericalSearch(limits, worker, requireNotNull(context), sharePoints, gap,
+                            guideCapacityClosures)
+                    } else DeferredCompanionSearch({ admission.declineReason }) { global, millis ->
                         admission.contextForStart(global, millis)?.let {
-                            numericalSearch(limits, worker, it, sharePoints, gap)
+                            numericalSearch(limits, worker, it, sharePoints, gap, guideCapacityClosures)
                         }
                     }
                     BoundedCompanionSearch(search, "finiteNumericalCompanion",
@@ -221,7 +224,8 @@ internal class FiniteNumericalCompanions private constructor(
     }
 
     private fun numericalSearch(limits: TheoryParams, worker: PortfolioWorker,
-        context: SourceProofContext, sharePoints: Boolean, gap: OptimalityGap?): ResumableSearch =
+        context: SourceProofContext, sharePoints: Boolean, gap: OptimalityGap?,
+        guideCapacityClosures: Boolean): ResumableSearch =
         object : ResumableSearch {
             private var readVersion = 0L
             private var importedVersion = 0L
@@ -233,7 +237,8 @@ internal class FiniteNumericalCompanions private constructor(
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
                 }, observeExternalIncumbents = true, sharedCompletions = completionSharing,
                 incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = repairGuidance,
-                gap = gap, useSourceGap = false, proofLearning = frontierProofLearning)
+                gap = gap, useSourceGap = false, capacityBranchGuidance = guideCapacityClosures,
+                proofLearning = frontierProofLearning)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null

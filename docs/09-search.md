@@ -135,6 +135,9 @@ Five owners divide the work:
 
 - [SearchSession](../klause/src/commonMain/kotlin/com/eignex/klause/solver/search/SearchSession.kt)
   coordinates component callbacks, conflicts and complete checks.
+  When a clause is shorter than the assignments at its highest decision level,
+  first-UIP analysis uses a conflict-local index to locate the last clause
+  literal on that trail. It checks reasons in reverse trail order from that position.
 - [SearchTrail](../klause/src/commonMain/kotlin/com/eignex/klause/solver/search/SearchTrail.kt)
   owns decisions, Boolean values, reasons and publishers, integer facts, undo levels
   and pending assertion delivery.

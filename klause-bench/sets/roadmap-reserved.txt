@@ -38,9 +38,3 @@ klause-generated-4652-v1/coolant-delivery
 # #4653 owns these proof-learning confirmation families and their related encodings.
 klause-generated-4653-v1/relay-budget
 klause-generated-4653-v1/storage-reservation
-
-# #4657 v4 holds both fresh MPS lineages and all related encodings under #4695.
-# Protocol: https://github.com/Eignex/klause/issues/4695#issuecomment-7340440883
-# Custody claim SHA-256: 5e38d45159349c8ca980366b50944a059aa683e932a7c38ece34168ff7433e31
-klause-generated-4657-v4/relief-rosters
-klause-generated-4657-v4/anneal-reactors
