@@ -181,6 +181,8 @@ internal data class ProofSlice(
     val repaidWork: Long?,
     /** Native work settled in the slice, including initialization. */
     val work: Long,
+    /** Elapsed time spent running and checking work before settlement. */
+    val elapsedMillis: Long,
     /** Source candidate checks, including rejected or indeterminate claims. */
     val checks: Long,
     /** Whether the slice produced an accepted native incumbent. */
