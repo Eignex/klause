@@ -120,7 +120,7 @@ internal object DiffnOrderScope {
                     }
                 }
                 widest[anchor.axis]?.let { largest ->
-                    releaseOrthogonalPath(block, rectangles, graph[1 - anchor.axis], anchor.axis, largest, center)
+                    releaseLinkedLargest(block, rectangles, graph[1 - anchor.axis], anchor.axis, largest, center)
                 }
                 if (!proposed[anchor.axis].add(block)) continue
                 val released = HashSet<Int>()
@@ -156,9 +156,8 @@ internal object DiffnOrderScope {
             }
         }.iterator()
 
-    // A larger span beyond the block can keep its enclosing-size penalty in place. Follow only the shortest
-    // connection through perpendicular separation orders so unrelated components stay outside the repair.
-    private suspend fun SequenceScope<Assumptions?>.releaseOrthogonalPath(
+    // Perpendicular orders locate the outside span. Keeping intermediate rectangles fixed limits the repair.
+    private suspend fun SequenceScope<Assumptions?>.releaseLinkedLargest(
         block: MutableSet<Int>,
         rectangles: Set<Box>,
         orders: Orders,
@@ -166,46 +165,34 @@ internal object DiffnOrderScope {
         largest: Box,
         center: Sample,
     ) {
-        if (largest.side(axis).origin in block) return
-        val length = largest.side(axis).length(center)
+        val span = largest.side(axis)
+        if (span.origin in block) return
+        val length = span.length(center)
         val otherAxis = 1 - axis
         val targets = HashSet<Int>()
-        val correspondingOrigins = HashMap<Int, MutableSet<Int>>()
         for (box in rectangles) {
             yield(null)
             val along = box.side(axis)
-            val across = box.side(otherAxis).origin
-            correspondingOrigins.getOrPut(across) { LinkedHashSet() }.add(along.origin)
-            if (along.origin in block) {
-                if (along.length(center) >= length) return
-                targets.add(across)
-            }
+            if (along.origin !in block) continue
+            if (along.length(center) >= length) return
+            targets.add(box.side(otherAxis).origin)
         }
 
         val first = largest.side(otherAxis).origin
         val pending = ArrayDeque<Int>().apply { add(first) }
-        val parent = hashMapOf(first to first)
+        val seen = hashSetOf(first)
         val neighbors = listOf(orders.previous, orders.next)
         while (pending.isNotEmpty()) {
             val node = pending.removeFirst()
             yield(null)
             if (node in targets) {
-                var vertex = node
-                while (true) {
-                    for (origin in correspondingOrigins.getValue(vertex)) {
-                        yield(null)
-                        block.add(origin)
-                    }
-                    if (vertex == first) return
-                    vertex = parent.getValue(vertex)
-                }
+                block.add(span.origin)
+                return
             }
             for (direction in neighbors) {
                 for (other in direction[node].orEmpty()) {
                     yield(null)
-                    if (other in parent) continue
-                    parent[other] = node
-                    pending.addLast(other)
+                    if (seen.add(other)) pending.addLast(other)
                 }
             }
         }

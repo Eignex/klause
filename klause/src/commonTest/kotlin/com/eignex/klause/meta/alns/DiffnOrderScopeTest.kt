@@ -11,20 +11,21 @@ import kotlin.test.assertEquals
 
 class DiffnOrderScopeTest {
     @Test
-    fun `a perpendicular separation path should release the largest outside span`() {
-        val main = Diffn(
-            intArrayOf(0, 1, 2), intArrayOf(5, 6, 7), longArrayOf(), longArrayOf(2L, 2L, 2L),
-            widthVars = intArrayOf(10, 11, 12),
-        )
-        val unrelated = Diffn(
-            intArrayOf(3, 4), intArrayOf(8, 9), longArrayOf(), longArrayOf(2L, 2L),
-            widthVars = intArrayOf(13, 14),
-        )
-        val problem = Problem(0, 15, Array(15) { IntDomain(0, 50) }, listOf(main, unrelated)).bake()
-        val center = Sample(booleanArrayOf(), longArrayOf(0, 6, 1, 40, 42, 0, 0, 2, 0, 0, 6, 6, 10, 1, 1))
+    fun `a perpendicular separation chain should preserve intermediate geometry`() {
+        val pairs = listOf(0 to 1, 1 to 3, 3 to 2, 4 to 5).map { (left, right) ->
+            Diffn(
+                intArrayOf(left, right), intArrayOf(left + 6, right + 6), longArrayOf(), longArrayOf(2L, 2L),
+                widthVars = intArrayOf(left + 12, right + 12),
+            )
+        }
+        val problem = Problem(0, 18, Array(18) { IntDomain(0, 50) }, pairs).bake()
+        val center = Sample(booleanArrayOf(), longArrayOf(0, 6, 4, 8, 40, 42, 0, 0, 4, 2, 0, 0, 6, 6, 10, 1, 1, 1))
 
         val pins = DiffnOrderScope.proposals(problem, LinearObjective(), center).asSequence().filterNotNull().first()
 
-        assertEquals(mapOf(3 to 40L, 4 to 42L, 8 to 0L, 9 to 0L, 13 to 1L, 14 to 1L), pins.ints)
+        assertEquals(
+            mapOf(3 to 8L, 4 to 40L, 5 to 42L, 9 to 2L, 10 to 0L, 11 to 0L, 15 to 1L, 16 to 1L, 17 to 1L),
+            pins.ints,
+        )
     }
 }
