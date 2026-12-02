@@ -6,9 +6,11 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearCapacitySupports
+import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
@@ -23,7 +25,11 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
-internal data class JointLinkedReplay(val stats: Map<String, String>, val checkedPoint: Sample?)
+internal data class JointLinkedReplay(
+    val stats: Map<String, String>,
+    val checkedPoint: Sample?,
+    val poseResults: Map<Int, String> = emptyMap(),
+)
 
 internal class JointLinkedOpening(
     val wide: ExactNeighborhoodCondition,
@@ -64,6 +70,129 @@ internal class JointLinkedOpening(
         liveNs += nanos
         liveSlices++
         liveTerminal = terminal
+    }
+
+    fun checkSupport(): JointLinkedReplay {
+        require(free.size <= 8 && scoped.scope.objective?.sense == ObjectiveSense.MINIMIZE)
+        val target = requireNotNull(narrow.cutoff)
+        val stop = ExecutionControl.after(90_000.milliseconds)
+        val funding = SourceLpFunding(minOf(remainingWork, 512_000_000L),
+            minOf(remainingAllocation, 768L * 1024 * 1024))
+        val budget = SourceLpBudget(maxOperations = remainingOperations, funding = funding)
+        val token = object : ExecutionControl() {
+            override fun isCancelled() = stop() || funding.exhausted
+            override fun deadline() = stop.deadline()
+            override val accounting = WorkMeter { units -> funding.charge(units) }
+        }
+        val elapsed = TimeSource.Monotonic.markNow()
+        val coordinates = free.map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
+        val original = scoped.scope.condition
+        val lower = original.lower
+        val upper = original.upper
+        require(original.integerRowStorageEntries == 0L && exchanges.all { it.condition.integerRowStorageEntries == 0L })
+        require(coordinates.all { coordinate ->
+            val lo = scoped.premise("int/${coordinate.id}/lower")
+            val hi = scoped.premise("int/${coordinate.id}/upper")
+            lo != null && hi != null && lo.guardCount == 0 && hi.guardCount == 0 &&
+                lo.integerPinCount == 0 && hi.integerPinCount == 0 &&
+                lo.inequality.supportSize == 1 && lo.inequality.coefficient(coordinate) == BigFraction.MINUS_ONE &&
+                hi.inequality.supportSize == 1 && hi.inequality.coefficient(coordinate) == BigFraction.ONE &&
+                lo.inequality.rhs == BigFraction.ZERO && hi.inequality.rhs == BigFraction.ONE
+        })
+        val centerMask = free.withIndex().fold(0) { mask, (bit, id) ->
+            if (center.exactIntValue(id).signum() == 0) mask else mask or (1 shl bit)
+        }
+        val poses = (0 until (1 shl free.size)).sortedBy { (it xor centerMask).countOneBits() }
+        val outcomes = linkedMapOf<Int, String>()
+        var accepted: Sample? = null
+        var acceptedValue: BigFraction? = null
+        var refuted = 0
+        var bounded = 0
+        var excluded = 0
+        var unknown = 0
+        var checkingWork = 0L
+        var checkingNs = 0L
+        LinearAuthority(budget, retainLp = true, guidancePolicy = guidancePolicy).use { authority ->
+            for (mask in poses) {
+                if (token()) break
+                val work = 1L + original.coordinateRestrictionCount + 4L * coordinates.size
+                val bytes = 256L + 128L * (original.coordinateRestrictionCount + coordinates.size)
+                if (funding.remainingWork <= work || !funding.reserveAllocation(bytes)) break
+                budget.observe(preparation = work)
+                val pins = coordinates.mapIndexed { bit, id ->
+                    id to if (mask and (1 shl bit) == 0) BigFraction.ZERO else BigFraction.ONE
+                }
+                if (pins.any { (id, value) ->
+                        lower[id]?.let { value < it } == true || upper[id]?.let { value > it } == true
+                    }
+                ) {
+                    excluded++
+                    outcomes[mask] = "outside-scope"
+                    continue
+                }
+                val posed = scoped.atScope(scoped.scope.copy(condition = original.copy(
+                    lower = lower + pins, upper = upper + pins)))
+                funding.grant(minOf(32_000_000L, funding.remainingWork))
+                val result = authority.check(posed, token)
+                val mark = TimeSource.Monotonic.markNow()
+                val before = funding.spent
+                try {
+                    val verifier = SourceEvidenceVerifier(posed.withLinearAuthority())
+                    val evidence = result.evidence
+                    val optimum = evidence?.claim as? SourceClaim.Optimal
+                    val sample = result.incumbent ?: optimum?.sample
+                    val value = sample?.let(objective::evaluateExact)
+                    if (sample != null && value != null && value < target && value < centerValue &&
+                        verifier.verify(SourceEvidence(posed.scope, SourceClaim.Witness(sample),
+                            SourceDerivation.SourceWitness), token) == SourceEvidenceCheck.Checked &&
+                        originalCheck(sample, value, token)
+                    ) {
+                        accepted = sample
+                        acceptedValue = value
+                        outcomes[mask] = "original-checked-improvement"
+                        break
+                    }
+                    val bound = result.bound
+                    val boundValue = ((bound?.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
+                    val optimalValue = (optimum?.value as? SourceValue.Rational)?.value
+                    when {
+                        evidence != null && evidence.claim == SourceClaim.Refutation &&
+                            verifier.verify(evidence, token) == SourceEvidenceCheck.Checked -> {
+                            refuted++
+                            outcomes[mask] = "checked-refutation"
+                        }
+                        bound != null && boundValue != null && boundValue >= target &&
+                            verifier.verify(bound, token) == SourceEvidenceCheck.Checked -> {
+                            bounded++
+                            outcomes[mask] = "checked-bound:$boundValue"
+                        }
+                        evidence != null && optimalValue != null && optimalValue >= target &&
+                            verifier.verify(evidence, token) == SourceEvidenceCheck.Checked -> {
+                            bounded++
+                            outcomes[mask] = "checked-optimum:$optimalValue"
+                        }
+                        else -> {
+                            unknown++
+                            outcomes[mask] = "unresolved"
+                        }
+                    }
+                } finally {
+                    checkingWork += funding.spent - before
+                    checkingNs += mark.elapsedNow().inWholeNanoseconds
+                }
+            }
+        }
+        val closed = excluded + bounded + refuted == poses.size
+        return JointLinkedReplay(mapOf(
+            "poseCount" to poses.size.toString(), "posesVisited" to outcomes.size.toString(),
+            "checkedRefutations" to refuted.toString(), "checkedBounds" to bounded.toString(),
+            "excluded" to excluded.toString(), "unknown" to unknown.toString(),
+            "work" to funding.spent.toString(), "allocation" to funding.allocated.toString(),
+            "operations" to budget.operations.toString(), "elapsedNs" to elapsed.elapsedNow().inWholeNanoseconds.toString(),
+            "checkingWork" to checkingWork.toString(), "checkingNs" to checkingNs.toString(),
+            "checkedImprovement" to (accepted != null).toString(), "value" to (acceptedValue?.toString() ?: "none"),
+            "closedWithoutImprovement" to closed.toString(),
+        ), accepted, outcomes)
     }
 
     /** Rebuilds the same scope with a fresh LP authority. Live costs include the retained authority. */

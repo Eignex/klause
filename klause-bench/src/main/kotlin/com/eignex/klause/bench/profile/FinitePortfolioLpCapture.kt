@@ -107,7 +107,7 @@ internal object FinitePortfolioLpCapture {
             it in setOf("timeout-ms", "captures", "cutoff-bits", "capture-worker", "capture-route", "capture-guidance",
                 "portfolio-policy", "portfolio-progress", "capture-mode", "inspect-rays",
                 "source-refutation-center-step", "capture-root-points", "lp-ceiling", "automatic-sparse",
-                "source-archive-sha256")
+                "source-archive-sha256", "opening-sha256", "system-sha256")
         })
         val mode = options["capture-mode"] ?: "portfolio"
         require(mode in setOf("portfolio", "joint-before", "joint-ordinary", "joint-handoff", "joint-linked"))
@@ -136,6 +136,10 @@ internal object FinitePortfolioLpCapture {
         val progress = options["portfolio-progress"]?.toBooleanStrict() ?: (mode == "portfolio")
         if (mode == "joint-linked") {
             require(handoff && !progress && options["captures"] == "0")
+            require(("opening-sha256" in options) == ("system-sha256" in options))
+            for (key in listOf("opening-sha256", "system-sha256")) {
+                options[key]?.let { require(it.matches(Regex("[0-9a-f]{64}"))) }
+            }
             return listOf("portfolio-progress=false", "source-incumbent-completion=true",
                 "source-capacity-branch-guidance=true")
         }
@@ -415,7 +419,7 @@ internal object FinitePortfolioLpCapture {
                                 } else null
                             }, finite = FiniteSolveCallbacks({}, { producer = it.workerLabel })))
                         if (captureLinked) {
-                            linkedOpening?.let { replayLinkedOpening(it, out, sourceHash, seed) }
+                            linkedOpening?.let { replayLinkedOpening(it, out, sourceHash, seed, options) }
                         }
                         val rootExecutionNs = rootPoints?.let { System.nanoTime() - executionStarted }
                         val finite = (result as? SourceExecutionResult.Finite)?.result?.outcome
@@ -517,11 +521,14 @@ internal object FinitePortfolioLpCapture {
         }
     }
 
-    private fun replayLinkedOpening(observation: Any, out: File, sourceHash: String, seed: Long) {
+    private fun replayLinkedOpening(
+        observation: Any, out: File, sourceHash: String, seed: Long, options: Map<String, String>,
+    ) {
         val opening = get(observation, "LinkedOpening")
         val scope = get(opening, "Scoped") as SourceProofContext
-        out.resolve("linked-opening-system.json").writeText(NumericalFrontierSnapshot.system(scope).toString())
-        val frozen = buildJsonObject {
+        val system = NumericalFrontierSnapshot.system(scope).toString()
+        out.resolve("linked-opening-system.json").writeText(system)
+        val snapshot = buildJsonObject {
             put("sourceSha256", sourceHash)
             put("seed", seed)
             put("proposal", (get(observation, "Proposal") as Number).toLong())
@@ -559,17 +566,38 @@ internal object FinitePortfolioLpCapture {
                 val value = call(opening, "get$name")
                 put(name.replaceFirstChar { it.lowercaseChar() }, value?.toString())
             }
-        }.toString()
+        }
+        val frozen = snapshot.toString()
         val inputHash = sha256(frozen.encodeToByteArray())
         out.resolve("linked-opening.json").writeText(frozen)
+        val exactSupport = options["opening-sha256"] != null
+        if (exactSupport) {
+            val ordered = JsonObject(listOf("wide", "narrow", "center", "centerValue", "free", "exchanges")
+                .associateWith(snapshot::getValue)).toString()
+            val orderedHash = sha256(ordered.encodeToByteArray())
+            val systemHash = sha256(system.encodeToByteArray())
+            val matched = orderedHash == options["opening-sha256"] && systemHash == options["system-sha256"]
+            out.resolve("linked-identity-audit.json").writeText(buildJsonObject {
+                put("openingSha256", orderedHash)
+                put("requiredOpeningSha256", options["opening-sha256"])
+                put("systemSha256", systemHash)
+                put("requiredSystemSha256", options["system-sha256"])
+                put("matched", matched)
+            }.toString())
+            if (!matched) return
+        }
         out.resolve("linked-replay.jsonl").bufferedWriter().use { rows ->
-            for ((label, extended) in listOf("live-cost-cap" to false, "continuation" to true)) {
-                val replay = requireNotNull(call(opening, "replay", extended))
+            val labels = if (exactSupport) listOf("continuation", "exact-support")
+            else listOf("live-cost-cap", "continuation")
+            for (label in labels) {
+                val replay = requireNotNull(if (label == "exact-support") call(opening, "checkSupport")
+                    else call(opening, "replay", label == "continuation"))
                 rows.appendLine(buildJsonObject {
                     put("arm", label)
                     put("inputSha256", inputHash)
                     put("basis", "cold")
                     put("stats", NumericalResidualProfile.json(get(replay, "Stats")))
+                    if (label == "exact-support") put("poses", NumericalResidualProfile.json(get(replay, "PoseResults")))
                     val witness = call(replay, "getCheckedPoint") as Sample?
                     if (witness != null) put("checkedWitness", linkedSample(witness))
                 }.toString())
