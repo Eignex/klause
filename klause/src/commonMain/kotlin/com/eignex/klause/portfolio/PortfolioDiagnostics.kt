@@ -24,40 +24,6 @@ class PortfolioDiagnostics(
 
 /** Streamed portfolio events. Work-schedule events and physical lifecycle observations have separate sinks. */
 sealed interface PortfolioEvent {
-    /** Observed SAT-optimized feasibility slice with its actual grant and ordered clause imports. */
-    data class ProofSlice(
-        /** One-based slice number for this proof worker. */
-        val ordinal: Int,
-        /** Zero-based invocation segment. */
-        val segment: Long,
-        /** Work offered by the caller before debt repayment. */
-        val offeredWork: Long,
-        /** Time offered after opening the search handle, if it opened. */
-        val offeredMillis: Long?,
-        /** Existing debt repaid from this offer, if the handle reports it. */
-        val repaidWork: Long?,
-        /** Native work settled in the slice, including initialization. */
-        val work: Long,
-        /** Source candidate checks, including rejected or indeterminate claims. */
-        val checks: Long,
-        /** Whether the slice produced an accepted native incumbent. */
-        val accepted: Boolean,
-        /** Observed shared-clause drains in call order. */
-        val clauseImports: List<ClauseDrain>,
-    ) : PortfolioEvent
-
-    /** One shared-clause drain and the ordered fingerprint of clauses sent to the receiving session. */
-    data class ClauseDrain(
-        /** Shared pool cursor after the drain, or the unchanged cursor on decline. */
-        val cursor: Long,
-        /** Number of clause entries visited. */
-        val inspected: Int,
-        /** Number of clause entries passed to the receiving session. */
-        val imported: Int,
-        /** Ordered clause key and origin fingerprint, or the string `declined` on resource decline. */
-        val fingerprint: String,
-    )
-
     /** Physical worker removal; native observations confer no source proof authority. */
     data class WorkerExit(
         /** Stable worker slot. */
@@ -200,3 +166,37 @@ sealed interface PortfolioEvent {
         val chargedWork: Long,
     ) : PortfolioEvent
 }
+
+/** Observed SAT-optimized feasibility slice with its actual grant and ordered clause imports. */
+internal data class ProofSlice(
+    /** One-based slice number for this proof worker. */
+    val ordinal: Int,
+    /** Zero-based invocation segment. */
+    val segment: Long,
+    /** Work offered by the caller before debt repayment. */
+    val offeredWork: Long,
+    /** Time offered after opening the search handle, if it opened. */
+    val offeredMillis: Long?,
+    /** Existing debt repaid from this offer, if the handle reports it. */
+    val repaidWork: Long?,
+    /** Native work settled in the slice, including initialization. */
+    val work: Long,
+    /** Source candidate checks, including rejected or indeterminate claims. */
+    val checks: Long,
+    /** Whether the slice produced an accepted native incumbent. */
+    val accepted: Boolean,
+    /** Observed shared-clause drains in call order. */
+    val clauseImports: List<ClauseDrain>,
+) : PortfolioEvent
+
+/** One shared-clause drain and the ordered fingerprint of clauses sent to the receiving session. */
+internal data class ClauseDrain(
+    /** Shared pool cursor after the drain, or the unchanged cursor on decline. */
+    val cursor: Long,
+    /** Number of clause entries visited. */
+    val inspected: Int,
+    /** Number of clause entries passed to the receiving session. */
+    val imported: Int,
+    /** Ordered clause key and origin fingerprint, or the string `declined` on resource decline. */
+    val fingerprint: String,
+)
