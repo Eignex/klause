@@ -246,7 +246,7 @@ internal class LpDirectionalHistory(
         return if (preferHighGain) up > down else up < down
     }
 
-    fun preferSeparatedPruningDirection(variable: VarRef, value: Double, cutoff: Double): Boolean? {
+    fun preferSeparatedImprovingDirection(variable: VarRef, value: Double, cutoff: Double): Boolean? {
         val gap = cutoff - objective
         if (!gap.isFinite() || gap <= 0.0) return null
         val history = reliable(variable, value) ?: return null
@@ -257,10 +257,10 @@ internal class LpDirectionalHistory(
         val upLower = history.up.gain * (1.0 - fraction)
         val upUpper = maxOf(history.up.latest, history.up.previous) * (1.0 - fraction)
         val tolerance = 1e-9 * maxOf(1.0, gap, downUpper, upUpper)
-        if (minOf(upLower, downLower) - gap <= tolerance) return null
+        if (gap - maxOf(upUpper, downUpper) <= tolerance) return null
         return when {
-            upLower - downUpper > tolerance -> true
-            downLower - upUpper > tolerance -> false
+            downLower - upUpper > tolerance -> true
+            upLower - downUpper > tolerance -> false
             else -> null
         }
     }
