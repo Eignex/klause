@@ -1755,9 +1755,16 @@ internal class RevisedSimplex(
     private fun dualFeasible(): Boolean = checkDualFeasibility(duals(), 0, numVars, terminalPricing = false)
 
     private fun checkDualFeasibility(y: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
+        // The exact projection has finite coefficients, so a zero dual leaves every cost unchanged.
+        val zeroOpeningDual = !terminalPricing && model.exactState != null && y.all { it == 0.0 }
         for (j in start until end) {
             if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
-            val reduced = cost(j) - dotColumn(y, j)
+            val reduced = cost(j) - if (zeroOpeningDual) {
+                work.add(columnNnz(j))
+                0.0
+            } else {
+                dotColumn(y, j)
+            }
             if (terminalPricing) observations.dualTerminalColumnEntries += columnNnz(j)
             if (!reduced.isFinite() || !status[j].allowsReducedCost(reduced, tolerance)) {
                 return recordDualFailure(j, reduced)

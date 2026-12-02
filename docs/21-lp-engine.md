@@ -28,6 +28,8 @@ Boxed passes own a separate snapshot so releasing artificial sides cannot edit t
 The engine classifies the scaled objective while its cost vector is shared.
 A single nonbasic objective column gives an empty basic transpose RHS and still
 passes through the backend and the usual quality checks.
+An opening check on a finite exact projection with an all-zero numerical dual
+reads the scaled costs directly and charges the ordinary column work.
 `SimplexSolveControl` owns allowance checks and work charging; every phase and
 recovery restart shares one cumulative `SolveProgress`. `RevisedSimplex` coordinates
 starts, recovery, cursor lifetime and result publication.
