@@ -81,10 +81,11 @@ internal object ConflictDirectedEgoutProfile {
         SeededPrediction("initial-binary-projection"),
         BinaryCandidates("binary-candidates"),
         DiversifiedCandidates("diversified-candidates"),
-        LinkedCapacities("capacity-projection");
+        LinkedCapacities("capacity-projection"),
+        ForcedSupport("forced-move-support");
 
         val ranksObjective: Boolean get() = this == Predicted || seedsProjection
-        val seedsProjection: Boolean get() = this == SeededPrediction || searchesBinary
+        val seedsProjection: Boolean get() = this == SeededPrediction || searchesBinary || this == ForcedSupport
         val searchesBinary: Boolean get() = this == BinaryCandidates || diversifies
         val diversifies: Boolean get() = this == DiversifiedCandidates || this == LinkedCapacities
     }
@@ -100,6 +101,7 @@ internal object ConflictDirectedEgoutProfile {
             "binary-candidates" -> listOf(Strategy.SeededPrediction, Strategy.BinaryCandidates)
             "diversified-candidates" -> listOf(Strategy.BinaryCandidates, Strategy.DiversifiedCandidates)
             "capacity-projection" -> listOf(Strategy.DiversifiedCandidates, Strategy.LinkedCapacities)
+            "forced-move-support" -> listOf(Strategy.LinkedCapacities, Strategy.ForcedSupport)
             else -> error("unknown replay strategy")
         }
         configureLabPaths()
@@ -222,8 +224,9 @@ internal object ConflictDirectedEgoutProfile {
             val started = System.nanoTime()
             funding.grant(funding.remainingWork)
             if (strategy.seedsProjection) {
+                val linkCapacities = strategy == Strategy.LinkedCapacities || strategy == Strategy.ForcedSupport
                 val projected = InitialBinaryProjection(target, checking, ::chargePreparation)
-                    .project(linkCapacities = strategy == Strategy.LinkedCapacities)
+                    .project(linkCapacities)
                 for ((name, row) in projected) {
                     nextRows[name] = SourcePremise(row)
                 }
@@ -297,6 +300,10 @@ internal object ConflictDirectedEgoutProfile {
                 }
                 poseReceipts += "$pose:checked-projection:$certificate:${cut.supportSize}"
                 nextRows["feedback/$round"] = SourcePremise(cut)
+                if (strategy == Strategy.ForcedSupport) {
+                    exploreForcedSupport(authority, cut)
+                    return
+                }
                 if (round + 1 == maximum || checking()) return
                 if (strategy.ranksObjective && proof.derivation is LinearPinnedObjective) estimate(round, cut)
                 if (strategy.diversifies && proof.claim == SourceClaim.Refutation) {
@@ -316,6 +323,61 @@ internal object ConflictDirectedEgoutProfile {
                 }
             }
         }
+
+        private fun exploreForcedSupport(authority: LinearAuthority, cut: SourceInequality) {
+            disposition = "forced-support-exhausted"
+            if (!spendPreparation(32L * binary.size, 128L * binary.size)) return
+            val coefficients = cut.coefficients
+            val singletonRows = nextRows.values.map { it.inequality }.filter { it.supportSize == 1 }
+            val roots = binary.mapNotNull { coordinate ->
+                val possible = fixedValue(CENTER[coordinate.id] == '0')
+                val weight = coefficients[coordinate] ?: return@mapNotNull null
+                val gain = if (possible == BigFraction.ONE) weight else weight.negated()
+                val permitted = singletonRows.all { row ->
+                    row.coefficients[coordinate]?.let { it * possible <= row.rhs } ?: true
+                }
+                (coordinate to gain).takeIf { gain < BigFraction.ZERO && permitted }
+            }.sortedWith { left, right -> left.second.compareTo(right.second) }.take(4)
+            for ((root, _) in roots) {
+                if (checking()) return
+                val forced = fixedValue(CENTER[root.id] == '0')
+                val exploratory = target.atScope(target.scope.copy(
+                    condition = SourceCondition(lower = mapOf(root to forced), upper = mapOf(root to forced)),
+                ))
+                val relaxation: LinearAuthorityResult = checkPose(authority, exploratory)
+                relaxation.incumbent?.let {
+                    poseReceipts += "root/${root.id}:witness"
+                    accept(exploratory, it)
+                    return
+                }
+                if (!spendPreparation(32L * binary.size, 128L * binary.size)) return
+                val released = binary.mapNotNull { coordinate ->
+                    if (coordinate == root) return@mapNotNull null
+                    val value = relaxation.relaxedPoint[coordinate] ?: return@mapNotNull null
+                    val center = CENTER[coordinate.id].digitToInt()
+                    val distance = kotlin.math.abs(value - center)
+                    (coordinate to distance).takeIf { distance.isFinite() && distance > 1e-8 }
+                }.sortedByDescending { it.second }.take(12).map { it.first }.toSet()
+                if (released.isEmpty()) {
+                    poseReceipts += "root/${root.id}:no-relaxation-support"
+                    continue
+                }
+                val pins = (binary - released).associateWith {
+                    if (it == root) forced else fixedValue(CENTER[it.id] == '1')
+                }
+                val conditioned = target.atScope(target.scope.copy(
+                    condition = SourceCondition(lower = pins, upper = pins),
+                ))
+                poseReceipts += "root/${root.id}:released:${released.joinToString(",") { it.id.toString() }}"
+                search(conditioned, authority)?.let {
+                    accept(conditioned, it)
+                    return
+                }
+            }
+        }
+
+        private fun fixedValue(one: Boolean): BigFraction =
+            if (one) BigFraction.ONE else BigFraction.ZERO
 
         private fun spendPreparation(work: Long, allocation: Long): Boolean {
             if (checking() || work >= funding.availableWork || allocation >= funding.remainingAllocation) return false
