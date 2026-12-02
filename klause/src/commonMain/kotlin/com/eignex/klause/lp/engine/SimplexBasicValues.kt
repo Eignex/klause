@@ -72,24 +72,21 @@ internal class SimplexBasicValues {
         val seats = this.status ?: return false
         val before = previous.exactState ?: return false
         val after = model.exactState ?: return false
-        if (before.popRevision != after.popRevision || (0 until n).any {
-                previous.exactShift(
-                    it,
-                ) != model.exactShift(it)
-            }
-        ) {
-            return false
+        if (before.popRevision != after.popRevision) return false
+        // Bound and scope revisions keep the base model's RHS and coordinate origins.
+        if (before.baseModel !== after.baseModel) {
+            if ((0 until n).any { previous.exactShift(it) != model.exactShift(it) }) return false
+            if ((0 until m).any { previous.exactRhs(it) != model.exactRhs(it) }) return false
         }
-        if ((0 until m).any { previous.exactRhs(it) != model.exactRhs(it) }) return false
         work.add(numVars)
         values.copyInto(out)
         val rhs = workspace.basicRhs
-        rhs.fill(0.0)
         var changed = false
         for (j in 0 until numVars) {
             if (status[j] == VarStatus.BASIC) continue
             val delta = seat(numerical, status[j], j) - seat(previousNumerical, seats[j], j)
             if (delta == 0.0) continue
+            if (!changed) rhs.fill(0.0)
             changed = true
             work.add(2 * (colPtr[j + 1] - colPtr[j]))
             accumulate(rhs, -delta, j)
