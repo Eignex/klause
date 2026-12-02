@@ -83,6 +83,7 @@ internal class JointLinearRepair(
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
         onWork = state.smt::observeSourceLp, funding = funding)
     private val stages = linkedMapOf<String, Long>()
+    private var recordedCapacityRegion = false
     private val centerProgress = if (params.sourceRefutationCenterStep)
         JointRepairCenter(model, budget, stop) { selection?.eligibleInteger(it) == true } else null
     private var queryOriginalCondition: ExactNeighborhoodCondition? = null
@@ -631,6 +632,14 @@ internal class JointLinearRepair(
             val refutationGuidance = completion != null && anchor == null && preparedCenter == null &&
                 condition.cutoff == null
             val seed = checkedProposal?.takeIf { it.condition === condition }?.sample
+            if (guideCapacityClosures) {
+                observe(if (seed == null) "jointRepairCapacityRegionUnseeded" else "jointRepairCapacityRegionSeeded")
+                if (seed != null && !recordedCapacityRegion && captured.lower.size <= 96) {
+                    recordedCapacityRegion = true
+                    val pins = captured.lower.entries.joinToString(",") { "${it.key}=${it.value}" }
+                    observe("jointRepairCapacityRegionPins[$pins]Cutoff[${captured.cutoff}]")
+                }
+            }
             query = LinearAuthorityInvocation(querySource,
                 params.copy(sourceIncumbentCompletion = false, sourceRefutationCenterStep = false),
                 external = {

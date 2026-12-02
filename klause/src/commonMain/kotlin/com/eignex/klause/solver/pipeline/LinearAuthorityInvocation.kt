@@ -293,16 +293,18 @@ internal class LinearAuthorityInvocation(
     }
 
     private fun preferCapacityClosure(coordinate: SourceCoordinate): Boolean {
-        val seed = importedIncumbent?.takeIf { it === incumbent } ?: return false
+        val seed = importedIncumbent?.takeIf { it === incumbent } ?: return declineCapacity("StandingSeed")
         if (seed.numIntVars !in 2..96 || coordinate.id !in 0 until seed.numIntVars || context.coordinateCount > 512 ||
-            context.premiseCount > 4_096 || stop() || paused()
-        ) return false
-        if (seed.exactIntValue(coordinate.id) != BIG_ONE) return false
+            context.premiseCount > 4_096
+        ) return declineCapacity("Shape")
+        if (stop()) return declineCapacity("Stopped")
+        if (paused()) return declineCapacity("Slice")
+        if (seed.exactIntValue(coordinate.id) != BIG_ONE) return declineCapacity("Inactive")
         if (seed !== capacityBranchSeed) {
-            if (capacityBranchAttempts == 2) return false
+            if (capacityBranchAttempts == 2) return declineCapacity("SetupAttempts")
             val before = funding.spent
             val columns = seed.numIntVars
-            if (!chargeCapacityPreparation(64L * columns, 32L * columns)) return false
+            if (!chargeCapacityPreparation(64L * columns, 32L * columns)) return declineCapacity("InitialGrant")
             val checking = stop or ExecutionControl { paused() || funding.paused }
             capacityBranchAttempts++
             capacityBranchSeed = seed
@@ -313,9 +315,15 @@ internal class LinearAuthorityInvocation(
             val stage = "numericalCapacityBranchPreparation"
             externalOffers[stage] = (externalOffers[stage] ?: 0L) + (funding.spent - before)
         }
-        if (capacityBranchSupports?.connectsOppositeCapacity(coordinate.id) != true) return false
+        if (capacityBranchSupports?.connectsOppositeCapacity(coordinate.id) != true) return declineCapacity("Link")
         consumeImport(seed)
         return true
+    }
+
+    private fun declineCapacity(reason: String): Boolean {
+        val key = "numericalCapacityDeclined$reason"
+        externalOffers[key] = (externalOffers[key] ?: 0L) + 1L
+        return false
     }
 
     private fun chargeCapacityPreparation(work: Long, bytes: Long): Boolean {

@@ -85,6 +85,7 @@ internal class LinearAuthorityTraversal(
     private val capacityBranchAllowNearOpen: Boolean = false,
     private val preferCapacityClosure: ((SourceCoordinate) -> Boolean)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
+    private var tracedCapacitySplits = 0
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val booleanCoordinates = source.coordinates.asSequence()
         .filter { it.kind == SourceCoordinate.Kind.Boolean }.map { it.id }.toList().toIntArray()
@@ -593,6 +594,11 @@ internal class LinearAuthorityTraversal(
             }
             if (!reserveSplit()) return SearchNodeDisposition.Pause
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition)
+            if (preferCapacityClosure != null && tracedCapacitySplits < 8) {
+                tracedCapacitySplits++
+                val value = result.fractional.firstOrNull { it.first == selected.first }?.second
+                observe("numericalCapacityPaidSplit${selected.first.id}Threshold[${selected.second}]Fraction[$value]")
+            }
             if (preferCapacityClosure != null && selected.second.isZero && current.capacityClosures < 2) {
                 val value = result.fractional.firstOrNull { it.first == selected.first }?.second
                 val nearZero = value != null && value + value <= BigFraction.ONE
@@ -644,6 +650,14 @@ internal class LinearAuthorityTraversal(
             } ?: false
         } else false
         if (ordinaryUpper) observe("numericalIncumbentBranchPreferences")
+        if (preferCapacityClosure != null) {
+            observe(when {
+                !ordinaryUpper -> "numericalCapacityBranchOrdinaryLower"
+                !current.canPreferCapacityClosure -> "numericalCapacityBranchIneligible"
+                current.capacityClosures >= 2 -> "numericalCapacityBranchPathLimit"
+                else -> "numericalCapacityBranchConsidered"
+            })
+        }
         // Fund the exact split before the optional branch-order setup.
         val atom = if (propagateRefutations) {
             integerAtom(context, split.coordinate, split.threshold) ?: return null
