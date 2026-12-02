@@ -8,11 +8,12 @@ import com.eignex.util.numbers.BigFraction
 
 internal class LinearCapacitySupports(
     source: SourceProofContext,
-    private val center: BooleanArray,
+    private val columns: Int,
     private val stop: ExecutionControl,
     private val charge: (Long, Long) -> Boolean,
 ) {
-    private val opposite = BooleanArray(center.size)
+    private val words = (columns + Long.SIZE_BITS - 1) / Long.SIZE_BITS
+    private val neighbors = LongArray(columns * words)
     val captured = buildAdjacency(source)
 
     private fun buildAdjacency(source: SourceProofContext): Boolean {
@@ -36,31 +37,47 @@ internal class LinearCapacitySupports(
                 ?: return@allPremises true
             val integer = terms.entries.singleOrNull { it.key.kind == SourceCoordinate.Kind.Integer }
                 ?: return@allPremises true
-            if (real.value > BigFraction.ZERO && integer.value < BigFraction.ZERO && integer.key.id in center.indices) {
+            if (real.value > BigFraction.ZERO && integer.value < BigFraction.ZERO && integer.key.id in 0 until columns) {
                 activator.getOrPut(real.key) { integer.key.id }
             }
             true
         }
         if (!scanned) return false
+        val linked = IntArray(8)
         for (row in short) {
             if (stop() || !charge(128L * row.supportSize, 96L * row.supportSize)) return false
-            val linked = IntArray(row.supportSize)
             var linkedCount = 0
-            var hasActive = false
-            var hasInactive = false
             row.forEachCoefficient { coordinate, _ ->
-                activator[coordinate]?.let {
-                    linked[linkedCount++] = it
-                    if (center[it]) hasActive = true else hasInactive = true
-                }
+                activator[coordinate]?.let { linked[linkedCount++] = it }
                 true
             }
-            if (hasActive && hasInactive) {
-                for (i in 0 until linkedCount) opposite[linked[i]] = true
+            for (i in 0 until linkedCount) {
+                for (j in i + 1 until linkedCount) {
+                    if (linked[i] != linked[j]) {
+                        connect(linked[i], linked[j])
+                        connect(linked[j], linked[i])
+                    }
+                }
             }
         }
         return true
     }
 
-    fun connectsOppositeCapacity(id: Int): Boolean = id in opposite.indices && opposite[id]
+    private fun connect(left: Int, right: Int) {
+        val word = left * words + right / Long.SIZE_BITS
+        neighbors[word] = neighbors[word] or (1L shl (right % Long.SIZE_BITS))
+    }
+
+    fun hasLinkedCapacity(id: Int): Boolean = (0 until words).any { neighbors[id * words + it] != 0L }
+
+    fun connectsInactiveCapacity(id: Int, isInactive: (Int) -> Boolean): Boolean {
+        for (word in 0 until words) {
+            var remaining = neighbors[id * words + word]
+            while (remaining != 0L) {
+                if (isInactive(word * Long.SIZE_BITS + remaining.countTrailingZeroBits())) return true
+                remaining = remaining and (remaining - 1)
+            }
+        }
+        return false
+    }
 }

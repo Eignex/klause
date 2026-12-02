@@ -296,7 +296,7 @@ internal class LinearAuthorityInvocation(
             context.premiseCount > 4_096 || stop() || paused()
         ) return false
         if (seed.exactIntValue(coordinate.id) != BIG_ONE) return false
-        if (seed !== capacityBranchSeed) {
+        if (capacityBranchSupports == null && seed !== capacityBranchSeed) {
             if (capacityBranchAttempts == 2) return false
             val before = funding.spent
             val columns = seed.numIntVars
@@ -304,14 +304,16 @@ internal class LinearAuthorityInvocation(
             val checking = stop or ExecutionControl { paused() || funding.paused }
             capacityBranchAttempts++
             capacityBranchSeed = seed
-            capacityBranchSupports = null
-            val center = BooleanArray(seed.numIntVars) { seed.exactIntValue(it) == BIG_ONE }
-            val graph = LinearCapacitySupports(context, center, checking, ::chargeCapacityPreparation)
+            val graph = LinearCapacitySupports(context, columns, checking, ::chargeCapacityPreparation)
             if (graph.captured && !checking()) capacityBranchSupports = graph
             val stage = "numericalCapacityBranchPreparation"
             externalOffers[stage] = (externalOffers[stage] ?: 0L) + (funding.spent - before)
         }
-        if (capacityBranchSupports?.connectsOppositeCapacity(coordinate.id) != true) return false
+        val supports = capacityBranchSupports ?: return false
+        if (!supports.hasLinkedCapacity(coordinate.id) ||
+            !chargeCapacityPreparation(1L + seed.numIntVars, 0L) ||
+            !supports.connectsInactiveCapacity(coordinate.id) { seed.exactIntValue(it) != BIG_ONE }
+        ) return false
         consumeImport(seed)
         return true
     }
