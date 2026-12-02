@@ -118,7 +118,9 @@ internal class LinearCapacityExchange private constructor(
             val sample = result.incumbent
             if (sample != null) {
                 val value = source.linearValue(sample, checking)
-                if (value != null && admissible(probe, sample, value, checking)) {
+                if (probe.pose.root == null && probe.pose.changes.isNotEmpty() &&
+                    value != null && admissible(probe, sample, value, checking)
+                ) {
                     close()
                     return sample.also { it.capacityExchangeWitness = true }
                 }
