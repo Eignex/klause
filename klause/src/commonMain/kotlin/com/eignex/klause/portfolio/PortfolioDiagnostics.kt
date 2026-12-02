@@ -24,6 +24,22 @@ class PortfolioDiagnostics(
 
 /** Streamed portfolio events. Work-schedule events and physical lifecycle observations have separate sinks. */
 sealed interface PortfolioEvent {
+    /** Observed SAT-optimized feasibility slice with its actual grant and ordered clause imports. */
+    data class ProofSlice(
+        val ordinal: Int,
+        val segment: Long,
+        val offeredWork: Long,
+        val offeredMillis: Long?,
+        val repaidWork: Long?,
+        val work: Long,
+        val checks: Long,
+        val accepted: Boolean,
+        val clauseImports: List<ClauseDrain>,
+    ) : PortfolioEvent
+
+    /** One shared-clause drain and the ordered fingerprint of clauses sent to the receiving session. */
+    data class ClauseDrain(val cursor: Long, val inspected: Int, val imported: Int, val fingerprint: String)
+
     /** Physical worker removal; native observations confer no source proof authority. */
     data class WorkerExit(
         /** Stable worker slot. */

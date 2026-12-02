@@ -477,7 +477,7 @@ class Portfolio(
         terminalCheck: PortfolioTerminalCheck?,
         onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)?,
     ): MinimizeResult {
-        val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size))
+        val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size), traceProofSlices = true)
         val incumbent = incumbents.exchange
         if (incumbent.current() != null) {
             run.endFeasibilityCoverage()
@@ -726,6 +726,10 @@ class Portfolio(
                 claim.checkingNanos += checkingStarted.elapsedNow().inWholeNanoseconds
             }
             claim.trialTime = evaluationStarted.elapsedNow()
+            claim.proofSlice?.let { slice ->
+                slice.offeredMillis = offeredMillis
+                slice.repaidWork = (handle as? SliceWorkAccounting)?.repaidWork
+            }
             run.locked {
                 run.observeContinuation(claim, handle, !opening, work, offeredMillis, terminal, failure)
                 val checkingStarted = TimeSource.Monotonic.markNow()
@@ -872,6 +876,12 @@ class Portfolio(
         return if (reason == null) Verification.Accepted(Candidate(sample, value)) else Verification.Rejected(reason)
     }
 
+    private class ProofSliceCapture(val ordinal: Int) {
+        val imports = mutableListOf<PortfolioEvent.ClauseDrain>()
+        var offeredMillis: Long? = null
+        var repaidWork: Long? = null
+    }
+
     // A whole segment is the arm's share of the entire solve, run on a lane of its own until the run ends.
     private class Claim(
         val arm: Int,
@@ -897,6 +907,7 @@ class Portfolio(
         var initializationNanos = 0L
         var initializationWork = 0L
         var selectedPhase = PortfolioPhase.FEASIBILITY
+        var proofSlice: ProofSliceCapture? = null
 
         fun verified(verdict: Verification<*, *>?) {
             if (verdict != null && verificationWork < Long.MAX_VALUE) verificationWork++
@@ -930,7 +941,16 @@ class Portfolio(
     // locked; a handle is advanced only by the lane holding its arm; preparation hints are read only while the arm
     // is idle.
     @Suppress("TooGenericExceptionCaught")
-    private inner class Schedule<H : AutoCloseable>(cancellation: ExecutionControl, val handles: Array<H?>) {
+    private inner class Schedule<H : AutoCloseable>(
+        cancellation: ExecutionControl,
+        val handles: Array<H?>,
+        traceProofSlices: Boolean = false,
+    ) {
+        private val tracedProofArm =
+            if (traceProofSlices && lanes == 1 && diagnostics == null && onProgress != null) {
+                workers.indexOfFirst { it.label == "bt/satOptimized" }
+            } else -1
+        private var tracedProofSlices = 0
         private val scopedReward = if (rewardPolicy is SourceRateReward)
             rewardPolicy.fresh(workers.map { it.family }) else rewardPolicy
         val pricesAcceptedGains: Boolean get() = scopedReward is SourceRateReward
@@ -1187,9 +1207,19 @@ class Portfolio(
                 while (!token() && (diagnostics == null || chargedWork < diagnostics.workLimit)) {
                     val claim = claim(index) ?: break
                     val started = runTimeSource.markNow()
+                    val tracedMeter = if (claim.arm == tracedProofArm && tracedProofSlices < 3 &&
+                        claim.selectedPhase == PortfolioPhase.FEASIBILITY
+                    ) {
+                        val capture = ProofSliceCapture(++tracedProofSlices)
+                        claim.proofSlice = capture
+                        workers[claim.arm].sharingMeter?.also { meter ->
+                            meter.onClauseDrain = { capture.imports.add(it) }
+                        }
+                    } else null
                     try {
                         segment(claim)
                     } finally {
+                        tracedMeter?.onClauseDrain = null
                         val spent = started.elapsedNow().inWholeNanoseconds
                         locked {
                             busy[claim.arm] = false
@@ -1538,6 +1568,12 @@ class Portfolio(
             recorded[arm] = true
             progressLog.record(settled, claim.checkingNanos)
             onProgress?.invoke(PortfolioEvent.Progressed(settled))
+            claim.proofSlice?.let { slice ->
+                onProgress?.invoke(PortfolioEvent.ProofSlice(
+                    slice.ordinal, claim.segment, claim.handleNodes, slice.offeredMillis, slice.repaidWork,
+                    work, claim.verificationWork, claim.improved, slice.imports,
+                ))
+            }
             val reward = if (failed || claim.fault != null) {
                 (scopedReward as? SourceRateReward)?.reward(settled)
                 0.0
