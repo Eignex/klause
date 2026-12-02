@@ -995,11 +995,15 @@ class PropagationSession private constructor(
         row: IntegerConflictRow,
         lbd: Int,
         captureAttachment: Boolean = false,
+        diagnosticDelivery: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? = null,
     ): PropagationResult =
         registerAndPropagate(base = state.undoTop, attachmentStage = if (captureAttachment) "row" else null) {
             val before = state.work
             try {
-                state.addLearnedIntegerRow(row, lbd)
+                state.addLearnedIntegerRow(row, lbd).also {
+                    if (diagnosticDelivery != null) state.integerDiscoveryCensus?.delivered(
+                        diagnosticDelivery, IntegerDiscoveryCensus.Delivery.Attached)
+                }
             } finally {
                 state.integerRowAttachmentWork += state.work - before
             }
@@ -1009,10 +1013,11 @@ class PropagationSession private constructor(
         val publicationBase = state.undoTop
         val capture = state.arithmeticLearningTrace?.beginIntegerAttachment(state, decisionLevel) == true
         if (state.integerRowAdmission) {
-            val result = addLearnedIntegerRow(learned.row, learned.lbd, capture)
+            val result = addLearnedIntegerRow(learned.row, learned.lbd, capture, learned)
             if (result is PropagationResult.Unsat || fixpointCancelled) return result
         } else {
             state.integerRowAdmissionsDeclined++
+            state.integerDiscoveryCensus?.delivered(learned, IntegerDiscoveryCensus.Delivery.AdmissionDisabled)
             state.arithmeticLearningTrace?.record("integer.decline.admission-disabled")
         }
         val fallback = learned.fallbackClause

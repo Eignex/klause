@@ -88,7 +88,11 @@ class CpSearchComponent(
     override val prefersNativeConflictAnalysis: Boolean
         get() = session.problem.numIntVars == 0 || when (val learned = lastConflict?.learnedClause) {
             is ConflictAnalyzer.AnalysisResult.LearnedPb -> usableMixedPb(learned)
-            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> usableIntegerRow(learned)
+            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> usableIntegerRow(learned).also { usable ->
+                session.explanationState.integerDiscoveryCensus?.delivered(learned,
+                    if (usable) IntegerDiscoveryCensus.Delivery.Prechecked else
+                        IntegerDiscoveryCensus.Delivery.PrecheckRejected)
+            }
             else -> false
         }
 
@@ -576,8 +580,12 @@ class CpSearchComponent(
     ): ConflictAnalyzer.AnalysisResult.LearnedConstraint? = when {
         session.problem.numIntVars > 0 && learned is ConflictAnalyzer.AnalysisResult.LearnedPb &&
             !usableMixedPb(learned) -> learned.fallbackClause
-        learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow && !usableIntegerRow(learned) ->
-            learned.fallbackClause
+        learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> {
+            val usable = usableIntegerRow(learned)
+            session.explanationState.integerDiscoveryCensus?.delivered(learned,
+                if (usable) IntegerDiscoveryCensus.Delivery.Mapped else IntegerDiscoveryCensus.Delivery.MappingRejected)
+            if (usable) learned else learned.fallbackClause
+        }
         else -> learned
     }
 

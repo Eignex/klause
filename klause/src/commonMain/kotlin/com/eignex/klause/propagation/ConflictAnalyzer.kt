@@ -125,6 +125,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         ) : LearnedConstraint {
             override val asserting: Boolean = true
             override val guardLiterals: IntArray = emptyIntArray()
+            var diagnosticDiscoveryWork = -1L
+            var diagnosticDelivery = IntegerDiscoveryCensus.Delivery.Unread
         }
 
         data object NotApplicable : AnalysisResult

@@ -27,7 +27,10 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         currentLevel: Int,
         fallback: ConflictAnalyzer.AnalysisResult.Learned,
     ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? = try {
-        derive(factorId, currentLevel, fallback).also { if (it != null) outcome = Outcome.Completed }
+        derive(factorId, currentLevel, fallback)?.also {
+            outcome = Outcome.Completed
+            census.discovered(it, state.work - initialWork)
+        }
     } catch (stop: ArithmeticLearningDeclined) {
         decline(stop.reason)
     } catch (_: CheckedLongOverflowException) {
