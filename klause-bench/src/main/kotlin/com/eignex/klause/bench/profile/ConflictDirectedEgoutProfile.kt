@@ -255,7 +255,8 @@ internal object ConflictDirectedEgoutProfile {
                     accept(target.atScope(target.scope.copy(condition = fixed)), sample)
                     return
                 }
-                val proof = result.evidence ?: result.bound.takeIf { objectiveBound }
+                val refutation = result.evidence?.takeIf { it.claim == SourceClaim.Refutation }
+                val proof = refutation ?: result.bound.takeIf { objectiveBound }
                 val cut = proof?.let { project(it, pinned, pins) }
                 val stages = result.primalStages.filterKeys { it.contains("CLAIM") || it.contains("Termination") }
                 val certificate = proof?.derivation?.let { it::class.simpleName }
