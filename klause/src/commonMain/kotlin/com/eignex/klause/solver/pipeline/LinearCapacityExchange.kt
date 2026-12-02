@@ -242,6 +242,7 @@ internal class LinearCapacityExchange private constructor(
             if (stop() || seed.numBoolVars != 0 || seed.numIntVars !in 2..96 || seed.numRealVars == 0 ||
                 seed.exactReals == null || source.coordinateCount != seed.numIntVars + seed.numRealVars ||
                 source.coordinateCount > 512 || source.premiseCount > 4_096 || !source.linearCoordinatesSupported() ||
+                source.coordinates.count { it.kind == SourceCoordinate.Kind.Integer } != seed.numIntVars ||
                 source.scope.objective?.sense != ObjectiveSense.MINIMIZE || !source.affineObjectiveAvailable ||
                 source.premise("proximity-radius") != null || source.premise("proximity-target") != null
             ) return null

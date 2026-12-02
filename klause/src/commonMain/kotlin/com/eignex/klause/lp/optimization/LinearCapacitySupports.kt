@@ -37,7 +37,7 @@ internal class LinearCapacitySupports(
             val real = terms.entries.singleOrNull { it.key.kind == SourceCoordinate.Kind.Real } ?: continue
             val integer = terms.entries.singleOrNull { it.key.kind == SourceCoordinate.Kind.Integer } ?: continue
             if (real.value > BigFraction.ZERO && integer.value < BigFraction.ZERO && integer.key.id in center.indices) {
-                activator.putIfAbsent(real.key, integer.key.id)
+                activator.getOrPut(real.key) { integer.key.id }
             }
         }
         for (row in short) {
