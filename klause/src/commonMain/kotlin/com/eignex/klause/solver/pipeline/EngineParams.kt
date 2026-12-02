@@ -309,7 +309,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         lpBoundMaxPivots?.let { out = out.copy(lpPlan = out.lpPlan.copy(boundMaxPivots = it)) }
         lpAdaptiveWork?.let { out = out.copy(lpPlan = out.lpPlan.copy(boundAdaptiveWork = it)) }
         lpBranching?.let { out = out.copy(lpPlan = out.lpPlan.copy(branching = it)) }
-        lpDirectionalGains?.let { out = out.copy(lpDirectionalGains = it) }
+        lpDirectionalGains?.let { out = out.copy(lpDirectionalGains = it, lpAutomaticChildOrder = false) }
         lpDirectionalAdvice?.let { out = out.copy(lpDirectionalAdvice = it) }
         lpVariableShaving?.let { out = out.copy(lpPlan = out.lpPlan.copy(variableShaving = it)) }
         lpPruneHulls?.let { out = out.copy(lpPlan = out.lpPlan.copy(pruneHulls = it)) }
