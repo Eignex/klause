@@ -23,6 +23,7 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.SearchInvocationResources
@@ -72,6 +73,7 @@ internal class JointLinearRepair(
     private val repairGuidance: LinearRepairGuidance? = null,
     onObservation: ((JointRepairObservation) -> Unit)? = null,
     private val capacityExchanges: Boolean = false,
+    private val capacityGap: OptimalityGap? = null,
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private class CheckedCenter(val sample: Sample, val value: BigFraction?)
     private class CheckedProposal(val condition: ExactNeighborhoodCondition, val sample: Sample)
@@ -623,18 +625,19 @@ internal class JointLinearRepair(
         if (cancellation()) return JointRepairAttempt(ExactNeighborhoodResult.Paused)
         funding.grant(SOURCE_LP_WORK_QUANTUM)
         val checking = stop or cancellation
+        val before = funding.spent
         if (!offer.started) {
             offer.started = true
-            offer.exchange = LinearCapacityExchange.start(source, offer.seed, requireNotNull(offer.condition.cutoff),
-                budget, requireNotNull(incumbentCompletionCheck), checking)
+            val cutoff = requireNotNull(offer.condition.cutoff)
+            offer.exchange = LinearCapacityExchange.start(source, offer.seed, cutoff,
+                budget, requireNotNull(incumbentCompletionCheck), checking, capacityGap?.floor(cutoff) ?: cutoff)
             if (offer.exchange != null) observe("jointRepairCapacityOffers")
         }
-        val exchange = offer.exchange?.takeUnless { it.finished } ?: return null
-        val before = funding.spent
-        val sample = exchange.advance(checking)
+        val exchange = offer.exchange?.takeUnless { it.finished }
+        val sample = exchange?.advance(checking)
         stages["jointRepairCapacityWork"] = (stages["jointRepairCapacityWork"] ?: 0L) + (funding.spent - before)
         if (sample == null) {
-            return if (exchange.finished) null else JointRepairAttempt(ExactNeighborhoodResult.Paused)
+            return if (exchange == null || exchange.finished) null else JointRepairAttempt(ExactNeighborhoodResult.Paused)
         }
         anchor = sample
         selection?.clearRefutation()

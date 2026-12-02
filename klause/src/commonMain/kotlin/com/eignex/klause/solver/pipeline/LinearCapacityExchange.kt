@@ -19,7 +19,6 @@ import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourcePremise
 import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.objective.gapAllowance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -30,6 +29,7 @@ internal class LinearCapacityExchange private constructor(
     private val source: SourceProofContext,
     private val centers: BooleanArray,
     private val cutoff: BigFraction,
+    private val aspiration: BigFraction,
     private val budget: SourceLpBudget,
     private val originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
 ) : AutoCloseable {
@@ -44,10 +44,9 @@ internal class LinearCapacityExchange private constructor(
     private val radiusRow = SourceInequality(binary.associateWith {
         if (centers[it.id]) BigFraction.MINUS_ONE else BigFraction.ONE
     }, BigFraction.ofLong(RADIUS.toLong() - centers.count { it }))
-    private val allowance = source.semantics?.effective?.optimalityTolerance?.gapAllowance(cutoff) ?: BigFraction.ZERO
     private val base = privateContext("base", source.premises + ("proximity-radius" to SourcePremise(radiusRow)))
     private val target = privateContext("target", base.premises + ("proximity-target" to SourcePremise(
-        SourceInequality(source.objective, cutoff - allowance - source.objectiveConstant))))
+        SourceInequality(source.objective, aspiration - source.objectiveConstant))))
     private val authority = LinearAuthority(budget, retainLp = true)
     private val local = linkedMapOf<Int, Local>()
     private val pending = ArrayDeque<Pose>()
@@ -99,7 +98,7 @@ internal class LinearCapacityExchange private constructor(
     }
 
     private fun admissible(probe: Probe, sample: Sample, value: BigFraction, stop: ExecutionControl): Boolean {
-        if (value >= cutoff || value > cutoff - allowance) return false
+        if (value >= cutoff || value > aspiration) return false
         val scope = target.scope.copy(condition = probe.query.scope.condition)
         val receiving = target.atScope(scope).withLinearAuthority()
         val evidence = SourceEvidence(scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
@@ -239,7 +238,7 @@ internal class LinearCapacityExchange private constructor(
 
         fun start(source: SourceProofContext, seed: Sample, cutoff: BigFraction, budget: SourceLpBudget,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
-            stop: ExecutionControl): LinearCapacityExchange? {
+            stop: ExecutionControl, aspiration: BigFraction = cutoff): LinearCapacityExchange? {
             if (stop() || seed.numBoolVars != 0 || seed.numIntVars !in 2..96 || seed.numRealVars == 0 ||
                 seed.exactReals == null || source.coordinateCount != seed.numIntVars + seed.numRealVars ||
                 source.coordinateCount > 512 || source.premiseCount > 4_096 || !source.linearCoordinatesSupported() ||
@@ -249,6 +248,7 @@ internal class LinearCapacityExchange private constructor(
             val funding = budget.funding ?: return null
             val entries = 1L + source.premiseCount + source.coordinateCount
             if (funding.availableWork <= 32L * entries || !funding.reserveAllocation(128L * entries)) return null
+            budget.observe(preparation = 32L * entries)
             val centers = BooleanArray(seed.numIntVars)
             for (id in centers.indices) {
                 if (stop()) return null
@@ -256,8 +256,7 @@ internal class LinearCapacityExchange private constructor(
                 if (value.signum() != 0 && value != BIG_ONE) return null
                 centers[id] = value.signum() != 0
             }
-            budget.observe(preparation = 32L * entries)
-            return LinearCapacityExchange(source, centers, cutoff, budget, originalCheck).let { trial ->
+            return LinearCapacityExchange(source, centers, cutoff, aspiration, budget, originalCheck).let { trial ->
                 if (stop()) {
                     trial.close()
                     null
