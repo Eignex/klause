@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.arithmetic.internals.propagateLinearBounds
+import com.eignex.klause.factor.arithmetic.internals.propagateWordSafeLinearUpperBound
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.util.arrays.emptyIntArray
@@ -10,10 +11,16 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.mulExactOrNull
+import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
+import kotlin.math.abs
 
-internal class LearnedIntegerPropagator(val row: IntegerConflictRow) : LearnedPropagator {
+internal class LearnedIntegerPropagator(
+    val row: IntegerConflictRow,
+    admissionState: PropagationState? = null,
+) : LearnedPropagator {
     // Admission owns this propagator, so its cache owner can unlink it without scanning other rows.
     internal var retentionSlot = -1
     private var fired = false
@@ -21,6 +28,7 @@ internal class LearnedIntegerPropagator(val row: IntegerConflictRow) : LearnedPr
         if (row.guard == Lit.NONE) emptyIntArray() else intArrayOf(Lit.variable(row.guard))
     override val intVars: IntArray = row.variables
     internal val compact: LinearPropagator? = compactRow()
+    private val wordSafe = admissionState != null && compact != null && wordActivityFits(compact, admissionState)
     override val initialIntEventWatches: IntArray = compact?.initialIntEventWatches ?: IntArray(intVars.size * 2) {
         IntEvent.pack(intVars[it / 2], if (it % 2 == 0) IntEvent.LB_RAISED else IntEvent.UB_LOWERED)
     }
@@ -46,6 +54,10 @@ internal class LearnedIntegerPropagator(val row: IntegerConflictRow) : LearnedPr
     private fun propagateRow(state: PropagationState): Boolean {
         if (!state.integerGuardTrueAt(row.guard)) return true
         compact?.let {
+            if (wordSafe) {
+                return propagateWordSafeLinearUpperBound(state, it.coeffs, intVars, it.bound,
+                    extraLit = row.guard xor 1, includeExtraLit = row.guard != Lit.NONE)
+            }
             return propagateLinearBounds(state, it.coeffs, intVars, LinearOp.LE, it.bound,
                 extraLit = row.guard xor 1, includeExtraLit = row.guard != Lit.NONE, factorId = -1)
         }
@@ -88,6 +100,25 @@ internal class LearnedIntegerPropagator(val row: IntegerConflictRow) : LearnedPr
             coefficients[index] = value
         }
         return LinearPropagator(boolVars, intVars, coefficients, intVars, LinearOp.LE, row.bound.toLongExact())
+    }
+
+    private fun wordActivityFits(linear: LinearPropagator, state: PropagationState): Boolean {
+        // Every partial sum and each term width must fit for all siblings of the admission trail.
+        var remaining = Long.MAX_VALUE
+        for (index in intVars.indices) {
+            state.work++
+            val domain = state.rootDomains[intVars[index]]
+            val coefficient = linear.coeffs[index]
+            val first = mulExactOrNull(coefficient, domain.min) ?: return false
+            val second = mulExactOrNull(coefficient, domain.max) ?: return false
+            if (first == Long.MIN_VALUE || second == Long.MIN_VALUE ||
+                subExactOrNull(maxOf(first, second), minOf(first, second)) == null
+            ) return false
+            val magnitude = maxOf(abs(first), abs(second))
+            if (magnitude > remaining) return false
+            remaining -= magnitude
+        }
+        return true
     }
 
     private fun explainRow(state: PropagationState, excluded: Int, trail: Int): IntArray {

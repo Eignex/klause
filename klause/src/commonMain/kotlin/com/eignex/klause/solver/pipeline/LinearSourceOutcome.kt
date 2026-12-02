@@ -220,9 +220,11 @@ internal fun executeLinearSource(
     var nativeOptimum: LinearSourceWitness? = null
     // A native optimum's proved gap bound in original units, minimization direction; null for an exact optimum.
     var nativeGapBound: BigFraction? = null
-    var unboundedBaseExact = false
+    var unboundedBaseCovered = false
     var unboundedSourceRay = false
     val numerical = prepared.view.source.semantics.effective.feasibilityTolerance?.isExact == false
+    fun coversUnboundedBase(point: LinearSourceWitness?): Boolean =
+        point != null && (prepared.acceptedModelExact || (prepared.view.exact && point.exact))
     fun checked(check: LinearSourceCheck): LinearSourceWitness? {
         accept(check)
         return (check as? LinearSourceCheck.Accepted)?.witness
@@ -260,7 +262,7 @@ internal fun executeLinearSource(
 
             is SourceClaim.Unbounded -> {
                 val point = (prepared.check(claim.sample, stop) as? LinearSourceCheck.Accepted)?.witness
-                unboundedBaseExact = point?.exact == true
+                unboundedBaseCovered = coversUnboundedBase(point)
                 LinearSourceConclusion.UNBOUNDED
             }
 
@@ -285,7 +287,7 @@ internal fun executeLinearSource(
                     val base = completed.bestSample?.let {
                         (prepared.check(it, stop) as? LinearSourceCheck.Accepted)?.witness
                     }
-                    unboundedBaseExact = base?.exact == true
+                    unboundedBaseCovered = coversUnboundedBase(base)
                     unboundedSourceRay = numerical && base != null && completed.unboundedDirection
                         ?.let(prepared::sourceRay)?.let { ray -> provesSourceRecession(base, ray, stop) } == true
                     LinearSourceConclusion.UNBOUNDED
@@ -326,8 +328,9 @@ internal fun executeLinearSource(
 
                         is OpenTheoryOptimum.Unbounded -> {
                             assignment(optimum.witness)
-                            unboundedBaseExact = (prepared.check(optimum.witness, stop) as? LinearSourceCheck.Accepted)
-                                ?.witness?.exact == true
+                            unboundedBaseCovered = coversUnboundedBase(
+                                (prepared.check(optimum.witness, stop) as? LinearSourceCheck.Accepted)?.witness,
+                            )
                             native = LinearSourceConclusion.UNBOUNDED
                         }
 
@@ -370,8 +373,9 @@ internal fun executeLinearSource(
                 is QuadraticOptimizationResult.UnattainedLimit -> LinearSourceConclusion.LIMIT
 
                 is QuadraticOptimizationResult.Unbounded -> {
-                    unboundedBaseExact = (prepared.check(optimum.incumbent.sample, stop) as? LinearSourceCheck.Accepted)
-                        ?.witness?.exact == true
+                    unboundedBaseCovered = coversUnboundedBase(
+                        (prepared.check(optimum.incumbent.sample, stop) as? LinearSourceCheck.Accepted)?.witness,
+                    )
                     LinearSourceConclusion.UNBOUNDED
                 }
 
@@ -396,6 +400,8 @@ internal fun executeLinearSource(
         true
     }
     val equivalent = prepared.view.exact && prepared.claimsCoverTolerance && nativeClaimsUnrestricted
+    val coversNumericalTerminal = numerical &&
+        (!prepared.view.source.hasTypedIntegerRows || prepared.acceptedModelExact)
     val acceptedOptimal = incumbent?.objective?.let { value -> value == prepared.acceptedObjectiveBound } == true
     val nativeOptimalAttained = nativeOptimum?.let { point ->
         prepared.matchesNativeObjective(point, nativeOptimalValue, samePoint = true, stop) && incumbent?.let {
@@ -414,17 +420,16 @@ internal fun executeLinearSource(
         acceptedOptimal -> LinearSourceConclusion.OPTIMAL
 
         native == LinearSourceConclusion.UNSATISFIABLE && incumbent == null && nativeClaimsUnrestricted &&
-            (numerical || (prepared.view.constraintsExact && prepared.claimsCoverTolerance)) -> native
+            (coversNumericalTerminal || (prepared.view.constraintsExact && prepared.claimsCoverTolerance)) -> native
 
         invocation.operation != ExecutionOperation.OPTIMIZE && incumbent != null -> LinearSourceConclusion.SATISFIABLE
 
         native == LinearSourceConclusion.OPTIMAL && nativeClaimsUnrestricted && nativeOptimalAttained && gapClosed &&
-            (numerical || (equivalent && incumbent?.exact == true)) -> native
+            (coversNumericalTerminal || (equivalent && incumbent?.exact == true)) -> native
 
         native == LinearSourceConclusion.LIMIT && equivalent -> native
 
-        native == LinearSourceConclusion.UNBOUNDED &&
-            ((prepared.view.exact && unboundedBaseExact) || unboundedSourceRay) -> native
+        native == LinearSourceConclusion.UNBOUNDED && (unboundedBaseCovered || unboundedSourceRay) -> native
 
         incumbent != null -> LinearSourceConclusion.SATISFIABLE
 

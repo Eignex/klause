@@ -65,7 +65,7 @@ kotlin {
             implementation(project(":klause"))
             implementation("co.touchlab:kermit:2.1.0")
             // SolveStats exposes kumulant summary types, rendered as %%%mzn-stat lines.
-            implementation("com.eignex:kumulant:0.3.4-20261202.012036-149")
+            implementation("com.eignex:kumulant:0.3.4-20261202.074542-150")
         }
     }
 }
