@@ -30,8 +30,10 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.baked
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FinitePipelineRequest
@@ -57,6 +59,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -102,14 +106,16 @@ private object FrozenRectangleRepair : BenchSuite {
 
     override fun plan(request: BenchRequest): List<BenchCase> {
         val p = request.parameters
-        require(p.getValue("policy") in setOf("single-release", "adjacent-release"))
+        val policy = p.getValue("policy")
+        require(policy in setOf("single-release", "adjacent-release", "screen-improve", "screen-target"))
         val inputs = listOf("model", "data").map { role ->
             val identity = p.getValue("$role-sha")
             require(identity.matches(Regex("[0-9a-f]{64}")))
             BenchInput(p.getValue("$role-path"), BenchInputRoot.CORPUS, role, identity)
         }
         val wall = p.getValue("timeout-ms").toLong()
-        require(wall > 0 && p.getValue("work-per-trial").toLong() > 0)
+        require(wall > 0)
+        if (!policy.startsWith("screen-")) require(p.getValue("work-per-trial").toLong() > 0)
         val source = p.getValue("problem")
         return p.getValue("seeds").split(',').map(String::toLong).distinct().map { seed ->
             val key = "$source/$seed/0"
@@ -144,10 +150,6 @@ private object FrozenRectangleRepair : BenchSuite {
         val raw = fzn.readBytes()
         val program = parseFlatZinc(raw.decodeToString())
         val render = OznApplier(runner.outputFile(fzn).readText())
-        val primary = decodeChoices(program, p.getValue("choices"))
-        val adjacent = decodeChoices(program, p.getValue("adjacent-choices"))
-        require(primary.size == adjacent.size)
-        require(primary.zip(adjacent).all { (first, second) -> first.first != second.first })
         val centerBytes = GZIPInputStream(Base64.getDecoder().decode(p.getValue("center")).inputStream()).use {
             it.readNBytes(128 * 1024 + 1)
         }
@@ -160,12 +162,39 @@ private object FrozenRectangleRepair : BenchSuite {
         require(objective.evaluateLong(center) == starting)
         val retained = decodeOrders(program, p.getValue("retained"))
         require(retained.all { it.holds(center) })
-        require((primary + adjacent).all { (released, added) -> released in retained && !added.holds(center) })
         require(holds(original, center, ExecutionControl.Never)) { "Center does not satisfy the compiled original" }
         val preparationMs = prep.elapsedNow().inWholeMilliseconds
         val guard = ExecutionControl.after(p.getValue("timeout-ms").toLong().milliseconds)
         val timer = TimeSource.Monotonic.markNow()
         val seed = p.getValue("seed").toLong()
+        if (p.getValue("policy").startsWith("screen-")) {
+            val cutoff = if (p.getValue("policy") == "screen-target") p.getValue("target-score").toLong()
+            else Math.subtractExact(starting, 1L)
+            require(cutoff < starting)
+            val depth = p.getValue("release-depth").toInt()
+            require(depth in 0..retained.size)
+            val screened = screenReleases(program, objective, retained, cutoff, depth, seed, guard)
+            return BenchResult(case.id, details = buildJsonObject {
+                put("policy", p.getValue("policy"))
+                put("sourceModelSha256", hashes.getValue("model"))
+                put("sourceDataSha256", hashes.getValue("data"))
+                put("compiledContentSha256", SolveEvidence.flatZincContentHash(fzn))
+                put("centerSha256", sha256(centerBytes))
+                put("centerScore", starting)
+                put("centerCompletionWork", centerBudget.spent)
+                put("cutoff", cutoff)
+                put("releaseDepth", depth)
+                put("preparationMs", preparationMs)
+                put("elapsedMs", timer.elapsedNow().inWholeMilliseconds)
+                put("wallLimitReached", guard())
+                put("testedScopes", JsonArray(screened))
+            })
+        }
+        val primary = decodeChoices(program, p.getValue("choices"))
+        val adjacent = decodeChoices(program, p.getValue("adjacent-choices"))
+        require(primary.size == adjacent.size)
+        require(primary.zip(adjacent).all { (first, second) -> first.first != second.first })
+        require((primary + adjacent).all { (released, added) -> released in retained && !added.holds(center) })
         val cap = p.getValue("work-per-trial").toLong()
         val paired = p.getValue("policy") == "adjacent-release"
         val artifacts = ArrayList<BenchArtifact>()
@@ -278,6 +307,55 @@ private object FrozenRectangleRepair : BenchSuite {
                 put("witnessChecks", JsonArray(checked))
             },
         )
+    }
+}
+
+private fun screenReleases(
+    program: FlatZincProgram,
+    objective: LinearObjective,
+    retained: List<Placement>,
+    cutoff: Long,
+    maxReleaseDepth: Int,
+    seed: Long,
+    guard: ExecutionControl,
+): List<JsonObject> {
+    val objectiveId = program.intVarsByName.getValue((program.solve as SolveDirective.Minimize).objVar)
+    val strict = Linear(longArrayOf(1L), intArrayOf(objectiveId), LinearOp.LE, cutoff)
+    val out = ArrayList<JsonObject>()
+    for (depth in 0..maxReleaseDepth) for (released in subsets(retained.size, depth)) {
+        if (guard()) return out
+        val nativeRows = retained.mapIndexed { index, placement ->
+            if (index in released) placement.complement() else placement.row()
+        }
+        val started = TimeSource.Monotonic.markNow()
+        val scoped = program.problem.addRows(nativeRows + strict)
+        val root = scoped.bake(guard).baked
+        if (guard()) return out
+        val status = if (root is PropagationResult.Unsat) "native-root-refuted" else {
+            val prepared = FinitePipeline.prepare(FinitePipelineRequest(
+                scoped, FiniteEngine.BACKTRACK, objective, cancellation = guard, randomSeed = seed,
+            ))
+            if (guard()) return out
+            if (prepared.presolve?.infeasible == true) "native-presolve-refuted" else "open"
+        }
+        out.add(buildJsonObject {
+            put("released", JsonArray(released.map(::JsonPrimitive)))
+            put("status", status)
+            put("elapsedMs", started.elapsedNow().inWholeMilliseconds)
+        })
+    }
+    return out
+}
+
+private fun subsets(size: Int, count: Int): Sequence<IntArray> = sequence {
+    val indices = IntArray(count) { it }
+    while (true) {
+        yield(indices.copyOf())
+        var index = count - 1
+        while (index >= 0 && indices[index] == size - count + index) index--
+        if (index < 0) break
+        indices[index]++
+        for (next in index + 1 until count) indices[next] = indices[next - 1] + 1
     }
 }
 
