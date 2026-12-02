@@ -489,7 +489,7 @@ class SearchRun internal constructor(
     private fun advanceFrameWithin(): Advance {
         val frame = frames.last()
         while (frame.next < frame.decisions.size) {
-            if (pauseBeforeDecision()) {
+            if (session.observeDecisionPhase("pauseBeforeDecision") { pauseBeforeDecision() }) {
                 pendingAdvance = true
                 return Advance.Paused
             }
@@ -505,7 +505,9 @@ class SearchRun internal constructor(
             when (val result = session.push(decision)) {
                 ComponentResult.Consistent -> {
                     if (!session.lastPushCreatedLevel()) continue
-                    if (!session.executionControls.recordDecision(decision)) return Advance.Budget
+                    if (!session.observeDecisionPhase("recordDecision") {
+                            session.executionControls.recordDecision(decision)
+                        }) return Advance.Budget
                     decisions++
                     decisionsSinceRestart++
                     observer.onCommit(decision, session.decisionLevel)
@@ -603,7 +605,10 @@ class SearchRun internal constructor(
         session.learn(explanation)
     }
 
-    private fun resolveExplainedConflict(explanation: SearchExplanation?): LearnedOutcome {
+    private fun resolveExplainedConflict(explanation: SearchExplanation?): LearnedOutcome =
+        session.observeDecisionPhase("explanationResolution") { resolveExplanationWithin(explanation) }
+
+    private fun resolveExplanationWithin(explanation: SearchExplanation?): LearnedOutcome {
         if (session.hasNativeConflictResolver) return LearnedOutcome.UNAPPLIED
         val resolution = session.explainedConflict(explanation)
         if (resolution !is SearchConflictResolution.Backjump) return LearnedOutcome.UNAPPLIED
@@ -651,6 +656,13 @@ class SearchRun internal constructor(
     private fun applyLearnedConflict(
         initial: SearchLearnedConflict,
         retainPropagation: Boolean = false,
+    ): SearchLearnedConflictResult = session.observeDecisionPhase("applyLearnedConflict") {
+        applyLearnedConflictWithin(initial, retainPropagation)
+    }
+
+    private fun applyLearnedConflictWithin(
+        initial: SearchLearnedConflict,
+        retainPropagation: Boolean,
     ): SearchLearnedConflictResult {
         var conflict = initial
         learnedApplied = false

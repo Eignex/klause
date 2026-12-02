@@ -581,7 +581,10 @@ class SearchSession(
      * literal unit (Zhang, Madigan, Moskewicz and Malik, "Efficient Conflict Driven Learning in a
      * Boolean Satisfiability Solver", ICCAD 2001, https://doi.org/10.1109/ICCAD.2001.968634).
      */
-    internal fun explainedConflict(explanation: SearchExplanation?): SearchConflictResolution? {
+    internal fun explainedConflict(explanation: SearchExplanation?): SearchConflictResolution? =
+        observeDecisionPhase("firstUip") { explainedConflictWithin(explanation) }
+
+    private fun explainedConflictWithin(explanation: SearchExplanation?): SearchConflictResolution? {
         var clause = namedExplanation(explanation)?.literals?.toList() ?: return null
         if (clause.isEmpty()) return SearchConflictResolution.Exhausted
         if (!clause.all(::isFalseLiteral)) return null
@@ -601,8 +604,12 @@ class SearchSession(
                 )
             }
             if (remainingResolutions-- == 0) return retainUnasserting(clause)
-            val pivot = latestResolvableLiteral(clause, conflictLevel) ?: return retainUnasserting(clause)
-            clause = resolve(clause, pivot.first, pivot.second) ?: return retainUnasserting(clause)
+            val pivot = observeDecisionPhase("conflictPivot") {
+                latestResolvableLiteral(clause, conflictLevel)
+            } ?: return retainUnasserting(clause)
+            clause = observeDecisionPhase("conflictResolvent") {
+                resolve(clause, pivot.first, pivot.second)
+            } ?: return retainUnasserting(clause)
         }
     }
 
@@ -632,7 +639,9 @@ class SearchSession(
             val assigned = trail.rawBoolValue(variable).takeIf { it != UNASSIGNED } ?: continue
             val falsified = (variable shl 1) or assigned
             if (falsified !in clause) continue
-            val reason = reasonOf(variable, falsified xor 1) ?: continue
+            val reason = observeDecisionPhase("conflictReason") {
+                reasonOf(variable, falsified xor 1)
+            } ?: continue
             return falsified to reason
         }
         return null
