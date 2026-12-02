@@ -437,6 +437,7 @@ class OpenTheoryEngine internal constructor(
                 }
             }
             planned.session.bindOpenTheoryWork(work)
+            planned.session.observeInitialRoot(::recordCompleteWorkerRss)
             val initialized = observeCompleteWorkerRss("root-initialize") { planned.session.initialize() }
             when (initialized) {
                 ComponentResult.Consistent -> Unit
