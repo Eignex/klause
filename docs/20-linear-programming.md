@@ -329,6 +329,8 @@ maps source decisions to bound assertions, retracts through the trail and suppli
 bounds, fixings and Farkas conflicts under an effort governor. Farkas
 explanations cite the selected bound witnesses and all contributing row premises;
 every learned literal is false at the conflict and implied by the cited antecedents.
+Popping a scope removes witness premises for the discarded assertion suffix.
+A structural remap reconciles the premises against the remaining assertions.
 One integer or disjunction leaf cannot refute its sibling branches.
 
 The bounding callback passes the final node relaxation's primal and dual point to
