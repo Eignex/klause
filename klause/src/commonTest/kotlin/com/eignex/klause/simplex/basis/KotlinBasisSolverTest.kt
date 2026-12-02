@@ -32,6 +32,21 @@ class KotlinBasisSolverTest {
     }
 
     @Test
+    fun `a funded forward solve should match an ordinary forward solve`() {
+        val rhs = doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0)
+        val ordinary = IndexedVector(rhs.size).also { it.scatter(rhs) }
+        val funded = IndexedVector(rhs.size).also { it.scatter(rhs) }
+        KotlinBasisSolver(ftSource("dense", rhs.size)).use { solver ->
+            assertTrue(solver.refactorize(IntArray(rhs.size) { it }))
+            solver.ftran(ordinary, expectedDensity = 0.0)
+
+            assertTrue(solver.ftranFunded(funded, expectedDensity = 0.0) {})
+
+            assertContentEquals(DoubleArray(rhs.size) { ordinary[it] }, DoubleArray(rhs.size) { funded[it] })
+        }
+    }
+
+    @Test
     fun `a refused transpose charge should preserve the original right hand side`() {
         val rhs = doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0)
         val funded = IndexedVector(rhs.size).also { it.scatter(rhs) }

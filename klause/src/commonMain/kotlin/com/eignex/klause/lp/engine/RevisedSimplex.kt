@@ -8,6 +8,7 @@ import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.basis.BasisPhaseWork
 import com.eignex.klause.simplex.basis.BasisRepairControl
 import com.eignex.klause.simplex.basis.BasisRepairStop
+import com.eignex.klause.simplex.basis.BasisSolveCharge
 import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.BasisUpdate
@@ -578,7 +579,7 @@ internal class RevisedSimplex(
     internal fun probePricingWork(): LpProbePricingWork = LpProbePricingWork(
         observations.dualPriceStorageRequested, observations.dualPriceStoragePaid, observations.enteringFtranRequested,
         observations.dualPriceStoragePivot, work.refused, observations.unfundedBasisOperation,
-        observations.fundedPivotalWork,
+        observations.fundedPivotalWork, observations.fundedEnteringWork,
     )
 
     private var probeCheckpoint: ProbeCheckpoint? = null
@@ -931,10 +932,19 @@ internal class RevisedSimplex(
     // Left exactly as the solver filled it, so [foldPivot] can hand it back without another solve.
     private fun spike(q: Int) {
         scatterColumn(q, spikeVec)
-        chargeSolve(spikeVec, SimplexBasisOperation.ENTERING_FTRAN)
+        val operation = SimplexBasisOperation.ENTERING_FTRAN
+        val ordinary = spikeVec.count == 0 || useOrdinaryBasisCharge()
+        if (ordinary) chargeSolve(spikeVec, operation)
+        else observations.enteringFtranRequested = basisSolveUnits()
         val solver = solver()
         val before = operationWork(solver)
-        profiled(SimplexProfilePhase.FTRAN) { solver.ftran(spikeVec, ftranDensity) }
+        val funded = !ordinary && fundBasisSolve(operation) { charge ->
+            profiled(SimplexProfilePhase.FTRAN) { solver.ftranFunded(spikeVec, ftranDensity, charge) }
+        }
+        if (!funded) {
+            if (!ordinary) chargeSolve(spikeVec, operation)
+            profiled(SimplexProfilePhase.FTRAN) { solver.ftran(spikeVec, ftranDensity) }
+        }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
         if (shouldSampleQuality()) {
             sampleSolveQuality(solver, denseColumn(q), spikeVec, transpose = false, cadenceChecked = true)
@@ -952,12 +962,16 @@ internal class RevisedSimplex(
     // ρ = B⁻ᵀeᵣ, left as the solver filled it.
     private fun pivotalRow(r: Int) {
         pivotEtaVec.unit(r)
-        val ordinary = !hasImportedParentPrices || observations.pivots == 0 || work.canAdd(basisSolveUnits())
-        if (ordinary) chargeSolve(pivotEtaVec, SimplexBasisOperation.PIVOTAL_BTRAN)
+        val operation = SimplexBasisOperation.PIVOTAL_BTRAN
+        val ordinary = useOrdinaryBasisCharge()
+        if (ordinary) chargeSolve(pivotEtaVec, operation)
         val solver = solver()
         val before = operationWork(solver)
-        if (ordinary || !fundPivotalRowWithinRemaining(solver)) {
-            if (!ordinary) chargeSolve(pivotEtaVec, SimplexBasisOperation.PIVOTAL_BTRAN)
+        val funded = !ordinary && fundBasisSolve(operation) { charge ->
+            profiled(SimplexProfilePhase.BTRAN) { solver.btranFunded(pivotEtaVec, btranDensity, charge) }
+        }
+        if (!funded) {
+            if (!ordinary) chargeSolve(pivotEtaVec, operation)
             profiled(SimplexProfilePhase.BTRAN) { solver.btran(pivotEtaVec, btranDensity) }
         }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
@@ -971,22 +985,27 @@ internal class RevisedSimplex(
         btranDensity = pivotEtaVec.density
     }
 
-    private fun fundPivotalRowWithinRemaining(solver: BasisSolver): Boolean {
+    private fun useOrdinaryBasisCharge(): Boolean =
+        !hasImportedParentPrices || observations.pivots == 0 || work.canAdd(basisSolveUnits())
+
+    private inline fun fundBasisSolve(
+        operation: SimplexBasisOperation, solve: (BasisSolveCharge) -> Boolean,
+    ): Boolean {
         val before = work.ops
         val solved = try {
-            profiled(SimplexProfilePhase.BTRAN) {
-                solver.btranFunded(pivotEtaVec, btranDensity) { units ->
-                    if (cancellation()) throw LpWorkExhausted()
-                    work.add(units)
-                }
+            solve { units ->
+                if (cancellation()) throw LpWorkExhausted()
+                work.add(units)
             }
         } catch (stop: LpWorkExhausted) {
-            observations.unfundedBasisOperation = SimplexBasisOperation.PIVOTAL_BTRAN
+            observations.unfundedBasisOperation = operation
             throw stop
         } finally {
-            observations.fundedPivotalWork += work.ops - before
+            val paid = work.ops - before
+            if (operation == SimplexBasisOperation.PIVOTAL_BTRAN) observations.fundedPivotalWork += paid
+            else observations.fundedEnteringWork += paid
         }
-        if (solved) progressTrace?.basisSolve(SimplexBasisOperation.PIVOTAL_BTRAN, work.ops - before)
+        if (solved) progressTrace?.basisSolve(operation, work.ops - before)
         return solved
     }
 

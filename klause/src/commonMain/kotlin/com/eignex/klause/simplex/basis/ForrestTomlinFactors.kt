@@ -58,10 +58,11 @@ internal class ForrestTomlinFactors private constructor(
         )
     }
 
-    fun forward(work: BasisWorkspace): Long {
+    fun forward(work: BasisWorkspace, charge: BasisSolveCharge? = null): Long {
         lastSolveEntries = 0
         for (i in transforms.indices) {
             val transform = transforms[i]
+            charge?.pay(1L + transform.entries.count)
             try {
                 transform.forward(work)
             } finally {

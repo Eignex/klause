@@ -429,6 +429,11 @@ internal class KotlinBasisSolver private constructor(
 
     override fun btran(x: IndexedVector, expectedDensity: Double) = solve(x, expectedDensity, transpose = true)
 
+    override fun ftranFunded(x: IndexedVector, expectedDensity: Double, charge: BasisSolveCharge): Boolean {
+        solve(x, expectedDensity, transpose = false, charge = charge)
+        return true
+    }
+
     override fun btranFunded(x: IndexedVector, expectedDensity: Double, charge: BasisSolveCharge): Boolean {
         solve(x, expectedDensity, transpose = true, charge = charge)
         return true
@@ -458,8 +463,8 @@ internal class KotlinBasisSolver private constructor(
             val first: TriangularSolveWork
             val second: TriangularSolveWork
             val transformEntries: Long
+            charge?.pay(solveWorkspace.count.toLong() + x.count)
             if (transpose) {
-                charge?.pay(solveWorkspace.count.toLong() + x.count)
                 solveWorkspace.load(x, symbolic.columnPosition)
                 activeSolve = current.upperTranspose
                 first = checkNotNull(activeSolve).solve(solveWorkspace, expectedDensity, charge)
@@ -478,17 +483,18 @@ internal class KotlinBasisSolver private constructor(
             } else {
                 solveWorkspace.load(x, symbolic.rowPosition)
                 activeSolve = current.lower
-                first = checkNotNull(activeSolve).solve(solveWorkspace, expectedDensity)
+                first = checkNotNull(activeSolve).solve(solveWorkspace, expectedDensity, charge)
                 completedUnits = saturatedAdd(completedUnits, first.units)
                 activeSolve = null
                 transformStarted = true
-                transformEntries = current.ft.forward(solveWorkspace)
+                transformEntries = current.ft.forward(solveWorkspace, charge)
                 completedUnits = saturatedAdd(completedUnits, transformEntries)
                 transformStarted = false
                 activeSolve = current.upper
-                second = checkNotNull(activeSolve).solve(solveWorkspace, expectedDensity)
+                second = checkNotNull(activeSolve).solve(solveWorkspace, expectedDensity, charge)
                 completedUnits = saturatedAdd(completedUnits, second.units)
                 activeSolve = null
+                charge?.pay(x.count.toLong() + 2L * solveWorkspace.count)
                 solveWorkspace.write(x, symbolic.columnOrder)
             }
             lastSolveWork = BasisSolveWork(first, second, transformEntries, x.count)

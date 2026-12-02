@@ -12,7 +12,7 @@ internal class DualReducedCostPricing(
     private val tolerance: Double,
 ) {
     private val status = basis.status
-    private val columns by lazy(LazyThreadSafetyMode.NONE) {
+    private val columnStorage = lazy(LazyThreadSafetyMode.NONE) {
         val storage = 2L * status.size
         observations.dualPriceStorageRequested = storage
         work.add(storage)
@@ -20,6 +20,7 @@ internal class DualReducedCostPricing(
         observations.dualPriceStoragePivot = observations.pivots
         Columns(status.size)
     }
+    private val columns by columnStorage
     private var active: Columns? = null
     private var duals: DoubleArray? = null
     private var borrowedDuals = false
@@ -43,8 +44,13 @@ internal class DualReducedCostPricing(
             deferredColumns = carry && borrowedDuals
             if (carry && !deferredColumns) activateColumns()
         } else if (deferredColumns && updates > 0) {
-            activateColumns()
-            deferredColumns = false
+            val storage = 2L * status.size
+            if (columnStorage.isInitialized() || work.canAdd(storage)) {
+                activateColumns()
+                deferredColumns = false
+            } else {
+                observations.dualPriceStorageRequested = storage
+            }
         }
     }
 

@@ -572,6 +572,7 @@ internal class LinearReliabilityBranching(
             record(prefix + "EnteringFtranRequested", it.pricingWork.enteringFtranRequested)
             record(prefix + "RefusedWork", it.pricingWork.refusedWork)
             record(prefix + "FundedPivotalWork", it.pricingWork.fundedPivotalWork)
+            record(prefix + "FundedEnteringWork", it.pricingWork.fundedEnteringWork)
             it.pricingWork.refusedBasisOperation?.let { operation ->
                 record(prefix + "Refused" + operation.name, it.pricingWork.refusedWork)
             }
