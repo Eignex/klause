@@ -255,8 +255,8 @@ class SourceEvidenceVerifier(
             !row.strict && row.supportSize in 1..32 && row.rhs.den == BIG_ONE &&
                 row.rhs.num.magnitudeBitLength() <= 4096 && row.coefficients.all { (id, value) ->
                     step(0)
-                    id.kind == SourceCoordinate.Kind.Integer && context.containsCoordinate(id) && value.den == BIG_ONE &&
-                        value.num.magnitudeBitLength() <= 4096
+                    id.kind == SourceCoordinate.Kind.Integer && context.containsCoordinate(id) &&
+                        value.den == BIG_ONE && value.num.magnitudeBitLength() <= 4096
                 }
 
         private fun claim(
@@ -333,7 +333,9 @@ class SourceEvidenceVerifier(
                 is SourceDerivation.BooleanSplit -> {
                     if (derivation.id < 0) return reject("Boolean coverage references an invalid coordinate")
                     val coordinate = SourceCoordinate(SourceCoordinate.Kind.Boolean, derivation.id)
-                    if (!context.containsCoordinate(coordinate) || scope.condition.booleanValue(derivation.id) != null) {
+                    if (!context.containsCoordinate(coordinate) ||
+                        scope.condition.booleanValue(derivation.id) != null
+                    ) {
                         return reject("Boolean coverage must split an unpinned declared coordinate")
                     }
                     return both(
@@ -505,8 +507,8 @@ class SourceEvidenceVerifier(
                     val coefficients = row.coefficients
                     for ((coordinate, coefficient) in coefficients) {
                         step(depth)
-                        if (!context.containsCoordinate(coordinate) || coordinate.kind != SourceCoordinate.Kind.Integer ||
-                            coefficient.den != BIG_ONE
+                        if (!context.containsCoordinate(coordinate) ||
+                            coordinate.kind != SourceCoordinate.Kind.Integer || coefficient.den != BIG_ONE
                         ) rejectProof("integer rounding requires integral activity over declared integers")
                     }
                     val rhs = if (row.strict) BigFraction.of(row.rhs.ceilInteger(), BIG_ONE) - BigFraction.ONE
