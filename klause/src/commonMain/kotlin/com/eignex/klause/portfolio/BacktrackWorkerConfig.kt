@@ -23,6 +23,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.StatelessSession
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
+import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
@@ -228,6 +229,7 @@ internal class BacktrackWorkerConfig(
                 sharing += Contribution.Bound
             }
             matchedPools?.solutions?.let {
+                var offersObserved = 0
                 params = params.copy(
                     improvedSolutionSink = { sample, value ->
                         meter.exported(SharingChannel.Incumbents, 1)
@@ -238,9 +240,19 @@ internal class BacktrackWorkerConfig(
                                 EvidenceCertificate.published(
                                     CompletedEnginePublication.Witness(producer, sample, value))
                             } else null
-                            matchedPools.offerSolution(
+                            val outcome = matchedPools.offerSolution(
                                 evidenceModel, sample, value, certificate, consumer, params.cancellation,
                             )
+                            if (onEvent != null && offersObserved < 8) {
+                                offersObserved++
+                                val status = when (outcome) {
+                                    is Publication.Installed -> "installed version=${outcome.incumbent.version}"
+                                    Publication.NotImproving -> "not-improving"
+                                    is Publication.Indeterminate -> "indeterminate reason=${outcome.reason}"
+                                    is Publication.Rejected -> "rejected reason=${outcome.reason}"
+                                }
+                                onEvent(workerLabel, SearchEvent.RepairHandoff("worker-offer", "objective=$value $status"))
+                            }
                         }
                     },
                 )

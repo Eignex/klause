@@ -541,6 +541,7 @@ internal object SolveCore {
 internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): String {
     val who = worker?.let { " $it" }.orEmpty()
     return when (e) {
+        is SearchEvent.RepairHandoff -> "[$t ms]$who repair-handoff ${e.stage} ${e.observation}"
         is SearchEvent.BacktrackIncomplete ->
             "[$t ms]$who incomplete optimization: path=${e.path} stop=${e.stopCause}"
         is SearchEvent.BacktrackComponentStop -> e.stop.let {

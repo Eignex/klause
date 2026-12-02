@@ -26,6 +26,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.AlnsStats
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.checkPointRestrictions
@@ -137,26 +138,51 @@ internal class Alns(
         private val toleranceCheck = incumbentToleranceCheck
         private val assumptions = backtrackParams?.assumptions?.mergedWith(params.assumptions) ?: params.assumptions
         private var supplied = false
+        private var handoffObservations = 0
+
+        fun observe(stage: String, detail: () -> String) {
+            val observer = params.onEvent ?: return
+            if (handoffObservations >= 32) return
+            handoffObservations++
+            observer(SearchEvent.RepairHandoff(stage, detail()))
+        }
 
         fun acquire(current: Sample?, cancellation: ExecutionControl): Sample? {
-            if (cancellation() || session?.depth?.let { it > 0 } == true) return null
+            if (cancellation()) {
+                if (current == null) observe("seed-read") { "cancelled at entry" }
+                return null
+            }
+            if (session?.depth?.let { it > 0 } == true) {
+                if (current == null) observe("seed-read") { "session has active pins" }
+                return null
+            }
             var best = current
             if (!supplied) {
                 params.initialAssignment?.let { if (accepts(it, best, cancellation)) best = it }
                 supplied = !cancellation()
             }
-            if (cancellation()) return best.takeUnless { it === current }
+            if (cancellation()) {
+                if (current == null) observe("seed-read") { "cancelled before exchange read" }
+                return best.takeUnless { it === current }
+            }
             val fresh = exchange?.current()
             if (fresh != null && fresh.version > seenVersion) {
                 // Pooled incumbents are engine results; only this worker's own pins are a new obligation.
                 val point = fresh.assignment
-                if (point !== current && point.numBoolVars == problem.numBoolVars &&
-                    point.numIntVars == problem.numIntVars && fresh.objective.isFinite() && improves(point, best) &&
-                    checkPointRestrictions(point, assumptions, cancellation) == null
-                ) {
-                    best = point
+                val disposition = when {
+                    point === current -> "already-center"
+                    point.numBoolVars != problem.numBoolVars || point.numIntVars != problem.numIntVars -> "shape"
+                    !fresh.objective.isFinite() || !improves(point, best) -> "objective"
+                    checkPointRestrictions(point, assumptions, cancellation) != null -> "pins"
+                    else -> "admitted"
+                }
+                if (disposition == "admitted") best = point
+                if (current == null) observe("seed-read") {
+                    "version=${fresh.version} objective=${fresh.objective} disposition=$disposition"
                 }
                 if (!cancellation()) seenVersion = fresh.version
+            } else if (current == null) observe("seed-read") {
+                "version=${fresh?.version ?: 0L} seen=$seenVersion exchange=${exchange != null}"
             }
             return best.takeUnless { it === current }
         }
@@ -518,7 +544,11 @@ internal class Alns(
             } else {
                 params.cancellation.lifetimeCancellation() or global or ExecutionControl.after(sliceMillis.milliseconds)
             }
-            if (sliceInstructions == 0L || token()) return null
+            if (sliceInstructions == 0L || token()) {
+                seeds.observe("slice-stopped") { "at-entry offer=$sliceInstructions" }
+                return null
+            }
+            seeds.observe("slice") { "offer=$sliceInstructions millis=$sliceMillis spent=${params.nodeBudget?.spent}" }
             // Finite LNS segments are charged their offered scheduling allowance, independently of inner work.
             if (sliceInstructions != Long.MAX_VALUE) charge(sliceInstructions)
             val before = telemetry.bootstrapLsMoves + telemetry.outerAllowance
@@ -530,21 +560,32 @@ internal class Alns(
                 }
                 val search = neighborhood
                 if (search == null) {
+                    seeds.observe("bootstrap-pending") { "cpFinished=$cpFinished lsFinished=$lsFinished" }
                     if (cpFinished && lsFinished) {
                         return finish(MinimizeResult.Unknown(TerminationReason.BudgetExhausted, stats))
                     }
                     return null
                 }
                 closeBootstrap()
-                if (search.finished(params)) return finish(search.result())
-                if (token()) return null
+                if (search.finished(params)) {
+                    seeds.observe("repair-stopped") { "finished before grant spent=${params.nodeBudget?.spent}" }
+                    return finish(search.result())
+                }
+                if (token()) {
+                    seeds.observe("repair-stopped") { "cancelled before grant" }
+                    return null
+                }
                 val remaining = params.maxInstructions?.let {
                     (it - telemetry.outerAllowance).coerceAtLeast(0L)
                 } ?: Long.MAX_VALUE
+                val granted = minOf(sliceInstructions, remaining)
+                val heldBefore = telemetry.outerAllowance
+                seeds.observe("repair-grant") { "instructions=$granted spent=${params.nodeBudget?.spent}" }
                 search.advance(
-                    params.copy(cancellation = token, maxInstructions = minOf(sliceInstructions, remaining)),
+                    params.copy(cancellation = token, maxInstructions = granted),
                     { onIncumbent(it.copy(stats = stats)) },
                 )
+                seeds.observe("repair-consumed") { "instructions=${telemetry.outerAllowance - heldBefore}" }
                 return if (search.finished(params)) finish(search.result()) else null
             } catch (failure: Throwable) {
                 try {
