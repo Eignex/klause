@@ -1187,8 +1187,9 @@ internal class LpEngine(
         LpEffortLadder.DEFAULT_WARMUP)
     private var nodeWorkFunding = nodeQueryFunding
     private var initialNodeConsulted = false
-    private var rootWithoutComponentBasis: Any? = null
+    private var initialComponentOwner: Any? = null
     private var initialRootOverdrawn = false
+    private var initialRootHasBasis = false
     private val componentNodeCadence = LpComponentNodeCadence()
     private val componentOffers = LpComponentOfferBudget { sink.lp.observeComponentDeferredWork(it) }
     internal var nodeQueryDeferred = false
@@ -1202,6 +1203,7 @@ internal class LpEngine(
             observeComponentDeferral(afterPreparation = true)
             admitted = false
         }
+        if (admitted && usesRootCredit && initialRootHasBasis) initialComponentOwner = null
         nodeQueryDeferred = !admitted
         admitted
     }
@@ -1227,18 +1229,21 @@ internal class LpEngine(
     }
 
     private fun componentCreditApplies(): Boolean {
-        val root = rootWithoutComponentBasis ?: return false
+        val root = initialComponentOwner ?: return false
         return root === propagator.componentOwnerIdentity && !hasComponentHintIncumbent()
     }
 
     private fun recordInitialNodeConsultation(depth: Int, outcome: LpNodeOutcome) {
         if (initialNodeConsulted || pendingSolveOps <= 0L) return
         initialNodeConsulted = true
-        rootWithoutComponentBasis = propagator.componentOwnerIdentity.takeIf {
+        val overdrawn = !nodeQueryFunding.available
+        val hasBasis = outcome.basis != null
+        initialComponentOwner = propagator.componentOwnerIdentity.takeIf {
             depth == 0 && automaticComponentReuse && numericalDeductions && !params.lpPlan.componentOwnership &&
-                !params.lpPlan.realResidual && !outcome.prune && outcome.basis == null
+                !params.lpPlan.realResidual && !outcome.prune && (!hasBasis || overdrawn)
         }
-        initialRootOverdrawn = rootWithoutComponentBasis != null && !nodeQueryFunding.available
+        initialRootOverdrawn = initialComponentOwner != null && overdrawn
+        initialRootHasBasis = initialComponentOwner != null && hasBasis
     }
 
     private fun nodeQueryCreditAvailable(session: PropagationSession, rootCredit: Boolean): Boolean {
@@ -1483,7 +1488,7 @@ internal class LpEngine(
     internal fun resetComponentFragmentEvidence() {
         componentGuidanceEvidence.reset()
         componentOffers.resetNativeObservation()
-        rootWithoutComponentBasis = null
+        initialComponentOwner = null
     }
 
     private var lpBackjump: Learned? = null
@@ -1998,11 +2003,14 @@ internal class LpEngine(
             if (sparseTrialActive && session.decisionLevel == 0 && retainedRootCumulativeWork() <= 0L) return false
             lpEffortGovernor.observeNode()
             val usesNodeCredit = !params.lpPlan.realResidual && !sparseTrialActive
-            val rootCredit = fundsComponentOffers(session) && componentCreditApplies()
             if (usesNodeCredit) {
                 nodeQueryFunding.observeWork(totalSolveWork())
                 nodeQueryFunding.observeNode()
-                if (rootCredit && initialRootOverdrawn) overdrawnRootFunding.observeNode()
+                if (initialRootHasBasis && nodeQueryFunding.available) initialComponentOwner = null
+            }
+            val rootCredit = fundsComponentOffers(session) && componentCreditApplies()
+            if (rootCredit && initialRootOverdrawn) {
+                overdrawnRootFunding.observeNode()
             }
             if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
                 sink.lp.observeComponentQueryFundingRestored()

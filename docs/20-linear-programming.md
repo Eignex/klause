@@ -555,7 +555,9 @@ can use component offers below the root while ordinary credit is exhausted.
 Preparation confirms the retained route. A different owner, a repair fragment
 or a monolithic fallback follows ordinary credit. An unfinished root that
 already exhausts ordinary credit can fund the same retained owner with a separate
-node bucket until the first incumbent. The root, intervening work and ordinary
+node bucket until the first incumbent. If the overdrawn root supplies a reusable
+basis, that bucket funds one retained child query while ordinary credit is
+exhausted. The root, intervening work and ordinary
 routes charge the shared ledger. All queries charge the containing LP allowance.
 
 Automatic retained-component base consultations below the root share a
