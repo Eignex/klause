@@ -1179,7 +1179,8 @@ internal class LpEngine(
         if (record) {
             println("c lp-support-credit check ${sink.backend.replace(' ', '-')} ${hashCode()} " +
                 "$traceSupportChecks ${session.decisionLevel} ${session.work} " +
-                "${nodeQueryFunding.traceBalance} ${propagator.componentOwnerIdentity != null}")
+                "${nodeQueryFunding.traceBalance} ${propagator.componentOwnerIdentity != null} " +
+                "${componentQueryFunding.traceBalance}")
         }
         return record
     }
@@ -2049,7 +2050,8 @@ internal class LpEngine(
                 println("c lp-support-credit query ${sink.backend.replace(' ', '-')} ${hashCode()} " +
                     "$traceSupportChecks $depth ${session.work} ${nodeQueryFunding.traceBalance} " +
                     "${totalSolveWork() - traceWorkBefore} ${propagator.componentOwnerIdentity != null} " +
-                    "${outcome.queryDeferred} ${outcome.prune} ${outcome.basis != null}")
+                    "${outcome.queryDeferred} ${outcome.prune} ${outcome.basis != null} " +
+                    "${componentQueryFunding.traceBalance} ${nodeWorkFunding === componentQueryFunding}")
             }
             if (outcome.queryDeferred) {
                 pendingSolveOps = 0L
