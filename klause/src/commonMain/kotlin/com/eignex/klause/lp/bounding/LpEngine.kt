@@ -1273,8 +1273,10 @@ internal class LpEngine(
         val state = model.exactState?.takeIf { it.depth == 0 } ?: return
         if (state !== propagator.state || propagator.floatPaused || params.cancellation()) return
         noteNodeOverhead(1L + state.assertionView.size)
-        settledRetainedRoot = SettledRetainedRoot(owner, cutoff, fixingCutoff.toBits(), objectiveVar, objectiveAscending,
-            hasComponentHintIncumbent(), state.baseModel, state.rows, state.assertionView)
+        settledRetainedRoot = SettledRetainedRoot(
+            owner, cutoff, fixingCutoff.toBits(), objectiveVar, objectiveAscending, hasComponentHintIncumbent(),
+            state.baseModel, state.rows, state.assertionView,
+        )
     }
 
     private fun fundsComponentOffers(session: PropagationSession): Boolean =

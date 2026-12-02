@@ -505,8 +505,10 @@ class LpEngineTest {
         val objective = LinearObjective(intCoefficients = LongArray(32) { 1L })
         for (acceptedIncumbent in listOf(false, true)) {
             val sink = SolveStatsSink("repeat-settled-retained-root")
-            LpEngine(problem, objective, params, sink, LpSolveContext(ProductionLpEngineFactory, numericalDeductions = true),
-                nodeWorkAllowance = { 1_000_000L }).use { engine ->
+            LpEngine(
+                problem, objective, params, sink, LpSolveContext(ProductionLpEngineFactory, numericalDeductions = true),
+                nodeWorkAllowance = { 1_000_000L },
+            ).use { engine ->
                 val cp = CpSearchComponent(PropagationSession(problem))
                 engine.cpAdapter.attach(cp.session, feasibility = false)
                 val shared = SearchSession(listOf(cp, engine.propagator))
