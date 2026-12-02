@@ -84,14 +84,15 @@ internal object ConflictDirectedEgoutProfile {
         LinkedCapacities("capacity-projection"),
         ForcedSupport("forced-move-support"),
         AdaptiveDive("adaptive-source-dive"),
-        RadiusBoundedBeam("radius-bounded-beam");
+        RadiusBoundedBeam("radius-bounded-beam"),
+        CapacityExchanges("compose-capacity-exchanges");
 
         val ranksObjective: Boolean get() = this == Predicted || seedsProjection
         val seedsProjection: Boolean get() = this == SeededPrediction || searchesBinary || exploresSource
         val searchesBinary: Boolean get() = this == BinaryCandidates || diversifies
         val diversifies: Boolean get() = this == DiversifiedCandidates || linksCapacities
         val linksCapacities: Boolean get() = this == LinkedCapacities || this == RadiusBoundedBeam
-        val exploresSource: Boolean get() = this == ForcedSupport || this == AdaptiveDive
+        val exploresSource: Boolean get() = this == ForcedSupport || this == AdaptiveDive || this == CapacityExchanges
     }
 
     @JvmStatic
@@ -108,6 +109,7 @@ internal object ConflictDirectedEgoutProfile {
             "forced-move-support" -> listOf(Strategy.LinkedCapacities, Strategy.ForcedSupport)
             "adaptive-source-dive" -> listOf(Strategy.ForcedSupport, Strategy.AdaptiveDive)
             "radius-bounded-beam" -> listOf(Strategy.LinkedCapacities, Strategy.RadiusBoundedBeam)
+            "compose-capacity-exchanges" -> listOf(Strategy.AdaptiveDive, Strategy.CapacityExchanges)
             else -> error("unknown replay strategy")
         }
         configureLabPaths()
@@ -309,8 +311,12 @@ internal object ConflictDirectedEgoutProfile {
                 poseReceipts += "$pose:checked-projection:$certificate:${cut.supportSize}"
                 nextRows["feedback/$round"] = SourcePremise(cut)
                 if (strategy.exploresSource) {
-                    if (strategy == Strategy.ForcedSupport) exploreForcedSupport(authority, cut)
-                    else exploreAdaptiveDive(authority, cut)
+                    when (strategy) {
+                        Strategy.ForcedSupport -> exploreForcedSupport(authority, cut)
+                        Strategy.AdaptiveDive -> exploreAdaptiveDive(authority, cut)
+                        Strategy.CapacityExchanges -> exploreCapacityExchanges(authority, cut)
+                        else -> error("strategy does not explore source scopes")
+                    }
                     return
                 }
                 if (round + 1 == maximum || checking()) return
@@ -335,11 +341,12 @@ internal object ConflictDirectedEgoutProfile {
             }
         }
 
-        private fun forcedRoots(cut: SourceInequality): List<SourceCoordinate> {
+        private fun forcedRoots(cut: SourceInequality, closes: Boolean? = null, limit: Int = 4): List<SourceCoordinate> {
             if (!spendPreparation(32L * binary.size, 128L * binary.size)) return emptyList()
             val coefficients = cut.coefficients
             val singletonRows = nextRows.values.map { it.inequality }.filter { it.supportSize == 1 }
             return binary.mapNotNull { coordinate ->
+                if (closes != null && (CENTER[coordinate.id] == '1') != closes) return@mapNotNull null
                 val possible = fixedValue(CENTER[coordinate.id] == '0')
                 val weight = coefficients[coordinate] ?: return@mapNotNull null
                 val gain = if (possible == BigFraction.ONE) weight else weight.negated()
@@ -347,7 +354,7 @@ internal object ConflictDirectedEgoutProfile {
                     row.coefficients[coordinate]?.let { it * possible <= row.rhs } ?: true
                 }
                 (coordinate to gain).takeIf { gain < BigFraction.ZERO && permitted }
-            }.sortedWith { left, right -> left.second.compareTo(right.second) }.take(4).map { it.first }
+            }.sortedWith { left, right -> left.second.compareTo(right.second) }.take(limit).map { it.first }
         }
 
         private fun exploreForcedSupport(authority: LinearAuthority, cut: SourceInequality) {
@@ -432,6 +439,74 @@ internal object ConflictDirectedEgoutProfile {
                 preferred.addLast(Dive(dive.root, dive.pins + (coordinate to fixedValue(roundingUp))))
                 alternatives.addLast(Dive(dive.root, dive.pins + (coordinate to fixedValue(!roundingUp))))
             }
+        }
+
+        private class LocalExchange(val changes: Set<Int>, val objective: BigFraction)
+
+        private fun exploreCapacityExchanges(authority: LinearAuthority, cut: SourceInequality) {
+            disposition = "capacity-exchanges-exhausted"
+            val graph = SourceCapacityExchanges(base, CENTER, checking, ::spendPreparation)
+            val local = mutableListOf<LocalExchange>()
+            val tried = hashSetOf<Set<Int>>()
+            for (root in forcedRoots(cut, closes = true, limit = 3)) {
+                val openings = graph.nearbyOpenings(root.id)
+                val options = (0 until (1 shl openings.size)).sortedByDescending { it.countOneBits() }.take(4)
+                var best: LocalExchange? = null
+                for (option in options) {
+                    val changes = openings.filterIndexed { index, _ -> option and (1 shl index) != 0 }.toSet() + root.id
+                    val candidate = checkExchange(authority, changes, tried, localTrial = true) ?: continue
+                    if (witness != null) return
+                    if (best?.let { it.objective <= candidate.objective } != true) best = candidate
+                }
+                best?.let(local::add)
+            }
+            val combinations = local.flatMapIndexed { index, first ->
+                local.drop(index + 1).map { second ->
+                    LocalExchange(first.changes + second.changes, first.objective + second.objective)
+                }
+            }.sortedWith { left, right -> left.objective.compareTo(right.objective) }
+            val additions = listOf(emptySet<Int>()) + forcedRoots(cut, closes = false, limit = 3).map { setOf(it.id) }
+            for (added in additions) {
+                for (combined in combinations) {
+                    if (checking()) return
+                    checkExchange(authority, combined.changes + added, tried, localTrial = false)
+                    if (witness != null) return
+                }
+            }
+        }
+
+        private fun checkExchange(
+            authority: LinearAuthority, changes: Set<Int>, tried: MutableSet<Set<Int>>, localTrial: Boolean,
+        ): LocalExchange? {
+            if (changes.size > 6 || !tried.add(changes) || !spendPreparation(32L * binary.size, 128L * binary.size)) {
+                return null
+            }
+            val pins = binary.associateWith { fixedValue((CENTER[it.id] == '1') != (it.id in changes)) }
+            val condition = SourceCondition(lower = pins, upper = pins)
+            val query = if (localTrial) base else target
+            val scoped = query.atScope(query.scope.copy(condition = condition))
+            val result: LinearAuthorityResult = checkPose(authority, scoped)
+            val label = (if (localTrial) "local/" else "combined/") + changes.sorted().joinToString(",")
+            val sample = result.incumbent
+            if (sample == null) {
+                val reason = if (result.evidence?.claim == SourceClaim.Refutation) "refutation" else "unresolved"
+                poseReceipts += "$label:$reason"
+                return null
+            }
+            val objective = workingValue(sample)
+            if (objective <= targetValue) {
+                accept(target.atScope(target.scope.copy(condition = condition)), sample)
+                if (witness != null) {
+                    poseReceipts += "$label:original-checked"
+                    return LocalExchange(changes, objective)
+                }
+            }
+            if (localTrial && originalCheck(sample, objective, checking) && !checking()) {
+                poseReceipts += "$label:local-checked:$objective"
+                return LocalExchange(changes, objective)
+            }
+            poseReceipts += "$label:witness-unaccepted"
+            return null
         }
 
         private fun fixedValue(one: Boolean): BigFraction =
