@@ -553,9 +553,10 @@ refutation. The same automatic numerical owner can use the offer below the root
 while ordinary credit is exhausted and before the first incumbent. A changed
 owner or a repair fragment makes the offer unavailable. Preparation confirms the
 retained route before the offer can be consumed. A monolithic fallback waits for
-ordinary credit. Assembly, preparation, numerical work and cut re-solves charge
-ordinary credit and the containing LP allowance, including when the continuation
-offer admits the query.
+ordinary credit. An unfinished root that already exhausts ordinary credit can
+fund the same retained owner with a separate node bucket until the first
+incumbent. The root, intervening work and ordinary routes charge the shared
+ledger. All queries charge the containing LP allowance.
 
 Automatic retained-component base consultations below the root share a
 per-worker offer budget. The initial allowance covers the ordinary numerical
