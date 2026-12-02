@@ -84,7 +84,7 @@ internal class LinearAuthorityTraversal(
     private val guideIncumbent: Boolean = false,
     private val capacityBranchAllowNearOpen: Boolean = false,
     private val deferCapacityBranch: Boolean = false,
-    private val preferCapacityClosure: ((SourceCoordinate) -> Boolean)? = null,
+    private val preferCapacityClosure: ((SourceCoordinate, SourceCondition) -> Boolean)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val booleanCoordinates = source.coordinates.asSequence()
@@ -653,7 +653,7 @@ internal class LinearAuthorityTraversal(
             integerAtom(context, split.coordinate, split.threshold) ?: return null
         } else null
         val preferClosure = ordinaryUpper && current.canPreferCapacityClosure && current.capacityClosures < 2 &&
-            preferCapacityClosure?.invoke(split.coordinate) == true
+            preferCapacityClosure?.invoke(split.coordinate, current.condition) == true
         if (preferClosure) {
             val guided = split.below
             if (guided.capacityClosures <= current.capacityClosures) observe("numericalCapacityGuidedBranches")

@@ -14,6 +14,7 @@ import com.eignex.klause.lp.optimization.linearCoordinatesSupported
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
@@ -295,7 +296,7 @@ internal class LinearAuthorityInvocation(
         }
     }
 
-    private fun preferCapacityClosure(coordinate: SourceCoordinate): Boolean {
+    private fun preferCapacityClosure(coordinate: SourceCoordinate, condition: SourceCondition): Boolean {
         val seed = importedIncumbent?.takeIf { it === incumbent } ?: return false
         if (seed.numIntVars !in 2..96 || coordinate.id !in 0 until seed.numIntVars || context.coordinateCount > 512 ||
             context.premiseCount > 4_096 || stop() || paused()
@@ -304,14 +305,21 @@ internal class LinearAuthorityInvocation(
         val parent = capacitySupportParent
         val supports = (if (parent == null) prepareCapacitySupports(seed)
             else capacitySupportSharing?.findCapacity(parent)) ?: return false
-        if (!supports.hasLinkedCapacity(coordinate.id) ||
-            !chargeCapacityPreparation(1L + seed.numIntVars, 0L) ||
-            !supports.connectsInactiveCapacity(coordinate.id) { seed.exactIntValue(it) != BIG_ONE }
-        ) return false
+        if (!supports.hasLinkedCapacity(coordinate.id)) return false
+        val work = if (parent == null) seed.numIntVars.toLong() else 2L * seed.numIntVars
+        if (!chargeCapacityPreparation(1L + work, 0L)) return false
+        val replacement = supports.connectsInactiveCapacity(coordinate.id) { id ->
+            seed.exactIntValue(id) != BIG_ONE && (parent == null ||
+                condition.upper[SourceCoordinate(SourceCoordinate.Kind.Integer, id)]?.let {
+                    it >= BigFraction.ONE
+                } != false)
+        }
         if (parent != null) {
-            val stage = "numericalCapacityBorrowedDirection"
+            val stage = if (replacement) "numericalCapacityBorrowedDirection"
+            else "numericalCapacityBorrowedNoUsableReplacement"
             externalOffers[stage] = (externalOffers[stage] ?: 0L) + 1L
         }
+        if (!replacement) return false
         consumeImport(seed)
         return true
     }
