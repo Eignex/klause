@@ -615,14 +615,15 @@ internal class LinearAuthorityTraversal(
             }
         }
         val deferredUnit = if (learning != null && !current.pending && current.split == null) {
-            val learned = learning.find(current.condition, allowUnit = !current.learnedUnitSurvivor) {
+            val learned = learning.offer(current.condition, allowUnit = !current.learnedUnitSurvivor,
+                deferUnits = !trailLearnedUnits) {
                 incumbent()?.second
             }
             if (cancellation()) return SearchNodeDisposition.Indeterminate
-            if (learned != null && (learned.missing == null || trailLearnedUnits)) {
+            if (learned is LinearProofLearning.Match) {
                 applyLearned(learned, context)?.let { return it }
                 null
-            } else learned
+            } else learned as? LinearProofLearning.DeferredUnit
         } else null
         if (refutations != null && !current.pending && current.split == null) {
             refutations.find(current.condition, consume = true)?.let { evidence ->
@@ -757,11 +758,11 @@ internal class LinearAuthorityTraversal(
             val split = CoverageSplit.Integer(selected.first, selected.second, current.condition)
             current.split = split
             observe("numericalFractionalSplits")
-            if (deferredUnit != null) {
-                val restriction = checkNotNull(deferredUnit.missing)
+            if (deferredUnit != null && result.evidence == null) {
+                val restriction = deferredUnit.restriction
                 if (restriction.coordinate == split.coordinate && restriction.splitThreshold == split.threshold) {
                     observe("numericalProofUnitMatchesOrdinarySplit")
-                    applyLearned(deferredUnit, context, split)?.let { return it }
+                    deferredUnit.check()?.let { applyLearned(it, context, split) }?.let { return it }
                 } else observe("numericalProofUnitOutsideOrdinarySplit")
             }
             return splitDisposition()

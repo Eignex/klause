@@ -29,9 +29,13 @@ internal class LinearProofLearning(
     private val stop: ExecutionControl,
     private val observe: (String) -> Unit,
 ) {
+    internal sealed interface Offer
+
     internal class Match internal constructor(
         internal val kind: LearnedKind, val evidence: SourceEvidence, val missing: Restriction?,
-    )
+    ) : Offer
+
+    internal class DeferredUnit internal constructor(val restriction: Restriction, val check: () -> Match?) : Offer
 
     internal sealed interface RegionFit
 
@@ -49,6 +53,7 @@ internal class LinearProofLearning(
         var unchecked: ReducedLinearProof?,
     ) {
         var rejected = false
+        var retired = false
         var unitOffered = false
         var visited = 0L
         val checked: Boolean get() = unchecked == null && !rejected
@@ -195,18 +200,27 @@ internal class LinearProofLearning(
         return if (second == NO_BOUND_ANCHOR) longArrayOf(NO_BOUND_ANCHOR) else longArrayOf(first, second)
     }
 
-    fun find(condition: SourceCondition, allowUnit: Boolean = true, incumbent: () -> BigFraction?): Match? {
+    fun find(condition: SourceCondition, allowUnit: Boolean = true, incumbent: () -> BigFraction?): Match? =
+        offer(condition, allowUnit, deferUnits = false, incumbent) as? Match
+
+    fun offer(
+        condition: SourceCondition, allowUnit: Boolean, deferUnits: Boolean, incumbent: () -> BigFraction?,
+    ): Offer? = recordMatchWork { findOffer(condition, allowUnit, deferUnits, incumbent) }
+
+    private inline fun <T> recordMatchWork(block: () -> T): T {
         val before = spent
         val priorScopeWork = cutoffRetention.scopeWork + infeasibilityRetention.scopeWork
         try {
-            return findMatch(condition, allowUnit, incumbent)
+            return block()
         } finally {
             val scopeWork = cutoffRetention.scopeWork + infeasibilityRetention.scopeWork - priorScopeWork
             matchWork += spent - before - scopeWork
         }
     }
 
-    private fun findMatch(condition: SourceCondition, allowUnit: Boolean, incumbent: () -> BigFraction?): Match? {
+    private fun findOffer(
+        condition: SourceCondition, allowUnit: Boolean, deferUnits: Boolean, incumbent: () -> BigFraction?,
+    ): Offer? {
         val root = source.scope.condition
         if (entries.isEmpty() || !pay(1L + condition.coordinateRestrictionCount)) return null
         lookup++
@@ -257,7 +271,13 @@ internal class LinearProofLearning(
         val selectedEntry = selected ?: unit?.first ?: return null
         val rootWork = 1L + root.coordinateRestrictionCount + root.integerRowStorageEntries
         if (!pay(rootWork) || !condition.implies(root)) return null
-        return match(condition, selectedEntry, if (selected == null) unit?.second else null)
+        val missing = if (selected == null) unit?.second else null
+        if (missing == null || !deferUnits) return match(condition, selectedEntry, missing)
+        if (!pay(1L, 192L)) return null
+        selectedEntry.unitOffered = true
+        return DeferredUnit(missing) {
+            if (selectedEntry.retired) null else recordMatchWork { match(condition, selectedEntry, missing) }
+        }
     }
 
     private fun fitRegion(condition: SourceCondition, required: SourceCondition, allowUnit: Boolean): RegionFit? {
@@ -319,6 +339,7 @@ internal class LinearProofLearning(
 
     private fun evict() {
         val entry = entries.removeFirst()
+        entry.retired = true
         for (anchor in entry.anchors) {
             val bucket = checkNotNull(indexed[anchor])
             bucket.removeAt(0)

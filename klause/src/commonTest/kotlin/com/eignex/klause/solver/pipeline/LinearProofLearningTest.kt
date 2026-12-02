@@ -25,6 +25,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -139,6 +140,26 @@ class LinearProofLearningTest {
 
         assertNull(policy.find(region) { null })
         assertNull(assertNotNull(policy.find(whole) { null }).missing)
+    }
+
+    @Test
+    fun `a deferred unit should check its source only when requested`() {
+        val local = SourceProofContext(scope, setOf(x, y), mapOf(
+            "lower" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
+        ))
+        val policy = learning(local)
+        val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(one, SourceDerivation.Premise("lower")),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(x, upper = true)),
+        )))
+        val original = scope.condition.bound(x, zero, upper = true).bound(y, one, upper = false)
+        policy.retain(SourceEvidence(scope.copy(condition = original), SourceClaim.Refutation, proof))
+
+        val unit = assertIs<LinearProofLearning.DeferredUnit>(
+            policy.offer(scope.condition, allowUnit = true, deferUnits = true) { null })
+
+        assertEquals(0L, policy.observations().getValue("numericalProofLearningInfeasibilityScopeWork"))
+        assertNotNull(unit.check())
     }
 
     @Test
