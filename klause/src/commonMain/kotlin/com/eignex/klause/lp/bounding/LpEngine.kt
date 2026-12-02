@@ -1264,7 +1264,7 @@ internal class LpEngine(
     internal fun recordSettledRetainedRoot(
         session: PropagationSession, model: LpModel, cutoff: Double, objectiveVar: Int, objectiveAscending: Boolean,
     ) {
-        if (session.decisionLevel != 0 || !cutoff.isFinite() || !hasComponentHintIncumbent() || !numericalDeductions) {
+        if (session.decisionLevel != 0 || cutoff.isNaN() || !numericalDeductions) {
             return
         }
         val owner = automaticNodeComponentOwner(session) ?: return

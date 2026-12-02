@@ -522,6 +522,9 @@ internal fun LpEngine.sparseSafePrune(
         val constant = cutPool.constantContradiction()
         if (constant == null) {
             hints?.recordPoint(this, relaxation, result)
+            if (session.decisionLevel == 0 && result.optimal && optimalBasis != null) {
+                recordSettledRetainedRoot(session, model, bound, objectiveVar, objectiveAscending)
+            }
             return LpNodeOutcome(false, optimalBasis)
         }
         val outcome = solveSelectedCuts(
