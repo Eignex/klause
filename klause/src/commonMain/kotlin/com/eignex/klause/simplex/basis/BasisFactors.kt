@@ -114,7 +114,7 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
         }
         val columns = basisColumns.copyOf()
         val units = unitRows.copyOf()
-        fun attempt(order: SymbolicLu?) = LuConstruction(source, columns, units, policy, order, buffers).build()
+        fun attempt(order: SymbolicLu?) = LuConstruction(ownedSource, columns, units, policy, order, buffers).build()
 
         val proposal = proposedOrder?.let { copyOrderProposal(it, dimension) }
         if (proposal != null) {
@@ -164,6 +164,8 @@ private class LuBuffers(size: Int) {
     val multipliers = DoubleArray(size)
 }
 
+private const val DEFAULT_LU_COLUMN_CAPACITY = 8
+
 private val EMPTY_LU_BUILD_WORK = LuBuildWork(0, 0, 0, 0, 0, 0, 0, 0, 0)
 
 internal fun copyOrderProposal(proposal: SymbolicLu, dimension: Int): SymbolicLu? {
@@ -196,15 +198,20 @@ private fun LuAttemptResult.result(report: LuBuildReport): LuBuildResult = when 
 }
 
 private class LuConstruction(
-    private val source: SparseMatrix,
+    ownedSource: BasisSource,
     private val basisColumns: IntArray,
     private val unitRows: IntArray,
     private val policy: LuPivotPolicy,
     private val proposedOrder: SymbolicLu?,
     buffers: LuBuffers,
 ) {
+    private val source = ownedSource.matrix
     private val n = source.rows
-    private val columns = Array(n) { MutableIntDoubleMap() }
+    private val columns = Array(n) { slot ->
+        val column = basisColumns[slot]
+        val entries = if (column < 0) 1 else ownedSource.pointers[column + 1] - ownedSource.pointers[column]
+        MutableIntDoubleMap(initialCapacity = minOf(entries, DEFAULT_LU_COLUMN_CAPACITY))
+    }
     private val rows = Array(n) { IntHashSet() }
     private val rowBuckets = LuCountBuckets(n)
     private val columnBuckets = LuCountBuckets(n)
