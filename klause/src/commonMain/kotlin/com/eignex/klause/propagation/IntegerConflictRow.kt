@@ -67,9 +67,15 @@ internal class IntegerConflictRow private constructor(
         for (i in variables.indices) {
             visit(state, budget)
             if (i == excluded) continue
-            val domain = domain(state, variables[i], trail)
+            val variable = variables[i]
             val coefficient = coefficients[i]
-            val endpoint = if ((coefficient > BIG_ZERO) != maximum) domain.min else domain.max
+            val useMin = (coefficient > BIG_ZERO) != maximum
+            val endpoint = if (trail == null) {
+                val domain = state.intDomains[variable]
+                if (useMin) domain.min else domain.max
+            } else {
+                state.boundAt(variable, useMin, trail)
+            }
             if (wide == null && coefficient.fitsLong()) {
                 state.checkIntegerWordWork(budget)
                 val contribution = mulExactOrNull(coefficient.toLongExact(), endpoint)
@@ -94,7 +100,15 @@ internal class IntegerConflictRow private constructor(
         if (pivot < 0) return null
         val other = activity(state, trail, maximum = false, budget, excluded = pivot)
         scalar(state, budget, bound, other)
-        val next = endpoint(bound - other, coefficients[pivot])
+        val coefficient = coefficients[pivot]
+        if (bound.fitsLong() && other.fitsLong() && coefficient.fitsLong()) {
+            val residual = subExactOrNull(bound.toLongExact(), other.toLongExact())
+            val weight = coefficient.toLongExact()
+            if (residual != null && !(residual == Long.MIN_VALUE && weight == -1L)) {
+                return if (weight > 0) floorDivLong(residual, weight) else ceilDivLong(residual, weight)
+            }
+        }
+        val next = endpoint(bound - other, coefficient)
         return if (next.fitsLong()) next.toLongExact() else null
     }
 
