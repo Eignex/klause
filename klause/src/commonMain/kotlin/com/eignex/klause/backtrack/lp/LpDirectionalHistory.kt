@@ -54,6 +54,18 @@ internal class LpDirectionalHistory(
 
     val retainedEntries: Int get() = gains.size + parentCount
 
+    val traceDepth: Int get() = depth
+    val traceObjective: Double get() = objective
+
+    fun traceGains(variable: VarRef, point: Double): String {
+        val history = gains[variable] ?: return "missing"
+        val fraction = point - floor(point)
+        val down = history.down
+        val up = history.up
+        return "down(${down.count},${down.gain * fraction},${maxOf(down.latest, down.previous) * fraction})" +
+            ",up(${up.count},${up.gain * (1.0 - fraction)},${maxOf(up.latest, up.previous) * (1.0 - fraction)})"
+    }
+
     val hasReliableHistory: Boolean get() = reliableStamp >= 0L && stamp - reliableStamp <= maxAge
 
     val hasValueHistory: Boolean get() = valueStamp >= 0L && stamp - valueStamp <= maxAge

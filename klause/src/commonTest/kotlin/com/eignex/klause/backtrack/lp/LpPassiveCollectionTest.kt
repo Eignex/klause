@@ -25,8 +25,12 @@ class LpPassiveCollectionTest {
                 history.record(11.0)
             }
             val events = ArrayList<String>()
+            val traced = ArrayList<String>()
             var work = 0L
-            val exploration = LpPassiveCollection(events::add, { work += it })
+            val exploration = LpPassiveCollection(events::add, { work += it },
+                trace = { selected, split, ordinary, committed, stamp ->
+                    traced += "$selected $split $ordinary $committed $stamp"
+                })
 
             val selected = exploration.select(variable, point, listOf(down, up), history, 1) { true }
             exploration.commit(up, 1) { true }
@@ -36,6 +40,7 @@ class LpPassiveCollectionTest {
             assertFalse(history.hasReliableHistory)
             assertEquals(1, events.count { it == "PASSIVE_COLLECTION_COMMIT_CHANGED" })
             assertTrue(events.none { it.startsWith("PASSIVE_DIRECTION_") })
+            assertEquals(listOf("$variable $point $down $up 1"), traced)
             assertEquals(36L, work)
         }
     }
