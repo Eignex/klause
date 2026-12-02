@@ -1202,7 +1202,6 @@ internal class LpEngine(
             observeComponentDeferral(afterPreparation = true)
             admitted = false
         }
-        if (admitted && continueRoot) rootWithoutComponentBasis = null
         nodeQueryDeferred = !admitted
         admitted
     }
