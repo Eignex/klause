@@ -233,26 +233,26 @@ internal class BacktrackWorkerConfig(
                 params = params.copy(
                     improvedSolutionSink = { sample, value ->
                         meter.exported(SharingChannel.Incumbents, 1)
-                        meter.timed(SharingChannel.Incumbents) {
+                        val outcome = meter.timed(SharingChannel.Incumbents) {
                             val producer = worker.evidenceInvocation
                             val consumer = worker.sharingInvocation
                             val certificate = if (producer != null && consumer != null) {
                                 EvidenceCertificate.published(
                                     CompletedEnginePublication.Witness(producer, sample, value))
                             } else null
-                            val outcome = matchedPools.offerSolution(
+                            matchedPools.offerSolution(
                                 evidenceModel, sample, value, certificate, consumer, params.cancellation,
                             )
-                            if (onEvent != null && offersObserved < 8) {
-                                offersObserved++
-                                val status = when (outcome) {
-                                    is Publication.Installed -> "installed version=${outcome.incumbent.version}"
-                                    Publication.NotImproving -> "not-improving"
-                                    is Publication.Indeterminate -> "indeterminate reason=${outcome.reason}"
-                                    is Publication.Rejected -> "rejected reason=${outcome.reason}"
-                                }
-                                onEvent(workerLabel, SearchEvent.RepairHandoff("worker-offer", "objective=$value $status"))
+                        }
+                        if (onEvent != null && offersObserved < 8) {
+                            offersObserved++
+                            val status = when (outcome) {
+                                is Publication.Installed -> "installed version=${outcome.incumbent.version}"
+                                Publication.NotImproving -> "not-improving"
+                                is Publication.Indeterminate -> "indeterminate reason=${outcome.reason}"
+                                is Publication.Rejected -> "rejected reason=${outcome.reason}"
                             }
+                            onEvent(workerLabel, SearchEvent.RepairHandoff("worker-offer", "objective=$value $status"))
                         }
                     },
                 )

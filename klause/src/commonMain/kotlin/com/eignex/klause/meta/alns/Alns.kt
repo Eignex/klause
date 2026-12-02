@@ -314,13 +314,23 @@ internal class Alns(
                     telemetry.repairNanos += started.elapsedNow().inWholeNanoseconds
                 }
             }
-            if (initializationInterrupted) return result()
+            if (initializationInterrupted) {
+                pooled.observe("repair-stopped") { "initialization interrupted" }
+                return result()
+            }
             val instructionBudget = params.maxInstructions
             var instructionsUsed = 0L
             val nodeBudget = params.nodeBudget
 
             while (iter < maxIterations && (instructionBudget == null || instructionsUsed < instructionBudget)) {
-                if (params.cancellation() || nodeBudget?.allowance?.movesLeft() == 0L) break
+                if (params.cancellation()) {
+                    if (instructionsUsed == 0L) pooled.observe("repair-stopped") { "cancelled at iteration entry" }
+                    break
+                }
+                if (nodeBudget?.allowance?.movesLeft() == 0L) {
+                    if (instructionsUsed == 0L) pooled.observe("repair-stopped") { "shared move budget exhausted" }
+                    break
+                }
                 // Clipped to the remaining budget so the last iteration can't overshoot by a whole flipsPerIteration.
                 val iterFlips = minOf(
                     flipsPerIteration,
