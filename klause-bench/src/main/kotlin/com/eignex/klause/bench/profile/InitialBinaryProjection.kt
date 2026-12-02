@@ -51,12 +51,12 @@ internal class InitialBinaryProjection(
                     val steps = 2 + eliminated.sumOf { it.steps }
                     if (steps > 64 || stop()) continue
                     val magnitude = if (value > BigFraction.ZERO) value else value.negated()
+                    val multiplier = magnitude.reciprocal()
                     val rhs = (row.inequality.rhs + contribution -
-                        (available[coordinate]?.contribution ?: BigFraction.ZERO)) * magnitude.reciprocal()
+                        (available[coordinate]?.contribution ?: BigFraction.ZERO)) * multiplier
                     val side = Side(coordinate, value > BigFraction.ZERO)
                     if (bounds[side]?.let { it.rhs <= rhs } == true) continue
                     charge(16L * steps, 128L * (eliminated.size + 2))
-                    val multiplier = magnitude.reciprocal()
                     val cited = SourceDerivation.Combination.Term(multiplier, SourceDerivation.Premise(row.name))
                     val terms = listOf(cited) + eliminated.map { item ->
                         item.term.copy(weight = item.term.weight * multiplier)
