@@ -187,6 +187,7 @@ internal class RevisedSimplex(
         }
     private var continuationAvailable = false
     private var stoppedContinuationBasis: Basis? = null
+    private val seatCensus = NumericalSeatCensus()
 
     private val pricingState = SimplexPricingState(m, numVars)
     private val workspace = SimplexWorkspace(m, numVars)
@@ -1531,7 +1532,12 @@ internal class RevisedSimplex(
                 }
             }
         }
-        if (model.exactState != null) repairNonbasicStatuses()
+        if (model.exactState != null) {
+            val census = inspectNumericalSeats(kept)
+            val started = TimeSource.Monotonic.markNow()
+            repairNonbasicStatuses()
+            census.repair(status, started.elapsedNow().inWholeNanoseconds)
+        }
         val before = basicValueCache.model?.exactState
         val after = model.exactState
         val objectiveOnly = kept && before != null && after != null && before.sameMatrix(after) &&
@@ -1572,6 +1578,7 @@ internal class RevisedSimplex(
         resetGamma()
         // Bounds stay fixed for this solve; the leaving scan otherwise reads every basic column from the
         // exact model on every iteration. Artificial sides count as finite until they are dropped.
+        val finiteStart = TimeSource.Monotonic.markNow()
         val finiteLower = if (m > 0 && model.exactState != null) {
             BooleanArray(numVars) { finiteLowerAt(it) }
         } else {
@@ -1582,13 +1589,21 @@ internal class RevisedSimplex(
         } else {
             null
         }
+        val finiteNanos = finiteStart.elapsedNow().inWholeNanoseconds
+        if (finiteLower != null && finiteUpper != null) {
+            println("LP_ADJACENT_SEATS stage=finite kept=$kept columns=$numVars ns=$finiteNanos")
+        }
         val beta = dualBeta
         // Cached basic values were seated on the real bounds, which an artificial seat does not match.
+        val restoreCensus = if (kept && model.exactState != null && !artificialBounds.active) inspectNumericalSeats(kept)
+        else null
+        val restoreStart = TimeSource.Monotonic.markNow()
         val useCached = kept && model.exactState != null && !artificialBounds.active && basicValueCache.restore(
             model, numerical, status, beta, workspace, work, colPtr,
             accumulate = { rhs, delta, column -> sparseAxpy(rhs, delta, column) },
             solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
         )
+        restoreCensus?.restore(useCached, restoreStart.elapsedNow().inWholeNanoseconds)
         hasImportedParentValues = seeded && useCached
         return when (dualPhase.run(
             model, numerical, enforced, progress, finiteLower, finiteUpper, rowCols, rowVals, useCached,
@@ -1608,7 +1623,7 @@ internal class RevisedSimplex(
                 infeasibleRow = dualPhase.infeasibleRow
                 infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, pivotEtaVec[it]) }
                 basisLifecycle.kept = true
-                basicValueCache.retain(model, numerical, status, beta)
+                retainBasicValues(beta)
                 solvedExactState = model.exactState
                 stopped(LpFloatTermination.INFEASIBLE_CANDIDATE)
             }
@@ -1616,6 +1631,15 @@ internal class RevisedSimplex(
                 checkNotNull(dualPhase.termination), if (dualPhase.publishStoppedBound) boundOnly(beta) else null,
             )
         }
+    }
+
+    private fun inspectNumericalSeats(kept: Boolean) = seatCensus.inspect(
+        model, numerical, basicValueCache, basicVar, status, kept, artificialBounds.active,
+    )
+
+    private fun retainBasicValues(beta: DoubleArray, primalOnly: Boolean = false) {
+        basicValueCache.retain(model, numerical, status, beta, primalOnly)
+        if (model.exactState != null) seatCensus.retain(basicVar, artificialBounds.active)
     }
 
     @Suppress("ReturnCount")
@@ -1975,7 +1999,7 @@ internal class RevisedSimplex(
     ) {
         basisLifecycle.kept = true
         solvedExactState = model.exactState
-        basicValueCache.retain(model, numerical, status, beta)
+        retainBasicValues(beta)
         val obj = objectiveAt(beta)
         val primal = sourcePrimalPoint(beta)
         val basis = Basis(basicVar.copyOf(), status.copyOf(), captureEligible = basisCaptureEligible)
@@ -2183,6 +2207,7 @@ internal class RevisedSimplex(
             !seats.contentEquals(parent.status)
         ) return
         basicValueCache.seed(point, source, values, seats)
+        seatCensus.retain(basicVar, artificial = false)
         pendingProbeValues = true
     }
 
@@ -2521,7 +2546,7 @@ internal class RevisedSimplex(
                         infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, workspace.phaseOneDuals[it]) }
                         solvedExactState = model.exactState
                         basisLifecycle.kept = true
-                        basicValueCache.retain(model, numerical, status, workspace.phaseOneBeta)
+                        retainBasicValues(workspace.phaseOneBeta)
                     }
                     IterationResult.FAILED
                 }
@@ -2598,7 +2623,7 @@ internal class RevisedSimplex(
             PrimalPhaseResult.RESTART, PrimalPhaseResult.BASIS_CHANGED -> restartPrimal(progress)
             PrimalPhaseResult.UNBOUNDED -> {
                 basisLifecycle.kept = true
-                basicValueCache.retain(model, numerical, status, beta, primalOnly = true)
+                retainBasicValues(beta, primalOnly = true)
                 solvedExactState = model.exactState
                 stopped(LpFloatTermination.UNBOUNDED_CANDIDATE)
             }
