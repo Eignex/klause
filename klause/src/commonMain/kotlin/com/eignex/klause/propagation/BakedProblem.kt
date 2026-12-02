@@ -213,14 +213,20 @@ class BakedProblem private constructor(
     )
 
     internal companion object {
-        fun fromAugmentedRoot(base: BakedProblem, booleans: Int, factors: Array<Factor>): BakedProblem = BakedProblem(
+        fun fromAugmentedRoot(
+            base: BakedProblem,
+            booleans: Int,
+            factors: Array<Factor>,
+            impliedFactorMask: BooleanArray? = null,
+            modelBounds: IntBounds? = null,
+        ): BakedProblem = BakedProblem(
             numBoolVars = booleans,
             numIntVars = base.numIntVars,
             foldedIntDomains = base.rootIntDomainsInPlace,
             alreadyFolded = true,
             factors = factors,
             seedDeductions = PropagationResult.Implied.EMPTY,
-            impliedFactorMask = null,
+            impliedFactorMask = impliedFactorMask,
             hasSymmetryBreaking = base.hasSymmetryBreaking,
             numRealVars = base.numRealVars,
             realLower = base.realLower,
@@ -229,7 +235,7 @@ class BakedProblem private constructor(
             openIntHi = null,
             packedOpenIntLo = base.intBounds.openLowerBits,
             packedOpenIntHi = base.intBounds.openUpperBits,
-            modelBounds = null,
+            modelBounds = modelBounds,
             cancellation = base.cancellation,
             settings = base.settings,
             projectionProviders = base.projectionProviders,
