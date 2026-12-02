@@ -166,6 +166,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         val sourceReliabilityBranching: ExecutionOption<String> =
             ExecutionOption("source-reliability-branching", ValueKind.STRING)
 
+        internal val sourceReliabilityCheckedPairs: ExecutionOption<Boolean> =
+            ExecutionOption("source-reliability-checked-pairs", ValueKind.BOOLEAN)
+
         /** Bounded numerical source-bound aggregation control. */
         val sourceAggregateCuts: ExecutionOption<Boolean> = ExecutionOption("source-aggregate-cuts", ValueKind.BOOLEAN)
 
@@ -649,7 +652,8 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 presolveAbortFraction, presolveMaxRounds,
                 presolveProbePerVar, presolveProbeTotal,
                 nodeLimit, openWorkLimit, sourceLpWorkLimit, sourceLpAllocationLimit, sourceLpOperations, sourceCuts,
-                sourcePointCuts, sourceCutBranching, sourceReliabilityBranching, sourceAggregateCuts,
+                sourcePointCuts, sourceCutBranching, sourceReliabilityBranching, sourceReliabilityCheckedPairs,
+                sourceAggregateCuts,
                 sourceIncumbentCompletion,
                 sourceRefutationCenterStep,
                 sourceRefutationReuse,

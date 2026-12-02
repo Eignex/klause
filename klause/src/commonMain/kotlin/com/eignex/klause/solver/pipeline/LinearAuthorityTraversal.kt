@@ -87,6 +87,7 @@ internal class LinearAuthorityTraversal(
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
     private val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
+    private val reliabilityCheckedPairs: Boolean = false,
     private val peekIncumbent: () -> Sample? = { null },
     private val queryObserver: LinearCheckpointQueryObserver? = null,
     private val preferCapacityClosure: ((SourceCoordinate) -> Boolean)? = null,
@@ -709,8 +710,9 @@ internal class LinearAuthorityTraversal(
                             } else 0L
                             authority.directionalGains(branch, useGuidance && useCuts, candidates,
                                 work - scopedCheckWork, stop, roundoffUlps,
-                                checkedReference = if (roundoffUlps == 0) policy.probeParent(queried.bound,
-                                    current.condition) else null, observe = report)
+                                checkedReference = if (reliabilityCheckedPairs && roundoffUlps == 0) {
+                                    policy.probeParent(queried.bound, current.condition)
+                                } else null, observe = report)
                         }
                     } else null
                     val sideProbe: LinearSideProbe? = if (canProbe) {
