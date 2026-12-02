@@ -92,6 +92,7 @@ internal class CutSourceMap private constructor(
     private val activeSnapshot: Set<CutPremise>,
     private val parentSnapshot: Map<Int, CutProvenance>,
     private val cpBounds: CpCutBounds?,
+    private val lpBoundFacts: Lazy<Set<CutPremise>>? = null,
 ) {
     constructor(
         model: Any,
@@ -154,7 +155,9 @@ internal class CutSourceMap private constructor(
             return impliedActive(CutPremise.Bound(expression, false, premise.value)) &&
                 impliedActive(CutPremise.Bound(expression, true, premise.value))
         }
-        return cpBounds?.implies(premise) == true || implied(premise, activeSnapshot)
+        if (cpBounds?.implies(premise) == true || implied(premise, activeSnapshot)) return true
+        return (premise is CutPremise.Bound || premise is CutPremise.Literal) &&
+            lpBoundFacts?.value?.let { implied(premise, it) } == true
     }
 
     fun presenceGuard(premise: CutPremise.Bound): CutPremise.Excluded? {
@@ -194,24 +197,30 @@ internal class CutSourceMap private constructor(
         model,
         epoch + 1,
         sourceDefinition,
-        columnBounds(bounds, sourceDefinition.columns) + active,
+        active.toSet(),
         parentSnapshot,
         null,
+        captureColumnBounds(bounds, sourceDefinition.columns),
     )
 
     fun withParentRows(parents: Map<Int, CutProvenance>): CutSourceMap = CutSourceMap(
-        model, epoch, sourceDefinition, activeSnapshot, parents.toMap(), cpBounds,
+        model, epoch, sourceDefinition, activeSnapshot, parents.toMap(), cpBounds, lpBoundFacts,
     )
 
     fun withActivePremises(premises: Set<CutPremise>): CutSourceMap = CutSourceMap(
-        model, epoch, sourceDefinition, activeSnapshot + premises, parentSnapshot, cpBounds,
+        model, epoch, sourceDefinition, activeSnapshot + premises, parentSnapshot, cpBounds, lpBoundFacts,
+    )
+
+    fun withLpBounds(bound: (Int) -> Pair<ExactLpBounds, BigFraction>): CutSourceMap = CutSourceMap(
+        model, epoch, sourceDefinition, activeSnapshot, parentSnapshot, cpBounds,
+        captureColumnBounds(sourceDefinition.columns, bound),
     )
 
     fun withCpBounds(
         bounds: LpModel,
         session: com.eignex.klause.propagation.PropagationSession,
     ): CutSourceMap {
-        val facts = columnBounds(bounds, sourceDefinition.columns)
+        val facts = HashSet<CutPremise>()
         val cp = CpCutBounds.capture(session)
         for (definition in sourceDefinition.auxiliaryDefinitions.values) {
             for (index in definition.required.indices step 2) {
@@ -224,7 +233,10 @@ internal class CutSourceMap private constructor(
                 }
             }
         }
-        return CutSourceMap(model, epoch + 1, sourceDefinition, facts, parentSnapshot, cp)
+        return CutSourceMap(
+            model, epoch + 1, sourceDefinition, facts, parentSnapshot, cp,
+            captureColumnBounds(bounds, sourceDefinition.columns),
+        )
     }
 }
 
@@ -316,7 +328,7 @@ internal fun cpCutSources(
             }
         }
     }
-    val active = columnBounds(columns, bound).toMutableSet()
+    val active = HashSet<CutPremise>()
     if (domains != null) {
         for (definition in auxiliary.values) {
             for (index in definition.required.indices step 2) {
@@ -331,20 +343,33 @@ internal fun cpCutSources(
         }
     }
     return CutSourceMap(problem, 0, columns, globals, active, parentRows = parents, auxiliaryDefinitions = auxiliary)
+        .withLpBounds(bound)
 }
 
-private fun columnBounds(model: LpModel, columns: List<CutColumnSource?>): MutableSet<CutPremise> =
-    columnBounds(columns) { column -> model.exactBounds(column) to model.exactShift(column) }
+private fun captureColumnBounds(model: LpModel, columns: List<CutColumnSource?>): Lazy<Set<CutPremise>> =
+    captureColumnBounds(columns) { column -> model.exactBounds(column) to model.exactShift(column) }
+
+private fun captureColumnBounds(
+    columns: List<CutColumnSource?>,
+    bound: (Int) -> Pair<ExactLpBounds, BigFraction>,
+): Lazy<Set<CutPremise>> {
+    val geometry = arrayOfNulls<Pair<ExactLpBounds, BigFraction>>(columns.size)
+    for (index in columns.indices) {
+        if (columns[index] == null) continue
+        val pair = bound(index)
+        if (pair.first.lower != null || pair.first.upper != null) geometry[index] = pair
+    }
+    return lazy(LazyThreadSafetyMode.PUBLICATION) { columnBounds(columns, geometry) }
+}
 
 private fun columnBounds(
     columns: List<CutColumnSource?>,
-    bound: (Int) -> Pair<ExactLpBounds, BigFraction>,
-): MutableSet<CutPremise> {
+    geometry: Array<Pair<ExactLpBounds, BigFraction>?>,
+): Set<CutPremise> {
     val active = HashSet<CutPremise>()
-    for ((index, column) in columns.withIndex()) {
-        if (column == null) continue
-        val (bounds, origin) = bound(index)
-        if (bounds.lower == null && bounds.upper == null) continue
+    for (index in geometry.indices) {
+        val (bounds, origin) = geometry[index] ?: continue
+        val column = checkNotNull(columns[index])
         val expression = column.expression()
         bounds.lower?.let {
             active.add(

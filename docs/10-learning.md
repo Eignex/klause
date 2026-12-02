@@ -357,8 +357,13 @@ kinds or unnameable atoms withhold a complete-incidence claim.
 
 ## Integer row learning
 
-`integerRowLearning` is opt-in and independent of pseudo-Boolean learning. Mandatory
-finite `Linear` inequalities and the explaining half of equalities provide integer
+`integerRowLearning` is independent of pseudo-Boolean learning. The curated single-core
+backtrack-only (`cp`) optimization portfolio enables it on `satOptimized`, `selector-switch` and
+`lp-default` for finite integer models whose sources have only mandatory linear
+rows and integer columns. An explicit integer-learning control, recipe pool, arm
+count or source search annotation uses the configured learning mode.
+
+Mandatory finite `Linear` inequalities and the explaining half of equalities provide integer
 rows. Mandatory `ExactLinear` rows provide the same source when every coordinate is
 integer and the complete compact or arbitrary-precision projection preserves their
 constants, term order and relation. Real or activated exact rows keep clause fallback.
