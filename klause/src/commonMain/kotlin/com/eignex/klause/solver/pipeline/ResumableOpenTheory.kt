@@ -83,7 +83,9 @@ internal class ResumableOpenTheory(
                 run = it
             }
         }
-        val result = observeCompleteWorkerRss("advance") { current.advance() } ?: return null
+        val result = observeCompleteWorkerRss("advance") {
+            current.session.observeSearchAdvance { current.advance() }
+        } ?: return null
         return decide(result)
     }
 

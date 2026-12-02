@@ -8,11 +8,11 @@ internal class SearchRootCensus(val checkpoint: (String) -> Unit) {
     var dispatches = 0
     val times = LinkedHashMap<String, LongArray>()
 
-    fun report() {
+    fun report(name: String = "SEARCH_ROOT") {
         val phases = times.entries.joinToString(" ") { (phase, value) ->
             "$phase=${value[0]},${value[1]}"
         }
-        println("SEARCH_ROOT rounds=$rounds pending=$pending dispatches=$dispatches $phases")
+        println("$name rounds=$rounds pending=$pending dispatches=$dispatches $phases")
     }
 }
 
