@@ -134,6 +134,7 @@ class PropagationSession private constructor(
         retiredPropagationCount = owner.propagations
         retiredLifecycle = learnedLifecycle()
         retiredPreparationStatistics = preparationStatistics()
+        firstRowWaitingForSibling = null
         retainedState = null
         levelStates = emptyArray()
         levelTop = 0
@@ -186,6 +187,8 @@ class PropagationSession private constructor(
     private var seededRestrictions: DeducedRestrictions = DeducedRestrictions.None
     private var scopedLearnedAssertion = false
     private var firstIntegerPublication = true
+    private var firstRowWaitingForSibling: LearnedIntegerPropagator? = null
+    private var firstRowPublicationLevel = 0
     internal val canProjectTreeConflict: Boolean get() = !scopedLearnedAssertion && !fixpointCancelled
     private var simplifiedRootSources: MutableSet<Int>? = null
     private var inprocessingRootPending = false
@@ -678,6 +681,7 @@ class PropagationSession private constructor(
         state.undoTo(requireNotNull(levelStates[0]))
         if (levelTop > 1) levelTruncateAfterRoot()
         clearPins()
+        releaseFirstRowBelowPublication(0)
         seededRestrictions = assumptions.deductions
 
         // Iterating the primitive arrays directly (vs. forEachBool / forEachInt) lets the first
@@ -1002,12 +1006,20 @@ class PropagationSession private constructor(
         captureAttachment: Boolean = false,
         reportBase: Int = state.undoTop,
         fireOnAttachment: Boolean = true,
+        waitForSibling: Boolean = false,
     ): PropagationResult =
         registerAndPropagate(base = reportBase, attachmentStage = if (captureAttachment) "row" else null,
             fireOnAttachment = fireOnAttachment) {
             val before = state.work
             try {
-                state.addLearnedIntegerRow(row, lbd)
+                val factor = state.addLearnedIntegerRow(row, lbd)
+                if (waitForSibling && decisionLevel > 0) {
+                    val retained = state.factorAt(factor) as LearnedIntegerPropagator
+                    retained.waitingForSibling = true
+                    firstRowWaitingForSibling = retained
+                    firstRowPublicationLevel = decisionLevel
+                }
+                factor
             } finally {
                 state.integerRowAttachmentWork += state.work - before
             }
@@ -1028,7 +1040,7 @@ class PropagationSession private constructor(
                 val result = publishFallback()
                 if (result is PropagationResult.Unsat || fixpointCancelled) return result
                 return addLearnedIntegerRow(learned.row, learned.lbd, capture,
-                    reportBase = publicationBase, fireOnAttachment = false)
+                    reportBase = publicationBase, fireOnAttachment = false, waitForSibling = true)
             }
             val result = addLearnedIntegerRow(learned.row, learned.lbd, capture)
             if (result is PropagationResult.Unsat || fixpointCancelled) return result
@@ -1818,6 +1830,15 @@ class PropagationSession private constructor(
             levelPop()
         }
         state.undoTo(levelLast())
+        releaseFirstRowBelowPublication(level)
+    }
+
+    private fun releaseFirstRowBelowPublication(level: Int) {
+        val retained = firstRowWaitingForSibling ?: return
+        if (level >= firstRowPublicationLevel) return
+        retained.waitingForSibling = false
+        firstRowWaitingForSibling = null
+        state.arithmeticLearningTrace?.record("attachment.row.resumed-level", level.toLong())
     }
 
     /** Pop until `v` of [kind] is no longer pinned. No-op if `v` is already unpinned. */
