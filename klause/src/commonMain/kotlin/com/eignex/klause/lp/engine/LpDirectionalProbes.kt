@@ -251,8 +251,9 @@ internal class LpDirectionalProbes(
             val downFirst = preferUp?.get(index) != true
             val floor = splits[index]
             val ceil = floor + 1L
+            val checkpoint = parentObjective.takeIf { mapping.reportFirstChild && columns.size == 2 && index == 0 }
             val first = childValue(columns[index], if (downFirst) floor else ceil,
-                downFirst, budget, token, value = mapping.value)
+                downFirst, budget, token, checkpointReference = checkpoint, value = mapping.value)
                 ?: return@query null
             budget.publish(observe)
             if (mapping.reportFirstChild) budget.rememberFirstChild(index, downFirst, first)
