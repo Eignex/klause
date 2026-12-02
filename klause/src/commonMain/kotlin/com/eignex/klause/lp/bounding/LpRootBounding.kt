@@ -77,7 +77,12 @@ internal fun LpEngine.rootLpRelaxationBound(
         stage = "ASSEMBLY_CANCELLED"
         Double.NaN
     } finally {
-        timer.finish("${route}_$stage", totalSolveWork() - before)
+        val work = totalSolveWork() - before
+        timer.finish("${route}_$stage", work)
+        if (rootPointObservationEnabled) {
+            observeRootPoint(LpRootPointStage.QUERY_STOP, LpRootPointDisposition.END,
+                stopDetail = "${route}_$stage", solveWork = work)
+        }
     }
     val preCut = rootBoundBeforeSchedulingCuts?.takeIf { it.first === relaxer }?.second ?: return bound
     return if (bound.isNaN() || preCut > bound) preCut else bound
@@ -232,7 +237,10 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
     } else {
         val simplex = dualSimplex(relaxation.model, cancellation)
         val result = try {
-            simplex.solve()
+            beginRootPointQuery(relaxation.model)
+            simplex.solve().also { outcome ->
+                endRootPointQuery(relaxation.model, outcome, termination = simplex.lastTermination)
+            }
         } finally {
             try {
                 observeRootSolve(simplex)

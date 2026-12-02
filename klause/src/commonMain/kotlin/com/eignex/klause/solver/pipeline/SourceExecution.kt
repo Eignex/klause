@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.lp.bounding.LpRootPointObservation
+import com.eignex.klause.lp.bounding.LpRootPointStage
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
@@ -97,6 +98,24 @@ class SourceExecutionRequest private constructor(
     internal val onPortfolioSession: ((String, PropagationSession) -> Unit)? = null,
     internal val onPortfolioRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
 ) {
+    /** Emits model-facing root LP stops for this isolated lab diagnostic. */
+    fun withDiagnosticRootQueryLog(log: (String) -> Unit): SourceExecutionRequest {
+        if (invocation.request.engine != FiniteEngine.MIXED || prepareOnly ||
+            SourceSetup.executionKind(invocation) != SourceExecutionKind.FINITE
+        ) return this
+        val start = TimeSource.Monotonic.markNow()
+        return withPortfolioRootPointObserver { worker, event ->
+            if (event.stage == LpRootPointStage.ADMISSION || event.stage == LpRootPointStage.QUERY_CALL ||
+                event.stage == LpRootPointStage.QUERY_STOP || event.stage == LpRootPointStage.BOUND
+            ) {
+                val ms = start.elapsedNow().inWholeMilliseconds
+                log("% amur-root ms=$ms worker=$worker sequence=${event.sequence} query=${event.query} " +
+                    "stage=${event.stage} disposition=${event.disposition} termination=${event.termination} " +
+                    "stop=${event.stopDetail} work=${event.solveWork} bound=${event.bound}")
+            }
+        }
+    }
+
     internal fun withPortfolioRootPointObserver(
         observer: (String, LpRootPointObservation) -> Unit,
     ): SourceExecutionRequest {

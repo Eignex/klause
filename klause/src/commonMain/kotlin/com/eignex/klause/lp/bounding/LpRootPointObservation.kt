@@ -10,6 +10,7 @@ internal enum class LpRootPointStage {
     ADMISSION,
     OWNER,
     QUERY_CALL,
+    QUERY_STOP,
     COPY,
     GUIDANCE,
     TARGETS,
@@ -86,6 +87,8 @@ internal class LpRootPointObservation(
     val valueCommit: LpRootValueCommit? = null,
     val bound: Double? = null,
     val priorSharedBound: Double? = null,
+    val stopDetail: String? = null,
+    val solveWork: Long? = null,
 )
 
 internal class LpRootValueCommit(
