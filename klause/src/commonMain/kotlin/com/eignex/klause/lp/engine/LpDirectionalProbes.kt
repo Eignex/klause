@@ -384,7 +384,7 @@ internal class LpDirectionalProbes(
         val fixedUnits = checkpointReference != null &&
             checkNotNull(child.exactState).model.objective.fixedCheckpointUnits
         val certifyReserve = if (checkpointReference == null) 0L
-        else checkpointReserve(child, matrixEntries, availableSolve, fixedUnits)
+        else checkpointReserve(child, matrixEntries, availableSolve, fixedUnits, budget.remainingChildren > 1)
         val solveGrant = availableSolve - certifyReserve
         val checkpoint = if (certifyReserve > 0L) {
             val snapshot = if (fixedUnits) maxOf(solveGrant / 8L, matrixEntries + 2L * child.m) else solveGrant / 8L
@@ -460,9 +460,14 @@ internal class LpDirectionalProbes(
         }
     }
 
-    private fun checkpointReserve(child: LpModel, matrixEntries: Long, available: Long, fixedUnits: Boolean): Long {
-        val share = available / 4L
-        if (share < matrixEntries + child.numVars) return 0L
+    private fun checkpointReserve(
+        child: LpModel, matrixEntries: Long, available: Long, fixedUnits: Boolean, paired: Boolean,
+    ): Long {
+        val minimum = matrixEntries + child.numVars
+        val snapshot = if (fixedUnits) matrixEntries + 2L * child.m else 1L
+        val share = if (paired && available - minimum > snapshot) maxOf(available / 4L, minimum)
+        else available / 4L
+        if (share < minimum) return 0L
         if (!fixedUnits) return share
         // The linear scan includes admission, rounded multipliers, RHS, columns, and nonzeros.
         val scan = 10L + 6L * child.n + 19L * child.m + 4L * matrixEntries

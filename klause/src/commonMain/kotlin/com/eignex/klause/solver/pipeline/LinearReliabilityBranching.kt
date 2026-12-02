@@ -582,6 +582,9 @@ internal class LinearReliabilityBranching(
             it.termination?.let { reason -> record(prefix + reason.name, 1L) }
         }
         record(prefix + "CheckpointTarget", metrics.checkpointTarget)
+        if (metrics.checkpointWork > 0) record(prefix + "CheckpointWork", metrics.checkpointWork)
+        metrics.fixedPointCheckpoint?.let { record(prefix + "FixedPointCheckpoint" + it.outcome, it.work) }
+        metrics.rationalCheckpoint?.let { record(prefix + "RationalCheckpoint" + it.outcome, it.work) }
         metrics.decline?.let { record(prefix + "Declined" + it.name, 1L) }
     }
 
