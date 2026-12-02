@@ -1183,6 +1183,7 @@ internal class LpEngine(
         params.componentReuseWorkHorizon, params.cancellation.deadline() != null)
     private val nodeQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
         LpEffortLadder.DEFAULT_WARMUP)
+    private var initialNodeConsulted = false
     private var rootWithoutComponentBasis: Any? = null
     private val componentNodeCadence = LpComponentNodeCadence()
     private val componentOffers = LpComponentOfferBudget { sink.lp.observeComponentDeferredWork(it) }
@@ -1225,10 +1226,12 @@ internal class LpEngine(
         return root === propagator.componentOwnerIdentity && !hasComponentHintIncumbent()
     }
 
-    private fun recordComponentRoot(outcome: LpNodeOutcome) {
+    private fun recordInitialNodeConsultation(depth: Int, outcome: LpNodeOutcome) {
+        if (initialNodeConsulted || pendingSolveOps <= 0L) return
+        initialNodeConsulted = true
         rootWithoutComponentBasis = propagator.componentOwnerIdentity.takeIf {
-            automaticComponentReuse && numericalDeductions && !params.lpPlan.componentOwnership &&
-                !params.lpPlan.realResidual && !outcome.prune && outcome.basis == null && pendingSolveOps > 0L
+            depth == 0 && automaticComponentReuse && numericalDeductions && !params.lpPlan.componentOwnership &&
+                !params.lpPlan.realResidual && !outcome.prune && outcome.basis == null
         }
     }
 
@@ -2032,7 +2035,7 @@ internal class LpEngine(
                 pendingSolveOps = 0L
                 return false
             }
-            if (depth == 0) recordComponentRoot(outcome)
+            recordInitialNodeConsultation(depth, outcome)
             lpEffortGovernor.observeSolve(pendingSolveOps, outcome.prune,
                 nodeWorkStoppedAfterProgress && outcome.basis == null)
             componentNodeCadence.record(automaticNodeComponentOwner(session), effectiveBound, outcome.prune)
