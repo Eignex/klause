@@ -302,16 +302,20 @@ class ResumableMinimizeTest {
             }
         }
         val solver = BacktrackSolver(problem, LpSolveContext(factory))
-        val plan = LpPlan(bounding = true, probe = true, rootMaxWork = 1_000_000L,
+        val plan = LpPlan(bounding = true, probe = true, rootBudgetFraction = 0.0, rootMaxWork = 50_000L,
             sourcePreparation = LpSourcePreparation.DISABLED)
+        val cancellation = object : ExecutionControl() {
+            override val workScheduled = true
+        }
         val witnesses = ArrayList<Sample>()
-        ResumableMinimize(solver, objective, BacktrackParams(lpPlan = plan), pausable = true).use { search ->
-            assertNull(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 100L) { witnesses += it.sample })
+        val params = BacktrackParams(cancellation = cancellation, lpPlan = plan)
+        ResumableMinimize(solver, objective, params, pausable = true).use { search ->
+            assertNull(search.runSlice(cancellation, Long.MAX_VALUE, 100L) { witnesses += it.sample })
             assertTrue(witnesses.isEmpty())
             assertEquals(1, pumpSolves)
             assertTrue(!search.canReseed)
 
-            search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1_000L) { witnesses += it.sample }
+            search.runSlice(cancellation, Long.MAX_VALUE, 1_000L) { witnesses += it.sample }
 
             assertTrue(search.repaidWork > 0L)
             assertTrue(witnesses.first().ints.sum() >= 1L)
