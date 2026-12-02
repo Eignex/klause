@@ -993,12 +993,10 @@ internal class ResumableMinimize(
         }
         fun spent() = allowance >= 0L && work - before >= allowance
         if (binding.initializer == null) {
-            globalToken = live or object : ExecutionControl() {
-                override fun isCancelled(): Boolean = spent()
-            }
-            val seeded = session.reseedFrom(assumptions)
+            // A logical grant can stop at pin boundaries. The native assertions for one pin can overrun
+            // the grant, so they finish under the live stop policy and the containing owner prices the debt.
+            val seeded = session.reseedFrom(assumptions, ::spent)
             repairBindingSteps++
-            globalToken = live
             if (session.fixpointCancelled || live()) return false
             if (!prepareReboundRoot(seeded)) {
                 repairBinding = null
