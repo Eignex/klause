@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.optimization.LinearAuthority
+import com.eignex.klause.lp.optimization.LinearAuthorityResult
 import com.eignex.klause.lp.optimization.LinearCapacitySupports
 import com.eignex.klause.lp.optimization.LinearPinnedObjective
 import com.eignex.klause.lp.optimization.atScope
@@ -32,10 +33,11 @@ internal class LinearCapacityExchange private constructor(
     private val aspiration: BigFraction,
     private val budget: SourceLpBudget,
     private val originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
+    private val advisoryCenter: Sample?,
 ) : AutoCloseable {
     private class Pose(val root: Int?, val changes: Set<Int>)
     private class Local(val changes: Set<Int>, val value: BigFraction)
-    private class Probe(val pose: Pose, val query: SourceProofContext)
+    private class Probe(val pose: Pose, val query: SourceProofContext, val advisory: Sample?)
 
     private val funding = checkNotNull(budget.funding)
     private val startWork = funding.spent
@@ -48,6 +50,7 @@ internal class LinearCapacityExchange private constructor(
     private val target = privateContext("target", base.premises + ("proximity-target" to SourcePremise(
         SourceInequality(source.objective, aspiration - source.objectiveConstant))))
     private val authority = LinearAuthority(budget, retainLp = true)
+    private val completion = advisoryCenter?.let { LinearIncumbentCompletion(budget) { _, _ -> } }
     private val local = linkedMapOf<Int, Local>()
     private val pending = ArrayDeque<Pose>()
     private val seen = hashSetOf<Set<Int>>()
@@ -71,7 +74,10 @@ internal class LinearCapacityExchange private constructor(
         while (!checking()) {
             val probe = active ?: next(checking)?.also { active = it } ?: break
             val before = funding.spent
-            val result = authority.advance(probe.query, checking, cuts = false)
+            val result = if (probe.advisory == null) authority.advance(probe.query, checking, cuts = false) else {
+                val point = requireNotNull(completion).complete(probe.query, probe.advisory, checking)
+                LinearAuthorityResult(incumbent = point, paused = checking())
+            }
             if (checking()) break
             if (result.paused && funding.spent > before) continue
             if (result.paused) break
@@ -142,7 +148,13 @@ internal class LinearCapacityExchange private constructor(
             upper[coordinate] = minOfFraction(value, upper[coordinate])
         }
         val condition = inherited.copy(lower = lower, upper = upper)
-        return Probe(pose, context.atScope(context.scope.copy(condition = condition)))
+        val advisory = advisoryCenter?.takeIf { pose.changes.isNotEmpty() }?.let { center ->
+            val integers = LongArray(centers.size) { id ->
+                if (centers[id] != (id in pose.changes)) 1L else 0L
+            }
+            Sample(booleanArrayOf(), integers, center.reals)
+        }
+        return Probe(pose, context.atScope(context.scope.copy(condition = condition)), advisory)
     }
 
     private fun enlist(bound: SourceEvidence?, query: SourceProofContext, stop: ExecutionControl) {
@@ -225,7 +237,11 @@ internal class LinearCapacityExchange private constructor(
         finished = true
         pending.clear()
         active = null
-        authority.close()
+        try {
+            authority.close()
+        } finally {
+            completion?.close()
+        }
     }
 
     companion object {
@@ -238,7 +254,8 @@ internal class LinearCapacityExchange private constructor(
 
         fun start(source: SourceProofContext, seed: Sample, cutoff: BigFraction, budget: SourceLpBudget,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
-            stop: ExecutionControl, aspiration: BigFraction = cutoff): LinearCapacityExchange? {
+            stop: ExecutionControl, aspiration: BigFraction = cutoff,
+            residual: Boolean = false): LinearCapacityExchange? {
             if (stop() || seed.numBoolVars != 0 || seed.numIntVars !in 2..96 || seed.numRealVars == 0 ||
                 seed.exactReals == null || source.coordinateCount != seed.numIntVars + seed.numRealVars ||
                 source.coordinateCount > 512 || source.premiseCount > 4_096 || !source.linearCoordinatesSupported() ||
@@ -257,7 +274,8 @@ internal class LinearCapacityExchange private constructor(
                 if (value.signum() != 0 && value != BIG_ONE) return null
                 centers[id] = value.signum() != 0
             }
-            return LinearCapacityExchange(source, centers, cutoff, aspiration, budget, originalCheck).let { trial ->
+            return LinearCapacityExchange(source, centers, cutoff, aspiration, budget, originalCheck,
+                seed.takeIf { residual }).let { trial ->
                 if (stop()) {
                     trial.close()
                     null
