@@ -327,7 +327,8 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
 
             assertEquals(1L, offers.single().ints.single())
             val terminal = assertNotNull(component.completed())
-            assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal))
+            assertEquals(SourceEvidenceCheck.Checked,
+                SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal))
         }
     }
 
