@@ -320,20 +320,23 @@ internal class DualSimplexPhase(
             } else {
                 reducedPricing.clear()
             }
-            flipPassedBreakpoints(elig, choice.flipCount)
-            if (choice.ministep) observations.lastHarrisMinistepSelections++
-            pricingState.update(spike, r)
-            progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
-                ratioBuf[q], tolerance)
-            val enteringSeat = if (carryValues && choice.flipCount == 0 &&
-                valueUpdates < DUAL_VALUE_REFRESH_INTERVAL - 1
-            ) seat(numerical, status[q], q) else Double.NaN
-            val leavingSide = sideStatus(model, leaving, upper = !belowLower)
-            val carried = enteringSeat.isFinite() &&
-                carryPivotValues(beta, spike, r, seat(numerical, leavingSide, leaving), enteringSeat)
-            status[leaving] = leavingSide
-            basicVar[r] = q
-            status[q] = VarStatus.BASIC
+            val carried = profiled(SimplexProfilePhase.PIVOT_STATE) {
+                flipPassedBreakpoints(elig, choice.flipCount)
+                if (choice.ministep) observations.lastHarrisMinistepSelections++
+                pricingState.update(spike, r)
+                progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
+                    ratioBuf[q], tolerance)
+                val enteringSeat = if (carryValues && choice.flipCount == 0 &&
+                    valueUpdates < DUAL_VALUE_REFRESH_INTERVAL - 1
+                ) seat(numerical, status[q], q) else Double.NaN
+                val leavingSide = sideStatus(model, leaving, upper = !belowLower)
+                val valuesCarried = enteringSeat.isFinite() &&
+                    carryPivotValues(beta, spike, r, seat(numerical, leavingSide, leaving), enteringSeat)
+                status[leaving] = leavingSide
+                basicVar[r] = q
+                status[q] = VarStatus.BASIC
+                valuesCarried
+            }
             if (carried) {
                 profiled(SimplexProfilePhase.PRICING) {
                     leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
@@ -343,7 +346,7 @@ internal class DualSimplexPhase(
             // Hand the solver back the spike and the pivotal row it just produced, so folding the pivot
             // in costs one FTRAN rather than a recomputation. A rebuild opens a fresh Devex reference
             // frame; a failed one gives up soundly.
-            when (operations.foldPivot(r, q, leaving)) {
+            when (profiled(SimplexProfilePhase.PIVOT_FOLD) { operations.foldPivot(r, q, leaving) }) {
                 PivotFold.UPDATED -> {
                     if (carried) {
                         useCached = true

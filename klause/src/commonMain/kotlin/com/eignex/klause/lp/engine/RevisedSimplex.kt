@@ -872,7 +872,7 @@ internal class RevisedSimplex(
     }
 
     // Left exactly as the solver filled it, so [foldPivot] can hand it back without another solve.
-    private fun spike(q: Int) {
+    private fun spike(q: Int) = profiled(SimplexProfilePhase.ENTERING_SPIKE) {
         scatterColumn(q, spikeVec)
         chargeSolve(spikeVec, SimplexBasisOperation.ENTERING_FTRAN)
         val solver = solver()
@@ -893,7 +893,7 @@ internal class RevisedSimplex(
     }
 
     // ρ = B⁻ᵀeᵣ, left as the solver filled it.
-    private fun pivotalRow(r: Int) {
+    private fun pivotalRow(r: Int) = profiled(SimplexProfilePhase.PIVOTAL_ROW) {
         pivotEtaVec.unit(r)
         chargeSolve(pivotEtaVec, SimplexBasisOperation.PIVOTAL_BTRAN)
         val solver = solver()
@@ -947,22 +947,22 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun duals(): DoubleArray {
+    private fun duals(): DoubleArray = profiled(SimplexProfilePhase.OBJECTIVE_DUALS) {
         val column = objectiveCostColumn()
         // Zero objective (the gated feasibility filter): the duals solve `Bᵀy = 0`, so the whole
         // BTRAN — a full pass over the factors, once per iteration — is a zero vector.
         if (column == NO_OBJECTIVE_COST) {
             dualValues.fill(0.0)
-            return dualValues
+            return@profiled dualValues
         }
         if (column >= 0 && status[column] != VarStatus.BASIC) {
             // The transpose call still supplies basis accounting and numerical quality checks.
             dualRhs.fill(0.0)
             dualVec.clear()
-            return btranPrepared(dualRhs, dualValues, dualVec, objective = true)
+            return@profiled btranPrepared(dualRhs, dualValues, dualVec, objective = true)
         }
         for (i in 0 until m) dualRhs[i] = cost(basicVar[i])
-        return btranDense(dualRhs, dualValues, dualVec, objective = true)
+        btranDense(dualRhs, dualValues, dualVec, objective = true)
     }
 
     private fun objectiveCostColumn(): Int =
@@ -2500,9 +2500,9 @@ internal class RevisedSimplex(
         for (j in 0 until n) status[j] = if (model.hasFiniteLower(j)) sideStatus(j, false) else defaultStatus(j)
     }
 
-    private fun basicValues(out: DoubleArray): DoubleArray {
+    private fun basicValues(out: DoubleArray): DoubleArray = profiled(SimplexProfilePhase.BASIC_VALUES) {
         adjustedRhs(basicRhs)
-        return ftranDense(basicRhs, out, rhsVec)
+        ftranDense(basicRhs, out, rhsVec)
     }
 
     private fun primalFeasible(beta: DoubleArray): Boolean {

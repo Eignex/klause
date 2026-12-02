@@ -34,6 +34,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
+import com.eignex.klause.lp.engine.observeRootPhase
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
@@ -1666,7 +1667,8 @@ class ExactLiraSearchComponent internal constructor(
         ) {
             return ComponentResult.Consistent
         }
-        if (completeTraversalObserved && acceptsRetainedSourcePoint()) {
+        val depth = context.decisionLevel
+        if (completeTraversalObserved && observeRootPhase("sourcePointRecheck", depth) { acceptsRetainedSourcePoint() }) {
             if (!context.consumeCheck()) return ComponentResult.Indeterminate
             candidate = checkNotNull(retainedLpPoint).take(model.numRealVars)
             dirty = false
@@ -1676,7 +1678,9 @@ class ExactLiraSearchComponent internal constructor(
             return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
         }
         if (operationStop()) return ComponentResult.Indeterminate
-        val asserted = measurePartialLinearPhase({ partialLinearAssertionNs += it }) { assertSource(context) }
+        val asserted = measurePartialLinearPhase({ partialLinearAssertionNs += it }) {
+            observeRootPhase("theoryAssertSource", depth) { assertSource(context) }
+        }
         if (!asserted || operationStop()) {
             return ComponentResult.Indeterminate
         }
@@ -1696,7 +1700,7 @@ class ExactLiraSearchComponent internal constructor(
         val retained = retainedLpPoint
         if (retained != null && (model.numIntVars == 0 || model.numRealVars > 0) &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy &&
-            system.acceptsPoint(retained, lpStop)
+            observeRootPhase("theoryAcceptsPoint", depth) { system.acceptsPoint(retained, lpStop) }
         ) {
             candidate = retained.take(model.numRealVars + model.numIntVars)
             dirty = false
@@ -1721,7 +1725,7 @@ class ExactLiraSearchComponent internal constructor(
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
-            solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
+            observeRootPhase("primaryCompletion", depth) { solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION) }
         }
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
@@ -1732,7 +1736,7 @@ class ExactLiraSearchComponent internal constructor(
                 projectedWitness = checkedCompleteWitness(result.exactPrimal?.take(model.numRealVars))
             }
             if (projectedWitness == null) {
-                result = solvePrimaryLp(LpClaim.BOUND) ?: result
+                result = observeRootPhase("primaryBound", depth) { solvePrimaryLp(LpClaim.BOUND) } ?: result
             }
         }
         if (complete) {

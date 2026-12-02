@@ -13,11 +13,13 @@ internal abstract class SimplexPhaseMonitor {
         val trace = trace?.takeIf { it.profile } ?: return block()
         val started = TimeSource.Monotonic.markNow()
         val checkpoints = trace.checkpointNanos
+        val exclusiveBefore = trace.exclusiveProfiledNanos
         try {
             return block()
         } finally {
             val elapsed = started.elapsedNow().inWholeNanoseconds - (trace.checkpointNanos - checkpoints)
             trace.recordPhase(phase, maxOf(0L, elapsed))
+            trace.recordExclusive(phase, maxOf(0L, elapsed - (trace.exclusiveProfiledNanos - exclusiveBefore)))
         }
     }
 }

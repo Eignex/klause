@@ -5,6 +5,12 @@ internal enum class SimplexProfilePhase {
     PRICING,
     FTRAN,
     BTRAN,
+    BASIC_VALUES,
+    OBJECTIVE_DUALS,
+    ENTERING_SPIKE,
+    PIVOTAL_ROW,
+    PIVOT_FOLD,
+    PIVOT_STATE,
     UPDATE,
     REFACTOR,
     FEASIBILITY_REPAIR,
@@ -39,6 +45,8 @@ internal data class SimplexProgressSample(
 
 internal class SimplexProgressTrace(val profile: Boolean = false) {
     val phaseNanos = mutableMapOf<SimplexProfilePhase, Long>()
+    val exclusivePhaseNanos = mutableMapOf<SimplexProfilePhase, Long>()
+    var exclusiveProfiledNanos = 0L
     val phaseCalls = mutableMapOf<SimplexProfilePhase, Long>()
     var checkpointNanos = 0L
     var sourcePrimalResidual: Double? = null
@@ -48,6 +56,11 @@ internal class SimplexProgressTrace(val profile: Boolean = false) {
     fun recordPhase(phase: SimplexProfilePhase, nanos: Long) {
         phaseNanos[phase] = phaseNanos.getOrElse(phase) { 0L } + nanos
         phaseCalls[phase] = phaseCalls.getOrElse(phase) { 0L } + 1L
+    }
+
+    fun recordExclusive(phase: SimplexProfilePhase, nanos: Long) {
+        exclusivePhaseNanos[phase] = exclusivePhaseNanos.getOrElse(phase) { 0L } + nanos
+        exclusiveProfiledNanos += nanos
     }
 
     val samples = mutableListOf<SimplexProgressSample>()
