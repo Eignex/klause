@@ -92,6 +92,8 @@ class SearchSession(
 
     override fun boolValue(variable: Int): Boolean? = trail.boolValue(variable)
 
+    internal fun firstUnassignedBoolean(limit: Int): Int? = trail.firstUnassignedBoolean(limit)
+
     override fun registerAtom(positive: SearchTheoryDecision, negative: SearchTheoryDecision): SearchTheoryAtom? =
         if (cancelled()) null else atoms?.register(positive, negative)
 

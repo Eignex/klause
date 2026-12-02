@@ -920,10 +920,15 @@ fun interface BooleanBranching {
 
     /** Source-order Boolean variables with false before true. */
     class SourceOrder(private val numBoolVars: Int) : BooleanBranching {
-        override fun alternatives(context: SearchContext): List<SearchDecision>? =
-            (0 until numBoolVars).firstOrNull { context.boolValue(it) == null }?.let { variable ->
-                listOf(SearchDecision.Bool((variable shl 1) or 1), SearchDecision.Bool(variable shl 1))
+        override fun alternatives(context: SearchContext): List<SearchDecision>? {
+            val variable = if (context is SearchSession) {
+                context.firstUnassignedBoolean(numBoolVars)
+            } else {
+                (0 until numBoolVars).firstOrNull { context.boolValue(it) == null }
             }
+            if (variable == null) return null
+            return listOf(SearchDecision.Bool((variable shl 1) or 1), SearchDecision.Bool(variable shl 1))
+        }
     }
 
     /** Leave Boolean selection to a component-owned [SearchBrancher]. */

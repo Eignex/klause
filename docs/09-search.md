@@ -149,6 +149,10 @@ Five owners divide the work:
   retains ordered alternatives and replays their shared decision prefixes through
   the session. Pauses retain the selected alternative and its replay position.
 
+Source-order Boolean selection resumes its scan at the first identifier that
+can be unassigned. Retraction lowers that position when it frees an earlier
+identifier, and a root reset starts the scan at zero.
+
 Incremental initialization advances each component's iterator with that component
 as the active publisher. Synchronous initializers run inside the iterator too.
 Root refresh retains the same ownership: facts already established by CP reach

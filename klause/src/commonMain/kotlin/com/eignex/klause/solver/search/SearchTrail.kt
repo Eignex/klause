@@ -12,6 +12,7 @@ import com.eignex.util.collections.storage.valueStorageIdentity
 internal class SearchTrail {
     private val decisions = ArrayList<SearchDecision>()
     private val boolValues = MutableIntIntMap()
+    private var unassignedScanStart = 0
     private val boolLevels = MutableIntIntMap()
     private var boolReasons = MutableIntObjectMap<SearchExplanation>()
     private val boolPublishers = MutableIntObjectMap<SearchComponent>()
@@ -28,6 +29,11 @@ internal class SearchTrail {
     val rootFixedCount: Int get() = valuesAtLevel[0].size
     val booleanCount: Int get() = boolValues.size
     fun rawBoolValue(variable: Int): Int = boolValues.getOrDefault(variable, -1)
+    fun firstUnassignedBoolean(limit: Int): Int? {
+        while (unassignedScanStart < limit && boolValues.containsKey(unassignedScanStart)) unassignedScanStart++
+        return unassignedScanStart.takeIf { it < limit }
+    }
+
     fun assignedAtLevel(level: Int): IntArrayList = valuesAtLevel[level]
     fun contributeModel(model: SearchModel) {
         boolValues.forEach { variable, value -> model.contribute(SearchBoolValue(variable), value == 1) }
@@ -115,6 +121,7 @@ internal class SearchTrail {
             for (position in assigned.size - 1 downTo 0) {
                 val variable = assigned[position]
                 boolValues.remove(variable)
+                unassignedScanStart = minOf(unassignedScanStart, variable)
                 boolLevels.remove(variable)
                 boolReasons.remove(variable)
                 boolPublishers.remove(variable)
@@ -135,6 +142,7 @@ internal class SearchTrail {
     fun resetRoot() {
         ownershipRevision++
         boolValues.clear()
+        unassignedScanStart = 0
         boolLevels.clear()
         boolReasons = MutableIntObjectMap()
         boolPublishers.clear()
