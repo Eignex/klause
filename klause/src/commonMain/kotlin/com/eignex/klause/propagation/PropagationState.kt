@@ -302,6 +302,10 @@ class PropagationState private constructor(
     internal var integerRowAdmissionsDeclined = 0L
     internal var integerRowAnalysisWork = 0L
     internal var integerDiscoveryCensus: IntegerDiscoveryCensus? = null
+    internal var integerRowNoEndpointCooldown = 0
+    internal var integerRowCooldownUntil = 0L
+    internal var integerRowCooldownStarts = 0L
+    internal var integerRowCooldownSkips = 0L
     internal var integerRowRetainedSeedUses = 0L
     internal var integerRowRetainedEndpointUses = 0L
     internal var integerRowAttachmentWork = 0L

@@ -259,6 +259,9 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 if (withholdIntegerRows) {
                     if (it.asserting && it.literals.isNotEmpty()) state.integerRowModelBlockSkips++
                     null
+                } else if (state.work < state.integerRowCooldownUntil) {
+                    state.integerRowCooldownSkips++
+                    null
                 } else {
                     IntegerConflictLearner(state).learn(seedFactorId, currentLevel, it)
                 }

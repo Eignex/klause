@@ -49,6 +49,13 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             "combination-lost-conflict" -> Outcome.LostConflict
             else -> Outcome.Precondition
         }
+        if (outcome == Outcome.NoLaterEndpoint && state.integerRowNoEndpointCooldown > 0) {
+            val now = state.work
+            val multiplier = state.integerRowNoEndpointCooldown
+            val affordable = minOf(now - initialWork, (Long.MAX_VALUE - now) / multiplier)
+            state.integerRowCooldownUntil = now + affordable * multiplier
+            state.integerRowCooldownStarts++
+        }
         state.arithmeticLearningTrace?.record("integer.decline.$cause")
         return null
     }

@@ -982,6 +982,10 @@ class PropagationSession private constructor(
         state.integerRowReuse = reuse
     }
 
+    internal fun configureIntegerRowNoEndpointCooldown(multiplier: Int) {
+        state.integerRowNoEndpointCooldown = multiplier
+    }
+
     /** Enable exact mandatory integer-row learning for subsequent finite conflicts. */
     fun enableIntegerRowLearning() {
         check(!state.incremental)
@@ -1438,6 +1442,8 @@ class PropagationSession private constructor(
             "learningIntegerConsumed" to counts.getOrElse("learningIntegerConsumed") { 0L },
             "learningIntegerRetired" to counts.getOrElse("learningIntegerRetired") { 0L },
             "learningIntegerAnalysisWork" to it.integerRowAnalysisWork,
+            "learningIntegerCooldownStarts" to it.integerRowCooldownStarts,
+            "learningIntegerCooldownSkips" to it.integerRowCooldownSkips,
             "learningIntegerRetainedSeedUses" to it.integerRowRetainedSeedUses,
             "learningIntegerRetainedEndpointUses" to it.integerRowRetainedEndpointUses,
             "learningIntegerAttachmentWork" to it.integerRowAttachmentWork,

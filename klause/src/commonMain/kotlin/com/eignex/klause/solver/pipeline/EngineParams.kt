@@ -150,6 +150,7 @@ val BACKTRACK_OVERRIDE_KEYS = listOf(
     "lp-knapsack-lagrangian", "lp-component-split", "lp-bound-max-pivots", "lp-adaptive-work",
     "lp-branching", "lp-directional-gains", "lp-directional-advice", "lp-variable-shaving", "lp-prune-hulls", "lp-root-cuts",
     "pb-learning", "pb-objective-cutoff", "integer-row-learning", "integer-row-admission", "integer-row-reuse",
+    "integer-row-no-endpoint-cooldown",
     "arithmetic-learning-work", "arithmetic-learning-allocation-bytes",
     "propagation-attribution", "historical-table-reasons",
     "objective-guided-values",
@@ -225,6 +226,9 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
     val integerRowLearning = p[ExecutionOption.integerRowLearning]
     val integerRowAdmission = p[ExecutionOption.integerRowAdmission]
     val integerRowReuse = p[ExecutionOption.integerRowReuse]
+    val integerRowNoEndpointCooldown = p[ExecutionOption.integerRowNoEndpointCooldown]?.also {
+        if (it < 0) pipelineConfigError("integer row no-endpoint cooldown must be non-negative")
+    }
     val arithmeticLearningWork = p[ExecutionOption.arithmeticLearningWork]?.also {
         if (it < 0) pipelineConfigError("arithmetic learning allowances must be non-negative")
     }
@@ -252,7 +256,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         inprocessingWarmupWork, inprocessingProbeInterval,
         lpCone, lpAutoOff, lpKnapsack, lpComponentSplit, lpBoundMaxPivots, lpAdaptiveWork,
         lpBranching, lpVariableShaving, lpPruneHulls, lpRootCuts, pbLearning,
-        pbObjectiveCutoff, integerRowLearning, integerRowAdmission, integerRowReuse,
+        pbObjectiveCutoff, integerRowLearning, integerRowAdmission, integerRowReuse, integerRowNoEndpointCooldown,
         arithmeticLearningWork, arithmeticLearningAllocationBytes,
         propagationAttribution, historicalTableReasons, costAwarePropagation,
         reasonPreflight,
@@ -318,6 +322,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         integerRowLearning?.let { out = out.copy(integerRowLearning = it) }
         integerRowAdmission?.let { out = out.copy(integerRowAdmission = it) }
         integerRowReuse?.let { out = out.copy(integerRowReuse = it) }
+        integerRowNoEndpointCooldown?.let { out = out.copy(integerRowNoEndpointCooldown = it) }
         arithmeticLearningWork?.let { out = out.copy(arithmeticLearningWork = it) }
         arithmeticLearningAllocationBytes?.let { out = out.copy(arithmeticLearningAllocationBytes = it) }
         propagationAttribution?.let { out = out.copy(propagationAttribution = it) }

@@ -439,6 +439,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** Allow retained integer rows to supply arithmetic reasons and conflict seeds. */
         val integerRowReuse: ExecutionOption<Boolean> = ExecutionOption("integer-row-reuse", ValueKind.BOOLEAN)
 
+        internal val integerRowNoEndpointCooldown: ExecutionOption<Int> =
+            ExecutionOption("integer-row-no-endpoint-cooldown", ValueKind.INT)
+
         /** Per-conflict work allowance for integer row learning. */
         val arithmeticLearningWork: ExecutionOption<Long> = ExecutionOption("arithmetic-learning-work", ValueKind.LONG)
 
@@ -668,6 +671,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 lpBranching, lpDirectionalGains, lpDirectionalAdvice,
                 lpVariableShaving, lpPruneHulls, lpRootCuts, pbLearning, integerRowLearning, integerRowAdmission,
                 integerRowReuse, arithmeticLearningWork, arithmeticLearningAllocationBytes, integerRowWorkers,
+                integerRowNoEndpointCooldown,
                 propagationAttribution, historicalTableReasons, costAwarePropagation,
                 reasonPreflight, pbObjectiveCutoff,
                 objectiveGuidedValues, variableSelector, valueSelector, seed, dryRunSolver,
