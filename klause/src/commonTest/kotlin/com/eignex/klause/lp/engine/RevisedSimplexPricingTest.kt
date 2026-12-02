@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.koblas.DenseVector
 import com.eignex.koblas.SparseMatrix
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -130,7 +131,7 @@ class RevisedSimplexPricingTest {
                     val expected = destination.copyOf()
                     model.forEachInColumnD(0) { row, value -> expected[row] += alpha * value }
 
-                    solver.sparseAxpy(destination, alpha, 0)
+                    solver.sparseAxpy(DenseVector.wrap(destination), alpha, 0)
 
                     for (row in destination.indices) {
                         assertEquals(expected[row].toBits(), destination[row].toBits(),
@@ -151,7 +152,7 @@ class RevisedSimplexPricingTest {
             for (alpha in listOf(0.0, -0.0)) {
                 val destination = DoubleArray(3) { -0.0 }
 
-                solver.sparseAxpy(destination, alpha, 0)
+                solver.sparseAxpy(DenseVector.wrap(destination), alpha, 0)
 
                 assertEquals(DoubleArray(3) { -0.0 }.map { it.toBits() }, destination.map { it.toBits() },
                     "alpha $alpha")

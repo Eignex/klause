@@ -60,7 +60,7 @@ internal class SimplexBasicValues {
         workspace: SimplexWorkspace,
         work: LpWork,
         colPtr: IntArray,
-        accumulate: (DoubleArray, Double, Int) -> Unit,
+        accumulate: (Double, Int) -> Unit,
         solve: (DoubleArray, DoubleArray) -> Unit,
     ): Boolean {
         val m = model.m
@@ -92,7 +92,7 @@ internal class SimplexBasicValues {
             if (delta == 0.0) continue
             changed = true
             work.add(2 * (colPtr[j + 1] - colPtr[j]))
-            accumulate(rhs, -delta, j)
+            accumulate(-delta, j)
         }
         if (changed) {
             val change = workspace.boundChange
