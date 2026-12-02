@@ -246,8 +246,10 @@ internal class FiniteNumericalCompanions private constructor(
                 }, observeExternalIncumbents = true, sharedCompletions = completionSharing,
                 incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = repairGuidance,
                 gap = gap, useSourceGap = false,
-                capacityExchanges = capacityExchange.numerical && model.binaryIntegers && sharePoints,
-                groupedCapacityExchanges = capacityExchange.grouped)
+                capacityExchanges = capacityExchange.numerical && !capacityExchange.grouped &&
+                    model.binaryIntegers && sharePoints,
+                capacityBranchGuidance = capacityExchange.numerical && capacityExchange.grouped &&
+                    model.binaryIntegers && sharePoints)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null

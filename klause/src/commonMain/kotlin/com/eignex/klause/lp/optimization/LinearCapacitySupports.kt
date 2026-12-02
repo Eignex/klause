@@ -51,6 +51,9 @@ internal class LinearCapacitySupports(
         center[id] && adjacent[id].any { !center[it] }
     }
 
+    fun connectsOppositeCapacity(id: Int): Boolean = id in center.indices &&
+        adjacent[id].any { center[it] != center[id] }
+
     fun fixedActivators(): Set<Int> {
         val lower = mutableMapOf<SourceCoordinate, BigFraction>()
         val upper = mutableMapOf<SourceCoordinate, BigFraction>()
