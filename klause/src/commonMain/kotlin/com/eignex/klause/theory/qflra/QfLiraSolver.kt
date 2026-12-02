@@ -191,6 +191,7 @@ class ExactLiraSearchComponent internal constructor(
     private var unassignedBooleans = model.numBoolVars
     private var completeTraversalObserved = false
     private enum class SourceCensusPhase {
+        THEORY_ASSERT, THEORY_PROPAGATE, CERTIFIED_SOLVE, POINT_HINT, LIVE_POINT,
         SOURCE_TOTAL, SOURCE_COLLECT, SOURCE_APPLY, SOURCE_FIXED, SOURCE_BOOLEAN,
         GUARD_TOTAL, GUARD_COMPARISON, GUARD_INPUTS, GUARD_SHARED, GUARD_RETAINED, GUARD_BUILD,
         GUARD_AFFINE, GUARD_INTERVAL, GUARD_EXPLAIN, GUARD_PUBLISHED,
@@ -776,7 +777,10 @@ class ExactLiraSearchComponent internal constructor(
         return retain(PartialLinearInputs(comparison.bound, sides))
     }
 
-    private fun capturePointHints(point: List<BigFraction>, context: SearchContext) {
+    private fun capturePointHints(point: List<BigFraction>, context: SearchContext) =
+        census(SourceCensusPhase.POINT_HINT) { capturePointHintsWithin(point, context) }
+
+    private fun capturePointHintsWithin(point: List<BigFraction>, context: SearchContext) {
         pointHintValues = null
         val rows = pointHintRows ?: return
         if (point.size != model.numRealVars + model.numIntVars || operationStop() || pointHintStop()) return
@@ -941,7 +945,10 @@ class ExactLiraSearchComponent internal constructor(
         }
     }
 
-    override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+    override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
+        census(SourceCensusPhase.THEORY_ASSERT) { assertWithinCensus(decision, context) }
+
+    private fun assertWithinCensus(decision: SearchDecision, context: SearchContext): ComponentResult {
         beginOperation()
         return try {
             if (operationStop()) {
@@ -976,7 +983,8 @@ class ExactLiraSearchComponent internal constructor(
         return if (implied is ComponentResult.Consistent && Lit.variable(literal) in bools.indices)
             accept(SearchDecision.Bool(literal), context) else implied
     }
-    override fun propagate(context: SearchContext): ComponentResult = lp.propagate(context)
+    override fun propagate(context: SearchContext): ComponentResult =
+        census(SourceCensusPhase.THEORY_PROPAGATE) { lp.propagate(context) }
     override fun check(context: SearchContext): ComponentCheck = if (finiteIntVars.any { variable ->
             context.intLowerBound(variable) == null ||
                 context.intLowerBound(variable) != context.intUpperBound(variable)
@@ -1766,7 +1774,7 @@ class ExactLiraSearchComponent internal constructor(
         val retained = retainedLpPoint
         if (retained != null && (model.numIntVars == 0 || model.numRealVars > 0) &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy &&
-            system.acceptsPoint(retained, lpStop)
+            census(SourceCensusPhase.LIVE_POINT) { system.acceptsPoint(retained, lpStop) }
         ) {
             candidate = retained.take(model.numRealVars + model.numIntVars)
             dirty = false
@@ -1868,10 +1876,11 @@ class ExactLiraSearchComponent internal constructor(
         return ComponentResult.Consistent
     }
 
-    private fun solvePrimaryLp(claim: LpClaim) =
+    private fun solvePrimaryLp(claim: LpClaim) = census(SourceCensusPhase.CERTIFIED_SOLVE) {
         lp.solve(sparsePointRecovery = true, claim = claim).also {
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
+    }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
         val difference = integerDifference ?: return null
