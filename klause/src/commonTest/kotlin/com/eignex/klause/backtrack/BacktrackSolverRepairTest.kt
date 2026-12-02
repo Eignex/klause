@@ -13,6 +13,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.engine.LpQueryRoute
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
@@ -29,6 +32,34 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BacktrackSolverRepairTest {
+    @Test
+    fun `deferred repair should run its first LP query on the bound scope`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
+        )).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(2L, 1L))
+        val pins = Assumptions.None.withInt(0, 2L)
+        val params = BacktrackParams(lpPlan = LpPlan(bounding = true, probe = true, lbTreeSearch = true))
+        val scopedQueries = mutableListOf<Boolean>()
+        val context = LpSolveContext(onQuery = { query ->
+            val model = query.model
+            val x = (0 until model.n).firstOrNull { model.costD(it) == 2.0 }
+            val xPinned = if (x != null) model.fixed(x) && model.loShiftD(x) + model.lowerD(x) == 2.0
+            else model.objConstantD >= 4.0
+            scopedQueries += query.route != LpQueryRoute.SESSION && xPinned
+        })
+
+        BacktrackSolver(problem, context).openRepair(objective, params, deferredPreparation = true).use { repair ->
+            assertTrue(repair.prepare(ExecutionControl.Never, 10_000L))
+            assertTrue(repair.beginExact(pins, 100L, BigFraction.ofLong(8L), ExecutionControl.Never))
+            val step = repair.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 10_000L)
+
+            assertEquals(2L, assertNotNull(step.sample).intValue(0))
+            assertTrue(scopedQueries.isNotEmpty())
+            assertTrue(scopedQueries.all { it })
+        }
+    }
+
     @Test
     fun `deferred repair should resume an interrupted assumption rebind`() {
         val problem = Problem(0, 2, arrayOf(IntDomain(0, 5), IntDomain(0, 5)), emptyArray()).bake()

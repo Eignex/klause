@@ -46,6 +46,25 @@ import kotlin.test.assertTrue
 
 class LpEngineTest {
     @Test
+    fun `a declined scoped LP query has no prior query work`() {
+        val problem = boundedLpEngineProblem().bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(2L, 2L, 2L))
+        var allowance = 100_000L
+        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)),
+            SolveStatsSink("scoped-node-budget"), nodeWorkAllowance = { allowance }, scopedSearch = true).use { engine ->
+            val relaxation = assertNotNull(engine.nodeRelaxation(assertNotNull(engine.lpRelaxer),
+                PropagationSession(problem)))
+            assertNotNull(engine.solveNode(relaxation.model, null, ExecutionControl.Never))
+            assertTrue(engine.propagator.lastMetrics.workOps > 0L)
+
+            allowance = 0L
+            assertNull(engine.solveNode(relaxation.model, null, ExecutionControl.Never))
+
+            assertEquals(0L, engine.propagator.lastMetrics.workOps)
+        }
+    }
+
+    @Test
     fun `integer box bounds compare exact fractional cutoffs`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(3, 5)), emptyArray())
         val session = PropagationSession(problem)
