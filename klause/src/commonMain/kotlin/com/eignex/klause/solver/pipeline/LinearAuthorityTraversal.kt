@@ -96,6 +96,8 @@ internal class LinearAuthorityTraversal(
 
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val nameIntegerBranches = propagateRefutations || nameLearnedBranches
+    private val booleanCoordinates = source.coordinates.asSequence()
+        .filter { it.kind == SourceCoordinate.Kind.Boolean }.map { it.id }.toList().toIntArray()
     private val gapEnabled = gap != null ||
         (useSourceGap && gapTolerance?.isExact == false)
 
@@ -306,8 +308,8 @@ internal class LinearAuthorityTraversal(
             is SearchDecision.Bool -> {
                 val id = Lit.variable(decision.literal)
                 if (nameIntegerBranches) {
-                    if (source.coordinates.none { it.kind == SourceCoordinate.Kind.Boolean && it.id == id } ||
-                        current.condition.bools[id] == Lit.isPositive(decision.literal)
+                    if (!source.containsCoordinate(SourceCoordinate(SourceCoordinate.Kind.Boolean, id)) ||
+                        current.condition.booleanValue(id) == Lit.isPositive(decision.literal)
                     ) return ComponentResult.Consistent
                 }
                 val split = current.split ?: run {
@@ -337,7 +339,7 @@ internal class LinearAuthorityTraversal(
                     val integer = term.source as? SearchIntValue ?: return ComponentResult.Indeterminate
                     if (term.coefficient != BigFraction.ONE) return ComponentResult.Indeterminate
                     val coordinate = SourceCoordinate(SourceCoordinate.Kind.Integer, integer.variable)
-                    if (coordinate !in source.coordinates) return ComponentResult.Indeterminate
+                    if (!source.containsCoordinate(coordinate)) return ComponentResult.Indeterminate
                     if (current.condition.implies(SourceCondition().bound(coordinate, atom.threshold, atom.upper))) {
                         return ComponentResult.Consistent
                     }
@@ -376,8 +378,7 @@ internal class LinearAuthorityTraversal(
                 continue
             }
             if (node.pending || node.result != null || node.split != null ||
-                source.coordinates.any { it.kind == SourceCoordinate.Kind.Boolean && context.boolValue(it.id) == null }
-            ) break
+                booleanCoordinates.any { context.boolValue(it) == null }) break
             val exclusion = refutations?.unit(node.condition) ?: break
             val atom = integerAtom(context, exclusion.coordinate, exclusion.threshold)
             if (atom == null) {
@@ -572,10 +573,7 @@ internal class LinearAuthorityTraversal(
             if (pause() || budget.funding?.paused == true) return SearchNodeDisposition.Pause
         }
         if (current.result?.evidence?.claim == SourceClaim.Refutation) return SearchNodeDisposition.Prune
-        if (source.coordinates.any {
-                it.kind == SourceCoordinate.Kind.Boolean && context.boolValue(it.id) == null
-            }
-        ) {
+        if (booleanCoordinates.any { context.boolValue(it) == null }) {
             authority.capture?.record(source.atScope(source.scope.copy(condition = current.condition)),
                 null, null, null, LinearAuthorityResult())
             val partial = activeRows?.check(current.condition, cancellation, context::consumeCheck, authority.capture)

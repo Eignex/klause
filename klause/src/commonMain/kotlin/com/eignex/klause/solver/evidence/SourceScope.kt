@@ -78,6 +78,12 @@ class SourceCondition(
         for ((coordinate, value) in capturedUpper) visit(coordinate, value, true)
     }
 
+    internal fun booleanValue(id: Int): Boolean? = capturedBools[id]
+
+    internal fun usesDeclaredCoordinates(contains: (SourceCoordinate) -> Boolean): Boolean =
+        capturedBools.keys.all { contains(SourceCoordinate(SourceCoordinate.Kind.Boolean, it)) } &&
+            capturedLower.keys.all(contains) && capturedUpper.keys.all(contains)
+
     init {
         require(capturedBools.keys.all { it >= 0 })
         require((capturedLower.keys + capturedUpper.keys).none { it.kind == SourceCoordinate.Kind.Boolean })
