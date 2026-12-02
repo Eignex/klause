@@ -144,7 +144,8 @@ class LinearProofLearningTest {
 
     @Test
     fun `whole region learning requires the anchored restrictions before closing`() {
-        val local = SourceProofContext(scope, setOf(x, y), mapOf(
+        val other = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
+        val local = SourceProofContext(scope, setOf(x, y, other), mapOf(
             "sum" to SourcePremise(SourceInequality(mapOf(x to one, y to one), zero)),
         ))
         val policy = learning(local, wholeRegionsOnly = true)
@@ -155,7 +156,8 @@ class LinearProofLearningTest {
             SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(x, upper = false)),
             SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(y, upper = false)),
         )))
-        policy.retain(SourceEvidence(scope.copy(condition = whole), SourceClaim.Refutation, proof))
+        val original = whole.bound(other, one, upper = false)
+        policy.retain(SourceEvidence(scope.copy(condition = original), SourceClaim.Refutation, proof))
 
         assertNull(policy.find(partial) { null })
         val match = assertNotNull(policy.find(whole) { null })
