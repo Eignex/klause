@@ -127,6 +127,22 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `an integer probe should return its clausal refutation`() {
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            )), pbLearning = false).apply {
+            enableIntegerRowLearning()
+            assertIs<PropagationResult.Implied>(pinIntAtMost(2, 7))
+        }
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.probeInt(0, 2))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+    }
+
+    @Test
     fun `disabled row admission should keep the completed derivation and clause fallback`() {
         val sessions = listOf(false, true).map { admission ->
             PropagationSession(Problem(0, 3,
