@@ -116,6 +116,7 @@ object PortfolioBuilder {
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
         }
+        facts.sparseDefaultScreen?.let { onEvent?.invoke("portfolio", SearchEvent.PortfolioDiagnostic(it)) }
         val plannedScenario = facts.defaultSparseCeiling?.let { scenario.copy(lpCeiling = it) } ?: scenario
         val plan = PortfolioComposition.plan(plannedScenario, facts)
         if (scenario.btPool != null &&
