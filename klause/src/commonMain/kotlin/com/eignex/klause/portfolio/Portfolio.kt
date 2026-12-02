@@ -1207,7 +1207,7 @@ class Portfolio(
                 while (!token() && (diagnostics == null || chargedWork < diagnostics.workLimit)) {
                     val claim = claim(index) ?: break
                     val started = runTimeSource.markNow()
-                    val tracedMeter = if (claim.arm == tracedProofArm && tracedProofSlices < 3 &&
+                    val tracedMeter = if (claim.arm == tracedProofArm && tracedProofSlices < 4 &&
                         claim.selectedPhase == PortfolioPhase.FEASIBILITY
                     ) {
                         val capture = ProofSliceCapture(++tracedProofSlices)
@@ -1571,7 +1571,7 @@ class Portfolio(
             claim.proofSlice?.let { slice ->
                 onProgress?.invoke(ProofSlice(
                     slice.ordinal, claim.segment, claim.handleNodes, slice.offeredMillis, slice.repaidWork,
-                    work, claim.verificationWork, claim.improved, slice.imports,
+                    work, claim.trialTime.inWholeMilliseconds, claim.verificationWork, claim.improved, slice.imports,
                 ))
             }
             val reward = if (failed || claim.fault != null) {
