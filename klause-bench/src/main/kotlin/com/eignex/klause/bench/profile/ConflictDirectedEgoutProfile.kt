@@ -397,7 +397,7 @@ internal object ConflictDirectedEgoutProfile {
                 val query = target.atScope(target.scope.copy(
                     condition = SourceCondition(lower = dive.pins, upper = dive.pins),
                 ))
-                val result = checkPose(authority, query)
+                val result: LinearAuthorityResult = checkPose(authority, query)
                 val label = "root/${dive.root.id}/decisions/${dive.pins.size}"
                 result.incumbent?.let { sample ->
                     poseReceipts += "$label:witness"
@@ -409,7 +409,8 @@ internal object ConflictDirectedEgoutProfile {
                     return@repeat
                 }
                 if (!spendPreparation(32L * binary.size, 128L * binary.size)) return
-                val choice = result.fractional.asSequence()
+                val fractional: List<Pair<SourceCoordinate, BigFraction>> = result.fractional
+                val choice = fractional.asSequence()
                     .filter { (coordinate, _) -> coordinate in binary && coordinate !in dive.pins }
                     .map { (coordinate, value) -> coordinate to value.toDouble() }
                     .filter { (_, value) -> value.isFinite() && value in 0.0..1.0 }
