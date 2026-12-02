@@ -160,6 +160,7 @@ internal class LinearAuthorityInvocation(
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent,
         capacityBranchAllowNearOpen = capacityBranchAllowNearOpen,
+        deferCapacityBranch = capacitySupportParent != null,
         preferCapacityClosure = if (capacityBranchGuidance && guideIncumbent) ::preferCapacityClosure else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(

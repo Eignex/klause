@@ -83,6 +83,7 @@ internal class LinearAuthorityTraversal(
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
     private val capacityBranchAllowNearOpen: Boolean = false,
+    private val deferCapacityBranch: Boolean = false,
     private val preferCapacityClosure: ((SourceCoordinate) -> Boolean)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
@@ -599,6 +600,10 @@ internal class LinearAuthorityTraversal(
                     value != null && (capacityBranchAllowNearOpen || value + value <= BigFraction.ONE)
             }
             observe("numericalFractionalSplits")
+            if (deferCapacityBranch && current.canPreferCapacityClosure && pause()) {
+                observe("numericalCapacityBranchDeferred")
+                return SearchNodeDisposition.Pause
+            }
             return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
                 SearchNodeDisposition.Pause
             else SearchNodeDisposition.Expand
