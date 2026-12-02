@@ -80,6 +80,7 @@ internal class JointLinearRepair(
     private class CheckedProposal(val condition: ExactNeighborhoodCondition, val sample: Sample)
     private class CapacityOffer(
         val condition: ExactNeighborhoodCondition, val fallback: ExactNeighborhoodCondition, val seed: Sample,
+        val cutoff: BigFraction, val resumedQuery: Boolean = false,
     ) {
         var started = false
         var exchange: LinearCapacityExchange? = null
@@ -107,6 +108,7 @@ internal class JointLinearRepair(
     private var capacityOffer: CapacityOffer? = null
     private var capacityAttempts = 0
     private var capacitySeed: Sample? = null
+    private var receivedCapacityCenter: CheckedCenter? = null
     private val completion = if (params.sourceIncumbentCompletion)
         LinearIncumbentCompletion(budget, incumbentCompletionCheck, sharedCompletions) { stage, count ->
             val key = "jointRepairExternalCompletion$stage"
@@ -218,9 +220,25 @@ internal class JointLinearRepair(
         }
         val completed = if (completion != null)
             completion.complete(source, offered, stop) else offered
+        if (completed != null) retainReceivedCapacityCenter(completed, cutoff)
         compare("external", if (completed == null) "completion-unavailable" else "available",
             raw = raw, completed = completed?.let(::comparisonValue), cutoff = cutoff)
         return completed
+    }
+
+    private fun retainReceivedCapacityCenter(sample: Sample, cutoff: BigFraction?) {
+        if (!groupedCapacityExchanges || !capacityExchanges || completion == null || incumbentCompletionCheck == null ||
+            query == null || capacityOffer != null || capacityAttempts >= 2 || sample === capacitySeed ||
+            sample === receivedCapacityCenter?.sample
+        ) return
+        val value = objectiveValue(sample) ?: return
+        if ((cutoff != null && value > cutoff) || receivedCapacityCenter?.value?.let { it <= value } == true) return
+        receivedCapacityCenter = CheckedCenter(sample, value)
+        if (sample !== importedCenter) {
+            importedCenter = sample
+            onIncumbentImport?.invoke()
+        }
+        observe("jointRepairCapacityReceivedDuringQuery")
     }
 
     private fun checkedExternalCenter(cutoff: BigFraction? = null, allowEqual: Boolean = false): CheckedCenter? {
@@ -447,8 +465,23 @@ internal class JointLinearRepair(
         capacitySeed = seed
         capacityAttempts++
         val condition = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap(), cutoff)
-        capacityOffer = CapacityOffer(condition, fallback, seed)
+        capacityOffer = CapacityOffer(condition, fallback, seed, cutoff)
         return condition
+    }
+
+    private fun resumeReceivedCapacity(condition: ExactNeighborhoodCondition): CapacityOffer? {
+        if (queryOriginalCondition !== condition || query == null) return null
+        val received = receivedCapacityCenter ?: return null
+        receivedCapacityCenter = null
+        val cutoff = requireNotNull(received.value)
+        if (capacityAttempts >= 2 || received.sample === capacitySeed || received.sample !== importedCenter ||
+            condition.cutoff?.let { cutoff > it } == true
+        ) return null
+        capacitySeed = received.sample
+        capacityAttempts++
+        return CapacityOffer(condition, condition, received.sample, cutoff, resumedQuery = true).also {
+            capacityOffer = it
+        }
     }
 
     private fun requestIncumbentPreparation() {
@@ -575,11 +608,12 @@ internal class JointLinearRepair(
 
     fun attempt(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): JointRepairAttempt {
         readyCenterStep = null
-        val offer = capacityOffer?.takeIf { it.condition === condition }
+        val offer = capacityOffer?.takeIf { it.condition === condition } ?: resumeReceivedCapacity(condition)
         val result = if (offer == null) advanceAttempt(condition, cancellation) else {
             val trial = advanceCapacity(offer, cancellation) ?: advanceAttempt(offer.fallback, cancellation)
-            if (trial.result == ExactNeighborhoodResult.Refuted) JointRepairAttempt(ExactNeighborhoodResult.Undecided,
-                TerminationReason.SearchExhausted) else trial
+            if (offer.fallback !== condition && trial.result == ExactNeighborhoodResult.Refuted) {
+                JointRepairAttempt(ExactNeighborhoodResult.Undecided, TerminationReason.SearchExhausted)
+            } else trial
         }
         if (result.result != ExactNeighborhoodResult.Paused) {
             if (offer != null) {
@@ -629,11 +663,17 @@ internal class JointLinearRepair(
         val before = funding.spent
         if (!offer.started) {
             offer.started = true
-            val cutoff = requireNotNull(offer.condition.cutoff)
+            val cutoff = offer.cutoff
             offer.exchange = LinearCapacityExchange.start(source, offer.seed, cutoff,
                 budget, requireNotNull(incumbentCompletionCheck), checking, capacityGap?.floor(cutoff) ?: cutoff,
                 groupSettings = params.takeIf { groupedCapacityExchanges })
-            if (offer.exchange != null) observe("jointRepairCapacityOffers")
+            if (offer.exchange != null) {
+                observe("jointRepairCapacityOffers")
+                if (offer.resumedQuery) {
+                    observe("jointRepairCapacityFromPendingQuery")
+                    onIncumbentUse?.invoke()
+                }
+            }
         }
         val exchange = offer.exchange?.takeUnless { it.finished }
         val previousHits = exchange?.refutationHits ?: 0
@@ -649,13 +689,14 @@ internal class JointLinearRepair(
             if (exchange == null || exchange.finished) return null
             return JointRepairAttempt(ExactNeighborhoodResult.Paused)
         }
+        if (offer.resumedQuery) retire()
         anchor = sample
         selection?.clearRefutation()
         refutedConditions.clear()
         observe("jointRepairCapacityOriginalChecked")
         observe("jointRepairCheckedIncumbents")
         observation?.event(proposalSequence, 0L, "publication", "checked-capacity-exchange")
-        compare("discovery", "checked-capacity-exchange", cutoff = offer.condition.cutoff,
+        compare("discovery", "checked-capacity-exchange", cutoff = offer.cutoff,
             candidate = comparisonValue(sample))
         return JointRepairAttempt(ExactNeighborhoodResult.Witness(sample), feasiblePoint = sample)
     }
@@ -1019,6 +1060,7 @@ internal class JointLinearRepair(
         capacityOffer?.exchange?.close()
         capacityOffer = null
         capacitySeed = null
+        receivedCapacityCenter = null
         relaxationProposal = null
         bootstrapHint = null
         guidedProposal = null
