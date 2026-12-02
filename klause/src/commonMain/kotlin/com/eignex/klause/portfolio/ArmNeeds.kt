@@ -92,7 +92,7 @@ internal class ProblemFacts(
                 it.problem.binaryIntegers && it.problem.hasBinaryEqualityObjective(it.objective)
             } == true
             val continuous = objective?.realCoefficientValues?.any { it != 0.0 } == true
-            val sparseRows = if (inspectSparseSourceRows) SparseSourceRowOverlap() else null
+            val sparseRows = if (inspectSparseSourceRows) SparseSourceRowOverlap(problem.factors.size) else null
             val integerLinear = problem.factors.any { it !is SymmetryHandling } && problem.factors.all {
                 sparseRows?.include(it)
                 if (it is SymmetryHandling || (binaryView && it is DifferenceSystem)) return@all true

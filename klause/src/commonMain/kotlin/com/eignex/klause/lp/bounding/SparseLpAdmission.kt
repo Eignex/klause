@@ -42,6 +42,8 @@ private const val MAX_ENTRIES = 1_000_000L
 internal const val SPARSE_LP_MAX_PREPARATION_WORK = 8_000_000L
 private const val MAX_AUTOMATIC_FILL_RISK = 8_000_000L
 private const val MAX_SPARSE_PAIR_RATIO = 8L
+private const val ROW_EXCESS_AXIS = MAX_SPARSE_PAIR_RATIO + 1L
+private const val MAX_SOURCE_ROW_OFFSET = (ROW_EXCESS_AXIS / 2L) * ((ROW_EXCESS_AXIS + 1L) / 2L)
 private const val EXACT_BINARY64_INTEGER_BITS = 53
 private const val UNSUPPORTED_SOURCE_ROW = -1
 
@@ -98,26 +100,29 @@ internal class SparseSourceEligibility(problem: Problem, private val lowOverlapO
     }
 }
 
-internal class SparseSourceRowOverlap {
+internal class SparseSourceRowOverlap(private val rowCount: Int) {
     private var supported = true
     private var entries = 0L
-    private var nonzeros = 0L
-    private var rowPairs = 0L
+    private var excess = 0L
+    var inspectedRows = 0
+        private set
 
     val permitsDefault: Boolean
-        get() = supported && rowPairs <= MAX_SPARSE_PAIR_RATIO * nonzeros
+        get() = supported && excess <= 0L
 
     fun include(factor: Factor) {
         if (!supported) return
+        inspectedRows++
         val size = compactSourceRowSize(factor)
         if (size == UNSUPPORTED_SOURCE_ROW || entries + size > MAX_ENTRIES) {
             supported = false
             return
         }
         entries += size
-        val nonzeroCount = sourceRowNonzeros(factor)
-        nonzeros += nonzeroCount
-        rowPairs += sourceRowPairs(nonzeroCount)
+        val nonzeros = sourceRowNonzeros(factor).toLong()
+        excess += nonzeros * (nonzeros - ROW_EXCESS_AXIS)
+        // Even a row at the minimum of the excess quadratic cannot offset more than this.
+        if (excess > MAX_SOURCE_ROW_OFFSET * (rowCount - inspectedRows)) supported = false
     }
 }
 
