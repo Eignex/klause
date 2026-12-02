@@ -51,7 +51,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     )
 
     @Test
-    fun `a corroborated recommendation should change a committed split and preserve checked coverage`() {
+    fun `automatic history should preserve checked coverage without private probes`() {
         val integers = List(3) { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
         val reals = List(3) { SourceCoordinate(SourceCoordinate.Kind.Real, it) }
         val half = BigFraction.ofLong(2).reciprocal()
@@ -77,7 +77,9 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         }
 
         val stages = assertNotNull(result.stats.smt.completeSearchStages)
-        assertTrue(stages.getValue("numericalReliabilityCommittedChanges") > 0L)
+        assertTrue(stages.getValue("numericalReliabilityBoundDown") > 0L)
+        assertTrue(stages.getValue("numericalReliabilityBoundUp") > 0L)
+        assertNull(stages["numericalReliabilityProbeBatches"])
         val terminal = assertNotNull(result.terminal)
         assertEquals(SourceValue.Rational(BigFraction.ofLong(13) * half),
             assertIs<SourceClaim.Optimal>(terminal.claim).value)

@@ -223,9 +223,11 @@ internal class LinearReliabilityBranching(
     fun recommend(
         candidates: List<LinearFractionalCoordinate>, probe: LinearDirectionalProbe?,
         sideProbe: LinearSideProbe? = null,
+        checkedOnly: Boolean = false,
     ): Recommendation? {
         if (candidates.size < 2 || !pay(8L)) return null
         val baseline = candidates.first()
+        if (checkedOnly && !hasReliableCheckedPair(baseline)) return null
         val baselineFraction = fraction(baseline)
         if (!validFraction(baselineFraction)) return null
         var baselineForecast = prediction(baseline.first, baselineFraction)
@@ -237,6 +239,7 @@ internal class LinearReliabilityBranching(
         for (index in 1 until minOf(candidates.size, MAX_CANDIDATES)) {
             if (!pay(8L)) return null
             val candidate = candidates[index]
+            if (checkedOnly && !hasReliableCheckedPair(candidate)) continue
             val fraction = fraction(candidate)
             if (!validFraction(fraction)) continue
             val forecast = prediction(candidate.first, fraction)
@@ -245,7 +248,7 @@ internal class LinearReliabilityBranching(
                     best = candidate
                     bestForecast = forecast
                 }
-            } else {
+            } else if (!checkedOnly) {
                 val balance = minOf(fraction, 1.0 - fraction)
                 val hasHistory = hasCheckedHistory(candidate)
                 if (if (hasHistory == coldHasHistory) balance > coldBalance else hasHistory) {
@@ -734,6 +737,11 @@ internal class LinearReliabilityBranching(
 
     private fun hasCheckedHistory(candidate: LinearFractionalCoordinate): Boolean =
         history[candidate.first.id]?.hasFreshCheckedHistory(stamp) == true
+
+    private fun hasReliableCheckedPair(candidate: LinearFractionalCoordinate): Boolean {
+        val entry = history[candidate.first.id] ?: return false
+        return entry.down.checkedReliable(stamp) && entry.up.checkedReliable(stamp)
+    }
 
     private fun validFraction(fraction: Double): Boolean =
         fraction > DISTANCE_TOLERANCE && fraction < 1.0 - DISTANCE_TOLERANCE
