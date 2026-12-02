@@ -157,10 +157,19 @@ internal class LpScopedSolver(
         }
         // Empty scopes all retain the same assertion prefix and numerical model.
         onPush()
-        if (!edit(token) { it.pushToDepth(targetDepth, token, onPush) }) return false
-        editAttempts += added - 1L
-        editSuccesses += added - 1L
-        return true
+        var additionalAttempts = 0L
+        return try {
+            val advanced = edit(token) { trail ->
+                trail.pushToDepth(targetDepth, token) {
+                    onPush()
+                    additionalAttempts++
+                }
+            }
+            if (advanced) editSuccesses += additionalAttempts
+            advanced
+        } finally {
+            editAttempts += additionalAttempts
+        }
     }
 
     fun assertBound(
@@ -610,8 +619,7 @@ internal class LpScopedSolver(
 
     private fun adoptNumerical(next: LpExactState, token: ExecutionControl): Boolean {
         val current = solver ?: return !token.pollStop()
-        val funded = preparationAllocationLimit != Long.MAX_VALUE || preparationWorkLimit != Long.MAX_VALUE
-        if (next !== state && funded) {
+        if (next !== state && preparationRestricted) {
             val projection = LpProjectionMeter(
                 workLimit = (preparationWorkLimit - preparationWork).coerceAtLeast(0L),
                 allocationLimit = (preparationAllocationLimit - preparationAllocation).coerceAtLeast(0L),
@@ -664,6 +672,9 @@ internal class LpScopedSolver(
         preparationAllocationLimit = minOf(preparationAllocationLimit,
             saturatedAdd(preparationAllocation, grant.allocation))
     }
+
+    private val preparationRestricted: Boolean
+        get() = preparationAllocationLimit != Long.MAX_VALUE || preparationWorkLimit != Long.MAX_VALUE
 
     fun <T> withWorkingModel(
         working: LpWorkingModel,
