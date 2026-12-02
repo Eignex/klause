@@ -558,6 +558,7 @@ internal class LinearReliabilityBranching(
             record(prefix + "FactorCopy", it.factorCopyWork)
             record(prefix + "SiblingProjectionFloor", it.siblingProjectionFloor)
             record(prefix + "RemainingChildren", it.remainingChildren.toLong())
+            record(prefix + "UpperBoundSide", if (it.upper) 1L else 0L)
             it.stop?.let { stop -> record(prefix + "Preflight" + stop.name, 1L) }
         }
         metrics.numerical?.let {
