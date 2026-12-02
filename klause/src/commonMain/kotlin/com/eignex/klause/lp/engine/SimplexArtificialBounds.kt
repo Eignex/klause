@@ -14,21 +14,26 @@ internal class SimplexArtificialBounds(
 
     val active: Boolean get() = artificialLower != null
 
+    // Pricing reads these per column, so the arrays are read as primitives rather than through a nullable Double.
     fun finiteLowerAt(model: LpModel, column: Int): Boolean =
-        model.hasFiniteLower(column) || artificialLower?.get(column)?.isNaN() == false
+        model.hasFiniteLower(column) || isSeated(artificialLower, column)
 
     fun finiteUpperAt(model: LpModel, column: Int): Boolean =
-        model.hasFiniteUpper(column) || artificialUpper?.get(column)?.isNaN() == false
+        model.hasFiniteUpper(column) || isSeated(artificialUpper, column)
 
     fun lowerAt(numerical: LpScalingView, column: Int): Double {
-        val artificial = artificialLower?.get(column)
-        return if (artificial == null || artificial.isNaN()) numerical.lowerD(column) else artificial
+        val lower = artificialLower ?: return numerical.lowerD(column)
+        val artificial = lower[column]
+        return if (artificial.isNaN()) numerical.lowerD(column) else artificial
     }
 
     fun upperAt(numerical: LpScalingView, column: Int): Double {
-        val artificial = artificialUpper?.get(column)
-        return if (artificial == null || artificial.isNaN()) numerical.upperD(column) else artificial
+        val upper = artificialUpper ?: return numerical.upperD(column)
+        val artificial = upper[column]
+        return if (artificial.isNaN()) numerical.upperD(column) else artificial
     }
+
+    private fun isSeated(bounds: DoubleArray?, column: Int): Boolean = bounds != null && !bounds[column].isNaN()
 
     inline fun install(
         model: LpModel,

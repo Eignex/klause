@@ -36,10 +36,10 @@ envelope control; its accepted-set bounds retain a separate scope from nominal b
 Declared-input planning uses the complete corpus-pack index even when only a subset
 of its members is materialized locally. Each solve verifies its planned input bytes.
 
-The standard and Linux JVM lab manifests request source snapshots: the lab stages the selected revision as a compact
+The JVM lab manifests request source snapshots: the lab stages the selected revision as a compact
 Git pack with its original commit identity. Builds and tools use the current revision without requiring ancestors or tags.
-Use `lab/bench-mps-linux.json` for MPS-only selections; it uses the same Linux adapter and runtime without staging
-the MiniZinc compiler. `lab/bench-linux.json` includes that compiler for MiniZinc workloads.
+Use `lab/bench-mps.json` for MPS-only selections; it uses the same adapter and runtime without staging
+the MiniZinc compiler. `lab/bench.json` includes that compiler for MiniZinc workloads.
 
 These manifests build `:klause-bench:installCliHarness` and run `LabAdapterKt` from
 `klause-bench/build/install/klause-bench-cli/lib/*`. That distribution contains the
@@ -483,8 +483,7 @@ Resource recordings require GNU time (`gtime` from Homebrew's `gnu-time` package
 Lab source builds disable JVM incremental-compilation indexes because each build
 starts from a fresh source tree and the lab reuses complete verified distributions.
 Developer and CI builds retain their incremental-compilation settings.
-The canonical status sweep uses the Linux x86 manifest and explicit Linux x86
-placement tags. Historical `klause-reference*` recipes retain their placement policy.
+The status sweep carries no placement tags. The `klause-reference*` recipes keep `tags: ["local"]`.
 Compiler tree identity is shared within one plan; each case execution verifies its pinned tree again.
 Include trees are scanned when each workload is planned.
 
@@ -682,8 +681,8 @@ qualification. The diagnostic prehash uses 8 KiB reads; ordinary identity hashin
 uses 64 KiB reads. Both read the full plain source before the invocation timer, but
 they do not have identical IO call sizes.
 
-`lab/frozen-mps-linux.json` runs declared MPS benchmarks on Linux with the same
-CLI-only harness as `lab/bench-mps-linux.json`. Use it to compare frozen MPS sources
+`lab/frozen-mps.json` runs declared MPS benchmarks with the same
+CLI-only harness as `lab/bench-mps.json`. Use it to compare frozen MPS sources
 without including standalone profiling classes in the adapter build identity.
 
 `scripts/source-eligibility.sh check DESCRIPTOR` applies the same descriptor rules before submission
@@ -710,7 +709,7 @@ set before its first solver run or applicability screen, retaining failed, unsui
 uses in the manifest. Identity-only hashing does not expose a source. Release an unused claim explicitly;
 never return an executed source to the reserve.
 
-`lab/frozen-minizinc-linux.json` also accepts plain `.mzn` models and an optional
+`lab/frozen-minizinc.json` also accepts plain `.mzn` models and an optional
 plain `.dzn` data input with role `data` and attribute `sourceDataPlainSha256`.
 Both inputs use declared corpus paths and hashes; planning reads neither source.
 Compilation uses the pinned runtime during execution. Models may use its standard
@@ -1440,19 +1439,23 @@ across seeds before counting them as independent samples.
 
 ## Comparable sweep controls
 
-The status-sweep recipe selects `sweep-v2` with [lab/bench-linux.json](lab/bench-linux.json) and pins
+The status-sweep recipe selects `sweep-v2` with [lab/bench.json](lab/bench.json) and pins
 solver/compiler seed 1, one processor, a 10s CLI
 budget, 60s compiler ceiling, 4096 MiB case memory, 2560 MiB heap, default GC,
 debug statistics, uninstrumented measurement and default tolerance. The
-`sdk-linux-v2` comparison series requires Linux x86 and retains complete assignments
-for supported independent witness checks. Earlier sweep cohorts retain their separate
-series. A seed, compiler, harness, platform or deadline migration needs a bounded bridge
-with identical source and matched seed/repeat blocks before attributing a revision
-regression. A changed seed is not recovered performance.
+`sdk-v2` comparison series retains complete assignments for supported independent
+witness checks. A revision regression is attributed only by a fresh paired comparison
+with identical source and matched seed/repeat blocks, never by an earlier job's
+timings. A changed seed is not recovered performance.
 
-Use both `platform:linux` and `arch:x86_64` tags to constrain preparation as well
-as solves. The canonical manifest declares the same required runtime tags; the
-platform-wide `lab/bench.json` remains available for retained historical recipes.
+Submit without placement tags, and declare no `requiredTags` in a manifest. The lab
+runs work on its own machine first and adds cloud workers when the queue has piled up;
+a tag such as `platform:linux` or `arch:x86_64` keeps a job off that machine and buys a
+cloud node for it. A paired row runs all of its arms on one machine and comparisons are
+fresh A/B runs inside one job, so no comparison needs a fixed platform. Declare a tag
+only when the artifact itself is bound to a platform, as the Native executable of
+`lab/library-lp-native.json` is, or when the measurement is about that architecture,
+CPU family or SIMD level.
 Canonical recipes pin `parallel=1`. Retain the actual iteration cgroup receipt:
 `cpus=1` and JVM `ActiveProcessorCount=1` describe the solver, while a parallel
 iteration shares its aggregate CPU/memory grant across CLI/JIT/harness processes.

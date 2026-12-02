@@ -243,6 +243,7 @@ class LabAdapterTest {
         assertEquals(202L, resources.timeoutSeconds)
         assertEquals(2, resources.cpus)
         assertEquals(LabSettings.runtimeTags(), resources.requiredTags)
+        assertEquals(emptySet(), settings.resources(compilerStaged = false).requiredTags)
     }
 
     @ParameterizedTest

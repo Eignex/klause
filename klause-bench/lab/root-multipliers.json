@@ -7,8 +7,7 @@
   "runtime": {
     "java": 25,
     "tools": ["time"],
-    "environment": {},
-    "requiredTags": ["platform:linux", "arch:x86_64"]
+    "environment": {}
   },
   "workspaceInputs": [
     ".git",

@@ -1,14 +1,11 @@
 package com.eignex.klause.simplex.basis
 
 import com.eignex.koblas.DenseVector
-import com.eignex.koblas.KoblasEngine
 import com.eignex.koblas.SparseMatrix
+import com.eignex.koblas.koblas
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-
-// Small stored columns avoid backend dispatch without widening unbounded scalar work.
-internal const val MAX_SCALAR_COLUMN_ENTRIES: Int = 8
 
 internal data class BasisSolveWork(
     val first: TriangularSolveWork,
@@ -55,6 +52,8 @@ internal class KotlinBasisSolver private constructor(
     private val solveWorkspace = BasisWorkspace(n)
     private val mapped = BasisWorkspace(n)
     private val qualityProduct = DoubleArray(n)
+    private val qualityProductVector = DenseVector.wrap(qualityProduct)
+    private val sourceColumns = ColumnViews(source)
     private var cache: BasisSolveCache? = null
     private var columns = IntArray(0)
     private var unitRows = IntArray(0)
@@ -560,13 +559,11 @@ internal class KotlinBasisSolver private constructor(
             if (unitRow >= 0) {
                 if (transpose) product[j] = solution[unitRow] else product[unitRow] += solution[j]
             } else {
-                val column = columns[j]
-                val start = sourcePointers[column]
-                val count = sourcePointers[column + 1] - start
+                val column = sourceColumns[columns[j]]
                 if (transpose) {
-                    product[j] = qualityColumnDot(solution, column, start, count)
+                    product[j] = solution.dot(column)
                 } else {
-                    addQualityColumn(solution[j], column, start, count)
+                    koblas.axpy(solution[j], column, qualityProductVector)
                 }
             }
         }
@@ -580,21 +577,6 @@ internal class KotlinBasisSolver private constructor(
             scale = max(scale, max(abs(product[i]), abs(rhs[i])))
         }
         return BasisSolveQuality(residual, residual / scale)
-    }
-
-    private fun qualityColumnDot(solution: IndexedVector, column: Int, start: Int, count: Int): Double {
-        if (count > MAX_SCALAR_COLUMN_ENTRIES) return solution.dotColumn(source, column)
-        var result = 0.0
-        for (at in start until start + count) result += sourceValues[at] * solution[sourceRows[at]]
-        return result
-    }
-
-    private fun addQualityColumn(alpha: Double, column: Int, start: Int, count: Int) {
-        if (count <= MAX_SCALAR_COLUMN_ENTRIES) {
-            for (at in start until start + count) qualityProduct[sourceRows[at]] += alpha * sourceValues[at]
-            return
-        }
-        KoblasEngine.scalar.axpy(alpha, source.columnView(column), DenseVector.wrap(qualityProduct))
     }
 
     override val factorCopy: BasisFactorCopy?

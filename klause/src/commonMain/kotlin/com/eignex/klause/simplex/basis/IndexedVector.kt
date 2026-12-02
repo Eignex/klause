@@ -2,8 +2,9 @@ package com.eignex.klause.simplex.basis
 
 import com.eignex.klause.util.SparseSlices
 import com.eignex.koblas.DenseVector
-import com.eignex.koblas.KoblasEngine
 import com.eignex.koblas.SparseMatrix
+import com.eignex.koblas.SparseVector
+import com.eignex.koblas.koblas
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -26,8 +27,7 @@ internal class IndexedVector(val size: Int) {
 
     operator fun get(i: Int): Double = values[i]
 
-    fun dotColumn(source: SparseMatrix, column: Int): Double =
-        KoblasEngine.scalar.dotColumn(source, column, denseValues)
+    fun dot(column: SparseVector): Double = koblas.dot(column, denseValues)
 
     fun nrm2(): Double {
         var squares = 0.0
