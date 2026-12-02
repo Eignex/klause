@@ -450,6 +450,9 @@ internal class Alns(
             telemetry.connectedInstalled = if (repair.installed) 1L else 0L
             telemetry.connectedScopes = repair.scopes
             telemetry.connectedWork = repair.work
+            telemetry.connectedInstallWork = repair.installWork
+            telemetry.connectedBindWork = repair.bindWork
+            telemetry.connectedLpWork = repair.lpWork
             telemetry.connectedNodes = repair.nodes
             telemetry.repairCpNodes += repair.nodes - nodesBefore
             val charged = ceil(step.work * instructionsPerWork).toLong().coerceAtMost(instructions)
@@ -798,6 +801,9 @@ internal class Alns(
         var connectedInstalled = 0L
         var connectedScopes = 0L
         var connectedWork = 0L
+        var connectedInstallWork = 0L
+        var connectedBindWork = 0L
+        var connectedLpWork = 0L
         var connectedNodes = 0L
         var connectedIncumbents = 0L
 
@@ -805,6 +811,7 @@ internal class Alns(
             bootstrapCpNodes, bootstrapLsMoves, repairCpNodes, repairLsMoves, outerAllowance,
             bootstrapCpMillis, bootstrapLsMillis, repairNanos / 1_000_000,
             connectedInstalled, connectedScopes, connectedWork, connectedNodes, connectedIncumbents,
+            connectedInstallWork, connectedBindWork, connectedLpWork,
         )
     }
 

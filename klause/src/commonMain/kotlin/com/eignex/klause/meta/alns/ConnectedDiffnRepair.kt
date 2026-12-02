@@ -47,6 +47,12 @@ internal class ConnectedDiffnRepair(
         private set
     var work = 0L
         private set
+    var installWork = 0L
+        private set
+    var bindWork = 0L
+        private set
+    var lpWork = 0L
+        private set
 
     fun advance(
         center: Sample,
@@ -93,7 +99,9 @@ internal class ConnectedDiffnRepair(
         if (!installed) {
             val before = search.work
             installed = search.prepare(this.stop, remaining)
-            pay((search.work - before).coerceAtLeast(0L))
+            val cost = (search.work - before).coerceAtLeast(0L)
+            installWork = saturatedAdd(installWork, cost)
+            pay(cost)
         }
         if (!installed || remaining == 0L || stop()) return Step(grant - remaining)
         if (!bound) {
@@ -101,7 +109,9 @@ internal class ConnectedDiffnRepair(
             val pins = scopeAssumptions ?: params.assumptions.mergedWith(assumptions).mergedWith(selected.pins)
                 .also { scopeAssumptions = it }
             val complete = search.beginExact(pins, FRAGMENT_DECISIONS, objective.evaluateExact(center), stop, remaining)
-            pay((search.work - before).coerceAtLeast(0L))
+            val cost = (search.work - before).coerceAtLeast(0L)
+            bindWork = saturatedAdd(bindWork, cost)
+            pay(cost)
             if (!complete) return Step(grant - remaining)
             bound = true
             scopes++
@@ -109,6 +119,7 @@ internal class ConnectedDiffnRepair(
         if (remaining == 0L || stop()) return Step(grant - remaining)
         val before = search.work
         val beforeNodes = search.stats.search.nodes.sum
+        val beforeLp = search.lpWork
         val beforeDecisions = decisions?.spent ?: 0L
         val bounded = minOf(remaining, params.nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
         if (bounded == 0L) return Step(grant - remaining)
@@ -119,6 +130,7 @@ internal class ConnectedDiffnRepair(
         remaining -= measured - over
         debt = saturatedAdd(debt, over)
         nodes += (search.stats.search.nodes.sum - beforeNodes).toLong()
+        lpWork = saturatedAdd(lpWork, search.lpWork - beforeLp)
         if (step.reason != null || step.sample != null) {
             bound = false
             scope = null

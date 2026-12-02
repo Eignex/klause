@@ -156,6 +156,7 @@ class BacktrackSolver internal constructor(
             private var preparationSteps = 0L
             override val stats: SolveStats get() = handle.stats
             override val work: Long get() = saturatedAdd(handle.work, preparationSteps)
+            override val lpWork: Long get() = handle.lpWork
 
             override fun prepare(cancellation: ExecutionControl, work: Long): Boolean {
                 if (!deferredPreparation) return true
