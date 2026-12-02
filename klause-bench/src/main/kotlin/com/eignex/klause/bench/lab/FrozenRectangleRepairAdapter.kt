@@ -3,6 +3,7 @@ package com.eignex.klause.bench.lab
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.backtrack.selector.IndomainRandom
 import com.eignex.klause.bench.catalog.Category
 import com.eignex.klause.bench.catalog.Expected
 import com.eignex.klause.bench.catalog.Format
@@ -110,6 +111,9 @@ private object FrozenRectangleRepair : BenchSuite {
         val p = request.parameters
         val policy = p.getValue("policy")
         require(policy in setOf("single-release", "adjacent-release", "screen-improve", "screen-target", "target-free", "target-held"))
+        p["exact-value-order"]?.let {
+            require(policy.startsWith("target-") && it in setOf("random", "compact"))
+        }
         val inputs = listOf("model", "data").map { role ->
             val identity = p.getValue("$role-sha")
             require(identity.matches(Regex("[0-9a-f]{64}")))
@@ -169,6 +173,7 @@ private object FrozenRectangleRepair : BenchSuite {
         val guard = ExecutionControl.after(p.getValue("timeout-ms").toLong().milliseconds)
         val timer = TimeSource.Monotonic.markNow()
         val seed = p.getValue("seed").toLong()
+        val exactValueOrder = p["exact-value-order"]
         if (p.getValue("policy").startsWith("screen-")) {
             val cutoff = if (p.getValue("policy") == "screen-target") p.getValue("target-score").toLong()
             else Math.subtractExact(starting, 1L)
@@ -254,9 +259,14 @@ private object FrozenRectangleRepair : BenchSuite {
             val presolveInfeasible = prepared?.presolve?.infeasible == true
             val result = if (prepared == null || presolveInfeasible || guard()) null else {
                 val recipe = BacktrackCatalog.byLabel("lp-lbtree").build(seed + index, null)
+                val valueSelector = when (exactValueOrder) {
+                    "random" -> IndomainRandom
+                    "compact" -> BacktrackCatalog.byLabel("satOptimized").build(seed + index, null).valueSelector
+                    else -> recipe.valueSelector
+                }
                 BacktrackSolver(prepared.problem.bake(guard)).minimize(
                     requireNotNull(prepared.objective),
-                    recipe.copy(nodeBudget = limit, cancellation = guard),
+                    recipe.copy(nodeBudget = limit, cancellation = guard, valueSelector = valueSelector),
                 )
             }
             offer(result?.assignment?.let { requireNotNull(prepared).reconstruct(it) }, scope, released, "trial-$index-complete")
@@ -294,6 +304,7 @@ private object FrozenRectangleRepair : BenchSuite {
             artifacts = artifacts + context.artifacts("source-check"),
             details = buildJsonObject {
                 put("policy", p.getValue("policy"))
+                exactValueOrder?.let { put("exactValueOrder", it) }
                 put("sourceModelSha256", hashes.getValue("model"))
                 put("sourceDataSha256", hashes.getValue("data"))
                 put("compiledSha256", sha256(raw))
