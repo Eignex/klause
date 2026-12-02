@@ -30,7 +30,8 @@ internal class LinearCapacitySupports(
                 terms.size !in 2..8) continue
             if (!charge(32L * terms.size, 96L * terms.size)) return
             if (terms.keys.all { it.kind == SourceCoordinate.Kind.Real }) {
-                if (terms.values.any { it > BigFraction.ZERO } && terms.values.any { it < BigFraction.ZERO }) short += row
+                val positive = terms.values.any { it > BigFraction.ZERO }
+                if (positive && terms.values.any { it < BigFraction.ZERO }) short += row
                 continue
             }
             if (terms.size != 2 || !row.rhs.isZero) continue

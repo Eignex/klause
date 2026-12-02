@@ -137,7 +137,8 @@ internal class LinearCapacityExchange private constructor(
         val lower = inherited.lower.toMutableMap()
         val upper = inherited.upper.toMutableMap()
         for (coordinate in binary) {
-            val value = if (centers[coordinate.id] != (coordinate.id in pose.changes)) BigFraction.ONE else BigFraction.ZERO
+            val flipped = coordinate.id in pose.changes
+            val value = if (centers[coordinate.id] != flipped) BigFraction.ONE else BigFraction.ZERO
             lower[coordinate] = maxOfFraction(value, lower[coordinate])
             upper[coordinate] = minOfFraction(value, upper[coordinate])
         }
@@ -165,7 +166,9 @@ internal class LinearCapacityExchange private constructor(
         }
     }
 
-    private fun scores(bound: SourceEvidence?, query: SourceProofContext, stop: ExecutionControl): Map<Int, BigFraction>? {
+    private fun scores(
+        bound: SourceEvidence?, query: SourceProofContext, stop: ExecutionControl,
+    ): Map<Int, BigFraction>? {
         if (bound?.scope != query.scope || bound.claim !is SourceClaim.Bound) return null
         val dual = (bound.derivation as? LinearPinnedObjective)?.bound as? SourceDerivation.Combination ?: return null
         val values = linkedMapOf<Int, BigFraction>()
@@ -187,7 +190,9 @@ internal class LinearCapacityExchange private constructor(
     private fun compose() {
         val localMoves = local.values.toList()
         val combinations = localMoves.flatMapIndexed { index, first ->
-            localMoves.drop(index + 1).map { second -> Local(first.changes + second.changes, first.value + second.value) }
+            localMoves.drop(index + 1).map { second ->
+                Local(first.changes + second.changes, first.value + second.value)
+            }
         }.sortedWith { left, right -> left.value.compareTo(right.value) }
         for (added in listOf(emptySet<Int>()) + opening.map { setOf(it) }) {
             for (combined in combinations) {
