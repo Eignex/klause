@@ -217,9 +217,13 @@ internal class LinearAuthorityInvocation(
             funding.grant(maxOf(SOURCE_LP_WORK_QUANTUM, work.coerceIn(0L, 150_000L) * LP_WORK_PER_NODE))
             external()?.takeUnless { it === incumbent }?.let { sample ->
                 val before = incumbentRevision
-                val completed = if (completion != null)
-                    completion.complete(context, sample, stop) else sample
-                if (completed != null && completed !== incumbent) offer(completed, external = true)
+                if (completion == null) {
+                    offer(sample, external = true)
+                } else completion.receive(context, sample, stop)?.let { reception ->
+                    if (reception.sample !== incumbent) {
+                        offer(reception.sample, external = true, receivingVerified = reception.verified)
+                    }
+                }
                 if (incumbentRevision != before) {
                     importedIncumbents++
                     importedIncumbent = incumbent
@@ -285,7 +289,7 @@ internal class LinearAuthorityInvocation(
         }
     }
 
-    private fun offer(sample: Sample, external: Boolean) {
+    private fun offer(sample: Sample, external: Boolean, receivingVerified: Boolean = false) {
         val checking = if (external) completion?.checking(stop) ?: stop else stop
         if (checking()) {
             observeExternalOffer(external, "Stopped")
@@ -298,12 +302,17 @@ internal class LinearAuthorityInvocation(
             observeExternalOffer(external, "MissingExactReals")
             return
         }
-        val checked = SourceEvidenceVerifier(context.withLinearAuthority()).verify(SourceEvidence(context.scope,
-            SourceClaim.Witness(sample), SourceDerivation.SourceWitness), checking)
-        if (checked != SourceEvidenceCheck.Checked) {
-            observeExternalOffer(external, if (checked is SourceEvidenceCheck.Rejected) "PointRejected"
-            else "PointUnavailable")
-            return
+        if (receivingVerified) {
+            val key = "numericalExternalReceivingChecksReused"
+            externalOffers[key] = (externalOffers[key] ?: 0L) + 1L
+        } else {
+            val checked = SourceEvidenceVerifier(context.withLinearAuthority()).verify(SourceEvidence(context.scope,
+                SourceClaim.Witness(sample), SourceDerivation.SourceWitness), checking)
+            if (checked != SourceEvidenceCheck.Checked) {
+                observeExternalOffer(external, if (checked is SourceEvidenceCheck.Rejected) "PointRejected"
+                else "PointUnavailable")
+                return
+            }
         }
         val exact = context.linearValue(sample, checking)
         if (exact == null) {

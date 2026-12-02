@@ -391,6 +391,19 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `completion without a source callback should reject an exact offer outside receiving pins`() {
+        val receiving = scope.copy(condition = scope.condition.bound(real, BigFraction.ZERO, true))
+        val source = SourceProofContext(receiving, setOf(real), emptyMap(), mapOf(real to BigFraction.ONE))
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
+
+        val result = LinearAuthorityInvocation(source,
+            TheoryParams(sourceIncumbentCompletion = true, sourceLpOperations = 0),
+            external = { point }, observeExternalIncumbents = true).use { it.run { _, _ -> } }
+
+        assertEquals(1L, result.stats.smt.completeSearchStages?.get("numericalExternalPointRejected"))
+    }
+
+    @Test
     fun `an accepted external incumbent should reach the retained bound consumer`() {
         val source = SourceProofContext(scope, setOf(real), mapOf(
             "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),

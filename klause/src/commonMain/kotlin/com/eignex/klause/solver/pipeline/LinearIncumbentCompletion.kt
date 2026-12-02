@@ -35,6 +35,9 @@ internal class LinearIncumbentCompletion(
     private val shared: LinearIncumbentSharing? = null,
     private val observe: (String, Long) -> Unit,
 ) : AutoCloseable {
+    // The verification covers the caller's receiving context. Publication still owns its source check.
+    class Reception(val sample: Sample, val verified: Boolean)
+
     private class Attempt(val key: LinearIncumbentSharing.Key) {
         var query: LinearAuthorityQuery? = null
         var point: List<BigFraction>? = null
@@ -51,7 +54,10 @@ internal class LinearIncumbentCompletion(
     private var exactCheck: ExactCheck? = null
     private var closed = false
 
-    fun complete(source: SourceProofContext, seed: Sample, cancellation: ExecutionControl): Sample? {
+    fun complete(source: SourceProofContext, seed: Sample, cancellation: ExecutionControl): Sample? =
+        receive(source, seed, cancellation)?.sample
+
+    fun receive(source: SourceProofContext, seed: Sample, cancellation: ExecutionControl): Reception? {
         val started = TimeSource.Monotonic.markNow()
         return try {
             completeSeed(source, seed, cancellation)
@@ -60,7 +66,7 @@ internal class LinearIncumbentCompletion(
         }
     }
 
-    private fun completeSeed(source: SourceProofContext, seed: Sample, cancellation: ExecutionControl): Sample? {
+    private fun completeSeed(source: SourceProofContext, seed: Sample, cancellation: ExecutionControl): Reception? {
         check(!closed)
         if (cancellation()) return null
         if (seed.exactReals != null) return checkedExact(source, seed, cancellation)
@@ -84,7 +90,7 @@ internal class LinearIncumbentCompletion(
         val previous = attempts.firstOrNull { it.key.matches(source, seed, originalCheck, token, budget) }
         if (previous?.finished == true) {
             observe(if (previous.checked == null) "DeclineReused" else "CheckedReused", 1L)
-            return previous.checked.takeUnless { token() }
+            return previous.checked.takeUnless { token() }?.let { Reception(it, verified = true) }
         }
         if (token()) return null
         if (previous == null && attempts.size >= MAX_ATTEMPTS) {
@@ -163,20 +169,20 @@ internal class LinearIncumbentCompletion(
         if (accepted && originalCheck != null) observe("OriginalChecked", 1L)
         observe(if (accepted) "Checked" else "Rejected", 1L)
         val point = finish(attempt, proposed.takeIf { accepted })
-        if (point != null && shared?.remember(this, attempt.key, point, budget, token) == true) {
+        if (point != null && shared?.remember(this, attempt.key, point.sample, budget, token) == true) {
             observe("SharedRetained", 1L)
         }
         return point
     }
 
-    private fun checkedExact(source: SourceProofContext, seed: Sample, cancellation: ExecutionControl): Sample? {
-        val original = originalCheck ?: return seed
+    private fun checkedExact(source: SourceProofContext, seed: Sample, cancellation: ExecutionControl): Reception? {
+        val original = originalCheck ?: return Reception(seed, verified = false)
         val checking = metered(cancellation, checking = true)
         val previous = exactCheck
         if (previous != null && previous.key.matches(source, seed, original, checking, budget)) {
             if (checking()) return null
             observe(if (previous.accepted) "ExactCheckedReused" else "ExactDeclineReused", 1L)
-            return seed.takeIf { previous.accepted }
+            return if (previous.accepted) Reception(seed, verified = true) else null
         }
         if (checking()) return null
         exactCheck = null
@@ -199,7 +205,7 @@ internal class LinearIncumbentCompletion(
         }
         observe(if (accepted) "ExactOriginalChecked" else "ExactOriginalRejected", 1L)
         if (key != null) exactCheck = ExactCheck(key, accepted)
-        return seed.takeIf { accepted }
+        return if (accepted) Reception(seed, verified = true) else null
     }
 
     private fun exactKey(source: SourceProofContext, seed: Sample,
@@ -317,7 +323,7 @@ internal class LinearIncumbentCompletion(
             override val accounting: WorkMeter get() = meter
         }
 
-    private fun finish(attempt: Attempt, point: Sample?): Sample? {
+    private fun finish(attempt: Attempt, point: Sample?): Reception? {
         attempt.checked = point
         attempt.finished = true
         attempt.query = null
@@ -325,7 +331,7 @@ internal class LinearIncumbentCompletion(
         attempt.progress.completed.clear()
         attempt.residual?.close()
         attempt.residual = null
-        return point
+        return point?.let { Reception(it, verified = true) }
     }
 
     override fun close() {

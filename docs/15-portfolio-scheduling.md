@@ -480,6 +480,9 @@ completed point is an atomic publication step charged to its active lifetime. Wh
 exact incumbent completion supplies an original-source callback, repair also checks
 each completed point's exact original feasibility and adjusted objective before
 publication; working-model or tolerance acceptance alone cannot admit it.
+Each consumer can reuse the completed offer's witness check in its receiving
+context. Reuse binds the full source, objective and pins. A forwarded exact offer
+without an attached check must pass the receiving check before admission.
 
 A numerical optimum or refutation completes the finite invocation only after its
 typed terminal verifies against the same captured working model and objective; the

@@ -194,7 +194,9 @@ internal class JointLinearRepair(
             phase, raw, completed, cutoff, candidate, disposition))
     }
 
-    private fun externalIncumbent(cutoff: BigFraction? = pending?.cutoff, allowEqual: Boolean = false): Sample? {
+    private inline fun externalIncumbent(
+        cutoff: BigFraction? = pending?.cutoff, allowEqual: Boolean = false, onReceivingCheck: () -> Unit = {},
+    ): Sample? {
         val offered = external() ?: return null
         val raw = if (completion != null && offered.exactReals != null && cutoff != null)
             objectiveValue(offered) else comparisonValue(offered)
@@ -203,15 +205,18 @@ internal class JointLinearRepair(
             compare("external", "not-improving", raw = raw, cutoff = cutoff)
             return null
         }
-        val completed = if (completion != null)
-            completion.complete(source, offered, stop) else offered
+        val completed = if (completion == null) offered else completion.receive(source, offered, stop)?.let {
+            if (it.verified) onReceivingCheck()
+            it.sample
+        }
         compare("external", if (completed == null) "completion-unavailable" else "available",
             raw = raw, completed = completed?.let(::comparisonValue), cutoff = cutoff)
         return completed
     }
 
     private fun checkedExternalCenter(cutoff: BigFraction? = null, allowEqual: Boolean = false): CheckedCenter? {
-        val sample = externalIncumbent(cutoff, allowEqual) ?: return null
+        var receivingVerified = false
+        val sample = externalIncumbent(cutoff, allowEqual) { receivingVerified = true } ?: return null
         if (completion != null) {
             budget.observe(boundCertification = 1L + model.numBoolVars + model.numIntVars + model.numRealVars)
             if (completion.checking(stop)()) return null
@@ -227,11 +232,16 @@ internal class JointLinearRepair(
             return null
         }
         val checking = completion?.checking(stop) ?: stop
-        val checked = SourceEvidenceVerifier(source.withLinearAuthority()).verify(
-            SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness), checking)
-        if (checked != SourceEvidenceCheck.Checked) {
-            observeExternal(if (checked is SourceEvidenceCheck.Rejected) "PointRejected" else "PointUnavailable")
-            return null
+        if (receivingVerified) {
+            if (checking()) return null
+            observe("jointRepairExternalReceivingChecksReused")
+        } else {
+            val checked = SourceEvidenceVerifier(source.withLinearAuthority()).verify(
+                SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness), checking)
+            if (checked != SourceEvidenceCheck.Checked) {
+                observeExternal(if (checked is SourceEvidenceCheck.Rejected) "PointRejected" else "PointUnavailable")
+                return null
+            }
         }
         compare("center", "checked", completed = value, cutoff = cutoff)
         selection?.clearRefutation()
