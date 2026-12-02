@@ -108,6 +108,7 @@ internal class JointLinearRepair(
     private var rankedProbeAttempted = false
     private var mixedResidualEnabled = false
     private var mixedResidualAttempted = false
+    private var mixedResidualWitness: Sample? = null
     private var relaxationProposal: ExactNeighborhoodCondition? = null
     private var retainedProposal: ExactNeighborhoodCondition? = null
     private var publishedQueryIncumbent: Sample? = null
@@ -291,6 +292,7 @@ internal class JointLinearRepair(
 
     fun search(
         adaptive: Boolean, seed: Long = params.randomSeed, sourceInputPass: Boolean = sourceIntegers != null,
+        mixedResidualProofOnly: Boolean = false,
     ): ExactNeighborhood {
         var focusedCutoff: BigFraction? = null
         var focusedRemaining = 0
@@ -307,6 +309,9 @@ internal class JointLinearRepair(
             rootCoordinateCount = model.numIntVars,
             completionExhausted = { exhausted },
             centerPreparationPending = { rootPreparationPending },
+            publishIncumbent = if (mixedResidualEnabled) {
+                { sample -> !mixedResidualProofOnly || sample !== mixedResidualWitness }
+            } else null,
             continuePausedCompletion = {
                 val proposal = checkedProposal
                 val carries = proposal != null && (proposal.condition === rankedProbe?.condition ||
@@ -928,23 +933,60 @@ internal class JointLinearRepair(
         if (token()) return null
         mixedResidualAttempted = true
         observe("jointRepairMixedResidualAttempts")
+        traceMixedOpening(condition, checked.sample, cutoff)
         val beforeWork = funding.spent
         val beforeAllocation = funding.allocated
-        val result = JointMixedResidual.improve(source, condition, checked.sample, cutoff, budget, token, originalCheck)
+        val result = JointMixedResidual.improve(source, condition, checked.sample, cutoff, budget, token) {
+                sample, value, checkStop ->
+            val checkWork = funding.spent
+            val checkAllocation = funding.allocated
+            val accepted = originalCheck(sample, value, checkStop)
+            stages["jointRepairMixedResidualOriginalCheckWork"] = funding.spent - checkWork
+            stages["jointRepairMixedResidualOriginalCheckAllocation"] = funding.allocated - checkAllocation
+            observe(if (accepted) "jointRepairMixedResidualOriginalChecked" else "jointRepairMixedResidualOriginalDeclined")
+            accepted
+        }
         stages["jointRepairMixedResidualWork"] = funding.spent - beforeWork
         stages["jointRepairMixedResidualAllocation"] = funding.allocated - beforeAllocation
         stages["jointRepairMixedResidualVisited"] = result.visited
         observe("jointRepairMixedResidual${result.status}")
         val sample = result.sample ?: return null
         val value = requireNotNull(result.value)
+        if (onComparison != null) {
+            onComparison.invoke(JointRepairComparison(conditionSequence, "mixed-proof", cutoff = cutoff,
+                candidateValue = value, disposition = traceMixedPoint(sample)))
+        }
         if (token()) return null
         compare("discovery", "checked-mixed-residual", cutoff = cutoff, candidate = value)
         observe("jointRepairCheckedIncumbents")
         retire()
+        mixedResidualWitness = sample
         anchor = sample
         selection?.clearRefutation()
         refutedConditions.clear()
         return JointRepairAttempt(ExactNeighborhoodResult.Witness(sample), feasiblePoint = sample)
+    }
+
+    private fun traceMixedOpening(condition: ExactNeighborhoodCondition, sample: Sample, cutoff: BigFraction) {
+        if (onComparison == null) return
+        val ordered = buildString {
+            append("grant=").append(funding.availableWork)
+            append(";work=").append(funding.remainingWork)
+            append(";allocation=").append(funding.remainingAllocation)
+            append(";operations=").append(params.sourceLpOperations - budget.operations)
+            append(";boolPins=").append(condition.bools.entries.joinToString(","))
+            append(";lower=").append(condition.lower.entries.joinToString(","))
+            append(";upper=").append(condition.upper.entries.joinToString(","))
+            append(';').append(traceMixedPoint(sample))
+        }
+        onComparison.invoke(JointRepairComparison(conditionSequence, "mixed-opening", cutoff = cutoff,
+            disposition = ordered))
+    }
+
+    private fun traceMixedPoint(sample: Sample): String = buildString {
+        append("bools=").append(sample.bools.joinToString(","))
+        append(";ints=").append((0 until sample.numIntVars).joinToString(",") { sample.exactIntValue(it).toString() })
+        append(";reals=").append(sample.exactReals?.joinToString(",") ?: "inexact")
     }
 
     private fun advanceRankedProbe(

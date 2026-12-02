@@ -24,6 +24,7 @@ internal class FiniteCompanionControls(
     val capacityBranchGuidance: Boolean = false,
     val jointCapacityPoses: Boolean = false,
     val jointMixedResidual: Boolean = false,
+    val jointMixedResidualProofOnly: Boolean = false,
 )
 
 // Admission, construction, arm order, preparation telemetry and scheduler shares of the companions; the finite
@@ -56,7 +57,8 @@ internal class FiniteCompanionArms private constructor(
         val additional = companions?.factories(plan, finite.size, gap = gap,
             capacityBranchGuidance = controls.capacityBranchGuidance,
             jointCapacityPoses = controls.jointCapacityPoses,
-            jointMixedResidual = controls.jointMixedResidual).orEmpty()
+            jointMixedResidual = controls.jointMixedResidual,
+            jointMixedResidualProofOnly = controls.jointMixedResidualProofOnly).orEmpty()
         return additional.take(1) + finite + additional.drop(1)
     }
 
