@@ -27,6 +27,8 @@ internal class ArithmeticLearningTrace(
     var captureFirstInteger = false
     var captureFirstPb = false
     var captureFirstIntegerAttachment = false
+    var portfolioSegment: Long? = null
+    private var recordedFirstPortfolioConsumer = false
     private var capturedIntegerAttachment = false
     val payloadTermLimit: Int get() = if (captureFirstPb) minOf(1024, maxWords / 6) else 64
     var collectDeclines = false
@@ -298,6 +300,7 @@ internal class ArithmeticLearningTrace(
         record("$kind.stored", id.toLong(), factorId.toLong())
         if (!truncated && kind == "integer" && captureFirstInteger) {
             focusedIntegerId = id
+            portfolioSegment?.let { record("attachment.portfolio-store-segment", it, id.toLong()) }
             pendingPick = true
         } else if (!truncated && kind == "pb" && captureFirstPb) {
             focusedPbId = id
@@ -308,6 +311,12 @@ internal class ArithmeticLearningTrace(
     fun pin(factorId: Int, variable: Int, bound: Long, kind: String, level: Int) {
         if (!accepting) return
         val id = storedIds[factorId] ?: return
+        if (id == focusedIntegerId && !recordedFirstPortfolioConsumer) {
+            portfolioSegment?.let {
+                record("attachment.portfolio-first-consumer-segment", it, id.toLong())
+                recordedFirstPortfolioConsumer = true
+            }
+        }
         record("consumer.$kind", id.toLong(), factorId.toLong(), variable.toLong(), bound, level.toLong())
         pendingPick = true
     }
