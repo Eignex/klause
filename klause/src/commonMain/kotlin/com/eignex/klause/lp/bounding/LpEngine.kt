@@ -1233,6 +1233,11 @@ internal class LpEngine(
         return root === propagator.componentOwnerIdentity && !hasComponentHintIncumbent()
     }
 
+    private fun emptyScopeCharge(componentOwner: Any?, width: Long): Long =
+        if (initialRootOverdrawn && !initialRootHasBasis && componentOwner != null &&
+            componentOwner === initialComponentOwner && hasComponentHintIncumbent()
+        ) 1L else width
+
     private fun recordInitialNodeConsultation(depth: Int, outcome: LpNodeOutcome) {
         if (initialNodeConsulted || pendingSolveOps <= 0L) return
         initialNodeConsulted = true
@@ -1525,6 +1530,7 @@ internal class LpEngine(
     internal val propagator = LpPropagator(
         cpAdapter,
         onEdit = { noteNodeOverhead(it * LpNodeOverhead.EDIT) },
+        emptyScopeCharge = ::emptyScopeCharge,
         effort = {
             LpEffortProfile(
                 iterations = nodePivotBudget(),

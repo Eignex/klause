@@ -331,6 +331,9 @@ explanations cite the selected bound witnesses and all contributing row premises
 every learned literal is false at the conflict and implied by the cited antecedents.
 An advance through empty LP scopes retains a rollback mark and allowance charge
 for each level. The ordinary owner adopts numerical state once at the destination.
+After the first incumbent, an unchanged retained owner whose initial root
+exhausted shared credit without a reusable basis charges one unit for each
+additional empty rollback mark.
 Popping a scope removes witness premises for the discarded assertion suffix.
 A structural remap reconciles the premises against the remaining assertions.
 One integer or disjunction leaf cannot refute its sibling branches.

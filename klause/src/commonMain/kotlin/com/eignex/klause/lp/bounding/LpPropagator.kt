@@ -101,6 +101,7 @@ internal class LpPropagator(
     private val queryWorkAllowance: () -> Long? = { null },
     private var onPreparation: ((LpSolveMetrics) -> Unit)? = null,
     private val continuationAllowance: () -> Long? = { null },
+    private val emptyScopeCharge: (componentOwner: Any?, width: Long) -> Long = { _, width -> width },
 ) : SearchComponent,
     SearchBrancher,
     SearchBranchProposal,
@@ -249,7 +250,11 @@ internal class LpPropagator(
         }
         if (current.state.depth < depth) {
             val width = current.state.model.numVars.toLong()
-            if (!current.pushToDepth(depth, token) { onEdit(width) }) return invalidate()
+            val markWork = emptyScopeCharge(current.componentOwnerIdentity, width)
+            val advanced = current.pushToDepth(depth, token) { requiresSnapshot ->
+                onEdit(if (requiresSnapshot) width else markWork)
+            }
+            if (!advanced) return invalidate()
         }
         return true
     }
