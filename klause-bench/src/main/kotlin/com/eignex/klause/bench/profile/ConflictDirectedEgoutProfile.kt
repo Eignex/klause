@@ -82,12 +82,14 @@ internal object ConflictDirectedEgoutProfile {
         BinaryCandidates("binary-candidates"),
         DiversifiedCandidates("diversified-candidates"),
         LinkedCapacities("capacity-projection"),
-        ForcedSupport("forced-move-support");
+        ForcedSupport("forced-move-support"),
+        AdaptiveDive("adaptive-source-dive");
 
         val ranksObjective: Boolean get() = this == Predicted || seedsProjection
-        val seedsProjection: Boolean get() = this == SeededPrediction || searchesBinary || this == ForcedSupport
+        val seedsProjection: Boolean get() = this == SeededPrediction || searchesBinary || exploresSource
         val searchesBinary: Boolean get() = this == BinaryCandidates || diversifies
         val diversifies: Boolean get() = this == DiversifiedCandidates || this == LinkedCapacities
+        val exploresSource: Boolean get() = this == ForcedSupport || this == AdaptiveDive
     }
 
     @JvmStatic
@@ -102,6 +104,7 @@ internal object ConflictDirectedEgoutProfile {
             "diversified-candidates" -> listOf(Strategy.BinaryCandidates, Strategy.DiversifiedCandidates)
             "capacity-projection" -> listOf(Strategy.DiversifiedCandidates, Strategy.LinkedCapacities)
             "forced-move-support" -> listOf(Strategy.LinkedCapacities, Strategy.ForcedSupport)
+            "adaptive-source-dive" -> listOf(Strategy.ForcedSupport, Strategy.AdaptiveDive)
             else -> error("unknown replay strategy")
         }
         configureLabPaths()
@@ -224,7 +227,7 @@ internal object ConflictDirectedEgoutProfile {
             val started = System.nanoTime()
             funding.grant(funding.remainingWork)
             if (strategy.seedsProjection) {
-                val linkCapacities = strategy == Strategy.LinkedCapacities || strategy == Strategy.ForcedSupport
+                val linkCapacities = strategy == Strategy.LinkedCapacities || strategy.exploresSource
                 val projected = InitialBinaryProjection(target, checking, ::chargePreparation)
                     .project(linkCapacities)
                 for ((name, row) in projected) {
@@ -300,8 +303,9 @@ internal object ConflictDirectedEgoutProfile {
                 }
                 poseReceipts += "$pose:checked-projection:$certificate:${cut.supportSize}"
                 nextRows["feedback/$round"] = SourcePremise(cut)
-                if (strategy == Strategy.ForcedSupport) {
-                    exploreForcedSupport(authority, cut)
+                if (strategy.exploresSource) {
+                    if (strategy == Strategy.ForcedSupport) exploreForcedSupport(authority, cut)
+                    else exploreAdaptiveDive(authority, cut)
                     return
                 }
                 if (round + 1 == maximum || checking()) return
@@ -324,12 +328,11 @@ internal object ConflictDirectedEgoutProfile {
             }
         }
 
-        private fun exploreForcedSupport(authority: LinearAuthority, cut: SourceInequality) {
-            disposition = "forced-support-exhausted"
-            if (!spendPreparation(32L * binary.size, 128L * binary.size)) return
+        private fun forcedRoots(cut: SourceInequality): List<SourceCoordinate> {
+            if (!spendPreparation(32L * binary.size, 128L * binary.size)) return emptyList()
             val coefficients = cut.coefficients
             val singletonRows = nextRows.values.map { it.inequality }.filter { it.supportSize == 1 }
-            val roots = binary.mapNotNull { coordinate ->
+            return binary.mapNotNull { coordinate ->
                 val possible = fixedValue(CENTER[coordinate.id] == '0')
                 val weight = coefficients[coordinate] ?: return@mapNotNull null
                 val gain = if (possible == BigFraction.ONE) weight else weight.negated()
@@ -337,8 +340,12 @@ internal object ConflictDirectedEgoutProfile {
                     row.coefficients[coordinate]?.let { it * possible <= row.rhs } ?: true
                 }
                 (coordinate to gain).takeIf { gain < BigFraction.ZERO && permitted }
-            }.sortedWith { left, right -> left.second.compareTo(right.second) }.take(4)
-            for ((root, _) in roots) {
+            }.sortedWith { left, right -> left.second.compareTo(right.second) }.take(4).map { it.first }
+        }
+
+        private fun exploreForcedSupport(authority: LinearAuthority, cut: SourceInequality) {
+            disposition = "forced-support-exhausted"
+            for (root in forcedRoots(cut)) {
                 if (checking()) return
                 val forced = fixedValue(CENTER[root.id] == '0')
                 val exploratory = target.atScope(target.scope.copy(
@@ -373,6 +380,49 @@ internal object ConflictDirectedEgoutProfile {
                     accept(conditioned, it)
                     return
                 }
+            }
+        }
+
+        private class Dive(val root: SourceCoordinate, val pins: Map<SourceCoordinate, BigFraction>)
+
+        private fun exploreAdaptiveDive(authority: LinearAuthority, cut: SourceInequality) {
+            disposition = "adaptive-dive-exhausted"
+            val preferred = ArrayDeque(forcedRoots(cut).map { root ->
+                Dive(root, mapOf(root to fixedValue(CENTER[root.id] == '0')))
+            })
+            val alternatives = ArrayDeque<Dive>()
+            repeat(24) {
+                if (checking()) return
+                val dive = preferred.removeFirstOrNull() ?: alternatives.removeFirstOrNull() ?: return
+                val query = target.atScope(target.scope.copy(
+                    condition = SourceCondition(lower = dive.pins, upper = dive.pins),
+                ))
+                val result = checkPose(authority, query)
+                val label = "root/${dive.root.id}/decisions/${dive.pins.size}"
+                result.incumbent?.let { sample ->
+                    poseReceipts += "$label:witness"
+                    accept(query, sample)
+                    if (witness != null) return
+                }
+                if (dive.pins.size == 8 || result.evidence?.claim == SourceClaim.Refutation) {
+                    poseReceipts += "$label:${if (dive.pins.size == 8) "depth-limit" else "refutation"}"
+                    return@repeat
+                }
+                if (!spendPreparation(32L * binary.size, 128L * binary.size)) return
+                val choice = result.fractional.asSequence()
+                    .filter { (coordinate, _) -> coordinate in binary && coordinate !in dive.pins }
+                    .map { (coordinate, value) -> coordinate to value.toDouble() }
+                    .filter { (_, value) -> value.isFinite() && value in 0.0..1.0 }
+                    .maxByOrNull { (coordinate, value) -> kotlin.math.abs(value - CENTER[coordinate.id].digitToInt()) }
+                if (choice == null) {
+                    poseReceipts += "$label:no-fractional-point"
+                    return@repeat
+                }
+                val (coordinate, value) = choice
+                val roundingUp = value >= 0.5
+                poseReceipts += "$label:split:${coordinate.id}:${if (roundingUp) 1 else 0}"
+                preferred.addLast(Dive(dive.root, dive.pins + (coordinate to fixedValue(roundingUp))))
+                alternatives.addLast(Dive(dive.root, dive.pins + (coordinate to fixedValue(!roundingUp))))
             }
         }
 
