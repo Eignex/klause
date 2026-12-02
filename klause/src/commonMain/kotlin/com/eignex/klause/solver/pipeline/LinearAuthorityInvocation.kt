@@ -77,6 +77,7 @@ internal class LinearAuthorityInvocation(
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     private val capacityBranchGuidance: Boolean = false,
+    private val shareCapacityTopology: Boolean = false,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -308,7 +309,7 @@ internal class LinearAuthorityInvocation(
             val center = BooleanArray(seed.numIntVars) { seed.exactIntValue(it) == BIG_ONE }
             val guidance = repairGuidance
             val graph = LinearCapacitySupports(context, center, checking, ::chargeCapacityPreparation,
-                shareTopology = guidance != null && guidance.findCapacity(context) == null)
+                shareTopology = shareCapacityTopology && guidance != null && guidance.findCapacity(context) == null)
             if (graph.captured && !checking()) {
                 capacityBranchSupports = graph
                 graph.captureTopology()?.let { guidance?.rememberCapacity(context, it) }

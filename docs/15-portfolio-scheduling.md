@@ -598,7 +598,8 @@ binary-controlled capacity to an inactive one. The frontier prefers at most two
 linked closures on any path and retains both sides of each exact split. Graph
 capture uses the worker's existing grant, and points found on these paths pass the
 ordinary source publication checks.
-Joint repair can use the same paid capacity links for the matching source.
+With `source-joint-capacity-poses=true` as well, Joint repair can use the same
+paid capacity links for the matching source.
 From a checked center it ranks linked exchanges by the fixed part of the affine
 source objective and consults a bounded sequence of fully pinned poses with
 continuous recourse before the agreement query. A paid pause retains its current
