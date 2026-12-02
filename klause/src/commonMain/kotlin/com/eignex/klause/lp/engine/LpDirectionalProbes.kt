@@ -99,7 +99,9 @@ internal data class LpProbeParentValues(
     val captureWork: Long,
 )
 
-internal class LpProbeCheckpointReceipt(val outcome: String, val work: Long)
+internal class LpProbeCheckpointReceipt(
+    val outcome: String, val work: Long, val integerTrace: IntegerCheckpointTrace? = null,
+)
 
 internal data class LpProbeMetrics(
     val preparationWork: Long,
@@ -497,9 +499,11 @@ internal class LpDirectionalProbes(
         ), budget)
         val objective = checkNotNull(child.exactState).model.objective
         val fixed = if (objective.fixedCheckpointUnits) {
-            val checked = certifyLpIntegerBoundOnly(child, duals, allowance.limits, token, allowMixed = true)
+            val trace = IntegerCheckpointTrace()
+            val checked = certifyLpIntegerBoundOnly(child, duals, allowance.limits, token, allowMixed = true,
+                checkpointTrace = trace)
             allowance.gain(objective, checked, parentObjective, token).also {
-                budget.fixedPointCheckpoint = it.receipt
+                budget.fixedPointCheckpoint = LpProbeCheckpointReceipt(it.receipt.outcome, it.receipt.work, trace)
             }.gain
         } else null
         val gain = fixed ?: if (allowance.limits.maxWork > 0L && allowance.limits.maxAllocation > 0L && !token()) {

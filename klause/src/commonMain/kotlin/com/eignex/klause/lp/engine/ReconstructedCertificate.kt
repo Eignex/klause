@@ -923,12 +923,13 @@ internal fun certifyLpIntegerBoundOnly(
     observer: LpCertificationObserver? = null,
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
     allowMixed: Boolean = false,
+    checkpointTrace: IntegerCheckpointTrace? = null,
 ): ReconstructedCertificate {
     val observation = observer?.takeUnless { it is LpClaimObservation }?.let {
         LpClaimObservation(LpClaim.BOUND, it)
     }
     val checked = certifyLpIntegerBoundWithin(model, duals, limits, cancellation, observation ?: observer,
-        policy, allowMixed)
+        policy, allowMixed, checkpointTrace)
     observation?.finish(CertifiedLpResult(null, checked.bound, null, null, null,
         false, { null }, reconstruction = checked.metrics))
     return checked
@@ -969,6 +970,7 @@ private fun certifyLpIntegerBoundWithin(
     observer: LpCertificationObserver?,
     policy: LpCertificationPolicy,
     allowMixed: Boolean,
+    checkpointTrace: IntegerCheckpointTrace?,
 ): ReconstructedCertificate {
     val timer = LpPhaseTimer(observer, LpSolvePhase.BOUND_CERTIFICATE)
     val meter = ReconstructionMeter(limits, cancellation)
@@ -978,7 +980,11 @@ private fun certifyLpIntegerBoundWithin(
         admitIntegerBoundInput(model, duals, meter, allowMixed)
         meter.phase = ReconstructionPhase.DUAL
         meter.dualChecks++
-        val certificate = integerCertifyUnchecked(model, duals, DEFAULT_SCALE_BITS, allowMixed) { meter.step(4L) }
+        if (checkpointTrace != null) checkpointTrace.paidWork = meter.spentWork
+        val certificate = integerCertifyUnchecked(model, duals, DEFAULT_SCALE_BITS, allowMixed, checkpointTrace) {
+            meter.step(4L)
+            if (checkpointTrace != null) checkpointTrace.paidWork = meter.spentWork
+        }
         if (certificate == null) {
             decline = ReconstructionDecline.CANDIDATE
         } else {

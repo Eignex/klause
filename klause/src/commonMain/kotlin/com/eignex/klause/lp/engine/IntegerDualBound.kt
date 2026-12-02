@@ -226,21 +226,41 @@ internal fun integerCertify(
     }
 }
 
+internal class IntegerCheckpointTrace {
+    var paidWork = 0L
+    var roundingStart = 0L
+    var repairStart = 0L
+    var rhsStart = 0L
+    var columnsStart = 0L
+    var resultStart = 0L
+    var readRhsRows = 0L
+    var nonzeroRhsMultipliers = 0L
+}
+
 internal fun integerCertifyUnchecked(
     model: LpModel, y: DoubleArray, scaleBits: Int, allowMixed: Boolean = false,
+    checkpointTrace: IntegerCheckpointTrace? = null,
     scan: (() -> Unit)? = null,
 ): IntegerCertificate? {
     val integers = IntegerLpView.create(model) ?: return null
+    if (checkpointTrace != null) checkpointTrace.roundingStart = checkpointTrace.paidWork
     val rd = roundDuals(model, y, scaleBits, scan) ?: return null
     val m = model.m
     val n = model.n
     val scale = rd.scale
+    if (checkpointTrace != null) checkpointTrace.repairStart = checkpointTrace.paidWork
     val mult = repairedMultipliers(integers, rd.mult, scale, scan) ?: return null
+    if (checkpointTrace != null) checkpointTrace.rhsStart = checkpointTrace.paidWork
     val acc = Int128() // N = 2ᵏ · (objective − objConstant), accumulated exactly
     for (i in 0 until m) {
         scan?.invoke()
+        if (checkpointTrace != null) {
+            checkpointTrace.readRhsRows++
+            if (mult[i] != 0L) checkpointTrace.nonzeroRhsMultipliers++
+        }
         acc.addProduct(mult[i], integers.rhs(i) ?: return null)
     }
+    if (checkpointTrace != null) checkpointTrace.columnsStart = checkpointTrace.paidWork
     val reduced = LongArray(model.numVars)
     val dAcc = Int128() // scaled reduced cost Dⱼ = 2ᵏ·cⱼ − Σᵢ mᵢ·Aᵢⱼ, reused per column
     val dot = Int128()
@@ -267,6 +287,7 @@ internal fun integerCertifyUnchecked(
             acc.addProduct(dj, integers.upper(j) ?: return null)
         }
     }
+    if (checkpointTrace != null) checkpointTrace.resultStart = checkpointTrace.paidWork
     // Re-add the lower-bound-shift constant the relaxation folded out (`c·lo`), scaled by 2ᵏ.
     acc.addProduct(integers.constant() ?: return null, scale)
     if (acc.overflow) return null

@@ -587,7 +587,18 @@ internal class LinearReliabilityBranching(
         }
         record(prefix + "CheckpointTarget", metrics.checkpointTarget)
         if (metrics.checkpointWork > 0) record(prefix + "CheckpointWork", metrics.checkpointWork)
-        metrics.fixedPointCheckpoint?.let { record(prefix + "FixedPointCheckpoint" + it.outcome, it.work) }
+        metrics.fixedPointCheckpoint?.let {
+            record(prefix + "FixedPointCheckpoint" + it.outcome, it.work)
+            it.integerTrace?.let { trace ->
+                record(prefix + "CheckpointRoundingStart", trace.roundingStart)
+                record(prefix + "CheckpointRepairStart", trace.repairStart)
+                record(prefix + "CheckpointRhsStart", trace.rhsStart)
+                record(prefix + "CheckpointColumnsStart", trace.columnsStart)
+                record(prefix + "CheckpointResultStart", trace.resultStart)
+                record(prefix + "CheckpointReadRhsRows", trace.readRhsRows)
+                record(prefix + "CheckpointNonzeroRhsMultipliers", trace.nonzeroRhsMultipliers)
+            }
+        }
         metrics.rationalCheckpoint?.let { record(prefix + "RationalCheckpoint" + it.outcome, it.work) }
         metrics.decline?.let { record(prefix + "Declined" + it.name, 1L) }
     }
