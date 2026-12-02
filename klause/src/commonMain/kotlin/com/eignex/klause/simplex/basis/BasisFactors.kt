@@ -208,7 +208,7 @@ private class LuConstruction(
     private val rows = Array(n) { IntHashSet() }
     private val rowBuckets = LuCountBuckets(n)
     private val columnBuckets = LuCountBuckets(n)
-    private val columnMax = DoubleArray(n)
+    private val columnMax = DoubleArray(n) { -1.0 }
     private val rowOrder = IntArray(n)
     private val columnOrder = IntArray(n)
     private val lower = LuEntries()
@@ -313,7 +313,6 @@ private class LuConstruction(
                 }
             }
             if (storageStopped || !permitted()) return false
-            refreshMaximum(j)
         }
         for (i in n - 1 downTo 0) {
             rowBuckets.move(i, rows[i].size)
@@ -343,8 +342,12 @@ private class LuConstruction(
     private fun acceptable(row: Int, column: Int): Boolean {
         candidates++
         val magnitude = abs(columns[column].getOrDefault(row, 0.0))
-        return magnitude > 0.0 && magnitude >= policy.absoluteTolerance &&
-            magnitude >= policy.relativeThreshold * columnMax[column]
+        if (!(magnitude > 0.0 && magnitude >= policy.absoluteTolerance)) return false
+        if (columns[column].size == 1) return true
+        val cached = columnMax[column]
+        if (cached >= 0.0) return magnitude >= policy.relativeThreshold * cached
+        if (!permitted()) return false
+        return magnitude >= policy.relativeThreshold * columnMaximum(column, stageColumn(column))
     }
 
     // Markowitz pivot selection with threshold pivoting: minimise (r - 1)(c - 1) over a bounded search of the
@@ -382,7 +385,7 @@ private class LuConstruction(
                 val entries = stageColumn(j)
                 val eligible = SparseSlices.pivotCandidatePositions(
                     stagedRows, 0, stagedValues, 0, entries, activeRows,
-                    columnMax[j], policy.absoluteTolerance, policy.relativeThreshold,
+                    columnMaximum(j, entries), policy.absoluteTolerance, policy.relativeThreshold,
                     candidatePositions, 0,
                 )
                 candidates = saturatedAdd(candidates, entries.toLong())
@@ -425,7 +428,8 @@ private class LuConstruction(
             if (column == j) continue
             if (!schurUpdate(column, top, affectedRowCount)) return false
             columnBuckets.move(column, columns[column].size)
-            refreshMaximum(column)
+            // Singleton elimination can retire several entries before any pivot tests this column.
+            columnMax[column] = -1.0
         }
         detachPivotColumn(j, affectedRowCount)
         columns[j].clear()
@@ -496,10 +500,11 @@ private class LuConstruction(
         }
     }
 
-    private fun refreshMaximum(column: Int) {
-        val entries = stageColumn(column)
+    private fun columnMaximum(column: Int, entries: Int): Double {
+        val cached = columnMax[column]
+        if (cached >= 0.0) return cached
         maximumEntries = saturatedAdd(maximumEntries, entries.toLong())
-        columnMax[column] = SparseSlices.activeColumnMaxAbs(
+        val computed = SparseSlices.activeColumnMaxAbs(
             stagedRows,
             0,
             stagedValues,
@@ -507,6 +512,8 @@ private class LuConstruction(
             entries,
             activeRows,
         )
+        columnMax[column] = computed
+        return computed
     }
 
     private fun stageColumn(column: Int): Int {
