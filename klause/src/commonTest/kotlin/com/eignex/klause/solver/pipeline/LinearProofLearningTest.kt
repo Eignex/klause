@@ -166,6 +166,26 @@ class LinearProofLearningTest {
     }
 
     @Test
+    fun `a refutation with two numeric premises should keep its additional guard`() {
+        val other = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
+        val local = SourceProofContext(scope, setOf(x, y, other, guard), mapOf(
+            "sum" to SourcePremise(SourceInequality(mapOf(x to one, y to one), zero), mapOf(0 to true)),
+        ))
+        val policy = learning(local, wholeRegionsOnly = true)
+        val whole = scope.condition.bound(x, one, upper = false).bound(y, zero, upper = false)
+        val original = whole.pin(0, true).bound(other, one, upper = false)
+        val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(one, SourceDerivation.Premise("sum")),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(x, upper = false)),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(y, upper = false)),
+        )))
+        policy.retain(SourceEvidence(scope.copy(condition = original), SourceClaim.Refutation, proof))
+
+        assertNull(policy.find(whole) { null })
+        assertNotNull(policy.find(whole.pin(0, true)) { null })
+    }
+
+    @Test
     fun `a deferred unit should check its source only when requested`() {
         val local = SourceProofContext(scope, setOf(x, y), mapOf(
             "lower" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
