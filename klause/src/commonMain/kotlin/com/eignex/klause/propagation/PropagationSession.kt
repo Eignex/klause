@@ -1001,8 +1001,10 @@ class PropagationSession private constructor(
         lbd: Int,
         captureAttachment: Boolean = false,
         reportBase: Int = state.undoTop,
+        fireOnAttachment: Boolean = true,
     ): PropagationResult =
-        registerAndPropagate(base = reportBase, attachmentStage = if (captureAttachment) "row" else null) {
+        registerAndPropagate(base = reportBase, attachmentStage = if (captureAttachment) "row" else null,
+            fireOnAttachment = fireOnAttachment) {
             val before = state.work
             try {
                 state.addLearnedIntegerRow(row, lbd)
@@ -1025,7 +1027,8 @@ class PropagationSession private constructor(
                 firstIntegerPublication = false
                 val result = publishFallback()
                 if (result is PropagationResult.Unsat || fixpointCancelled) return result
-                return addLearnedIntegerRow(learned.row, learned.lbd, capture, reportBase = publicationBase)
+                return addLearnedIntegerRow(learned.row, learned.lbd, capture,
+                    reportBase = publicationBase, fireOnAttachment = false)
             }
             val result = addLearnedIntegerRow(learned.row, learned.lbd, capture)
             if (result is PropagationResult.Unsat || fixpointCancelled) return result
@@ -1060,6 +1063,7 @@ class PropagationSession private constructor(
     private inline fun registerAndPropagate(
         base: Int,
         attachmentStage: String? = null,
+        fireOnAttachment: Boolean = true,
         register: () -> Int,
     ): PropagationResult {
         bakedUnsat?.let { return it }
@@ -1075,7 +1079,9 @@ class PropagationSession private constructor(
             else if (it.admissionFamilies != 0) it.note(it.admissionFamilies, FactorAttribution.Metric.Learned)
         }
         val propagationBase = if (attachmentStage != null) state.undoTop else 0
-        val conflict = state.runToFixpoint(allFactors = false, initialFactor = newFid, cancellation = cancellation)
+        val initialFactor = if (fireOnAttachment) newFid else -1
+        val conflict = state.runToFixpoint(allFactors = false, initialFactor = initialFactor,
+            cancellation = cancellation)
         if (attachmentStage != null) {
             state.arithmeticLearningTrace?.attachmentStage(
                 state, propagationBase, newFid, conflict != null, attachmentStage,
