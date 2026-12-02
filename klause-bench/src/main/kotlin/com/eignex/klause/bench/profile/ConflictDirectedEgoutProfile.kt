@@ -74,8 +74,13 @@ internal object ConflictDirectedEgoutProfile {
     private val aspiration = BigFraction.of(bigIntOf(5105731590215866269L), bigIntOf(8796093022208000L))
 
     private enum class Strategy(val label: String) {
-        Traversal("full-radius"), Refutation("conflict-directed"),
-        Nearest("bound-directed"), Predicted("predicted-objective"),
+        Traversal("full-radius"),
+        Refutation("conflict-directed"),
+        Nearest("bound-directed"),
+        Predicted("predicted-objective"),
+        SeededPrediction("initial-binary-projection");
+
+        val ranksObjective: Boolean get() = this == Predicted || this == SeededPrediction
     }
 
     @JvmStatic
@@ -85,6 +90,7 @@ internal object ConflictDirectedEgoutProfile {
             null -> listOf(Strategy.Traversal, Strategy.Refutation)
             "objective-bound" -> listOf(Strategy.Traversal, Strategy.Nearest)
             "predicted-objective" -> listOf(Strategy.Nearest, Strategy.Predicted)
+            "initial-binary-projection" -> listOf(Strategy.Predicted, Strategy.SeededPrediction)
             else -> error("unknown replay strategy")
         }
         configureLabPaths()
@@ -206,6 +212,15 @@ internal object ConflictDirectedEgoutProfile {
         fun run(repeat: Int, strategy: Strategy, suppliedPose: String? = null): String {
             val started = System.nanoTime()
             funding.grant(funding.remainingWork)
+            if (strategy == Strategy.SeededPrediction) {
+                val projected = InitialBinaryProjection(target, checking) { work, allocation ->
+                    budget.observe(preparation = work)
+                    funding.charge(0, allocation)
+                }.project()
+                for ((name, row) in projected) {
+                    nextRows[name] = SourcePremise(row)
+                }
+            }
             LinearAuthority(budget, retainLp = true).use { authority ->
                 if (strategy == Strategy.Traversal) {
                     search(target, authority)?.let { sample -> accept(target, sample) }
@@ -227,7 +242,7 @@ internal object ConflictDirectedEgoutProfile {
                 put("poses", JsonArray(poseReceipts.map(::JsonPrimitive)))
                 put("projectedRows", buildJsonObject {
                     for ((name, premise) in nextRows) {
-                        if (!name.startsWith("feedback/")) continue
+                        if (!name.startsWith("feedback/") && !name.startsWith("initial/")) continue
                         val row = premise.inequality
                         put(name, "${coefficients(row.coefficients)} <= ${row.rhs}")
                     }
@@ -270,8 +285,8 @@ internal object ConflictDirectedEgoutProfile {
                 poseReceipts += "$pose:checked-projection:$certificate:${cut.supportSize}"
                 nextRows["feedback/$round"] = SourcePremise(cut)
                 if (round + 1 == maximum || checking()) return
-                if (strategy == Strategy.Predicted && proof?.derivation is LinearPinnedObjective) estimate(round, cut)
-                val ranked = strategy == Strategy.Predicted && leastEstimate != null
+                if (strategy.ranksObjective && proof.derivation is LinearPinnedObjective) estimate(round, cut)
+                val ranked = strategy.ranksObjective && leastEstimate != null
                 val choice = search(master(round, ranked), null, seekBetter = ranked) ?: return
                 pose = choice.ints.joinToString("")
             }
