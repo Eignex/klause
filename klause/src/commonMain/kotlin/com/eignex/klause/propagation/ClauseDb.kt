@@ -165,11 +165,16 @@ internal fun PropagationState.addLearnedPb(
     return factor
 }
 
-internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd: Int): Int {
+internal fun PropagationState.addLearnedIntegerRow(
+    row: IntegerConflictRow,
+    lbd: Int,
+    usesRetainedPremise: Boolean = false,
+): Int {
     check(intEvents.on)
     learned.lifecycle.note(LearnedKind.Integer, LearnedStage.Constructed)
     learned.lifecycle.note(LearnedKind.Integer, LearnedStage.Admitted)
-    val propagator = LearnedIntegerPropagator(row, this)
+    val idleGrant = if (usesRetainedPremise) integerRowIdlePropagationWork else 0L
+    val propagator = LearnedIntegerPropagator(row, this, idleGrant)
     val factor = totalFactorCount
     addGeneralLearnedRow(propagator, 0, lbd, false, OWN_ORIGIN)
     learned.nonClauseCount++

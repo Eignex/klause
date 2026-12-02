@@ -982,6 +982,10 @@ class PropagationSession private constructor(
         state.integerRowReuse = reuse
     }
 
+    internal fun configureIntegerRowIdlePropagation(work: Long) {
+        state.integerRowIdlePropagationWork = work
+    }
+
     /** Enable exact mandatory integer-row learning for subsequent finite conflicts. */
     fun enableIntegerRowLearning() {
         check(!state.incremental)
@@ -995,11 +999,12 @@ class PropagationSession private constructor(
         row: IntegerConflictRow,
         lbd: Int,
         captureAttachment: Boolean = false,
+        usesRetainedPremise: Boolean = false,
     ): PropagationResult =
         registerAndPropagate(base = state.undoTop, attachmentStage = if (captureAttachment) "row" else null) {
             val before = state.work
             try {
-                state.addLearnedIntegerRow(row, lbd)
+                state.addLearnedIntegerRow(row, lbd, usesRetainedPremise)
             } finally {
                 state.integerRowAttachmentWork += state.work - before
             }
@@ -1009,7 +1014,7 @@ class PropagationSession private constructor(
         val publicationBase = state.undoTop
         val capture = state.arithmeticLearningTrace?.beginIntegerAttachment(state, decisionLevel) == true
         if (state.integerRowAdmission) {
-            val result = addLearnedIntegerRow(learned.row, learned.lbd, capture)
+            val result = addLearnedIntegerRow(learned.row, learned.lbd, capture, learned.usesRetainedPremise)
             if (result is PropagationResult.Unsat || fixpointCancelled) return result
         } else {
             state.integerRowAdmissionsDeclined++
@@ -1442,6 +1447,7 @@ class PropagationSession private constructor(
             "learningIntegerRetainedEndpointUses" to it.integerRowRetainedEndpointUses,
             "learningIntegerAttachmentWork" to it.integerRowAttachmentWork,
             "learningIntegerPropagationWork" to it.integerRowPropagationWork,
+            "learningIntegerIdlePropagationSkips" to it.integerRowIdlePropagationSkips,
             "learningIntegerPostInitialFires" to it.integerRowPostInitialFires,
             "learningIntegerPostInitialUsefulFires" to it.integerRowPostInitialUsefulFires,
         ) else counts
