@@ -274,6 +274,7 @@ internal class RevisedSimplex(
             this@RevisedSimplex.pivotalRow(row)
             return pivotEtaVec
         }
+        override fun enteringWorkQuote(column: Int): Long = basisSolveUnits() + this@RevisedSimplex.columnNnz(column)
         override fun spike(column: Int): IndexedVector {
             this@RevisedSimplex.spike(column)
             return spikeVec

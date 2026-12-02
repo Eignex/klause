@@ -299,10 +299,13 @@ internal class DualSimplexPhase(
                 return DualPhaseResult.INFEASIBLE
             }
 
-            if (control.probeCheckpointWork > 0L) observations.probeBeforeSpikeWork = work.ops
-            // The private probe can check the current prices before buying the entering solve.
-            if (control.probeCheckpointReached() && !artificialBounds.active) {
-                return stop(LpFloatTermination.WORK, true)
+            val checkpoint = control.probeCheckpointWork
+            if (checkpoint > 0L) {
+                observations.probeBeforeSpikeWork = work.ops
+                // An entering solve can cross the checkpoint before the next safe price snapshot.
+                if (!artificialBounds.active && reducedPricing.checkpointDuals() != null &&
+                    work.canAdd(2L * model.m) && checkpoint - work.ops <= operations.enteringWorkQuote(q)
+                ) return stop(LpFloatTermination.WORK, true)
             }
             val spike = operations.spike(q) // spike η = B⁻¹ A_q in the pre-pivot factorization
             val spikePivot = spike[r]
