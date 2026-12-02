@@ -18,13 +18,14 @@ internal data class JointCapacityPoseRank(
         private data class Exchange(val closing: Int, val opening: Int, val saving: BigFraction)
 
         fun prepare(source: SourceProofContext, center: Sample, supports: LinearCapacitySupports,
-            budget: SourceLpBudget, stop: ExecutionControl): JointCapacityPoseRank? {
+            budget: SourceLpBudget, stop: ExecutionControl, currentGrant: Boolean = false): JointCapacityPoseRank? {
             val funding = budget.funding ?: return null
             val columns = center.numIntVars
             if (columns !in 2..96 || source.premiseCount > 4096 || stop()) return null
             val work = 1L + 16L * source.premiseCount + 8L * columns * columns
             val bytes = 4096L + 128L * source.premiseCount + 32L * columns * columns
-            if (funding.remainingWork <= work || !funding.reserveAllocation(bytes)) return null
+            val allowance = if (currentGrant) funding.availableWork else funding.remainingWork
+            if (allowance <= work || !funding.reserveAllocation(bytes)) return null
             budget.observe(preparation = work)
             val costs = activationCosts(source) ?: return null
             val active = BooleanArray(columns) { center.exactIntValue(it).signum() != 0 }
