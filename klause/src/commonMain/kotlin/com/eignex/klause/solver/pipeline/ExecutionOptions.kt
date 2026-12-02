@@ -595,6 +595,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** Stream physical phase and lifecycle progress independently of deterministic work diagnostics. */
         val portfolioProgress: ExecutionOption<Boolean> = ExecutionOption("portfolio-progress", ValueKind.BOOLEAN)
 
+        internal val portfolioReplay: ExecutionOption<String> =
+            ExecutionOption("portfolio-replay", ValueKind.STRING)
+
         /** Select bounded private objective-core refinement. Default [CoreRefinementMode.AUTO]. */
         val coreRefinement: ExecutionOption<CoreRefinementMode> =
             ExecutionOption("core-refinement", ValueKind.CORE_REFINEMENT)
@@ -675,7 +678,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 clauseShareLen, sliceWork, sliceMaxWork, sliceGrowth, portfolioWork, coreEarly, companionIntegers,
                 rootMaintenance, sharingMemory, sharingMemoryWork, sharingMemoryScratch, sharingMemoryBytes,
                 coreRefinement, companionAfterIncumbent, companionActiveMillis, companionAdmission, companionRepair,
-                portfolioProgress,
+                portfolioProgress, portfolioReplay,
                 phaseRetention, portfolioReward, portfolioProofShare, portfolioProofWorkers, portfolioLpStart,
                 booleanProofTasks,
                 portfolioProbes, portfolioPublications, reseedStaleThreshold,

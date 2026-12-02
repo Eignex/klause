@@ -141,6 +141,7 @@ class Portfolio(
 ) : PortfolioExecutor {
     internal var runTimeSource: TimeSource = TimeSource.Monotonic
     internal var workerExitReporting: Boolean = onProgress != null
+    internal var replaySchedule: List<Pair<Int, Long>>? = null
     internal var invocationStarted: TimeMark? = null
     internal var reserveBeforeIncumbentOnly: Boolean = false
     internal var disjointBooleanProof: Boolean = false
@@ -1214,11 +1215,17 @@ class Portfolio(
                 for (arm in firstWitnessArms) if (!busy[arm]) retire(arm, "first-witness")
             }
             if (remaining == 0) return@locked null
+            val replay = replaySchedule?.let { it.getOrNull(segmentIndex.toInt()) ?: return@locked null }
             val dedicated = diagnostics == null && lanes == workers.size && workers.none {
                 it.startAfterIncumbent || it.startAfterAcceptedImprovement
             }
             val available = eligibleArms().let { arms -> availability?.let { arms.filter(it) } ?: arms }
             val eligible = initialHeuristicEligibility(available)
+            if (replay != null) {
+                check(!dedicated && replay.first in eligible && !busy[replay.first] && !retired[replay.first]) {
+                    "replay segment $segmentIndex cannot select slot ${replay.first}"
+                }
+            }
             val earlyCore = if (dedicated) null else earlyCoreTrials.firstOrNull {
                 it in eligible && !busy[it] && !retired[it]
             }
@@ -1241,6 +1248,8 @@ class Portfolio(
             val owed = if (dedicated || earlyCore != null || probe != null) null
             else owedArm(eligible) ?: owedCompleteArm(eligible)
             val arm = when {
+                replay != null -> replay.first
+
                 dedicated -> lane
 
                 earlyCore != null -> earlyCore
@@ -1286,7 +1295,7 @@ class Portfolio(
                 arm,
                 probing,
                 if (auxiliary) minOf(time, remainingTime.inWholeMilliseconds.coerceAtLeast(1L)) else time,
-                if (auxiliary) minOf(allowance, trialWorkLimit - trialSearchWork[arm]) else allowance,
+                replay?.second ?: if (auxiliary) minOf(allowance, trialWorkLimit - trialSearchWork[arm]) else allowance,
                 whole = dedicated,
                 probeFraction = if (probing) initialProbeFraction(arm,
                     available.filter { !workers[it].auxiliaryProof }, initialProbeWeights) else 1.0,
@@ -1295,8 +1304,11 @@ class Portfolio(
             ).also { claim ->
                 claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT
                 else PortfolioPhase.FEASIBILITY
-                diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
-                    claim.sliceWork))
+                if (diagnostics != null || onProgress != null) {
+                    val event = PortfolioEvent.Selected(claim.segment, arm, workers[arm].label, claim.sliceWork)
+                    diagnostics?.onEvent?.invoke(event)
+                    onProgress?.invoke(event)
+                }
             }
         }
 
@@ -1744,7 +1756,7 @@ class Portfolio(
     // The time slice, or probeSliceMillis for a counted arm's probe, capped at remainingShare of the time the run has
     // left so the probes and a few grown slices cannot spend a short budget before the policy gets to choose.
     private fun segmentToken(worker: PortfolioWorker, cancellation: ExecutionControl, claim: Claim): ExecutionControl {
-        if (diagnostics != null) return cancellation
+        if (diagnostics != null || replaySchedule != null) return cancellation
         if (claim.whole) return cancellation
         val slice = if (claim.probing && worker.acceptsInstructionBudget) probeSliceMillis else claim.sliceMillis
         return until(slice) or cancellation.shorten(remainingShare(claim))
