@@ -79,8 +79,10 @@ fills primitive CSC arrays in row order. Cancelled entries occupy no slot, but
 rounding during coalescing still marks the coefficients inexact for certification.
 
 Pricing, scatter, accumulation and basis residuals pass cached Koblas column views to
-the default engine. Dual leaving
-selection uses verified Devex, reselecting when a maintained weight falls below
+the default engine. The sparse basis checks each transpose residual as it computes the
+corresponding column product. Forward checks accumulate across columns in the owner's
+dense workspace.
+Dual leaving selection uses verified Devex, reselecting when a maintained weight falls below
 `0.25 * norm(rho)^2`. A scan on refreshed basic values can seed a packed index
 of violated rows. Carried pivots maintain membership and scores on the entering
 spike's support, including the changed heading at the pivot row. Devex

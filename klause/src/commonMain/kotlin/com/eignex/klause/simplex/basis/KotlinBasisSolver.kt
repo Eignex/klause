@@ -552,19 +552,17 @@ internal class KotlinBasisSolver private constructor(
         requireOpen()
         checkNotNull(cache) { "basis has no usable factors" }
         require(rhs.size == n && solution.size == n)
+        if (transpose) return transposeSolveQuality(rhs, solution)
+
         val product = qualityProduct
         product.fill(0.0)
         for (j in 0 until n) {
             val unitRow = unitRows[j]
             if (unitRow >= 0) {
-                if (transpose) product[j] = solution[unitRow] else product[unitRow] += solution[j]
+                product[unitRow] += solution[j]
             } else {
                 val column = sourceColumns[columns[j]]
-                if (transpose) {
-                    product[j] = solution.dot(column)
-                } else {
-                    koblas.axpy(solution[j], column, qualityProductVector)
-                }
+                koblas.axpy(solution[j], column, qualityProductVector)
             }
         }
         var residual = 0.0
@@ -577,6 +575,25 @@ internal class KotlinBasisSolver private constructor(
             scale = max(scale, max(abs(product[i]), abs(rhs[i])))
         }
         return BasisSolveQuality(residual, residual / scale)
+    }
+
+    private fun transposeSolveQuality(rhs: DoubleArray, solution: IndexedVector): BasisSolveQuality {
+        var residual = 0.0
+        var scale = 1.0
+        var finite = true
+        for (j in 0 until n) {
+            val unitRow = unitRows[j]
+            val product = if (unitRow >= 0) solution[unitRow] else solution.dot(sourceColumns[columns[j]])
+            val target = rhs[j]
+            if (!product.isFinite() || !target.isFinite() || !solution[j].isFinite()) {
+                finite = false
+                continue
+            }
+            residual = max(residual, abs(product - target))
+            scale = max(scale, max(abs(product), abs(target)))
+        }
+        return if (finite) BasisSolveQuality(residual, residual / scale)
+        else BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
     }
 
     override val factorCopy: BasisFactorCopy?
