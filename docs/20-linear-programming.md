@@ -550,6 +550,10 @@ Separation uses task counts and distinct releases, independent of the time horiz
 
 Source maps capture caller collections; derivatives share unchanged private definitions,
 capture changed facts and parent rows, and expose independent collection copies.
+LP bindings capture immutable column bounds and shifts. The first active-bound
+or literal check that needs LP facts materializes them from that capture.
+The fixed CP adapter reuses a projected exact bound when the live endpoint and
+the column origin agree. Fresh native bounds drive every assertion batch.
 Immutable column bindings retain their exact source expressions. CP bound refreshes
 capture integer endpoints and Boolean pins in private primitive arrays, including
 variables absent from LP columns. Exact endpoint values materialize for requested
