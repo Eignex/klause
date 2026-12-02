@@ -172,6 +172,23 @@ class LpDirectionalHistoryTest {
     }
 
     @Test
+    fun `a commitment without a retained parent skips split matching work`() {
+        var work = 0L
+        val history = LpDirectionalHistory({}, charge = { work += it })
+        val decision = SearchDecision.IntAtMost(0, -2L)
+
+        history.commit(decision, 1)
+        val withoutParent = work
+        history.beginNode(0)
+        history.record(10.0)
+        history.branch(VarRef.IntVar(0), -1.5)
+        val before = work
+        history.commit(decision, 1)
+
+        assertTrue(withoutParent in 1L until work - before)
+    }
+
+    @Test
     fun `reliable child preference seeks lower gains unless a child can reach the cutoff`() {
         for (cheaperUp in listOf(false, true)) {
             val history = LpDirectionalHistory({})
