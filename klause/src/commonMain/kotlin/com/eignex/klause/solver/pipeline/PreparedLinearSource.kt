@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
@@ -52,9 +53,10 @@ internal fun prepareLinearSource(
     fun interrupted(): SourceRouteSelection =
         SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null), stop)
     if (stop()) return interrupted()
-    val tolerance = source.semantics.effective.feasibilityTolerance
+    val semantics = source.semantics.effective
+    val tolerance = semantics.feasibilityTolerance
     val explicitWorking = if (request.linearToleranceEnvelope) {
-        require(source.semantics.effective.format == SourceFormat.MPS && tolerance != null) {
+        require(semantics.format == SourceFormat.MPS && tolerance != null) {
             "linear tolerance envelopes require an MPS source"
         }
         source.absoluteToleranceEnvelope(stop) ?: return interrupted()
@@ -64,9 +66,12 @@ internal fun prepareLinearSource(
     val covers = !numerical || qualification?.verify() == true
     val acceptedBound = if (covers || source.objective == null) null else qualification?.objectiveBound()
     if (stop()) return interrupted()
-    val typedIntegerEnvelope = source.hasTypedIntegerRows && !covers && tolerance?.relative == SemanticRational.ZERO
-    val envelope = numerical && (explicitWorking != null || typedIntegerEnvelope)
-    val working = explicitWorking ?: if (typedIntegerEnvelope) {
+    val binary64Mps = semantics.format == SourceFormat.MPS &&
+        semantics.numericAuthority == NumericAuthority.BINARY64_LITERALS
+    val integerEnvelope = !covers && tolerance.relative == SemanticRational.ZERO &&
+        (source.hasTypedIntegerRows || (binary64Mps && source.variableValues.all { it.integer }))
+    val envelope = numerical && (explicitWorking != null || integerEnvelope)
+    val working = explicitWorking ?: if (integerEnvelope) {
         source.absoluteToleranceEnvelope(stop) ?: return interrupted()
     } else source
     val lowered = lowerLinearSource(working, request.source.settings, numerical && !envelope, stop)
@@ -75,7 +80,7 @@ internal fun prepareLinearSource(
         lowered.columns, lowered.sourceIntegerCoordinates, lowered.sourceRealCoordinates, false, false,
         lowered.objectiveScale, lowered.constraintFactorCount)
     val objective = view.objective?.toLinearObjective()
-    val supported = view.model.finiteRowsSupported(typedIntegerEnvelope)
+    val supported = view.model.finiteRowsSupported(integerEnvelope)
     val mayRefute = !numerical && request.engine != FiniteEngine.LOCAL_SEARCH && request.engine != FiniteEngine.ALNS
     val model = if (!supported && mayRefute) {
         view.model.withFactors(view.model.factors.take(view.constraintFactorCount))
