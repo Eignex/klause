@@ -336,7 +336,8 @@ private fun screenReleases(
                 scoped, FiniteEngine.BACKTRACK, objective, cancellation = guard, randomSeed = seed,
             ))
             if (guard()) return out
-            if (prepared.presolve?.infeasible == true) "native-presolve-refuted" else "open"
+            val refutedAtPreparedRoot = (prepared.problem as? BakedProblem)?.baked is PropagationResult.Unsat
+            if (prepared.presolve?.infeasible == true || refutedAtPreparedRoot) "native-presolve-refuted" else "open"
         }
         out.add(buildJsonObject {
             put("released", JsonArray(released.map(::JsonPrimitive)))
