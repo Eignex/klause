@@ -36,6 +36,7 @@ internal class ConnectedDiffnRepair(
     private var proposalCenter: Sample? = null
     private var proposals: Iterator<DiffnOrderScope?>? = null
     private var scope: DiffnOrderScope? = null
+    private var scopeAssumptions: Assumptions? = null
     private var bound = false
     private var debt = 0L
     var installed = false
@@ -74,6 +75,7 @@ internal class ConnectedDiffnRepair(
             proposalCenter = center
             proposals = DiffnOrderScope.proposals(source.problem, objective, center)
             scope = null
+            scopeAssumptions = null
         }
         if (scope == null) {
             val pending = checkNotNull(proposals)
@@ -96,8 +98,9 @@ internal class ConnectedDiffnRepair(
         if (!installed || remaining == 0L || stop()) return Step(grant - remaining)
         if (!bound) {
             val before = search.work
-            val complete = search.beginExact(params.assumptions.mergedWith(assumptions).mergedWith(selected.pins),
-                FRAGMENT_DECISIONS, objective.evaluateExact(center), this.stop)
+            val pins = scopeAssumptions ?: params.assumptions.mergedWith(assumptions).mergedWith(selected.pins)
+                .also { scopeAssumptions = it }
+            val complete = search.beginExact(pins, FRAGMENT_DECISIONS, objective.evaluateExact(center), stop, remaining)
             pay((search.work - before).coerceAtLeast(0L))
             if (!complete) return Step(grant - remaining)
             bound = true
@@ -119,6 +122,7 @@ internal class ConnectedDiffnRepair(
         if (step.reason != null || step.sample != null) {
             bound = false
             scope = null
+            scopeAssumptions = null
         }
         return Step(grant - remaining, step.sample, selected.axis, selected.size)
     }

@@ -51,6 +51,33 @@ class BacktrackSolverRepairTest {
     }
 
     @Test
+    fun `deferred repair should resume root publication under narrow grants`() {
+        val domains = Array(384) { IntDomain(0, 0) }.apply { this[0] = IntDomain(0, 4) }
+        val problem = Problem(0, domains.size, domains, emptyArray()).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(domains.size).apply { this[0] = 1L })
+        val pins = Assumptions.None.withInt(0, 2L)
+        val cutoff = BigFraction.ofLong(4L)
+
+        BacktrackSolver(problem).openRepair(objective, BacktrackParams(), deferredPreparation = true).use { repair ->
+            assertTrue(repair.prepare(ExecutionControl.Never, 10_000L))
+            assertFalse(repair.beginExact(pins, 100L, cutoff, ExecutionControl.Never, work = 1L))
+            val beforePublication = repair.stats.search.propagationWork.sum
+            val interrupted = object : ExecutionControl() {
+                override fun isCancelled(): Boolean =
+                    repair.stats.search.propagationWork.sum - beforePublication >= 64.0
+            }
+            assertFalse(repair.beginExact(pins, 100L, cutoff, interrupted, work = 10_000L))
+            val committed = (0 until 16).any {
+                repair.beginExact(pins, 100L, cutoff, ExecutionControl.Never, work = 1L)
+            }
+            assertTrue(committed)
+            val sample = assertNotNull(repair.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 10_000L).sample)
+
+            assertEquals(2L, sample.intValue(0))
+        }
+    }
+
+    @Test
     fun `exact repair should distinguish both sides of a rational cutoff from equality`() {
         val problem = Problem(0, 0, emptyArray(), arrayOf(
             Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0),
