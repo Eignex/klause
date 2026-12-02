@@ -36,6 +36,7 @@ import com.eignex.klause.solver.withLifetime
 import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.random.Random
 import kotlin.time.ComparableTimeMark
 
@@ -124,7 +125,9 @@ class BacktrackSolver internal constructor(
     // One persistent ResumableMinimize, re-seeded per LNS fragment by rebind, so its learned clauses and LP
     // relaxation survive across fragments. The fragment cutoff replaces params' objectiveBoundSupplier.
     @Suppress("TooGenericExceptionCaught") // the repair owner must preserve arbitrary primary and cleanup failures
-    internal fun openRepair(objective: LinearObjective, params: BacktrackParams): RepairSearch {
+    internal fun openRepair(
+        objective: LinearObjective, params: BacktrackParams, deferredPreparation: Boolean = false,
+    ): RepairSearch {
         var activeCutoff = Double.POSITIVE_INFINITY
         var activeExactCutoff: BigFraction? = null
         var exactCompletion = false
@@ -142,14 +145,24 @@ class BacktrackSolver internal constructor(
                 cancellation = handleCancellation.withLifetime(handleCancellation)),
             rebindable = true,
             exactObjectiveBoundSupplier = { activeExactCutoff.takeIf { exactCompletion } },
+            ownsWorkDebt = !deferredPreparation,
+            deferredInstallation = deferredPreparation,
         )
         return object : RepairSearch {
             private var started = false
             private var closed = false
             private var best: Sample? = null
             private var terminal: RepairSearchStep? = null
+            private var preparationSteps = 0L
             override val stats: SolveStats get() = handle.stats
-            override val work: Long get() = handle.work
+            override val work: Long get() = saturatedAdd(handle.work, preparationSteps)
+
+            override fun prepare(cancellation: ExecutionControl, work: Long): Boolean {
+                if (!deferredPreparation) return true
+                activeCancellation = params.cancellation.withAccounting(cancellation) or cancellation
+                preparationSteps = saturatedAdd(preparationSteps, handle.prepareRepair(activeCancellation, work))
+                return handle.repairInstalled
+            }
 
             override fun begin(
                 assumptions: Assumptions,
@@ -165,10 +178,9 @@ class BacktrackSolver internal constructor(
                 decisionBudget: Long,
                 cutoff: BigFraction,
                 cancellation: ExecutionControl,
-            ) {
+            ): Boolean =
                 beginFragment(assumptions, decisionBudget,
                     SourceObjectiveScore(cutoff.toDouble(), cutoff).pruningBound, cutoff, true, cancellation)
-            }
 
             private fun beginFragment(
                 assumptions: Assumptions,
@@ -177,7 +189,7 @@ class BacktrackSolver internal constructor(
                 exactCutoff: BigFraction?,
                 requireExactCompletion: Boolean,
                 cancellation: ExecutionControl,
-            ) {
+            ): Boolean {
                 try {
                     check(!closed) { "repair search is closed" }
                     require(decisionBudget >= 0L)
@@ -193,10 +205,14 @@ class BacktrackSolver internal constructor(
                     activeExactCutoff = exactCutoff
                     exactCompletion = requireExactCompletion
                     activeCancellation = params.cancellation.withAccounting(cancellation) or cancellation
-                    handle.rebind(assumptions, decisionBudget)
+                    if (!handle.rebind(assumptions, decisionBudget, requireComplete = deferredPreparation)) {
+                        started = false
+                        return false
+                    }
                     best = null
                     terminal = null
                     started = true
+                    return true
                 } catch (failure: Throwable) {
                     closed = true
                     try {
@@ -213,11 +229,12 @@ class BacktrackSolver internal constructor(
                 check(!closed) { "repair search is closed" }
                 check(started) { "no repair fragment has been started" }
                 if (activeCancellation()) {
+                    if (deferredPreparation) return RepairSearchStep(best, null)
                     return RepairSearchStep(best, TerminationReason.Cancelled).also { terminal = it }
                 }
                 val result = handle.runSlice(cancellation, millis, work) { best = it.sample }
                 val reason = when {
-                    activeCancellation() -> TerminationReason.Cancelled
+                    !deferredPreparation && activeCancellation() -> TerminationReason.Cancelled
                     result is MinimizeResult.BestFound -> result.reason
                     result is MinimizeResult.Unknown -> result.reason
                     result is MinimizeResult.Unbounded -> TerminationReason.Unsupported

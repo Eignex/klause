@@ -446,6 +446,11 @@ internal fun portfolioStatPairs(stats: SolveStats): List<Pair<String, String>> {
         "alnsBootstrapCpMillis" to "${alns.bootstrapCpMillis}",
         "alnsBootstrapLsMillis" to "${alns.bootstrapLsMillis}",
         "alnsRepairMillis" to "${alns.repairMillis}",
+        "alnsConnectedInstalled" to "${alns.connectedInstalled}",
+        "alnsConnectedScopes" to "${alns.connectedScopes}",
+        "alnsConnectedWork" to "${alns.connectedWork}",
+        "alnsConnectedNodes" to "${alns.connectedNodes}",
+        "alnsConnectedIncumbents" to "${alns.connectedIncumbents}",
     )
     return listOfNotNull(profile, reseeding) + slices + proofs + starts + schedule + phases + lifecycle +
         failures + inner

@@ -23,10 +23,33 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class BacktrackSolverRepairTest {
+    @Test
+    fun `deferred repair should resume an interrupted assumption rebind`() {
+        val problem = Problem(0, 2, arrayOf(IntDomain(0, 5), IntDomain(0, 5)), emptyArray()).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L))
+        val pins = Assumptions.None.withInt(0, 2L).withInt(1, 3L)
+        val cutoff = BigFraction.ofLong(9L)
+        val stop = object : ExecutionControl() {
+            private var polls = 0
+            override fun isCancelled(): Boolean = ++polls >= 3
+        }
+
+        BacktrackSolver(problem).openRepair(objective, BacktrackParams(), deferredPreparation = true).use { repair ->
+            assertTrue(repair.prepare(ExecutionControl.Never, 10_000L))
+            assertFalse(repair.beginExact(pins, 100L, cutoff, stop))
+            assertTrue(repair.beginExact(pins, 100L, cutoff, ExecutionControl.Never))
+            val result = repair.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 10_000L)
+
+            assertEquals(listOf(2L, 3L), assertNotNull(result.sample).ints.toList())
+        }
+    }
+
     @Test
     fun `exact repair should distinguish both sides of a rational cutoff from equality`() {
         val problem = Problem(0, 0, emptyArray(), arrayOf(
