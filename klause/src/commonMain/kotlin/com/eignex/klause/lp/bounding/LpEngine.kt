@@ -1184,7 +1184,7 @@ internal class LpEngine(
     private val nodeQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
         LpEffortLadder.DEFAULT_WARMUP)
     private val componentNodeCadence = LpComponentNodeCadence()
-    private val componentOffers = LpComponentOfferBudget()
+    private val componentOffers = LpComponentOfferBudget { sink.lp.observeComponentDeferredWork(it) }
     internal var componentQueryDeferred = false
         private set
     private val claimComponentOffer: () -> Boolean = {

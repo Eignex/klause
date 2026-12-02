@@ -22,6 +22,9 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     private var componentDeferredBeforePreparation = 0L
     private var componentDeferredAfterPreparation = 0L
     private var componentQueryFundingRestored = 0L
+    private var componentDeferredWorkWindows = 0L
+    private var firstComponentDeferredWork = 0L
+    private var maximumComponentDeferredWork = 0L
     private var templatePreparationSeen = false
     private var templateAssemblySeen = false
     private var templateNanos = 0L
@@ -116,8 +119,14 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         return phases.toMutableMap().apply {
             if (componentEvents != 0L) put("COMPONENT_QUERY_${probeRoute.name}", LpPhaseStats(
                 calls = componentEvents,
-                outcomes = mapOf("BEFORE_PREPARATION" to componentDeferredBeforePreparation,
-                    "AFTER_PREPARATION" to componentDeferredAfterPreparation, "RESTORED" to componentQueryFundingRestored),
+                outcomes = mapOf(
+                    "BEFORE_PREPARATION" to componentDeferredBeforePreparation,
+                    "AFTER_PREPARATION" to componentDeferredAfterPreparation,
+                    "RESTORED" to componentQueryFundingRestored,
+                    "DEFERRED_WINDOWS" to componentDeferredWorkWindows,
+                    "FIRST_DEFERRED_WORK" to firstComponentDeferredWork,
+                    "MAX_DEFERRED_WORK" to maximumComponentDeferredWork,
+                ),
             ))
             if (directionalCalls != 0L) {
                 val key = "DIRECTIONAL_BRANCH_NODE"
@@ -193,6 +202,12 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
 
     fun observeComponentQueryFundingRestored() {
         componentQueryFundingRestored++
+    }
+
+    fun observeComponentDeferredWork(work: Long) {
+        if (componentDeferredWorkWindows == 0L) firstComponentDeferredWork = work
+        maximumComponentDeferredWork = maxOf(maximumComponentDeferredWork, work)
+        componentDeferredWorkWindows++
     }
 
     val solves: CountStat = CountStat()

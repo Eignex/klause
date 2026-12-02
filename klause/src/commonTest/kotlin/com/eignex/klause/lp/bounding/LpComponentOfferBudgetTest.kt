@@ -25,18 +25,18 @@ class LpComponentOfferBudgetTest {
         var work = 0L
         budget.observeCheck(session, work)
         repeat(64) {
-            work += 10L
+            work += 5_000L
             budget.observeCheck(session, work)
             assertTrue(budget.claim())
         }
         budget.observeDeferral()
         repeat(63) { check ->
-            work += if (check < 32) 20L else 21L
+            work += if (check < 32) 10_000L else 10_001L
             assertFalse(budget.observeCheck(session, work))
         }
 
         assertFalse(budget.claim())
-        assertTrue(budget.observeCheck(session, work + 21L))
+        assertTrue(budget.observeCheck(session, work + 10_001L))
         repeat(65) { assertTrue(budget.claim()) }
     }
 
@@ -46,18 +46,37 @@ class LpComponentOfferBudgetTest {
         val session = Any()
         var work = 0L
         repeat(64) {
-            work += 10L
+            work += 5_000L
             budget.observeCheck(session, work)
             assertTrue(budget.claim())
         }
         budget.observeDeferral()
         repeat(63) {
-            work += 30L
+            work += 15_000L
             assertFalse(budget.observeCheck(session, work))
         }
         budget.resetNativeObservation()
 
         assertFalse(budget.observeCheck(session, work + 10_000L))
+        assertFalse(budget.claim())
+    }
+
+    @Test
+    fun `a small absolute increase in native work does not restore ordinary funding`() {
+        val budget = LpComponentOfferBudget()
+        val session = Any()
+        var work = 0L
+        repeat(64) {
+            work += 1_000L
+            budget.observeCheck(session, work)
+            assertTrue(budget.claim())
+        }
+        budget.observeDeferral()
+
+        repeat(64) {
+            work += 3_000L
+            assertFalse(budget.observeCheck(session, work))
+        }
         assertFalse(budget.claim())
     }
 }

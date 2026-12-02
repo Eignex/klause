@@ -548,7 +548,8 @@ warmup. A further offer is earned after 256 finite node LP checks and unused
 offers accumulate up to the initial allowance. This limits repeated
 consultations even when cheap child solves and frequent refutations keep
 numerical funding available. When a full warmup-length window without offers
-more than doubles native propagation work per check, the worker returns to
+more than doubles native propagation work per check and exceeds 8,000 native
+work units per check, the worker returns to
 ordinary numerical funding for subsequent consultations. Work deltas and
 deferred windows stay within one native session and repair fragment. A stable
 numerical layout can defer before assembly. Other layouts check after

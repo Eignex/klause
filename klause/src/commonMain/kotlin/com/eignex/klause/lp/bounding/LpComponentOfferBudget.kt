@@ -6,7 +6,7 @@ import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.times
 
 // Cheap retained solves can consume the numerical credit without leaving time for native search.
-internal class LpComponentOfferBudget {
+internal class LpComponentOfferBudget(private val onDeferredWindow: (Long) -> Unit = {}) {
     private var offers = LpEffortLadder.DEFAULT_WARMUP
     private var checks = 0
     private var ordinaryFunding = false
@@ -65,8 +65,9 @@ internal class LpComponentOfferBudget {
         fundedWindowClosed = true
         deferredWork = saturatedAdd(deferredWork, work)
         if (++deferredChecks < LpEffortLadder.DEFAULT_WARMUP) return false
-        val exceedsBaseline = bigIntOf(deferredWork) * bigIntOf(fundedChecks) >
-            bigIntOf(fundedWork) * bigIntOf(2L * deferredChecks)
+        onDeferredWindow(deferredWork)
+        val exceedsBaseline = deferredWork > RESTORATION_WORK_PER_CHECK * deferredChecks &&
+            bigIntOf(deferredWork) * bigIntOf(fundedChecks) > bigIntOf(fundedWork) * bigIntOf(2L * deferredChecks)
         deferredChecks = 0
         deferredWork = 0L
         return exceedsBaseline
@@ -81,5 +82,6 @@ internal class LpComponentOfferBudget {
 
     private companion object {
         const val CHECKS_PER_OFFER = 256
+        const val RESTORATION_WORK_PER_CHECK = 8_000L
     }
 }
