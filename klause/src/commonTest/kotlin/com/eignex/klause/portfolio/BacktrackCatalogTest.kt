@@ -69,6 +69,28 @@ class BacktrackCatalogTest {
     }
 
     @Test
+    fun `default sparse workers require reserved column preparation`() {
+        val rows = 400
+        val padding = 606
+        val columns = rows * 2 + padding
+        val domain = IntDomain(0, 1)
+        val coefficients = IntArray(padding + 2) { if (it < 2) 1 else 0 }
+        val factors = List(rows) { row ->
+            val variables = IntArray(coefficients.size) { if (it < 2) row * 2 + it else rows * 2 + it - 2 }
+            Linear(coefficients, variables, LinearOp.LE, 1)
+        }
+        val problem = Problem(0, columns, Array(columns) { domain }, factors,
+            settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1L)).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(-1L, -1L))
+        val facts = ProblemFacts.of(problem, ProblemProfile.of(problem, true), LpConfig.AUTO, objective,
+            inspectSparseSourceRows = true)
+
+        val labels = BacktrackCatalog.ranked(Kind.COP, facts).map { it.label }
+
+        assertFalse("lp-default" in labels)
+    }
+
+    @Test
     fun `the best bound tree requires dense bounding even with an explicit root trial`() {
         val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1)
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(row),

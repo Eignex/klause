@@ -58,8 +58,16 @@ internal fun permitsDefaultSparseShape(problem: Problem): Boolean {
 
 private fun sparseShapeFits(rows: Long, columns: Long): Boolean = rows + columns <= MAX_DIMENSION
 
-private fun sparsePreparationFits(rows: Long, columns: Long, entries: Long, allowance: Long): Boolean =
-    entries <= MAX_ENTRIES && 32L * (entries + columns + rows) <= allowance
+private fun sparsePreparationWork(rows: Long, columns: Long, entries: Long, lowOverlapOnly: Boolean = false): Long =
+    (if (lowOverlapOnly) 33L else 32L) * (entries + columns + rows)
+
+private fun sparsePreparationFits(
+    rows: Long,
+    columns: Long,
+    entries: Long,
+    allowance: Long,
+    lowOverlapOnly: Boolean = false,
+): Boolean = entries <= MAX_ENTRIES && sparsePreparationWork(rows, columns, entries, lowOverlapOnly) <= allowance
 
 internal class SparseSourceEligibility(problem: Problem, private val lowOverlapOnly: Boolean) {
     private val rows = problem.factors.size.toLong()
@@ -67,9 +75,15 @@ internal class SparseSourceEligibility(problem: Problem, private val lowOverlapO
     private var entries = 0L
     private var fillRisk = 0L
 
-    var supported = sparseShapeFits(rows, columns) &&
-        sparsePreparationFits(rows, columns, 0L, SPARSE_LP_MAX_PREPARATION_WORK)
+    var supported = sparseShapeFits(rows, columns) && fitsSourceEnvelope()
         private set
+
+    private fun fitsSourceEnvelope(): Boolean {
+        return sparsePreparationFits(rows, columns, entries, SPARSE_LP_MAX_PREPARATION_WORK, lowOverlapOnly) &&
+            fillRisk <= MAX_AUTOMATIC_FILL_RISK && sparseLpStorage(rows, columns, entries) <= SPARSE_LP_MAX_ALLOCATION &&
+            sparsePreparationWork(rows, columns, entries, lowOverlapOnly) +
+            sparsePassWork(rows, columns, entries, fillRisk) <= SPARSE_LP_MAX_WORK
+    }
 
     fun include(factor: Factor) {
         if (!supported) return
@@ -80,8 +94,7 @@ internal class SparseSourceEligibility(problem: Problem, private val lowOverlapO
         }
         entries += size
         if (!lowOverlapOnly) fillRisk += sourceRowPairs(size)
-        supported = sparsePreparationFits(rows, columns, entries, SPARSE_LP_MAX_PREPARATION_WORK) &&
-            fillRisk <= MAX_AUTOMATIC_FILL_RISK
+        supported = fitsSourceEnvelope()
     }
 }
 
@@ -153,7 +166,7 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
     fun unaffordableSourcePass(additionalWork: Long = 0L): SparseLpAdmission? {
         if (!automatic) return null
         val pass = sparsePassWork(rows, columns, entries, sourceFillRisk)
-        val total = 32L * (entries + rows + columns) + pass + additionalWork
+        val total = sparsePreparationWork(rows, columns, entries) + pass + additionalWork
         if (total <= queryWorkAllowance) return null
         return SparseLpAdmission(decline("QueryWork").metrics + mapOf(
             "SourceEstimatedPassWork" to pass, "SourceEstimatedPassTotalWork" to total,
@@ -211,13 +224,15 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
     val reservation = sparseLpStorage(rows, columns, entries)
     if (reservation > SPARSE_LP_MAX_ALLOCATION) return decline("Storage")
     unaffordableSourcePass()?.let { return it }
-    val sourceAssemblyWork = 32L * (entries + rows + columns)
+    val sourceAssemblyWork = sparsePreparationWork(rows, columns, entries)
     val sourcePassWork = sparsePassWork(rows, columns, entries, sourceFillRisk)
     if (lowOverlapOnly) {
         val pairAllowance = MAX_SPARSE_PAIR_RATIO * sourceNonzeros - sourceFillRisk
         if (pairAllowance < 0L) return decline("SourceOverlap")
-        val overlapWork = rows + columns + entries
-        if (sourceAssemblyWork + overlapWork > preparationAllowance) return decline("PreparationWork")
+        val overlapWork = sparsePreparationWork(rows, columns, entries, lowOverlapOnly = true) - sourceAssemblyWork
+        if (!sparsePreparationFits(rows, columns, entries, preparationAllowance, lowOverlapOnly = true)) {
+            return decline("PreparationWork")
+        }
         unaffordableSourcePass(overlapWork)?.let { return it }
         val pairs = sourceColumnPairs(problem, cancellation) { inspected += it }
             ?: return decline("Cancelled")
