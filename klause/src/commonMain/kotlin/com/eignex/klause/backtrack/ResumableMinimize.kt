@@ -217,6 +217,9 @@ internal class ResumableMinimize(
     // overspend remains as debt against later slices.
     private var leafSearchWork = 0L
     private var stripEnergyWork = 0L
+    private var diagnosticSliceOrdinal = 0L
+    private var diagnosticSliceOffer = 0L
+    private var diagnosticSliceDebtIn = 0L
     private val slice = SliceBudget(
         {
             sink.search.searchWork + (clausePrimal?.work ?: 0L) +
@@ -827,9 +830,18 @@ internal class ResumableMinimize(
         check(!closed) { "search is closed" }
         globalToken = ( baseCancellation.lifetimeCancellation() or global).bindStopControl()
         if (!run.learnedPropagationPending) guideByClausePrimalCandidate()
+        val observeSlice = !rootIsExhausted && lpEngine.rootPointObservationEnabled
+        val traceSlice = observeSlice && diagnosticSliceOrdinal < 8
         if (!rootIsExhausted) {
+            if (observeSlice) {
+                diagnosticSliceOrdinal++
+                diagnosticSliceOffer = sliceNodes
+                diagnosticSliceDebtIn = slice.diagnosticDebt
+            }
             val admitted = slice.begin(sliceMillis, sliceNodes)
             repaidWork = slice.repaidWork
+            if (traceSlice) observeSliceLedger(
+                if (admitted) LpRootPointDisposition.BEGIN else LpRootPointDisposition.CANCELLED)
             if (!admitted) return null
         }
         rootRoundingAttempted = false
@@ -863,8 +875,17 @@ internal class ResumableMinimize(
         } catch (failure: Throwable) {
             closeAfter(failure)
             throw failure
+        } finally {
+            if (traceSlice) observeSliceLedger(LpRootPointDisposition.END)
         }
     }
+
+    private fun diagnosticSliceLedger(): String =
+        "ordinal:$diagnosticSliceOrdinal,offered:$diagnosticSliceOffer,debtIn:$diagnosticSliceDebtIn," +
+            slice.diagnosticLedger()
+
+    private fun observeSliceLedger(disposition: LpRootPointDisposition) =
+        lpEngine.observeRootPoint(LpRootPointStage.SLICE_LEDGER, disposition, stopDetail = diagnosticSliceLedger())
 
     internal fun replacingObjective(next: LinearObjective, freshParams: BacktrackParams): ResumableMinimize {
         check(!replaced) { "search has been replaced" }
@@ -1454,7 +1475,7 @@ internal class ResumableMinimize(
         if (rounded == null) lpEngine.lpFeasibilityPump(objective, rootToken, initial = initial,
             observeCallerSlice = {
                 val nanosLeft = slice.deadline?.let { (it - TimeSource.Monotonic.markNow()).inWholeNanoseconds }
-                "_sliceWork_${slice.workExpired()}_sliceNanos_${nanosLeft}"
+                "_sliceWork_${slice.workExpired()}_sliceNanos_${nanosLeft}_ledger_${diagnosticSliceLedger()}"
             }, accept = ::accept)
         return installed
     }

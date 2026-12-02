@@ -101,6 +101,15 @@ internal class SliceBudget(
 
     fun workExpired(): Boolean = workBounded && sliceSpent() >= nodeAllowance
 
+    internal val diagnosticDebt: Long get() = nodeDebt
+
+    // Sample the charged state and raw meters without polling cancellation or charging any new work.
+    internal fun diagnosticLedger(): String =
+        "owned:$ownsWorkDebt,bounded:$workBounded,allowance:$nodeAllowance,repaid:$repaidWork," +
+            "debt:$nodeDebt,overspend:$settledOverspend,spent:${sliceSpent()},aux:$auxiliaryNodes," +
+            "nodeStart:$nodeStart,nodes:${nodeCount()},lpMark:$lpWorkMark,lp:${lpWork()}," +
+            "propagationMark:$propagationWorkMark,propagation:${propagationWork()}"
+
     private fun sliceSpent(): Long = saturatedAdd((nodeCount() - nodeStart).coerceAtLeast(0L), auxiliaryNodes)
 
     // Charges LP and propagation work done since the last charge at a poll or node boundary, so the slice pauses as

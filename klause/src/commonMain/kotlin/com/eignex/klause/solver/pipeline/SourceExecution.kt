@@ -107,7 +107,8 @@ class SourceExecutionRequest private constructor(
         return withPortfolioRootPointObserver { worker, event ->
             if (event.stage == LpRootPointStage.ADMISSION || event.stage == LpRootPointStage.QUERY_CALL ||
                 event.stage == LpRootPointStage.QUERY_STOP || event.stage == LpRootPointStage.BOUND ||
-                event.stage == LpRootPointStage.PUMP_ROUND
+                event.stage == LpRootPointStage.PUMP_ROUND ||
+                (worker == "bt/lp-default" && event.stage == LpRootPointStage.SLICE_LEDGER)
             ) {
                 val ms = start.elapsedNow().inWholeMilliseconds
                 log("% amur-root ms=$ms worker=$worker sequence=${event.sequence} query=${event.query} " +
