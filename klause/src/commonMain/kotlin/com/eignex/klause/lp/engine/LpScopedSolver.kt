@@ -157,12 +157,14 @@ internal class LpScopedSolver(
         requireAvailable()
         if (closed || token()) return LpBoundBatchResult.Declined(0)
         val next = LpBoundTrail(state)
-        val result = next.assertBounds(assertions, token)
+        val result = observeRootPhase("batchTrail", state.depth) { next.assertBounds(assertions, token) }
         editAttempts += result.count
         if (result is LpBoundBatchResult.Declined || next.state === state) return result
         discardFloatProgress()
         try {
-            if (!adoptNumerical(next.state, token)) return LpBoundBatchResult.Declined(result.count)
+            if (!observeRootPhase("batchAdopt", state.depth) { adoptNumerical(next.state, token) }) {
+                return LpBoundBatchResult.Declined(result.count)
+            }
         } catch (primary: Throwable) {
             try {
                 close()
@@ -268,40 +270,49 @@ internal class LpScopedSolver(
             return null
         }
         if (state.conflict != null) discardFloatProgress()
-        certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)?.let {
+        observeRootPhase("boundConflict", state.depth) {
+            certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)
+        }?.let {
             if (token()) return null
             lastResult = it
             lastMetrics = LpSolveMetrics()
             lastFloatTermination = null
             return it
         }
-        val attempt = solveFloat(warm, token) ?: return null
-        val certified = certifyLpResult(
-            requireNotNull(state.ownerWorkingModel()),
-            attempt.first,
-            attempt.second,
-            token,
-            policy = context.certificationPolicy,
-            counterResults = counterResults ?: checkedResults,
-            continuationCache = continuationCache,
-            continuationLimits = continuationLimits,
-            fullContinuation = fullContinuation,
-            observer = observer,
-            sparsePointRecovery = sparsePointRecovery,
-            claim = claim,
-            refinement = LpRefinementRequest(
-                this,
-                refinementCache,
-                refinementLimits,
-                workLimit,
-                iterationLimit,
-                preparationWork,
-                lastMetrics,
-                onBasisVerification = context.onRefinementBasisVerification,
-            ),
-            reconstructionLimits = context.reconstructionLimits,
-            basisLimits = context.basisLimits,
-        )
+        val attempt = observeRootPhase("floatTotal", state.depth) { solveFloat(warm, token) } ?: return null
+        val certified = observeRootPhase("certify", state.depth) {
+            certifyLpResult(
+                requireNotNull(state.ownerWorkingModel()),
+                attempt.first,
+                attempt.second,
+                token,
+                policy = context.certificationPolicy,
+                counterResults = counterResults ?: checkedResults,
+                continuationCache = continuationCache,
+                continuationLimits = continuationLimits,
+                fullContinuation = fullContinuation,
+                observer = observer,
+                sparsePointRecovery = sparsePointRecovery,
+                claim = claim,
+                refinement = LpRefinementRequest(
+                    this,
+                    refinementCache,
+                    refinementLimits,
+                    workLimit,
+                    iterationLimit,
+                    preparationWork,
+                    lastMetrics,
+                    onBasisVerification = context.onRefinementBasisVerification,
+                ),
+                reconstructionLimits = context.reconstructionLimits,
+                basisLimits = context.basisLimits,
+            )
+        }
+        if (state.depth == 0) {
+            println("LP_ROOT_RESULT claim=$claim verdict=${certified?.verdict}" +
+                " pivots=${lastMetrics.pivots} work=${lastMetrics.workOps}" +
+                " refactors=${lastMetrics.refactorizations}")
+        }
         if (token()) return null
         lastResult = certified
         return certified
@@ -409,23 +420,25 @@ internal class LpScopedSolver(
         lastMetrics = LpSolveMetrics()
         lastFloatTermination = null
         val previous = solver
-        if (!prepare(token)) return null
+        if (!observeRootPhase("prepareTotal", state.depth) { prepare(token) }) return null
         val current = requireNotNull(solver)
         var failure: Throwable? = null
         var solveStarted = false
         val result = try {
             try {
-                if (!adoptPrepared(current, state, token)) return null
+                if (!observeRootPhase("floatAdopt", state.depth) { adoptPrepared(current, state, token) }) return null
                 solveStarted = true
                 val queryAllowance = allowance ?: if (current is ComponentLpSolver) {
                     LpFloatAllowance(workLimit, iterationLimit)
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
-                when {
+                observeRootPhase("floatResolve", state.depth) {
+                    when {
                     warm == null -> current.resolveBounds(queryAllowance)
                     allowance != null && current is PersistentLpSolver ->
                         current.withFloatAllowance(allowance) { current.solve(warm) }
                     else -> current.solve(warm)
+                    }
                 }.also {
                     lastFloatTermination = current.lastTermination
                 }
@@ -947,7 +960,9 @@ internal class LpScopedSolver(
         var constructionBound = 0L
         try {
             if (token() || next.model.m > maxRetainedRows) return null
-            val working = next.ownerWorkingModel(projection)?.also {
+            val working = observeRootPhase("ownerProjection", next.depth) {
+                next.ownerWorkingModel(projection)
+            }?.also {
                 // The numerical owner refreshes its scaled vectors while adopting this state.
                 projection.reserveVectors(next.model)
                 // The reserved scaling bound competes with decomposition and numerical preparation.
@@ -957,7 +972,7 @@ internal class LpScopedSolver(
             } ?: return null
             if (workBudget > 0L && projection.work >= workBudget) return null
             candidate = if (allowComponents && warm == null) {
-                componentLpSolverOrNull(
+                observeRootPhase("ownerComponents", next.depth) { componentLpSolverOrNull(
                     working, token, projection,
                     { part, childToken, rowOnlyRows ->
                         val remaining = if (workBudget > 0L) workBudget - projection.work else 0L
@@ -967,11 +982,11 @@ internal class LpScopedSolver(
                             componentPricing(part, working.n, rowOnlyRows))
                     },
                     ::ComponentLpSolver,
-                )
+                ) }
             } else null
             val remainingWork = if (workBudget > 0L) workBudget - projection.work else 0L
             if (workBudget > 0L && remainingWork <= 0L) return null
-            if (candidate == null) candidate = newPersistentLpSolver(
+            if (candidate == null) candidate = observeRootPhase("ownerConstruction", next.depth) { newPersistentLpSolver(
                 working,
                 token,
                 refactorUpdateLimit,
@@ -980,21 +995,22 @@ internal class LpScopedSolver(
                 trackDegeneracy,
                 context.engineFactory,
                 pricing,
-            )
+            ) }
             createdOwners++
             peakOwners = maxOf(peakOwners, createdOwners - closedOwners)
-            if (!candidate.adopt(next, token)) return null
+            val owner = requireNotNull(candidate)
+            if (!observeRootPhase("ownerAdopt", next.depth) { owner.adopt(next, token) }) return null
             val basis = try {
-                when (val current = candidate) {
-                    is PersistentLpSolver -> if (warm == null) current.prepareLogicals(token) else
-                        current.prepareBasis(warm, token)
-                    is ComponentLpSolver -> current.prepareLogicals(token, remainingWork)
+                observeRootPhase("ownerLogicalBasis", next.depth) { when (owner) {
+                    is PersistentLpSolver -> if (warm == null) owner.prepareLogicals(token) else
+                        owner.prepareBasis(warm, token)
+                    is ComponentLpSolver -> owner.prepareLogicals(token, remainingWork)
                     else -> null
-                }
+                } }
             } finally {
-                preparationWork = saturatedAdd(preparationWork, candidate.lastMetrics.workOps)
-                constructionWork = saturatedAdd(constructionWork, candidate.lastMetrics.preparationOps)
-                preparationRefactorizations += candidate.lastRefactorizations
+                preparationWork = saturatedAdd(preparationWork, owner.lastMetrics.workOps)
+                constructionWork = saturatedAdd(constructionWork, owner.lastMetrics.preparationOps)
+                preparationRefactorizations += owner.lastRefactorizations
             } ?: return null
             if (!basis.validFor(next.model) || (warm == null &&
                     (basis.basicVars.indices.any { basis.basicVars[it] != next.model.n + it } ||
