@@ -60,6 +60,8 @@ internal data class LpAdmission(
     val automaticSparseApplicable: Boolean = false,
 )
 
+internal enum class PortfolioLpSupport { NONE, ORDINARY, AUTOMATIC_SPARSE }
+
 /**
  * Structural auto-configuration of the LP-relaxation family. Each technique is enabled only when the
  * problem contains the structure it targets and the [LpConfig] emphasis permits its cost tier:
@@ -113,12 +115,12 @@ object LpAutoConfig {
         return checkNotNull(result)
     }
 
-    internal fun offersPortfolioRelaxation(
+    internal fun portfolioLpSupport(
         problem: Problem,
         config: LpConfig,
         objective: LinearObjective?,
-    ): Boolean {
-        val inspectSparse = config.requiresLowOverlap &&
+    ): PortfolioLpSupport {
+        val inspectSparse = config.permitsAutomaticSparse() &&
             (problem as? BakedProblem)?.factorProjections?.builtInRelaxation != false
         var offersSparse = false
         val observe: ((LpAdmission) -> Unit)? = if (inspectSparse) {
@@ -129,7 +131,11 @@ object LpAutoConfig {
             result = prepare(problem, config, LpPlan(), objective, allowAutomaticSparse = inspectSparse,
                 deferAutomaticSparse = inspectSparse, observe = observe)
         }.forEach { }
-        return offersSparse || !checkNotNull(result).hasDefaultNumericalSettings()
+        return when {
+            !checkNotNull(result).hasDefaultNumericalSettings() -> PortfolioLpSupport.ORDINARY
+            offersSparse -> PortfolioLpSupport.AUTOMATIC_SPARSE
+            else -> PortfolioLpSupport.NONE
+        }
     }
 
     internal fun admission(problem: Problem, config: LpConfig, base: LpPlan): LpAdmission {

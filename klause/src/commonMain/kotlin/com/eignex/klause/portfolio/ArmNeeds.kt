@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
+import com.eignex.klause.lp.bounding.PortfolioLpSupport
 import com.eignex.klause.lp.bounding.SparseSourceRowOverlap
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.presolve.binaryChannelLiteral
@@ -33,7 +34,7 @@ internal sealed interface ArmNeed {
 
     // Some LP technique to enable at emphasis under the run's `--lp` ceiling; without one the arm is a copy
     // of the conflict-driven arm it is built on.
-    data class Relaxation(val emphasis: LpEmphasis) : ArmNeed
+    data class Relaxation(val emphasis: LpEmphasis, val automaticSparse: Boolean = true) : ArmNeed
 }
 
 // Each relaxation fact is computed at most once, and only when some arm asks for it.
@@ -48,9 +49,9 @@ internal class ProblemFacts(
     val construction: WorkerConstructionCost = WorkerConstructionCost(0, 0),
     val defaultSparseCeiling: LpConfig? = null,
     private val observer: ((String, WorkerEligibility) -> Unit)? = null,
-    private val relaxation: (LpEmphasis) -> Boolean,
+    private val relaxation: (LpEmphasis) -> PortfolioLpSupport,
 ) {
-    private val relaxations = HashMap<LpEmphasis, Boolean>()
+    private val relaxations = HashMap<LpEmphasis, PortfolioLpSupport>()
 
     fun offers(need: ArmNeed): Boolean = when (need) {
         ArmNeed.Clausal -> profile.problemClass == ProblemClass.Sat
@@ -58,7 +59,11 @@ internal class ProblemFacts(
         ArmNeed.BooleanObjective -> booleanObjective
         ArmNeed.ExtensionalSupports -> extensionalSupports && !profile.optimizing &&
             profile.problemClass == ProblemClass.FiniteCp
-        is ArmNeed.Relaxation -> relaxations.getOrPut(need.emphasis) { relaxation(need.emphasis) }
+        is ArmNeed.Relaxation -> when (relaxations.getOrPut(need.emphasis) { relaxation(need.emphasis) }) {
+            PortfolioLpSupport.NONE -> false
+            PortfolioLpSupport.ORDINARY -> true
+            PortfolioLpSupport.AUTOMATIC_SPARSE -> need.automaticSparse
+        }
     }
 
     fun offersAll(needs: Collection<ArmNeed>): Boolean = needs.all(::offers)
@@ -123,7 +128,7 @@ internal class ProblemFacts(
                             factor.xs.all { problem.rootIntDomain(it).spanOrNull(32L) != null }
                     },
                 relaxation = { emphasis ->
-                    LpAutoConfig.offersPortfolioRelaxation(
+                    LpAutoConfig.portfolioLpSupport(
                         problem, LpConfig(emphasis).cappedUnder(defaultSparseCeiling ?: lpCeiling), objective,
                     )
                 },
@@ -132,7 +137,9 @@ internal class ProblemFacts(
 
         // Facts for composing without a model; every relaxation is offered.
         fun assumed(kind: Kind, problemClass: ProblemClass = ProblemClass.FiniteCp): ProblemFacts =
-            ProblemFacts(ProblemProfile(problemClass, kind == Kind.COP, wide = false, scheduling = false)) { true }
+            ProblemFacts(ProblemProfile(problemClass, kind == Kind.COP, wide = false, scheduling = false)) {
+                PortfolioLpSupport.ORDINARY
+            }
     }
 }
 

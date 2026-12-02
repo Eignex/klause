@@ -1,17 +1,43 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.selector.MaxSd
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.PortfolioLpSupport.NONE
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.ProblemClass
+import com.eignex.klause.solver.ProblemProfile
+import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class BacktrackCatalogTest {
     @Test
+    fun `sparse only relaxation keeps the root worker and omits the best bound tree`() {
+        val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1)
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(row),
+            settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1L)).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(-1L, -1L))
+        val facts = ProblemFacts.of(problem, ProblemProfile.of(problem, true), LpConfig.AUTO, objective,
+            inspectSparseSourceRows = true)
+
+        val labels = BacktrackCatalog.ranked(Kind.COP, facts).map { it.label }
+
+        assertTrue("lp-default" in labels)
+        assertFalse("lp-lbtree" in labels)
+    }
+
+    @Test
     fun `small table satisfaction should admit support ordering beside ordinary recipes`() {
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile, extensionalSupports = true) { false }
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile, extensionalSupports = true) { NONE }
 
         val recipes = BacktrackCatalog.ranked(Kind.CSP, facts)
 
@@ -31,7 +57,7 @@ class BacktrackCatalogTest {
         )) {
             val facts = ProblemFacts(
                 ProblemFacts.assumed(kind, problemClass).profile, extensionalSupports = tables,
-            ) { false }
+            ) { NONE }
 
             val recipes = BacktrackCatalog.ranked(kind, facts)
 

@@ -101,6 +101,27 @@ class PortfolioBuilderTest {
     }
 
     @Test
+    fun `explicit automatic sparse keeps a funded worker beyond the dense ceiling`() {
+        val columns = 12
+        val row = Linear(IntArray(columns) { 1 }, IntArray(columns) { it }, LinearOp.LE, 1)
+        val problem = Problem(0, columns, Array(columns) { IntDomain(0, 1) }, listOf(row),
+            settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1L)).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(columns) { -1L })
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.parse("default,+automatic-sparse"))
+        val workers = PortfolioBuilder.build(problem, scenario, objective)
+
+        try {
+            val worker = workers.first { it.label == "bt/lp-default" }
+            val result = worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256)
+                .last()
+
+            assertEquals(1L, result.stats.lp.sparseTrial["Admitted"])
+        } finally {
+            workers.forEach { it.close() }
+        }
+    }
+
+    @Test
     fun `sources beyond the factor ordering cap keep the ordinary portfolio route`() {
         val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, List(2_829) { row })
