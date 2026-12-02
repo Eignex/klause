@@ -36,6 +36,7 @@ internal data class JointRepairObservation(
     val integerCount: Int? = null,
     val realCount: Int? = null,
     val booleanCount: Int? = null,
+    val linkedOpening: JointLinkedOpening? = null,
 )
 
 internal class JointRepairObservationCapture(

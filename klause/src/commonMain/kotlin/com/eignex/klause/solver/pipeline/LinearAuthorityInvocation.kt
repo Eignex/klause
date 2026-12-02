@@ -50,7 +50,7 @@ internal data class LinearInvocationResult(
     val gapClosed: Boolean = false,
 )
 
-internal data class PaidCapacityExchange(val incumbent: Sample, val closing: Int, val opening: Int)
+internal data class PaidCapacityExchange(val incumbent: Sample, val closing: Int, val opening: Int, val condition: SourceCondition)
 
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
@@ -331,7 +331,7 @@ internal class LinearAuthorityInvocation(
         }
         if (replacement == null) return false
         if (capture) {
-            val exchange = PaidCapacityExchange(seed, coordinate.id, replacement)
+            val exchange = PaidCapacityExchange(seed, coordinate.id, replacement, condition)
             if (first == null) {
                 paidCapacityExchange = exchange
                 secondPaidCapacityExchange = null

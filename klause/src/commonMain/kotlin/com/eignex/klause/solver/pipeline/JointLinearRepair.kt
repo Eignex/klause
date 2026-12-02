@@ -58,7 +58,7 @@ internal class JointLinearRepair(
     private val source: SourceProofContext,
     private val objective: LinearObjective?,
     private val params: TheoryParams,
-    guidancePolicy: SparseSourceLpPolicy = SparseSourceLpPolicy(),
+    private val guidancePolicy: SparseSourceLpPolicy = SparseSourceLpPolicy(),
     private val boundOrdered: Boolean = false,
     private val external: () -> Sample? = { null },
     private val publicationLifetime: ExecutionControl? = null,
@@ -89,7 +89,10 @@ internal class JointLinearRepair(
     private var queryCenterStep: JointRepairCenter.Step? = null
     private var readyCenterStep: JointRepairCenter.Step? = null
     private var proposalHasCheckedCenter = false
-    private val observation = onObservation?.let { JointRepairObservationCapture(budget, stop, it) }
+    private val openingReporter = onObservation?.takeIf { guideCapacityClosures }
+    private val observation = onObservation?.takeUnless { guideCapacityClosures }
+        ?.let { JointRepairObservationCapture(budget, stop, it) }
+    private var capturedOpening: JointLinkedOpening? = null
     private var proposalSequence = 0L
     private var observationQuery = 0L
     private var observedOperator = 0
@@ -630,7 +633,7 @@ internal class JointLinearRepair(
                 id < model.numIntVars && captured.upper[id] == value
             }
             pending = captured
-            if (onComparison != null || observation != null) conditionSequence++
+            if (onComparison != null || observation != null || openingReporter != null) conditionSequence++
             observationQuery = conditionSequence
             observation?.event(proposalSequence, observationQuery, "query", "opened")
             compare("query", "opened", cutoff = condition.cutoff)
@@ -674,7 +677,15 @@ internal class JointLinearRepair(
         val active = requireNotNull(query)
         val millis = cancellation.deadline()?.let { (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds }
             ?.coerceIn(1, QUERY_SLICE_MILLIS) ?: QUERY_SLICE_MILLIS
+        val opening = capturedOpening.takeIf { linkedRegionActive }
+        val openingWork = if (opening == null) 0L else funding.spent
+        val openingAllocation = if (opening == null) 0L else funding.allocated
+        val openingMark = opening?.let { TimeSource.Monotonic.markNow() }
         val result = active.runSlice(ExecutionControl.Never, millis, QUERY_SLICE_WORK) { _, _ -> }
+        if (opening != null) {
+            opening.record(funding.spent - openingWork, funding.allocated - openingAllocation,
+                requireNotNull(openingMark).elapsedNow().inWholeNanoseconds, result?.reason?.name)
+        }
         val snapshot = result ?: active.snapshot(TerminationReason.BudgetExhausted)
         val wideBound = snapshot.bound.takeUnless { linkedRegionActive }
         val imported = completion != null && active.incumbentIsImported
@@ -684,7 +695,7 @@ internal class JointLinearRepair(
             val second = active.secondPaidCapacityExchange
             if (exchange != null && second != null && exchange.incumbent === snapshot.incumbent &&
                 checkedProposal?.sample === exchange.incumbent &&
-                openLinkedRegion(condition, exchange, second, cancellation)
+                snapshot.value != null && openLinkedRegion(condition, exchange, second, snapshot.value, cancellation)
             ) return JointRepairAttempt(ExactNeighborhoodResult.Paused, feasiblePoint = exchange.incumbent)
         }
         val sample = snapshot.incumbent?.takeUnless { imported || it === publishedQueryIncumbent }?.takeIf {
@@ -792,6 +803,7 @@ internal class JointLinearRepair(
         wide: ExactNeighborhoodCondition,
         exchange: PaidCapacityExchange,
         second: PaidCapacityExchange,
+        centerValue: BigFraction,
         cancellation: ExecutionControl,
     ): Boolean {
         linkedRegionAttempted = true
@@ -858,6 +870,25 @@ internal class JointLinearRepair(
         observe("jointRepairLinkedRegionPair_${exchange.closing}_${exchange.opening}")
         observe("jointRepairLinkedRegionPair_${second.closing}_${second.opening}")
         stages["jointRepairLinkedRegionFreedIntegers"] = free.size.toLong()
+        val report = openingReporter
+        val checker = incumbentCompletionCheck
+        val objective = objective
+        if (report != null && checker != null && objective != null && funding.availableWork > 256 &&
+            funding.remainingAllocation > 4096 && !stop() && !cancellation()
+        ) {
+            budget.observe(preparation = 256L)
+            funding.charge(0L, 4096L)
+            val now = TimeSource.Monotonic.markNow()
+            val opening = JointLinkedOpening(wide, narrower, querySource, free.toList(), listOf(exchange, second),
+                center, centerValue, funding.availableWork, funding.remainingWork,
+                funding.remainingAllocation, (params.sourceLpOperations - budget.operations).coerceAtLeast(0),
+                cancellation.deadline()?.let { (it - now).inWholeNanoseconds },
+                stop.deadline()?.let { (it - now).inWholeNanoseconds }, source, objective, params, guidancePolicy,
+                boundOrdered, supports, checker)
+            capturedOpening = opening
+            report(JointRepairObservation(proposalSequence, observationQuery, "linked-opening", "checked",
+                linkedOpening = opening))
+        }
         return true
     }
 
