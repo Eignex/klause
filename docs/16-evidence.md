@@ -128,8 +128,8 @@ returning map entries; iterator storage and lookup work use the caller's allowan
 Internal inequality coefficient traversal exposes captured coordinates and values,
 stops on consumer refusal and returns no map or entries. Setup and visits use the
 caller's allowance.
-Each verification run lazily captures the immutable context's coordinate, premise
-and objective views once, so individual proof lookups do not copy the full source.
+Proof verification reads declared coordinates, source rows, branch restrictions
+and objective coefficients from their immutable owners through scalar lookups.
 
 ## Result capture
 
