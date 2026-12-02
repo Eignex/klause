@@ -2027,6 +2027,7 @@ internal class LpEngine(
             }
             nodeWorkStoppedAfterProgress = false
             nodeWorkFunding = nodeQueryFunding
+            val traceWorkBefore = totalSolveWork()
             val outcome = try {
                 lpBoundAndFix(
                     lpRelaxerL,
