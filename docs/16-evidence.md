@@ -12,6 +12,10 @@ separate from checked derivations, and the
 
 ## Source contexts and scopes
 
+A source context captures and validates its coordinates, premises and objective once.
+A restricted view or an attached checker shares that immutable source data. Each
+view carries its own scope and checker.
+
 `SourceScope` captures the original revision and declared semantics, exact
 invocation restrictions, objective identity and direction. Every check compares
 the scope before considering the derivation. Imports must name the same revision,
