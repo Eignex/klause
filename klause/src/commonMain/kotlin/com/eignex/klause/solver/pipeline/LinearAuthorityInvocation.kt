@@ -114,6 +114,7 @@ internal class LinearAuthorityInvocation(
     private var capacityBranchSeed: Sample? = null
     private var capacityBranchSupports: LinearCapacitySupports? = null
     private var capacityBranchAttempts = 0
+    private var capacityBranchPreferredSeed: Sample? = null
     private var result: LinearInvocationResult? = null
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
         onWork = state.smt::observeSourceLp, funding = funding)
@@ -307,7 +308,7 @@ internal class LinearAuthorityInvocation(
     }
 
     private fun capacityDirection(coordinate: SourceCoordinate, fractional: BigFraction): Boolean? {
-        val seed = importedIncumbent?.takeIf { it === incumbent } ?: return null
+        val seed = importedIncumbent?.takeIf { it === incumbent && it !== capacityBranchPreferredSeed } ?: return null
         if (seed.numIntVars !in 2..96 || coordinate.id !in 0 until seed.numIntVars || context.coordinateCount > 512 ||
             context.premiseCount > 4_096 || stop() || paused()
         ) return null
@@ -333,6 +334,7 @@ internal class LinearAuthorityInvocation(
             countCapacity("BranchPreparation", funding.spent - before)
         }
         if (capacityBranchSupports?.connectsOppositeCapacity(coordinate.id) != true) return null
+        capacityBranchPreferredSeed = seed
         consumeImport(seed)
         return upper
     }
