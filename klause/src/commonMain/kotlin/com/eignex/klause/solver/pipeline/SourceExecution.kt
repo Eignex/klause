@@ -108,6 +108,7 @@ class SourceExecutionRequest private constructor(
             if (event.stage == LpRootPointStage.ADMISSION || event.stage == LpRootPointStage.QUERY_CALL ||
                 event.stage == LpRootPointStage.QUERY_STOP || event.stage == LpRootPointStage.BOUND ||
                 event.stage == LpRootPointStage.PUMP_ROUND ||
+                event.stage == LpRootPointStage.PUMP_CONTINUATION ||
                 (worker == "bt/lp-default" && event.stage == LpRootPointStage.SLICE_LEDGER)
             ) {
                 val ms = start.elapsedNow().inWholeMilliseconds

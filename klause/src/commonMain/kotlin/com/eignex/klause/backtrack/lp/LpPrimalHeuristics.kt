@@ -383,6 +383,15 @@ internal fun pinIntTowardLp(
     return session.probeInt(v, second)?.let { it !is PropagationResult.Unsat } ?: false
 }
 
+internal class LpPumpRoundContinuation(
+    val step: Int,
+    val solved: Pair<LpRelaxation, DoubleArray>,
+    val seed: Sample?,
+    val seen: HashSet<String>,
+    val rng: Random,
+    val restarts: Int,
+)
+
 /**
  * Feasibility pump for when root rounding fails: alternate between an LP solution and its rounding,
  * re-solving under an L1-distance objective toward the rounding. The distance is linear only for targets at
@@ -398,17 +407,20 @@ internal fun LpEngine.lpFeasibilityPump(
     cancellation: ExecutionControl,
     initial: Sample? = null,
     observeCallerSlice: () -> String,
+    resume: LpPumpRoundContinuation? = null,
+    retainOnSliceWork: ((LpPumpRoundContinuation) -> Boolean)? = null,
     accept: (Sample) -> Sample? = { it },
 ): Sample? {
-    val seed = initial?.takeIf { it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars }
-    var solved = solveRelaxation(objective, cancellation) ?: return null
-    val seen = HashSet<String>()
-    val rng = Random(params.randomSeed ?: 0L)
-    var restarts = 0
-    var preparedRoot = if (sourcePreparation == LpSourcePreparation.ADMITTED) {
+    val seed = if (resume != null) resume.seed else
+        initial?.takeIf { it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars }
+    var solved = resume?.solved ?: solveRelaxation(objective, cancellation) ?: return null
+    val seen = resume?.seen ?: HashSet<String>()
+    val rng = resume?.rng ?: Random(params.randomSeed ?: 0L)
+    var restarts = resume?.restarts ?: 0
+    var preparedRoot = if (resume == null && sourcePreparation == LpSourcePreparation.ADMITTED) {
         admitPumpPreparation(solved.first, cancellation)
     } else null
-    repeat(PUMP_ROUNDS) { step ->
+    for (step in (resume?.step ?: 0) until PUMP_ROUNDS) {
         val cancelled = cancellation()
         if (rootPointObservationEnabled && step <= 1) {
             val nanosLeft = cancellation.deadline()?.let { (it - TimeSource.Monotonic.markNow()).inWholeNanoseconds }
@@ -418,6 +430,15 @@ internal fun LpEngine.lpFeasibilityPump(
                 if (cancelled) LpRootPointDisposition.CANCELLED else LpRootPointDisposition.ENTERED,
                 stopDetail = "round_${step}_nanos_${nanosLeft}_root_${rootSpent}_lp_$lpSpent" + observeCallerSlice(),
                 solveWork = totalSolveWork())
+            if (cancelled && resume == null && retainOnSliceWork != null && preparedRoot == null &&
+                nanosLeft != null && nanosLeft > 0L && !rootSpent && !lpSpent &&
+                solved.first.model.m <= 512 && solved.first.model.n <= 512 &&
+                solved.first.model.csc.rowIdx.size <= 16_384 &&
+                retainOnSliceWork(LpPumpRoundContinuation(step, solved, seed, seen, rng, restarts))
+            ) {
+                observeRootPoint(LpRootPointStage.PUMP_CONTINUATION, LpRootPointDisposition.RETAINED,
+                    stopDetail = "round_$step" + observeCallerSlice(), solveWork = totalSolveWork())
+            }
         }
         if (cancelled) return null
         val (relaxation, primal) = solved
