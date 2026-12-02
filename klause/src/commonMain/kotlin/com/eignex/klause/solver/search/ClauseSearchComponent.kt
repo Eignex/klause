@@ -23,16 +23,37 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
     private var unitsPending = false
 
     override fun initialize(context: SearchContext): ComponentResult = withContext(context) {
-        if (sourceClauses.any { clause -> clause.any { context.atomLiteral(SearchDecision.Bool(it)) == null } }) {
-            return@withContext ComponentResult.Indeterminate
+        val probe = (context as? SearchSession)?.rootCensus
+        var literalsChecked = 0
+        val valid = probe.measure("clauseValidation") {
+            sourceClauses.none { clause ->
+                clause.any {
+                    if (probe != null) literalsChecked++
+                    context.atomLiteral(SearchDecision.Bool(it)) == null
+                }
+            }
         }
-        for (literals in sourceClauses) {
-            val index = store.add(literals.copyOf(), lbd = literals.size)
-            if (index < 0) continue
-            val result = store.attach(index, this)
-            if (result !is ComponentResult.Consistent) return@withContext result
+        probe?.checkpoint?.invoke("clauseValidation.after")
+        if (!valid) return@withContext ComponentResult.Indeterminate
+        var admitted = 0
+        var attached = 0
+        try {
+            for (literals in sourceClauses) {
+                val index = probe.measure("clauseAdd") { store.add(literals.copyOf(), lbd = literals.size) }
+                if (index < 0) continue
+                admitted++
+                val result = probe.measure("clauseAttach") { store.attach(index, this) }
+                if (result !is ComponentResult.Consistent) return@withContext result
+                attached++
+            }
+            probe?.checkpoint?.invoke("clauseAttach.after")
+            probe.measure("clauseDrain") { drain() }
+        } finally {
+            if (probe != null) {
+                println("CLAUSE_ROOT clauses=${sourceClauses.size} literals=$literalsChecked " +
+                    "admitted=$admitted attached=$attached")
+            }
         }
-        drain()
     }
 
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {

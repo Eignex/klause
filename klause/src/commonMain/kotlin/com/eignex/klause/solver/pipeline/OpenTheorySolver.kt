@@ -443,6 +443,7 @@ class OpenTheoryEngine internal constructor(
                 if (params.openLinearIncremental) it.useIncrementalLinearPropagation()
             }
             planned.session.bindOpenTheoryWork(work)
+            planned.session.observeInitialRoot(::recordCompleteWorkerRss)
             val initialized = observeCompleteWorkerRss("root-initialize") { planned.session.initialize() }
             when (initialized) {
                 ComponentResult.Consistent -> Unit
