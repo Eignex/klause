@@ -701,7 +701,8 @@ internal class ResumableMinimize(
                 problem.supportsAutomaticDirectionalGains()
             lpHints = LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains || automatic,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice)
+                applyAdvice = params.lpDirectionalAdvice,
+                collectMissingDirection = params.lpDirectionalGains)
         }
         lpEngine.lpHints = lpHints
         yield(Unit)

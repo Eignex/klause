@@ -371,7 +371,8 @@ subtraction, preserving small gains when the constant exceeds floating precision
 The LP backtracking recipes select the finite consumer on bounded 0–1 working
 models with at least four free discrete columns per constraint and LP bounding
 and branching enabled. This admits passive collection where many branch
-coordinates share a small constraint system. An explicit `lp-directional-gains=false`
+coordinates share a small constraint system. Automatic selection learns from
+ordinary child visits. An explicit `lp-directional-gains=false`
 disables automatic selection. `BacktrackParams.lpDirectionalGains` or
 `lp-directional-gains=true` enables the consumer directly when LP guidance is available.
 Two recent samples
@@ -428,7 +429,7 @@ Value nominations and matching committed changes have separate counters from
 variable advice and missing-direction collection. Withheld advice retains ordinary
 value order while paying the same comparison work.
 
-With a finite incumbent cutoff, the same opt-in path can visit an under-observed
+With a finite incumbent cutoff, the explicit opt-in path can visit an under-observed
 child first to collect missing passive information. It uses a recent positive
 directional estimate for the selected variable and only reorders the two adjacent alternatives
 around its fresh fractional LP point. Each direction needs an in-age observation

@@ -67,14 +67,15 @@ class LpHintsCollectionTest {
 
     @Test
     fun `unavailable collection preserves ordinary alternatives`() {
-        for (condition in listOf("disabled", "unbounded", "missing", "reset", "cancelled")) {
+        for (condition in listOf("disabled", "unbounded", "missing", "reset", "cancelled", "passive")) {
             val builder = LpBuilder()
             builder.addVar(0, 10, cost = 1L)
             val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
             val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
                 booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
             val events = ArrayList<String>()
-            val hints = LpHints(1, 0, directionalGains = condition != "disabled", observe = events::add)
+            val hints = LpHints(1, 0, directionalGains = condition != "disabled", observe = events::add,
+                collectMissingDirection = condition != "passive")
             val variable = VarRef.IntVar(0)
             val alternatives = listOf(SearchDecision.IntAtMost(0, 2), SearchDecision.IntAtLeast(0, 3))
             val bound = if (condition == "unbounded") Double.POSITIVE_INFINITY else 100.0
