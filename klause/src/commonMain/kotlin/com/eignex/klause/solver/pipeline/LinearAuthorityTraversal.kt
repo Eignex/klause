@@ -146,6 +146,18 @@ internal class LinearAuthorityTraversal(
         if (ownsAuthority) authority.close()
     }
     private val root = CoverageNode(source.scope.condition)
+    val reliabilityCommitObserver: ((SearchDecision) -> (() -> Unit)?)?
+        get() = if (reliability == null) null else ::prepareReliabilityCommit
+
+    private fun prepareReliabilityCommit(decision: SearchDecision): (() -> Unit)? {
+        if (decision !is SearchDecision.Theory) return null
+        val split = current.split as? CoverageSplit.Integer ?: return null
+        val applied = split.reliabilityAdviceApplied ?: return null
+        return {
+            observe(if (applied) "numericalReliabilityCommittedChanges" else "numericalReliabilityCommittedWithheld")
+            split.reliabilityAdviceApplied = null
+        }
+    }
     private val path = arrayListOf(0 to root)
     private val current: CoverageNode get() = path.last().second
     private var queriedNode: CoverageNode? = null
@@ -319,11 +331,6 @@ internal class LinearAuthorityTraversal(
                 } else decision.decision as? IntegerAlternative ?: return ComponentResult.Indeterminate
                 val split = current.split as? CoverageSplit.Integer ?: return ComponentResult.Indeterminate
                 check(split.coordinate == bound.coordinate && split.threshold == bound.threshold)
-                split.reliabilityAdviceApplied?.let { applied ->
-                    observe(if (applied) "numericalReliabilityCommittedChanges"
-                    else "numericalReliabilityCommittedWithheld")
-                    split.reliabilityAdviceApplied = null
-                }
                 if (bound.upper) split.below else split.above
             }
             else -> return ComponentResult.Indeterminate

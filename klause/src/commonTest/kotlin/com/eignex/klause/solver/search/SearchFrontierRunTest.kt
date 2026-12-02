@@ -1,10 +1,32 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.ir.Lit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class SearchFrontierRunTest {
+    @Test
+    fun `frontier should report only decisions that survive propagation`() {
+        val component = object : SearchComponent {
+            override fun propagate(context: SearchContext): ComponentResult =
+                if (context.boolValue(0) == true) ComponentResult.Indeterminate else ComponentResult.Consistent
+        }
+        val session = SearchSession(listOf(component))
+        assertEquals(ComponentResult.Consistent, session.initialize())
+        val policy = object : SearchNodePolicy {
+            override fun beforeBranch(context: SearchContext): SearchNodeDisposition =
+                if (context.boolValue(0) == null) SearchNodeDisposition.Expand else SearchNodeDisposition.Prune
+        }
+        val commits = mutableListOf<SearchDecision>()
+        val run = SearchFrontierRun(session, SearchSolveParams(), BooleanBranching.SourceOrder(1), policy,
+            SearchDecisionBudget.Unlimited, { 0 }, Comparator<Int> { left, right -> left.compareTo(right) }, { false },
+            prepareCommit = { decision -> { commits += decision } })
+
+        assertIs<SearchRunEvent.Indeterminate.Component>(run.next())
+        assertEquals(listOf(SearchDecision.Bool(Lit.make(0, false))), commits)
+    }
+
     @Test
     fun `frontier should resume in bound order without dropping siblings`() {
         val session = SearchSession(emptyList())

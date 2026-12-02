@@ -182,7 +182,7 @@ internal class LinearAuthorityInvocation(
                 right.second == null -> 1
                 else -> requireNotNull(left.second).compareTo(requireNotNull(right.second))
             }
-        }, ::paused, { incumbentRevision },
+        }, ::paused, { incumbentRevision }, prepareCommit = component.reliabilityCommitObserver,
     )
 
     private fun frontierRank(): Pair<Int, BigFraction?> {
