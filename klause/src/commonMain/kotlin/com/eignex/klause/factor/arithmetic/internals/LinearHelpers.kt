@@ -565,14 +565,43 @@ internal fun propagateWordSafeLinearUpperBound(
         widestTerm = maxOf(widestTerm, maxOf(first, second) - lower)
     }
     if (minimum > bound) return false
-    if (!subOverflows(bound, minimum) && bound - minimum >= widestTerm) {
+    val slack = bound - minimum
+    // A negative wrapped difference has more slack than any certified term can use.
+    if (slack < 0 || slack >= widestTerm) {
         state.work += vars.size
         return true
     }
-    return tightenLinearTerms(
-        state, coeffs, vars, LinearOp.LE, bound, minimum, sumHi = 0L, loOverflow = false, hiOverflow = false,
-        extraLit = extraLit, includeExtraLit = includeExtraLit, factorId = -1,
-    )
+    return tightenWordSafeUpperTerms(state, coeffs, vars, slack, extraLit, includeExtraLit)
+}
+
+private fun tightenWordSafeUpperTerms(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    slack: Long,
+    extraLit: Int,
+    includeExtraLit: Boolean,
+): Boolean {
+    val rootFact = state.currentLevel == 0
+    for (index in vars.indices) {
+        state.work++
+        val variable = vars[index]
+        val domain = state.intDomains[variable]
+        val coefficient = coeffs[index]
+        if (abs(coefficient) * (domain.max - domain.min) <= slack) continue
+        // The residual lies within the term's certified word range, so only a possible deduction needs division.
+        val positive = coefficient > 0
+        val residual = coefficient * (if (positive) domain.min else domain.max) + slack
+        val next = if (positive) floorDivLong(residual, coefficient) else ceilDivLong(residual, coefficient)
+        val reason = if (rootFact) null else collectLinearLiftedAntecedents(
+            state, coeffs, vars, useLo = true, slack = liftBudget(coefficient, next, -residual),
+            excludeIdx = index, extraLit = extraLit, includeExtraLit = includeExtraLit,
+        )
+        val consistent = if (positive) state.tightenIntMax(variable, next, reason) else
+            state.tightenIntMin(variable, next, reason)
+        if (!consistent) return false
+    }
+    return true
 }
 
 // The `≠` pass and the bound-tightening pass are their own methods so each compiles apart from the summing loop: in one
