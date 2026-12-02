@@ -69,16 +69,17 @@ internal class LpPassiveValueChoice(
         return if (applyAdvice && changed) alternatives.reversed() else alternatives
     }
 
-    internal inline fun commit(decision: SearchDecision, stamp: Int, crossinline fresh: () -> Boolean) {
-        val expected = nomination ?: return
+    internal inline fun commit(decision: SearchDecision, stamp: Int, crossinline fresh: () -> Boolean): Boolean {
+        val expected = nomination ?: return false
         charge(4L)
         observe("PASSIVE_VALUE_COMMIT_CHECK")
         val accepted = expected == decision && nominationStamp == stamp && fresh()
         val wasChanged = changed
         clear()
-        if (!accepted) return
+        if (!accepted) return false
         observe(if (applyAdvice) "PASSIVE_VALUE_COMMITTED" else "PASSIVE_VALUE_COMMIT_WITHHELD")
         if (wasChanged) observe(if (applyAdvice) "PASSIVE_VALUE_COMMIT_CHANGED"
         else "PASSIVE_VALUE_COMMIT_WITHHELD_CHANGED")
+        return wasChanged
     }
 }

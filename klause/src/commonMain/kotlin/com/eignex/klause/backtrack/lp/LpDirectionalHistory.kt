@@ -11,6 +11,7 @@ internal class LpDirectionalHistory(
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
     private val indexCandidates: Boolean = true,
+    private val trace: ((String) -> Unit)? = null,
 ) {
     private class Direction {
         var count = 0
@@ -28,7 +29,7 @@ internal class LpDirectionalHistory(
         var indexed = false
     }
     private class Parent(val objective: Double, val variable: VarRef, val value: Double)
-    private class Pending(val parent: Parent, val up: Boolean, val distance: Double, val depth: Int)
+    private class Pending(val parent: Parent, val up: Boolean, val distance: Double, val depth: Int, val traceId: Int)
 
     private val gains = HashMap<VarRef, Gains>()
     private var candidates: Array<VarRef?>? = null
@@ -45,12 +46,13 @@ internal class LpDirectionalHistory(
     private var valueStamp = -1L
     private var collectionStamp = -1L
     private var observed = false
+    private var traced = 0
 
     fun beginNode(level: Int) {
         stamp++
         depth = level
         objective = Double.NaN
-        if (pending?.depth != level) pending = null
+        if (pending?.depth != level) dropPending("different-depth")
     }
 
     val retainedEntries: Int get() = gains.size + parentCount
@@ -71,7 +73,7 @@ internal class LpDirectionalHistory(
         charge(gains.size.toLong() + retainedCandidates)
         gains.clear()
         trimParents(0)
-        pending = null
+        dropPending("scope-reset")
         objective = Double.NaN
         reliableStamp = -1L
         valueStamp = -1L
@@ -84,6 +86,7 @@ internal class LpDirectionalHistory(
         objective = value
         val child = pending ?: return
         pending = null
+        if (child.traceId != 0) trace?.invoke("outcome id=${child.traceId} kind=lp-optimum value=$value stamp=$stamp")
         val gain = value - child.parent.objective
         val normalized = gain / child.distance
         if (!gain.isFinite() || gain < 0.0 || !normalized.isFinite()) {
@@ -180,10 +183,10 @@ internal class LpDirectionalHistory(
         parentLimit = start
     }
 
-    fun commit(decision: SearchDecision, level: Int) {
+    fun commit(decision: SearchDecision, level: Int, changed: Boolean = false, cutoff: Double = Double.NaN) {
         charge(8L)
         trimParents(level)
-        pending = null
+        dropPending("replaced")
         val parent = parents?.getOrNull(level - 1) ?: return
         val floor = floor(parent.value)
         val up = when (decision) {
@@ -205,16 +208,27 @@ internal class LpDirectionalHistory(
         }
         val distance = if (up) floor + 1.0 - parent.value else parent.value - floor
         if (distance <= DISTANCE_TOL || distance >= 1.0 - DISTANCE_TOL) return
-        pending = Pending(parent, up, distance, level)
+        val traceId = if (changed && trace != null && traced < 16) ++traced else 0
+        if (traceId != 0) {
+            trace?.invoke("commit id=$traceId stamp=$stamp depth=$level decision=$decision parent=${parent.objective} " +
+                "point=${parent.value} cutoff=$cutoff")
+        }
+        pending = Pending(parent, up, distance, level, traceId)
     }
 
     fun infeasible() {
         if (pending != null) observe("INFEASIBLE")
-        pending = null
+        dropPending("lp-infeasible")
     }
 
     fun finishNode() {
         if (pending != null) observe("MISSING")
+        dropPending("no-lp-result")
+    }
+
+    private fun dropPending(kind: String) {
+        val id = pending?.traceId ?: 0
+        if (id != 0) trace?.invoke("outcome id=$id kind=$kind stamp=$stamp")
         pending = null
     }
 

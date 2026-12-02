@@ -573,6 +573,7 @@ internal class ResumableMinimize(
 
     // The engine records each node's LP solution here; the descent reads it for variable and value order.
     private var lpHints: LpHints? = null
+    private var childTraceVisit = 0
 
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
@@ -701,7 +702,8 @@ internal class ResumableMinimize(
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice,
                 automaticChildOrder = params.lpAutomaticChildOrder && problem.numRealVars == 0 &&
-                    lpEngine.params.lpPlan.bounding)
+                    lpEngine.params.lpPlan.bounding,
+                traceVisit = params.onEvent?.let { { childTraceVisit } })
         }
         lpEngine.lpHints = lpHints
         yield(Unit)
@@ -833,6 +835,7 @@ internal class ResumableMinimize(
             repaidWork = slice.repaidWork
             if (!admitted) return null
         }
+        if (params.onEvent != null) childTraceVisit++
         rootRoundingAttempted = false
         clauseExchangeEnded = false
         // A counted budget only means something if the search polls on a counted cadence: the run stops
@@ -900,6 +903,7 @@ internal class ResumableMinimize(
         installation = null
         lpHints?.resetHistory()
         resources.close()
+        lpHints?.childTrace?.forEach { params.onEvent?.invoke(SearchEvent.FiniteChildTrace(it)) }
     }
 
     // A lazy sequence can be abandoned while suspended, so it must not carry native factors across a yield.
