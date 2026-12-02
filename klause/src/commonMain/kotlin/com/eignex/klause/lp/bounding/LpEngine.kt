@@ -36,7 +36,9 @@ import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
@@ -47,6 +49,7 @@ import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseTimer
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpPrimalGuidance
+import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.lp.engine.LpSolveMetrics
@@ -1219,6 +1222,59 @@ internal class LpEngine(
             cutPool.size == 0 && cpAdapter.hasFixedNodeLayout(session)
         ) propagator.componentOwnerIdentity else null
 
+    private class SettledRetainedRoot(
+        val owner: Any,
+        val cutoff: Double,
+        val fixingCutoffBits: Long,
+        val objectiveVar: Int,
+        val objectiveAscending: Boolean,
+        val baseModel: ExactLpModel,
+        val rows: LpScopedRows,
+        val assertions: List<LpBoundAssertion>,
+    )
+
+    private var settledRetainedRoot: SettledRetainedRoot? = null
+
+    internal fun deferSettledRetainedRoot(
+        session: PropagationSession, model: LpModel, cutoff: Double, objectiveVar: Int, objectiveAscending: Boolean,
+    ): Boolean {
+        if (session.decisionLevel != 0) return false
+        val root = settledRetainedRoot ?: return false
+        val state = model.exactState
+        if (root.owner !== automaticNodeComponentOwner(session) || state == null || state.depth != 0 ||
+            state !== propagator.state || propagator.floatPaused ||
+            root.cutoff != cutoff || root.fixingCutoffBits != fixingCutoff.toBits() ||
+            root.objectiveVar != objectiveVar || root.objectiveAscending != objectiveAscending ||
+            root.baseModel !== state.baseModel || root.rows !== state.rows ||
+            root.assertions.size != state.assertionView.size
+        ) {
+            settledRetainedRoot = null
+            return false
+        }
+        val assertions = state.assertionView
+        noteNodeOverhead(if (root.assertions === assertions) 1L else 1L + assertions.size)
+        if (root.assertions != assertions) {
+            settledRetainedRoot = null
+            return false
+        }
+        sink.lp.observeComponentQueryDeferral(afterPreparation = true)
+        return true
+    }
+
+    internal fun recordSettledRetainedRoot(
+        session: PropagationSession, model: LpModel, cutoff: Double, objectiveVar: Int, objectiveAscending: Boolean,
+    ) {
+        if (session.decisionLevel != 0 || !cutoff.isFinite() || !hasComponentHintIncumbent() || !numericalDeductions) {
+            return
+        }
+        val owner = automaticNodeComponentOwner(session) ?: return
+        val state = model.exactState?.takeIf { it.depth == 0 } ?: return
+        if (state !== propagator.state || propagator.floatPaused || params.cancellation()) return
+        noteNodeOverhead(1L + state.assertionView.size)
+        settledRetainedRoot = SettledRetainedRoot(owner, cutoff, fixingCutoff.toBits(), objectiveVar, objectiveAscending,
+            state.baseModel, state.rows, state.assertionView)
+    }
+
     private fun fundsComponentOffers(session: PropagationSession): Boolean =
         session.decisionLevel > 0 && automaticComponentReuse &&
             !params.lpPlan.componentOwnership && !params.lpPlan.realResidual
@@ -1494,6 +1550,7 @@ internal class LpEngine(
         componentGuidanceEvidence.reset()
         componentOffers.resetNativeObservation()
         initialComponentOwner = null
+        settledRetainedRoot = null
     }
 
     private var lpBackjump: Learned? = null

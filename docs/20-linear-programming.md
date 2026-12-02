@@ -564,6 +564,10 @@ unfinished root can use this bucket until the first incumbent. A root with a
 reusable basis can use it for one retained child query before ordinary credit
 recovers. The root, intervening work and ordinary routes charge the shared ledger.
 All queries charge the containing LP allowance.
+An automatic fixed-layout owner can defer another root solve after completing an
+optimal query that did not prune against the incumbent. Both cutoffs, the exact
+root layout and assertions must agree. A paused solve can continue. A changed
+scope or owner opens a fresh root query.
 
 Automatic retained-component base consultations below the root share a
 per-worker offer budget. The initial allowance covers the ordinary numerical
