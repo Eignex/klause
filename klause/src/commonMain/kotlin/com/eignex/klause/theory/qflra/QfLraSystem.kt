@@ -480,6 +480,11 @@ internal class LiveQfLraSystem(
     private fun affineColumn(slot: SmtTermSlot): Int? = slot.column.takeIf { it >= pointColumns }
         ?: definitions[slot.term.coefficients]?.also { slot.column = it }
 
+    fun affineInputColumn(comparison: ExactComparison): Int? {
+        val key = preparedTerms[comparison.ordered]?.positive ?: return null
+        return (key.slot ?: normalized[key])?.let(::affineColumn)
+    }
+
     fun disequalitySide(comparison: ExactComparison): DerivedDisequalitySide? {
         val key = preparedTerms[comparison.ordered]?.positive ?: SmtTermKey.of(comparison.terms)
         val fixed = rootFixedColumns(key.columns)

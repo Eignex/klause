@@ -22,6 +22,7 @@ import com.eignex.klause.lp.bounding.LpSeparatorGate
 import com.eignex.klause.lp.closeSourceLpOwners
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundBatchResult
@@ -261,6 +262,8 @@ class ExactLiraSearchComponent internal constructor(
     private var partialLinearInputModel: ExactLpModel? = null
     private var partialLinearInputAffine = false
     private val partialLinearSharedInputs = HashMap<ExactOrderedTerms, List<PartialLinearSide?>>()
+    private val observedGuardInputColumns = HashMap<ExactOrderedTerms, IntArray>()
+    private var observedGuardState: LpExactState? = null
     private var partialLinearEvaluations = 0L
     private var partialLinearUnchanged = 0L
     private var partialLinearCost = false
@@ -672,6 +675,7 @@ class ExactLiraSearchComponent internal constructor(
         if (partialLinearInputModel !== state.model || partialLinearInputAffine != incrementalLinearPropagation) {
             operationAccounting?.charge(partialLinearSharedInputs.size.toLong() + 1L)
             if (lpStop.poll()) return null
+            observeGuardInputChanges(state)
             partialLinearSharedInputs.clear()
             partialLinearInputModel = state.model
             partialLinearInputAffine = incrementalLinearPropagation
@@ -687,6 +691,9 @@ class ExactLiraSearchComponent internal constructor(
             operationAccounting?.charge(4L)
             if (lpStop.poll()) return null
             partialLinearSharedInputs[comparison.ordered] = inputs.sides
+            val columns = comparison.terms.keys.toIntArray()
+            val affineColumn = if (incrementalLinearPropagation) system.affineInputColumn(comparison) else null
+            observedGuardInputColumns[comparison.ordered] = if (affineColumn == null) columns else columns + affineColumn
             return inputs
         }
         val affine = if (incrementalLinearPropagation && comparison.terms.size > 1) {
@@ -723,6 +730,27 @@ class ExactLiraSearchComponent internal constructor(
         }
         sides += affine
         return retain(PartialLinearInputs(comparison.bound, sides))
+    }
+
+    private fun observeGuardInputChanges(state: LpExactState) {
+        val previous = observedGuardState
+        observedGuardState = state
+        if (previous != null) {
+            observeCompleteStage("GUARD_CACHE_TRANSITIONS")
+            val entries = observedGuardInputColumns.size
+            observeCompleteStage("GUARD_CACHE_ENTRIES", entries.toLong())
+            val changed = HashSet<Int>()
+            if (state.checkChangedBounds(previous) { changed += it; true } == true &&
+                partialLinearInputAffine == incrementalLinearPropagation
+            ) {
+                observeCompleteStage("GUARD_CACHE_ADJACENT")
+                observeCompleteStage("GUARD_CACHE_ADJACENT_COLUMNS", changed.size.toLong())
+                val reusable = observedGuardInputColumns.values.count { columns -> columns.none(changed::contains) }
+                observeCompleteStage("GUARD_CACHE_REUSABLE", reusable.toLong())
+                observeCompleteStage("GUARD_CACHE_AFFECTED", (entries - reusable).toLong())
+            }
+        }
+        observedGuardInputColumns.clear()
     }
 
     private fun capturePointHints(point: List<BigFraction>, context: SearchContext) {
@@ -1053,6 +1081,8 @@ class ExactLiraSearchComponent internal constructor(
         floatCandidate = null
         retainedGmiBasis = null
         partialLinearSharedInputs.clear()
+        observedGuardInputColumns.clear()
+        observedGuardState = null
         partialLinearInputModel = null
         retainedLpPoint = null
         sourceCheckedPoint = null
