@@ -25,6 +25,44 @@ import kotlin.test.assertTrue
 
 class LpHintsTest {
     @Test
+    fun `automatic child advice reorders only with gain ranges on opposite sides of the cutoff`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 10, cost = 1L)
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
+            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        val variable = VarRef.IntVar(0)
+        val down = SearchDecision.IntAtMost(0, 2)
+        val up = SearchDecision.IntAtLeast(0, 3)
+        for ((cutoff, ordinary, expected) in listOf(
+            Triple(12.0, listOf(up, down), listOf(down, up)),
+            Triple(14.0, listOf(down, up), listOf(down, up)),
+            Triple(10.5, listOf(up, down), listOf(up, down)),
+        )) {
+            val hints = LpHints(1, 0, automaticChildOrder = true)
+            repeat(2) {
+                hints.beginNode(0, cutoff)
+                hints.record(relaxation, doubleArrayOf(2.25), DoubleArray(0))
+                hints.recordObjective(relaxation, 10.0)
+                hints.branch(variable)
+                for ((decision, point, result) in listOf(Triple(down, 2.0, 13.0), Triple(up, 3.0, 11.0))) {
+                    hints.commit(decision, 1)
+                    hints.beginNode(1, cutoff)
+                    hints.record(relaxation, doubleArrayOf(point), DoubleArray(0))
+                    hints.recordObjective(relaxation, result)
+                }
+            }
+            hints.beginNode(0, cutoff)
+            hints.record(relaxation, doubleArrayOf(2.25), DoubleArray(0))
+            hints.recordObjective(relaxation, 10.0)
+            hints.branch(variable)
+
+            assertEquals(expected, hints.orderAlternatives(variable, ordinary, ExecutionControl.Never),
+                "cutoff=$cutoff")
+        }
+    }
+
+    @Test
     fun `cancellation discards a reliable variable commitment`() {
         val builder = LpBuilder()
         builder.addVar(0, 10, cost = 1L)

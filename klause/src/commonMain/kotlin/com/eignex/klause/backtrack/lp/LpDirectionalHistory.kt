@@ -10,6 +10,7 @@ internal class LpDirectionalHistory(
     private val observe: (String) -> Unit,
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
+    private val indexCandidates: Boolean = true,
 ) {
     private class Direction {
         var count = 0
@@ -110,7 +111,7 @@ internal class LpDirectionalHistory(
             if (history.down.stable && history.up.stable) {
                 val pairStamp = minOf(history.down.previousStamp, history.up.previousStamp)
                 if (history.down.gain > 0.0 || history.up.gain > 0.0) valueStamp = maxOf(valueStamp, pairStamp)
-                if (history.down.gain > 0.0 && history.up.gain > 0.0) {
+                if (indexCandidates && history.down.gain > 0.0 && history.up.gain > 0.0) {
                     reliableStamp = maxOf(reliableStamp, pairStamp)
                     index(history)
                 }
@@ -243,6 +244,24 @@ internal class LpDirectionalHistory(
         if (gap.isNaN() || gap <= 0.0) return null
         val preferHighGain = maxOf(down, up) >= gap
         return if (preferHighGain) up > down else up < down
+    }
+
+    fun preferCutoffDirection(variable: VarRef, value: Double, cutoff: Double): Boolean? {
+        val gap = cutoff - objective
+        if (!gap.isFinite() || gap <= 0.0) return null
+        val history = reliable(variable, value) ?: return null
+        charge(8L)
+        val fraction = value - floor(value)
+        val downLower = history.down.gain * fraction
+        val downUpper = maxOf(history.down.latest, history.down.previous) * fraction
+        val upLower = history.up.gain * (1.0 - fraction)
+        val upUpper = maxOf(history.up.latest, history.up.previous) * (1.0 - fraction)
+        val tolerance = 1e-9 * maxOf(1.0, gap, downUpper, upUpper)
+        return when {
+            upLower - gap > tolerance && gap - downUpper > tolerance -> true
+            downLower - gap > tolerance && gap - upUpper > tolerance -> false
+            else -> null
+        }
     }
 
     private fun reliable(variable: VarRef, value: Double): Gains? {
