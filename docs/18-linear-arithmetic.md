@@ -307,6 +307,9 @@ reaching the checked incumbent in one child while neither source-order child
 is expected to reach it. This forecast supplies no cutoff authority. The traversal
 checks both complementary alternatives in their own source scopes. An explicit
 cut-support ordering policy takes precedence.
+Without a coordinate replacement or an incumbent-based direction preference,
+stable history can put the upper child first when its forecast stays below the
+lower child's forecast. Queued coverage still includes both alternatives.
 
 ### State and resources
 

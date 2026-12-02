@@ -91,6 +91,17 @@ internal class LinearCheckedBranchHistory(
         observe(if (down) "BoundDown" else "BoundUp", 1L)
     }
 
+    fun recommendsAboveFirst(parent: Parent): Boolean {
+        val entry = history[parent.coordinate.id] ?: return false
+        if (!pay(8L)) return false
+        val below = entry.down.gain
+        val above = entry.up.gain
+        below.expire(stamp, HISTORY_AGE)
+        above.expire(stamp, HISTORY_AGE)
+        if (!below.stable || !above.stable) return false
+        return above.ceiling * (1.0 - parent.fraction) < below.gain * parent.fraction
+    }
+
     fun recommend(
         candidates: List<LinearFractionalCoordinate>,
         evidence: SourceEvidence? = null,

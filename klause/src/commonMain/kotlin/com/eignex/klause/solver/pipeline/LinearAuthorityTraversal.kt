@@ -153,8 +153,18 @@ internal class LinearAuthorityTraversal(
         if (decision !is SearchDecision.Theory) return null
         val split = current.split as? CoverageSplit.Integer ?: return null
         val applied = split.reliabilityAdviceApplied ?: return null
+        if (split.reliabilityDirectionAdvice) {
+            val alternative = decision.decision
+            val below = (alternative as? IntegerAlternative)?.upper
+                ?: ((alternative as? RegisteredTheoryDecision)?.payload as? SourceBoundPredicate)?.sourceBound?.upper
+            if (below == null || below == applied) return null
+        }
         return {
             observe(if (applied) "numericalReliabilityCommittedChanges" else "numericalReliabilityCommittedWithheld")
+            if (split.reliabilityDirectionAdvice) {
+                observe(if (applied) "numericalReliabilityCommittedDirectionChanges" else
+                    "numericalReliabilityCommittedDirectionWithheld")
+            }
             split.reliabilityAdviceApplied = null
         }
     }
@@ -630,8 +640,17 @@ internal class LinearAuthorityTraversal(
             }
             if (!reserveSplit()) return SearchNodeDisposition.Pause
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition).also { split ->
-                if (candidate != null && result.objectiveRelaxationSplit) {
-                    split.reliabilityParent = reliability?.parent(candidate, queried.bound, current.condition)
+                if (candidate != null && result.objectiveRelaxationSplit && reliability != null) {
+                    val parent = reliability.parent(candidate, queried.bound, current.condition)
+                    split.reliabilityParent = parent
+                    if (parent != null && recommendation == null && !guideIncumbent &&
+                        reliability.recommendsAboveFirst(parent)
+                    ) {
+                        observe("numericalReliabilityDirectionRecommendations")
+                        split.reliabilityDirectionAdvice = true
+                        split.reliabilityAdviceApplied = reliabilityBranching == SourceReliabilityBranching.Automatic
+                        split.reliabilityAboveFirst = split.reliabilityAdviceApplied == true
+                    }
                 }
                 if (recommendation != null) split.reliabilityAdviceApplied = applied
             }
@@ -675,12 +694,13 @@ internal class LinearAuthorityTraversal(
             } ?: false
         } else false
         if (preferUpper) observe("numericalIncumbentBranchPreferences")
+        val aboveFirst = preferUpper || split.reliabilityAboveFirst
         if (propagateRefutations) {
             return integerAtom(context, split.coordinate, split.threshold)?.alternatives()?.let {
-                if (preferUpper) it.asReversed() else it
+                if (aboveFirst) it.asReversed() else it
             }
         }
-        return (if (preferUpper) listOf(false, true) else listOf(true, false)).map {
+        return (if (aboveFirst) listOf(false, true) else listOf(true, false)).map {
             SearchDecision.Theory(IntegerAlternative(split.coordinate, split.threshold, it))
         }
     }
@@ -911,5 +931,7 @@ private sealed class CoverageSplit(below: SourceCondition, above: SourceConditio
             condition.bound(coordinate, threshold + BigFraction.ONE, false)) {
         var reliabilityParent: LinearCheckedBranchHistory.Parent? = null
         var reliabilityAdviceApplied: kotlin.Boolean? = null
+        var reliabilityDirectionAdvice = false
+        var reliabilityAboveFirst = false
     }
 }
