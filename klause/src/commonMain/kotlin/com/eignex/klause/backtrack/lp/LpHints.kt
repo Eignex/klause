@@ -22,12 +22,14 @@ internal class LpHints(
     private val observe: (String) -> Unit = {},
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
+    val tiedVariablesOnly: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
-    private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
-    private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
+    private val passiveValues = if (collect && !tiedVariablesOnly) LpPassiveValueChoice(applyAdvice, observe, charge)
+    else null
+    private val passiveCollection = if (collect && !tiedVariablesOnly) LpPassiveCollection(observe, charge) else null
     private var passivePoint: LpRelaxation? = null
     private var passiveState: LpExactState? = null
     private var freshRecord = false
@@ -228,10 +230,11 @@ internal class LpHints(
             observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
             return baseline.also { selected(null) }
         }
+        val ordinaryScore = if (tiedVariablesOnly) branchScore(baseline) else 0.0
         var proposal: VarRef? = null
         var bestScore = minimumScore
         history.forEachCandidate(current) { variable ->
-            if (available(variable)) {
+            if (available(variable) && matchesOrdinaryScore(variable, ordinaryScore)) {
                 val score = readyDirectionalScore(variable)
                 val previous = proposal
                 val precedes = previous != null && if ((variable is VarRef.Bool) == (previous is VarRef.Bool))
@@ -245,6 +248,12 @@ internal class LpHints(
         if (!current()) return baseline.also { selected(null) }
         return if (proposal == null) baseline.also { selected(null) }
         else selectVariable(proposal, baseline, cancelled)
+    }
+
+    private fun matchesOrdinaryScore(variable: VarRef, ordinaryScore: Double): Boolean {
+        if (!tiedVariablesOnly) return true
+        charge(1L)
+        return branchScore(variable) == ordinaryScore
     }
 
     fun selectVariable(proposal: VarRef?, baseline: VarRef?, cancelled: () -> Boolean = { false }): VarRef? {
