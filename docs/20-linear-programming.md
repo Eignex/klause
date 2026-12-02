@@ -783,6 +783,9 @@ sides, and pop restores bounds and deactivates scoped rows.
 Trail edits borrow owned immutable assertion lists for reading. An empty scope
 push shares its predecessor's captured list; changed assertions receive a fresh
 capture, and caller snapshots remain independent copies.
+Appended assertions on the same base and row layout tighten the preceding
+exact sides in insertion order. Removing assertions rebuilds the touched sides
+from their declared bounds and surviving witnesses.
 Row appends share unchanged immutable matrix columns and validate the added entries.
 Adjacent states with the same base region and active rows expose their changed
 bound columns through an identity token. This token retains no predecessor state;

@@ -195,20 +195,15 @@ internal class LpExactState internal constructor(
             for (index in shared until source.activeAssertions.size) touched.add(source.activeAssertions[index].column)
             for (index in shared until activeAssertions.size) touched.add(activeAssertions[index].column)
             changedBounds = touched
-            val appended = if (source.baseModel === baseModel && shared == source.activeAssertions.size &&
-                activeAssertions.size == shared + 1
-            ) activeAssertions.last() else null
-            if (appended != null) {
-                lower = if (appended.upper) source.lower else source.lower.copyOf()
-                upper = if (appended.upper) source.upper.copyOf() else source.upper
-                tighten(appended)
-            } else {
-                lower = if (touched.isEmpty()) source.lower else source.lower.copyOf()
-                upper = if (touched.isEmpty()) source.upper else source.upper.copyOf()
+            val appendOnly = source.baseModel === baseModel && shared == source.activeAssertions.size
+            val appended = if (appendOnly && activeAssertions.size == shared + 1) activeAssertions.last() else null
+            lower = if (touched.isEmpty() || appended?.upper == true) source.lower else source.lower.copyOf()
+            upper = if (touched.isEmpty() || appended?.upper == false) source.upper else source.upper.copyOf()
+            if (appendOnly) {
+                for (index in shared until activeAssertions.size) tighten(activeAssertions[index])
+            } else if (touched.isNotEmpty()) {
                 for (j in touched) seedDeclared(j)
-                if (touched.isNotEmpty()) {
-                    for (assertion in activeAssertions) if (assertion.column in touched) tighten(assertion)
-                }
+                for (assertion in activeAssertions) if (assertion.column in touched) tighten(assertion)
             }
             val region = if (touched.isEmpty()) {
                 source.model
