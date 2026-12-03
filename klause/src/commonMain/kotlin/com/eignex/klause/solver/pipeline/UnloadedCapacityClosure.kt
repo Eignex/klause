@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceCoordinate
+import com.eignex.klause.solver.evidence.SourcePremise
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -75,6 +76,7 @@ internal class UnloadedCapacityClosures private constructor(
         fun capture(source: SourceProofContext, offer: Sample, funding: SourceLpFunding,
             control: ExecutionControl, arithmetic: CapacityClosureArithmetic,
         ): UnloadedCapacityClosures? {
+            if (!hasSharedActivation(source, offer, funding, control)) return null
             if (control() || !funding.reserveAllocation(512L + 128L * source.premiseCount)) return null
             control.charge(1L + 24L * source.premiseCount + source.coordinateCount)
             val objectiveCoordinate = source.objective.keys.singleOrNull()
@@ -97,23 +99,54 @@ internal class UnloadedCapacityClosures private constructor(
             val links = linkedMapOf<Int, MutableSet<Int>>()
             for (premise in source.premises.values) {
                 if (control()) return null
-                val row = premise.inequality
-                if (premise.guardCount != 0 || premise.integerPinCount != 0 || row.strict ||
-                    !row.rhs.isZero || row.supportSize != 2
-                ) continue
-                val terms = row.coefficients.entries
-                val binary = terms.singleOrNull { it.key.kind == SourceCoordinate.Kind.Integer } ?: continue
-                val real = terms.singleOrNull { it.key.kind == SourceCoordinate.Kind.Real } ?: continue
-                if (binary.value >= BigFraction.ZERO || real.value <= BigFraction.ZERO) continue
-                val column = binary.key.id
-                if (column !in 0 until offer.numIntVars || real.key.id !in 0 until offer.numRealVars) continue
-                links.getOrPut(column, ::linkedSetOf).add(real.key.id)
+                visitLink(premise, offer) { activation, flow ->
+                    links.getOrPut(activation, ::linkedSetOf).add(flow)
+                }
             }
             val ordered = objective.costs.mapNotNull { (column, cost) ->
                 val reals = links[column]?.takeIf { it.size > 1 }
                 if (reals != null && cost > BigFraction.ZERO) Activation(column, reals, cost) else null
             }.sortedWith { first, second -> arithmetic.compare(second.cost, first.cost) }
             return if (ordered.isEmpty()) null else UnloadedCapacityClosures(objective, ordered)
+        }
+
+        private fun hasSharedActivation(
+            source: SourceProofContext, offer: Sample, funding: SourceLpFunding, control: ExecutionControl,
+        ): Boolean {
+            if (control() || !funding.reserveAllocation(64L + Int.SIZE_BYTES * offer.numIntVars.toLong())) return false
+            control.charge(1L + offer.numIntVars)
+            val first = IntArray(offer.numIntVars) { -1 }
+            var shared = false
+            source.allPremises { _, premise ->
+                if (control()) return@allPremises false
+                control.charge(1L)
+                visitLink(premise, offer) { activation, flow ->
+                    control.charge(4L)
+                    val prior = first[activation]
+                    if (prior < 0) first[activation] = flow
+                    else if (prior != flow) shared = true
+                }
+                !shared
+            }
+            return shared && !control()
+        }
+
+        private fun visitLink(premise: SourcePremise, offer: Sample, accept: (Int, Int) -> Unit) {
+            val row = premise.inequality
+            if (premise.guardCount != 0 || premise.integerPinCount != 0 || row.strict ||
+                !row.rhs.isZero || row.supportSize != 2
+            ) return
+            var activation = -1
+            var flow = -1
+            row.forEachCoefficient { coordinate, coefficient ->
+                when (coordinate.kind) {
+                    SourceCoordinate.Kind.Integer -> if (coefficient.signum() < 0) activation = coordinate.id
+                    SourceCoordinate.Kind.Real -> if (coefficient.signum() > 0) flow = coordinate.id
+                    SourceCoordinate.Kind.Boolean -> Unit
+                }
+                true
+            }
+            if (activation in 0 until offer.numIntVars && flow in 0 until offer.numRealVars) accept(activation, flow)
         }
     }
 }
