@@ -267,7 +267,16 @@ internal class FiniteNumericalCompanions private constructor(
                 gap = gap, useSourceGap = false, capacityBranchGuidance = guideCapacityClosures,
                 proofLearning = frontierProofLearning, frontierBranching = frontierBranching,
                 shareCapacityTopology = jointCapacityPoses,
-                automaticCapacityColumns = model.numIntVars.takeIf { automaticCapacity })
+                automaticCapacityColumns = model.numIntVars.takeIf { automaticCapacity },
+                rerouteReceipt = if (automaticCapacity && sharePoints) { sample ->
+                    incumbents.exchange.current()?.takeIf {
+                        it.assignment === sample && it.version == readVersion
+                    }?.let { it.version to it.objective }
+                } else null,
+                onRerouteUse = { version ->
+                    worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_IMPORTED, version)
+                    worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, version)
+                })
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
