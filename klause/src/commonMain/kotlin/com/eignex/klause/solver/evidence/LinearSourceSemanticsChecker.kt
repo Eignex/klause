@@ -104,7 +104,8 @@ class LinearSourceSemanticsChecker(
         }
         val condition = scope.condition.checkWitness(sample, algebraic)
         if (condition != SourceEvidenceCheck.Checked) return condition
-        for (premise in premises) {
+        for (index in premises.indices) {
+            val premise = premises[index]
             algebraic.arithmetic.step()
             if (!active(premise, sample)) continue
             val row = premise.inequality
@@ -115,7 +116,7 @@ class LinearSourceSemanticsChecker(
             }
             val comparison = algebraic.compare(value, algebraic.rational(row.rhs))
             if (comparison > 0 || (comparison == 0 && row.strict)) {
-                return SourceEvidenceCheck.Rejected("witness violates an original-source premise")
+                return SourceEvidenceCheck.Rejected("witness violates an original-source premise $index")
             }
         }
         return SourceEvidenceCheck.Checked

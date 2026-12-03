@@ -87,6 +87,7 @@ internal class LinearAuthorityInvocation(
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     private val onZeroLoadCenterUse: (() -> Long)? = null,
     private val publishZeroLoadClosure: Boolean = false,
+    private val sparseClosureOffer: (() -> Pair<Long, BigFraction>?)? = null,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -374,6 +375,7 @@ internal class LinearAuthorityInvocation(
     private fun verifyAutomaticOffer(
         sample: Sample,
         original: (Sample, BigFraction, ExecutionControl) -> Boolean,
+        onRejected: ((SourceEvidenceCheck.Rejected) -> Unit)? = null,
     ): BigFraction? {
         val checking = BoundedIncumbentCheck(budget, automaticCheckStop, pollWork = true)
         if (checking()) return null
@@ -381,7 +383,7 @@ internal class LinearAuthorityInvocation(
             observeCompletion("ExactCheckedReused", 1L)
             return it.second
         }
-        val exact = workingValue(sample, external = true, checking) ?: return null
+        val exact = workingValue(sample, external = true, checking, onRejected) ?: return null
         if (checking()) return null
         val accepted = original(sample, exact, checking)
         if (checking()) {
@@ -408,7 +410,9 @@ internal class LinearAuthorityInvocation(
                 val token = BoundedIncumbentCheck(budget, automaticCheckStop, pollWork = true)
                 val candidate = zeroLoadCandidate(sample, token) ?: return@withinWorkAllowance null
                 observeExternalOffer(true, "ZeroLoadAttempted")
-                val initial = verifyAutomaticOffer(sample, original) ?: return@withinWorkAllowance null
+                val initial = verifyAutomaticOffer(sample, original) { rejection ->
+                    if (sparseClosureProbe) captureRejectedCenter(sample, candidate, allowance, rejection, token)
+                } ?: return@withinWorkAllowance null
                 val improved = verifyAutomaticOffer(candidate, original) ?: return@withinWorkAllowance null
                 if (improved >= initial) return@withinWorkAllowance null
                 observeExternalOffer(true, "ZeroLoadCheckedImprovement")
@@ -439,6 +443,29 @@ internal class LinearAuthorityInvocation(
         if (value.den == BIG_ONE && value.num.fitsLong()) {
             externalOffers["numericalZeroLoadProof${stage}Objective"] = value.num.toLongExact()
         }
+    }
+
+    private fun captureRejectedCenter(
+        center: Sample,
+        candidate: Sample,
+        allowance: Long,
+        rejection: SourceEvidenceCheck.Rejected,
+        token: ExecutionControl,
+    ) {
+        val offer = sparseClosureOffer?.invoke() ?: return
+        val workBeforeCapture = funding.spent
+        val availableBeforeCapture = funding.availableWork
+        val allocationBeforeCapture = funding.remainingAllocation
+        val entries = context.premises.values.sumOf { it.inequality.supportSize.toLong() + 1L }
+        val dimensions = center.numIntVars.toLong() + center.numRealVars + center.numBoolVars
+        val work = 1L + 12L * (dimensions + entries)
+        val bytes = 512L + 192L * (dimensions + entries)
+        if (token() || !chargeAutomaticCapacityPreparation(work, bytes)) return
+        val frame = sparseClosureFrame(context, center, candidate, offer, rejection, allowance, availableBeforeCapture,
+            allocationBeforeCapture, workBeforeCapture, value)
+        println("c % sparse-closure-frame $frame")
+        externalOffers["numericalZeroLoadFrameWork"] = work
+        externalOffers["numericalZeroLoadFrameAllocation"] = bytes
     }
 
     private fun zeroLoadCandidate(sample: Sample, checking: ExecutionControl): Sample? {
@@ -695,7 +722,8 @@ internal class LinearAuthorityInvocation(
         acceptOffer(sample, exact, external)
     }
 
-    private fun workingValue(sample: Sample, external: Boolean, checking: ExecutionControl): BigFraction? {
+    private fun workingValue(sample: Sample, external: Boolean, checking: ExecutionControl,
+        onRejected: ((SourceEvidenceCheck.Rejected) -> Unit)? = null): BigFraction? {
         if (checking()) {
             observeExternalOffer(external, "Stopped")
             return null
@@ -710,6 +738,7 @@ internal class LinearAuthorityInvocation(
         val checked = SourceEvidenceVerifier(context.withLinearAuthority()).verify(SourceEvidence(context.scope,
             SourceClaim.Witness(sample), SourceDerivation.SourceWitness), checking)
         if (checked != SourceEvidenceCheck.Checked) {
+            if (checked is SourceEvidenceCheck.Rejected) onRejected?.invoke(checked)
             observeExternalOffer(external, if (checked is SourceEvidenceCheck.Rejected) "PointRejected"
             else "PointUnavailable")
             return null

@@ -271,7 +271,12 @@ internal class FiniteNumericalCompanions private constructor(
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, readVersion)
                     readVersion
                 },
-                publishZeroLoadClosure = false)
+                publishZeroLoadClosure = false,
+                sparseClosureOffer = {
+                    incumbents.exchange.current()?.takeIf { it.version == readVersion }?.let {
+                        it.version to it.objective
+                    }
+                })
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
