@@ -113,6 +113,32 @@ class QfLiraSolverHintsTest {
     }
 
     @Test
+    fun `an opening real point should leave Boolean polarity to the brancher`() {
+        val model = Problem(
+            numBoolVars = 1,
+            intBounds = openBounds(0),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(0.0),
+            factors = arrayOf(
+                ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                    LinearOp.LE, 0.0),
+            ),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.observeCompleteTraversal()
+            component.useSourcePolarityForOpeningPoint()
+            val hints = assertNotNull(component.partialPointHints(ExecutionControl.Never)).second
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
+
+            assertIs<ComponentResult.Consistent>(session.initialize())
+
+            assertTrue(component.partialPointHintAvailable())
+            assertNull(hints.preferredBool(0))
+        }
+    }
+
+    @Test
     fun `point preferences should follow a changed coordinate across sibling scopes`() {
         val model = Problem(
             numBoolVars = 3,
