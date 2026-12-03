@@ -20,6 +20,7 @@ internal class LinearAuthorityModel private constructor(
     val coordinateConflictWeights: List<BigFraction>? = null,
 ) {
     private class Side(val row: Int, val value: BigFraction)
+    class SplitSide(val column: Int, val upper: Boolean)
 
     val rows: List<ExactRationalInequality> = rowIds.map { original[it] }
     val inactiveRows: Set<Int> = rowIds.indices.filterTo(HashSet()) { rowIds[it] in inactive }
@@ -53,10 +54,11 @@ internal class LinearAuthorityModel private constructor(
         multipliers: List<BigFraction>,
         target: List<BigFraction>,
         cancellation: ExecutionControl,
+        branch: SplitSide? = null,
     ): List<BigFraction>? {
         if (multipliers.size != rows.size || target.size != columns.size ||
             !multipliers.admittedSourcePoint() || !target.admittedSourcePoint()) return null
-        val weights = MutableList(original.size) { BigFraction.ZERO }
+        val weights = MutableList(original.size + if (branch == null) 0 else 1) { BigFraction.ZERO }
         val residual = target.toMutableList()
         for (id in rows.indices) {
             if (cancellation()) return null
@@ -76,7 +78,12 @@ internal class LinearAuthorityModel private constructor(
             if (cancellation()) return null
             val coefficient = residual[column]
             if (coefficient.isZero) continue
-            val side = (if (coefficient < BigFraction.ZERO) lower[column] else upper[column]) ?: return null
+            val usesUpper = coefficient > BigFraction.ZERO
+            if (branch?.column == column && branch.upper == usesUpper) {
+                weights[original.size] = if (usesUpper) coefficient else coefficient.negated()
+                continue
+            }
+            val side = (if (usesUpper) upper[column] else lower[column]) ?: return null
             weights[side.row] += coefficient * original[side.row].coefficients.single().reciprocal()
         }
         return weights.takeIf { it.admittedSourcePoint() }

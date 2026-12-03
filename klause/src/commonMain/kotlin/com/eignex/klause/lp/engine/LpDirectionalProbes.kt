@@ -7,6 +7,8 @@ internal data class LpDirectionalGain(val down: Double, val up: Double)
 
 internal data class LpDirectionalValues(val down: Double, val up: Double)
 
+internal data class LpDirectionalBounds(val down: CertifiedLpBound, val up: CertifiedLpBound)
+
 internal data class LpProbeSource(val model: LpModel, val basis: Basis)
 
 internal enum class LpProbeDecline {
@@ -19,6 +21,7 @@ internal enum class LpProbeDecline {
     NO_POINT,
     SPLIT,
     CHILD,
+    CERTIFICATE,
 }
 
 internal enum class LpProbeReuse { INDEPENDENT, IDENTITY, SCALED }
@@ -61,8 +64,13 @@ internal data class LpProbeMetrics(
     val decline: LpProbeDecline? = null,
     val preflight: LpProbePreflight? = null,
     val numerical: LpProbeNumerical? = null,
+    val certificateWork: Long = 0L,
+    val certificateAllocation: Long = 0L,
 ) {
-    val work: Long get() = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
+    val work: Long get() {
+        val numericalWork = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
+        return numericalWork + minOf(certificateWork, Long.MAX_VALUE - numericalWork)
+    }
 }
 
 internal interface LpDirectionalProbeSolver {
@@ -85,6 +93,17 @@ internal interface LpDirectionalValueSolver {
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalValues>?
+
+    fun directionalBounds(
+        source: LpProbeSource,
+        columns: IntArray,
+        splits: LongArray,
+        allowance: Long,
+        certificateLimits: ReconstructionLimits,
+        policy: LpCertificationPolicy,
+        token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+    ): List<LpDirectionalBounds>?
 }
 
 internal class LpDirectionalProbes(
@@ -119,7 +138,7 @@ internal class LpDirectionalProbes(
             observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.NO_OPTIMUM))
             return null
         }
-        return query(columns, splits, allowance, token, observe, ResultMapping(
+        return query(columns, splits, allowance, token, observe, floatingMapping(
             value = { objective -> (objective - reference).takeIf { it.isFinite() && it >= 0.0 } },
             pair = ::LpDirectionalGain))
     }
@@ -131,17 +150,52 @@ internal class LpDirectionalProbes(
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalValues>? = query(columns, splits, allowance, token, observe,
-        ResultMapping(value = { objective -> objective.takeIf { it.isFinite() } }, pair = ::LpDirectionalValues))
+        floatingMapping(value = { objective -> objective.takeIf { it.isFinite() } }, pair = ::LpDirectionalValues))
 
-    private class ResultMapping<T>(val value: (Double) -> Double?, val pair: (Double, Double) -> T)
+    fun runBounds(
+        columns: IntArray,
+        splits: LongArray,
+        allowance: Long,
+        limits: ReconstructionLimits,
+        policy: LpCertificationPolicy,
+        token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+    ): List<LpDirectionalBounds>? = query(columns, splits, allowance, token, observe,
+        ResultMapping(value = { child, _, result, budget ->
+            val grant = LpCertificationGrant(budget.remaining(), budget.certificateRemaining(limits.maxAllocation))
+            val checked = certifyLpBoundOnly(child, result.duals, grant.restrict(limits), token,
+                policy = policy, basis = result.basis)
+            budget.certify(checked.metrics)
+            checked.bound ?: budget.stop(when (checked.metrics.decline) {
+                ReconstructionDecline.WORK, ReconstructionDecline.ALLOCATION -> LpProbeDecline.ALLOWANCE
+                ReconstructionDecline.CANCELLED -> LpProbeDecline.CANCELLED
+                else -> LpProbeDecline.CERTIFICATE
+            })
+        }, pair = ::LpDirectionalBounds))
 
-    private fun <T> query(
+    private fun <T> floatingMapping(
+        value: (Double) -> Double?, pair: (Double, Double) -> T,
+    ) = ResultMapping(value = { child, solver, _, budget ->
+        val scan = 2L * child.numVars + child.m + 1L
+        if (scan > budget.remaining()) budget.stop(LpProbeDecline.ALLOWANCE)
+        else {
+            budget.prepare(scan)
+            solver.probeObjective(budget.token)?.let(value)
+        }
+    }, pair = pair)
+
+    private class ResultMapping<V, T>(
+        val value: (LpModel, RevisedSimplex, FloatLpResult, ProbeSession) -> V?,
+        val pair: (V, V) -> T,
+    )
+
+    private fun <V, T> query(
         columns: IntArray,
         splits: LongArray,
         allowance: Long,
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
-        mapping: ResultMapping<T>,
+        mapping: ResultMapping<V, T>,
     ): List<T>? {
         val decline = when {
             token() -> LpProbeDecline.CANCELLED
@@ -155,7 +209,7 @@ internal class LpDirectionalProbes(
             observe(LpProbeMetrics(0L, 0L, 0, decline))
             return null
         }
-        val budget = ProbeSession(allowance, 2 * columns.size)
+        val budget = ProbeSession(allowance, 2 * columns.size, token)
         try {
             budget.use {
                 val results = ArrayList<T>(columns.size)
@@ -188,14 +242,14 @@ internal class LpDirectionalProbes(
         }
     }
 
-    private fun childValue(
+    private fun <V> childValue(
         column: Int,
         endpoint: Long,
         upper: Boolean,
         budget: ProbeSession,
         token: ExecutionControl,
-        value: (Double) -> Double?,
-    ): Double? {
+        value: (LpModel, RevisedSimplex, FloatLpResult, ProbeSession) -> V?,
+    ): V? {
         if (token()) return budget.stop(LpProbeDecline.CANCELLED)
         if (budget.remaining() <= 0L) return budget.stop(LpProbeDecline.ALLOWANCE)
         val available = budget.remaining()
@@ -283,17 +337,12 @@ internal class LpDirectionalProbes(
                 }
                 budget.record(solver, scaling, entries, solveGrant, existing == null)
                 recorded = true
-                val scan = 2L * child.numVars + child.m + 1L
-                if (scan > budget.remaining()) return budget.stop(LpProbeDecline.ALLOWANCE)
-                budget.prepare(scan)
-                val objective = solver.probeObjective(token) ?: return budget.stop(
-                    if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.CHILD,
-                )
+                val observation = value(child, solver, result, budget)
                 if (budget.overspent()) return budget.stop(LpProbeDecline.ALLOWANCE)
                 if (token()) return budget.stop(LpProbeDecline.CANCELLED)
-                val estimate = value(objective) ?: return budget.stop(LpProbeDecline.CHILD)
+                observation ?: return budget.stop(budget.decline ?: LpProbeDecline.CHILD)
                 budget.completed++
-                return estimate
+                return observation
             } finally {
                 if (!recorded) budget.record(solver, scaling, entries, solveGrant, existing == null)
             }
@@ -302,11 +351,17 @@ internal class LpDirectionalProbes(
         }
     }
 
-    private class ProbeSession(private val allowance: Long, private val queries: Int) : AutoCloseable {
+    private class ProbeSession(
+        private val allowance: Long, private val queries: Int, val token: ExecutionControl,
+    ) : AutoCloseable {
         private var preparation = 0L
         private var solving = 0L
+        private var certifying = 0L
+        private var certificateAllocation = 0L
         private var reportedPreparation = 0L
         private var reportedSolving = 0L
+        private var reportedCertifying = 0L
+        private var reportedCertificateAllocation = 0L
         private var reportedCompleted = 0
         var owner: RevisedSimplex? = null
         var entryLimit = 0L
@@ -317,9 +372,17 @@ internal class LpDirectionalProbes(
         val remainingChildren: Int get() = queries - completed
 
         fun remaining(): Long = if (preparation >= allowance || solving >= allowance - preparation) 0L
-        else allowance - preparation - solving
+        else (allowance - preparation - solving - certifying).coerceAtLeast(0L)
 
-        fun overspent(): Boolean = preparation > allowance || solving > allowance - preparation
+        fun overspent(): Boolean = preparation > allowance || solving > allowance - preparation ||
+            certifying > allowance - preparation - solving
+
+        fun certificateRemaining(limit: Long): Long = (limit - certificateAllocation).coerceAtLeast(0L)
+
+        fun certify(metrics: ReconstructionMetrics) {
+            certifying += minOf(metrics.work, Long.MAX_VALUE - certifying)
+            certificateAllocation += minOf(metrics.allocation, Long.MAX_VALUE - certificateAllocation)
+        }
 
         fun prepare(work: Long) {
             preparation += minOf(work, Long.MAX_VALUE - preparation)
@@ -340,18 +403,21 @@ internal class LpDirectionalProbes(
             solving += minOf(metrics.workOps, Long.MAX_VALUE - solving)
         }
 
-        fun stop(reason: LpProbeDecline): Double? {
+        fun stop(reason: LpProbeDecline): Nothing? {
             decline = reason
             return null
         }
 
         fun publish(observe: (LpProbeMetrics) -> Unit) {
             val metrics = LpProbeMetrics(preparation - reportedPreparation, solving - reportedSolving,
-                completed - reportedCompleted, decline, preflight, numerical)
+                completed - reportedCompleted, decline, preflight, numerical,
+                certifying - reportedCertifying, certificateAllocation - reportedCertificateAllocation)
             preflight = null
             numerical = null
             reportedPreparation = preparation
             reportedSolving = solving
+            reportedCertifying = certifying
+            reportedCertificateAllocation = certificateAllocation
             reportedCompleted = completed
             observe(metrics)
         }

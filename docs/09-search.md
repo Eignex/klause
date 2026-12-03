@@ -208,7 +208,11 @@ consistent observations. The traversal charges history and
 ranking to source LP funding. It changes the split only when the candidate's
 conservative score exceeds the source-order choice's range. The first advised
 child can inherit the parent's scheduling rank. Its complementary child receives
-the ordinary rank. Improved checked incumbents reawaken unresolved
+the ordinary rank. Experimental paid initialization can consult a retained LP
+basis for an uncorroborated challenger. Each complementary child bound must
+check against the original source with its own split assumption. An applied pair
+can supply the initial checked bounds when traversal enters those children.
+Improved checked incumbents reawaken unresolved
 leaves for dominance closure. An ancestor bound can close a queued child without
 another LP query. The traversal can reuse the checked ancestor proof for siblings
 whose scopes imply its assumptions. An import keeps the ancestor scope for final
