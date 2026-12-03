@@ -125,7 +125,7 @@ internal class LinearAuthorityInvocation(
     private var automaticEvaluatedOffer: Sample? = null
     private var automaticOfferHasSaving = false
     private var automaticCapacitySeed: Sample? = null
-    private var guidesIncumbent = guideIncumbent
+    private var rankWithIncumbent = guideIncumbent
     private var automaticCheckedOffer: Pair<Sample, BigFraction>? = null
     private var result: LinearInvocationResult? = null
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
@@ -215,7 +215,7 @@ internal class LinearAuthorityInvocation(
     )
 
     private fun frontierRank(): Pair<Int, BigFraction?> {
-        val depth = if (guidesIncumbent && incumbent != null) session.decisionLevel else 0
+        val depth = if (rankWithIncumbent && incumbent != null) session.decisionLevel else 0
         if (depth > 0) guidedFrontierRanks++
         return -depth to component.frontierRank()
     }
@@ -392,8 +392,8 @@ internal class LinearAuthorityInvocation(
 
     private fun setAutomaticGuidance(seed: Sample?) {
         automaticCapacitySeed = seed
-        guidesIncumbent = guideIncumbent || seed != null
-        component.setIncumbentGuidance(guidesIncumbent)
+        if (seed != null) rankWithIncumbent = true
+        component.setIncumbentGuidance(guideIncumbent || seed != null)
     }
 
     private fun supportsAutomaticCapacity(sample: Sample): Boolean {

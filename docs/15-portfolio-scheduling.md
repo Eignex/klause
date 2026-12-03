@@ -629,6 +629,8 @@ exact received point that offers a linked capacity exchange with a positive
 saving in fixed objective costs. The worker pays for topology, applicability and
 both source checks within its current grant before using the point to order a
 split. An explicit completion setting takes precedence over automatic selection.
+The frontier retains its depth preference through later verified discoveries. A
+capacity closure still requires the current checked imported point.
 
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces
