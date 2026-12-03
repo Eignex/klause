@@ -473,7 +473,16 @@ internal class LinearAuthorityTraversal(
             }
         }
         if (frontierRefutations != null && !current.pending && current.split == null) {
-            val learned = frontierRefutations.find(current.condition)
+            val parent = path.getOrNull(path.lastIndex - 1)?.second
+            val split = parent?.split as? CoverageSplit.Integer
+            val changedSide = if (split == null) -1L else when (current) {
+                split.below -> CompactRefutation.Side.key(split.coordinate, upper = true)
+                split.above -> CompactRefutation.Side.key(split.coordinate, upper = false)
+                else -> -1L
+            }
+            val learned = frontierRefutations.find(current.condition, parent?.frontierRefutationMiss ?: -1L,
+                changedSide)
+            current.frontierRefutationMiss = frontierRefutations.completeMiss
             if (cancellation()) return SearchNodeDisposition.Indeterminate
             if (learned != null) {
                 if (proofLearning == SourceProofLearning.Withheld) {
@@ -820,6 +829,7 @@ private data class IntegerAlternative(
 private data class AggregateAlternative(val row: SourceInequality, val upper: Boolean) : SearchTheoryDecision
 
 private class CoverageNode(val condition: SourceCondition) {
+    var frontierRefutationMiss = -1L
     var assertion: SearchDecision? = null
     var unit: RegisteredTheoryDecision? = null
     var split: CoverageSplit? = null
