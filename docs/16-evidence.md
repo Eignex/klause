@@ -22,6 +22,8 @@ the scope before considering the derivation. Imports must name the same revision
 semantics and objective, may assume only restrictions implied by the importing
 scope, and are rechecked against the same premises. A conditioned refutation cannot
 refute a weaker parent invocation.
+Derived branch conditions share their owned restriction maps and copy the map they
+update. Caller-supplied maps and public views remain independent snapshots.
 An imported refutation can discharge an objective bound only within that compatible
 scope and after its contradiction is freshly checked. It supplies no witness or
 attainment; an optimum still needs both a source witness and complete bound coverage.

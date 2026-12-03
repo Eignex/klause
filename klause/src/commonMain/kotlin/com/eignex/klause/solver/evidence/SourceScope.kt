@@ -47,9 +47,22 @@ class SourceCondition(
 ) {
     private var capturedIntegerRows: Set<SourceInequality> = emptySet()
     internal val integerRows: Set<SourceInequality> get() = capturedIntegerRows.toSet()
-    private val capturedBools = bools.toMap()
-    private val capturedLower = lower.toMap()
-    private val capturedUpper = upper.toMap()
+    private var capturedBools = bools.toMap()
+    private var capturedLower = lower.toMap()
+    private var capturedUpper = upper.toMap()
+
+    // Branch construction shares owned snapshots and replaces only the changed restriction map.
+    private constructor(
+        ownedBools: Map<Int, Boolean>,
+        ownedLower: Map<SourceCoordinate, BigFraction>,
+        ownedUpper: Map<SourceCoordinate, BigFraction>,
+        ownedRows: Set<SourceInequality>,
+    ) : this() {
+        capturedBools = ownedBools
+        capturedLower = ownedLower
+        capturedUpper = ownedUpper
+        capturedIntegerRows = ownedRows
+    }
 
     /** Boolean pins. */
     val bools: Map<Int, Boolean> get() = capturedBools.toMap()
@@ -81,27 +94,35 @@ class SourceCondition(
 
     init {
         require(capturedBools.keys.all { it >= 0 })
-        require((capturedLower.keys + capturedUpper.keys).none { it.kind == SourceCoordinate.Kind.Boolean })
+        require(capturedLower.keys.none { it.kind == SourceCoordinate.Kind.Boolean } &&
+            capturedUpper.keys.none { it.kind == SourceCoordinate.Kind.Boolean })
     }
 
     internal fun implies(other: SourceCondition): Boolean =
-        other.capturedBools.all { (id, value) -> capturedBools[id] == value } &&
-            other.capturedLower.all { (id, value) -> capturedLower[id]?.let { it >= value } == true } &&
-            other.capturedUpper.all { (id, value) -> capturedUpper[id]?.let { it <= value } == true } &&
-            capturedIntegerRows.containsAll(other.capturedIntegerRows)
+        (capturedBools === other.capturedBools ||
+            other.capturedBools.all { (id, value) -> capturedBools[id] == value }) &&
+            (capturedLower === other.capturedLower ||
+                other.capturedLower.all { (id, value) -> capturedLower[id]?.let { it >= value } == true }) &&
+            (capturedUpper === other.capturedUpper ||
+                other.capturedUpper.all { (id, value) -> capturedUpper[id]?.let { it <= value } == true }) &&
+            (capturedIntegerRows === other.capturedIntegerRows ||
+                capturedIntegerRows.containsAll(other.capturedIntegerRows))
 
-    internal fun pin(id: Int, value: Boolean): SourceCondition =
-        SourceCondition(capturedBools + (id to value), capturedLower, capturedUpper).withRows(capturedIntegerRows)
+    internal fun pin(id: Int, value: Boolean): SourceCondition {
+        require(id >= 0)
+        return SourceCondition(capturedBools + (id to value), capturedLower, capturedUpper, capturedIntegerRows)
+    }
 
-    internal fun bound(id: SourceCoordinate, value: BigFraction, upper: Boolean): SourceCondition =
-        if (upper) SourceCondition(capturedBools, capturedLower, capturedUpper + (id to
-            (capturedUpper[id]?.let { if (it < value) it else value } ?: value))).withRows(capturedIntegerRows)
+    internal fun bound(id: SourceCoordinate, value: BigFraction, upper: Boolean): SourceCondition {
+        require(id.kind != SourceCoordinate.Kind.Boolean)
+        return if (upper) SourceCondition(capturedBools, capturedLower, capturedUpper + (id to
+            (capturedUpper[id]?.let { if (it < value) it else value } ?: value)), capturedIntegerRows)
         else SourceCondition(capturedBools, capturedLower + (id to
-            (capturedLower[id]?.let { if (it > value) it else value } ?: value)), capturedUpper)
-            .withRows(capturedIntegerRows)
+            (capturedLower[id]?.let { if (it > value) it else value } ?: value)), capturedUpper, capturedIntegerRows)
+    }
 
     internal fun integerBound(row: SourceInequality): SourceCondition =
-        SourceCondition(capturedBools, capturedLower, capturedUpper).withRows(capturedIntegerRows + row)
+        SourceCondition(capturedBools, capturedLower, capturedUpper, capturedIntegerRows + row)
 
     private fun withRows(rows: Set<SourceInequality>): SourceCondition = apply { capturedIntegerRows = rows }
 
