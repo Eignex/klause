@@ -32,7 +32,9 @@ class LpHintsTest {
         val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
             booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
         val events = ArrayList<String>()
-        val hints = LpHints(1, 0, pairedSiblingOrder = true, observe = events::add)
+        val traceRows = ArrayList<String>()
+        val trace = LpSiblingDecisionTrace(traceRows::add)
+        val hints = LpHints(1, 0, pairedSiblingOrder = true, observe = events::add, siblingTrace = trace)
         val variable = VarRef.IntVar(0)
         val down = SearchDecision.IntAtMost(0, 2)
         val up = SearchDecision.IntAtLeast(0, 3)
@@ -54,9 +56,15 @@ class LpHintsTest {
 
         val alternatives = hints.orderAlternatives(variable, listOf(down, up), ExecutionControl.Never)
         hints.commit(alternatives.first(), 1)
+        record(1, 3.0, 11.0)
+        trace.finish(2, "expanded")
+        trace.finish(1, "expanded")
 
         assertEquals(listOf(up, down), alternatives)
         assertTrue("PASSIVE_VALUE_COMMIT_CHANGED" in events)
+        assertEquals(2, traceRows.size)
+        assertTrue(traceRows[0].startsWith("commit stamp=7 depth=1 mode=applied variable=0"))
+        assertTrue(traceRows[1].endsWith("optimum=11.0 sameScope=true infeasible=false"))
     }
 
     @Test
