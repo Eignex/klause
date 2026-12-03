@@ -38,8 +38,9 @@ class DiffnOrderScopeTest {
             )
         }
         val problem = Problem(0, 12, Array(12) { IntDomain(0, 5) }, disjoint).bake()
+        val solver = BacktrackSolver(problem)
 
-        ConnectedDiffnRepair(BacktrackSolver(problem), LinearObjective(), BacktrackParams(), LpConfig.AUTO).use { repair ->
+        ConnectedDiffnRepair(solver, LinearObjective(), BacktrackParams(), LpConfig.AUTO).use { repair ->
             val charged = List(8) {
                 repair.advance(Assumptions.None, ExecutionControl.Never, 1L) {
                     error("disjoint factors do not acquire a repair center")
