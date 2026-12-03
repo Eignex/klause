@@ -212,6 +212,9 @@ the ordinary rank. Experimental paid initialization can consult a retained LP
 basis for an uncorroborated challenger. Each complementary child bound must
 check against the original source with its own split assumption. An applied pair
 can supply the initial checked bounds when traversal enters those children.
+Paid initialization can also retain directional samples while leaving the
+current decision in source order. A later checked child from a different
+parent must corroborate its direction before the sample can affect a forecast.
 Improved checked incumbents reawaken unresolved
 leaves for dominance closure. An ancestor bound can close a queued child without
 another LP query. The traversal can reuse the checked ancestor proof for siblings

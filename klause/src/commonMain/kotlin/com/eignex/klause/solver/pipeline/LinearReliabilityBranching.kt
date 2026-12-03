@@ -24,6 +24,7 @@ internal enum class SourceReliabilityBranching(val applyHistory: Boolean, val pr
     Withheld(false),
     CheckedProbe(true, probe = true),
     CheckedProbeWithheld(true, probe = true),
+    CheckedProbeTraining(true, probe = true),
 }
 
 internal class LinearReliabilityBranching(
@@ -33,20 +34,32 @@ internal class LinearReliabilityBranching(
     private val stop: ExecutionControl,
     private val observe: (String, Long) -> Unit,
 ) {
-    internal class Parent(val coordinate: SourceCoordinate, val value: BigFraction, val fraction: Double)
+    internal class Parent(
+        val coordinate: SourceCoordinate, val value: BigFraction, val fraction: Double, val condition: SourceCondition,
+    )
 
     private class Direction {
         val gain = LpDirectionalSamples()
         val work = LpDirectionalSamples()
+        var seeded = false
     }
 
     private class History {
         val down = Direction()
         val up = Direction()
+        var paid: PaidSeed? = null
+    }
+
+    private class PaidSeed(val condition: SourceCondition, val stamp: Long, downGain: Double, upGain: Double) {
+        private var down: Double? = downGain
+        private var up: Double? = upGain
+
+        fun take(upper: Boolean): Double? = if (upper) down.also { down = null } else up.also { up = null }
     }
 
     private class Forecast(
         val floor: Double, val ceiling: Double, val rateFloor: Double? = null, val rateCeiling: Double? = null,
+        val seeded: Boolean = false,
     ) {
         private fun floorAgainst(other: Forecast): Double = if (other.rateFloor != null) rateFloor ?: floor else floor
         private fun ceilingAgainst(other: Forecast): Double =
@@ -81,7 +94,7 @@ internal class LinearReliabilityBranching(
         if (!pay(8L, 64L)) return null
         val fraction = fraction(candidate)
         if (!validFraction(fraction)) return null
-        return Parent(candidate.first, value, fraction)
+        return Parent(candidate.first, value, fraction, condition)
     }
 
     fun observeChild(
@@ -99,18 +112,32 @@ internal class LinearReliabilityBranching(
         }
         val direction = if (upper) entry.down else entry.up
         direction.gain.expire(stamp, HISTORY_AGE)
+        direction.seeded = false
+        if (!direction.gain.stable) {
+            val seed = entry.paid?.takeIf {
+                it.stamp < stamp && stamp - it.stamp <= HISTORY_AGE && it.condition != parent.condition
+            }
+            val paid = seed?.take(upper)
+            if (paid != null && maxOf(paid, gain) <= 2.0 * minOf(paid, gain)) {
+                direction.gain.add(paid, checkNotNull(seed).stamp)
+                direction.seeded = true
+                observe("ProbeSeedCorroborated", 1L)
+            }
+        }
         direction.gain.add(gain, stamp)
         direction.work.expire(stamp, HISTORY_AGE)
         direction.work.add(maxOf(1L, work).toDouble(), stamp)
         observe(if (upper) "BoundDown" else "BoundUp", 1L)
     }
 
-    fun recommend(candidates: List<Pair<SourceCoordinate, BigFraction>>): Pair<SourceCoordinate, BigFraction>? {
+    fun recommend(
+        candidates: List<Pair<SourceCoordinate, BigFraction>>, onSeededChoice: () -> Unit = {},
+    ): Pair<SourceCoordinate, BigFraction>? {
         if (candidates.size < 2 || !pay(8L)) return null
         val first = candidates.first()
         val firstFraction = fraction(first)
         if (!validFraction(firstFraction)) return null
-        val baseline = prediction(first.first, firstFraction) ?: return null
+        val baseline = prediction(first.first, firstFraction)?.takeUnless { it.seeded } ?: return null
         var best: Pair<SourceCoordinate, BigFraction>? = null
         var bestForecast: Forecast? = null
         for (index in 1 until minOf(candidates.size, MAX_CANDIDATES)) {
@@ -124,16 +151,23 @@ internal class LinearReliabilityBranching(
                 bestForecast = forecast
             }
         }
-        if (bestForecast?.separatedFrom(baseline) != true || !pay(1L, 64L)) return null
+        val selected = bestForecast ?: return null
+        if (!selected.separatedFrom(baseline) || !pay(1L, 64L)) return null
+        if (selected.seeded) {
+            onSeededChoice()
+            observe("RecommendationsFromProbeSeed", 1L)
+        }
         observe("RecommendationsFromHistory", 1L)
         return best
     }
 
     fun probe(
         candidates: List<Pair<SourceCoordinate, BigFraction>>, bound: SourceEvidence, condition: SourceCondition,
+        training: Boolean = false,
         measure: (Pair<SourceCoordinate, BigFraction>, Long, (LpProbeMetrics) -> Unit) -> LinearCheckedSplit?,
     ): CheckedChoice? {
-        if (probes >= MAX_PROBES || candidates.size < 2 || stop()) return null
+        val batchLimit = if (training) 1 else MAX_PROBES
+        if (probes >= batchLimit || candidates.size < 2 || stop()) return null
         val offered = minOf(MAX_PROBE_WORK, funding.availableWork / 8L, funding.remainingAllocation / 64L,
             (funding.spent - probeWork) / 32L - probeWork)
         if (offered < MAX_PROBE_WORK) return null
@@ -167,6 +201,17 @@ internal class LinearReliabilityBranching(
         val upGain = (if (minimizes) above - reference else reference - above).toDouble()
         if (!downGain.isFinite() || !upGain.isFinite() || minOf(downGain, upGain) <= 0.0 || stop()) return null
         observe("ProbePositivePairs", 1L)
+        if (training) {
+            val fraction = fraction(challenger)
+            val downSample = downGain / fraction
+            val upSample = upGain / (1.0 - fraction)
+            val entry = history[challenger.first.id]
+            if (entry != null && downSample.isFinite() && upSample.isFinite() && pay(8L, 64L)) {
+                entry.paid = PaidSeed(condition, stamp, downSample, upSample)
+                observe("ProbeSeedStored", 1L)
+            }
+            return null
+        }
         if (baseline != null && score(downGain, upGain) <= baseline.ceiling) return null
         observe("RecommendationsFromProbe", 1L)
         return CheckedChoice(challenger, pair)
@@ -249,12 +294,13 @@ internal class LinearReliabilityBranching(
         if (!floor.isFinite() || !ceiling.isFinite()) return null
         val downWork = entry.down.work
         val upWork = entry.up.work
+        val seeded = entry.down.seeded || entry.up.seeded
         downWork.expire(stamp, HISTORY_AGE)
         upWork.expire(stamp, HISTORY_AGE)
-        return if (downWork.stable && upWork.stable) Forecast(floor, ceiling,
+        return if (!seeded && downWork.stable && upWork.stable) Forecast(floor, ceiling,
             rateFloor = score(downFloor / downWork.ceiling, upFloor / upWork.ceiling),
             rateCeiling = score(downCeiling / downWork.gain, upCeiling / upWork.gain))
-        else Forecast(floor, ceiling)
+        else Forecast(floor, ceiling, seeded = seeded)
     }
 
     private fun score(down: Double, up: Double): Double = minOf(down, up) + maxOf(down, up) / 12.0

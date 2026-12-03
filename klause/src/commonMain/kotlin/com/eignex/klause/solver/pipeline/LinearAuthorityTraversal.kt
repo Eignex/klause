@@ -163,6 +163,7 @@ internal class LinearAuthorityTraversal(
                 observe(if (applied) "numericalReliabilityProbeCommittedChanges"
                     else "numericalReliabilityProbeCommittedWithheld")
             }
+            if (split.seededAdvice && applied) observe("numericalReliabilityProbeSeedCommittedChanges")
             split.appliedReliability = null
         }
     }
@@ -681,13 +682,16 @@ internal class LinearAuthorityTraversal(
                 observe("numericalAggregateSplits")
                 return if (resourceStopped) SearchNodeDisposition.Pause else SearchNodeDisposition.Expand
             }
+            var seeded = false
             val historical = if (result.objectiveRelaxationSplit && queried.bound != null) {
-                reliability?.recommend(result.fractional)
+                reliability?.recommend(result.fractional) { seeded = true }
             } else null
             val paid = if (historical == null && reliabilityBranching.probe && result.objectiveRelaxationSplit &&
                 queried.bound != null && useGuidance && !pointCuts && !pause()
             ) {
-                reliability?.probe(result.fractional, queried.bound, current.condition) { candidate, allowance, report ->
+                val training = reliabilityBranching == SourceReliabilityBranching.CheckedProbeTraining
+                reliability?.probe(result.fractional, queried.bound, current.condition, training) {
+                    candidate, allowance, report ->
                     val active = cancellation.includingStop(ExecutionControl { pause() })
                     authority.checkDirectionalBounds(branch, useCuts, candidate, allowance, active,
                         onProjection = { stage, count -> observe("numericalReliabilityProbe" + stage, count) },
@@ -712,6 +716,7 @@ internal class LinearAuthorityTraversal(
                     split.reliabilityParent = reliability?.parent(candidate, queried.bound, current.condition)
                 }
                 if (recommended != null) split.appliedReliability = applyReliability
+                split.seededAdvice = seeded
                 if (paid != null) {
                     split.paidAdvice = true
                     if (applyReliability) {
@@ -1027,5 +1032,6 @@ private sealed class CoverageSplit(below: SourceCondition, above: SourceConditio
         var reliabilityParent: LinearReliabilityBranching.Parent? = null
         var appliedReliability: kotlin.Boolean? = null
         var paidAdvice = false
+        var seededAdvice = false
     }
 }
