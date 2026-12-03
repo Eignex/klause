@@ -39,7 +39,7 @@ internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?,
         cancelled = { params.cancellation() },
         downFirst = if (replaying) null else { variable, split ->
             val domain = session.intDomain(variable)
-            split >= domain.min && split < domain.max &&
+            session.needsIntDecision(variable) && split >= domain.min && split < domain.max &&
                 (split > domain.min || domain.spanOrNull() != null)
         })
 }
