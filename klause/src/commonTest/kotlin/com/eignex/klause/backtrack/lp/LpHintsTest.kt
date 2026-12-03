@@ -256,7 +256,7 @@ class LpHintsTest {
     }
 
     @Test
-    fun `automatic variable advice improves the deferred gain while both first children stay below cutoff`() {
+    fun `automatic variable advice reaches the cutoff only on the proposed deferred child`() {
         val builder = LpBuilder()
         repeat(2) { builder.addVar(0, 10, cost = 1L) }
         val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
@@ -289,11 +289,15 @@ class LpHintsTest {
             }
         }
 
-        val cases = listOf(Triple(3.25, 10.0, baseline), Triple(3.125, 10.0, proposal),
-            Triple(3.125, 96.0, baseline))
+        val cases = listOf(
+            Triple(doubleArrayOf(2.25, 3.0625), 10.0, baseline),
+            Triple(doubleArrayOf(2.25, 3.0625), 96.625, proposal),
+            Triple(doubleArrayOf(2.25, 3.125), 96.75, baseline),
+            Triple(doubleArrayOf(2.125, 3.0625), 96.625, baseline),
+        )
         for ((point, objective, expected) in cases) {
             hints.beginNode(0, 100.0)
-            hints.record(relaxation, doubleArrayOf(2.25, point), DoubleArray(0))
+            hints.record(relaxation, point, DoubleArray(0))
             hints.recordObjective(relaxation, objective)
 
             assertEquals(expected, hints.pickVariable(baseline, 1e-9, { true }, { false }, downFirst = { _, _ -> true }))

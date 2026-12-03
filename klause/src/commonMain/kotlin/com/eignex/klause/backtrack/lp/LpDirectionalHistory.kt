@@ -254,7 +254,14 @@ internal class LpDirectionalHistory(
         }
         val rate = if (upper) maxOf(history.up.latest, history.up.previous) else history.up.gain
         val gain = rate * (1.0 - fraction)
-        return gain.takeIf { it.isFinite() && (it > 0.0 || rate == 0.0) } ?: Double.NaN
+        if (!gain.isFinite() || (gain == 0.0 && rate != 0.0)) return Double.NaN
+        val crossesCutoff = gain >= gap
+        if (upper == crossesCutoff) {
+            observe(if (upper) "PASSIVE_VARIABLE_REFERENCE_DEFERRED_CUTOFF"
+            else "PASSIVE_VARIABLE_PROPOSAL_DEFERRED_BELOW_CUTOFF")
+            return Double.NaN
+        }
+        return gain
     }
 
     private fun projectedScore(value: Double, downGain: Double, upGain: Double): Double {
