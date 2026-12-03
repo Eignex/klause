@@ -37,6 +37,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -84,6 +86,7 @@ internal class LinearAuthorityInvocation(
     frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
     private val automaticCapacityColumns: Int? = null,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+    private val observeLatestReceiving: (() -> Pair<Long, BigFraction>?)? = null,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -127,6 +130,16 @@ internal class LinearAuthorityInvocation(
     private var automaticCapacitySeed: Sample? = null
     private var rankWithIncumbent = guideIncumbent
     private var automaticCheckedOffer: Pair<Sample, BigFraction>? = null
+    private var latestReceiving: LatestReceiving? = null
+    private class LatestReceiving(
+        val sample: Sample,
+        val offer: Pair<Long, BigFraction>,
+        val work: Long,
+        val allocation: Long,
+        val wallNanos: Long?,
+        val spent: Long,
+        val privateCutoff: BigFraction?,
+    )
     private var result: LinearInvocationResult? = null
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
         onWork = state.smt::observeSourceLp, funding = funding)
@@ -251,6 +264,7 @@ internal class LinearAuthorityInvocation(
                 val before = incumbentRevision
                 var checked = false
                 if (automaticCapacity) {
+                    rememberLatestReceiving(sample)
                     val workBefore = funding.spent
                     val supported = supportsAutomaticCapacity(sample)
                     checked = supported && checkAutomaticOffer(sample)
@@ -324,6 +338,41 @@ internal class LinearAuthorityInvocation(
     private fun paused(): Boolean = work > startWork && (work >= endWork || sliceEnd?.hasPassedNow() == true)
 
     fun canPayReceivingReceipt(): Boolean = work < endWork && sliceEnd?.hasPassedNow() != true
+
+    private fun rememberLatestReceiving(sample: Sample) {
+        val observe = observeLatestReceiving ?: return
+        if (sample.algebraicReals != null || sample.symbolicReals != null || stop() || !canPayReceivingReceipt()) return
+        val offer = observe() ?: return
+        if (latestReceiving?.offer?.first == offer.first) return
+        val remaining = (endWork - work).coerceIn(0L, Long.MAX_VALUE / LP_WORK_PER_NODE)
+        val workBeforeCapture = minOf(funding.availableWork,
+            (remaining * LP_WORK_PER_NODE - funding.spent % LP_WORK_PER_NODE).coerceAtLeast(0L))
+        if (workBeforeCapture == 0L) return
+        val bytes = 128L
+        val allocation = funding.remainingAllocation
+        val wall = sliceEnd?.let { (it - clock.markNow()).inWholeNanoseconds }?.coerceAtLeast(0L)
+        if (wall == 0L || !chargeAutomaticCapacityPreparation(1L, bytes)) return
+        latestReceiving = LatestReceiving(sample, offer, workBeforeCapture, allocation, wall, funding.spent, value)
+        observeCompletion("LateDiagnosticSnapshotWork", 1L)
+        observeCompletion("LateDiagnosticSnapshotAllocation", bytes)
+    }
+
+    private fun emitLatestReceiving() {
+        val receipt = latestReceiving ?: return
+        latestReceiving = null
+        val real = receipt.sample.exactReals ?: (0 until receipt.sample.numRealVars).map {
+            BigFraction.ofDouble(receipt.sample.approximateRealValue(it)) ?: return
+        }
+        val center = receipt.sample.copy(exactReals = real)
+        val frame = sparseClosureFrame(context, center, center, receipt.offer,
+            SourceEvidenceCheck.Rejected("not checked during capture"), receipt.work, receipt.work,
+            receipt.allocation, receipt.spent, receipt.privateCutoff)
+        val details = JsonObject(frame + mapOf(
+            "captureKind" to JsonPrimitive("last-available-numerical-receipt"),
+            "remainingWallNanos" to JsonPrimitive(receipt.wallNanos),
+        ))
+        println("c % latest-numerical-frame $details")
+    }
 
     private class AutomaticCheckExhausted : RuntimeException()
 
@@ -580,7 +629,11 @@ internal class LinearAuthorityInvocation(
         closed = true
         state.capture(session)
         try {
-            session.popTo(0)
+            try {
+                emitLatestReceiving()
+            } finally {
+                session.popTo(0)
+            }
         } finally {
             try {
                 component.close()

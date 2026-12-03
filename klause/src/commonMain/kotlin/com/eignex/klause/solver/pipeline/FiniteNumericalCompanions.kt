@@ -267,7 +267,12 @@ internal class FiniteNumericalCompanions private constructor(
                 gap = gap, useSourceGap = false, capacityBranchGuidance = guideCapacityClosures,
                 proofLearning = frontierProofLearning, frontierBranching = frontierBranching,
                 shareCapacityTopology = jointCapacityPoses,
-                automaticCapacityColumns = model.numIntVars.takeIf { automaticCapacity })
+                automaticCapacityColumns = model.numIntVars.takeIf { automaticCapacity },
+                observeLatestReceiving = {
+                    incumbents.exchange.current()?.takeIf { it.version == readVersion }?.let {
+                        it.version to it.objective
+                    }
+                })
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
