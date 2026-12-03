@@ -11,7 +11,7 @@ import kotlin.test.assertEquals
 
 class DiffnOrderScopeTest {
     @Test
-    fun `a second perpendicular scope should free intermediate origins and keep their sizes`() {
+    fun `a perpendicular scope should free intermediate origins before offering the endpoint alone`() {
         val pairs = listOf(0 to 1, 1 to 3, 3 to 2, 4 to 5).map { (left, right) ->
             Diffn(
                 intArrayOf(left, right), intArrayOf(left + 6, right + 6), longArrayOf(), longArrayOf(2L, 2L),
@@ -26,8 +26,8 @@ class DiffnOrderScopeTest {
 
         assertEquals(
             listOf(
-                mapOf(3 to 8L, 4 to 40L, 5 to 42L, 9 to 2L, 10 to 0L, 11 to 0L, 15 to 1L, 16 to 1L, 17 to 1L),
                 mapOf(4 to 40L, 5 to 42L, 10 to 0L, 11 to 0L, 15 to 1L, 16 to 1L, 17 to 1L),
+                mapOf(3 to 8L, 4 to 40L, 5 to 42L, 9 to 2L, 10 to 0L, 11 to 0L, 15 to 1L, 16 to 1L, 17 to 1L),
             ),
             pins,
         )

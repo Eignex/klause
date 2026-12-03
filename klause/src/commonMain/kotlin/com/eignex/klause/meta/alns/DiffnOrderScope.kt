@@ -159,8 +159,6 @@ internal object DiffnOrderScope {
                     orthogonalOrigins.filterNot { it in axisColumns }
                 }.sorted()
                 if (fixed.isEmpty()) continue
-                onScope?.invoke(anchor.axis, block.size, false)
-                yieldPins(fixed, center)
                 if (connectorOrigins.isNotEmpty()) {
                     val relaxed = ArrayList<Int>(fixed.size)
                     for (variable in fixed) {
@@ -172,6 +170,8 @@ internal object DiffnOrderScope {
                         yieldPins(relaxed, center)
                     }
                 }
+                onScope?.invoke(anchor.axis, block.size, false)
+                yieldPins(fixed, center)
             }
         }.iterator()
 
