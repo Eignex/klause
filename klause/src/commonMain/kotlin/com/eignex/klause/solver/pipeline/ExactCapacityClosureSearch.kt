@@ -12,6 +12,7 @@ internal class ExactCapacityClosureSearch(
     private val control: ExecutionControl,
     private val arithmetic: CapacityClosureArithmetic,
     private val checkWorking: (Sample, ExecutionControl) -> BigFraction?,
+    private val checkMove: (Sample, Sample, ExecutionControl) -> BigFraction?,
     private val checkOriginal: (Sample, BigFraction, ExecutionControl) -> Boolean,
     private val observe: (String, Long) -> Unit,
 ) {
@@ -36,7 +37,7 @@ internal class ExactCapacityClosureSearch(
                 onCenterUsed()
                 usedCenter = true
             }
-            val value = checkWorking(candidate, control)
+            val value = checkMove(anchor, candidate, control)
             if (value == null || arithmetic.compare(value, centerValue) >= 0 ||
                 arithmetic.compare(value, cutoff) >= 0 || control()
             ) {
