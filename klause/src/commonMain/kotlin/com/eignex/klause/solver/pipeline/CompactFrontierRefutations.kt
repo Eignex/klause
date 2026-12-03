@@ -36,11 +36,14 @@ internal class CompactFrontierRefutations(
         val epoch: Long,
     )
 
+    private class Pending(val origin: SourceCondition, val proof: SourceEvidence)
+
     private val root = source.scope.condition
     private val lifecycle = LearnedLifecycle()
     private val entries = ArrayDeque<Entry>()
     private val indexed = MutableLongObjectMap<MutableList<Entry>>()
     private val watched = MutableLongObjectMap<MutableList<Entry>>()
+    private val pending = linkedMapOf<CompactRefutation.Bounds, Pending>()
     private var work = 0L
     private var matching = 0L
     private var retention = 0L
@@ -50,6 +53,7 @@ internal class CompactFrontierRefutations(
     private var cached = 0L
     private var producerChecks = 0L
     private var directChecks = 0L
+    private var firstProducers = 0L
     private var incrementalMisses = 0L
     private var incrementalUniqueMatches = 0L
     var completeMiss = -1L
@@ -66,6 +70,7 @@ internal class CompactFrontierRefutations(
         "numericalProofLearningInfeasibilityCachedMatches" to cached,
         "numericalProofLearningProducerImports" to producerChecks,
         "numericalProofLearningDirectChecks" to directChecks,
+        "numericalProofLearningFirstProducerEntries" to firstProducers,
         "numericalProofLearningIncrementalMisses" to incrementalMisses,
         "numericalProofLearningIncrementalUniqueMatches" to incrementalUniqueMatches,
     )
@@ -83,11 +88,12 @@ internal class CompactFrontierRefutations(
             val duplicates = if ((firstWatch?.size ?: 0) <= (secondWatch?.size ?: 0)) firstWatch else secondWatch
             if (!pay(5L + (duplicates?.size ?: 0) * 2L, 640L)) return null
             val existing = duplicates?.firstOrNull { it.bounds == refutation.bounds }
-            val proof = existing?.proof ?: prove(refutation) ?: return null
+            val priorProducer = pending[refutation.bounds]
+            val proof = existing?.proof ?: priorProducer?.proof ?: prove(refutation) ?: return null
             val premises = proof.scope.condition
             val shape = 1L + premises.coordinateRestrictionCount + premises.integerRowStorageEntries
             if (!pay(shape, 192L) || !evidence.scope.condition.implies(premises) || stop()) return null
-            if (existing == null) retain(refutation.bounds, proof)
+            if (existing == null) confirm(refutation.bounds, evidence.scope.condition, proof, priorProducer)
             producerChecks++
             return SourceEvidence(evidence.scope, SourceClaim.Refutation, SourceDerivation.Import(proof))
         } finally {
@@ -95,11 +101,27 @@ internal class CompactFrontierRefutations(
         }
     }
 
+    private fun confirm(
+        bounds: CompactRefutation.Bounds, origin: SourceCondition, proof: SourceEvidence, priorProducer: Pending?,
+    ) {
+        if (priorProducer != null) {
+            val comparison = 1L + origin.coordinateRestrictionCount + origin.integerRowStorageEntries
+            if (!pay(comparison) || priorProducer.origin == origin || stop()) return
+            pending.remove(bounds)
+            retain(bounds, proof)
+            return
+        }
+        if (pending.size + entries.size == MAX_ENTRIES) {
+            if (pending.isEmpty()) evict() else pending.remove(pending.keys.first())
+        }
+        pending[bounds] = Pending(origin, proof)
+        firstProducers++
+    }
+
     private fun retain(bounds: CompactRefutation.Bounds, proof: SourceEvidence) {
         val first = bounds.first.key
         val second = bounds.second.key
         val key = if ((indexed[first]?.size ?: 0) <= (indexed[second]?.size ?: 0)) first else second
-        if (entries.size == MAX_ENTRIES) evict()
         val entry = Entry(bounds, proof, key, ++retained)
         val bucket = indexed[key] ?: arrayListOf<Entry>().also { indexed.put(key, it) }
         entries.addLast(entry)
@@ -270,6 +292,7 @@ internal class CompactFrontierRefutations(
 
     fun clear() {
         while (entries.isNotEmpty()) evict()
+        pending.clear()
     }
 
     private companion object {
