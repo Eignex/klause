@@ -350,6 +350,7 @@ internal class LpHints(
     private val boolRc by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(numBoolVars) { Double.NaN } }
 
     private var recorded = false
+    val hasRecordedRankingPoint: Boolean get() = recorded
     private var componentValues: ComponentValues? = null
     val hasComponentValues: Boolean get() = componentValues != null
 
