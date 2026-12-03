@@ -187,6 +187,7 @@ class ExactLiraSearchComponent internal constructor(
     private val hasPrivateReals = sourceRealCount != model.numRealVars
     private var smtStats: SmtStatsSink? = null
     private var primaryLpObserver: LpCertificationObserver? = null
+    private var refutationCensus: ScopedRefutationCensus? = null
     private val bools = IntArray(model.numBoolVars) { UNASSIGNED }
     private var unassignedBooleans = model.numBoolVars
     private var completeTraversalObserved = false
@@ -393,6 +394,9 @@ class ExactLiraSearchComponent internal constructor(
     internal fun observeCompleteTraversal() {
         check(context == null && !completeTraversalObserved)
         completeTraversalObserved = true
+        if (model.numIntVars == 0 && model.numRealVars > 0) {
+            refutationCensus = smtStats?.let(::ScopedRefutationCensus)
+        }
         smtStats?.observeCompleteSearchBooleans(bools.size, unassignedBooleans)
         observeCompleteStage("OPENING")
     }
@@ -1720,6 +1724,7 @@ class ExactLiraSearchComponent internal constructor(
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
+        val priorProofStart = if (refutationCensus?.inspect(lp, context) == true) TimeSource.Monotonic.markNow() else null
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
             solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
         }
@@ -1734,6 +1739,14 @@ class ExactLiraSearchComponent internal constructor(
             if (projectedWitness == null) {
                 result = solvePrimaryLp(LpClaim.BOUND) ?: result
             }
+        }
+        if (priorProofStart != null) {
+            refutationCensus?.ordinaryResult(
+                conflict = result?.verdict == LpVerdict.INFEASIBLE ||
+                    result?.lowerBound?.let { system.usesStrictMargin && it >= BigFraction.ZERO } == true,
+                positivePoint = projectedWitness != null || result?.exactPrimal?.let(system::hasPositiveMargin) == true,
+                elapsedNs = priorProofStart.elapsedNow().inWholeNanoseconds,
+            )
         }
         if (complete) {
             val key = if (result == null)
@@ -1774,6 +1787,7 @@ class ExactLiraSearchComponent internal constructor(
         if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
             val support = if (marginConflict) result.bound?.support else result.conflictSupport
             val explanation = lp.explainConflict(support, context)
+            if (explanation != null && support != null) refutationCensus?.remember(result, support, marginConflict, context)
             smtStats?.observeConflict(explanation)
             outcome = ComponentCheck.Infeasible(explanation)
             LpClaim.CONTRADICTION.consumed(primaryLpObserver)
