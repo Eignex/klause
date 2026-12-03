@@ -365,7 +365,7 @@ internal class LinearIncumbentCompletion(
     }
 
     fun checking(cancellation: ExecutionControl): ExecutionControl = if (boundedExact) {
-        BoundedIncumbentCheck(budget, cancellation, pollWork = true)
+        BoundedIncumbentCheck(budget, cancellation)
     } else metered(cancellation, checking = true)
 
     private fun metered(cancellation: ExecutionControl, checking: Boolean): ExecutionControl =
@@ -419,7 +419,6 @@ internal class IncumbentCheckExhausted : RuntimeException()
 internal class BoundedIncumbentCheck(
     private val budget: SourceLpBudget,
     private val cancellation: ExecutionControl,
-    private val pollWork: Boolean,
 ) : ExecutionControl() {
     private val funding = requireNotNull(budget.funding)
     override val accounting = WorkMeter { units ->
@@ -429,7 +428,7 @@ internal class BoundedIncumbentCheck(
     }
     override fun isCancelled(): Boolean {
         if (cancellation() || funding.paused) return true
-        if (pollWork) charge(1L)
+        charge(1L)
         return funding.paused
     }
     override fun deadline() = cancellation.deadline()

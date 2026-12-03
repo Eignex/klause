@@ -410,18 +410,16 @@ internal class JointMixedResidual private constructor(
 
         fun improve(source: SourceProofContext, condition: ExactNeighborhoodCondition, center: Sample,
             cutoff: BigFraction, budget: SourceLpBudget, cancellation: ExecutionControl,
-            projection: JointMixedResidual? = null,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): Result {
             val cutoffLong = whole(cutoff) ?: return Result("CutoffDeclined")
             val funding = checkNotNull(budget.funding)
-            val stop = if (projection != null) BoundedIncumbentCheck(budget, cancellation, pollWork = false)
-            else object : ExecutionControl() {
+            val stop = object : ExecutionControl() {
                 override fun isCancelled() = cancellation() || funding.paused
                 override fun deadline() = cancellation.deadline()
                 override val accounting = WorkMeter { units -> budget.observe(boundCertification = units) }
             }
             if (condition.bools.isNotEmpty() || condition.lower != condition.upper) return Result("PinsDeclined")
-            val model = projectionFor(source, center, budget, stop, projection)
+            val model = prepare(source, center.numIntVars, center.numRealVars, center.numBoolVars, budget, stop)
                 ?: return Result(if (stop()) "Stopped" else "ProjectionDeclined")
             val columns = model.columns
             val pinWork = 1L + 16L * condition.lower.size + model.rows.size.toLong() * columns
@@ -477,16 +475,11 @@ internal class JointMixedResidual private constructor(
                 )
                 val scoped = source.atScope(source.scope.copy(condition = pins))
                 val proof = SourceEvidence(scoped.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
-                try {
-                    if (value != BigFraction.ofLong(estimate) || value >= cutoff ||
-                        SourceEvidenceVerifier(scoped.withLinearAuthority()).verify(proof, stop) !=
-                        SourceEvidenceCheck.Checked || !originalCheck(sample, value, stop)) {
-                        return Result(if (stop()) "Stopped" else "CheckDeclined", visited)
-                    }
-                } catch (_: IncumbentCheckExhausted) {
-                    return Result("Stopped", visited)
+                if (value != BigFraction.ofLong(estimate) || value >= cutoff ||
+                    SourceEvidenceVerifier(scoped.withLinearAuthority()).verify(proof, stop) !=
+                    SourceEvidenceCheck.Checked || !originalCheck(sample, value, stop)) {
+                    return Result(if (stop()) "Stopped" else "CheckDeclined", visited)
                 }
-                if (projection != null && stop()) return Result("Stopped", visited)
                 return Result("Checked", visited, sample, value)
             }
             for (id in free) {

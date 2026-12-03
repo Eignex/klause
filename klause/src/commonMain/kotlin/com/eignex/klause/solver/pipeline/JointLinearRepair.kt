@@ -114,6 +114,8 @@ internal class JointLinearRepair(
     private var automaticProjectionFinished = false
     private var automaticOfferedSample: Sample? = null
     private var automaticOfferedVersion = 0L
+    private var automaticOfferedRaw: BigFraction? = null
+    private var automaticDeclinedVersion = 0L
     private var reconstructedOffer: Pair<Sample, Sample>? = null
     private var lastCheckedTargetVersion = 0L
     private var comparisonCount = 0
@@ -227,12 +229,13 @@ internal class JointLinearRepair(
         receiving: Boolean = false): Sample? {
         val offered = external() ?: return null
         val version = if (receiving) externalVersion() else 0L
+        val raw = if (completion != null && offered.exactReals != null && cutoff != null)
+            objectiveValue(offered) else comparisonValue(offered)
         if (automaticMixedResidual && version > automaticOfferedVersion && query?.canPayReceivingReceipt() == true) {
             automaticOfferedSample = offered
             automaticOfferedVersion = version
+            automaticOfferedRaw = raw
         }
-        val raw = if (completion != null && offered.exactReals != null && cutoff != null)
-            objectiveValue(offered) else comparisonValue(offered)
         val declined = cutoff != null && raw != null && (if (allowEqual) raw > cutoff else raw >= cutoff)
         if (completion != null && offered.exactReals != null && declined) {
             compare("external", "not-improving", raw = raw, cutoff = cutoff)
@@ -1026,7 +1029,8 @@ internal class JointLinearRepair(
     private fun prepareAutomaticReceiving(cutoff: BigFraction?, cancellation: ExecutionControl, allowance: Long) {
         val offered = automaticOfferedSample ?: return
         val version = automaticOfferedVersion
-        if (allowance == 0L || version == receivingVersion || !receivingWindowOpen() ||
+        if (allowance == 0L || cancellation() || version == receivingVersion || version == automaticDeclinedVersion ||
+            version == lastCheckedTargetVersion || !receivingWindowOpen() ||
             repairGuidance?.find(source) == null
         ) return
         val before = funding.spent
@@ -1039,9 +1043,13 @@ internal class JointLinearRepair(
                 val projection = automaticProjection ?: return@withinWorkAllowance
                 val candidate = automaticReceivingSample(offered, projection, token) ?: return@withinWorkAllowance
                 val checking = completion.checking(token)
+                if (checking()) return@withinWorkAllowance
                 checking.charge(1L + model.numBoolVars + model.numIntVars + model.numRealVars)
+                if (checking()) return@withinWorkAllowance
                 val value = objective?.evaluateExact(candidate) ?: return@withinWorkAllowance
-                if (checking() || (cutoff != null && value > cutoff) || version == lastCheckedTargetVersion) {
+                if (checking()) return@withinWorkAllowance
+                if ((cutoff != null && value > cutoff) || receivingOffer?.let { it.value < value } == true) {
+                    automaticDeclinedVersion = version
                     return@withinWorkAllowance
                 }
                 val checked = completion.completeForReceiving(source, candidate, token, ::receivingWindowOpen) {
@@ -1050,7 +1058,7 @@ internal class JointLinearRepair(
                     receivingVersion = version
                 }
                 compare("external", if (checked == null) "receiving-unavailable" else "receiving-checked",
-                    raw = comparisonValue(offered), completed = value.takeIf { checked != null }, cutoff = cutoff,
+                    raw = automaticOfferedRaw, completed = value.takeIf { checked != null }, cutoff = cutoff,
                     seedVersion = version)
             }
         } catch (_: IncumbentCheckExhausted) {
@@ -1306,6 +1314,8 @@ internal class JointLinearRepair(
         closeRankedProbe()
         automaticOfferedSample = null
         automaticOfferedVersion = 0L
+        automaticOfferedRaw = null
+        automaticDeclinedVersion = 0L
         receivingOffer = null
         receivingReceipt = null
         receivingCutoff = null
