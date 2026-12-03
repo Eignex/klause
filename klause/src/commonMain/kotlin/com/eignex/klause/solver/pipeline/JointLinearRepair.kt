@@ -78,7 +78,7 @@ internal class JointLinearRepair(
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private class CheckedCenter(val sample: Sample, val value: BigFraction?)
     private class CheckedProposal(val condition: ExactNeighborhoodCondition, val sample: Sample)
-    private class ReceivingInput(val sample: Sample, val cutoff: BigFraction, val version: Long)
+    private class ReceivingInput(val sample: Sample, val cutoff: BigFraction?, val version: Long)
     private class ReceivingOffer(val receipt: LinearIncumbentCompletion.CheckedOffer, val value: BigFraction,
         val version: Long) {
         val sample: Sample get() = receipt.sample
@@ -135,6 +135,7 @@ internal class JointLinearRepair(
     private var receivingReceipt: LinearIncumbentCompletion.CheckedOffer? = null
     private var receivingCutoff: BigFraction? = null
     private var receivingVersion = 0L
+    private var lastCheckedTargetVersion = 0L
     private var receivingSliceAllowance: (() -> Long)? = null
     private var receivingShape: Boolean? = null
     private var relaxationProposal: ExactNeighborhoodCondition? = null
@@ -1104,10 +1105,10 @@ internal class JointLinearRepair(
 
     private fun readAutomaticReceivingInput(): Sample? {
         val sample = external() ?: return null
-        val cutoff = pending?.cutoff ?: return sample
+        val condition = pending ?: return sample
         val version = externalVersion()
         if (query?.canPayReceivingReceipt() == true && version > 0L && automaticReceivingInput?.version != version) {
-            automaticReceivingInput = ReceivingInput(sample, cutoff, version)
+            automaticReceivingInput = ReceivingInput(sample, condition.cutoff, version)
         }
         return sample
     }
@@ -1123,10 +1124,13 @@ internal class JointLinearRepair(
                 checkWithinTurn { checking ->
                     val candidate = prepareIncomingSample(input.sample, checking) ?: return@checkWithinTurn null
                     val value = objectiveValue(candidate) ?: return@checkWithinTurn null
-                    if (value >= input.cutoff) return@checkWithinTurn null
+                    val cutoff = input.cutoff ?: value
+                    if (value > cutoff || (value == cutoff && input.version == lastCheckedTargetVersion)) {
+                        return@checkWithinTurn null
+                    }
                     val checked = completion.completeForReceiving(source, candidate, checking, ::receivingWindowOpen) {
                         receivingReceipt = it
-                        receivingCutoff = input.cutoff
+                        receivingCutoff = cutoff
                         receivingVersion = input.version
                     }
                     compare("external", if (checked == null) "receiving-unavailable" else "receiving-checked",
@@ -1188,7 +1192,10 @@ internal class JointLinearRepair(
             val scoreWork = 1L + model.numBoolVars + model.numIntVars + model.numRealVars
             if (funding.availableWork <= scoreWork) return null
             val value = objectiveValue(sample) ?: return null
-            if (token() || value >= oldCutoff || previous?.let { it.value <= value } == true) return null
+            val checkedTarget = automaticProjection != null && version != lastCheckedTargetVersion
+            if (token() || value > oldCutoff || (value == oldCutoff && !checkedTarget) ||
+                previous?.let { it.value <= value } == true
+            ) return null
             ReceivingOffer(receipt, value, version).also { receivingOffer = it }
         }
         if (offer.windows >= RECEIVING_MIXED_WINDOWS || offer.search?.done == true) return null
@@ -1196,6 +1203,10 @@ internal class JointLinearRepair(
         observe("jointRepairLateMixedWindows")
         val search = offer.search ?: startReceivingOffer(offer, token, originalCheck).also { offer.search = it }
         if (search != null) {
+            if (automaticProjection != null && offer.value == oldCutoff && lastCheckedTargetVersion != offer.version) {
+                lastCheckedTargetVersion = offer.version
+                observe("jointRepairLateMixedCheckedTargetOpened")
+            }
             val result = search.advance(token) { candidate, value, checking ->
                 val before = funding.spent
                 var accepted = false

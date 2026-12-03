@@ -138,6 +138,37 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a checked Joint offer should provide a target without a query cutoff`() {
+        val (model, objective, center) = mixedReceiver()
+        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
+            ExecutionControl.Never))
+        val guidance = LinearRepairGuidance()
+        val budget = SourceLpBudget(funding = SourceLpFunding(100_000, 100_000).also { it.grant(100_000) })
+        assertTrue(guidance.remember(source, mapOf(
+            SourceCoordinate(SourceCoordinate.Kind.Integer, 0) to 0.5,
+            SourceCoordinate(SourceCoordinate.Kind.Integer, 1) to 0.0,
+        ), budget, ExecutionControl.Never))
+        val verifier = SourceEvidenceVerifier(source.withLinearAuthority())
+        var offered: Sample? = null
+        val consumed = mutableListOf<Long>()
+
+        JointLinearRepair(model, source, objective, TheoryParams(maxFlips = 1), external = { offered },
+            externalVersion = { 41L }, onReceivingOfferUsed = consumed::add,
+            automaticIncumbentCheck = { sample, _, stop ->
+                val witness = SourceClaim.Witness(sample)
+                val evidence = SourceEvidence(source.scope, witness, SourceDerivation.SourceWitness)
+                verifier.verify(evidence, stop) == SourceEvidenceCheck.Checked
+            }, repairGuidance = guidance, onComparison = { event ->
+                if (event.phase == "query" && event.cutoff == null) offered = center
+            },
+        ).use { repair ->
+            repair.search(adaptive = false).use { search -> search.advance(ExecutionControl.Never, 5_000) }
+        }
+
+        assertEquals(listOf(41L), consumed)
+    }
+
+    @Test
     fun `an integral receiving witness should pass its original check with the ordered pin`() {
         val (model, objective, center) = mixedReceiver()
         val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
