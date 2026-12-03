@@ -35,6 +35,7 @@ internal class ConnectedDiffnRepair(
         override val stopPolling get() = cancellation.stopPolling
     }
     private var handle: RepairSearch? = null
+    private val scopeFinder = DiffnOrderScope(source.problem)
     private var proposalCenter: Sample? = null
     private var proposals: Iterator<Assumptions?>? = null
     private var scope: Assumptions? = null
@@ -68,7 +69,7 @@ internal class ConnectedDiffnRepair(
         }
         if (!bound && proposalCenter !== center) {
             proposalCenter = center
-            proposals = DiffnOrderScope.proposals(source.problem, objective, center)
+            proposals = scopeFinder.proposals(objective, center)
             scope = null
             scopeAssumptions = null
         }

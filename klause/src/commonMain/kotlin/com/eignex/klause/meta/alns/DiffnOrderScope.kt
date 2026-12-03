@@ -5,10 +5,12 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.addExactOrNull
 import kotlin.math.abs
 
-internal object DiffnOrderScope {
+internal class DiffnOrderScope(private val problem: BakedProblem) {
+    private val sharedMembers = DiffnSharedMembers(problem)
     private data class Side(val origin: Int, val dimension: Int, val fixedSize: Long) {
         fun length(center: Sample): Long = if (dimension < 0) fixedSize else center.intValue(dimension)
         fun before(other: Side, center: Sample): Boolean =
@@ -40,7 +42,7 @@ internal object DiffnOrderScope {
 
     // Null steps let the caller meter the source scan, graph traversal and pin construction separately
     // from the retained search. All original disjunctions and their booleans remain available to repair.
-    fun proposals(problem: BakedProblem, objective: LinearObjective, center: Sample): Iterator<Assumptions?> =
+    fun proposals(objective: LinearObjective, center: Sample): Iterator<Assumptions?> =
         sequence {
             val rectangles = LinkedHashSet<Box>()
             val graph = Array(2) { Orders() }
@@ -119,8 +121,10 @@ internal object DiffnOrderScope {
                         if (block.add(neighbor)) pending.addLast(neighbor)
                     }
                 }
-                widest[anchor.axis]?.let { largest ->
-                    releaseLinkedLargest(block, rectangles, graph[1 - anchor.axis], anchor.axis, largest, center)
+                if (!releaseSharedMember(block, rectangles, objective, anchor.axis, center)) {
+                    widest[anchor.axis]?.let { largest ->
+                        releaseLinkedLargest(block, rectangles, graph[1 - anchor.axis], anchor.axis, largest, center)
+                    }
                 }
                 if (!proposed[anchor.axis].add(block)) continue
                 val released = HashSet<Int>()
@@ -155,6 +159,52 @@ internal object DiffnOrderScope {
                 ))
             }
         }.iterator()
+
+    private suspend fun SequenceScope<Assumptions?>.releaseSharedMember(
+        block: MutableSet<Int>,
+        rectangles: Set<Box>,
+        objective: LinearObjective,
+        axis: Int,
+        center: Sample,
+    ): Boolean {
+        val preparation = sharedMembers.preparation
+        while (preparation.hasNext()) {
+            preparation.next()
+            yield(null)
+        }
+        val members = IntHashSet()
+        for (origin in block) {
+            yield(null)
+            val enclosed = sharedMembers.members(axis, origin) ?: continue
+            for (member in enclosed.toIntArray()) {
+                yield(null)
+                members.add(member)
+            }
+        }
+        if (members.isEmpty()) return false
+
+        var bestOrigin = -1
+        var bestSlack = 0.0
+        for (box in rectangles) {
+            yield(null)
+            val span = box.side(axis)
+            if (span.origin in block || span.dimension < 0) continue
+            val slack = span.length(center).toDouble() - problem.rootIntDomain(span.dimension).min.toDouble()
+            val weight = objective.intCoefficientValues.getOrElse(span.dimension) { 0L }.coerceAtLeast(0)
+            val score = slack * (1.0 + weight.toDouble())
+            if (score <= bestSlack) continue
+            val enclosed = sharedMembers.members(axis, span.origin) ?: continue
+            for (member in enclosed.toIntArray()) {
+                yield(null)
+                if (member in members) {
+                    bestSlack = score
+                    bestOrigin = span.origin
+                    break
+                }
+            }
+        }
+        return bestOrigin >= 0 && block.add(bestOrigin)
+    }
 
     // Perpendicular orders locate the outside span. Keeping intermediate rectangles fixed limits the repair.
     private suspend fun SequenceScope<Assumptions?>.releaseLinkedLargest(
