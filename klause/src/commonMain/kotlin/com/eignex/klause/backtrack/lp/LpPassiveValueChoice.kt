@@ -35,13 +35,14 @@ internal class LpPassiveValueChoice(
         if (pairSiblings && (variable !is VarRef.IntVar || alternatives.first() !is SearchDecision.IntAtMost)) {
             return alternatives
         }
-        charge(20L)
+        charge(if (pairSiblings) SIBLING_CHECK_WORK else VALUE_ORDER_WORK)
         observe("PASSIVE_VALUE_CHECK")
         if (!fresh()) return alternatives.also { observe("PASSIVE_VALUE_STALE") }
         val preferUp = (
             if (pairSiblings) true.takeIf { history.preferPairedUpperChild(variable, point, cutoff) }
             else history.preferGainDirection(variable, point, cutoff)
         ) ?: return alternatives.also { observe("PASSIVE_VALUE_NO_PROPOSAL") }
+        if (pairSiblings) charge(VALUE_ORDER_WORK - SIBLING_CHECK_WORK)
         val down: SearchDecision
         val up: SearchDecision
         when (variable) {
@@ -81,5 +82,10 @@ internal class LpPassiveValueChoice(
         observe(if (applyAdvice) "PASSIVE_VALUE_COMMITTED" else "PASSIVE_VALUE_COMMIT_WITHHELD")
         if (wasChanged) observe(if (applyAdvice) "PASSIVE_VALUE_COMMIT_CHANGED"
         else "PASSIVE_VALUE_COMMIT_WITHHELD_CHANGED")
+    }
+
+    private companion object {
+        const val SIBLING_CHECK_WORK = 2L
+        const val VALUE_ORDER_WORK = 20L
     }
 }

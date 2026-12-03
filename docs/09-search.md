@@ -444,6 +444,8 @@ pair separately, so a change in gain scale between parents can preserve a
 consistent directional preference. It reuses the same freshness, cancellation,
 replay and exhaustive-split checks as the opt-in child order. Component points
 guide ordinary ordering until a current scalar relaxation supplies sibling evidence.
+The worker charges the evidence lookup before constructing an order proposal. It
+charges the split comparison when the lookup supplies a candidate order.
 
 With a finite incumbent cutoff, the same opt-in path can visit an under-observed
 child first to collect missing passive information. It uses a recent positive

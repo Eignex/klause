@@ -8,6 +8,24 @@ import kotlin.test.assertFalse
 
 class LpPassiveValueChoiceTest {
     @Test
+    fun `missing sibling evidence only charges the lookup`() {
+        var work = 0L
+        val charge: (Long) -> Unit = { work += it }
+        val history = LpDirectionalHistory({}, charge = charge, pairSiblings = true)
+        val choice = LpPassiveValueChoice(true, {}, charge, pairSiblings = true)
+        val variable = VarRef.IntVar(0)
+        val ordinary = listOf(SearchDecision.IntAtMost(0, 0), SearchDecision.IntAtLeast(0, 1))
+        history.beginNode(0)
+        history.record(10.0)
+
+        val selected = choice.select(variable, 0.5, ordinary, history, 1, cutoff = 20.0) { true }
+
+        assertEquals(ordinary, selected)
+        assertEquals(5L, work)
+        assertFalse(choice.hasNomination)
+    }
+
+    @Test
     fun `withheld value advice preserves comparison and commitment cost`() {
         for ((variable, point, preferUp) in listOf(
             Triple(VarRef.Bool(0), 0.75, false),
