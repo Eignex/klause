@@ -48,6 +48,7 @@ import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SliceWorkAccounting
+import com.eignex.klause.solver.SliceWorkSnapshot
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.incumbent.Verification
@@ -624,6 +625,7 @@ internal class ResumableMinimize(
     override val stats: SolveStats get() = sink.snapshot()
 
     override val work: Long get() = saturatedAdd(slice.spent(), repairBindingSteps)
+    override val workSnapshot: SliceWorkSnapshot get() = slice.snapshot()
 
     private class RepairBinding(val assumptions: Assumptions) {
         var initializer: Iterator<ComponentResult?>? = null
