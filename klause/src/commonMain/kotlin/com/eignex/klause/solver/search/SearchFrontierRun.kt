@@ -73,8 +73,8 @@ internal class SearchFrontierRun<K>(
                     for (index in alternatives.indices) {
                         val continuation = index == 0 && prefer
                         val order = if (continuation) preferredSequence++ else sequence++
-                        enqueue(Entry(Path(entry.path, alternatives[index]), if (continuation) continuationRank else key,
-                            order))
+                        val childRank = if (continuation) continuationRank else key
+                        enqueue(Entry(Path(entry.path, alternatives[index]), childRank, order))
                     }
                     selected = null
                 }
