@@ -88,7 +88,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val source = SourceProofContext(scope, coordinates, premises, mapOf(real to one))
         val cutoff = assertNotNull(BigFraction.ofDouble(13.500000000000002))
         val received = Sample(booleanArrayOf(), longArrayOf(1L, 1L),
-            doubleArrayOf(cutoff.toDouble(), 0.0, 0.0, 0.0, 0.0, 1.5))
+            doubleArrayOf(cutoff.toDouble(), -0.0, 0.0, 0.0, 0.0, 1.5))
         val originalChecks = mutableListOf<BigFraction>()
         val published = mutableListOf<BigFraction>()
 

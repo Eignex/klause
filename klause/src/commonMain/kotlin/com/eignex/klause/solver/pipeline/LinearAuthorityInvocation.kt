@@ -358,9 +358,10 @@ internal class LinearAuthorityInvocation(
         try {
             funding.withinWorkAllowance(allowance) {
                 val control = BoundedIncumbentCheck(budget, stop or ExecutionControl { !canPayReceivingReceipt() })
+                val arithmetic = CapacityClosureArithmetic(funding, control)
                 if (!capacitySupportReady) {
                     if (!funding.reserveAllocation(384L)) return@withinWorkAllowance
-                    val captured = UnloadedCapacityClosures.capture(context, sample, funding, control)
+                    val captured = UnloadedCapacityClosures.capture(context, sample, funding, control, arithmetic)
                     if (control()) return@withinWorkAllowance
                     capacitySupport = captured
                     capacitySupportReady = true
@@ -371,7 +372,7 @@ internal class LinearAuthorityInvocation(
                     observeExactCapacity("OfferDeclined", 1L)
                     return@withinWorkAllowance
                 }
-                val trial = ExactCapacityClosureSearch(context, funding, control,
+                val trial = ExactCapacityClosureSearch(context, funding, control, arithmetic,
                     { sample, checking -> workingValue(sample, false, checking) }, original, ::observeExactCapacity)
                 observeExactCapacity("Openings", 1L)
                 val proof = trial.search(sample, cutoff, support) { onExactCapacityUse(version) }
@@ -385,6 +386,8 @@ internal class LinearAuthorityInvocation(
             }
         } catch (_: IncumbentCheckExhausted) {
             observeExactCapacity("AllowanceSpent", 1L)
+        } catch (_: CapacityClosureArithmeticUnavailable) {
+            observeExactCapacity("ArithmeticUnavailable", 1L)
         } finally {
             observeExactCapacity("Work", funding.spent - before)
             observeExactCapacity("Allocation", funding.allocated - bytes)

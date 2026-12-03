@@ -42,6 +42,7 @@ internal fun bareissEchelon(
     rhsIn: Array<BigInt>? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: EchelonLimits? = null,
+    admitCombination: ((entries: Long, bits: Int) -> Boolean)? = null,
 ): BareissEchelon {
     val m = a.size
     if (m == 0 || cols == 0) return BareissEchelon(emptyList(), IntArray(0))
@@ -80,6 +81,16 @@ internal fun bareissEchelon(
         for (q in bucket) {
             if (q == p) continue
             if (cancellation()) return BareissEchelon(emptyList(), IntArray(0))
+            if (admitCombination != null) {
+                val width = maxOf(
+                    w[q].value.maxOf { it.magnitudeBitLength() },
+                    w[p].value.maxOf { it.magnitudeBitLength() },
+                    rhs?.get(q)?.magnitudeBitLength() ?: 0,
+                    rhs?.get(p)?.magnitudeBitLength() ?: 0,
+                )
+                val slots = w[q].index.size.toLong() + w[p].index.size + 1L
+                if (!admitCombination(slots, width)) return BareissEchelon(emptyList(), IntArray(0))
+            }
             cancellation.charge(LATTICE_WORK_WEIGHT)
             val factor = w[q][c]
             val g = pivotValue.gcd(factor)

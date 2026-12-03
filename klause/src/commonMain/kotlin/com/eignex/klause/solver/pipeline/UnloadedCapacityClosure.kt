@@ -21,7 +21,7 @@ internal class UnloadedCapacityClosures private constructor(
             activation.reals.all { offer.approximateRealValue(it) == 0.0 }
     }
 
-    fun tryFrom(center: Sample, funding: SourceLpFunding, control: ExecutionControl,
+    fun tryFrom(center: Sample, funding: SourceLpFunding, control: ExecutionControl, arithmetic: CapacityClosureArithmetic,
         observe: (String, Long) -> Unit, accept: (Sample) -> Boolean,
     ) {
         val reals = requireNotNull(center.exactReals)
@@ -46,12 +46,14 @@ internal class UnloadedCapacityClosures private constructor(
             for (i in from until end) {
                 val activation = choices[i]
                 integers[activation.column] = 0L
-                saving += activation.cost
+                saving = arithmetic.add(saving, activation.cost)
             }
             val values = reals.toMutableList()
-            values[objective.column] += saving * objective.coefficient.reciprocal()
-            val candidate = center.copy(ints = integers, exactInts = null, exactReals = values,
-                reals = DoubleArray(values.size) { values[it].toDouble() })
+            values[objective.column] = arithmetic.add(values[objective.column],
+                arithmetic.divide(saving, objective.coefficient))
+            val approx = DoubleArray(values.size) { arithmetic.rounded(values[it]) }
+            if (approx.any { !it.isFinite() }) return false
+            val candidate = center.copy(ints = integers, exactInts = null, exactReals = values, reals = approx)
             observe("CandidateChecks", 1L)
             if (size > 1) observe("GroupedCandidateChecks", 1L)
             if (!accept(candidate)) return false
@@ -71,10 +73,26 @@ internal class UnloadedCapacityClosures private constructor(
 
     companion object {
         fun capture(source: SourceProofContext, offer: Sample, funding: SourceLpFunding,
-            control: ExecutionControl,
+            control: ExecutionControl, arithmetic: CapacityClosureArithmetic,
         ): UnloadedCapacityClosures? {
             if (control() || !funding.reserveAllocation(512L + 128L * source.premiseCount)) return null
             control.charge(1L + 24L * source.premiseCount + source.coordinateCount)
+            val objectiveCoordinate = source.objective.keys.singleOrNull()
+                ?.takeIf { it.kind == SourceCoordinate.Kind.Real } ?: return null
+            arithmetic.admit(source.objective.getValue(objectiveCoordinate))
+            for (premise in source.premises.values) {
+                if (control()) return null
+                val row = premise.inequality
+                arithmetic.admit(row.rhs)
+                if (row.coefficient(objectiveCoordinate) != null) {
+                    arithmetic.reserve(512L + 160L * row.supportSize)
+                }
+                if (!row.forEachCoefficient { _, coefficient ->
+                        arithmetic.admit(coefficient)
+                        !control()
+                    }
+                ) return null
+            }
             val objective = JointCapacityPoseRank.activationObjective(source, control) ?: return null
             val links = linkedMapOf<Int, MutableSet<Int>>()
             for (premise in source.premises.values) {
@@ -94,7 +112,7 @@ internal class UnloadedCapacityClosures private constructor(
             val ordered = objective.costs.mapNotNull { (column, cost) ->
                 val reals = links[column]?.takeIf { it.size > 1 }
                 if (reals != null && cost > BigFraction.ZERO) Activation(column, reals, cost) else null
-            }.sortedWith { first, second -> second.cost.compareTo(first.cost) }
+            }.sortedWith { first, second -> arithmetic.compare(second.cost, first.cost) }
             return if (ordered.isEmpty()) null else UnloadedCapacityClosures(objective, ordered)
         }
     }
