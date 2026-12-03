@@ -102,7 +102,14 @@ internal class LinearAuthority(
     private var capturedQuery: LinearAuthorityQuery? = null
     private var capturedTemplate: LinearAuthorityTemplate? = null
     private var pointListener: ((LinearAuthorityQuery, List<BigFraction>) -> Unit)? = null
-    private var paidChildBounds: MutableMap<SourceScope, LpPaidBranchBound>? = null
+    private class PaidChild(val numeric: LpPaidBranchBound, private val source: SourceProofContext) {
+        var original: SourceEvidence? = null
+
+        fun matchesSource(current: SourceProofContext): Boolean =
+            source.semantics == current.semantics && source.semanticsChecker === current.semanticsChecker &&
+                source.affineObjectiveAvailable == current.affineObjectiveAvailable && source.hasSameLinearData(current)
+    }
+    private var paidChildBounds: MutableMap<SourceScope, PaidChild>? = null
 
     fun directionalGains(
         source: SourceProofContext, cuts: Boolean, candidates: List<Pair<SourceCoordinate, BigFraction>>,
@@ -125,15 +132,16 @@ internal class LinearAuthority(
             observe(metrics)
             metrics.rationalCheckpoint?.portableBound?.let { proof ->
                 val index = columns.indexOf(proof.branch.column)
-                if (index >= 0) rememberPaidBound(source.scope, candidates[index].first, proof, cancellation)
+                if (index >= 0) rememberPaidBound(source, candidates[index].first, proof, cancellation)
             }
         }
     }
 
     private fun rememberPaidBound(
-        opening: SourceScope, coordinate: SourceCoordinate, paid: LpPaidBranchBound, token: ExecutionControl,
+        source: SourceProofContext, coordinate: SourceCoordinate, paid: LpPaidBranchBound, token: ExecutionControl,
     ) {
         val funding = budget.funding ?: return
+        val opening = source.scope
         val work = 8L + opening.condition.coordinateRestrictionCount
         val bytes = 192L + 64L * work
         if (work >= funding.availableWork || bytes >= funding.remainingAllocation || token()) return
@@ -143,9 +151,9 @@ internal class LinearAuthority(
         val floor = BigFraction.ofLong(branch.split)
         val endpoint = if (branch.upper) floor else floor + BigFraction.ONE
         val scope = opening.copy(condition = opening.condition.bound(coordinate, endpoint, branch.upper))
-        val retained = paidChildBounds ?: linkedMapOf<SourceScope, LpPaidBranchBound>().also { paidChildBounds = it }
+        val retained = paidChildBounds ?: linkedMapOf<SourceScope, PaidChild>().also { paidChildBounds = it }
         if (retained.size == 4 && scope !in retained) retained.remove(retained.keys.first())
-        retained[scope] = paid
+        retained[scope] = PaidChild(paid, source)
     }
 
     fun checkPaidAlternatives(
@@ -153,6 +161,7 @@ internal class LinearAuthority(
         cuts: Boolean,
         coordinate: SourceCoordinate,
         threshold: BigFraction,
+        apply: Boolean,
         cancellation: ExecutionControl,
     ): Pair<SourceEvidence, SourceEvidence>? {
         val parent = query?.takeIf { it.matches(source, cuts = cuts) } ?: return null
@@ -162,10 +171,10 @@ internal class LinearAuthority(
         val below = opening.copy(condition = opening.condition.bound(coordinate, threshold, upper = true))
         val aboveEndpoint = threshold + BigFraction.ONE
         val above = opening.copy(condition = opening.condition.bound(coordinate, aboveEndpoint, upper = false))
-        val down = retained[below]?.takeIf { it.branch.upper } ?: return null
-        val up = retained[above]?.takeUnless { it.branch.upper } ?: return null
+        val down = retained[below]?.takeIf { it.numeric.branch.upper && it.matchesSource(source) } ?: return null
+        val up = retained[above]?.takeIf { !it.numeric.branch.upper && it.matchesSource(source) } ?: return null
         val column = parent.directionalColumn(coordinate)
-        if (down.branch.column != column || up.branch.column != column) return null
+        if (down.numeric.branch.column != column || up.numeric.branch.column != column) return null
         val allocation = 192L + 96L * parent.cited.size + 64L * parent.costs.size
         fun check(scope: SourceScope, paid: LpPaidBranchBound): SourceEvidence? {
             val liftingLimit = funding.availableWork / 8L
@@ -200,8 +209,12 @@ internal class LinearAuthority(
                 budget.observe(boundCertification = minOf(work, limit))
             }
         }
-        val downProof = check(below, down) ?: return null
-        val upProof = check(above, up) ?: return null
+        val downProof = check(below, down.numeric) ?: return null
+        val upProof = check(above, up.numeric) ?: return null
+        if (apply) {
+            down.original = downProof
+            up.original = upProof
+        }
         return downProof to upProof
     }
 
@@ -840,10 +853,19 @@ internal class LinearAuthority(
             }
         }
         val closureRows = prepared.closureRows
-        val paid = paidChildBounds?.takeIf { it.isNotEmpty() }?.get(source.scope)
+        val entry = paidChildBounds?.takeIf { it.isNotEmpty() }?.get(source.scope)
+        val paid = entry?.numeric
+        val original = entry?.original?.takeIf { entry.matchesSource(source) }
         var sourcePaidBound: SourceEvidence? = null
         val checkPaid: ((BigFraction, List<BigFraction>) -> Boolean)? = paid?.let {
-            { value, weights ->
+            checkPaid@{ value, weights ->
+                if (original != null && !cancellation()) {
+                    sourcePaidBound = original
+                    boundFamilies = supportedFamilies(weights)
+                    observeCutConsumption(boundFamilies, "CHECKED_BOUND")
+                    observePrimal("PaidChildOriginalProofReused")
+                    return@checkPaid true
+                }
                 val funding = checkNotNull(budget.funding)
                 val bytes = 192L + 96L * weights.size
                 val limit = minOf(4096L, funding.availableWork / 8L)

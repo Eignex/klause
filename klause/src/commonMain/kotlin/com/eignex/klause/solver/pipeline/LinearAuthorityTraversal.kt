@@ -807,7 +807,7 @@ internal class LinearAuthorityTraversal(
                 val paidPreparation = budget.measuredPreparationWork
                 val paidVerification = budget.measuredBoundCertificationWork
                 val proof = authority.checkPaidAlternatives(branch, useGuidance && useCuts,
-                    advised, advisedThreshold, cancellation)
+                    advised, advisedThreshold, applied, cancellation)
                 val scope = branchingTraceScope(current.condition)
                 observations["numericalReliabilityPaidCoverage@$scope@LiftWork"] =
                     budget.measuredPreparationWork - paidPreparation
