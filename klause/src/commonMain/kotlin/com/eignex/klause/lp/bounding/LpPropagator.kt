@@ -12,6 +12,7 @@ import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpColdRootTrace
 import com.eignex.klause.lp.engine.LpExactCitedSide
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpExactSupport
@@ -479,6 +480,7 @@ internal class LpPropagator(
         token: ExecutionControl = cancellation,
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+        coldRootTrace: LpColdRootTrace? = null,
     ): CertifiedLpResult? =
         solveOwned {
             floatContinuation = 0L
@@ -490,6 +492,7 @@ internal class LpPropagator(
                 observer = certificationObserver,
                 sparsePointRecovery = sparsePointRecovery,
                 claim = claim,
+                coldRootTrace = coldRootTrace,
             ).also { solved = true }
         }
 

@@ -289,6 +289,7 @@ internal class LpScopedSolver(
         refinementLimits: LpRefinementLimits = context.refinementLimits,
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+        coldRootTrace: LpColdRootTrace? = null,
     ): CertifiedLpResult? {
         requireAvailable()
         if (closed || token()) {
@@ -303,9 +304,14 @@ internal class LpScopedSolver(
             lastFloatTermination = null
             return it
         }
-        val attempt = solveFloat(warm, token) ?: return null
-        val certified = certifyLpResult(
-            requireNotNull(state.ownerWorkingModel()),
+        val attempt = solveFloat(warm, token, coldRootTrace = coldRootTrace) ?: return null
+        if (coldRootTrace != null) {
+            coldRootTrace.basis = attempt.second?.basis
+            coldRootTrace.floatingPoint = attempt.second?.primal
+        }
+        val model = coldRootTrace.measure(LpColdRootStage.FULL_INPUT) { requireNotNull(state.ownerWorkingModel()) }
+        val certified = coldRootTrace.measure(LpColdRootStage.EXACT) { certifyLpResult(
+            model,
             attempt.first,
             attempt.second,
             token,
@@ -329,7 +335,7 @@ internal class LpScopedSolver(
             ),
             reconstructionLimits = context.reconstructionLimits,
             basisLimits = context.basisLimits,
-        )
+        ) }
         if (token()) return null
         lastResult = certified
         return certified
@@ -415,9 +421,10 @@ internal class LpScopedSolver(
         warm: Basis? = null,
         token: ExecutionControl = cancellation,
         allowance: LpFloatAllowance? = null,
+        coldRootTrace: LpColdRootTrace? = null,
     ): Pair<LpSolver, FloatLpResult?>? {
         require(warm == null || allowance == null) { "an explicit allowance requires retained factors" }
-        return solveFloatQuery(warm, token, allowance)
+        return solveFloatQuery(warm, token, allowance, coldRootTrace)
     }
 
     fun solveRefinementFloat(
@@ -430,6 +437,7 @@ internal class LpScopedSolver(
         warm: Basis?,
         token: ExecutionControl,
         allowance: LpFloatAllowance?,
+        coldRootTrace: LpColdRootTrace? = null,
     ): Pair<LpSolver, FloatLpResult?>? {
         requireAvailable()
         discardFloatProgress()
@@ -437,23 +445,28 @@ internal class LpScopedSolver(
         lastMetrics = LpSolveMetrics()
         lastFloatTermination = null
         val previous = solver
-        if (!prepare(token)) return null
+        if (!coldRootTrace.measure(LpColdRootStage.NUMERICAL_PREPARATION) { prepare(token) }) return null
         val current = requireNotNull(solver)
         var failure: Throwable? = null
         var solveStarted = false
         val result = try {
             try {
-                if (!adoptPrepared(current, state, token)) return null
+                val adopted = coldRootTrace.measure(LpColdRootStage.NUMERICAL_PREPARATION) {
+                    adoptPrepared(current, state, token)
+                }
+                if (!adopted) return null
                 solveStarted = true
                 val queryAllowance = allowance ?: if (current is ComponentLpSolver) {
                     LpFloatAllowance(workLimit, iterationLimit)
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
-                when {
-                    warm == null -> current.resolveBounds(queryAllowance)
-                    allowance != null && current is PersistentLpSolver ->
-                        current.withFloatAllowance(allowance) { current.solve(warm) }
-                    else -> current.solve(warm)
+                coldRootTrace.measure(LpColdRootStage.FLOATING) {
+                    when {
+                        warm == null -> current.resolveBounds(queryAllowance)
+                        allowance != null && current is PersistentLpSolver ->
+                            current.withFloatAllowance(allowance) { current.solve(warm) }
+                        else -> current.solve(warm)
+                    }
                 }.also {
                     lastFloatTermination = current.lastTermination
                 }
