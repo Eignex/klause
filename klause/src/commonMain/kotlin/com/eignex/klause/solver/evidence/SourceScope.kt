@@ -99,7 +99,8 @@ class SourceCondition(
     }
 
     internal fun implies(other: SourceCondition): Boolean =
-        (capturedBools === other.capturedBools || other.capturedBools.all { (id, value) -> capturedBools[id] == value }) &&
+        (capturedBools === other.capturedBools ||
+            other.capturedBools.all { (id, value) -> capturedBools[id] == value }) &&
             (capturedLower === other.capturedLower ||
                 other.capturedLower.all { (id, value) -> capturedLower[id]?.let { it >= value } == true }) &&
             (capturedUpper === other.capturedUpper ||
