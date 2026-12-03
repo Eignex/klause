@@ -347,3 +347,8 @@ klause-generated-4657-v3/gauge-transfer
 # Custody: https://github.com/Eignex/klause/issues/4695#issuecomment-7340440883
 klause-generated-4657-v4/relief-rosters
 klause-generated-4657-v4/anneal-reactors
+
+# #4657 v5 ordered first use covers both primaries and all related encodings.
+# Reservation: https://github.com/Eignex/klause/pull/5018
+klause-generated-4657-v5/lineage-a
+klause-generated-4657-v5/lineage-b
