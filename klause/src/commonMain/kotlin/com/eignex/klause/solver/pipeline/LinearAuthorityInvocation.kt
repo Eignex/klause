@@ -101,6 +101,8 @@ internal class LinearAuthorityInvocation(
     private var closed = false
     private var lastRerouteVersion = 0L
     private var rerouteProved = false
+    private var rerouteAdmission: LoadedRerouteAdmission? = null
+    private var rerouteShapeUnavailable = false
     private var currentStop = params.timeout.withAccounting(params.cancellation) or params.cancellation
     private val stop = object : ExecutionControl() {
         override fun isCancelled(): Boolean = closed || currentStop()
@@ -340,7 +342,7 @@ internal class LinearAuthorityInvocation(
     private fun probeCapacityReroute(sample: Sample) {
         val receipt = rerouteReceipt ?: return
         val original = incumbentCompletionCheck ?: return
-        if (rerouteProved || !automaticCapacity || automaticCheckStop()) return
+        if (rerouteProved || rerouteShapeUnavailable || !automaticCapacity || automaticCheckStop()) return
         if (component.rootBound == null) {
             observeExternalOffer(true, "RerouteRootPending")
             return
@@ -358,6 +360,19 @@ internal class LinearAuthorityInvocation(
         try {
             funding.withinWorkAllowance(allowance) {
                 val token = BoundedIncumbentCheck(budget, automaticCheckStop)
+                val admission = rerouteAdmission ?: LoadedRerouteAdmission.capture(context, funding, token)?.also {
+                    rerouteAdmission = it
+                    observeExternalOffer(true, "RerouteAdmissionPrepared")
+                }
+                if (admission == null) {
+                    if (!token()) rerouteShapeUnavailable = true
+                    observeExternalOffer(true, "RerouteAdmissionUnavailable")
+                    return@withinWorkAllowance
+                }
+                if (!admission.admits(sample, token)) {
+                    observeExternalOffer(true, "RerouteUnloadedDeclined")
+                    return@withinWorkAllowance
+                }
                 val center = rerouteCenter(sample, token)
                 if (center == null) {
                     observeExternalOffer(true, "RerouteRepresentationDeclined")

@@ -11,7 +11,53 @@ import com.eignex.util.numbers.BigFraction
 
 private data class FlowIncidence(val row: Int, val sign: Int)
 private data class FlowStep(val arc: Int, val to: Int, val direction: Int)
-private data class ActivatedFlow(val integer: Int, val arc: Int)
+private data class ActivatedFlow(val integer: Int, val arc: Int, val multiplier: BigFraction)
+
+private fun activationFlow(row: SourceInequality): ActivatedFlow? {
+    if (row.supportSize != 2 || !row.rhs.isZero) return null
+    val terms = row.coefficients.entries
+    val real = terms.singleOrNull { it.key.kind == SourceCoordinate.Kind.Real } ?: return null
+    val integer = terms.singleOrNull { it.key.kind == SourceCoordinate.Kind.Integer } ?: return null
+    if (real.value <= BigFraction.ZERO || integer.value >= BigFraction.ZERO) return null
+    return ActivatedFlow(integer.key.id, real.key.id, integer.value.negated() * real.value.reciprocal())
+}
+
+internal class LoadedRerouteAdmission private constructor(private val links: List<ActivatedFlow>) {
+    fun admits(sample: Sample, control: ExecutionControl): Boolean {
+        var active = false
+        for (link in links) {
+            if (control() || link.integer !in 0 until sample.numIntVars || link.arc !in 0 until sample.numRealVars) {
+                return false
+            }
+            control.charge(6L)
+            if (sample.exactIntValue(link.integer) != BIG_ONE) continue
+            active = true
+            val real = sample.exactReals?.get(link.arc)
+            if (real?.isZero ?: (sample.approximateRealValue(link.arc) == 0.0)) return false
+        }
+        return active
+    }
+
+    companion object {
+        fun capture(source: SourceProofContext, funding: SourceLpFunding,
+            control: ExecutionControl): LoadedRerouteAdmission? {
+            if (control() || !funding.reserveAllocation(256L + 112L * source.premiseCount)) return null
+            control.charge(16L * source.premiseCount)
+            val costs = JointCapacityPoseRank.activationCosts(source, control) ?: return null
+            val objective = source.objective.keys.single()
+            val links = source.premises.values.mapNotNull { premise ->
+                if (control()) return null
+                control.charge(8L)
+                if (premise.guardCount != 0 || premise.integerPinCount != 0 || premise.inequality.strict) null
+                else activationFlow(premise.inequality)?.takeIf { flow ->
+                    flow.arc != objective.id && costs[flow.integer]?.let { it > BigFraction.ZERO } == true
+                }
+            }.groupBy(ActivatedFlow::integer).values.mapNotNull { it.singleOrNull() }
+            if (links.isEmpty() || control()) return null
+            return LoadedRerouteAdmission(links)
+        }
+    }
+}
 
 internal class LinearCapacityReroute private constructor(
     private val anchor: Sample,
@@ -154,17 +200,11 @@ internal class LinearCapacityReroute private constructor(
                         else if (lower[coordinate.id]?.let { bound > it } != false) lower[coordinate.id] = bound
                     }
                 }
-                if (terms.size == 2 && row.rhs.isZero) {
-                    val real = terms.entries.singleOrNull { it.key.kind == SourceCoordinate.Kind.Real }
-                    val integer = terms.entries.singleOrNull { it.key.kind == SourceCoordinate.Kind.Integer }
-                    if (real != null && integer != null &&
-                        real.value > BigFraction.ZERO && integer.value < BigFraction.ZERO
-                    ) {
-                        val coefficient = integer.value.negated() * real.value.reciprocal()
-                        val activation = BigFraction.of(sample.exactIntValue(integer.key.id), BIG_ONE)
-                        tightenUpper(upper, real.key.id, coefficient * activation)
-                        activations += ActivatedFlow(integer.key.id, real.key.id)
-                    }
+                val activated = activationFlow(row)
+                if (activated != null) {
+                    val activation = BigFraction.of(sample.exactIntValue(activated.integer), BIG_ONE)
+                    tightenUpper(upper, activated.arc, activated.multiplier * activation)
+                    activations += activated
                 }
                 if (terms.size >= 2 && terms.all { (key, value) ->
                         key.kind == SourceCoordinate.Kind.Real && key != objectiveColumn &&
