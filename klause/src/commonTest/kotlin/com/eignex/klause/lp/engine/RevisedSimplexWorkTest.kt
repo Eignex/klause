@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.basis.BasisRepair
 import com.eignex.klause.simplex.basis.BasisRepairControl
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -12,6 +13,23 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RevisedSimplexWorkTest {
+    @Test
+    fun `a tight work allowance should leave the logical opening usable`() {
+        val source = LpBuilder().apply {
+            val fixed = addVar(0L, 0L)
+            addVar(0L, 1L, cost = 1L)
+            repeat(8) { addRow(intArrayOf(fixed), longArrayOf(1L), Relation.LE, 0L) }
+        }.build(Sense.MINIMIZE)
+        val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
+        RevisedSimplex(model, pricing = LpPricingOptions(crashViolatedLogicals = true)).use { solver ->
+            assertNotNull(solver.prepareLogicals(ExecutionControl.Never))
+
+            val result = solver.resolveBounds(LpFloatAllowance(work = 16L, iterations = 100))
+
+            assertTrue(assertNotNull(result).optimal)
+        }
+    }
+
     @Test
     fun `a refused factor build should retain backend work without installed entries`() {
         RevisedSimplex(cover(), pricing = LpPricingOptions(basisEntryLimit = 1L)).use { solver ->

@@ -1732,8 +1732,14 @@ internal class RevisedSimplex(
 
     private fun tryPreparedCrashStart(progress: SolveProgress): Boolean {
         if (!resourcesRemain(progress)) return true
+        val before = work.ops
+        val ceiling = solveControl.effectiveWorkLimit
+        val offered = if (ceiling <= 0L) 100_000L else minOf(100_000L, (ceiling - before) / 8L)
+        // The adjusted RHS visits all statuses, but only structural columns can be nonbasic.
+        val scanWork = 2L * (m + colPtr[n].toLong()) + numVars
+        if (scanWork >= offered) return true
         adjustedRhs(basicRhs)
-        work.add(m)
+        work.add(m.toLong() + numVars)
         var violations = 0
         val violatedRows = BooleanArray(m) { row ->
             val logical = model.slackCol(row)
@@ -1745,10 +1751,7 @@ internal class RevisedSimplex(
         }
         // A sparse leaving set already lets the dual phase price carried values without scanning the basis.
         if (violations == 0 || DualLeavingPricing.admitsIndex(m, violations)) return true
-        val ceiling = solveControl.effectiveWorkLimit
-        val offered = if (ceiling <= 0L) 100_000L else minOf(100_000L, (ceiling - work.ops) / 8L)
-        if (offered <= 0L) return true
-        val attempt = triangularCrashBasis(model, cancellation, offered, violatedRows)
+        val attempt = triangularCrashBasis(model, cancellation, offered - (work.ops - before), violatedRows)
         work.add(attempt.metrics.workOps)
         val basis = attempt.basis ?: return true
         if (!resourcesRemain(progress)) return true
