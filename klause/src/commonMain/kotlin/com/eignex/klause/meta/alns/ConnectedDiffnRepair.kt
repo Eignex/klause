@@ -153,7 +153,8 @@ internal class ConnectedDiffnRepair(
                     "${pins.deductions.intMaxKeys[i]}:${pins.deductions.intMaxValues[i]}"
                 }
                 "connected Diffn bound ${scopeDescription()} center=${objective.evaluateExact(center)} " +
-                    "pins=${pins.numInts} fixed=$fixed maxima=$maxima remaining=$remaining"
+                    "pins=${pins.numInts} fixed=$fixed maxima=$maxima remaining=$remaining " +
+                    "scalarObjective=${objective.singleIntObjective()}"
             }
         }
         if (remaining == 0L || stop()) return Step(grant - remaining)
@@ -186,7 +187,10 @@ internal class ConnectedDiffnRepair(
     }
 
     private fun open(): RepairSearch {
-        val preset = BacktrackPresets.conflictDriven(randomSeed = params.randomSeed)
+        val diagnostic = trace?.let { output ->
+            { event: SearchEvent -> if (event is SearchEvent.ConnectedDiffnDiagnostic) output(event) }
+        }
+        val preset = BacktrackPresets.conflictDriven(randomSeed = params.randomSeed, onEvent = diagnostic)
         return source.openRepair(objective, preset.copy(
             lpConfig = lp,
             nodeBudget = decisions,
