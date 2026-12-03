@@ -22,6 +22,7 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -40,6 +41,40 @@ class LinearIncumbentCompletionTest {
             integer to BigFraction.ONE), BigFraction.ZERO)),
     ), mapOf(real to BigFraction.ONE), objectiveConstant = BigFraction.ONE)
     private val seed = Sample(booleanArrayOf(), longArrayOf(1), doubleArrayOf(0.333))
+
+    @Test
+    fun `receiving proof should stay bound to the checked source and verifier`() {
+        val original: (Sample, BigFraction, ExecutionControl) -> Boolean = { _, _, _ -> true }
+        val funding = SourceLpFunding(100_000L, 100_000L).also { it.grant(100_000L) }
+        val other = SourceProofContext(scope, source.coordinates, source.premises, source.objective, source.objectiveConstant)
+        val exact = seed.copy(reals = doubleArrayOf(third.toDouble()), exactReals = listOf(third))
+        var proof: LinearIncumbentCompletion.CheckedOffer? = null
+
+        val completed = LinearIncumbentCompletion(SourceLpBudget(funding = funding), original) { _, _ -> }.use {
+            it.completeForReceiving(source, exact, ExecutionControl.Never, { true }) { proof = it }
+        }
+
+        val receipt = assertNotNull(proof)
+        assertSame(completed, receipt.sample)
+        assertTrue(receipt.certifies(source, original))
+        assertFalse(receipt.certifies(other, original))
+        assertFalse(receipt.certifies(source) { _, _, _ -> true })
+    }
+
+    @Test
+    fun `a closed receiver should still return the normal completion`() {
+        val original: (Sample, BigFraction, ExecutionControl) -> Boolean = { _, _, _ -> true }
+        val funding = SourceLpFunding(100_000L, 100_000L).also { it.grant(100_000L) }
+        val exact = seed.copy(reals = doubleArrayOf(third.toDouble()), exactReals = listOf(third))
+        var proof: LinearIncumbentCompletion.CheckedOffer? = null
+
+        val completed = LinearIncumbentCompletion(SourceLpBudget(funding = funding), original) { _, _ -> }.use {
+            it.completeForReceiving(source, exact, ExecutionControl.Never, { false }) { proof = it }
+        }
+
+        assertSame(exact, completed)
+        assertNull(proof)
+    }
 
     @Test
     fun `seed completion should reject violated receiving integer rows before recourse`() {
