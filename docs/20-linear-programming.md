@@ -745,6 +745,14 @@ its oldest entry and charges cumulative source funding; reaching its separate
 allocation limit clears it and leaves ordinary traversal running. Unknown or
 cancelled checks close nothing.
 
+Funded numerical frontier learning retains an affine refutation with two non-root
+bound sides as a pair of source-coordinate requirements. The index admits it only
+when the root already supplies the other Boolean and row conditions. A receiving
+scope must imply both sides. A matching entry materializes the reduced source scope
+and verifies the necessary premises before it can close a leaf. The proof travels
+between compatible frontier regions under the same source revision and objective.
+Incumbent cutoff claims use their own scope and active incumbent requirement.
+
 ### Leaf completion
 
 A leaf relaxation and solve run under the caller's cancellation. Satisfaction
