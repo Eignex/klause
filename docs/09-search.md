@@ -208,7 +208,16 @@ consistent observations. The traversal charges history and
 ranking to source LP funding. It changes the split only when the candidate's
 conservative score exceeds the source-order choice's range. The first advised
 child can inherit the parent's scheduling rank. Its complementary child receives
-the ordinary rank. Improved checked incumbents reawaken unresolved
+the ordinary rank. For an objective with real coordinates, a relaxation split with a
+checked incumbent can spend a bounded share of LP funding on an unreliable challenger.
+It consults the retained basis when the ordinary history supplies no change. Both
+strict gains must verify against the original source in their respective split
+scopes, and at least one bound must meet the incumbent cutoff. The traversal
+stops purchasing probes after a qualified pair. Each child receives its own
+checked bound, which can close the child before an LP query. When a matching
+receiver's numerical guide agrees, it can reuse the checked bound and avoid a
+second reconstruction.
+Improved checked incumbents reawaken unresolved
 leaves for dominance closure. An ancestor bound can close a queued child without
 another LP query. The traversal can reuse the checked ancestor proof for siblings
 whose scopes imply its assumptions. An import keeps the ancestor scope for final

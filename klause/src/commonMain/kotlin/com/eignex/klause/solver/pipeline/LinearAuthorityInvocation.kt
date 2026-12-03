@@ -175,6 +175,7 @@ internal class LinearAuthorityInvocation(
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent, proofLearning = proofLearning,
         reliabilityBranching = if (boundOrdered) frontierBranching else SourceReliabilityBranching.SourceOrder,
+        probeCutoff = { value },
         preferCapacityClosure = if (automaticCapacity || (capacityBranchGuidance && guideIncumbent))
             ::preferCapacityClosure else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,

@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.optimization
 
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
 import com.eignex.klause.lp.admittedSourcePoint
@@ -13,13 +14,16 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.LpCertificationGrant
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpDirectionalBounds
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpPhaseMetrics
+import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpRootGuidancePhase
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveMetrics
@@ -51,6 +55,7 @@ internal class LinearAuthorityLpGuidance(
     val phase: LpRootGuidancePhase? = null,
     val termination: LpFloatTermination? = null,
     val nativePointPresent: Boolean? = null,
+    val recognizedBound: Boolean = false,
 )
 
 internal fun ExactLpBounds.projectGuidance(value: Double): BigFraction? {
@@ -82,6 +87,21 @@ internal class LinearAuthorityLp(
     val preparations: Long get() = session?.preparations ?: 0L
     val reuses: Long get() = session?.reuses ?: 0L
     val callerAllocationDeclined: Boolean get() = session?.callerAllocationDeclined == true
+
+    fun <T> withDirectionalBounds(
+        parent: LinearAuthorityQuery, column: Int, split: Long, grant: LpCertificationGrant,
+        cancellation: ExecutionControl, minimumGain: Double?, observe: (LpProbeMetrics) -> Unit,
+        consume: (LpDirectionalBounds, LinearAuthorityModel, SparseSourceLp, ExecutionControl) -> T?,
+    ): T? {
+        val packed = guidancePacked?.takeIf {
+            guidanceRows === parent.closureRows && guidanceInactive == parent.inactive
+        } ?: return null
+        return session?.withDirectionalBounds(
+            parent.context.scope, column, split, grant, cancellation, minimumGain, observe,
+        ) { bounds, emitted, active ->
+            consume(bounds, packed, emitted, active)
+        }
+    }
     fun invalidateGuidance() = session?.invalidateGuidance() ?: Unit
     private val observer = object : LpCertificationObserver {
         override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
@@ -191,6 +211,7 @@ internal class LinearAuthorityLp(
         cancellation: ExecutionControl,
         inactive: Set<Int>,
         unconditionalRows: Boolean,
+        checkedLower: BigFraction? = null,
     ): LinearAuthorityLpGuidance? {
         val retained = session ?: LinearAuthoritySession(budget, onCutMetric).also { session = it }
         if (cancellation()) {
@@ -215,7 +236,7 @@ internal class LinearAuthorityLp(
         val policy = if (unconditionalRows) guidancePolicy else
             guidancePolicy.copy(rowPolicy = SparseSourceLpRowPolicy.IDENTITY)
         return retained.advance(
-            packed, costs, constant, scope, cancellation, policy, observer,
+            packed, costs, constant, scope, cancellation, policy, observer, checkedLower,
         ) guideResult@{ guide, prepared, token ->
             guide.maxLuFill?.let {
                 onCutMetric("QueryFillSamples", 1L)
@@ -243,7 +264,7 @@ internal class LinearAuthorityLp(
             }
             LinearAuthorityLpGuidance(LinearAuthorityLpResult(result, weights, conflictWeights), point,
                 workingRows, guide.paused, phase = guide.phase, termination = guide.termination,
-                nativePointPresent = raw != null)
+                nativePointPresent = raw != null, recognizedBound = guide.recognizedBound != null)
         }.also {
             onShape(LinearAuthorityLpShape(rows.size, workingRows, costs.size, it != null,
                 sparse = true, phase = phase))
