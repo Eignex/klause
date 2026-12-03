@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.solver.SliceWorkSnapshot
 import com.eignex.klause.solver.result.SharingChannel
 import com.eignex.klause.solver.result.TerminationReason
 
@@ -166,3 +167,86 @@ sealed interface PortfolioEvent {
         val chargedWork: Long,
     ) : PortfolioEvent
 }
+
+internal data class EarlyClaim(
+    val segment: Long,
+    val worker: String,
+    val selection: String,
+    val offeredWork: Long,
+    val nextWork: Long,
+    val work: Long,
+    val charge: Long,
+    val wallNanos: Long,
+    val clauseExports: Long,
+) : PortfolioEvent
+
+internal data class EarlyCoverage(
+    val segment: Long,
+    val worker: String,
+    val leastElapsedNanos: Double,
+    val floorNanos: Double,
+) : PortfolioEvent
+
+internal data class SelectorProbe(
+    val segment: Long,
+    val offeredWork: Long,
+    val work: Long,
+    val charge: Long,
+    val offeredMillis: Long?,
+    val elapsedMillis: Long,
+    val initializationWork: Long,
+    val repaidWork: Long?,
+    val opened: Boolean,
+    val snapshot: SliceWorkSnapshot?,
+    val drainCount: Int,
+    val clauseImports: List<ClauseDrain>,
+) : PortfolioEvent
+
+/** Observed SAT-optimized feasibility slice with its grant and ordered clause imports. */
+internal data class ProofSlice(
+    /** One-based slice number for this proof worker. */
+    val ordinal: Int,
+    /** Zero-based invocation segment. */
+    val segment: Long,
+    /** Work offered by the caller before debt repayment. */
+    val offeredWork: Long,
+    /** Time offered after opening the search handle, if it opened. */
+    val offeredMillis: Long?,
+    /** Existing debt repaid from this offer, if the handle reports it. */
+    val repaidWork: Long?,
+    /** Native work settled in the slice, including initialization. */
+    val work: Long,
+    /** Elapsed time spent running and checking work before settlement. */
+    val elapsedMillis: Long,
+    /** Source candidate checks, including rejected or indeterminate claims. */
+    val checks: Long,
+    /** Whether the slice produced an accepted native incumbent. */
+    val accepted: Boolean,
+    /** Number of clause drains before the first witness check, when present. */
+    val drainsAtFirstCheck: Int?,
+    /** Search-handle work at the first witness check, when present. */
+    val workAtFirstCheck: Long?,
+    /** Retained handle work at slice entry and before settlement, when present. */
+    val workAtStart: Long?,
+    val workAtEnd: Long?,
+    /** Elapsed time since invocation start when the slice was claimed. */
+    val startedMillis: Long,
+    /** Total observed clause-drain calls, including any outside the recorded prefix. */
+    val drainCount: Int,
+    /** Bounded prefix of shared-clause drains in call order. */
+    val clauseImports: List<ClauseDrain>,
+) : PortfolioEvent
+
+/** One shared-clause drain and the ordered fingerprint of clauses sent to the receiving session. */
+internal data class ClauseDrain(
+    /** Shared pool cursor after the drain, or the unchanged cursor on decline. */
+    val cursor: Long,
+    /** Number of clause entries visited. */
+    val inspected: Int,
+    /** Number of clause entries passed to the receiving session. */
+    val imported: Int,
+    /** Ordered clause key and origin fingerprint, or the string `declined` on resource decline. */
+    val fingerprint: String,
+    /** First sixteen imported clause keys and their origins in import order. */
+    val importedKeyPrefix: String = "",
+)
