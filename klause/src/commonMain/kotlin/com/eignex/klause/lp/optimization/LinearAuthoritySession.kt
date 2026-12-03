@@ -14,11 +14,15 @@ import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
+import com.eignex.klause.lp.engine.LpCertificationGrant
+import com.eignex.klause.lp.engine.LpDirectionalBounds
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpRootGuidance
 import com.eignex.klause.lp.engine.LpScopedSolver
+import com.eignex.klause.lp.engine.LpProbeMetrics
+import com.eignex.klause.lp.engine.LpProbeSource
 import com.eignex.klause.lp.engine.advanceRootGuidance
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.evidence.SourceScope
@@ -281,6 +285,28 @@ internal class LinearAuthoritySession(
     fun <T> withGuidance(cancellation: ExecutionControl, block: (ExecutionControl) -> T?): T? {
         val reservation = admission ?: return null
         return budget.resumeSparse(reservation, cancellation) { _, active -> block(active) }
+    }
+
+    fun <T> withDirectionalBounds(
+        scope: SourceScope, column: Int, split: Long, grant: LpCertificationGrant, cancellation: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit, consume: (LpDirectionalBounds, SparseSourceLp, ExecutionControl) -> T?,
+    ): T? {
+        val current = owner?.takeIf { authority == scope && query?.scope == scope } ?: return null
+        val basis = completed?.probeBasis ?: return null
+        val policy = completedPolicy ?: return null
+        val reservation = admission ?: return null
+        val funding = budget.funding ?: return null
+        if (cancellation() || grant.work <= 1024L) return null
+        return budget.resumeSparse(reservation, cancellation) { prepared, active ->
+            currentToken = active
+            val work = minOf(grant.work - 1024L, funding.availableWork)
+            if (work <= 0L) return@resumeSparse null
+            val model = current.state.ownerWorkingModel() ?: return@resumeSparse null
+            val limits = grant.restrict(policy.certificate)
+            val pair = current.directionalBounds(LpProbeSource(model, basis), intArrayOf(column), longArrayOf(split),
+                work, limits, token, observe)?.single() ?: return@resumeSparse null
+            consume(pair, prepared, token)
+        }
     }
 
     private fun retireOwner() {
