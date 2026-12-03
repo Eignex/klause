@@ -4,7 +4,10 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.LpDirectionalSamples
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.engine.LpProbeMetrics
+import com.eignex.klause.lp.optimization.LinearCheckedSplit
 import com.eignex.klause.lp.optimization.floorSplit
+import com.eignex.klause.lp.optimization.modeledAllocation
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -14,6 +17,7 @@ import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.compareTo
 
 internal enum class SourceReliabilityBranching { Automatic, SourceOrder, Withheld }
 
@@ -55,6 +59,12 @@ internal class LinearReliabilityBranching(
 
     private val history = MutableIntObjectMap<History>()
     private var stamp = 0L
+    private var probeWork = 0L
+    private var probes = 0
+    private val attemptedCutoffColumns = IntArray(MAX_CUTOFF_PROBES) { -1 }
+    private var acceptedCutoff = false
+
+    class CheckedChoice(val candidate: Pair<SourceCoordinate, BigFraction>, val split: LinearCheckedSplit)
 
     fun beginObservation() {
         if (stamp < Long.MAX_VALUE) stamp++
@@ -115,9 +125,95 @@ internal class LinearReliabilityBranching(
         return best
     }
 
-    private fun boundValue(evidence: SourceEvidence?, condition: SourceCondition): BigFraction? {
+    fun probe(
+        candidates: List<Pair<SourceCoordinate, BigFraction>>, bound: SourceEvidence, condition: SourceCondition,
+        cutoff: BigFraction,
+        measure: (Pair<SourceCoordinate, BigFraction>, Long, Double, (LpProbeMetrics) -> Unit) -> LinearCheckedSplit?,
+    ): CheckedChoice? {
+        if (probes >= MAX_CUTOFF_PROBES || candidates.size < 2 || stop() || acceptedCutoff) return null
+        val offered = minOf(MAX_PROBE_WORK, funding.availableWork / 8L, funding.remainingAllocation / 64L,
+            (funding.spent - probeWork) / 32L - probeWork)
+        if (offered < MIN_SCOPED_WORK) return null
+        val reference = boundValue(bound, condition) ?: return null
+        val minimizes = source.objective?.sense == ObjectiveSense.MINIMIZE
+        val difference = if (minimizes) cutoff - reference else reference - cutoff
+        val minimumGain = difference.toDouble()
+        if (!minimumGain.isFinite() || minimumGain <= 0.0) return null
+        val challenger = cutoffCandidate(candidates) ?: return null
+        val first = candidates.first()
+        val firstFraction = fraction(first)
+        if (!validFraction(firstFraction)) return null
+        val baseline = prediction(first.first, firstFraction)
+        if (!pay(8L)) return null
+        attemptedCutoffColumns[probes] = challenger.first.id
+        probes++
+        observe("ProbeBatches", 1L)
+        observe("ProbeCandidate@" + challenger.first.id, 1L)
+        val before = funding.spent
+        val pair = try {
+            measure(challenger, offered, minimumGain, ::recordProbe)
+        } finally {
+            val work = funding.spent - before
+            probeWork += work
+            observe("ProbeChargedWork", work)
+        } ?: return null
+        val threshold = challenger.floorSplit().second
+        val below = boundValue(pair.below, condition.bound(challenger.first, threshold, upper = true),
+            matchingCondition = true) ?: return null
+        val above = boundValue(pair.above,
+            condition.bound(challenger.first, threshold + BigFraction.ONE, upper = false),
+            matchingCondition = true) ?: return null
+        observe("ProbeCheckedSourcePairs", 1L)
+        val downGain = (if (minimizes) below - reference else reference - below).toDouble()
+        val upGain = (if (minimizes) above - reference else reference - above).toDouble()
+        if (!downGain.isFinite() || !upGain.isFinite() || minOf(downGain, upGain) <= 0.0 || stop()) return null
+        val reachesCutoff = if (minimizes) below >= cutoff || above >= cutoff
+        else below <= cutoff || above <= cutoff
+        if (!reachesCutoff) return null
+        observe("ProbeCheckedCutoffPair", 1L)
+        if (baseline != null && score(downGain, upGain) <= baseline.ceiling) return null
+        acceptedCutoff = true
+        observe("RecommendationsFromProbe", 1L)
+        return CheckedChoice(challenger, pair)
+    }
+
+    private fun cutoffCandidate(
+        candidates: List<Pair<SourceCoordinate, BigFraction>>,
+    ): Pair<SourceCoordinate, BigFraction>? {
+        var best: Pair<SourceCoordinate, BigFraction>? = null
+        var bestBalance = 0.0
+        for (index in 1 until minOf(candidates.size, MAX_CANDIDATES)) {
+            if (!pay(4L)) return null
+            val candidate = candidates[index]
+            if (candidate.first.id in attemptedCutoffColumns) continue
+            val fraction = fraction(candidate)
+            if (!validFraction(fraction) || prediction(candidate.first, fraction) != null) continue
+            val balance = minOf(fraction, 1.0 - fraction)
+            if (balance > bestBalance) {
+                bestBalance = balance
+                best = candidate
+            }
+        }
+        return best
+    }
+
+    private fun recordProbe(metrics: LpProbeMetrics) {
+        observe("ProbeChildren", metrics.completed.toLong())
+        observe("ProbeCertificateWork", metrics.certificateWork)
+        observe("ProbeCertificateBasisWork", metrics.certificateBasisWork)
+        observe("ProbeCertificateRestarts", metrics.certificateRestarts.toLong())
+        observe("ProbePreparationWork", metrics.preparationWork)
+        observe("ProbeAllocation", metrics.modeledAllocation)
+        metrics.decline?.let { observe("ProbeDeclined" + it.name, 1L) }
+    }
+
+    private fun boundValue(
+        evidence: SourceEvidence?, condition: SourceCondition, matchingCondition: Boolean = false,
+    ): BigFraction? {
         if (evidence == null || evidence.scope.revision != source.revision ||
-            evidence.scope.objective != source.objective || evidence.scope.condition !== condition) return null
+            evidence.scope.objective != source.objective ||
+            (if (matchingCondition) evidence.scope.condition != condition else evidence.scope.condition !== condition)
+        ) return null
         return ((evidence.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
     }
 
@@ -166,5 +262,8 @@ internal class LinearReliabilityBranching(
         const val HISTORY_AGE = 128L
         const val DISTANCE_TOLERANCE = 1e-6
         const val MAX_CANDIDATES = 64
+        const val MAX_PROBE_WORK = 131_072L
+        const val MAX_CUTOFF_PROBES = 4
+        const val MIN_SCOPED_WORK = 8_192L
     }
 }

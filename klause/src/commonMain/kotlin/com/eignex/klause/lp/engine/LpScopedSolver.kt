@@ -425,6 +425,35 @@ internal class LpScopedSolver(
         return (solver as? LpDirectionalCostSolver)?.directionalCosts(pointModel, columns, allowance, token, charge)
     }
 
+    fun directionalBounds(
+        source: LpProbeSource, column: Int, split: Long, allowance: Long, minimumGain: Double?,
+        limits: ReconstructionLimits, token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+    ): LpDirectionalBounds? {
+        val current = solver
+        fun decline(): LpProbeDecline? = when {
+            token() -> LpProbeDecline.CANCELLED
+            closed || current !is LpDirectionalValueSolver || current !== solver -> LpProbeDecline.OWNER
+            workingActive || pendingFloat != null -> LpProbeDecline.BUSY
+            state !== source.model.exactState -> LpProbeDecline.STALE_POINT
+            else -> null
+        }
+        val before = decline()
+        if (before != null) {
+            observe(LpProbeMetrics(0L, 0L, 0, before))
+            return null
+        }
+        val bounds = (current as LpDirectionalValueSolver).directionalBounds(
+            source, column, split, allowance, minimumGain, limits, proofPolicy, token, observe,
+        ) ?: return null
+        val after = decline()
+        if (after != null) {
+            observe(LpProbeMetrics(0L, 0L, 0, after))
+            return null
+        }
+        return bounds
+    }
+
     fun solveFloat(
         warm: Basis? = null,
         token: ExecutionControl = cancellation,

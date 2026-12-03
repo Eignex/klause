@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -12,6 +13,29 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpDirectionalProbeFundingTest {
+    @Test
+    fun `retained directional bounds price past a finite bound flip`() {
+        val builder = LpBuilder()
+        val split = builder.addVar(0, 2)
+        val short = builder.addVar(0, 1, cost = 1L)
+        val down = builder.addVar(0, 1, cost = 8L)
+        val up = builder.addVar(0, 1, cost = 10L)
+        builder.addRow(intArrayOf(split, short, down, up), longArrayOf(4, 1, 4, -4), Relation.EQ, 2L)
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val model = assertNotNull(state.ownerWorkingModel())
+        RevisedSimplex(model).use { solver ->
+            val point = assertNotNull(solver.solve())
+
+            val bounds = solver.directionalBounds(LpProbeSource(model, point.basis), split,
+                0L, 20_000L, null, ReconstructionLimits(maxAllocation = 100_000L),
+                ProductionLpCertificationPolicy, ExecutionControl.Never) { }
+
+            val pair = assertNotNull(bounds)
+            assertEquals(BigFraction.ofLong(3L), pair.down.value)
+            assertEquals(BigFraction.ofLong(5L), pair.up.value)
+        }
+    }
+
     @Test
     fun `funded parent values reduce complete query work without changing values`() {
         for (rowScale in listOf(1L, 1_000_000L)) {
