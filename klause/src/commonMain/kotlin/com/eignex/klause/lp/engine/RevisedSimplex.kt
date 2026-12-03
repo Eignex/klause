@@ -2380,8 +2380,63 @@ internal class RevisedSimplex(
         policy: LpCertificationPolicy,
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
-    ): List<LpDirectionalBounds>? = withDirectionalProbes(source, columns, splits, allowance, token, observe) {
-            probes, remaining -> probes.runBounds(columns, splits, remaining, certificateLimits, policy, token, observe)
+    ): List<LpDirectionalBounds>? {
+        if (source.retainedDualLine && columns.size == 1 && splits.size == 1) {
+            return retainedDirectionalBounds(source, columns[0], splits[0], allowance, certificateLimits, policy,
+                token, observe)?.let(::listOf)
+        }
+        return withDirectionalProbes(source, columns, splits, allowance, token, observe) {
+                probes, remaining ->
+            probes.runBounds(columns, splits, remaining, certificateLimits, policy, token, observe)
+        }
+    }
+
+    private fun retainedDirectionalBounds(
+        source: LpProbeSource, column: Int, split: Long, allowance: Long, limits: ReconstructionLimits,
+        policy: LpCertificationPolicy, token: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+    ): LpDirectionalBounds? {
+        fun decline(reason: LpProbeDecline): LpDirectionalBounds? {
+            observe(LpProbeMetrics(0L, 0L, 0, reason))
+            return null
+        }
+        if (token()) return decline(LpProbeDecline.CANCELLED)
+        val state = model.exactState ?: return decline(LpProbeDecline.OWNER)
+        if (source.model.exactState !== state || solvedExactState !== state) return decline(LpProbeDecline.STALE_POINT)
+        val basis = optimalBasis ?: return decline(LpProbeDecline.NO_OPTIMUM)
+        val point = optimalPrimal ?: return decline(LpProbeDecline.NO_POINT)
+        val factors = basisLifecycle.current ?: return decline(LpProbeDecline.BUSY)
+        if (activeSolve != null || !basisLifecycle.factorized) return decline(LpProbeDecline.BUSY)
+        if (column !in 0 until n || split == Long.MAX_VALUE ||
+            !basis.basicVars.contentEquals(source.basis.basicVars) || !basis.status.contentEquals(source.basis.status)
+        ) return decline(LpProbeDecline.SPLIT)
+        val slot = basis.basicVars.indexOf(column)
+        val value = point[column]
+        if (slot < 0 || !(split.toDouble() < value && value < (split + 1L).toDouble())) {
+            return decline(LpProbeDecline.SPLIT)
+        }
+        val sortPasses = Int.SIZE_BITS - numVars.countLeadingZeroBits()
+        val charge = 2L * colVal.size + (16L + 4L * sortPasses) * numVars + 8L * m + nnzB +
+            factors.updateCount.toLong() * m
+        val allocation = 32L * charge
+        if (charge >= allowance || allocation >= limits.maxAllocation) return decline(LpProbeDecline.ALLOWANCE)
+        observe(LpProbeMetrics(charge, 0L, 0))
+        return try {
+            val row = IndexedVector(m)
+            row.unit(slot)
+            factors.btran(row, expectedDensity = 1.0)
+            val line = LpRetainedDualLine(numerical, basis, dualValues, row, slot, tolerance, token)
+            if (!line.price()) return decline(if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.NO_OPTIMUM)
+            val scale = numerical.sourceCoordinate(column, 1.0)
+            val down = line.proposal(upper = true, (value - split.toDouble()) / scale)
+                ?: return decline(LpProbeDecline.CERTIFICATE)
+            val up = line.proposal(upper = false, ((split + 1L).toDouble() - value) / scale)
+                ?: return decline(LpProbeDecline.CERTIFICATE)
+            certifyRetainedDualPair(state, column, split, down, up,
+                LpCertificationGrant(allowance - charge, limits.maxAllocation - allocation), limits, policy, token,
+                observe)
+        } catch (_: ArithmeticException) {
+            decline(LpProbeDecline.CHILD)
+        }
     }
 
     private fun <T> withDirectionalProbes(

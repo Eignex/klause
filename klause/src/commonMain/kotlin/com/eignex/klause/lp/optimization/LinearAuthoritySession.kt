@@ -303,8 +303,8 @@ internal class LinearAuthoritySession(
             if (work <= 0L) return@resumeSparse null
             val model = current.state.ownerWorkingModel() ?: return@resumeSparse null
             val limits = grant.restrict(policy.certificate)
-            val pair = current.directionalBounds(LpProbeSource(model, basis), intArrayOf(column), longArrayOf(split),
-                work, limits, token, observe)?.single() ?: return@resumeSparse null
+            val pair = current.directionalBounds(LpProbeSource(model, basis, retainedDualLine = true),
+                intArrayOf(column), longArrayOf(split), work, limits, token, observe)?.single() ?: return@resumeSparse null
             consume(pair, prepared, token)
         }
     }
