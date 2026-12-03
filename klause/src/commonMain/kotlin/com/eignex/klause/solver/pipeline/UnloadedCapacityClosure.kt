@@ -8,7 +8,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
-private const val TRY_GROUPED_CAPACITY_CLOSURES = false
+private const val TRY_GROUPED_CAPACITY_CLOSURES = true
 
 internal class UnloadedCapacityClosures private constructor(
     private val objective: JointCapacityPoseRank.Companion.ActivationObjective,
