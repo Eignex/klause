@@ -783,12 +783,26 @@ internal class LinearAuthorityTraversal(
                     }
                 }
             } else null
-            val scopedAdvice = recommendation?.takeIf { it.fromScopedProbePair }?.candidate?.first
+            val scopedAdvice = recommendation?.takeIf { it.fromScopedProbePair }?.candidate
             if (cancellation()) {
-                scopedAdvice?.let { traceScopedBranch("CancelledBeforeReservation", it) }
+                scopedAdvice?.let { traceScopedBranch("CancelledBeforeReservation", it.first) }
                 return SearchNodeDisposition.Indeterminate
             }
-            val applied = recommendation != null && reliabilityBranching == SourceReliabilityBranching.Automatic
+            val automatic = reliabilityBranching == SourceReliabilityBranching.Automatic
+            val applied = recommendation != null && scopedAdvice == null && automatic
+            val paidParent = scopedAdvice?.let { checkPaidParentBound(branch, it) }
+            if (paidParent != null) {
+                val stage = if (automatic) "Offered" else "Withheld"
+                observe("numericalReliabilityPaidParentBound$stage")
+                if (automatic && strongerLinearBound(result.bound, paidParent) === paidParent) {
+                    current.paidBound = paidParent
+                    current.partialBound = paidParent
+                    current.partialCutFamilies = emptySet()
+                    current.result = current.result?.copy(bound = paidParent, cutBoundFamilies = emptySet())
+                    if (closeCurrentBound()) return SearchNodeDisposition.Prune
+                }
+            }
+            if (cancellation()) return SearchNodeDisposition.Indeterminate
             val candidate = if (applied) checkNotNull(recommendation).candidate
             else if (supportBranching != null && numericalFeedback != null)
                 supportBranching.select(numericalFeedback, result.fractional, cancellation)
@@ -798,45 +812,22 @@ internal class LinearAuthorityTraversal(
                 observe("numericalSupportLateSelections")
             }
             if (!reserveSplit()) {
-                scopedAdvice?.let { traceScopedBranch("ReservationDeclined", it) }
+                scopedAdvice?.let { traceScopedBranch("ReservationDeclined", it.first) }
                 return SearchNodeDisposition.Pause
             }
             if (scopedAdvice != null) traceScopedBranch("Reserved", selected.first)
-            val paidCoverage = scopedAdvice?.let { advised ->
-                val advisedThreshold = checkNotNull(recommendation).candidate.floorSplit().second
-                val paidPreparation = budget.measuredPreparationWork
-                val paidVerification = budget.measuredBoundCertificationWork
-                val proof = authority.checkPaidAlternatives(branch, useGuidance && useCuts,
-                    advised, advisedThreshold, applied, cancellation)
-                val scope = branchingTraceScope(current.condition)
-                observations["numericalReliabilityPaidCoverage@$scope@LiftWork"] =
-                    budget.measuredPreparationWork - paidPreparation
-                observations["numericalReliabilityPaidCoverage@$scope@VerificationWork"] =
-                    budget.measuredBoundCertificationWork - paidVerification
-                proof
-            }
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition).also { split ->
                 if (candidate != null && result.objectiveRelaxationSplit) {
-                    split.reliabilityParent = reliability?.parent(candidate, queried.bound, current.condition)
+                    split.reliabilityParent = reliability?.parent(candidate, current.paidBound ?: queried.bound,
+                        current.condition)
                 }
-                if (recommendation != null) {
+                if (recommendation != null && scopedAdvice == null) {
                     split.reliabilityAdviceApplied = applied
                     split.reliabilitySideAdvice = recommendation.fromSideProbe
                     split.reliabilityReferenceAdvice = recommendation.fromReferenceProbe
                     split.reliabilityFirstChildAdvice = recommendation.fromFirstChild
                     split.reliabilityCheckedChallengerAdvice = recommendation.fromCheckedChallenger
                     split.reliabilityScopedProbeAdvice = recommendation.fromScopedProbePair
-                }
-                if (paidCoverage != null) {
-                    val mode = if (applied) "Offered" else "Withheld"
-                    traceScopedBranch("PaidCoverage$mode", selected.first)
-                    observe("numericalReliabilityPaidCoverage$mode")
-                    if (applied) {
-                        split.below.paidBound = paidCoverage.first
-                        split.above.paidBound = paidCoverage.second
-                        split.below.partialBound = paidCoverage.first
-                        split.above.partialBound = paidCoverage.second
-                    }
                 }
             }
             if (preferCapacityClosure != null && selected.second.isZero && current.capacityClosures < 2) {
@@ -868,6 +859,32 @@ internal class LinearAuthorityTraversal(
             }
         }
         return SearchNodeDisposition.Indeterminate
+    }
+
+    private fun checkPaidParentBound(
+        branch: SourceProofContext, advice: LinearFractionalCoordinate,
+    ): SourceEvidence? {
+        val (coordinate, threshold) = advice.floorSplit()
+        val preparation = budget.measuredPreparationWork
+        val verification = budget.measuredBoundCertificationWork
+        val pair = authority.checkPaidAlternatives(branch, useGuidance && useCuts,
+            coordinate, threshold, apply = false, cancellation = cancellation)
+        val scope = branchingTraceScope(current.condition)
+        observations["numericalReliabilityPaidCoverage@$scope@LiftWork"] =
+            budget.measuredPreparationWork - preparation
+        observations["numericalReliabilityPaidCoverage@$scope@VerificationWork"] =
+            budget.measuredBoundCertificationWork - verification
+        if (pair == null) return null
+        val funding = budget.funding ?: return null
+        if (funding.availableWork <= 4L || funding.remainingAllocation <= 192L || cancellation()) return null
+        budget.observe(boundCertification = 4L)
+        funding.charge(0L, 192L)
+        val below = ((pair.first.claim as SourceClaim.Bound).value as SourceValue.Rational).value
+        val above = ((pair.second.claim as SourceClaim.Bound).value as SourceValue.Rational).value
+        val minimizes = branch.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
+        val value = if (minimizes) minOf(below, above) else maxOf(below, above)
+        return SourceEvidence(branch.scope, SourceClaim.Bound(value), SourceDerivation.IntegerSplit(
+            coordinate, threshold, pair.first.derivation, pair.second.derivation))
     }
 
     private fun offerWitness(sample: Sample) {
