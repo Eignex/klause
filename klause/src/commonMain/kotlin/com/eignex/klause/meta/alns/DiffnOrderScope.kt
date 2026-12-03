@@ -72,7 +72,12 @@ internal object DiffnOrderScope {
 
     // Null steps let the caller meter the source scan, graph traversal and pin construction separately
     // from the retained search. All original disjunctions and their booleans remain available to repair.
-    fun proposals(problem: BakedProblem, objective: LinearObjective, center: Sample): Iterator<Assumptions?> =
+    fun proposals(
+        problem: BakedProblem,
+        objective: LinearObjective,
+        center: Sample,
+        offered: (axis: Int, origins: Int, expanded: Boolean) -> Unit = { _, _, _ -> },
+    ): Iterator<Assumptions?> =
         sequence {
             val rectangles = LinkedHashSet<Box>()
             val graph = Array(2) { Orders() }
@@ -173,13 +178,19 @@ internal object DiffnOrderScope {
                                 framePins(problem, rectangles, block, anchor.axis, span, center)
                                     .withTightenedMax(span.dimension, maxOf(perpendicular.primarySpan, minimum))
                             } else fixed
-                            if (expandedProposals.add(scope)) yield(scope)
+                            if (expandedProposals.add(scope)) {
+                                offered(anchor.axis, expanded.size, true)
+                                yield(scope)
+                            }
                         }
                     }
                 }
                 if (!proposed[anchor.axis].add(block)) continue
                 val fixed = scopePins(rectangles, block, anchor.axis, center, keepOrthogonal = true)
-                if (!fixed.isEmpty) yield(fixed)
+                if (!fixed.isEmpty) {
+                    offered(anchor.axis, block.size, false)
+                    yield(fixed)
+                }
             }
         }.iterator()
 
