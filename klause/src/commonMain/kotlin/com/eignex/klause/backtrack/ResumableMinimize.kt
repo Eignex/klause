@@ -1837,6 +1837,10 @@ internal class ResumableMinimize(
             lpHints?.commit(decision, depth, params.cancellation)
         }
 
+        override fun onAssertion(decision: SearchDecision, status: String) {
+            lpHints?.siblingTrace?.assertion(decision, status)
+        }
+
         override fun onRestart() {
             lpHints?.siblingTrace?.restart()
             lpHints?.resetHistory()
@@ -1868,6 +1872,7 @@ internal class ResumableMinimize(
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
             val ordered = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
+            lpHints?.traceNomination(ordered, session.decisionLevel + 1)
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first

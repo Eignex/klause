@@ -166,6 +166,7 @@ internal class LpHints(
     }
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {
+        siblingTrace?.assertion(decision, "committed")
         siblingTrace?.replaced(depth)
         if (passiveChoice?.nominatedVariable != null) {
             charge(2L)
@@ -178,6 +179,10 @@ internal class LpHints(
         if (collect && scopeModel != null) {
             history.commit(decision, depth)
         }
+    }
+
+    fun traceNomination(ordered: List<SearchDecision>, depth: Int) {
+        traceParent?.let { siblingTrace?.nominate(it, ordered, depth, applyAdvice) }
     }
 
     fun directionalScore(variable: VarRef): Double {

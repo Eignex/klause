@@ -168,6 +168,10 @@ class SearchRun internal constructor(
                             branchObserver?.onAttempt(decision, context)
                         }
 
+                        override fun onUncommittedAssertion(decision: SearchDecision, status: String) {
+                            branchObserver?.onUncommittedAssertion(decision, status)
+                        }
+
                         override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
                             decisions++
                             observer.onCommit(decision, decisionLevel)
@@ -504,8 +508,14 @@ class SearchRun internal constructor(
                     return Advance.Budget
                 }
                 decision = frame.decisions[frame.next++]
-                if (!decision.tightens(session)) continue
-                if (!session.executionControls.canCommitDecision()) return Advance.Budget
+                if (!decision.tightens(session)) {
+                    branchObserver?.onUncommittedAssertion(decision, "already-implied")
+                    continue
+                }
+                if (!session.executionControls.canCommitDecision()) {
+                    branchObserver?.onUncommittedAssertion(decision, "before-assertion-budget")
+                    return Advance.Budget
+                }
                 branchObserver?.onAttempt(decision, session)
                 result = if (consumedModel) session.pushAfterModelBlock(decision) else session.push(decision)
             }
@@ -515,6 +525,7 @@ class SearchRun internal constructor(
                     is ComponentCheck.Infeasible -> result = ComponentResult.Conflict(checked.explanation)
                     ComponentCheck.Indeterminate -> result = ComponentResult.Indeterminate
                     ComponentCheck.Paused -> {
+                        branchObserver?.onUncommittedAssertion(decision, "assertion-paused")
                         unfinishedDecision = decision
                         pendingAdvance = true
                         return Advance.Paused
@@ -523,8 +534,14 @@ class SearchRun internal constructor(
             }
             when (result) {
                 ComponentResult.Consistent -> {
-                    if (!session.lastPushCreatedLevel()) continue
-                    if (!session.executionControls.recordDecision(decision)) return Advance.Budget
+                    if (!session.lastPushCreatedLevel()) {
+                        branchObserver?.onUncommittedAssertion(decision, "no-level")
+                        continue
+                    }
+                    if (!session.executionControls.recordDecision(decision)) {
+                        branchObserver?.onUncommittedAssertion(decision, "assertion-budget")
+                        return Advance.Budget
+                    }
                     decisions++
                     decisionsSinceRestart++
                     observer.onCommit(decision, session.decisionLevel)
@@ -537,6 +554,8 @@ class SearchRun internal constructor(
 
                 ComponentResult.Indeterminate -> {
                     val interrupted = session.cancelled()
+                    branchObserver?.onUncommittedAssertion(decision,
+                        if (interrupted) "assertion-interrupted" else "assertion-indeterminate")
                     session.popTo(level)
                     if (interrupted) {
                         // Retraction restores the completed parent; the unrefuted alternative must be retried.
@@ -550,6 +569,7 @@ class SearchRun internal constructor(
                 }
 
                 is ComponentResult.Conflict -> {
+                    branchObserver?.onUncommittedAssertion(decision, "assertion-conflict")
                     observer.onConflict(decision)
                     val outcome = if (session.hasNativeConflictResolver) {
                         LearnedOutcome.UNAPPLIED
@@ -911,6 +931,9 @@ interface SearchRunObserver {
 interface SearchBranchAttemptObserver : SearchRunObserver {
     /** A tightening alternative is entering its assertion, including alternatives that conflict immediately. */
     fun onAttempt(decision: SearchDecision, context: SearchContext)
+
+    /** Disposition of an alternative whose assertion does not commit at this observation. */
+    fun onUncommittedAssertion(decision: SearchDecision, status: String) {}
 }
 
 /** Supplies Boolean alternatives before component-owned residual splits. */

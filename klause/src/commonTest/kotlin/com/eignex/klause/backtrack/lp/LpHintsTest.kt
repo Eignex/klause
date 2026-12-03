@@ -55,6 +55,9 @@ class LpHintsTest {
         hints.branch(variable)
 
         val alternatives = hints.orderAlternatives(variable, listOf(down, up), ExecutionControl.Never)
+        hints.traceNomination(alternatives, 1)
+        trace.assertion(SearchDecision.IntAtLeast(0, 3), "attempted")
+        trace.assertion(alternatives.first(), "attempted")
         hints.commit(alternatives.first(), 1)
         record(1, 3.0, 11.0)
         trace.finish(2, "expanded")
@@ -62,9 +65,12 @@ class LpHintsTest {
 
         assertEquals(listOf(up, down), alternatives)
         assertTrue("PASSIVE_VALUE_COMMIT_CHANGED" in events)
-        assertEquals(2, traceRows.size)
-        assertTrue(traceRows[0].startsWith("commit stamp=7 depth=1 mode=applied variable=0"))
-        assertTrue(traceRows[1].endsWith("optimum=11.0 sameScope=true infeasible=false"))
+        assertEquals(5, traceRows.size)
+        assertTrue(traceRows[0].startsWith("nomination stamp=7 depth=1 mode=applied variable=0"))
+        assertTrue(traceRows[1].startsWith("assertion stamp=7 depth=1 position=first status=attempted"))
+        assertTrue(traceRows[2].startsWith("assertion stamp=7 depth=1 position=first status=committed"))
+        assertTrue(traceRows[3].startsWith("commit stamp=7 depth=1 mode=applied variable=0"))
+        assertTrue(traceRows[4].endsWith("optimum=11.0 sameScope=true infeasible=false"))
     }
 
     @Test

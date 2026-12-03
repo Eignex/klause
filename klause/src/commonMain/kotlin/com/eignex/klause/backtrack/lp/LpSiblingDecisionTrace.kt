@@ -23,16 +23,49 @@ internal class LpSiblingDecisionTrace(private val emit: (String) -> Unit) {
         var infeasible = false
     }
 
+    private class Nomination(
+        val stamp: Int,
+        val depth: Int,
+        val first: SearchDecision,
+        val second: SearchDecision,
+    )
+
     var started: Boolean = false
         private set
     private var child: Child? = null
+    private var nomination: Nomination? = null
+    private var assertions = 0
+
+    fun nominate(parent: Parent, ordered: List<SearchDecision>, depth: Int, applied: Boolean) {
+        if (nomination != null || ordered.size != 2) return
+        val first = ordered[0]
+        nomination = Nomination(parent.stamp, depth, first, ordered[1])
+        emitSelection("nomination", parent, first, depth, applied)
+    }
+
+    fun assertion(decision: SearchDecision, status: String) {
+        val tracked = nomination ?: return
+        if (assertions >= 16) return
+        val position = when {
+            decision === tracked.first -> "first"
+            decision === tracked.second -> "second"
+            else -> return
+        }
+        assertions++
+        emit("assertion stamp=${tracked.stamp} depth=${tracked.depth} position=$position status=$status " +
+            "decision=$decision")
+    }
 
     fun commit(parent: Parent, decision: SearchDecision, depth: Int, applied: Boolean) {
         if (started) return
         started = true
         child = Child(parent, depth)
+        emitSelection("commit", parent, decision, depth, applied)
+    }
+
+    private fun emitSelection(kind: String, parent: Parent, decision: SearchDecision, depth: Int, applied: Boolean) {
         val projected = parent.forecast
-        emit("commit stamp=${parent.stamp} depth=$depth mode=${if (applied) "applied" else "withheld"} " +
+        emit("$kind stamp=${parent.stamp} depth=$depth mode=${if (applied) "applied" else "withheld"} " +
             "variable=${parent.variable} point=${parent.point} parent=${projected.parent} " +
             "cutoff=${parent.cutoff - parent.scope.objectiveConstant.toDouble()} " +
             "recent=${projected.recentDown},${projected.recentUp},${projected.recentAge} " +
