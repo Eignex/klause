@@ -29,7 +29,7 @@ internal class CompactFrontierRefutations(
     private val funding: SourceLpFunding,
     private val stop: ExecutionControl,
 ) {
-    private class Entry(val refutation: CompactRefutation, val key: Long) {
+    private class Entry(val refutation: CompactRefutation, val key: Long, val epoch: Long) {
         var reduced: SourceEvidence? = null
         var admitted = false
         var rejected = false
@@ -39,6 +39,7 @@ internal class CompactFrontierRefutations(
     private val lifecycle = LearnedLifecycle()
     private val entries = ArrayDeque<Entry>()
     private val indexed = MutableLongObjectMap<MutableList<Entry>>()
+    private val watched = MutableLongObjectMap<MutableList<Entry>>()
     private var work = 0L
     private var matching = 0L
     private var retention = 0L
@@ -46,6 +47,9 @@ internal class CompactFrontierRefutations(
     private var retained = 0L
     private var materialized = 0L
     private var cached = 0L
+    private var incrementalMisses = 0L
+    var completeMiss = -1L
+        private set
 
     fun observations(): Map<String, Long> = lifecycle.snapshot() + mapOf(
         "numericalProofLearningWork" to work,
@@ -56,6 +60,7 @@ internal class CompactFrontierRefutations(
         "numericalProofLearningCompactEntries" to retained,
         "numericalProofLearningCompactMaterializations" to materialized,
         "numericalProofLearningInfeasibilityCachedMatches" to cached,
+        "numericalProofLearningIncrementalMisses" to incrementalMisses,
     )
 
     fun retain(evidence: SourceEvidence) {
@@ -63,27 +68,29 @@ internal class CompactFrontierRefutations(
         try {
             val refutation = compactRefutation(source, evidence, ::pay) ?: return
             lifecycle.note(LearnedKind.SourceRefutation, LearnedStage.Constructed)
-            if (!pay(3L + entries.size * 2L, 512L) || stop()) return
+            if (!pay(5L + entries.size * 2L, 640L) || stop()) return
             if (entries.any { !it.rejected && it.refutation.bounds == refutation.bounds }) return
             val first = refutation.bounds.first.key
             val second = refutation.bounds.second.key
             val key = if ((indexed[first]?.size ?: 0) <= (indexed[second]?.size ?: 0)) first else second
             if (entries.size == MAX_ENTRIES) evict()
-            val entry = Entry(refutation, key)
+            val entry = Entry(refutation, key, ++retained)
             val bucket = indexed[key] ?: arrayListOf<Entry>().also { indexed.put(key, it) }
             entries.addLast(entry)
             bucket += entry
-            retained++
+            watch(first, entry)
+            watch(second, entry)
         } finally {
             retention += work - before
         }
     }
 
-    fun find(condition: SourceCondition): SourceEvidence? {
+    fun find(condition: SourceCondition, parentMiss: Long = -1L, changedSide: Long = -1L): SourceEvidence? {
+        completeMiss = -1L
         val before = work
         val priorVerification = verification
         try {
-            val entry = select(condition) ?: return null
+            val entry = select(condition, parentMiss, changedSide) ?: return null
             val workToCheckRoot = 1L + root.coordinateRestrictionCount + root.integerRowStorageEntries
             if (!pay(workToCheckRoot) || !condition.implies(root)) return null
             val wasAdmitted = entry.admitted
@@ -98,8 +105,20 @@ internal class CompactFrontierRefutations(
         }
     }
 
-    private fun select(condition: SourceCondition): Entry? {
-        if (entries.isEmpty() || !pay(1L + condition.coordinateRestrictionCount)) return null
+    private fun select(condition: SourceCondition, parentMiss: Long, changedSide: Long): Entry? {
+        if (entries.isEmpty()) {
+            completeMiss = retained
+            return null
+        }
+        if (parentMiss >= 0L && changedSide >= 0L) {
+            val possible = deltaMatches(condition, parentMiss, changedSide) ?: return null
+            if (!possible) {
+                completeMiss = retained
+                incrementalMisses++
+                return null
+            }
+        }
+        if (!pay(1L + condition.coordinateRestrictionCount)) return null
         condition.forEachNumericBound { coordinate, _, upper ->
             val bucket = indexed[CompactRefutation.Side.key(coordinate, upper)] ?: return@forEachNumericBound
             for (index in bucket.lastIndex downTo 0) {
@@ -109,7 +128,30 @@ internal class CompactFrontierRefutations(
                 if (entry.refutation.bounds.holds(condition)) return entry
             }
         }
+        completeMiss = retained
         return null
+    }
+
+    private fun deltaMatches(condition: SourceCondition, parentMiss: Long, changedSide: Long): Boolean? {
+        if (!pay(1L)) return null
+        // The parent ruled out older entries. An existing pair can only gain a match on the changed side.
+        val affected = watched[changedSide]
+        if (affected != null) {
+            for (index in affected.lastIndex downTo 0) {
+                val entry = affected[index]
+                if (entry.rejected || entry.epoch > parentMiss) continue
+                if (!pay(2L)) return null
+                if (entry.refutation.bounds.holds(condition)) return true
+            }
+        }
+        for (index in entries.lastIndex downTo 0) {
+            val entry = entries[index]
+            if (entry.epoch <= parentMiss) break
+            if (entry.rejected) continue
+            if (!pay(2L)) return null
+            if (entry.refutation.bounds.holds(condition)) return true
+        }
+        return false
     }
 
     private fun check(entry: Entry): SourceEvidence? {
@@ -176,7 +218,21 @@ internal class CompactFrontierRefutations(
         val bucket = checkNotNull(indexed[entry.key])
         bucket.removeAt(0)
         if (bucket.isEmpty()) indexed.remove(entry.key)
+        val bounds = entry.refutation.bounds
+        unwatch(bounds.first.key)
+        unwatch(bounds.second.key)
         if (entry.admitted) lifecycle.note(LearnedKind.SourceRefutation, LearnedStage.Retired)
+    }
+
+    private fun watch(key: Long, entry: Entry) {
+        val bucket = watched[key] ?: arrayListOf<Entry>().also { watched.put(key, it) }
+        bucket += entry
+    }
+
+    private fun unwatch(key: Long) {
+        val bucket = checkNotNull(watched[key])
+        bucket.removeAt(0)
+        if (bucket.isEmpty()) watched.remove(key)
     }
 
     fun consumed() = lifecycle.note(LearnedKind.SourceRefutation, LearnedStage.Consumed)
