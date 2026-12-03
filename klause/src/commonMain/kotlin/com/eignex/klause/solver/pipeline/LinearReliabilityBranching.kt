@@ -7,6 +7,7 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.optimization.LinearCheckedSplit
 import com.eignex.klause.lp.optimization.floorSplit
+import com.eignex.klause.lp.optimization.modeledAllocation
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -177,17 +178,13 @@ internal class LinearReliabilityBranching(
     }
 
     private fun recordProbe(metrics: LpProbeMetrics) {
-        budget.observe(preparation = metrics.preparationWork, floatWork = metrics.solveWork,
-            boundCertification = metrics.certificateWork)
-        val modeledAllocation = (metrics.preparationWork + metrics.solveWork) * 32L + metrics.certificateAllocation
-        funding.charge(0L, modeledAllocation)
         observe("ProbeChildren", metrics.completed.toLong())
         observe("ProbeCertificateWork", metrics.certificateWork)
         observe("ProbeCertificateBasisWork", metrics.certificateBasisWork)
         observe("ProbeCertificateRestarts", metrics.certificateRestarts.toLong())
         observe("ProbePreparationWork", metrics.preparationWork)
         observe("ProbeFloatWork", metrics.solveWork)
-        observe("ProbeAllocation", modeledAllocation)
+        observe("ProbeAllocation", metrics.modeledAllocation)
         metrics.preflight?.let {
             observe("ProbePreflightWorkspaceWork", it.workspaceWork)
             observe("ProbePreflightScalarWork", it.scalarWork)

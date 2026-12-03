@@ -56,10 +56,13 @@ class LinearAuthorityTest {
         funding.grant(1_000_000L)
         LinearAuthority(SourceLpBudget(funding = funding), retainLp = true).use { authority ->
             val parent = authority.advance(source, ExecutionControl.Never)
+            val before = funding.spent
+            val allowance = 20_000L
 
             val pair = assertNotNull(authority.checkDirectionalBounds(source, cuts = false,
-                parent.fractional.single(), 20_000L, ExecutionControl.Never) {})
+                parent.fractional.single(), allowance, ExecutionControl.Never) {})
 
+            assertTrue(funding.spent - before in 1L..allowance)
             assertEquals(SourceClaim.Bound(BigFraction.ONE), pair.below.claim)
             assertEquals(SourceClaim.Bound(two), pair.above.claim)
             for (bound in listOf(pair.below, pair.above)) {
