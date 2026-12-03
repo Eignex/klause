@@ -34,6 +34,34 @@ internal class JointMixedResidual private constructor(
 ) {
     private class Residual(val positive: Int, val negative: Int, val rhs: Long, val weights: LongArray)
 
+    private class RowSuffixBound(row: Residual, center: Long, movable: List<Int>) {
+        val delta = LongArray(movable.size) { i ->
+            val id = movable[i]
+            if (center and (1L shl id) == 0L) -row.weights[id] else row.weights[id]
+        }
+        private val minimum = LongArray((movable.size + 1) * 5)
+        private val maximum = LongArray(minimum.size)
+
+        init {
+            for (position in delta.indices.reversed()) {
+                val suffix = delta.size - position
+                for (flips in 1..minOf(4, suffix)) {
+                    val slot = position * 5 + flips
+                    val remaining = slot + 5
+                    val takeMinimum = delta[position] + minimum[remaining - 1]
+                    val takeMaximum = delta[position] + maximum[remaining - 1]
+                    minimum[slot] = if (flips == suffix) takeMinimum else minOf(takeMinimum, minimum[remaining])
+                    maximum[slot] = if (flips == suffix) takeMaximum else maxOf(takeMaximum, maximum[remaining])
+                }
+            }
+        }
+
+        fun allows(start: Int, flips: Int, value: Long, cutoff: Long): Boolean {
+            val slot = start * 5 + flips
+            return value + minimum[slot] < cutoff && value + maximum[slot] > -cutoff
+        }
+    }
+
     private fun residuals(bits: Long): LongArray = LongArray(rows.size) {
         val row = rows[it]
         var residual = row.rhs
@@ -252,6 +280,7 @@ internal class JointMixedResidual private constructor(
         fun compare(source: SourceProofContext, center: Sample, pins: IntArray, cutoff: BigFraction,
             work: Long, allocation: Long, operations: Int, wallNs: Long, ranked: Boolean,
             chainWider: Boolean?, frontierPasses: Int, receiverNs: Long?, shortCircuit: Boolean, rationalRows: Boolean,
+            suffixBounds: Boolean,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): JointRankedReplay {
             val elapsed = TimeSource.Monotonic.markNow()
             val wall = ExecutionControl.after(wallNs.nanoseconds)
@@ -317,6 +346,9 @@ internal class JointMixedResidual private constructor(
             var proposalsWork = 0L
             var scoredRows = 0L
             var scoreSetupWork = 0L
+            var boundSetupWork = 0L
+            var boundWork = 0L
+            var prunedPrefixes = 0
             var witness: Sample? = null
             var checkedValue: BigFraction? = null
             var best = Long.MAX_VALUE
@@ -358,15 +390,7 @@ internal class JointMixedResidual private constructor(
                     }
                     return accepted
                 }
-                fun enumerate(start: Int, depth: Int, radius: Int, mask: Long): Boolean {
-                    if (stop() || (!ranked && witness != null)) return false
-                    if (depth < radius) {
-                        for (i in start..(movable.size - radius + depth)) {
-                            flip[depth] = movable[i]
-                            if (!enumerate(i + 1, depth + 1, radius, mask or (1L shl movable[i]))) return false
-                        }
-                        return true
-                    }
+                fun score(radius: Int, mask: Long): Boolean {
                     val rowCost = 2L + 2L * radius
                     val cost = 1L + model.rows.size.toLong() * rowCost
                     if (funding.availableWork <= cost) return false
@@ -394,6 +418,47 @@ internal class JointMixedResidual private constructor(
                     }
                     if (!ranked && value < cutoffLong) check(mask, value)
                     return ranked || witness == null
+                }
+                fun enumerate(start: Int, depth: Int, radius: Int, mask: Long): Boolean {
+                    if (stop() || (!ranked && witness != null)) return false
+                    if (depth == radius) return score(radius, mask)
+                    for (i in start..(movable.size - radius + depth)) {
+                        flip[depth] = movable[i]
+                        if (!enumerate(i + 1, depth + 1, radius, mask or (1L shl movable[i]))) return false
+                    }
+                    return true
+                }
+                fun enumerateBounded(): Boolean {
+                    val work = 1L + (movable.size + 1L) * 2L * 5L * 8L
+                    val bytes = 128L + (movable.size + 1L) * 2L * 11L * 8L
+                    if (stop() || funding.availableWork <= work || !funding.reserveAllocation(bytes)) return false
+                    funding.charge(work)
+                    boundSetupWork += work
+                    val first = rowOrder.first()
+                    val second = rowOrder.getOrElse(1) { first }
+                    val left = RowSuffixBound(model.rows[first], bits, movable)
+                    val right = RowSuffixBound(model.rows[second], bits, movable)
+                    fun open(start: Int, depth: Int, radius: Int, mask: Long, a: Long, b: Long): Boolean {
+                        if (stop() || witness != null || funding.availableWork <= 8L) return false
+                        funding.charge(8L)
+                        boundWork += 8L
+                        val remaining = radius - depth
+                        if (!left.allows(start, remaining, a, cutoffLong) ||
+                            !right.allows(start, remaining, b, cutoffLong)) {
+                            prunedPrefixes++
+                            return true
+                        }
+                        if (remaining == 0) return score(radius, mask)
+                        for (i in start..(movable.size - remaining)) {
+                            flip[depth] = movable[i]
+                            if (!open(i + 1, depth + 1, radius, mask or (1L shl movable[i]),
+                                    a + left.delta[i], b + right.delta[i])) return false
+                        }
+                        return true
+                    }
+                    return (1..minOf(4, movable.size)).all { radius ->
+                        open(0, 0, radius, 0L, origin[first], origin[second])
+                    }
                 }
                 if (frontierPasses > 0) {
                     require(frontierPasses <= 2)
@@ -431,7 +496,7 @@ internal class JointMixedResidual private constructor(
                         }
                         origin = model.residuals(bits)
                         if (shortCircuit) rowOrder = rowOrder.sortedByDescending { abs(origin[it]) }
-                        complete = (1..4).all { enumerate(0, 0, it, 0L) }
+                        complete = if (suffixBounds) enumerateBounded() else (1..4).all { enumerate(0, 0, it, 0L) }
                         if (ranked && bestFlip != 0L && best < cutoffLong) check(bestFlip, best)
                     }
                 } else {
@@ -493,6 +558,8 @@ internal class JointMixedResidual private constructor(
                 "originalAttempts" to originalAttempts.toString(), "originalAccepts" to originalAccepts.toString(),
                 "originalWork" to originalWork.toString(),
                 "scoreSetupWork" to scoreSetupWork.toString(),
+                "boundSetupWork" to boundSetupWork.toString(), "boundWork" to boundWork.toString(),
+                "prunedPrefixes" to prunedPrefixes.toString(),
                 "projectionNs" to projectionNs.toString(), "receiverLimitNs" to (receiverNs?.toString() ?: "none"),
                 "receiverElapsedNs" to (receiving?.elapsedNow()?.inWholeNanoseconds?.toString() ?: "none"),
                 "receiverExpired" to (receiver?.invoke() == true).toString(),

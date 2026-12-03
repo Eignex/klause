@@ -111,7 +111,7 @@ internal object FinitePortfolioLpCapture {
                 "portfolio-policy", "portfolio-progress", "capture-mode", "inspect-rays",
                 "source-refutation-center-step", "capture-root-points", "lp-ceiling", "automatic-sparse",
                 "source-archive-sha256", "frozen-opening", "frozen-opening-sha256", "mixed-chain", "mixed-frontier",
-                "mixed-frontier-recenter", "mixed-receiver-probe", "mixed-receiver-rational")
+                "mixed-frontier-recenter", "mixed-receiver-probe", "mixed-receiver-rational", "mixed-suffix-bound")
         })
         val mode = options["capture-mode"] ?: "portfolio"
         require(mode in setOf("portfolio", "joint-before", "joint-ordinary", "joint-handoff", "joint-ranked"))
@@ -424,7 +424,8 @@ internal object FinitePortfolioLpCapture {
                         else replayMixedOpening(requireNotNull(mixedReplaySource) { "mixed replay source unavailable" },
                             out, sourceHash, seed, frozen, options["mixed-chain"] == "true",
                             options["mixed-frontier"] == "true", options["mixed-frontier-recenter"] == "true",
-                            options["mixed-receiver-probe"] == "true", options["mixed-receiver-rational"] == "true")
+                            options["mixed-receiver-probe"] == "true", options["mixed-receiver-rational"] == "true",
+                            options["mixed-suffix-bound"] == "true")
                         val finite = (result as? SourceExecutionResult.Finite)?.result?.outcome
                             as? FiniteSolveOutcome.Completed
                         val rootLibraryFailures = finite?.stats?.lp?.phases
@@ -598,7 +599,7 @@ internal object FinitePortfolioLpCapture {
 
     private fun replayMixedOpening(
         opening: Any, out: File, sourceHash: String, seed: Long, text: String, chain: Boolean, frontier: Boolean,
-        recenter: Boolean, receiver: Boolean, rationalReceiver: Boolean,
+        recenter: Boolean, receiver: Boolean, rationalReceiver: Boolean, suffixBound: Boolean,
     ) {
         val source = get(opening, "Source") as SourceProofContext
         val system = NumericalFrontierSnapshot.system(source).toString()
@@ -643,8 +644,10 @@ internal object FinitePortfolioLpCapture {
         val allocation = field("remainingAllocation").toLong()
         val operations = field("remainingOperations").toInt()
         val wallNs = minOf(1_000_000_000L, field("ownerRemainingNs").toLong())
-        val shortReceiver = receiver || rationalReceiver
-        val arms = if (rationalReceiver) listOf("algebraic-rows-95" to false, "rational-rows-95" to false,
+        val shortReceiver = receiver || rationalReceiver || suffixBound
+        val arms = if (suffixBound) listOf("distance-95" to false, "suffix-95" to false,
+            "distance-9.85" to false, "suffix-9.85" to false)
+        else if (rationalReceiver) listOf("algebraic-rows-95" to false, "rational-rows-95" to false,
             "algebraic-rows-18" to false, "rational-rows-18" to false)
         else if (receiver) listOf("score-all-95" to false, "reject-row-95" to false,
             "score-all-18" to false, "reject-row-18" to false)
@@ -655,15 +658,16 @@ internal object FinitePortfolioLpCapture {
         out.resolve("mixed-replay.jsonl").bufferedWriter().use { rows ->
             val passes = if (shortReceiver) listOf(arms, listOf(arms[1], arms[0], arms[3], arms[2])) else listOf(arms)
             for ((repetition, order) in passes.withIndex()) for ((name, wider) in order) {
-                val receiverNs = if (shortReceiver) name.substringAfterLast('-').toLong() * 1_000_000L else null
+                val receiverNs = if (shortReceiver) (name.substringAfterLast('-').toDouble() * 1_000_000).toLong() else null
                 val replay = requireNotNull(call(opening, "replayMixed", center, pins, cutoff, work, allocation,
                     operations, wallNs, chain || frontier || recenter || wider, wider.takeIf { chain || frontier },
                     when (name) {
                         "residual-frontier" -> 1
                         "recentered-frontier" -> 2
                         else -> 0
-                    }, receiverNs, rationalReceiver || receiver && name.startsWith("reject-row-"),
-                    rationalReceiver && name.startsWith("rational-rows-")))
+                    }, receiverNs, suffixBound || rationalReceiver || receiver && name.startsWith("reject-row-"),
+                    suffixBound || rationalReceiver && name.startsWith("rational-rows-"),
+                    suffixBound && name.startsWith("suffix-")))
                 rows.appendLine(buildJsonObject {
                     put("arm", name)
                     if (shortReceiver) put("repetition", repetition)

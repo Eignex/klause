@@ -35,9 +35,10 @@ internal class JointMixedReplaySource(
 ) {
     fun replayMixed(frozenCenter: Sample, pins: IntArray, frozenCutoff: BigFraction, work: Long,
         allocation: Long, operations: Int, wallNs: Long, ranked: Boolean, chainWider: Boolean?,
-        frontierPasses: Int, receiverNs: Long?, shortCircuit: Boolean, rationalRows: Boolean): JointRankedReplay =
+        frontierPasses: Int, receiverNs: Long?, shortCircuit: Boolean, rationalRows: Boolean,
+        suffixBounds: Boolean): JointRankedReplay =
         JointMixedResidual.compare(source, frozenCenter, pins, frozenCutoff, work, allocation, operations,
-            wallNs, ranked, chainWider, frontierPasses, receiverNs, shortCircuit, rationalRows, originalCheck)
+            wallNs, ranked, chainWider, frontierPasses, receiverNs, shortCircuit, rationalRows, suffixBounds, originalCheck)
 }
 
 internal class JointRankedOpening(
