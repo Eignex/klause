@@ -6,6 +6,7 @@ import com.eignex.klause.lp.optimization.LinearPinnedRefutation
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
@@ -33,7 +34,8 @@ class CompactFrontierRefutationsTest {
     private val partial = scope.condition.bound(x, one, upper = false)
     private val required = partial.bound(y, zero, upper = false)
     private val producer = required.bound(branch, one, upper = false)
-    private val receiver = required.bound(branch, zero, upper = true)
+    private val differentProducer = required.bound(branch, zero, upper = true)
+    private val receiver = required.bound(branch, BigFraction.MINUS_ONE, upper = true)
     private val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
         SourceDerivation.Combination.Term(one, SourceDerivation.Premise("sum")),
         SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(x, upper = false)),
@@ -57,7 +59,7 @@ class CompactFrontierRefutationsTest {
     fun `a compact refutation should close a different branch after both bounds hold`() {
         val source = source()
         val learning = learning(source)
-        learning.establish(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+        confirm(learning, required)
 
         assertNull(learning.find(partial))
         val learned = assertNotNull(learning.find(receiver))
@@ -69,7 +71,7 @@ class CompactFrontierRefutationsTest {
     @Test
     fun `a parent miss should allow a child to satisfy the second proof bound`() {
         val learning = learning(source())
-        learning.establish(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+        confirm(learning, required)
         assertNull(learning.find(partial))
         val epoch = learning.completeMiss
         assertEquals(1L, epoch)
@@ -81,12 +83,15 @@ class CompactFrontierRefutationsTest {
     }
 
     @Test
-    fun `a parent miss should allow a proof retained after that lookup`() {
+    fun `a parent miss should allow a proof confirmed by another producer after that lookup`() {
         val learning = learning(source())
+        val first = SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof)
+        learning.establish(first)
+        learning.establish(first)
         assertNull(learning.find(required))
         val epoch = learning.completeMiss
         assertEquals(0L, epoch)
-        learning.establish(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+        learning.establish(SourceEvidence(scope.copy(condition = differentProducer), SourceClaim.Refutation, proof))
         val unrelated = CompactRefutation.Side.key(branch, upper = true)
 
         val learned = learning.find(receiver, epoch, unrelated)
@@ -95,15 +100,26 @@ class CompactFrontierRefutationsTest {
     }
 
     @Test
+    fun `a different unconfirmed proof should replace the pending refutation`() {
+        val learning = learning(source())
+        val stronger = producer.bound(y, one, upper = false)
+        learning.establish(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+        learning.establish(SourceEvidence(scope.copy(condition = stronger), SourceClaim.Refutation, proof))
+        learning.establish(SourceEvidence(scope.copy(condition = differentProducer), SourceClaim.Refutation, proof))
+
+        assertNull(learning.find(receiver))
+    }
+
+    @Test
     fun `several matches after a parent miss should keep the full lookup order`() {
         val learning = learning(source())
-        val tighterX = producer.bound(x, BigFraction.ofLong(2L), upper = false)
-        val tighterY = producer.bound(y, one, upper = false)
-        learning.establish(SourceEvidence(scope.copy(condition = tighterX), SourceClaim.Refutation, proof))
-        learning.establish(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+        val tighterX = required.bound(x, BigFraction.ofLong(2L), upper = false)
+        val tighterY = required.bound(y, one, upper = false)
+        confirm(learning, tighterX)
+        confirm(learning, required)
         assertNull(learning.find(partial))
         val epoch = learning.completeMiss
-        learning.establish(SourceEvidence(scope.copy(condition = tighterY), SourceClaim.Refutation, proof))
+        confirm(learning, tighterY)
         val child = partial.bound(y, one, upper = false)
 
         val learned = assertNotNull(learning.find(child, epoch, CompactRefutation.Side.key(y, upper = false)))
@@ -138,7 +154,7 @@ class CompactFrontierRefutationsTest {
     fun `an interrupted lookup should leave the refutation available for a later checked receiver`() {
         var stopped = false
         val learning = learning(source(), ExecutionControl { stopped })
-        learning.establish(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+        confirm(learning, required)
 
         stopped = true
         assertNull(learning.find(receiver))
@@ -146,6 +162,13 @@ class CompactFrontierRefutationsTest {
         stopped = false
 
         assertNotNull(learning.find(receiver))
+    }
+
+    private fun confirm(learning: CompactFrontierRefutations, condition: SourceCondition) {
+        val above = condition.bound(branch, one, upper = false)
+        val below = condition.bound(branch, zero, upper = true)
+        learning.establish(SourceEvidence(scope.copy(condition = above), SourceClaim.Refutation, proof))
+        learning.establish(SourceEvidence(scope.copy(condition = below), SourceClaim.Refutation, proof))
     }
 
     private fun source(guarded: Boolean = false): SourceProofContext {
