@@ -54,6 +54,7 @@ import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.magnitudeBitLength
 
 internal class LinearAuthorityTraversal(
     private val source: SourceProofContext,
@@ -684,10 +685,9 @@ internal class LinearAuthorityTraversal(
                     split.reliabilityParent = reliability?.parent(candidate, queried.bound, current.condition)
                 }
                 if (recommended != null) split.appliedReliability = applyReliability
-            }
-            if (preferCapacityClosure != null && selected.second.isZero && current.capacityClosures < 2) {
-                val value = result.fractional.firstOrNull { it.first == selected.first }?.second
-                current.canPreferCapacityClosure = value != null && value + value <= BigFraction.ONE
+                if (preferCapacityClosure != null && split.threshold.isZero && current.capacityClosures < 2) {
+                    candidate?.second?.let { retainCapacityFraction(split, it) }
+                }
             }
             observe("numericalFractionalSplits")
             return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
@@ -738,7 +738,7 @@ internal class LinearAuthorityTraversal(
         val atom = if (propagateRefutations) {
             integerAtom(context, split.coordinate, split.threshold) ?: return null
         } else null
-        val preferClosure = ordinaryUpper && current.canPreferCapacityClosure && current.capacityClosures < 2 &&
+        val preferClosure = ordinaryUpper && current.capacityClosures < 2 && split.canPreferCapacityClosure() &&
             preferCapacityClosure?.invoke(split.coordinate) == true
         if (preferClosure) {
             val guided = split.below
@@ -749,6 +749,19 @@ internal class LinearAuthorityTraversal(
         atom?.alternatives()?.let { return if (preferUpper) it.asReversed() else it }
         return (if (preferUpper) listOf(false, true) else listOf(true, false)).map {
             SearchDecision.Theory(IntegerAlternative(split.coordinate, split.threshold, it))
+        }
+    }
+
+    private fun retainCapacityFraction(split: CoverageSplit.Integer, fraction: BigFraction) {
+        val bits = fraction.num.magnitudeBitLength().toLong() + fraction.den.magnitudeBitLength()
+        val bytes = 64L + (bits + 7L) / 8L
+        if (bytes <= MAX_RETAINED_COVERAGE_BYTES - retainedCoverageBytes &&
+            budget.funding?.reserveAllocation(bytes) != false
+        ) {
+            retainedCoverageBytes += bytes
+            split.capacityFraction = fraction
+        } else {
+            split.capacityClosureEligible = fraction <= CAPACITY_CLOSURE_HALF
         }
     }
 
@@ -877,6 +890,7 @@ internal class LinearAuthorityTraversal(
 }
 
 private const val MAX_RETAINED_COVERAGE_BYTES = 512L * 1024L * 1024L
+private val CAPACITY_CLOSURE_HALF = BigFraction.ofLong(2L).reciprocal()
 
 private data class IntegerAlternative(
     val coordinate: SourceCoordinate, val threshold: BigFraction, val upper: Boolean,
@@ -893,7 +907,6 @@ private class CoverageNode(val condition: SourceCondition) {
     var coveredBound: SourceEvidence? = null
     var checkedCutoff: SourceBoundImport? = null
     var pending: Boolean = false
-    var canPreferCapacityClosure = false
     var capacityClosures = 0
     var partialBound: SourceEvidence? = null
     var childQueryWork = 0L
@@ -982,5 +995,15 @@ private sealed class CoverageSplit(below: SourceCondition, above: SourceConditio
             condition.bound(coordinate, threshold + BigFraction.ONE, false)) {
         var reliabilityParent: LinearReliabilityBranching.Parent? = null
         var appliedReliability: kotlin.Boolean? = null
+        var capacityFraction: BigFraction? = null
+        var capacityClosureEligible = false
+
+        fun canPreferCapacityClosure(): kotlin.Boolean {
+            capacityFraction?.let {
+                capacityClosureEligible = it <= CAPACITY_CLOSURE_HALF
+                capacityFraction = null
+            }
+            return capacityClosureEligible
+        }
     }
 }
