@@ -60,6 +60,8 @@ remaining coefficient is scaled to one, flipping the bound direction for a negat
 scale. `2x + 4y <= 6` and `-x - 2y >= -3` therefore share one slack column.
 Pure-real openings install prepared affine and strict-margin definitions without
 their guarded bounds, preserving the matrix across source Boolean choices.
+The automatic single-lane real route can use a triangular numerical basis for
+violated logical rows during its opening query.
 Source rows with the same coefficient vector share its prepared keys and
 normalization; strict-margin definitions are prepared once per oriented term.
 Thresholds and premises belong to each asserted source side.

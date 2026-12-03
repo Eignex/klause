@@ -30,6 +30,7 @@ import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpPhaseMetrics
+import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpVerdict
@@ -222,6 +223,7 @@ class ExactLiraSearchComponent internal constructor(
     private var unconsumedLpPoint: List<BigFraction>? = null
     private var retainedLpPoint: List<BigFraction>? = null
     private var useSourcePolarityAtOpening = false
+    private var crashViolatedLogicalsAtOpening = false
     private var firstNumericalQuery = true
     private var useSourcePolarityForRetainedPoint = false
     private var deferPartialNumericalChecks = false
@@ -302,6 +304,7 @@ class ExactLiraSearchComponent internal constructor(
             },
             effort = {
                 LpEffortProfile(
+                    pricing = LpPricingOptions(crashViolatedLogicals = crashViolatedLogicalsAtOpening),
                     continuation = ExactContinuationLimits(
                         maxRows = if (completeTraversalObserved && unassignedBooleans == 0) Int.MAX_VALUE else 128,
                     ),
@@ -408,6 +411,11 @@ class ExactLiraSearchComponent internal constructor(
     internal fun useSourcePolarityForOpeningPoint() {
         check(context == null && completeTraversalObserved && model.numIntVars == 0)
         useSourcePolarityAtOpening = true
+    }
+
+    internal fun useViolatedLogicalCrashAtOpening() {
+        check(context == null && completeTraversalObserved && model.numIntVars == 0)
+        crashViolatedLogicalsAtOpening = true
     }
 
     internal fun partialPointHints(
