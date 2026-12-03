@@ -515,6 +515,7 @@ internal class PoolClauseExchange(
         }
         cursor = drained.cursor
         var fingerprint = 0xcbf29ce484222325UL
+        val keys = if (traceDrain != null) StringBuilder() else null
         var imported = 0
         var duplicates = 0
         val before = session.work
@@ -529,9 +530,13 @@ internal class PoolClauseExchange(
                 literalVisits += c.boolLits.size + c.atomQuads.size / SharedClause.QUAD
                 session.importClause(c, from)
                 imported++
-                if (traceDrain != null) {
+                if (keys != null) {
                     fingerprint = (fingerprint xor c.key.toULong()) * 0x100000001b3UL
                     fingerprint = (fingerprint xor from.toULong()) * 0x100000001b3UL
+                    if (imported <= 16) {
+                        if (keys.isNotEmpty()) keys.append('/')
+                        keys.append(c.key.toULong().toString(16)).append('@').append(from)
+                    }
                 }
             }
             if (admitted == false) duplicates++
@@ -543,7 +548,7 @@ internal class PoolClauseExchange(
             "drainOriginBytes" to drained.origins.size.toLong() * Int.SIZE_BYTES))
         meter?.imported(SharingChannel.Clauses, imported, drained.cursor)
         traceDrain?.invoke(ClauseDrain(drained.cursor, drained.clauses.size, imported,
-            fingerprint.toString(16)))
+            fingerprint.toString(16), keys?.toString().orEmpty()))
         meter?.duplicates(SharingChannel.Clauses, duplicates)
         countUses(session)
         export(session, retiring = false)

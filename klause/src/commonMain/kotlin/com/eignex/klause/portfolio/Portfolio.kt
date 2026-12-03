@@ -966,9 +966,9 @@ class Portfolio(
     ) {
         private val tracedProofArm =
             if (traceProofSlices && lanes == 1 && diagnostics == null && workerExitReporting) {
-                workers.indexOfFirst { it.label == "bt/selector-switch" }
+                workers.indexOfFirst { it.label == "bt/satOptimized" }
             } else -1
-        private val proofSlices = if (tracedProofArm >= 0) ArrayList<ProofSlice>(9) else null
+        private val proofSlices = if (tracedProofArm >= 0) ArrayList<ProofSlice>(4) else null
         private val scopedReward = if (rewardPolicy is SourceRateReward)
             rewardPolicy.fresh(workers.map { it.family }) else rewardPolicy
         val pricesAcceptedGains: Boolean get() = scopedReward is SourceRateReward
@@ -1227,7 +1227,7 @@ class Portfolio(
                     val claim = claim(index) ?: break
                     val started = runTimeSource.markNow()
                     val slices = proofSlices
-                    val tracedMeter = if (slices != null && claim.arm == tracedProofArm && slices.size < 9 &&
+                    val tracedMeter = if (slices != null && claim.arm == tracedProofArm && slices.size < 4 &&
                         claim.selectedPhase == PortfolioPhase.FEASIBILITY
                     ) {
                         val capture = ProofSliceCapture(slices.size + 1, epoch.elapsedNow().inWholeMilliseconds)

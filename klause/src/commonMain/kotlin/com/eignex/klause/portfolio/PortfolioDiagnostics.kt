@@ -167,7 +167,7 @@ sealed interface PortfolioEvent {
     ) : PortfolioEvent
 }
 
-/** Observed selector-switch feasibility slice with its grant and ordered clause imports. */
+/** Observed SAT-optimized feasibility slice with its grant and ordered clause imports. */
 internal data class ProofSlice(
     /** One-based slice number for this proof worker. */
     val ordinal: Int,
@@ -212,4 +212,6 @@ internal data class ClauseDrain(
     val imported: Int,
     /** Ordered clause key and origin fingerprint, or the string `declined` on resource decline. */
     val fingerprint: String,
+    /** First sixteen imported clause keys and their origins in import order. */
+    val importedKeyPrefix: String = "",
 )
