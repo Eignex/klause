@@ -221,8 +221,8 @@ class ExactLiraSearchComponent internal constructor(
     private var outcome: ComponentCheck? = null
     private var unconsumedLpPoint: List<BigFraction>? = null
     private var retainedLpPoint: List<BigFraction>? = null
-    private var deferPartialNumericalChecks = false
-    private var partialNumericalCheckDeferred = false
+    private var partialNumericalDeferralLimit = 0
+    private var deferredPartialNumericalChecks = 0
     private var sourceCheckedPoint: List<BigFraction>? = null
     private var sourceCheckedBooleans: IntArray? = null
     private var candidate: List<BigFraction>? = null
@@ -397,9 +397,9 @@ class ExactLiraSearchComponent internal constructor(
         observeCompleteStage("OPENING")
     }
 
-    internal fun deferAlternatePartialNumericalChecks() {
+    internal fun deferPartialNumericalChecks() {
         check(context == null && completeTraversalObserved && model.numIntVars == 0)
-        deferPartialNumericalChecks = true
+        partialNumericalDeferralLimit = 2
     }
 
     internal fun partialPointHints(
@@ -1706,18 +1706,18 @@ class ExactLiraSearchComponent internal constructor(
             return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
         }
         if (operationStop()) return ComponentResult.Indeterminate
-        if (deferPartialNumericalChecks && unassignedBooleans > 0 && retained != null &&
-            lp.state?.let { it.conflict == null } == true && !partialNumericalCheckDeferred &&
+        if (deferredPartialNumericalChecks < partialNumericalDeferralLimit && unassignedBooleans > 0 &&
+            retained != null && lp.state?.let { it.conflict == null } == true &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy
         ) {
-            partialNumericalCheckDeferred = true
+            deferredPartialNumericalChecks++
             candidate = null
             // Delivering the last Boolean marks even an unrelated arithmetic state dirty.
             dirty = false
             observeCompleteStage("LP_PARTIAL_QUERY_DEFERRED")
             return ComponentResult.Consistent
         }
-        partialNumericalCheckDeferred = false
+        deferredPartialNumericalChecks = 0
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {

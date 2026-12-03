@@ -431,7 +431,7 @@ class OpenTheoryEngine internal constructor(
                 if (params.openLinearIncremental) it.useIncrementalLinearPropagation()
                 if (params.sourceCuts) it.useTableauGmi()
                 if (automaticRealLinear) {
-                    it.deferAlternatePartialNumericalChecks()
+                    it.deferPartialNumericalChecks()
                 }
             }
             planned.session.bindOpenTheoryWork(work)
