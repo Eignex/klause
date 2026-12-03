@@ -2,10 +2,12 @@ package com.eignex.klause.util
 
 import kotlin.time.TimeSource
 
-internal enum class PrimaryWorkerStage {
+internal enum class PrimaryWorkerStage(val floatingSolve: Boolean = false) {
     OTHER, SOURCE_PREPARE, SESSION_CONSTRUCTION, SESSION_INITIALIZE, SHARED_FIXPOINT, SHARED_RETRACTION,
     LEARNING, THEORY_ASSERT, THEORY_PROPAGATE, THEORY_RETRACT, SOURCE_ASSERT, GUARD_PRODUCTION,
-    SOURCE_POINT, ACTIVE_POINT, POINT_HINTS, LP_QUERY, LP_PREPARE, LP_FLOAT, LP_CERTIFY,
+    SOURCE_POINT, ACTIVE_POINT, POINT_HINTS, LP_QUERY, LP_PREPARE, LP_CERTIFY, LP_FLOAT(true),
+    LP_FLOAT_PRICING(true), LP_FLOAT_FTRAN(true), LP_FLOAT_BTRAN(true), LP_FLOAT_UPDATE(true),
+    LP_FLOAT_REFACTOR(true), LP_FLOAT_REPAIR(true), LP_FLOAT_FEASIBILITY_SCAN(true), LP_FLOAT_OUTPUT(true),
 }
 
 internal class PrimaryWorkerClock {
@@ -14,6 +16,7 @@ internal class PrimaryWorkerClock {
     private val calls = IntArray(PrimaryWorkerStage.entries.size)
     private var active = PrimaryWorkerStage.OTHER
     private var last = 0L
+    val inFloatingSolve: Boolean get() = active.floatingSolve
 
     private fun charge(): Long {
         val now = origin.elapsedNow().inWholeNanoseconds
