@@ -112,7 +112,7 @@ internal object FinitePortfolioLpCapture {
                 "source-refutation-center-step", "capture-root-points", "lp-ceiling", "automatic-sparse",
                 "source-archive-sha256", "frozen-opening", "frozen-opening-sha256", "mixed-chain", "mixed-frontier",
                 "mixed-frontier-recenter", "mixed-receiver-probe", "mixed-receiver-rational", "mixed-suffix-bound",
-                "mixed-receiver-cursor")
+                "mixed-receiver-cursor", "mixed-candidate-certification")
         })
         val mode = options["capture-mode"] ?: "portfolio"
         require(mode in setOf("portfolio", "joint-before", "joint-ordinary", "joint-handoff", "joint-ranked"))
@@ -426,7 +426,8 @@ internal object FinitePortfolioLpCapture {
                             out, sourceHash, seed, frozen, options["mixed-chain"] == "true",
                             options["mixed-frontier"] == "true", options["mixed-frontier-recenter"] == "true",
                             options["mixed-receiver-probe"] == "true", options["mixed-receiver-rational"] == "true",
-                            options["mixed-suffix-bound"] == "true", options["mixed-receiver-cursor"] == "true")
+                            options["mixed-suffix-bound"] == "true", options["mixed-receiver-cursor"] == "true",
+                            options["mixed-candidate-certification"])
                         val finite = (result as? SourceExecutionResult.Finite)?.result?.outcome
                             as? FiniteSolveOutcome.Completed
                         val rootLibraryFailures = finite?.stats?.lp?.phases
@@ -601,6 +602,7 @@ internal object FinitePortfolioLpCapture {
     private fun replayMixedOpening(
         opening: Any, out: File, sourceHash: String, seed: Long, text: String, chain: Boolean, frontier: Boolean,
         recenter: Boolean, receiver: Boolean, rationalReceiver: Boolean, suffixBound: Boolean, receiverCursor: Boolean,
+        candidateCertification: String?,
     ) {
         val source = get(opening, "Source") as SourceProofContext
         val system = NumericalFrontierSnapshot.system(source).toString()
@@ -645,6 +647,46 @@ internal object FinitePortfolioLpCapture {
         val allocation = field("remainingAllocation").toLong()
         val operations = field("remainingOperations").toInt()
         val wallNs = minOf(1_000_000_000L, field("ownerRemainingNs").toLong())
+        if (candidateCertification != null) {
+            val input = Reports.json.parseToJsonElement(candidateCertification).jsonObject
+            val grant = input.getValue("grant").jsonObject
+            check(input.getValue("sourceSha256") == frozen.getValue("sourceSha256") &&
+                input.getValue("systemSha256") == frozen.getValue("systemSha256") &&
+                input.getValue("centerCutoff") == frozen.getValue("cutoff") && input.getValue("orderedPins") == lower &&
+                grant.getValue("logicalWork") == frozen.getValue("availableWork") &&
+                grant.getValue("allocation") == frozen.getValue("remainingAllocation") &&
+                grant.getValue("operations") == frozen.getValue("remainingOperations") &&
+                grant.getValue("outerWallNs") == frozen.getValue("ownerRemainingNs"))
+            val candidate = input.getValue("candidate").jsonObject
+            val sample = candidate.getValue("sample").jsonObject
+            require(sample.getValue("bools").jsonArray.isEmpty())
+            val binary = sample.getValue("ints").jsonArray.map { it.jsonPrimitive.content.toLong() }.toLongArray()
+            val real = sample.getValue("reals").jsonArray.map { rational(it.jsonPrimitive.content) }
+            val witness = Sample(BooleanArray(0), binary, DoubleArray(real.size) { real[it].toDouble() }, exactReals = real)
+            val target = rational(candidate.getValue("exactObjective").jsonPrimitive.content)
+            out.resolve("candidate-certification-input.json").writeText(candidateCertification)
+            val candidateHash = sha256(candidateCertification.encodeToByteArray())
+            out.resolve("candidate-certification.jsonl").bufferedWriter().use { output ->
+                val order = listOf(false, true)
+                for ((repetition, arms) in listOf(order, order.reversed()).withIndex()) {
+                    for (nanos in listOf(95_000_000L, 9_850_000L, 2_500_000L)) for (integral in arms) {
+                        val replay = requireNotNull(call(opening, "replayMixedCandidate", center, witness, pins,
+                            cutoff, target, work, allocation, operations, wallNs, nanos, integral))
+                        output.appendLine(buildJsonObject {
+                            put("arm", if (integral) "integral" else "rational")
+                            put("repetition", repetition)
+                            put("inputSha256", candidateHash)
+                            put("openingSha256", hash)
+                            put("stats", NumericalResidualProfile.json(get(replay, "Stats")))
+                            val checked = call(replay, "getCheckedPoint") as Sample?
+                            if (checked != null) put("checkedWitness", rankedSample(checked))
+                        }.toString())
+                        output.flush()
+                    }
+                }
+            }
+            return
+        }
         val shortReceiver = receiver || rationalReceiver || suffixBound || receiverCursor
         val arms = if (receiverCursor) listOf("restart-9.85" to false, "carry-9.85" to false)
         else if (suffixBound) listOf("distance-95" to false, "suffix-95" to false,

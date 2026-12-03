@@ -123,6 +123,48 @@ internal class JointMixedResidual private constructor(
             exactReals = values.map(BigFraction::ofLong)) to BigFraction.ofLong(bound)
     }
 
+    private fun integralWorkingWitness(sample: Sample, scope: SourceProofContext, value: BigFraction,
+        cutoff: BigFraction, funding: SourceLpFunding, stop: ExecutionControl): Boolean {
+        val exact = sample.exactReals ?: return false
+        val condition = scope.scope.condition
+        if (sample.numBoolVars != 0 || sample.numIntVars != columns || exact.size != reals ||
+            sample.algebraicReals != null || sample.symbolicReals != null || condition.bools.isNotEmpty() ||
+            condition.integerRowStorageEntries != 0L || condition.lower != condition.upper) return false
+        val setup = 1L + 8L * (columns + reals + condition.lower.size)
+        if (stop() || funding.availableWork <= setup || !funding.reserveAllocation(32L + 8L * reals)) return false
+        funding.charge(setup)
+        var bits = 0L
+        for (id in 0 until columns) {
+            when (sample.exactIntValue(id)) {
+                BIG_ONE -> bits = bits or (1L shl id)
+                BigFraction.ZERO.num -> Unit
+                else -> return false
+            }
+        }
+        for ((id, pin) in condition.lower) {
+            if (id.kind != SourceCoordinate.Kind.Integer || id.id !in 0 until columns ||
+                pin != BigFraction.ofLong((bits ushr id.id) and 1L)) return false
+        }
+        if (value >= cutoff || exact[objective] != value || exact[cap] != value) return false
+        val limit = whole(value)?.takeIf { it >= 0L } ?: return false
+        val values = LongArray(reals) { id -> whole(exact[id])?.takeIf { it in 0L..limit } ?: return false }
+        val rowCost = 8L + 2L * bits.countOneBits()
+        // The projection bounds every coefficient and right hand side by 10^9 and verifies both orientations.
+        for (row in rows) {
+            if (stop() || funding.availableWork <= rowCost) return false
+            funding.charge(rowCost)
+            var activity = values[row.positive] - values[row.negative]
+            var active = bits
+            while (active != 0L) {
+                activity += row.weights[active.countTrailingZeroBits()]
+                active = active and (active - 1L)
+            }
+            if (activity != row.rhs) return false
+        }
+        return !stop() && (scope.semanticsChecker?.witness(sample, scope.scope, stop)
+            ?: SourceEvidenceCheck.Checked) == SourceEvidenceCheck.Checked && !stop()
+    }
+
     private fun searchFrontier(
         center: Long,
         movable: List<Int>,
@@ -309,6 +351,79 @@ internal class JointMixedResidual private constructor(
             }
             if (used != capped || used + cap.id != nonnegative || used.size + 2 != reals) return null
             return JointMixedResidual(columns, reals, cap.id, objective.id, residuals)
+        }
+
+        fun compareCandidate(source: SourceProofContext, center: Sample, archived: Sample, pins: IntArray,
+            cutoff: BigFraction, target: BigFraction, work: Long, allocation: Long, operations: Int,
+            wallNs: Long, receiverNs: Long, integral: Boolean,
+            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): JointRankedReplay {
+            val began = TimeSource.Monotonic.markNow()
+            val wall = ExecutionControl.after(wallNs.nanoseconds)
+            val funding = SourceLpFunding(work, allocation)
+            funding.grant(work)
+            var receiver: ExecutionControl? = null
+            val stop = object : ExecutionControl() {
+                override fun isCancelled() = wall() || receiver?.invoke() == true || funding.paused
+                override fun deadline() = receiver?.deadline() ?: wall.deadline()
+                override val accounting = WorkMeter { units -> funding.charge(units) }
+            }
+            val model = checkNotNull(prepare(source, center, funding, stop))
+            val pinWork = 1L + 16L * pins.size
+            check(funding.availableWork > pinWork && funding.reserveAllocation(1024L + pins.size * 192L))
+            funding.charge(pinWork)
+            val ordered = linkedMapOf<SourceCoordinate, BigFraction>()
+            for (id in pins) {
+                check(id in 0 until model.columns && center.exactIntValue(id) == BigFraction.ZERO.num)
+                check(ordered.put(integer(id), BigFraction.ZERO) == null)
+            }
+            val condition = source.scope.condition.copy(lower = ordered, upper = ordered)
+            val scoped = source.atScope(source.scope.copy(condition = condition))
+            val verifier = SourceEvidenceVerifier(scoped.withRationalWitnessAuthority())
+            fun rationalCheck(sample: Sample): Boolean = verifier.verify(
+                SourceEvidence(scoped.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness), stop,
+            ) == SourceEvidenceCheck.Checked
+            check(rationalCheck(center) && originalCheck(center, cutoff, stop) && !stop())
+
+            val recourseWork = 1L + model.rows.size.toLong() * (2L + model.columns) + model.reals
+            val recourseBytes = 256L + 64L * (model.columns + model.reals)
+            check(funding.availableWork > recourseWork && funding.reserveAllocation(recourseBytes))
+            funding.charge(recourseWork)
+            check(archived.numBoolVars == 0 && archived.numIntVars == model.columns)
+            var bits = 0L
+            for (id in 0 until model.columns) when (archived.exactIntValue(id)) {
+                BIG_ONE -> bits = bits or (1L shl id)
+                BigFraction.ZERO.num -> Unit
+                else -> error("nonbinary archived coordinate")
+            }
+            val (sample, value) = model.witness(bits)
+            check(value == target && value < cutoff && sample.exactReals == archived.exactReals)
+
+            val setupNs = began.elapsedNow().inWholeNanoseconds
+            val beforeWork = funding.spent
+            val beforeBytes = funding.allocated
+            val start = TimeSource.Monotonic.markNow()
+            val deadline = ExecutionControl.after(receiverNs.nanoseconds)
+            receiver = deadline
+            val working = if (integral) model.integralWorkingWitness(sample, scoped, value, cutoff, funding, stop)
+            else rationalCheck(sample) && !stop()
+            val workingNs = start.elapsedNow().inWholeNanoseconds
+            val workingWork = funding.spent - beforeWork
+            val enteredOriginal = working && !stop()
+            val accepted = enteredOriginal && originalCheck(sample, value, stop) && !stop()
+            val stats = mapOf(
+                "cutoff" to cutoff.toString(), "candidate" to value.toString(), "setupNs" to setupNs.toString(),
+                "setupWork" to beforeWork.toString(), "setupBytes" to beforeBytes.toString(),
+                "workLimit" to work.toString(), "allocationLimit" to allocation.toString(),
+                "operationLimit" to operations.toString(), "outerWallNs" to wallNs.toString(),
+                "workingChecked" to working.toString(), "workingNs" to workingNs.toString(),
+                "workingWork" to workingWork.toString(),
+                "originalEntered" to enteredOriginal.toString(), "originalChecked" to accepted.toString(),
+                "originalWork" to (funding.spent - beforeWork - workingWork).toString(),
+                "receiverNs" to receiverNs.toString(), "elapsedNs" to start.elapsedNow().inWholeNanoseconds.toString(),
+                "work" to funding.spent.toString(), "bytes" to funding.allocated.toString(),
+                "receiverExpired" to deadline().toString(),
+            )
+            return JointRankedReplay(stats, emptyMap(), sample.takeIf { accepted })
         }
 
         fun compare(source: SourceProofContext, center: Sample, pins: IntArray, cutoff: BigFraction,
