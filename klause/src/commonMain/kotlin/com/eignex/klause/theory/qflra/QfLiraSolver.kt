@@ -1720,8 +1720,25 @@ class ExactLiraSearchComponent internal constructor(
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
+        val repairStart = TimeSource.Monotonic.markNow()
+        val repair = if (retained != null && completeTraversalObserved &&
+            model.numIntVars == 0 && system.usesStrictMargin
+        ) {
+            system.observeCoordinateRepair(retained, ExecutionControl { operationStop() })
+        } else {
+            null
+        }
+        val repairDisposition = repair?.finish()
+        val repairNs = repairStart.elapsedNow().inWholeNanoseconds
+        val lpStart = TimeSource.Monotonic.markNow()
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
             solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
+        }
+        if (repair != null) {
+            val lpNs = lpStart.elapsedNow().inWholeNanoseconds
+            println("; COORDINATE_REPAIR disposition=$repairDisposition depth=${context.decisionLevel} " +
+                "read=${repair.testedColumns} violations=${repair.violatedColumns} repairNs=$repairNs lpNs=$lpNs " +
+                "verdict=${result?.verdict} point=${system.hasPositiveMargin(result?.exactPrimal)}")
         }
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&

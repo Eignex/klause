@@ -242,6 +242,23 @@ internal class LiveQfLraSystem(
         point?.getOrNull(it)?.signum()?.let { sign -> sign > 0 } == true
     } ?: (point != null)
 
+    fun observeCoordinateRepair(point: List<BigFraction>, stop: ExecutionControl): SmtCoordinateRepairCensus? {
+        val state = lp.state ?: return null
+        if (state.conflict != null || point.size != pointColumns || !hasPositiveMargin(point) || stop()) return null
+        val census = SmtCoordinateRepairCensus(point, columns, stop)
+        val useCachedActivity = checkedPoint == point
+        for (column in point.indices) {
+            census.inspect(column, null, state.model.column(column).bounds, null)
+            if (!census.canContinue) return census
+        }
+        for ((term, column) in definitions) {
+            val cached = if (useCachedActivity) definitionPoint[column] else null
+            census.inspect(column, term, state.model.column(column).bounds, cached)
+            if (!census.canContinue) break
+        }
+        return census
+    }
+
     fun acceptsPoint(point: List<BigFraction>, stop: ExecutionControl): Boolean {
         val state = lp.state ?: return false
         if (point.size != pointColumns || !hasPositiveMargin(point) || state.conflict != null || stop()) return false
