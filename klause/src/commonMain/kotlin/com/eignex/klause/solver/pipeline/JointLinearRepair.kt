@@ -108,6 +108,7 @@ internal class JointLinearRepair(
     private var rankedProbeAttempted = false
     private var mixedResidualEnabled = false
     private var mixedResidualAttempted = false
+    private var mixedStructuralAttempted = false
     private var relaxationProposal: ExactNeighborhoodCondition? = null
     private var retainedProposal: ExactNeighborhoodCondition? = null
     private var publishedQueryIncumbent: Sample? = null
@@ -919,25 +920,48 @@ internal class JointLinearRepair(
         condition: ExactNeighborhoodCondition,
         cancellation: ExecutionControl,
     ): JointRepairAttempt? {
-        if (!mixedResidualEnabled || mixedResidualAttempted || sourceIntegers != null ||
-            repairGuidance?.findCapacity(source)?.hasLinks != false) return null
+        if (!mixedResidualEnabled || mixedResidualAttempted || sourceIntegers != null) return null
         val checked = checkedProposal?.takeIf { it.condition === condition } ?: return null
         val cutoff = condition.cutoff ?: return null
         val originalCheck = incumbentCompletionCheck ?: return null
         val token = stop or cancellation
         if (token()) return null
-        mixedResidualAttempted = true
-        observe("jointRepairMixedResidualAttempts")
+        val topology = repairGuidance?.findCapacity(source)
+        if (topology?.hasLinks == true) return null
+        val structural = topology == null
+        if (structural) {
+            if (mixedStructuralAttempted || condition !== relaxationProposal || funding.availableWork <= 8L) return null
+            mixedStructuralAttempted = true
+            budget.observe(preparation = 8L)
+            stages["jointRepairMixedStructuralScreenWork"] = 8L
+            if (!JointMixedResidual.hasRequiredShape(source, checked.sample)) {
+                observe("jointRepairMixedStructuralShapeDeclined")
+                return null
+            }
+            compare("mixed-admission", "structural", cutoff = cutoff)
+        } else mixedResidualAttempted = true
+        val stage = if (structural) "jointRepairMixedStructural" else "jointRepairMixedResidual"
+        observe("${stage}Attempts")
         val beforeWork = funding.spent
         val beforeAllocation = funding.allocated
-        val result = JointMixedResidual.improve(source, condition, checked.sample, cutoff, budget, token, originalCheck)
-        stages["jointRepairMixedResidualWork"] = funding.spent - beforeWork
-        stages["jointRepairMixedResidualAllocation"] = funding.allocated - beforeAllocation
-        stages["jointRepairMixedResidualVisited"] = result.visited
-        observe("jointRepairMixedResidual${result.status}")
+        val result = JointMixedResidual.improve(source, condition, checked.sample, cutoff, budget, token) {
+            sample, value, checking ->
+            val work = funding.spent
+            val allocation = funding.allocated
+            val accepted = originalCheck(sample, value, checking)
+            stages["${stage}OriginalWork"] = funding.spent - work
+            stages["${stage}OriginalAllocation"] = funding.allocated - allocation
+            observe(stage + if (accepted) "OriginalChecked" else "OriginalDeclined")
+            accepted
+        }
+        stages["${stage}Work"] = funding.spent - beforeWork
+        stages["${stage}Allocation"] = funding.allocated - beforeAllocation
+        stages["${stage}Visited"] = result.visited
+        observe(stage + result.status)
         val sample = result.sample ?: return null
         val value = requireNotNull(result.value)
         if (token()) return null
+        mixedResidualAttempted = true
         compare("discovery", "checked-mixed-residual", cutoff = cutoff, candidate = value)
         observe("jointRepairCheckedIncumbents")
         retire()
