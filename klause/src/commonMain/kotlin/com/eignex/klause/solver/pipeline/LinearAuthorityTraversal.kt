@@ -758,7 +758,7 @@ internal class LinearAuthorityTraversal(
             }
             val recommendation = if (result.objectiveRelaxationSplit && queried.bound != null) {
                 reliability?.let { policy ->
-                    val canProbe = !pointCuts && !pause()
+                    val canProbe = reliabilityCheckedPairs && !pointCuts && !pause()
                     val probe: LinearDirectionalProbe? = if (canProbe) {
                         { candidates, work, token, roundoffUlps, report ->
                             val stop = token.includingStop(probeStop)
