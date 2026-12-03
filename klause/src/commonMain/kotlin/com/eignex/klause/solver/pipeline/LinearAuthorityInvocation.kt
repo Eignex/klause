@@ -10,6 +10,7 @@ import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
 import com.eignex.klause.lp.optimization.LinearCapacitySupports
+import com.eignex.klause.lp.optimization.LinearCapacityTopology
 import com.eignex.klause.lp.optimization.linearCoordinatesSupported
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
@@ -78,6 +79,7 @@ internal class LinearAuthorityInvocation(
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     private val capacityBranchGuidance: Boolean = false,
     private val shareCapacityTopology: Boolean = false,
+    private val automaticCapacity: Boolean = false,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -108,10 +110,16 @@ internal class LinearAuthorityInvocation(
     private var capacityBranchSeed: Sample? = null
     private var capacityBranchSupports: LinearCapacitySupports? = null
     private var capacityBranchAttempts = 0
+    private class CapacityLinks(val topology: LinearCapacityTopology, val costs: Map<Int, BigFraction>)
+    private var automaticLinks: CapacityLinks? = null
+    private var automaticLinksProbed = false
+    private var automaticEvaluatedOffer: Sample? = null
+    private var automaticOfferHasSaving = false
+    private var automaticCapacitySeed: Sample? = null
     private var result: LinearInvocationResult? = null
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
         onWork = state.smt::observeSourceLp, funding = funding)
-    private val completion = if (params.sourceIncumbentCompletion)
+    private val completion = if (params.sourceIncumbentCompletion || automaticCapacity)
         LinearIncumbentCompletion(budget, incumbentCompletionCheck, sharedCompletions) { stage, count ->
             val key = "numericalExternalCompletion$stage"
             externalOffers[key] = (externalOffers[key] ?: 0L) + count
@@ -157,7 +165,9 @@ internal class LinearAuthorityInvocation(
         feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent,
-        preferCapacityClosure = if (capacityBranchGuidance && guideIncumbent) ::preferCapacityClosure else null)
+        guideAutomaticIncumbent = if (automaticCapacity) ::guidesAutomaticIncumbent else null,
+        preferCapacityClosure = if (automaticCapacity || (capacityBranchGuidance && guideIncumbent))
+            ::preferCapacityClosure else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
             context.coordinates.filter {
@@ -191,7 +201,8 @@ internal class LinearAuthorityInvocation(
     )
 
     private fun frontierRank(): Pair<Int, BigFraction?> {
-        val depth = if (guideIncumbent && incumbent != null) session.decisionLevel else 0
+        val guided = guideIncumbent || guidesAutomaticIncumbent()
+        val depth = if (guided && incumbent != null) session.decisionLevel else 0
         if (depth > 0) guidedFrontierRanks++
         return -depth to component.frontierRank()
     }
@@ -223,10 +234,18 @@ internal class LinearAuthorityInvocation(
             funding.grant(maxOf(SOURCE_LP_WORK_QUANTUM, work.coerceIn(0L, 150_000L) * LP_WORK_PER_NODE))
             external()?.takeUnless { it === incumbent }?.let { sample ->
                 val before = incumbentRevision
-                val completed = if (completion != null)
-                    completion.complete(context, sample, stop) else sample
-                if (completed != null && completed !== incumbent) offer(completed, external = true)
+                val automatic = automaticCapacity && supportsAutomaticCapacity(sample)
+                val completed = if (params.sourceIncumbentCompletion || automatic)
+                    completion?.complete(context, sample, stop) else sample
+                val offered = completed ?: sample.takeIf { automatic && !params.sourceIncumbentCompletion }
+                if (offered != null && offered !== incumbent) {
+                    offer(offered, external = true, automaticallyCompleted = automatic && completed != null)
+                }
                 if (incumbentRevision != before) {
+                    if (automatic && completed != null) {
+                        automaticCapacitySeed = incumbent
+                        observeExternalOffer(true, "AutomaticCapacityImported")
+                    }
                     importedIncumbents++
                     importedIncumbent = incumbent
                     onIncumbentImport?.invoke()
@@ -293,12 +312,73 @@ internal class LinearAuthorityInvocation(
         }
     }
 
+    private fun guidesAutomaticIncumbent(): Boolean = incumbent != null && incumbent === automaticCapacitySeed
+
+    private fun supportsAutomaticCapacity(sample: Sample): Boolean {
+        if (sample === automaticEvaluatedOffer) return automaticOfferHasSaving
+        val columns = sample.numIntVars
+        if (columns !in 2..96 || context.coordinateCount > 512 || context.premiseCount > 4_096) return false
+        val links = automaticLinks ?: run {
+            val before = funding.spent
+            try {
+                if (automaticLinksProbed || !chargeCapacityPreparation(
+                        1L + 16L * context.premiseCount, 128L * context.premiseCount,
+                    )
+                ) return false
+                automaticLinksProbed = true
+                val costs = JointCapacityPoseRank.activationCosts(context) ?: return false
+                if (costs.isEmpty() || !chargeCapacityPreparation(64L * columns, 32L * columns)) return false
+                val checking = stop or ExecutionControl { paused() || funding.paused }
+                val center = BooleanArray(columns) { sample.exactIntValue(it) == BIG_ONE }
+                val graph = LinearCapacitySupports(context, center, checking, ::chargeCapacityPreparation,
+                    shareTopology = true)
+                val topology = graph.captureTopology()?.takeIf { it.hasLinks && !checking() } ?: return false
+                CapacityLinks(topology, costs).also { automaticLinks = it }
+            } finally {
+                val stage = "numericalAutomaticCapacityPreparation"
+                externalOffers[stage] = (externalOffers[stage] ?: 0L) + (funding.spent - before)
+            }
+        }
+        val work = 1L + columns.toLong() * columns
+        if (!chargeCapacityPreparation(work, 0L)) return false
+        val stage = "numericalAutomaticCapacityPreparation"
+        externalOffers[stage] = (externalOffers[stage] ?: 0L) + work
+        val saving = links.costs.keys.any { it in 0 until columns && hasSavingClosure(sample, it, links) }
+        automaticEvaluatedOffer = sample
+        automaticOfferHasSaving = saving
+        return saving
+    }
+
+    private fun hasSavingClosure(seed: Sample, closing: Int, links: CapacityLinks): Boolean {
+        val cost = links.costs[closing] ?: return false
+        if (seed.exactIntValue(closing) != BIG_ONE) return false
+        var saving = false
+        links.topology.forEachLinked(closing) { opening ->
+            val openingCost = links.costs[opening] ?: BigFraction.ZERO
+            if (!saving && seed.exactIntValue(opening).signum() == 0 && cost > openingCost) {
+                saving = true
+            }
+        }
+        return saving
+    }
+
     private fun preferCapacityClosure(coordinate: SourceCoordinate): Boolean {
         val seed = importedIncumbent?.takeIf { it === incumbent } ?: return false
         if (seed.numIntVars !in 2..96 || coordinate.id !in 0 until seed.numIntVars || context.coordinateCount > 512 ||
             context.premiseCount > 4_096 || stop() || paused()
         ) return false
         if (seed.exactIntValue(coordinate.id) != BIG_ONE) return false
+        if (guidesAutomaticIncumbent()) {
+            val links = automaticLinks ?: return false
+            if (!chargeCapacityPreparation(1L + seed.numIntVars, 0L)) return false
+            var linkedOpening = false
+            links.topology.forEachLinked(coordinate.id) {
+                if (!linkedOpening && seed.exactIntValue(it).signum() == 0) linkedOpening = true
+            }
+            if (!linkedOpening) return false
+            consumeImport(seed)
+            return true
+        }
         if (seed !== capacityBranchSeed) {
             if (capacityBranchAttempts == 2) return false
             val before = funding.spent
@@ -340,8 +420,9 @@ internal class LinearAuthorityInvocation(
         }
     }
 
-    private fun offer(sample: Sample, external: Boolean) {
-        val checking = if (external) completion?.checking(stop) ?: stop else stop
+    private fun offer(sample: Sample, external: Boolean, automaticallyCompleted: Boolean = false) {
+        val checking = if (external && (params.sourceIncumbentCompletion || automaticallyCompleted))
+            completion?.checking(stop) ?: stop else stop
         if (checking()) {
             observeExternalOffer(external, "Stopped")
             return

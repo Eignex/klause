@@ -83,23 +83,28 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
             SourceCoordinate(SourceCoordinate.Kind.Integer, 0) to 0.5,
             SourceCoordinate(SourceCoordinate.Kind.Integer, 1) to 0.0,
         ), budget, ExecutionControl.Never))
-        val events = mutableListOf<JointRepairComparison>()
         val verifier = SourceEvidenceVerifier(source.withLinearAuthority())
 
-        JointLinearRepair(model, source, objective, TheoryParams(sourceIncumbentCompletion = true, maxFlips = 1),
-            external = { center }, incumbentCompletionCheck = { sample, _, stop ->
-                val evidence = SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
-                verifier.verify(evidence, stop) == SourceEvidenceCheck.Checked
-            }, repairGuidance = guidance, onComparison = events::add).use { repair ->
-            repair.enableMixedResidual()
-            repair.search(adaptive = true).use { search ->
-                assertTrue(search.advance(ExecutionControl.Never, 5_000))
+        for (automatic in listOf(false, true)) {
+            val events = mutableListOf<JointRepairComparison>()
+            val params = TheoryParams(sourceIncumbentCompletion = !automatic, maxFlips = 1)
+            JointLinearRepair(model, source, objective, params, external = { center },
+                incumbentCompletionCheck = { sample, _, stop ->
+                    val witness = SourceClaim.Witness(sample)
+                    val evidence = SourceEvidence(source.scope, witness, SourceDerivation.SourceWitness)
+                    verifier.verify(evidence, stop) == SourceEvidenceCheck.Checked
+                }, repairGuidance = guidance, onComparison = events::add, automaticMixedResidual = automatic,
+            ).use { repair ->
+                if (!automatic) repair.enableMixedResidual()
+                repair.search(adaptive = true).use { search ->
+                    assertTrue(search.advance(ExecutionControl.Never, 5_000))
 
-                val result =
-                    assertIs<MinimizeResult.WithSample>(search.minimizeResult(TerminationReason.BudgetExhausted))
-                assertEquals(BigFraction.ZERO, objective.evaluateExact(result.sample))
-                assertContentEquals(longArrayOf(1, 0), result.sample.ints)
-                assertTrue(events.none { it.phase == "query" })
+                    val result =
+                        assertIs<MinimizeResult.WithSample>(search.minimizeResult(TerminationReason.BudgetExhausted))
+                    assertEquals(BigFraction.ZERO, objective.evaluateExact(result.sample))
+                    assertContentEquals(longArrayOf(1, 0), result.sample.ints)
+                    assertTrue(events.none { it.phase == "query" })
+                }
             }
         }
     }
