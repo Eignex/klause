@@ -45,7 +45,16 @@ class LinearReliabilityBranchingTest {
         assertNull(parent)
     }
 
-    private fun recordPairedChildren(policy: LinearReliabilityBranching, region: Long) {
+    @Test
+    fun `corroborated higher child allocation can preserve source order`() {
+        val policy = policy()
+        recordPairedChildren(policy, 0L, challengerAllocation = 40L)
+        recordPairedChildren(policy, 1L, challengerAllocation = 40L)
+
+        assertNull(policy.recommend(candidates))
+    }
+
+    private fun recordPairedChildren(policy: LinearReliabilityBranching, region: Long, challengerAllocation: Long = 10L) {
         val parentScope = scope.copy(condition = scope.condition.bound(independent, BigFraction.ofLong(region),
             upper = false))
         for ((index, candidate) in candidates.withIndex()) {
@@ -54,7 +63,8 @@ class LinearReliabilityBranchingTest {
                 policy.beginObservation()
                 val endpoint = if (upper) BigFraction.ZERO else BigFraction.ONE
                 val child = parentScope.copy(condition = parentScope.condition.bound(candidate.first, endpoint, upper))
-                policy.observeChild(parent, upper, bound(child, 1L + index * 2L), child.condition, 10L)
+                val allocation = if (index == 0) 10L else challengerAllocation
+                policy.observeChild(parent, upper, bound(child, 1L + index * 2L), child.condition, 10L, allocation)
             }
         }
     }

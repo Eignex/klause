@@ -206,7 +206,9 @@ coordinates, reliability branching estimates gain from checked parent and child
 objective bounds in their respective scopes. Each side needs two recent,
 consistent observations. The traversal charges history and
 ranking to source LP funding. It changes the split only when the candidate's
-conservative score exceeds the source-order choice's range. The first advised
+conservative score exceeds the source-order choice's range. Corroborated child
+allocation can also preserve source order when the candidate's lower estimate
+exceeds the source-order upper estimate. The first advised
 child can inherit the parent's scheduling rank. Its complementary child receives
 the ordinary rank. Improved checked incumbents reawaken unresolved
 leaves for dominance closure. An ancestor bound can close a queued child without

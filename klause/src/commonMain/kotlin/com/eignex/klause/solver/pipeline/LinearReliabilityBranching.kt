@@ -29,6 +29,7 @@ internal class LinearReliabilityBranching(
     private class Direction {
         val gain = LpDirectionalSamples()
         val work = LpDirectionalSamples()
+        val allocation = LpDirectionalSamples()
     }
 
     private class History {
@@ -38,6 +39,7 @@ internal class LinearReliabilityBranching(
 
     private class Forecast(
         val floor: Double, val ceiling: Double, val rateFloor: Double? = null, val rateCeiling: Double? = null,
+        val allocationFloor: Double = 0.0, val allocationCeiling: Double = Double.POSITIVE_INFINITY,
     ) {
         private fun floorAgainst(other: Forecast): Double = if (other.rateFloor != null) rateFloor ?: floor else floor
         private fun ceilingAgainst(other: Forecast): Double =
@@ -71,7 +73,7 @@ internal class LinearReliabilityBranching(
     }
 
     fun observeChild(
-        parent: Parent, upper: Boolean, bound: SourceEvidence?, condition: SourceCondition, work: Long,
+        parent: Parent, upper: Boolean, bound: SourceEvidence?, condition: SourceCondition, work: Long, allocation: Long,
     ) {
         val child = boundValue(bound, condition) ?: return
         if (!pay(8L)) return
@@ -80,7 +82,7 @@ internal class LinearReliabilityBranching(
         val gain = delta.toDouble() / if (upper) parent.fraction else 1.0 - parent.fraction
         if (!gain.isFinite() || gain < 0.0) return
         val entry = history[parent.coordinate.id] ?: run {
-            if (!pay(8L, 512L)) return
+            if (!pay(8L, 640L)) return
             History().also { history.put(parent.coordinate.id, it) }
         }
         val direction = if (upper) entry.down else entry.up
@@ -88,6 +90,8 @@ internal class LinearReliabilityBranching(
         direction.gain.add(gain, stamp)
         direction.work.expire(stamp, HISTORY_AGE)
         direction.work.add(maxOf(1L, work).toDouble(), stamp)
+        direction.allocation.expire(stamp, HISTORY_AGE)
+        direction.allocation.add(allocation.toDouble(), stamp)
         observe(if (upper) "BoundDown" else "BoundUp", 1L)
     }
 
@@ -105,6 +109,10 @@ internal class LinearReliabilityBranching(
             val fraction = fraction(candidate)
             if (!validFraction(fraction)) continue
             val forecast = prediction(candidate.first, fraction) ?: continue
+            if (forecast.allocationFloor > baseline.allocationCeiling) {
+                observe("AllocationDeclines", 1L)
+                continue
+            }
             if (forecast.preferredTo(bestForecast, baseline)) {
                 best = candidate
                 bestForecast = forecast
@@ -148,10 +156,18 @@ internal class LinearReliabilityBranching(
         val upWork = entry.up.work
         downWork.expire(stamp, HISTORY_AGE)
         upWork.expire(stamp, HISTORY_AGE)
-        return if (downWork.stable && upWork.stable) Forecast(floor, ceiling,
-            rateFloor = score(downFloor / downWork.ceiling, upFloor / upWork.ceiling),
-            rateCeiling = score(downCeiling / downWork.gain, upCeiling / upWork.gain))
-        else Forecast(floor, ceiling)
+        val downAllocation = entry.down.allocation
+        val upAllocation = entry.up.allocation
+        downAllocation.expire(stamp, HISTORY_AGE)
+        upAllocation.expire(stamp, HISTORY_AGE)
+        val stableWork = downWork.stable && upWork.stable
+        val stableAllocation = downAllocation.stable && upAllocation.stable
+        return Forecast(floor, ceiling,
+            rateFloor = if (stableWork) score(downFloor / downWork.ceiling, upFloor / upWork.ceiling) else null,
+            rateCeiling = if (stableWork) score(downCeiling / downWork.gain, upCeiling / upWork.gain) else null,
+            allocationFloor = if (stableAllocation) downAllocation.gain + upAllocation.gain else 0.0,
+            allocationCeiling = if (stableAllocation) downAllocation.ceiling + upAllocation.ceiling
+            else Double.POSITIVE_INFINITY)
     }
 
     private fun score(down: Double, up: Double): Double = minOf(down, up) + maxOf(down, up) / 12.0

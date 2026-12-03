@@ -551,10 +551,14 @@ internal class LinearAuthorityTraversal(
         val reliabilityParent = parentSplit?.reliabilityParent
         val childFunding = budget.funding.takeIf { reliabilityParent != null }
         val workBefore = childFunding?.spent ?: 0L
+        val allocationBefore = childFunding?.allocated ?: 0L
         val queried = if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
         else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
         else authority.check(branch, cancellation)
-        if (childFunding != null) current.childQueryWork += childFunding.spent - workBefore
+        if (childFunding != null) {
+            current.childQueryWork += childFunding.spent - workBefore
+            current.childQueryAllocation += childFunding.allocated - allocationBefore
+        }
         if (queried.callerAllocationDeclined) {
             allocationStop = TerminationReason.BudgetExhausted
             return SearchNodeDisposition.Pause
@@ -596,7 +600,7 @@ internal class LinearAuthorityTraversal(
             policy.beginObservation()
             if (parentSplit != null && reliabilityParent != null) {
                 policy.observeChild(reliabilityParent, current === parentSplit.below, queried.bound, current.condition,
-                    current.childQueryWork)
+                    current.childQueryWork, current.childQueryAllocation)
             }
         }
         result.evidence?.takeIf { it.claim == SourceClaim.Refutation }?.let { refutations?.retain(it) }
@@ -893,6 +897,7 @@ private class CoverageNode(val condition: SourceCondition) {
     var capacityClosures = 0
     var partialBound: SourceEvidence? = null
     var childQueryWork = 0L
+    var childQueryAllocation = 0L
     var partialCutFamilies: Set<CutFamily> = emptySet()
     var coveredCutFamilies: Set<CutFamily> = emptySet()
 
