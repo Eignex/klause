@@ -2367,8 +2367,33 @@ internal class RevisedSimplex(
         allowance: Long,
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
-    ): List<LpDirectionalValues>? {
-        fun decline(reason: LpProbeDecline): List<LpDirectionalValues>? {
+    ): List<LpDirectionalValues>? = withDirectionalProbes(source, columns, splits, allowance, token, observe) {
+            probes, remaining -> probes.runValues(columns, splits, remaining, token, observe)
+    }
+
+    override fun directionalBounds(
+        source: LpProbeSource,
+        columns: IntArray,
+        splits: LongArray,
+        allowance: Long,
+        certificateLimits: ReconstructionLimits,
+        policy: LpCertificationPolicy,
+        token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+    ): List<LpDirectionalBounds>? = withDirectionalProbes(source, columns, splits, allowance, token, observe) {
+            probes, remaining -> probes.runBounds(columns, splits, remaining, certificateLimits, policy, token, observe)
+    }
+
+    private fun <T> withDirectionalProbes(
+        source: LpProbeSource,
+        columns: IntArray,
+        splits: LongArray,
+        allowance: Long,
+        token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit,
+        probe: (LpDirectionalProbes, Long) -> T?,
+    ): T? {
+        fun decline(reason: LpProbeDecline): T? {
             observe(LpProbeMetrics(0L, 0L, 0, reason))
             return null
         }
@@ -2397,7 +2422,7 @@ internal class RevisedSimplex(
         val copyWork = copy?.let { it.additionalWork + 6L * m + 64L } ?: 0L
         val valueWork = if (copy != null) probeValueWork(pointModel, pointBasis, columns) else 0L
         val sourceNumerical = numerical
-        return LpDirectionalProbes(state, pointBasis, sourceView = sourceNumerical, orderPreparation = orderWork,
+        val probes = LpDirectionalProbes(state, pointBasis, sourceView = sourceNumerical, orderPreparation = orderWork,
             factorPreparation = copyWork, factorEntries = copy?.entries ?: 0L,
             factorEntryLimit = pricing.basisEntryLimit,
             parentValuePreparation = valueWork,
@@ -2417,7 +2442,8 @@ internal class RevisedSimplex(
                     reuseProbeValues = reuseProbeValues).also {
                     if (valueWork > 0L) it.seedProbeValues(this@RevisedSimplex, pointModel, sourceNumerical, pointBasis)
                 }
-            }).runValues(columns, splits, allowance - scan, token, observe)
+            })
+        return probe(probes, allowance - scan)
     }
 
     private fun probeBasisDecline(source: LpProbeSource, token: ExecutionControl): LpProbeDecline? {

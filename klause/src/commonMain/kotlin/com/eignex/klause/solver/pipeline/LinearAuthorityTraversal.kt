@@ -158,6 +158,10 @@ internal class LinearAuthorityTraversal(
         val applied = split.appliedReliability ?: return null
         return {
             observe(if (applied) "numericalReliabilityCommittedChanges" else "numericalReliabilityCommittedWithheld")
+            if (split.paidAdvice) {
+                observe(if (applied) "numericalReliabilityProbeCommittedChanges"
+                    else "numericalReliabilityProbeCommittedWithheld")
+            }
             split.appliedReliability = null
         }
     }
@@ -496,6 +500,13 @@ internal class LinearAuthorityTraversal(
             return SearchNodeDisposition.Expand
         }
         activeRows?.release()
+        current.paidBound?.let { paid ->
+            current.paidBound = null
+            if (paid.scope.condition == current.condition) {
+                current.partialBound = strongerLinearBound(current.partialBound, paid)
+                if (current.partialBound === paid) observe("numericalReliabilityProbeBoundsConsumed")
+            }
+        }
         if (closeCurrentBound()) return SearchNodeDisposition.Prune
         if (inheritBounds && current.result == null && current.split == null && closeInheritedBound()) {
             return SearchNodeDisposition.Prune
@@ -665,11 +676,20 @@ internal class LinearAuthorityTraversal(
                 observe("numericalAggregateSplits")
                 return if (resourceStopped) SearchNodeDisposition.Pause else SearchNodeDisposition.Expand
             }
-            val recommended = if (result.objectiveRelaxationSplit && queried.bound != null) {
+            val historical = if (result.objectiveRelaxationSplit && queried.bound != null) {
                 reliability?.recommend(result.fractional)
             } else null
+            val paid = if (historical == null && reliabilityBranching.probe && result.objectiveRelaxationSplit &&
+                queried.bound != null && useGuidance && !pointCuts && !pause()
+            ) {
+                reliability?.probe(result.fractional, queried.bound, current.condition) { candidate, allowance, report ->
+                    authority.checkDirectionalBounds(branch, useCuts, candidate, allowance, cancellation, report)
+                }
+            } else null
+            val recommended = historical ?: paid?.candidate
             if (reliability != null && cancellation()) return SearchNodeDisposition.Indeterminate
-            val applyReliability = recommended != null && reliabilityBranching == SourceReliabilityBranching.Automatic
+            val applyReliability = recommended != null && if (paid == null) reliabilityBranching.applyHistory
+                else reliabilityBranching == SourceReliabilityBranching.CheckedProbe
             val candidate = if (applyReliability) recommended
             else if (supportBranching != null && numericalFeedback != null)
                 supportBranching.select(numericalFeedback, result.fractional, cancellation)
@@ -684,6 +704,13 @@ internal class LinearAuthorityTraversal(
                     split.reliabilityParent = reliability?.parent(candidate, queried.bound, current.condition)
                 }
                 if (recommended != null) split.appliedReliability = applyReliability
+                if (paid != null) {
+                    split.paidAdvice = true
+                    if (applyReliability) {
+                        split.below.paidBound = paid.split.below
+                        split.above.paidBound = paid.split.above
+                    }
+                }
             }
             if (preferCapacityClosure != null && selected.second.isZero && current.capacityClosures < 2) {
                 val value = result.fractional.firstOrNull { it.first == selected.first }?.second
@@ -896,6 +923,7 @@ private class CoverageNode(val condition: SourceCondition) {
     var canPreferCapacityClosure = false
     var capacityClosures = 0
     var partialBound: SourceEvidence? = null
+    var paidBound: SourceEvidence? = null
     var childQueryWork = 0L
     var partialCutFamilies: Set<CutFamily> = emptySet()
     var coveredCutFamilies: Set<CutFamily> = emptySet()
@@ -982,5 +1010,6 @@ private sealed class CoverageSplit(below: SourceCondition, above: SourceConditio
             condition.bound(coordinate, threshold + BigFraction.ONE, false)) {
         var reliabilityParent: LinearReliabilityBranching.Parent? = null
         var appliedReliability: kotlin.Boolean? = null
+        var paidAdvice = false
     }
 }
