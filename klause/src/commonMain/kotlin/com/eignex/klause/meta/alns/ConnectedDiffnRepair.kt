@@ -108,7 +108,10 @@ internal class ConnectedDiffnRepair(
         }
         if (!bound && proposalCenter !== center) {
             proposalCenter = center
-            proposals = DiffnOrderScope.proposals(source.problem, objective, center) { axis, origins, wider ->
+            val pathTrace = trace?.let { sink -> { message: String ->
+                sink(SearchEvent.ConnectedDiffnDiagnostic(message))
+            } }
+            proposals = DiffnOrderScope.proposals(source.problem, objective, center, pathTrace) { axis, origins, wider ->
                 scopeAxis = axis
                 scopeOrigins = origins
                 expanded = wider
