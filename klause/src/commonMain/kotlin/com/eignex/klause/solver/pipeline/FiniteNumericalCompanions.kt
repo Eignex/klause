@@ -97,6 +97,7 @@ internal class FiniteNumericalCompanions private constructor(
     private val onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
     private val onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
     private val frontierProofLearning: SourceProofLearning,
+    private val frontierBranching: SourceReliabilityBranching,
 ) {
     class Preparation(val companions: FiniteNumericalCompanions?, val elapsedNanos: Long)
 
@@ -249,7 +250,7 @@ internal class FiniteNumericalCompanions private constructor(
                 }, observeExternalIncumbents = true, sharedCompletions = completionSharing,
                 incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = repairGuidance,
                 gap = gap, useSourceGap = false, capacityBranchGuidance = guideCapacityClosures,
-                proofLearning = frontierProofLearning,
+                proofLearning = frontierProofLearning, frontierBranching = frontierBranching,
                 shareCapacityTopology = jointCapacityPoses)
             private var result: MinimizeResult? = null
             private var closed = false
@@ -292,10 +293,12 @@ internal class FiniteNumericalCompanions private constructor(
             afterImprovement: Boolean = false, adaptiveRepair: Boolean = false,
             onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
             onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
-            frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic): FiniteNumericalCompanions =
+            frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
+            frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
+        ): FiniteNumericalCompanions =
             FiniteNumericalCompanions(model, objective, null, params, cancellation, cost, true,
                 incumbentCompletionCheck, admission, afterImprovement, adaptiveRepair, onComparison, onObservation,
-                frontierProofLearning)
+                frontierProofLearning, frontierBranching)
 
         fun prepare(model: BakedProblem, objective: LinearObjective, params: TheoryParams,
             cancellation: ExecutionControl, cost: WorkerConstructionCost,
@@ -306,13 +309,15 @@ internal class FiniteNumericalCompanions private constructor(
             onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
             onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
             frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
+            frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
         ): Preparation {
             val started = clock.markNow()
             val context = captureContext(model, objective, cancellation)
             val companions = context?.let {
                 FiniteNumericalCompanions(model, objective, it, params, cancellation, cost, afterIncumbent,
                     incumbentCompletionCheck, adaptiveRepair = adaptiveRepair, onComparison = onComparison,
-                    onObservation = onObservation, frontierProofLearning = frontierProofLearning)
+                    onObservation = onObservation, frontierProofLearning = frontierProofLearning,
+                    frontierBranching = frontierBranching)
             }
             return Preparation(companions, started.elapsedNow().inWholeNanoseconds)
         }

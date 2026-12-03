@@ -89,6 +89,7 @@ internal class FiniteExecutionRequest(
     val sourceControls: SourceFiniteControls? = null,
     val numericalCompanionParams: TheoryParams? = null,
     val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
+    val frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
     val objectiveCoordinates: ObjectiveCoordinateView? = null,
     val onPortfolioLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
     val onPortfolioGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
@@ -632,7 +633,7 @@ private fun executePortfolio(
         onSession = request.onPortfolioSession,
         onRootPoint = request.onPortfolioRootPoint,
         numericalCompanions = request.numericalCompanionParams?.let {
-            FiniteNumericalOptions(it, request.frontierProofLearning)
+            FiniteNumericalOptions(it, request.frontierProofLearning, request.frontierBranching)
         },
         sourceHints = request.sourceInvocation?.let { invocation ->
             { strategies ->

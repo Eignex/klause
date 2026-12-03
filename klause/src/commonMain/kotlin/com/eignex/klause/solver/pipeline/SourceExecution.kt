@@ -97,6 +97,7 @@ class SourceExecutionRequest private constructor(
     internal val onPortfolioSession: ((String, PropagationSession) -> Unit)? = null,
     internal val onPortfolioRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
     internal val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
+    internal val frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
 ) {
     internal fun withPortfolioRootPointObserver(
         observer: (String, LpRootPointObservation) -> Unit,
@@ -108,7 +109,7 @@ class SourceExecutionRequest private constructor(
         return SourceExecutionRequest(invocation, finiteRequest, theory, polynomial, cores, presolveConfig,
             presolveCancellation, presolveBudget, nonlinearInteger, transcendental, nodeBudget, policy,
             prepareOnly, onPortfolioLpQuery, onPortfolioGuidance, onPortfolioJointRepair, onPortfolioSession, observer,
-            frontierProofLearning)
+            frontierProofLearning, frontierBranching)
     }
 
     internal fun withPortfolioLpQueryObserver(
@@ -121,7 +122,7 @@ class SourceExecutionRequest private constructor(
         return SourceExecutionRequest(invocation, finiteRequest, theory, polynomial, cores, presolveConfig,
             presolveCancellation, presolveBudget, nonlinearInteger, transcendental, nodeBudget, policy,
             prepareOnly, observer, onPortfolioGuidance, onPortfolioJointRepair, onPortfolioSession,
-            onPortfolioRootPoint, frontierProofLearning)
+            onPortfolioRootPoint, frontierProofLearning, frontierBranching)
     }
 
     internal fun withPortfolioGuidanceObserver(
@@ -134,7 +135,7 @@ class SourceExecutionRequest private constructor(
         return SourceExecutionRequest(invocation, finiteRequest, theory, polynomial, cores, presolveConfig,
             presolveCancellation, presolveBudget, nonlinearInteger, transcendental, nodeBudget, policy,
             prepareOnly, onPortfolioLpQuery, observer, onPortfolioJointRepair, onPortfolioSession,
-            onPortfolioRootPoint, frontierProofLearning)
+            onPortfolioRootPoint, frontierProofLearning, frontierBranching)
     }
 
     internal fun withPortfolioJointRepairObserver(
@@ -147,7 +148,7 @@ class SourceExecutionRequest private constructor(
         return SourceExecutionRequest(invocation, finiteRequest, theory, polynomial, cores, presolveConfig,
             presolveCancellation, presolveBudget, nonlinearInteger, transcendental, nodeBudget, policy,
             prepareOnly, onPortfolioLpQuery, onPortfolioGuidance, observer, onPortfolioSession,
-            onPortfolioRootPoint, frontierProofLearning)
+            onPortfolioRootPoint, frontierProofLearning, frontierBranching)
     }
 
     internal fun withPortfolioSessionObserver(
@@ -160,7 +161,7 @@ class SourceExecutionRequest private constructor(
         return SourceExecutionRequest(invocation, finiteRequest, theory, polynomial, cores, presolveConfig,
             presolveCancellation, presolveBudget, nonlinearInteger, transcendental, nodeBudget, policy,
             prepareOnly, onPortfolioLpQuery, onPortfolioGuidance, onPortfolioJointRepair, observer,
-            onPortfolioRootPoint, frontierProofLearning)
+            onPortfolioRootPoint, frontierProofLearning, frontierBranching)
     }
 
     internal fun withValidationCancellation(stop: ExecutionControl): SourceExecutionRequest {
@@ -173,7 +174,7 @@ class SourceExecutionRequest private constructor(
             },
             transcendental?.let { it.copy(cancellation = it.cancellation or stop) }, nodeBudget, policy,
             prepareOnly, onPortfolioLpQuery, onPortfolioGuidance, onPortfolioJointRepair, onPortfolioSession,
-            onPortfolioRootPoint, frontierProofLearning)
+            onPortfolioRootPoint, frontierProofLearning, frontierBranching)
     }
 
     /**
@@ -237,6 +238,7 @@ class SourceExecutionRequest private constructor(
         controls.nonlinearInteger, controls.transcendental,
         controls.nodeBudget, policy, controls.prepareOnly,
         frontierProofLearning = controls.frontierProofLearning,
+        frontierBranching = controls.frontierBranching,
     )
 
     /** Bind existing finite, linear or polynomial controls to their captured source. */
@@ -552,7 +554,8 @@ private fun executeCapturedSource(
             val result = FinitePipeline.solve(finite, callbacks.finite, finite.lpSolveContext,
                 if (invocation.requestsFiniteNumericalCompanions) request.theory.boundTo(invocation) else null,
                 request.onPortfolioLpQuery, request.onPortfolioGuidance, request.onPortfolioJointRepair,
-                request.onPortfolioSession, request.onPortfolioRootPoint, request.frontierProofLearning)
+                request.onPortfolioSession, request.onPortfolioRootPoint, request.frontierProofLearning,
+                request.frontierBranching)
             SourceExecutionResult.Finite(invocation, result)
         }
 
