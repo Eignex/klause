@@ -82,7 +82,7 @@ internal class LinearAuthorityTraversal(
     private val useSourceGap: Boolean = true,
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private var guideIncumbent: Boolean = false,
-    private val preferCapacityClosure: ((SourceCoordinate) -> Boolean)? = null,
+    private var preferCapacityClosure: ((SourceCoordinate) -> Boolean)? = null,
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
@@ -238,8 +238,9 @@ internal class LinearAuthorityTraversal(
     var rootBound: SourceEvidence? = null
         private set
 
-    fun setIncumbentGuidance(enabled: Boolean) {
+    fun setIncumbentGuidance(enabled: Boolean, capacityPreference: ((SourceCoordinate) -> Boolean)?) {
         guideIncumbent = enabled
+        preferCapacityClosure = capacityPreference
     }
 
     fun frontierRank(): BigFraction? {
