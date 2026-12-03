@@ -596,8 +596,7 @@ internal class LinearAuthorityTraversal(
             if (!reserveSplit()) return SearchNodeDisposition.Pause
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition)
             if (preferCapacityClosure != null && selected.second.isZero && current.capacityClosures < 2) {
-                val value = result.fractional.firstOrNull { it.first == selected.first }?.second
-                current.canPreferCapacityClosure = value != null && value + value <= BigFraction.ONE
+                current.capacityClosureValue = result.fractional.firstOrNull { it.first == selected.first }?.second
             }
             observe("numericalFractionalSplits")
             return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
@@ -648,8 +647,9 @@ internal class LinearAuthorityTraversal(
         val atom = if (propagateRefutations) {
             integerAtom(context, split.coordinate, split.threshold) ?: return null
         } else null
-        val preferClosure = ordinaryUpper && current.canPreferCapacityClosure && current.capacityClosures < 2 &&
-            preferCapacityClosure?.invoke(split.coordinate) == true
+        val capacityValue = current.capacityClosureValue
+        val preferClosure = ordinaryUpper && capacityValue != null && current.capacityClosures < 2 &&
+            capacityValue + capacityValue <= BigFraction.ONE && preferCapacityClosure?.invoke(split.coordinate) == true
         if (preferClosure) {
             val guided = split.below
             if (guided.capacityClosures <= current.capacityClosures) observe("numericalCapacityGuidedBranches")
@@ -802,7 +802,7 @@ private class CoverageNode(val condition: SourceCondition) {
     var coveredBound: SourceEvidence? = null
     var checkedCutoff: SourceBoundImport? = null
     var pending: Boolean = false
-    var canPreferCapacityClosure = false
+    var capacityClosureValue: BigFraction? = null
     var capacityClosures = 0
     var partialBound: SourceEvidence? = null
     var partialCutFamilies: Set<CutFamily> = emptySet()
