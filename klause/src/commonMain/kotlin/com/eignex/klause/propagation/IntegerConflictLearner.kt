@@ -30,6 +30,15 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         state.integerRowAnalysisWork += state.work - initialWork
     }
 
+    private inline fun <T> measure(record: (Long) -> Unit, operation: () -> T): T {
+        val before = state.work
+        return try {
+            operation()
+        } finally {
+            record(state.work - before)
+        }
+    }
+
     private fun decline(cause: String): Nothing? {
         state.arithmeticLearningTrace?.record("integer.decline.$cause")
         return null
@@ -64,7 +73,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val used = mutableSetOf<Pair<Int, Int>>()
         while (true) {
             budget.spend()
-            val event = reason(row, used) ?: return decline("no-qualified-endpoint")
+            val event = measure({ state.integerEndpointDiscoveryWork += it }) { reason(row, used) }
+                ?: return decline("no-qualified-endpoint")
             budget.spend(bytes = 48)
             used.add(event.key)
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
@@ -76,7 +86,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 it.row.subsumes(row)
             } == true
             if (duplicate) continue
-            val asserts = row.assertsAt(state, trail, budget)
+            val asserts = measure({ state.integerNativeAssertionWork += it }) { row.assertsAt(state, trail, budget) }
             state.arithmeticLearningTrace?.record("integer.assertion", target.toLong(), trail.toLong(),
                 if (asserts) 1 else 0)
             if (!asserts) continue
@@ -253,16 +263,18 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val sourceRow = normalizedSource(source, useLo) ?: return null
         if ((sourceRow.coefficient(variable) > BIG_ZERO) == lower) return null
         state.arithmeticLearningTrace?.row("integer.endpoint-row", sourceRow, state, marker[2])
-        val proposed = sourceRow.boundFor(state, variable, marker[2], budget)
-        if (proposed == null) {
-            state.arithmeticLearningTrace?.record("integer.endpoint-decline.unavailable-bound")
-            return null
-        }
-        if (!state.rawIntegerEndpointSupported(variable, lower, proposed, marker[2])) {
-            val domain = state.intDomains[variable]
-            state.arithmeticLearningTrace?.record("integer.endpoint-decline.raw-endpoint-provenance", proposed,
-                domain.min, domain.max, marker[2].toLong())
-            return null
+        measure({ state.integerEndpointCertificationWork += it }) {
+            val proposed = sourceRow.boundFor(state, variable, marker[2], budget)
+            if (proposed == null) {
+                state.arithmeticLearningTrace?.record("integer.endpoint-decline.unavailable-bound")
+                return null
+            }
+            if (!state.rawIntegerEndpointSupported(variable, lower, proposed, marker[2])) {
+                val domain = state.intDomains[variable]
+                state.arithmeticLearningTrace?.record("integer.endpoint-decline.raw-endpoint-provenance", proposed,
+                    domain.min, domain.max, marker[2].toLong())
+                return null
+            }
         }
         var combination = row.resolve(sourceRow, variable, budget) ?: run {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.combination-shape-or-guard")

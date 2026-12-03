@@ -304,6 +304,11 @@ class PropagationState private constructor(
     internal var integerRowProbeSkips = 0L
     internal var integerRowAdmissionsDeclined = 0L
     internal var integerRowAnalysisWork = 0L
+    internal var integerEndpointDiscoveryWork = 0L
+    internal var integerEndpointCertificationWork = 0L
+    internal var integerNativeAssertionWork = 0L
+    internal var integerMappedAssertionWork = 0L
+    internal var integerMappedAssertionCalls = 0L
     internal var integerRowRetainedSeedUses = 0L
     internal var integerRowRetainedEndpointUses = 0L
     internal var integerRowAttachmentWork = 0L
