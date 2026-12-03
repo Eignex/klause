@@ -433,6 +433,9 @@ class OpenTheoryEngine internal constructor(
                 if (automaticRealLinear) {
                     it.deferAlternatePartialNumericalChecks()
                 }
+                if (plan.theoryPipeline == ProblemPipeline.EXACT_LRA && model.numIntVars == 0) {
+                    it.observeEarlyPointWith(EarlyRealPointCensus(prepared.mapping, state.smt)::observe)
+                }
             }
             planned.session.bindOpenTheoryWork(work)
             when (planned.session.initialize()) {

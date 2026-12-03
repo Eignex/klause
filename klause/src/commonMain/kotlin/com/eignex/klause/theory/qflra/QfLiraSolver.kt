@@ -187,6 +187,8 @@ class ExactLiraSearchComponent internal constructor(
     private val hasPrivateReals = sourceRealCount != model.numRealVars
     private var smtStats: SmtStatsSink? = null
     private var primaryLpObserver: LpCertificationObserver? = null
+    private var earlyPointObserver: ((List<BigFraction>, (Int) -> Boolean?, SearchContext, Long) -> Unit)? = null
+    private var observedPrimaryLpCalls = 0L
     private val bools = IntArray(model.numBoolVars) { UNASSIGNED }
     private var unassignedBooleans = model.numBoolVars
     private var completeTraversalObserved = false
@@ -366,6 +368,11 @@ class ExactLiraSearchComponent internal constructor(
     internal fun observePrimaryLpWith(observer: LpCertificationObserver) {
         check(context == null && primaryLpObserver == null)
         primaryLpObserver = observer
+    }
+
+    internal fun observeEarlyPointWith(observer: (List<BigFraction>, (Int) -> Boolean?, SearchContext, Long) -> Unit) {
+        check(context == null)
+        earlyPointObserver = observer
     }
 
     internal val defaultMixedPointOwner: Boolean
@@ -1781,7 +1788,18 @@ class ExactLiraSearchComponent internal constructor(
         }
         if (complete && candidate != null) smtStats?.observeCompleteSearchLinearPoint()
         if (bools.any { it == UNASSIGNED }) {
-            candidate?.let { capturePointHints(it, context) }
+            candidate?.let { point ->
+                capturePointHints(point, context)
+                pointHintValues?.let { hints ->
+                    earlyPointObserver?.invoke(point, { variable ->
+                        when (hints.getOrNull(variable)) {
+                            LIRA_TRUE -> true
+                            FALSE -> false
+                            else -> null
+                        }
+                    }, context, observedPrimaryLpCalls)
+                }
+            }
         } else if (candidate == null && mixedPointCompletion && result.float?.optimal == true &&
             model.numIntVars > 0 && model.numRealVars > 0 &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy
@@ -1800,6 +1818,7 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun solvePrimaryLp(claim: LpClaim) =
         lp.solve(sparsePointRecovery = true, claim = claim).also {
+            if (earlyPointObserver != null) observedPrimaryLpCalls++
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
 
