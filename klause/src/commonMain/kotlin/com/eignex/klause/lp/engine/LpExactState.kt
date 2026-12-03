@@ -120,6 +120,7 @@ internal class LpExactState internal constructor(
     val model: ExactLpModel
     val conflict: LpBoundConflict?
     val trailStorageUnits: Long
+
     // Compatible descendants can retain an upper bound after popping, so only greater witnesses skip lookup.
     val assertionWitnessCeiling: Long
 
