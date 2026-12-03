@@ -136,8 +136,7 @@ internal class LinearAuthorityTraversal(
             source.coordinates.any { it.kind == SourceCoordinate.Kind.Integer }
     }?.let {
         LinearProofLearning(source, budget, it, cancellation, wholeLearnedRegionsOnly,
-            twoBoundsOnly = wholeLearnedRegionsOnly,
-            traceRetained = if (wholeLearnedRegionsOnly) ::traceProofRetention else null, observe = ::observe)
+            twoBoundsOnly = wholeLearnedRegionsOnly, observe = ::observe)
     }
 
     // A callback without an explicit request receives the full projection.
@@ -169,8 +168,6 @@ internal class LinearAuthorityTraversal(
     private val root = CoverageNode(source.scope.condition)
     private val path = arrayListOf(0 to root)
     private val current: CoverageNode get() = path.last().second
-    private var proofTraceNode = 0L
-    private var proofTraceUse = 0L
 
     fun inheritLearnedOrder(decision: SearchDecision): Boolean {
         val alternative = (decision as? SearchDecision.Theory)?.decision
@@ -236,37 +233,6 @@ internal class LinearAuthorityTraversal(
 
     private fun observe(stage: String) {
         observations[stage] = (observations[stage] ?: 0L) + 1L
-    }
-
-    private fun proofTracePath(): String = buildString {
-        for (index in path.indices) {
-            val node = path[index].second
-            if (node.proofTraceNode == 0L) node.proofTraceNode = ++proofTraceNode
-            if (index > 0) append('.')
-            append(node.proofTraceNode)
-        }
-    }
-
-    private fun traceProofRetention(entry: Long, work: Long) {
-        if (entry > MAX_PROOF_TRACE_EVENTS) {
-            observe("numericalProofTraceDropped")
-            return
-        }
-        observations["numericalProofTraceRetained@$entry@${proofTracePath()}"] = work
-    }
-
-    private fun traceProofUse(match: LinearProofLearning.Match, withheld: Boolean) {
-        if (match.traceEntry == 0L) return
-        val use = ++proofTraceUse
-        if (use > MAX_PROOF_TRACE_EVENTS || match.traceEntry > MAX_PROOF_TRACE_EVENTS) {
-            observe("numericalProofTraceDropped")
-            return
-        }
-        val mode = if (withheld) "Withheld" else "Consumed"
-        val validation = if (match.traceCached) "Cached" else "Checked"
-        observations["numericalProofTraceUse@$use@${match.traceEntry}@${proofTracePath()}@$mode@$validation"] =
-            match.traceCheckWork
-        if (withheld) current.proofTraceQuery = use
     }
 
     private fun linkCapture(scope: SourceScope) {
@@ -687,20 +653,9 @@ internal class LinearAuthorityTraversal(
                 queriedNode = current
                 queriedSource = it
             }
-        val traceQuery = current.proofTraceQuery
-        val traceFunding = budget.funding.takeIf { traceQuery != 0L }
-        val traceStart = traceFunding?.spent ?: 0L
         val queried = if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
         else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
         else authority.check(branch, cancellation)
-        if (traceFunding != null) {
-            val key = "numericalProofTraceQuery@$traceQuery"
-            observations[key] = (observations[key] ?: 0L) + (traceFunding.spent - traceStart)
-            if (!queried.paused && !queried.callerAllocationDeclined) {
-                observations["numericalProofTraceQueryCompleted@$traceQuery"] = 1L
-                current.proofTraceQuery = 0L
-            }
-        }
         if (queried.callerAllocationDeclined) {
             resourceStop = TerminationReason.BudgetExhausted
             return SearchNodeDisposition.Pause
@@ -859,7 +814,6 @@ internal class LinearAuthorityTraversal(
     ): SearchNodeDisposition? {
         if (cancellation()) return null
         if (proofLearning == SourceProofLearning.Withheld) {
-            traceProofUse(match, withheld = true)
             observe("numericalProofLearningWithheld")
             return null
         }
@@ -886,7 +840,6 @@ internal class LinearAuthorityTraversal(
         } else closed.result = LinearAuthorityResult(evidence = evidence)
         pending--
         checkNotNull(learning).consumed(match)
-        traceProofUse(match, withheld = false)
         observe("numericalClosedLeaves")
         if (missing == null) {
             observe("numericalAvoidedQueries")
@@ -1101,7 +1054,6 @@ internal class LinearAuthorityTraversal(
 }
 
 private const val MAX_RETAINED_COVERAGE_BYTES = 512L * 1024L * 1024L
-private const val MAX_PROOF_TRACE_EVENTS = 512L
 
 private data class IntegerAlternative(
     val coordinate: SourceCoordinate, val threshold: BigFraction, val upper: Boolean,
@@ -1114,8 +1066,6 @@ private class CoverageUnit(
 )
 
 private class CoverageNode(val condition: SourceCondition) {
-    var proofTraceNode = 0L
-    var proofTraceQuery = 0L
     var assertion: SearchDecision? = null
     var unit: CoverageUnit? = null
     var learnedUnitSurvivor = false

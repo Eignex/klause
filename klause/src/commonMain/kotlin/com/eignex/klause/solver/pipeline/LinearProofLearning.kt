@@ -29,14 +29,12 @@ internal class LinearProofLearning(
     private val stop: ExecutionControl,
     private val wholeRegionsOnly: Boolean = false,
     private val twoBoundsOnly: Boolean = false,
-    private val traceRetained: ((Long, Long) -> Unit)? = null,
     private val observe: (String) -> Unit,
 ) {
     internal sealed interface Offer
 
     internal class Match internal constructor(
         internal val kind: LearnedKind, val evidence: SourceEvidence, val missing: Restriction?,
-        val traceEntry: Long, val traceCheckWork: Long, val traceCached: Boolean,
     ) : Offer
 
     internal class DeferredUnit internal constructor(val restriction: Restriction, val check: () -> Match?) : Offer
@@ -66,7 +64,6 @@ internal class LinearProofLearning(
         val requiredBounds: TwoRequiredBounds?,
         var unchecked: ReducedLinearProof?,
     ) {
-        var traceId = 0L
         var rejected = false
         var retired = false
         var unitOffered = false
@@ -104,7 +101,6 @@ internal class LinearProofLearning(
     private var spent = 0L
     private var matchWork = 0L
     private var lookup = 0L
-    private var retainedSequence = 0L
     private val cutoffRetention = RetentionMetrics()
     private val infeasibilityRetention = RetentionMetrics()
 
@@ -129,7 +125,6 @@ internal class LinearProofLearning(
     }
 
     private fun retain(evidence: SourceEvidence, kind: LearnedKind, metrics: RetentionMetrics) {
-        val retentionStart = spent
         if (evidence.scope.condition.coordinateRestrictionCount <= source.scope.condition.coordinateRestrictionCount ||
             !pay(1L)) return
         lifecycle.note(kind, LearnedStage.Constructed)
@@ -166,10 +161,6 @@ internal class LinearProofLearning(
         for (anchor in anchors) {
             val bucket = indexed[anchor] ?: arrayListOf<Entry>().also { indexed.put(anchor, it) }
             bucket += entry
-        }
-        if (traceRetained != null && kind == LearnedKind.SourceRefutation) {
-            entry.traceId = ++retainedSequence
-            traceRetained.invoke(entry.traceId, spent - retentionStart)
         }
     }
 
@@ -361,8 +352,7 @@ internal class LinearProofLearning(
         val cached = entry.checked
         val before = spent
         val checked = checkScope(entry)
-        val scopeWork = spent - before
-        metrics.scopeWork += scopeWork
+        metrics.scopeWork += spent - before
         if (!checked || !pay(1L, bytes)) return null
         if (entry.requiredBounds != null) observe("numericalProofLearningTwoBoundMatches")
         if (cached) metrics.cachedMatches++
@@ -372,7 +362,7 @@ internal class LinearProofLearning(
         val evidence = SourceEvidence(source.scope.copy(condition = proved), entry.proof.claim, derivation)
         if (missing != null) entry.unitOffered = true
         lifecycle.note(entry.kind, LearnedStage.Asserted)
-        return Match(entry.kind, evidence, missing, entry.traceId, scopeWork, cached)
+        return Match(entry.kind, evidence, missing)
     }
 
     fun consumed(match: Match) {
