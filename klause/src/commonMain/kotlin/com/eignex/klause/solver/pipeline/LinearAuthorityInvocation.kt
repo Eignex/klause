@@ -80,13 +80,14 @@ internal class LinearAuthorityInvocation(
     private val capacityBranchGuidance: Boolean = false,
     private val shareCapacityTopology: Boolean = false,
     private val automaticCapacityColumns: Int? = null,
+    private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
             "borrowed linear authority has another work allowance"
         }
     }
-    private val started = TimeSource.Monotonic.markNow()
+    private val started = clock.markNow()
     private val automaticCapacity = !params.sourceIncumbentCompletion && automaticCapacityColumns != null &&
         automaticCapacityColumns in 2..96 && context.coordinateCount <= 512 && context.premiseCount <= 4_096 &&
         context.scope.objective?.sense == ObjectiveSense.MINIMIZE
@@ -228,7 +229,7 @@ internal class LinearAuthorityInvocation(
         result?.let { return it }
         check(!closed)
         currentStop = params.timeout.withAccounting(params.cancellation) or params.cancellation or cancellation
-        sliceEnd = if (millis == Long.MAX_VALUE) null else TimeSource.Monotonic.markNow() + millis.milliseconds
+        sliceEnd = if (millis == Long.MAX_VALUE) null else clock.markNow() + millis.milliseconds
         startWork = this.work
         endWork = if (work < 0) Long.MAX_VALUE else this.work + minOf(work, Long.MAX_VALUE - this.work)
         callback = onIncumbent
@@ -237,11 +238,15 @@ internal class LinearAuthorityInvocation(
                 return finish(null, TerminationReason.Unsupported)
             }
             funding.grant(maxOf(SOURCE_LP_WORK_QUANTUM, work.coerceIn(0L, 150_000L) * LP_WORK_PER_NODE))
+            var automaticTurnSpent = false
             external()?.takeUnless { it === incumbent }?.let { sample ->
                 val before = incumbentRevision
+                val workBefore = funding.spent
                 val automatic = automaticCapacity && supportsAutomaticCapacity(sample)
                 val checked = if (automatic) checkAutomaticOffer(sample) else false
-                if (!checked && (!automatic || canPayReceivingReceipt())) {
+                val attemptedAutomation = automatic || (automaticCapacity && funding.spent != workBefore)
+                automaticTurnSpent = attemptedAutomation && !canPayReceivingReceipt()
+                if (!checked && !automaticTurnSpent) {
                     val offered = if (params.sourceIncumbentCompletion) completion?.complete(context, sample, stop)
                     else sample
                     if (offered != null && offered !== incumbent) offer(offered, external = true)
@@ -259,7 +264,7 @@ internal class LinearAuthorityInvocation(
             if (stop()) return finish(null, if (params.timeout()) TerminationReason.Timeout
             else TerminationReason.Cancelled)
             if (funding.exhausted) return finish(null, TerminationReason.BudgetExhausted)
-            if (automaticCapacity && paused()) return null
+            if (automaticTurnSpent) return null
             if (!initialized) {
                 initialized = true
                 if (session.initialize() !is ComponentResult.Consistent) {
@@ -340,16 +345,16 @@ internal class LinearAuthorityInvocation(
         val links = automaticLinks ?: run {
             val before = funding.spent
             try {
-                if (automaticLinksProbed || !chargeCapacityPreparation(
+                if (automaticLinksProbed || !chargeAutomaticCapacityPreparation(
                         1L + 16L * context.premiseCount, 128L * context.premiseCount,
                     )
                 ) return false
                 automaticLinksProbed = true
-                val costs = JointCapacityPoseRank.activationCosts(context) ?: return false
-                if (costs.isEmpty() || !chargeCapacityPreparation(64L * columns, 32L * columns)) return false
-                val checking = stop or ExecutionControl { paused() || funding.paused }
+                val checking = stop or ExecutionControl { !canPayReceivingReceipt() || funding.paused }
+                val costs = JointCapacityPoseRank.activationCosts(context, checking) ?: return false
+                if (costs.isEmpty() || !chargeAutomaticCapacityPreparation(64L * columns, 32L * columns)) return false
                 val topology = LinearCapacitySupports.captureTopology(context, columns, checking,
-                    ::chargeCapacityPreparation)?.takeIf { it.hasLinks && !checking() } ?: return false
+                    ::chargeAutomaticCapacityPreparation)?.takeIf { it.hasLinks && !checking() } ?: return false
                 CapacityLinks(topology, costs).also { automaticLinks = it }
             } finally {
                 val stage = "numericalAutomaticCapacityPreparation"
@@ -357,7 +362,7 @@ internal class LinearAuthorityInvocation(
             }
         }
         val work = 1L + columns.toLong() * columns
-        if (!chargeCapacityPreparation(work, 0L)) return false
+        if (!chargeAutomaticCapacityPreparation(work, 0L)) return false
         val stage = "numericalAutomaticCapacityPreparation"
         externalOffers[stage] = (externalOffers[stage] ?: 0L) + work
         val saving = links.costs.keys.any { it in 0 until columns && hasSavingClosure(sample, it, links) }
@@ -387,7 +392,7 @@ internal class LinearAuthorityInvocation(
         if (seed.exactIntValue(coordinate.id) != BIG_ONE) return false
         if (guidesAutomaticIncumbent()) {
             val links = automaticLinks ?: return false
-            if (!chargeCapacityPreparation(1L + seed.numIntVars, 0L)) return false
+            if (!chargeAutomaticCapacityPreparation(1L + seed.numIntVars, 0L)) return false
             var linkedOpening = false
             links.topology.forEachLinked(coordinate.id) {
                 if (!linkedOpening && seed.exactIntValue(it).signum() == 0) linkedOpening = true
@@ -429,6 +434,9 @@ internal class LinearAuthorityInvocation(
         funding.charge(0L, bytes)
         return true
     }
+
+    private fun chargeAutomaticCapacityPreparation(work: Long, bytes: Long): Boolean =
+        canPayReceivingReceipt() && chargeCapacityPreparation(work, bytes)
 
     private fun observeExternalOffer(external: Boolean, stage: String) {
         if (external && observeExternalIncumbents) {

@@ -41,6 +41,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 
 class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     private val real = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
@@ -341,6 +343,33 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             val stages = invocation.stats.smt.completeSearchStages.orEmpty()
             assertEquals(0L, stages["numericalExternalAutomaticCapacityImported"] ?: 0L)
             assertTrue(requireNotNull(stages["numericalFundedWork"]) <= 64 * LP_WORK_PER_NODE)
+        }
+    }
+
+    @Test
+    fun `an expired applicability probe should defer the ordinary offer`() {
+        val (source, received) = capacityOffer(replacementCost = 2L)
+        val clock = TestTimeSource()
+        val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE)
+        var imports = 0
+        var expire = true
+        val turn = ExecutionControl {
+            if (expire && funding.spent > 0L) {
+                expire = false
+                clock += 2.milliseconds
+            }
+            false
+        }
+
+        LinearAuthorityInvocation(source, TheoryParams(), external = { received }, boundOrdered = true,
+            funding = funding, onIncumbentImport = { imports++ }, automaticCapacityColumns = received.numIntVars,
+            incumbentCompletionCheck = { _, _, _ -> true }, clock = clock,
+        ).use { invocation ->
+            invocation.runSlice(turn, 1, 1_000) { _, _ -> }
+            assertEquals(0, imports)
+
+            invocation.runSlice(turn, 1, 1_000) { _, _ -> }
+            assertEquals(1, imports)
         }
     }
 
