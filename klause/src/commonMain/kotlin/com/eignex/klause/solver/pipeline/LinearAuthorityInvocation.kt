@@ -52,6 +52,7 @@ internal data class LinearInvocationResult(
 )
 
 private const val PUBLISH_CAPACITY_REROUTE = true
+private const val RECENTER_CAPACITY_REROUTE = false
 
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
@@ -375,39 +376,33 @@ internal class LinearAuthorityInvocation(
                 }
                 onRerouteUse(version)
                 observeExternalOffer(true, "RerouteCentersChecked")
-                network.propose(funding, token) { candidate, closed, length ->
-                    val improved = workingValue(candidate, false, token)
-                    if (improved == null || improved >= centerValue || token() ||
-                        !original(candidate, improved, token) || token()
-                    ) {
-                        observeExternalOffer(true, "RerouteCandidateDeclined")
-                        false
-                    } else {
-                        val traceWork = 32L + 16L * (center.numIntVars + center.numRealVars)
-                        if (token() || !funding.reserveAllocation(512L + 16L * traceWork)) return@propose false
-                        token.charge(traceWork)
-                        if (token()) return@propose false
-                        val integers = center.ints.joinToString(",")
-                        val reals = requireNotNull(center.exactReals).joinToString(",")
-                        if (token()) return@propose false
-                        candidate.capacityRerouteWitness = true
-                        rerouteProved = true
-                        observeExternalOffer(true, "RerouteOriginalChecked")
-                        externalOffers["numericalRerouteCenterVersion"] = version
-                        externalOffers["numericalReroutePathLength"] = length.toLong()
-                        println("c % capacity-reroute version=$version cutoff=$cutoff center=$centerValue " +
-                            "candidate=$improved closed=$closed path=$length " +
-                            "work=${funding.spent - before} bytes=${funding.allocated - bytes} " +
-                            "publish=$PUBLISH_CAPACITY_REROUTE pins=0 ints=$integers reals=$reals")
-                        if (PUBLISH_CAPACITY_REROUTE) {
-                            callback(candidate, improved)
-                            observeExternalOffer(true, "RerouteEmitted")
-                        }
-                        true
-                    }
+                val first = checkedCapacityReroute(network, centerValue, original, token) ?: return@withinWorkAllowance
+                val traceWork = 32L + 16L * (center.numIntVars + center.numRealVars)
+                if (token() || !funding.reserveAllocation(512L + 16L * traceWork)) return@withinWorkAllowance
+                val second = if (RECENTER_CAPACITY_REROUTE) {
+                    recenterCapacityReroute(first, original, token, traceWork)
+                } else null
+                val proof = second ?: first
+                if (token()) return@withinWorkAllowance
+                token.charge(traceWork)
+                if (token()) return@withinWorkAllowance
+                val integers = center.ints.joinToString(",")
+                val reals = requireNotNull(center.exactReals).joinToString(",")
+                if (token()) return@withinWorkAllowance
+                val closed = if (second == null) first.closed.toString() else "${first.closed},${second.closed}"
+                val length = first.length + (second?.length ?: 0)
+                proof.sample.capacityRerouteWitness = true
+                rerouteProved = true
+                externalOffers["numericalRerouteCenterVersion"] = version
+                externalOffers["numericalReroutePathLength"] = length.toLong()
+                println("c % capacity-reroute version=$version cutoff=$cutoff center=$centerValue " +
+                    "candidate=${proof.value} closed=$closed path=$length " +
+                    "work=${funding.spent - before} bytes=${funding.allocated - bytes} " +
+                    "publish=$PUBLISH_CAPACITY_REROUTE pins=0 ints=$integers reals=$reals")
+                if (PUBLISH_CAPACITY_REROUTE) {
+                    callback(proof.sample, proof.value)
+                    observeExternalOffer(true, "RerouteEmitted")
                 }
-                externalOffers["numericalRerouteClosures"] = network.testedClosures.toLong()
-                externalOffers["numericalReroutePaths"] = network.foundPaths.toLong()
             }
         } catch (_: IncumbentCheckExhausted) {
             observeExternalOffer(true, "RerouteAllowanceSpent")
@@ -416,6 +411,58 @@ internal class LinearAuthorityInvocation(
             val allocationKey = "numericalRerouteAllocation"
             externalOffers[workKey] = (externalOffers[workKey] ?: 0L) + funding.spent - before
             externalOffers[allocationKey] = (externalOffers[allocationKey] ?: 0L) + funding.allocated - bytes
+        }
+    }
+
+    private data class RerouteWitness(val sample: Sample, val value: BigFraction, val closed: Int, val length: Int)
+
+    private fun checkedCapacityReroute(
+        network: LinearCapacityReroute,
+        cutoff: BigFraction,
+        original: (Sample, BigFraction, ExecutionControl) -> Boolean,
+        token: ExecutionControl,
+    ): RerouteWitness? {
+        var result: RerouteWitness? = null
+        try {
+            network.propose(funding, token) { candidate, closed, length ->
+                val improved = workingValue(candidate, false, token)
+                if (improved == null || improved >= cutoff || token() || !original(candidate, improved, token) || token()) {
+                    observeExternalOffer(true, "RerouteCandidateDeclined")
+                    false
+                } else {
+                    result = RerouteWitness(candidate, improved, closed, length)
+                    observeExternalOffer(true, "RerouteOriginalChecked")
+                    true
+                }
+            }
+        } finally {
+            val closures = "numericalRerouteClosures"
+            val paths = "numericalReroutePaths"
+            externalOffers[closures] = (externalOffers[closures] ?: 0L) + network.testedClosures
+            externalOffers[paths] = (externalOffers[paths] ?: 0L) + network.foundPaths
+        }
+        return result
+    }
+
+    private fun recenterCapacityReroute(
+        first: RerouteWitness,
+        original: (Sample, BigFraction, ExecutionControl) -> Boolean,
+        token: ExecutionControl,
+        traceWork: Long,
+    ): RerouteWitness? {
+        val remaining = funding.availableWork - traceWork - 8L
+        if (remaining <= 0L || token()) return null
+        return try {
+            funding.withinWorkAllowance(remaining) {
+                val network = LinearCapacityReroute.capture(context, first.sample, funding, token)
+                    ?: return@withinWorkAllowance null
+                checkedCapacityReroute(network, first.value, original, token)?.also {
+                    observeExternalOffer(true, "RerouteCompoundChecked")
+                }
+            }
+        } catch (_: IncumbentCheckExhausted) {
+            observeExternalOffer(true, "RerouteCompoundAllowanceSpent")
+            null
         }
     }
 
