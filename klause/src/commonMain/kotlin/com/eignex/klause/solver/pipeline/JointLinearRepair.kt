@@ -1019,6 +1019,8 @@ internal class JointLinearRepair(
                 accepted
             }
             stages["jointRepairLateMixedVisited"] = search.visited
+            stages["jointRepairLateMixedWorkingAttempts"] = search.workingAttempts
+            stages["jointRepairLateMixedWorkingChecked"] = search.workingChecked
         }
     }
 
