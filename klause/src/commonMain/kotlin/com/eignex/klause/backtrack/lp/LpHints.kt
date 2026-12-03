@@ -214,10 +214,10 @@ internal class LpHints(
         cancelled: () -> Boolean,
         downFirst: ((Int, Long) -> Boolean)? = null,
     ): VarRef? {
-        beginPassiveSelection()
+        if (automaticVariableOrder) selected(null) else beginPassiveSelection()
         if (!hasDirectionalScore()) return baseline.also { selected(null) }
         if (baseline == null) return selectVariable(null, null, cancelled)
-        if (automaticVariableOrder && !usesDownFirst(baseline, downFirst)) return baseline.also { selected(null) }
+        if (automaticVariableOrder && (baseline !is VarRef.IntVar || downFirst == null)) return baseline
         val point = passivePoint
         val state = passiveState
         val stamp = solveStamp
@@ -225,6 +225,7 @@ internal class LpHints(
             !cancelled() && passivePoint === point && passiveState === state &&
                 stamp == solveStamp && passivePointCurrent()
         }
+        if (automaticVariableOrder) observe("PASSIVE_VARIABLE_CHECK")
         charge(1L)
         val baselinePoint = value(baseline)
         val reference = referenceGain(baseline, baselinePoint)
@@ -232,6 +233,10 @@ internal class LpHints(
         if (!reference.isFinite()) {
             observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
             return baseline.also { selected(null) }
+        }
+        if (automaticVariableOrder) {
+            if (!usesDownFirst(baseline, downFirst, baselinePoint)) return baseline
+            charge(4L)
         }
         val minimumFirstGain = firstGainFloor(baseline, baselinePoint)
         if (!minimumFirstGain.isFinite()) return baseline.also { selected(null) }
@@ -254,9 +259,12 @@ internal class LpHints(
         else selectVariable(proposal, baseline, cancelled)
     }
 
-    private fun usesDownFirst(variable: VarRef, downFirst: ((Int, Long) -> Boolean)?): Boolean {
+    private fun usesDownFirst(
+        variable: VarRef,
+        downFirst: ((Int, Long) -> Boolean)?,
+        point: Double = value(variable),
+    ): Boolean {
         if (variable !is VarRef.IntVar || downFirst == null) return false
-        val point = value(variable)
         if (!point.isFinite()) return false
         charge(2L)
         val supported = downFirst(variable.varId, floor(point).toLong())
