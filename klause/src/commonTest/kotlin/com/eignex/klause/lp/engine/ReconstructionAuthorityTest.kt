@@ -9,6 +9,24 @@ import kotlin.test.assertNotNull
 
 class ReconstructionAuthorityTest {
     @Test
+    fun `retained signed unit columns should preserve exact admission charges`() {
+        val model = LpBuilder().apply {
+            addVar(0L, 5L)
+            addVar(0L, 5L)
+            addVar(0L, 5L)
+            addRow(intArrayOf(0, 1, 2), longArrayOf(1L, -1L, 3L), Relation.LE, 3L)
+        }.build(Sense.MINIMIZE)
+        val source = assertNotNull(model.authoritativeModel())
+        val firstMeter = ReconstructionMeter()
+        val secondMeter = ReconstructionMeter()
+
+        ReconstructionAuthority(LpExactState(source), firstMeter)
+        ReconstructionAuthority(LpExactState(source.copy()), secondMeter)
+
+        assertEquals(firstMeter.snapshot(null), secondMeter.snapshot(null))
+    }
+
+    @Test
     fun `repeated matrix captures should preserve every admission charge`() {
         val source = assertNotNull(LpBuilder().apply {
             addVar(0L, 5L)

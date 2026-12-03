@@ -191,6 +191,17 @@ internal class ReconstructionMeter(
         return value
     }
 
+    fun tryAdmitSignedUnitEntries(count: Int): Boolean {
+        // An entry spends one storage step and two one-bit integer admissions. Stay in the current poll window.
+        val units = count * 5L
+        val bytes = count * (32L + 2L * 33L)
+        if (units > admittedUntil - work || bytes > limits.maxAllocation - allocation) return false
+        work += units
+        allocation += bytes
+        if (count != 0) maxBits = maxOf(maxBits, 1)
+        return true
+    }
+
     fun fixed(value: Frac128): Frac128 {
         val low = if (value.nHi < 0L) 0uL - value.nLo.toULong() else value.nLo.toULong()
         val high = if (value.nHi <
@@ -281,23 +292,36 @@ internal class ReconstructionAuthority private constructor(
             meter.storage(32L)
             meter.fraction(value)
         }
-        val retained = source?.reconstructionColumns()
-        matrix = if (retained == null) {
-            List(size) { j ->
+        val retained = source?.reconstructionCapture()
+        if (retained == null) {
+            val signedUnitColumns = source?.let { BooleanArray(size) }
+            matrix = List(size) { j ->
                 meter.step()
                 val column = ArrayList<Pair<Int, BigFraction>>()
+                var signedUnits = source != null
                 forEachColumn(j) { row, value ->
                     admit(value)
+                    signedUnits = signedUnits && (value == BigFraction.ONE || value == BigFraction.MINUS_ONE)
                     column += row to value
                 }
+                signedUnitColumns?.set(j, signedUnits)
                 column.toList()
-            }.also { source?.retainReconstructionColumns(it) }
-        } else {
-            for (column in retained) {
-                meter.step()
-                for ((_, value) in column) admit(value)
             }
-            retained
+            if (signedUnitColumns != null) {
+                checkNotNull(source).retainReconstructionCapture(ReconstructionMatrix(matrix, signedUnitColumns))
+            }
+        } else {
+            matrix = retained.columns
+            for ((j, column) in matrix.withIndex()) {
+                meter.step()
+                if (retained.signedUnits(j) && column.size <= meter.limits.maxEntries - entries &&
+                    meter.tryAdmitSignedUnitEntries(column.size)
+                ) {
+                    entries += column.size
+                } else {
+                    for ((_, value) in column) admit(value)
+                }
+            }
         }
         var openStructuralBounds = false
         bounds = List(size) { j ->

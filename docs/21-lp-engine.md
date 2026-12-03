@@ -283,8 +283,10 @@ reuses converted coordinates where the source origin is zero. The complete input
 is admitted before these shortcuts.
 Reconstruction shares a complete immutable coefficient capture across models with
 the same owned matrix. Each invocation repeats input, scalar, work and allocation
-admission; bounds, premises, right-hand sides and objective values are read from
-the current model. A changed matrix has a separate capture.
+admission. Captured signed-unit columns can charge their entries together within
+the current cancellation window when the remaining limits admit the whole column.
+Bounds, premises, right-hand sides and objective values are read from the current
+model. A changed matrix has a separate capture.
 
 ### Safe objective bounds
 
