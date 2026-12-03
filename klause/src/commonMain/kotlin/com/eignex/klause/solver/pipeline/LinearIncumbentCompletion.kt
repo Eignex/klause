@@ -35,6 +35,22 @@ internal class LinearIncumbentCompletion(
     private val shared: LinearIncumbentSharing? = null,
     private val observe: (String, Long) -> Unit,
 ) : AutoCloseable {
+    sealed interface CheckedOffer {
+        val sample: Sample
+        fun certifies(source: SourceProofContext,
+            check: (Sample, BigFraction, ExecutionControl) -> Boolean): Boolean
+    }
+
+    private class CheckedSourceOffer(
+        private val source: SourceProofContext,
+        override val sample: Sample,
+        private val original: (Sample, BigFraction, ExecutionControl) -> Boolean,
+    ) : CheckedOffer {
+        override fun certifies(source: SourceProofContext,
+            check: (Sample, BigFraction, ExecutionControl) -> Boolean): Boolean =
+            this.source === source && original === check
+    }
+
     private class Attempt(val key: LinearIncumbentSharing.Key) {
         var query: LinearAuthorityQuery? = null
         var point: List<BigFraction>? = null
@@ -49,6 +65,7 @@ internal class LinearIncumbentCompletion(
     // Entries are never evicted: exhausting retention cannot renew a failed attempt.
     private val attempts = ArrayList<Attempt>()
     private var exactCheck: ExactCheck? = null
+    private var receivingOffer: CheckedOffer? = null
     private var closed = false
 
     fun complete(source: SourceProofContext, seed: Sample, cancellation: ExecutionControl): Sample? {
@@ -58,6 +75,28 @@ internal class LinearIncumbentCompletion(
         } finally {
             observe("Nanos", started.elapsedNow().inWholeNanoseconds)
         }
+    }
+
+    fun completeForReceiving(source: SourceProofContext, seed: Sample, cancellation: ExecutionControl,
+        receivingOpen: () -> Boolean, onChecked: (CheckedOffer) -> Unit): Sample? {
+        val sample = complete(source, seed, cancellation) ?: return null
+        val original = originalCheck ?: return sample
+        if (!receivingOpen()) return sample
+        val previous = receivingOffer
+        if (previous?.sample === sample && previous.certifies(source, original)) {
+            onChecked(previous)
+        } else {
+            val funding = budget.funding ?: return sample
+            if (funding.availableWork > 1L && funding.reserveAllocation(64L)) {
+                budget.observe(preparation = 1L)
+                observe("ReceivingReceiptWork", 1L)
+                observe("ReceivingReceiptAllocation", 64L)
+                val receipt = CheckedSourceOffer(source, sample, original)
+                receivingOffer = receipt
+                onChecked(receipt)
+            }
+        }
+        return sample
     }
 
     private fun completeSeed(source: SourceProofContext, seed: Sample, cancellation: ExecutionControl): Sample? {
@@ -331,6 +370,7 @@ internal class LinearIncumbentCompletion(
     override fun close() {
         if (closed) return
         closed = true
+        receivingOffer = null
         val resources = SearchInvocationResources()
         for (attempt in attempts) attempt.residual?.let(resources::own)
         try {

@@ -64,7 +64,6 @@ internal class JointMixedResidual private constructor(
     class ReceivingSearch(
         private val model: JointMixedResidual,
         private val scope: SourceProofContext,
-        private val center: Sample,
         private val bits: Long,
         private val cutoff: BigFraction,
         private val threshold: Long,
@@ -77,7 +76,6 @@ internal class JointMixedResidual private constructor(
         private val positions = IntArray(4)
         private val verifier = SourceEvidenceVerifier(scope.withRationalWitnessAuthority())
         private var radius = 1
-        private var checkedCenter = false
         private var candidate = 0L
         private var estimate = 0L
         var visited = 0L
@@ -105,11 +103,7 @@ internal class JointMixedResidual private constructor(
                 return verifier.verify(witness, stop) == SourceEvidenceCheck.Checked &&
                     originalCheck(sample, value, stop) && !stop()
             }
-            if (!checkedCenter && !stop()) {
-                checkedCenter = verifies(center, cutoff)
-                if (!checkedCenter && !stop()) done = true
-            }
-            while (checkedCenter && !done && !stop()) {
+            while (!done && !stop()) {
                 if (candidate != 0L) {
                     val price = 1L + model.rows.size.toLong() * (2L + model.columns) + model.reals
                     val bytes = 256L + 64L * (model.columns + model.reals)
@@ -168,10 +162,14 @@ internal class JointMixedResidual private constructor(
             override val accounting = WorkMeter { units -> budget.observe(boundCertification = units) }
         }
 
-        fun startReceiving(source: SourceProofContext, condition: ExactNeighborhoodCondition, center: Sample,
-            cutoff: BigFraction, budget: SourceLpBudget, cancellation: ExecutionControl): ReceivingSearch? {
+        fun startReceiving(source: SourceProofContext, condition: ExactNeighborhoodCondition,
+            offer: LinearIncumbentCompletion.CheckedOffer, cutoff: BigFraction, budget: SourceLpBudget,
+            cancellation: ExecutionControl,
+            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): ReceivingSearch? {
             val threshold = whole(cutoff) ?: return null
-            if (condition.bools.isNotEmpty() || condition.lower != condition.upper) return null
+            if (!offer.certifies(source, originalCheck) || condition.bools.isNotEmpty() ||
+                condition.lower != condition.upper) return null
+            val center = offer.sample
             val stop = metered(budget, cancellation)
             val funding = checkNotNull(budget.funding)
             val model = prepare(source, center, budget, stop) ?: return null
@@ -187,6 +185,7 @@ internal class JointMixedResidual private constructor(
                 else -> return null
             }
             val pins = linkedMapOf<SourceCoordinate, BigFraction>()
+            // The projection has only unconditional premises, so exact pin membership narrows the checked offer.
             for ((id, value) in condition.lower) {
                 if (id !in 0 until model.columns || value != BigFraction.ofLong((bits ushr id) and 1L)) return null
                 pins[integer(id)] = value
@@ -196,7 +195,7 @@ internal class JointMixedResidual private constructor(
             if (movable.isEmpty() || origin.maxOf(::abs) != threshold || stop()) return null
             val order = model.rows.indices.sortedByDescending { abs(origin[it]) }
             val scoped = source.atScope(source.scope.copy(condition = source.scope.condition.copy(lower = pins, upper = pins)))
-            return ReceivingSearch(model, scoped, center, bits, cutoff, threshold, movable, origin, order, budget)
+            return ReceivingSearch(model, scoped, bits, cutoff, threshold, movable, origin, order, budget)
         }
 
         fun hasRequiredShape(source: SourceProofContext, center: Sample): Boolean {
