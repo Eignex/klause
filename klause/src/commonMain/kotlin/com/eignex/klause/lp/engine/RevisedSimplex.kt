@@ -94,6 +94,7 @@ internal class RevisedSimplex(
     LpDirectionalValueSolver {
     private var activeSolve: LpSolveCursor<FloatLpResult?>? = null
     private var solveStarted = false
+    private var preparedCrashAttempted = false
     override val currentWork: Long get() = work.ops
     internal val lastDevexWeightCorrections: Int get() = observations.lastDevexWeightCorrections
     internal val lastHarrisMinistepSelections: Int get() = observations.lastHarrisMinistepSelections
@@ -1601,6 +1602,14 @@ internal class RevisedSimplex(
         }
         var kept = reuse && basisLifecycle.kept && basisLifecycle.factorized
         basisLifecycle.kept = false
+        if (reset && kept && warm == null && enforced == null && !preparedCrashAttempted &&
+            solveControl.strictProbeWorkLimit == 0L && model.exactState != null && basicValueCache.model == null &&
+            objectiveCostColumn() in 0 until n && basicVar.indices.all { basicVar[it] == model.slackCol(it) }
+        ) {
+            preparedCrashAttempted = true
+            kept = tryPreparedCrashStart(progress)
+            if (!resourcesRemain(progress) || repairStop != null) return null
+        }
         // A kept factorization implies the basis it factorizes is still seated, so that is the warmest
         // start there is; a warm basis alone still pays for a factorization.
         observations.warmStarted = if (reset) kept else observations.warmStarted || kept
@@ -1719,6 +1728,24 @@ internal class RevisedSimplex(
                 checkNotNull(dualPhase.termination), if (dualPhase.publishStoppedBound) boundOnly(beta) else null,
             )
         }
+    }
+
+    private fun tryPreparedCrashStart(progress: SolveProgress): Boolean {
+        val ceiling = solveControl.effectiveWorkLimit
+        val offered = if (ceiling <= 0L) 100_000L else minOf(100_000L, (ceiling - work.ops) / 8L)
+        if (offered <= 0L) return true
+        val attempt = triangularCrashBasis(model, cancellation, offered)
+        work.add(attempt.metrics.workOps)
+        val basis = attempt.basis ?: return true
+        if (!resourcesRemain(progress)) return true
+        val captureEligible = basisCaptureEligible
+        if (!tryWarmStart(basis)) {
+            basisCaptureEligible = captureEligible
+            return true
+        }
+        if (refactorize(LpRefactorReason.WARM_START) != SimplexBasisRefactor.FAILED) return true
+        basisCaptureEligible = captureEligible
+        return false
     }
 
     @Suppress("ReturnCount")
