@@ -247,6 +247,20 @@ internal class LpDirectionalHistory(
         return maxOf(history.down.latest, history.down.previous) * (value - floor(value))
     }
 
+    fun reachesCutoff(gain: Double, cutoff: Double): Boolean = gain >= cutoff - objective
+
+    fun firstGainWithDeferredCoverage(variable: VarRef, value: Double, cutoff: Double): Double {
+        val gap = cutoff - objective
+        if (variable !is VarRef.IntVar || !gap.isFinite() || gap <= 0.0) return Double.NaN
+        val history = reliable(variable, value) ?: return Double.NaN
+        charge(5L)
+        val fraction = value - floor(value)
+        val deferredGain = history.up.gain * (1.0 - fraction)
+        if (!deferredGain.isFinite() || deferredGain < gap) return Double.NaN
+        val firstGain = history.down.gain * fraction
+        return firstGain.takeIf { it.isFinite() && it > 0.0 } ?: Double.NaN
+    }
+
     fun deferredGain(
         variable: VarRef,
         value: Double,
@@ -267,10 +281,6 @@ internal class LpDirectionalHistory(
         val rate = if (upper) maxOf(history.up.latest, history.up.previous) else history.up.gain
         val gain = rate * (1.0 - fraction)
         if (!gain.isFinite() || (gain == 0.0 && rate != 0.0)) return Double.NaN
-        if (upper && gain >= gap) {
-            observe("PASSIVE_VARIABLE_REFERENCE_DEFERRED_CUTOFF")
-            return Double.NaN
-        }
         if (!upper) {
             charge(2L)
             val firstLower = history.down.gain * fraction

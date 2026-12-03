@@ -257,6 +257,31 @@ class LpHintsTest {
 
     @Test
     fun `automatic variable advice preserves first gain and improves the deferred gain`() {
+        val baseline = VarRef.IntVar(0)
+        val proposal = VarRef.IntVar(1)
+        assertAutomaticVariableAdvice(listOf(
+            Triple(doubleArrayOf(2.25, 3.25), 10.0, baseline),
+            Triple(doubleArrayOf(2.25, 3.125), 10.0, proposal),
+            Triple(doubleArrayOf(2.25, 3.125), 96.75, proposal),
+            Triple(doubleArrayOf(2.25, 3.0625), 96.625, baseline),
+            Triple(doubleArrayOf(2.25, 3.140625), 96.8125, baseline),
+            Triple(doubleArrayOf(2.125, 3.0625), 96.625, baseline),
+        ))
+    }
+
+    @Test
+    fun `automatic variable advice improves first gain when both deferred children reach the cutoff`() {
+        val baseline = VarRef.IntVar(0)
+        val proposal = VarRef.IntVar(1)
+        assertAutomaticVariableAdvice(listOf(
+            Triple(doubleArrayOf(2.125, 3.125), 96.75, proposal),
+            Triple(doubleArrayOf(2.125, 3.140625), 96.84375, proposal),
+            Triple(doubleArrayOf(2.125, 3.140625), 96.75, baseline),
+            Triple(doubleArrayOf(2.125, 3.0625), 96.75, baseline),
+        ))
+    }
+
+    private fun assertAutomaticVariableAdvice(cases: List<Triple<DoubleArray, Double, VarRef.IntVar>>) {
         val builder = LpBuilder()
         repeat(2) { builder.addVar(0, 10, cost = 1L) }
         val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
@@ -289,14 +314,6 @@ class LpHintsTest {
             }
         }
 
-        val cases = listOf(
-            Triple(doubleArrayOf(2.25, 3.25), 10.0, baseline),
-            Triple(doubleArrayOf(2.25, 3.125), 10.0, proposal),
-            Triple(doubleArrayOf(2.25, 3.125), 96.75, proposal),
-            Triple(doubleArrayOf(2.25, 3.0625), 96.625, baseline),
-            Triple(doubleArrayOf(2.25, 3.140625), 96.8125, baseline),
-            Triple(doubleArrayOf(2.125, 3.0625), 96.625, baseline),
-        )
         for ((point, objective, expected) in cases) {
             hints.beginNode(0, 100.0)
             hints.record(relaxation, point, DoubleArray(0))

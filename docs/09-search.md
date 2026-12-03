@@ -391,14 +391,15 @@ Each observation ages separately.
 Replacing the ordinary LP variable requires reliable history for that reference
 as well, including measured zero gains, and a strictly greater predicted gain.
 The automatic finite variable policy compares adjacent integer splits with a current
-incumbent and the lower child first. Pooled replay takes precedence. For each split,
-the upper estimate for the first child's gain must remain below the incumbent gap.
-The proposed first child's lower estimate must meet the ordinary first child's
-upper estimate within relative numerical tolerance.
-The ordinary deferred child's upper estimate must stay below the gap. The proposed
-deferred child's lower estimate must exceed that upper estimate. Each estimate
-scales recent normalized gains by the current fractional movement. The chosen
-split remains exhaustive.
+incumbent and the lower child first. Pooled replay takes precedence. The ordinary
+first child's upper gain estimate must stay below the incumbent gap. When the
+ordinary deferred child's upper estimate also stays below the gap, the proposal
+must improve that estimate without weakening the first child or reaching the gap
+with its first child's upper estimate. When the ordinary
+deferred estimate reaches the gap, the proposed deferred child's lower estimate
+must reach it and the proposed first child's lower estimate must exceed the
+ordinary first child's upper estimate. Each estimate scales recent normalized
+gains by the current fractional movement. The chosen split remains exhaustive.
 The scope retains the most recent oldest-sample stamp of any variable with reliable positive gains
 and skips history lookups until such a variable has been observed, or after all
 such observations have aged out. Samples from different variables cannot open that
