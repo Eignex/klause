@@ -66,7 +66,7 @@ internal class ExactNeighborhood(
         ExactNeighborhoodCondition, ExecutionControl) -> Unit)? = null,
     private val continuePausedCompletion: () -> Boolean = { false },
     private val completeWithinWork:
-        ((ExactNeighborhoodCondition, ExecutionControl, () -> Long) -> ExactNeighborhoodResult)? = null,
+    ((ExactNeighborhoodCondition, ExecutionControl, () -> Long) -> ExactNeighborhoodResult)? = null,
 ) : AutoCloseable {
     init {
         require(rootCoordinateCount in 0..centers.size)

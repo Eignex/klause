@@ -971,9 +971,8 @@ internal class JointLinearRepair(
         mixedResidualEnabled = true
     }
 
-    private fun receivingWindowOpen(): Boolean {
-        return receivingShape != false && sourceIntegers == null && !stop() && !funding.paused
-    }
+    private fun receivingWindowOpen(): Boolean =
+        receivingShape != false && sourceIntegers == null && !stop() && !funding.paused
 
     private fun advanceReceivingOffer(outer: ExecutionControl, allowance: Long): JointMixedResidual.Result? {
         val receipt = receivingReceipt ?: return null
