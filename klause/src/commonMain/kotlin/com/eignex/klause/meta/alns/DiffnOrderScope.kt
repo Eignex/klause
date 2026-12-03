@@ -68,6 +68,7 @@ internal object DiffnOrderScope {
     }
 
     private data class Anchor(val axis: Int, val origin: Int, val incoming: Boolean, val pressure: Double)
+    private data class LinkedComponent(val origins: Set<Int>, val primarySpan: Long)
 
     // Null steps let the caller meter the source scan, graph traversal and pin construction separately
     // from the retained search. All original disjunctions and their booleans remain available to repair.
@@ -161,14 +162,15 @@ internal object DiffnOrderScope {
                         val expanded = LinkedHashSet(block)
                         for (box in rectangles) {
                             yield(null)
-                            if (box.side(1 - anchor.axis).origin in perpendicular) {
+                            if (box.side(1 - anchor.axis).origin in perpendicular.origins) {
                                 expanded.add(box.side(anchor.axis).origin)
                             }
                         }
                         if (expanded.size > block.size) {
                             val fixed = scopePins(rectangles, expanded, anchor.axis, center, keepOrthogonal = false)
                             val scope = if (fixed.isEmpty) {
-                                fixed.withTightenedMax(span.dimension, span.length(center) - 1L)
+                                val minimum = problem.rootIntDomain(span.dimension).min
+                                fixed.withTightenedMax(span.dimension, maxOf(perpendicular.primarySpan, minimum))
                             } else fixed
                             if (expandedProposals.add(scope)) yield(scope)
                         }
@@ -224,17 +226,20 @@ internal object DiffnOrderScope {
         axis: Int,
         largest: Box,
         center: Sample,
-    ): Set<Int>? {
+    ): LinkedComponent? {
         val span = largest.side(axis)
         if (span.origin in block) return null
         val length = span.length(center)
         val otherAxis = 1 - axis
         val targets = HashSet<Int>()
+        var primarySpan = Long.MIN_VALUE
         for (box in rectangles) {
             yield(null)
             val along = box.side(axis)
             if (along.origin !in block) continue
-            if (along.length(center) >= length) return null
+            val size = along.length(center)
+            if (size >= length) return null
+            primarySpan = maxOf(primarySpan, size)
             targets.add(box.side(otherAxis).origin)
         }
 
@@ -254,7 +259,7 @@ internal object DiffnOrderScope {
                 }
             }
         }
-        return seen.takeIf { linked }
+        return if (linked) LinkedComponent(seen, primarySpan) else null
     }
 
     private fun side(origin: Int, variables: IntArray?, sizes: LongArray, index: Int): Side =
