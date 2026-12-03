@@ -46,12 +46,7 @@ internal fun PropagationSession.sharedBooleanPremise(
     sourceIntId: (Int) -> Int,
     rootLevel: Int,
 ): SearchAtomPremise? = explanationState.reasonOf(explanationState.boolAntecedents[variable])?.let { antecedents ->
-    explanationState.sharedPremise(
-        IntArray(antecedents.size) { antecedents[it] xor 1 },
-        context,
-        sourceIntId,
-        rootLevel,
-    )
+    explanationState.sharedPremise(antecedents, context, sourceIntId, rootLevel)
 }
 
 private fun PropagationState.sharedBoundPremise(
@@ -65,8 +60,7 @@ private fun PropagationState.sharedBoundPremise(
     if (runCancelled) return SearchAtomPremise.Unavailable
     if (endpointLevel(variable, upper) <= rootLevel) return SearchAtomPremise.All(emptyList())
     endpointReason(variable, upper)?.let { antecedents ->
-        return sharedPremise(IntArray(antecedents.size) { antecedents[it] xor 1 }, context, sourceIntId, rootLevel,
-            memo)
+        return sharedPremise(antecedents, context, sourceIntId, rootLevel, memo)
     }
     if (runCancelled) return SearchAtomPremise.Unavailable
     val domain = intDomains[variable]
@@ -79,9 +73,10 @@ private fun PropagationState.sharedBoundPremise(
     return context.sharedIntegerPremise(decision)
 }
 
-// Freeze the native graph while the producing fixpoint is live. Later endpoint moves must not replace its proof.
+// Freeze the native graph while the producing fixpoint is live. Each frame borrows its clause literals
+// until the walk ends. The asserted premise is the complement of the corresponding false clause literal.
 private fun PropagationState.sharedPremise(
-    asserted: IntArray,
+    reason: IntArray,
     context: SearchContext,
     sourceIntId: (Int) -> Int,
     rootLevel: Int,
@@ -97,8 +92,8 @@ private fun PropagationState.sharedPremise(
     }
     val pendingLiterals = IntArrayList(4)
     val pendingChildren = ArrayList<IntArray?>(4)
-    for (literal in asserted) {
-        pendingLiterals.add(literal)
+    for (literal in reason) {
+        pendingLiterals.add(literal xor 1)
         pendingChildren.add(null)
     }
     var remaining = SHARED_PREMISE_VISIT_LIMIT
@@ -112,9 +107,9 @@ private fun PropagationState.sharedPremise(
         val children = pendingChildren.removeAt(index)
         if (proofs?.containsKey(literal) == true) continue
         if (children != null) {
-            val leaves = children.map { proofOf(it) ?: return SearchAtomPremise.Unavailable }
+            val leaves = children.map { proofOf(it xor 1) ?: return SearchAtomPremise.Unavailable }
             val premise = SearchAtomPremise.All(leaves)
-            remember(literal, premise, memo != null && children.all { memo.containsKey(it) })
+            remember(literal, premise, memo != null && children.all { memo.containsKey(it xor 1) })
             visiting?.remove(literal)
             continue
         }
@@ -145,15 +140,14 @@ private fun PropagationState.sharedPremise(
         }
         val active = visiting ?: IntHashSet().also { visiting = it }
         if (!active.add(literal)) return SearchAtomPremise.Unavailable
-        val next = IntArray(antecedents.size) { antecedents[it] xor 1 }
         pendingLiterals.add(literal)
-        pendingChildren.add(next)
-        for (child in next) {
-            pendingLiterals.add(child)
+        pendingChildren.add(antecedents)
+        for (child in antecedents) {
+            pendingLiterals.add(child xor 1)
             pendingChildren.add(null)
         }
     }
-    return SearchAtomPremise.All(asserted.map { proofOf(it) ?: return SearchAtomPremise.Unavailable })
+    return SearchAtomPremise.All(reason.map { proofOf(it xor 1) ?: return SearchAtomPremise.Unavailable })
 }
 
 private fun MutableIntObjectMap<SearchAtomPremise>.retain(literal: Int, premise: SearchAtomPremise): Boolean {
