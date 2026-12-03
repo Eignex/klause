@@ -213,7 +213,7 @@ internal class JointRepairNeighborhood private constructor(
 
     fun binaryNeighborhood(hint: LinearRepairGuidance.Hint?, centers: List<BigFraction>, bounds: IntBounds,
         bools: BooleanArray, cutoff: BigFraction?, budget: SourceLpBudget,
-        token: ExecutionControl): ExactNeighborhoodCondition? {
+        token: ExecutionControl, recordSelection: Boolean = true): ExactNeighborhoodCondition? {
         if (inputs != null || hint == null || cutoff == null || integers !in 2..4096 ||
             centers.size < integers || token()) return null
         val pins = linkedMapOf<Int, BigFraction>()
@@ -228,7 +228,7 @@ internal class JointRepairNeighborhood private constructor(
         }
         if (token() || pins.size == integers ||
             !payRefutation(budget, token, integers.toLong(), 256L * integers)) return null
-        selectedIntegers += integers - pins.size
+        if (recordSelection) selectedIntegers += integers - pins.size
         // Incumbent ones stay free so a repair can exchange them for several entering variables.
         return ExactNeighborhoodCondition(bools.indices.associateWith { bools[it] }, pins, pins, cutoff)
     }

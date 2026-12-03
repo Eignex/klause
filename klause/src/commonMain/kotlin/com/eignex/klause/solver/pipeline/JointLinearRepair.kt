@@ -74,6 +74,10 @@ internal class JointLinearRepair(
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private class CheckedCenter(val sample: Sample, val value: BigFraction?)
     private class CheckedProposal(val condition: ExactNeighborhoodCondition, val sample: Sample)
+    private class ReceivingOffer(val sample: Sample, val value: BigFraction) {
+        var windows = 0
+        var search: JointMixedResidual.ReceivingSearch? = null
+    }
 
     private val sourceIntegers = sourceIntegers?.copyOf()
     private val stop = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -109,6 +113,11 @@ internal class JointLinearRepair(
     private var mixedResidualEnabled = false
     private var mixedResidualAttempted = false
     private var mixedStructuralAttempted = false
+    private var receivingControl: ExecutionControl? = null
+    private var receivingOffer: ReceivingOffer? = null
+    private var receivingAdvanced = false
+    private var receivingResult: JointMixedResidual.Result? = null
+    private var receivingShape: Boolean? = null
     private var relaxationProposal: ExactNeighborhoodCondition? = null
     private var retainedProposal: ExactNeighborhoodCondition? = null
     private var publishedQueryIncumbent: Sample? = null
@@ -199,7 +208,8 @@ internal class JointLinearRepair(
             phase, raw, completed, cutoff, candidate, disposition))
     }
 
-    private fun externalIncumbent(cutoff: BigFraction? = pending?.cutoff, allowEqual: Boolean = false): Sample? {
+    private fun externalIncumbent(cutoff: BigFraction? = pending?.cutoff, allowEqual: Boolean = false,
+        receiving: Boolean = false): Sample? {
         val offered = external() ?: return null
         val raw = if (completion != null && offered.exactReals != null && cutoff != null)
             objectiveValue(offered) else comparisonValue(offered)
@@ -210,6 +220,7 @@ internal class JointLinearRepair(
         }
         val completed = if (completion != null)
             completion.complete(source, offered, stop) else offered
+        if (receiving && completed != null && cutoff != null) advanceReceivingOffer(completed, cutoff)
         compare("external", if (completed == null) "completion-unavailable" else "available",
             raw = raw, completed = completed?.let(::comparisonValue), cutoff = cutoff)
         return completed
@@ -641,7 +652,7 @@ internal class JointLinearRepair(
                 params.copy(sourceIncumbentCompletion = false, sourceRefutationCenterStep = false),
                 external = {
                     (if (seed != null && query?.hasIncumbent != true) seed
-                    else externalIncumbent() ?: seed ?: anchor).also { sample ->
+                    else externalIncumbent(receiving = true) ?: seed ?: anchor).also { sample ->
                         if (sample != null) {
                             querySawExternal = true
                             refutedConditions.clear()
@@ -665,12 +676,34 @@ internal class JointLinearRepair(
         val active = requireNotNull(query)
         val millis = cancellation.deadline()?.let { (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds }
             ?.coerceIn(1, QUERY_SLICE_MILLIS) ?: QUERY_SLICE_MILLIS
-        val result = active.runSlice(ExecutionControl.Never, millis, QUERY_SLICE_WORK) { _, _ -> }
+        receivingControl = cancellation.takeIf { mixedResidualEnabled }
+        receivingAdvanced = false
+        val result = try {
+            active.runSlice(ExecutionControl.Never, millis, QUERY_SLICE_WORK) { _, _ -> }
+        } finally {
+            receivingControl = null
+        }
         val snapshot = result ?: active.snapshot(TerminationReason.BudgetExhausted)
         val imported = completion != null && active.incumbentIsImported
         if (imported && snapshot.incumbent != null) observe("jointRepairImportedPointWithheld")
         val sample = snapshot.incumbent?.takeUnless { imported || it === publishedQueryIncumbent }?.takeIf {
             condition.cutoff == null || requireNotNull(objective).evaluateExact(it) < condition.cutoff
+        }
+        val received = receivingResult
+        receivingResult = null
+        if (received != null && !stop() && !(publicationLifetime ?: cancellation)()) {
+            val candidate = requireNotNull(received.sample)
+            val value = requireNotNull(received.value)
+            if (sample == null || value < requireNotNull(objective).evaluateExact(sample)) {
+                observe("jointRepairLateMixedPublished")
+                observe("jointRepairCheckedIncumbents")
+                compare("discovery", "checked-late-mixed", cutoff = receivingOffer?.value, candidate = value)
+                retire()
+                anchor = candidate
+                selection?.clearRefutation()
+                refutedConditions.clear()
+                return JointRepairAttempt(ExactNeighborhoodResult.Witness(candidate), feasiblePoint = candidate)
+            }
         }
         if (sample != null) {
             val evidence = SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
@@ -916,6 +949,82 @@ internal class JointLinearRepair(
         mixedResidualEnabled = true
     }
 
+    private fun advanceReceivingOffer(sample: Sample, oldCutoff: BigFraction) {
+        val outer = receivingControl ?: return
+        val inner = query?.receivingSliceDeadline ?: return
+        val originalCheck = incumbentCompletionCheck ?: return
+        if (receivingAdvanced || receivingResult != null || receivingShape == false ||
+            completion == null || sourceIntegers != null ||
+            sample.exactReals == null || inner.hasPassedNow() || outer() || stop() || funding.paused) return
+        val limit = outer.deadline()?.let { minOf(it, inner) } ?: inner
+        val token = object : ExecutionControl() {
+            override fun isCancelled() = limit.hasPassedNow() || outer() || stop()
+            override fun deadline() = limit
+        }
+        val ingressWork = funding.spent
+        val ingressBytes = funding.allocated
+        try {
+            advanceReceivingOffer(sample, oldCutoff, token, originalCheck)
+        } finally {
+            val work = "jointRepairLateMixedWork"
+            val bytes = "jointRepairLateMixedAllocation"
+            stages[work] = combine(work, stages[work] ?: 0L, funding.spent - ingressWork)
+            stages[bytes] = combine(bytes, stages[bytes] ?: 0L, funding.allocated - ingressBytes)
+        }
+    }
+
+    private fun advanceReceivingOffer(sample: Sample, oldCutoff: BigFraction, token: ExecutionControl,
+        originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean) {
+        val previous = receivingOffer
+        val offer = if (previous?.sample === sample) previous else {
+            val hint = repairGuidance ?: return
+            if (hint.findCapacity(source)?.hasLinks == true) return
+            if (receivingShape == null) {
+                if (funding.availableWork <= 8L) return
+                budget.observe(preparation = 8L)
+                receivingShape = JointMixedResidual.hasRequiredShape(source, sample)
+            }
+            if (receivingShape != true) return
+            val value = objectiveValue(sample) ?: return
+            if (token() || value >= oldCutoff || previous?.let { it.value <= value } == true) return
+            ReceivingOffer(sample, value).also { receivingOffer = it }
+        }
+        if (offer.windows >= RECEIVING_MIXED_WINDOWS || offer.search?.done == true) return
+        receivingAdvanced = true
+        offer.windows++
+        observe("jointRepairLateMixedWindows")
+        val search = offer.search ?: startReceivingOffer(offer, token).also { offer.search = it }
+        if (search != null) {
+            receivingResult = search.advance(token) { candidate, value, checking ->
+                val before = funding.spent
+                val accepted = originalCheck(candidate, value, checking)
+                val key = "jointRepairLateMixedOriginalWork"
+                stages[key] = combine(key, stages[key] ?: 0L, funding.spent - before)
+                observe(if (accepted) "jointRepairLateMixedOriginalChecked" else "jointRepairLateMixedOriginalDeclined")
+                accepted
+            }
+            stages["jointRepairLateMixedVisited"] = search.visited
+        }
+    }
+
+    private fun startReceivingOffer(offer: ReceivingOffer, token: ExecutionControl): JointMixedResidual.ReceivingSearch? {
+        val hint = repairGuidance?.find(source) ?: return null
+        val neighborhood = selection ?: return null
+        val work = 1L + 16L * model.numIntVars
+        if (token() || funding.availableWork <= work || !funding.reserveAllocation(64L + 48L * model.numIntVars)) {
+            return null
+        }
+        budget.observe(preparation = work)
+        val center = List(model.numIntVars) { id -> BigFraction.of(offer.sample.exactIntValue(id), BIG_ONE) }
+        val region = neighborhood.binaryNeighborhood(hint, center, model.intBounds, offer.sample.bools, offer.value,
+            budget, token, recordSelection = false) ?: return null
+        val search = JointMixedResidual.startReceiving(source, region, offer.sample, offer.value, budget, token)
+        if (search != null) observe("jointRepairLateMixedOpened")
+        compare("mixed-receiver", if (search == null) "unavailable" else "opened pins=${region.lower.keys.joinToString(",")}",
+            completed = offer.value, cutoff = offer.value)
+        return search
+    }
+
     private fun advanceMixedResidual(
         condition: ExactNeighborhoodCondition,
         cancellation: ExecutionControl,
@@ -1041,6 +1150,8 @@ internal class JointLinearRepair(
 
     private fun retire() {
         closeRankedProbe()
+        receivingOffer = null
+        receivingResult = null
         val observations = queryObservations(authority.cutObservations().keys)
         for ((key, value) in observations) stages[key] = combine(key, stages[key] ?: 0, value)
         val active = query
@@ -1093,6 +1204,7 @@ internal class JointLinearRepair(
 
 private const val QUERY_SLICE_MILLIS = 10L
 private const val QUERY_SLICE_WORK = 64L
+private const val RECEIVING_MIXED_WINDOWS = 4
 private const val MAX_REFUTED_CONDITIONS = 4
 private const val MAX_REFUTATION_ENTRIES = 4096
 private const val MAX_REFUTATION_SCALAR_BITS = 4096
