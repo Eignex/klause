@@ -142,9 +142,10 @@ internal class LinearReliabilityBranching(
         val offered = minOf(MAX_PROBE_WORK, funding.availableWork / 8L, funding.remainingAllocation / 64L,
             (funding.spent - probeWork) / 32L - probeWork)
         observe("ProbeTargetOffered", offered.coerceAtLeast(0L))
-        if (offered < MAX_PROBE_WORK) return null
+        if (offered < MIN_SCOPED_WORK) return null
         val reference = boundValue(bound, condition) ?: return null
         val first = candidates.first()
+        observe("ProbeTargetReference@" + first.first.id, 1L)
         val firstFraction = fraction(first)
         if (!validFraction(firstFraction)) return null
         val baseline = prediction(first.first, firstFraction)
@@ -253,12 +254,13 @@ internal class LinearReliabilityBranching(
         const val DISTANCE_TOLERANCE = 1e-6
         const val MAX_CANDIDATES = 64
         const val MAX_PROBE_WORK = 131_072L
-        val DIAGNOSTIC_COORDINATE = SourceCoordinate(SourceCoordinate.Kind.Integer, 85)
+        const val MIN_SCOPED_WORK = 8_192L
+        val DIAGNOSTIC_COORDINATE = SourceCoordinate(SourceCoordinate.Kind.Integer, 21)
         val DIAGNOSTIC_PARENT = SourceCondition(
-            lower = mapOf(SourceCoordinate(SourceCoordinate.Kind.Integer, 11) to BigFraction.ONE),
-            upper = listOf(19, 42, 48).associate {
-                SourceCoordinate(SourceCoordinate.Kind.Integer, it) to BigFraction.ZERO
+            lower = listOf(1, 2, 6).associate {
+                SourceCoordinate(SourceCoordinate.Kind.Integer, it) to BigFraction.ONE
             },
+            upper = mapOf(SourceCoordinate(SourceCoordinate.Kind.Integer, 0) to BigFraction.ZERO),
         )
     }
 }
