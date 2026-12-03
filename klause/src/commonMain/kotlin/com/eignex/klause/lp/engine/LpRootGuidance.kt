@@ -17,6 +17,7 @@ internal class LpRootGuidance(
     val optimalCandidate: Boolean = false,
     val conflict: BigRationalConflict? = null,
     val conflictSupport: LpExactSupport? = null,
+    val probeBasis: Basis? = null,
 ) {
     private val values = primal?.copyOf()
     val primal: DoubleArray? get() = values?.copyOf()
@@ -54,8 +55,9 @@ internal fun LpScopedSolver.advanceRootGuidance(
             else LpRootGuidancePhase.FLOAT, floatPaused && !floatFundingStopped, lastFloatTermination)
     }
     val point = result.primal.takeIf { it.size == state.model.n && it.all(Double::isFinite) }
+    val currentModel = requireNotNull(state.ownerWorkingModel())
     val checked = certifyLpBoundOnly(
-        requireNotNull(state.ownerWorkingModel()), result.duals, certificateLimits, token, observer, policy,
+        currentModel, result.duals, certificateLimits, token, observer, policy,
         basis = result.basis,
     )
     if (token()) return LpRootGuidance(null, null, LpRootGuidancePhase.CERTIFICATE, false,
@@ -66,5 +68,6 @@ internal fun LpScopedSolver.advanceRootGuidance(
         else -> LpRootGuidancePhase.COMPLETE
     }
     return LpRootGuidance(point, checked.bound, phase, false, lastFloatTermination,
-        checked.metrics, result.luMaxFill, result.luMaxDensity, result.optimal)
+        checked.metrics, result.luMaxFill, result.luMaxDensity, result.optimal,
+        probeBasis = result.basis)
 }
