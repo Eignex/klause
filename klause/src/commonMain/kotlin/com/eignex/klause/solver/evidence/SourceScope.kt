@@ -73,6 +73,11 @@ class SourceCondition(
     internal fun boundValue(coordinate: SourceCoordinate, upper: Boolean): BigFraction? =
         if (upper) capturedUpper[coordinate] else capturedLower[coordinate]
 
+    internal inline fun forEachNumericBound(visit: (SourceCoordinate, BigFraction, Boolean) -> Unit) {
+        for ((coordinate, value) in capturedLower) visit(coordinate, value, false)
+        for ((coordinate, value) in capturedUpper) visit(coordinate, value, true)
+    }
+
     internal fun booleanValue(id: Int): Boolean? = capturedBools[id]
 
     internal fun usesDeclaredCoordinates(contains: (SourceCoordinate) -> Boolean): Boolean =
@@ -85,10 +90,17 @@ class SourceCondition(
     }
 
     internal fun implies(other: SourceCondition): Boolean =
-        other.capturedBools.all { (id, value) -> capturedBools[id] == value } &&
+        impliesBooleanAndRows(other) &&
             other.capturedLower.all { (id, value) -> capturedLower[id]?.let { it >= value } == true } &&
-            other.capturedUpper.all { (id, value) -> capturedUpper[id]?.let { it <= value } == true } &&
+            other.capturedUpper.all { (id, value) -> capturedUpper[id]?.let { it <= value } == true }
+
+    internal fun impliesBooleanAndRows(other: SourceCondition): Boolean =
+        other.capturedBools.all { (id, value) -> capturedBools[id] == value } &&
             capturedIntegerRows.containsAll(other.capturedIntegerRows)
+
+    internal fun sameBooleanPins(other: SourceCondition): Boolean = capturedBools == other.capturedBools
+
+    internal fun hasIntegerRow(row: SourceInequality): Boolean = row in capturedIntegerRows
 
     internal fun pin(id: Int, value: Boolean): SourceCondition =
         SourceCondition(capturedBools + (id to value), capturedLower, capturedUpper).withRows(capturedIntegerRows)
