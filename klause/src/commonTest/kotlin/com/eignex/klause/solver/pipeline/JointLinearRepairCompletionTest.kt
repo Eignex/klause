@@ -161,8 +161,8 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
     fun `an inherited checker should reject an affine receipt from a different source revision`() {
         val (model, objective, center) = mixedReceiver()
         val first = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE, ExecutionControl.Never))
-        val second = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never)).view(checker = first.semanticsChecker)
+        val foreignScope = first.scope.copy(revision = first.scope.revision.copy(identity = "foreign revision"))
+        val second = first.view(scope = foreignScope)
         val checked = mutableListOf<BigFraction>()
 
         val result = receiveMixed(second, center, checked)
