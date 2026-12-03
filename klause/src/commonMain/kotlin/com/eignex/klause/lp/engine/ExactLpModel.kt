@@ -166,6 +166,7 @@ internal class AdmittedReconstructionMatrix(
     val maximumBits: Int,
     val work: Long,
     val allocationBytes: Long,
+    val coefficientScale: Long,
 )
 
 internal class ExactLpModel private constructor(

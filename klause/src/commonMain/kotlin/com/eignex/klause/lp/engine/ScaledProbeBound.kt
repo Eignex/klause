@@ -4,12 +4,16 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
+
+private val NEGATIVE_UNIT = bigIntOf(-1L)
 
 // A common positive scale lets each reduced-cost dot product stay integral until a bound contributes.
 internal fun scaledProbeBound(authority: ReconstructionAuthority, multiplier: List<BigFraction>): BigFraction? {
@@ -38,8 +42,12 @@ internal fun scaledProbeBound(authority: ReconstructionAuthority, multiplier: Li
             meter.step()
             val weight = weights.get(row, coefficient.den)
             if (weight.isZero()) continue
-            val term = if (coefficient.num == BIG_ONE) weight else meter.integer(weight * coefficient.num)
-            reduced = meter.integer(reduced - term)
+            val next = when (coefficient.num) {
+                BIG_ONE -> reduced - weight
+                NEGATIVE_UNIT -> reduced + weight
+                else -> reduced - meter.integer(weight * coefficient.num)
+            }
+            reduced = meter.integer(next)
         }
         if (reduced.isZero()) continue
         val upper = reduced.signum() < 0

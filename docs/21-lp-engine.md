@@ -304,7 +304,10 @@ the same owned matrix. Its admission totals and coefficient widths allow a later
 invocation to settle the same work and allocation in one check. Tight allowances
 use per-entry admission to preserve the order of refusals. Bounds, premises,
 right-hand sides and objective values always come from the current model.
-A changed matrix has a separate capture.
+A changed matrix has a separate capture. A paid dual probe can also reuse the
+coefficient denominator scale if it fits a positive `Long`. Larger scales use
+arbitrary-precision construction. The probe checks the current multipliers and
+objective coefficients against the combined scale before pricing the child box.
 
 ### Safe objective bounds
 

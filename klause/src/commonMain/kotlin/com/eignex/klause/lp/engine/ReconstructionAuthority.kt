@@ -9,6 +9,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLong
@@ -94,6 +95,7 @@ internal data class ReconstructionMetrics(
     val basisWork: Long = 0L,
     val basisDualRejection: ReconstructionDualRejection? = null,
     val parentMatrixReused: Boolean = false,
+    val matrixScaleReused: Boolean = false,
 )
 
 internal class ReconstructedCertificate(
@@ -133,6 +135,7 @@ internal class ReconstructionMeter(
     var basisWork = 0L
     var basisDualRejection: ReconstructionDualRejection? = null
     var parentMatrixReused = false
+    var matrixScaleReused = false
     val spentWork: Long get() = work
     val spentAllocation: Long get() = allocation
 
@@ -242,7 +245,7 @@ internal class ReconstructionMeter(
     fun snapshot(decline: ReconstructionDecline?) = ReconstructionMetrics(
         attempts, pointChecks, dualChecks, rayChecks, pointSuccesses, dualSuccesses, raySuccesses,
         vectorRestarts, verificationRestarts, work, allocation, maxBits, decline, phase, dualRejection, vectorRejection,
-        entryRejection, basisRepair, basisWork, basisDualRejection, parentMatrixReused,
+        entryRejection, basisRepair, basisWork, basisDualRejection, parentMatrixReused, matrixScaleReused,
     )
 
     fun basisLimits(): RationalBasisLimits = RationalBasisLimits(
@@ -268,12 +271,17 @@ internal class ProbeReconstructionMatrix {
     private var entries = 0
     private var bits = 0
     private var coefficientScale: BigInt? = null
+    private var retainedScale = 0L
 
     fun coefficientScale(matrix: List<List<Pair<Int, BigFraction>>>, meter: ReconstructionMeter): BigInt {
         val cached = coefficientScale.takeIf { columns === matrix }
         if (cached != null) {
             meter.admitRetainedBits(cached.magnitudeBitLength())
             return cached
+        }
+        if (columns === matrix && retainedScale > 0L) {
+            meter.matrixScaleReused = true
+            return meter.integer(bigIntOf(retainedScale)).also { coefficientScale = it }
         }
         meter.storage(96L)
         val denominators = hashSetOf<BigInt>()
@@ -298,11 +306,12 @@ internal class ProbeReconstructionMatrix {
         return true
     }
 
-    fun remember(matrix: List<List<Pair<Int, BigFraction>>>, entryCount: Int, maximumBits: Int) {
+    fun remember(matrix: List<List<Pair<Int, BigFraction>>>, entryCount: Int, maximumBits: Int, exactScale: Long) {
         if (columns !== matrix) coefficientScale = null
         columns = matrix
         entries = entryCount
         bits = maximumBits
+        retainedScale = exactScale
     }
 }
 
@@ -387,17 +396,24 @@ internal class ReconstructionAuthority private constructor(
                 meter.poll()
                 meter.require(retained.entries <= meter.limits.maxEntries, ReconstructionDecline.DIMENSION)
                 meter.admitRetainedBits(retained.maximumBits)
-                probeMatrix.remember(retained.columns, retained.entries, retained.maximumBits)
+                probeMatrix.remember(retained.columns, retained.entries, retained.maximumBits,
+                    retained.coefficientScale)
                 meter.parentMatrixReused = true
                 return retained.columns
             }
         }
         var entries = 0
         var maximumBits = 0
+        var exactScale = 1L
         fun admit(value: BigFraction) {
             if (++entries > meter.limits.maxEntries) throw ReconstructionStop(ReconstructionDecline.DIMENSION)
             meter.storage(32L)
-            maximumBits = maxOf(maximumBits, meter.integerBits(value.num), meter.integerBits(value.den))
+            val numeratorBits = meter.integerBits(value.num)
+            val denominatorBits = meter.integerBits(value.den)
+            maximumBits = maxOf(maximumBits, numeratorBits, denominatorBits)
+            if (exactScale > 0L && denominatorBits > 1) {
+                exactScale = if (denominatorBits <= 63) extendCoefficientScale(exactScale, value.den.toLong()) else 0L
+            }
         }
         if (retained != null) {
             for (column in retained.columns) {
@@ -419,9 +435,17 @@ internal class ReconstructionAuthority private constructor(
         }
         source?.retainReconstructionColumns(AdmittedReconstructionMatrix(
             columns, entries, maximumBits, meter.spentWork - workStart, meter.spentAllocation - allocationStart,
+            exactScale,
         ))
-        if (entries > 0) probeMatrix?.remember(columns, entries, maximumBits)
+        if (entries > 0) probeMatrix?.remember(columns, entries, maximumBits, exactScale)
         return columns
+    }
+
+    private fun extendCoefficientScale(current: Long, denominator: Long): Long {
+        if (current % denominator == 0L) return current
+        meter.step()
+        val missing = denominator / gcdLong(current, denominator)
+        return if (current <= Long.MAX_VALUE / missing) current * missing else 0L
     }
 
     private inline fun forEachColumn(column: Int, action: (Int, BigFraction) -> Unit) {

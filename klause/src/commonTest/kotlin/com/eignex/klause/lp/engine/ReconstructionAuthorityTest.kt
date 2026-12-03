@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -9,6 +10,24 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ReconstructionAuthorityTest {
+    @Test
+    fun `a paid child should reuse the exact scale of retained coefficients`() {
+        val source = assertNotNull(LpBuilder().apply {
+            addRealVar(0.0, null)
+            addRealRow(intArrayOf(0), doubleArrayOf(0.5), Relation.LE, 1.0)
+            addRealRow(intArrayOf(0), doubleArrayOf(-0.125), Relation.LE, 0.0)
+        }.build(Sense.MINIMIZE).authoritativeModel())
+        val parent = assertNotNull(LpExactState(source).toWorkingModel())
+        ReconstructionAuthority(parent, ReconstructionMeter())
+        val child = assertNotNull(LpExactState(source.copy()).toWorkingModel())
+        val meter = ReconstructionMeter()
+        val authority = ReconstructionAuthority(child, meter, ProbeReconstructionMatrix())
+
+        assertEquals(bigIntOf(8L), authority.probeCoefficientScale())
+
+        assertTrue(meter.snapshot(null).matrixScaleReused)
+    }
+
     @Test
     fun `a paid child should reuse a previously admitted matrix within its grant`() {
         fun newSource() = assertNotNull(LpBuilder().apply {
