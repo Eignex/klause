@@ -129,6 +129,7 @@ private object FrozenRectangleRepair : BenchSuite {
             require(p.getValue("span-axis") in setOf("width", "height"))
         }
         p["lb-tree-search"]?.toBooleanStrict()
+        p["scoped-presolve"]?.toBooleanStrict()
         val reference = policy == "reference-source"
         p["exact-value-order"]?.let {
             require(policy.startsWith("target-") && it in setOf("random", "compact"))
@@ -236,6 +237,7 @@ private object FrozenRectangleRepair : BenchSuite {
         val timer = TimeSource.Monotonic.markNow()
         val seed = p.getValue("seed").toLong()
         val exactValueOrder = p["exact-value-order"]
+        val scopedPresolve = p["scoped-presolve"]?.toBooleanStrict() ?: true
         if (p.getValue("policy").startsWith("screen-")) {
             val cutoff = if (p.getValue("policy") == "screen-target") p.getValue("target-score").toLong()
             else Math.subtractExact(starting, 1L)
@@ -314,16 +316,17 @@ private object FrozenRectangleRepair : BenchSuite {
             val prepare = TimeSource.Monotonic.markNow()
             val cutoff = minOf(Math.subtractExact(best, 1L), target ?: Long.MAX_VALUE)
             val presolveBudget = if (geometry) PresolveBudget(p.getValue("preparation-work").toLong()) else null
-            val prepared = if (guard() || limit.exhausted()) null else {
-                val capped = if (target == cutoff) scoped else scoped.addRows(listOf(scoreRow(cutoff)))
+            val capped = if (target == cutoff) scoped else scoped.addRows(listOf(scoreRow(cutoff)))
+            val hasBudget = !guard() && !limit.exhausted()
+            val prepared = if (hasBudget && scopedPresolve) {
                 FinitePipeline.prepare(FinitePipelineRequest(
                     capped, FiniteEngine.BACKTRACK, objective,
                     cancellation = guard, presolveBudget = presolveBudget, randomSeed = seed + index,
                 ))
-            }
+            } else null
             val preparation = prepare.elapsedNow().inWholeMilliseconds
             val presolveInfeasible = prepared?.presolve?.infeasible == true
-            val result = if (prepared == null || presolveInfeasible || guard()) null else {
+            val result = if (!hasBudget || presolveInfeasible || guard()) null else {
                 val base = BacktrackCatalog.byLabel("lp-lbtree").build(seed + index, null)
                 val recipe = p["lb-tree-search"]?.let { value ->
                     base.copy(lpPlan = base.lpPlan.copy(lbTreeSearch = value.toBooleanStrict()))
@@ -333,12 +336,14 @@ private object FrozenRectangleRepair : BenchSuite {
                     "compact" -> BacktrackCatalog.byLabel("satOptimized").build(seed + index, null).valueSelector
                     else -> recipe.valueSelector
                 }
-                BacktrackSolver(prepared.problem.bake(guard)).minimize(
-                    requireNotNull(prepared.objective),
+                val searchObjective = if (prepared == null) objective else requireNotNull(prepared.objective)
+                BacktrackSolver((prepared?.problem ?: capped).bake(guard)).minimize(
+                    searchObjective,
                     recipe.copy(nodeBudget = limit, cancellation = guard, valueSelector = valueSelector),
                 )
             }
-            offer(result?.assignment?.let { requireNotNull(prepared).reconstruct(it) }, scope, released, "trial-$index-complete")
+            val sample = result?.assignment?.let { if (prepared == null) it else prepared.reconstruct(it) }
+            offer(sample, scope, released, "trial-$index-complete")
             spent += limit.spent
             reports.add(buildJsonObject {
                 put("trial", index)
@@ -401,6 +406,7 @@ private object FrozenRectangleRepair : BenchSuite {
                     put("maximum", spanCap.maximum)
                 })
                 p["lb-tree-search"]?.let { put("lbTreeSearch", it.toBooleanStrict()) }
+                p["scoped-presolve"]?.let { put("scopedPresolve", scopedPresolve) }
                 put("observedBestScore", best)
                 put("independentlyCheckedBestScore", sourceCheckedBest)
                 if (target != null) {
