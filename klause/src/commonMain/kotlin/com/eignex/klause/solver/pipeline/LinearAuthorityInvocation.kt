@@ -51,7 +51,7 @@ internal data class LinearInvocationResult(
     val gapClosed: Boolean = false,
 )
 
-private const val PUBLISH_GROUPED_CAPACITY_CLOSURE = false
+private const val PUBLISH_GROUPED_CAPACITY_CLOSURE = true
 
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
