@@ -631,8 +631,9 @@ private fun executePortfolio(
         onJointRepair = request.onPortfolioJointRepair,
         onSession = request.onPortfolioSession,
         onRootPoint = request.onPortfolioRootPoint,
-        numericalCompanions = request.numericalCompanionParams,
-        frontierProofLearning = request.frontierProofLearning,
+        numericalCompanions = request.numericalCompanionParams?.let {
+            FiniteNumericalOptions(it, request.frontierProofLearning)
+        },
         sourceHints = request.sourceInvocation?.let { invocation ->
             { strategies ->
                 invocation.heuristicHints(

@@ -268,9 +268,10 @@ class FiniteNumericalCompanionsTest {
             val scenario = PortfolioScenario.sequential(Kind.COP).copy(companionAfterIncumbent = true)
             val clock = TestTimeSource()
 
+            val params = TheoryParams(sourceIncumbentCompletion = afterImprovement)
             val result = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
                 plan, ExecutionControl.until(clock.markNow() + 30.seconds), numericalCompletion = true,
-                numericalCompanions = TheoryParams(sourceIncumbentCompletion = afterImprovement),
+                numericalCompanions = FiniteNumericalOptions(params),
                 fundedCompanions = true,
                 waitForCompanionImprovement = afterImprovement, adaptiveCompanionRepair = afterImprovement).use {
                 it.minimize(ExecutionControl { true }, null)
@@ -300,7 +301,7 @@ class FiniteNumericalCompanionsTest {
         val candidate = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null,
             { _, event -> if (event is SearchEvent.WorkerAdmission) events += event }, null,
             plan, lifetime, numericalCompletion = true,
-            numericalCompanions = TheoryParams(sourceIncumbentCompletion = true),
+            numericalCompanions = FiniteNumericalOptions(TheoryParams(sourceIncumbentCompletion = true)),
             fundedCompanions = true, waitForCompanionImprovement = true, adaptiveCompanionRepair = true)
 
         baseline.use { before ->
@@ -331,7 +332,7 @@ class FiniteNumericalCompanionsTest {
                 plan, lifetime, numericalCompletion = true)
             val candidate = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
                 plan, lifetime, numericalCompletion = true,
-                numericalCompanions = TheoryParams(sourceIncumbentCompletion = true),
+                numericalCompanions = FiniteNumericalOptions(TheoryParams(sourceIncumbentCompletion = true)),
                 fundedCompanions = true, waitForCompanionImprovement = true, adaptiveCompanionRepair = true)
 
             baseline.use { before ->
@@ -376,7 +377,8 @@ class FiniteNumericalCompanionsTest {
             val scenario = PortfolioScenario.sequential(Kind.COP).copy(companionAfterIncumbent = true)
 
             val result = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
-                plan, ExecutionControl.Never, numericalCompletion = true, numericalCompanions = TheoryParams()).use {
+                plan, ExecutionControl.Never, numericalCompletion = true,
+                numericalCompanions = FiniteNumericalOptions()).use {
                 it.minimize(ExecutionControl { true }, null)
             }
 
@@ -402,7 +404,8 @@ class FiniteNumericalCompanionsTest {
         })
 
         FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
-            plan, ExecutionControl.Never, numericalCompletion = true, numericalCompanions = TheoryParams()).use {
+            plan, ExecutionControl.Never, numericalCompletion = true,
+            numericalCompanions = FiniteNumericalOptions()).use {
             it.minimize(ExecutionControl.Never, null)
         }
 
@@ -480,7 +483,8 @@ class FiniteNumericalCompanionsTest {
         val scenario = PortfolioScenario.sequential(Kind.COP).copy(companionIntegers = true)
         val executor = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null,
             { _, event -> if (event is SearchEvent.WorkerAdmission) events += event },
-            null, plan, ExecutionControl.Never, numericalCompletion = true, numericalCompanions = TheoryParams())
+            null, plan, ExecutionControl.Never, numericalCompletion = true,
+            numericalCompanions = FiniteNumericalOptions())
 
         executor.use { result ->
             val completed = result.minimize(ExecutionControl.Never, null)
@@ -536,7 +540,7 @@ class FiniteNumericalCompanionsTest {
         val baseline = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
             plan, ExecutionControl.Never, numericalCompletion = true)
         val candidate = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
-            plan, ExecutionControl.Never, numericalCompletion = true, numericalCompanions = TheoryParams())
+            plan, ExecutionControl.Never, numericalCompletion = true, numericalCompanions = FiniteNumericalOptions())
 
         baseline.use { before ->
             candidate.use { after -> assertEquals(before.resources.slots.size + 2, after.resources.slots.size) }
