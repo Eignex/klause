@@ -323,6 +323,13 @@ class SearchSession(
         return recordAndDispatch(decision, source = null)
     }
 
+    /** Assert a private condition's literal at the level already opened by that condition. */
+    internal fun assertConditionLiteral(literal: Int): ComponentResult {
+        check(propagationDeferred && decisionLevel > 0) { "a condition literal requires a private deferred scope" }
+        lastPushCreatedLevel = false
+        return recordAndDispatch(SearchDecision.Bool(literal), source = null, createLevel = false)
+    }
+
     internal fun pushAfterModelBlock(decision: SearchDecision): ComponentResult {
         val previous = assertingAfterModelBlock
         assertingAfterModelBlock = true
@@ -338,19 +345,23 @@ class SearchSession(
 
     internal fun lastPushCreatedLevel(): Boolean = lastPushCreatedLevel
 
-    private fun recordAndDispatch(decision: SearchDecision, source: SearchComponent?): ComponentResult {
+    private fun recordAndDispatch(
+        decision: SearchDecision,
+        source: SearchComponent?,
+        createLevel: Boolean = true,
+    ): ComponentResult {
         conflictResolver = null
         conflictOwner = null
         if (atoms != null) {
             val bound = SearchIntegerBound.of(decision)
             if (bound != null) {
                 val atom = registerAtom(bound, bound.complement()) ?: return ComponentResult.Indeterminate
-                return recordAndDispatch(SearchDecision.Theory(atom.positive), source)
+                return recordAndDispatch(SearchDecision.Theory(atom.positive), source, createLevel)
             }
         }
         if (decision is SearchDecision.Theory && decision.decision is RegisteredTheoryDecision) {
             val literal = atomLiteral(decision) ?: return ComponentResult.Indeterminate
-            return recordAndDispatch(SearchDecision.Bool(literal), source)
+            return recordAndDispatch(SearchDecision.Bool(literal), source, createLevel)
         }
         if (decision is SearchDecision.Bool) {
             if (!acceptsLiteral(decision.literal)) return ComponentResult.Indeterminate
@@ -362,8 +373,10 @@ class SearchSession(
                 else -> return ComponentResult.Conflict()
             }
         }
-        trail.enter(decision)
-        lastPushCreatedLevel = true
+        if (createLevel) {
+            trail.enter(decision)
+            lastPushCreatedLevel = true
+        }
         when (decision) {
             is SearchDecision.Bool -> assignBool(
                 decision.literal ushr 1,

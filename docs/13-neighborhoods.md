@@ -284,7 +284,7 @@ complete rational point can supply the center and strict cutoff of a fresh
 conditioned query while local center preparation is still pending. Copying that
 center spends the worker's existing instruction and node allowances and can pause
 across slices. The private query initializes its source components, installs the
-borrowed window and propagates within that scope before recording consumption.
+borrowed window at one private search level and propagates before recording consumption.
 Each seat retains the first version it consumed.
 Publication and proof authority still depend on that worker's own checked results.
 

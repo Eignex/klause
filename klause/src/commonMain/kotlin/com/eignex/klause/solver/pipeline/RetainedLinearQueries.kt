@@ -196,7 +196,9 @@ internal class RetainedLinearQueries(
             val asserted = if (onConditioned == null) {
                 applyConditions(session, conditions) {}
             } else {
-                session.deferPropagation { applyConditions(session, conditions) { observe("BoundaryOpened") } }
+                session.deferPropagation {
+                    applyConditions(session, conditions, privateScope = true) { observe("BoundaryOpened") }
+                }
             }
             if (asserted !is ComponentResult.Consistent) {
                 replaceFullSession = onConditioned != null && asserted == ComponentResult.Indeterminate &&
@@ -291,22 +293,29 @@ internal class RetainedLinearQueries(
     private fun applyConditions(
         session: SearchSession,
         conditions: List<ExactNeighborhoodCondition>,
+        privateScope: Boolean = false,
         onBoundaryOpened: () -> Unit,
     ): ComponentResult {
         val boundary = session.push(SearchDecision.Theory(marker))
         if (boundary !is ComponentResult.Consistent) return boundary
         onBoundaryOpened()
         for (condition in conditions) {
-            val applied = apply(session, condition)
+            val applied = apply(session, condition, privateScope)
             if (applied !is ComponentResult.Consistent) return applied
         }
         return ComponentResult.Consistent
     }
 
-    private fun apply(session: SearchSession, condition: ExactNeighborhoodCondition): ComponentResult {
+    private fun apply(
+        session: SearchSession,
+        condition: ExactNeighborhoodCondition,
+        privateScope: Boolean,
+    ): ComponentResult {
         for ((id, value) in condition.bools) {
             if (scope.stop() || exhausted) return ComponentResult.Indeterminate
-            val result = session.push(SearchDecision.Bool(Lit.make(id, value)))
+            val literal = Lit.make(id, value)
+            val result = if (privateScope) session.assertConditionLiteral(literal)
+            else session.push(SearchDecision.Bool(literal))
             if (result !is ComponentResult.Consistent) return result
         }
         for ((upper, bounds) in listOf(false to condition.lower, true to condition.upper)) {
@@ -314,7 +323,7 @@ internal class RetainedLinearQueries(
                 if (scope.stop() || exhausted) return ComponentResult.Indeterminate
                 val term = SourceBoundTerm(if (coordinate < model.numIntVars) SearchIntValue(coordinate)
                 else SearchRealValue(coordinate - model.numIntVars), BigFraction.ONE)
-                val result = assertBound(session, listOf(term), threshold, upper)
+                val result = assertBound(session, listOf(term), threshold, upper, privateScope = privateScope)
                 if (result !is ComponentResult.Consistent) return result
             }
         }
@@ -327,10 +336,13 @@ internal class RetainedLinearQueries(
         threshold: BigFraction,
         upper: Boolean,
         strict: Boolean = false,
+        privateScope: Boolean = false,
     ): ComponentResult {
         val atom = SourceBoundAtom.rationalSplit(session, terms, threshold, strict = if (upper) strict else !strict)
             ?: return ComponentResult.Indeterminate
-        return session.push(SearchDecision.Theory(if (upper) atom.positive else atom.negative))
+        val bound = if (upper) atom.positive else atom.negative
+        return if (privateScope) session.assertConditionLiteral(bound.literal)
+        else session.push(SearchDecision.Theory(bound))
     }
 
     private fun cutoffPolicy(session: SearchSession, cutoff: BigFraction?): SearchNodePolicy {

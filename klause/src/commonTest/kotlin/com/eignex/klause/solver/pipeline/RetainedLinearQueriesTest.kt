@@ -38,13 +38,17 @@ import kotlin.test.assertTrue
 class RetainedLinearQueriesTest {
     @Test
     fun `a borrowed query should apply its window before the first propagation`() {
-        val model = Problem(1, 0, emptyArray(), emptyArray())
+        val model = Problem(2, 0, emptyArray(), emptyArray())
         var allowNeutralPropagation = false
         var conditioned = false
+        var firstConditionLevel: Int? = null
         val component = object : SearchComponent {
-            override fun propagate(context: SearchContext): ComponentResult =
-                if (allowNeutralPropagation || context.boolValue(0) == true) ComponentResult.Consistent
-                else ComponentResult.Indeterminate
+            override fun propagate(context: SearchContext): ComponentResult {
+                if (allowNeutralPropagation) return ComponentResult.Consistent
+                if (context.boolValue(0) != true || context.boolValue(1) != true) return ComponentResult.Indeterminate
+                if (firstConditionLevel == null) firstConditionLevel = context.decisionLevel
+                return ComponentResult.Consistent
+            }
 
             override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
         }
@@ -53,16 +57,18 @@ class RetainedLinearQueriesTest {
         }
 
         queries.use {
-            val borrowed = ExactNeighborhoodCondition(mapOf(0 to true), emptyMap(), emptyMap())
+            val borrowed = ExactNeighborhoodCondition(mapOf(0 to true, 1 to true), emptyMap(), emptyMap())
             val result = it.check(borrowed, ExecutionControl.Never) { conditioned = true }
 
             assertTrue(conditioned)
+            assertEquals(1, firstConditionLevel)
             assertTrue(assertIs<ExactNeighborhoodResult.Witness>(result).sample.boolValue(0))
 
             allowNeutralPropagation = true
-            val sibling = ExactNeighborhoodCondition(mapOf(0 to false), emptyMap(), emptyMap())
+            val sibling = ExactNeighborhoodCondition(mapOf(0 to false, 1 to false), emptyMap(), emptyMap())
             val opposite = assertIs<ExactNeighborhoodResult.Witness>(it.check(sibling, ExecutionControl.Never))
             assertFalse(opposite.sample.boolValue(0))
+            assertFalse(opposite.sample.boolValue(1))
         }
     }
 
