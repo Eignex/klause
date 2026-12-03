@@ -241,10 +241,20 @@ internal class LpDirectionalHistory(
         return projectedScore(value, history.down.gain, history.up.gain)
     }
 
-    fun upperEstimate(variable: VarRef, value: Double): Double {
+    fun deferredGain(variable: VarRef, value: Double, cutoff: Double, upper: Boolean): Double {
+        val gap = cutoff - objective
+        if (variable !is VarRef.IntVar || !gap.isFinite() || gap <= 0.0) return Double.NaN
         val history = reliable(variable, value) ?: return Double.NaN
-        return projectedScore(value, maxOf(history.down.latest, history.down.previous),
-            maxOf(history.up.latest, history.up.previous))
+        charge(5L)
+        val fraction = value - floor(value)
+        val firstGain = maxOf(history.down.latest, history.down.previous) * fraction
+        if (firstGain >= gap) {
+            observe("PASSIVE_VARIABLE_FIRST_CHILD_CUTOFF")
+            return Double.NaN
+        }
+        val rate = if (upper) maxOf(history.up.latest, history.up.previous) else history.up.gain
+        val gain = rate * (1.0 - fraction)
+        return gain.takeIf { it.isFinite() && (it > 0.0 || rate == 0.0) } ?: Double.NaN
     }
 
     private fun projectedScore(value: Double, downGain: Double, upGain: Double): Double {
