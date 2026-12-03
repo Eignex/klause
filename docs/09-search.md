@@ -212,6 +212,9 @@ the ordinary rank. Experimental paid initialization can consult a retained LP
 basis for an uncorroborated challenger. Each complementary child bound must
 check against the original source with its own split assumption. An applied pair
 can supply the initial checked bounds when traversal enters those children.
+Committed alternatives can also contribute both checked bounds to frontier coverage
+before either child is entered. Publishing a stronger source bound checks the
+complete coverage derivation under available funding.
 Improved checked incumbents reawaken unresolved
 leaves for dominance closure. An ancestor bound can close a queued child without
 another LP query. The traversal can reuse the checked ancestor proof for siblings
