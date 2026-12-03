@@ -54,6 +54,9 @@ construction, scaling and the floating solves share one positive caller allowanc
 an exhausted grant is never passed on as the floating API's unbounded zero.
 Child-value consultations instead accept a completed current iterate and report
 child objectives in minimized source units without a parent-optimum claim.
+An exact directional bound query uses the private solves' dual candidates and
+the bound-only reconstruction path. Both directions must certify with the
+remaining shared work and certificate allocation before the pair can be used.
 
 A prepared all-logical native basis can seat a dual-infeasible free singleton
 in place of its fixed logical column. The columns are scalar multiples, so the
