@@ -137,11 +137,12 @@ internal class FiniteNumericalCompanions private constructor(
                 lateinit var worker: PortfolioWorker
                 worker = PortfolioWorker.ofMinimize(FiniteCompanionArms.NUMERICAL_TRAVERSAL, firstArm, resumable = {
                     val limits = local(slot)
+                    var finalWindow = false
                     fun open(source: SourceProofContext): ResumableSearch {
                         val mixed = mixedShape(source)
                         return numericalSearch(limits, worker, source, sharePoints, gap, guideCapacityClosures,
                             incumbentReuse.jointCapacityPoses, automatic && !mixed,
-                            if (mixed) automaticGuidance else repairGuidance)
+                            if (mixed) automaticGuidance else repairGuidance, { finalWindow })
                     }
                     val search = if (admission == null) {
                         open(requireNotNull(context))
@@ -150,7 +151,8 @@ internal class FiniteNumericalCompanions private constructor(
                     }
                     BoundedCompanionSearch(search, "finiteNumericalCompanion",
                         activeLimit = requireNotNull(cost.activeMillis).milliseconds,
-                        sliceLimit = requireNotNull(cost.sliceMillis).milliseconds)
+                        sliceLimit = requireNotNull(cost.sliceMillis).milliseconds,
+                        observeFinalWindow = if (automatic) { window -> finalWindow = window } else null)
                 }) { _, _, _, _ -> error("numerical companion runs only by slice") }.bindEvidence(identity)
                 worker.also {
                     it.startAfterIncumbent = afterIncumbent
@@ -252,7 +254,7 @@ internal class FiniteNumericalCompanions private constructor(
     private fun numericalSearch(limits: TheoryParams, worker: PortfolioWorker,
         context: SourceProofContext, sharePoints: Boolean, gap: OptimalityGap?,
         guideCapacityClosures: Boolean, jointCapacityPoses: Boolean, automaticCapacity: Boolean,
-        guidance: LinearRepairGuidance?): ResumableSearch =
+        guidance: LinearRepairGuidance?, finalWindow: () -> Boolean): ResumableSearch =
         object : ResumableSearch {
             private var readVersion = 0L
             private var importedVersion = 0L
@@ -273,6 +275,7 @@ internal class FiniteNumericalCompanions private constructor(
                         it.assignment === sample && it.version == readVersion
                     }?.let { it.version to it.objective }
                 } else null,
+                finalRerouteWindow = finalWindow,
                 onRerouteUse = { version ->
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_IMPORTED, version)
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, version)
