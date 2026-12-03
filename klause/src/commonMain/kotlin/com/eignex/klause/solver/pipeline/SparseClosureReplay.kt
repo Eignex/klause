@@ -36,6 +36,7 @@ internal fun replaySparseClosure(
     recenter: Boolean,
     splitPaths: Boolean,
     rankCost: Boolean,
+    closeUnused: Boolean,
     cancellation: ExecutionControl,
 ): JsonObject {
     val center = readFrameSample(frame.getValue("center").jsonObject)
@@ -81,6 +82,8 @@ internal fun replaySparseClosure(
     var checkedPaths = 0
     val acceptedPaths = mutableListOf<JsonObject>()
     var pathLength: Int? = null
+    var unusedClosures = emptyList<Int>()
+    var unusedTried = 0
     val networks = mutableListOf<FrozenCapacityReroute>()
     var stopped: String? = null
     val failedWorkingChecks = linkedMapOf<String, Int>()
@@ -126,8 +129,22 @@ internal fun replaySparseClosure(
         else {
             val first = proposeFrom(center, originalCenter, requireLoaded = !allowUnloaded)
             if (first == null) status = "NoCheckedReroute"
-            else if (recenter && !control()) {
-                proposeFrom(first, requireNotNull(closure?.readOriginalValue()), requireLoaded = false)
+            else {
+                val latest = if (recenter && !control()) {
+                    proposeFrom(first, requireNotNull(closure?.readOriginalValue()), requireLoaded = false) ?: first
+                } else first
+                if (closeUnused && !control()) {
+                    networks.lastOrNull()?.closeUnused(latest, funding, control)?.let { (point, columns) ->
+                        unusedTried = columns.size
+                        val improved = evaluate(point)
+                        val value = improved.readOriginalValue()
+                        if (value != null && value < requireNotNull(closure?.readOriginalValue()) && value < cutoff) {
+                            closure = improved
+                            unusedClosures = columns
+                            closed = closed + columns
+                        }
+                    }
+                }
             }
         }
     } catch (_: IncumbentCheckExhausted) {
@@ -146,6 +163,7 @@ internal fun replaySparseClosure(
         put("allowUnloaded", allowUnloaded)
         put("splitPaths", splitPaths)
         put("rankCost", rankCost)
+        put("closeUnused", closeUnused)
         put("center", baseline ?: JsonNull)
         put("candidate", closure ?: JsonNull)
         put("closedCoordinates", JsonArray(closed.map(::JsonPrimitive)))
@@ -157,6 +175,8 @@ internal fun replaySparseClosure(
         put("foundPaths", networks.sumOf { it.foundPaths })
         put("splitClosures", networks.sumOf { it.splitClosures })
         put("splitAugmentations", networks.sumOf { it.splitAugmentations })
+        put("unusedTried", unusedTried)
+        put("unusedClosed", JsonArray(unusedClosures.map(::JsonPrimitive)))
         put("checkedPaths", checkedPaths)
         put("acceptedPaths", JsonArray(acceptedPaths))
         put("pathLength", pathLength)

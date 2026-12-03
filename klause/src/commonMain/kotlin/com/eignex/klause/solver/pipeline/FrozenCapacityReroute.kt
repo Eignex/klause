@@ -34,6 +34,35 @@ internal class FrozenCapacityReroute private constructor(
     var splitAugmentations = 0
         private set
 
+    fun closeUnused(
+        checked: Sample,
+        funding: SourceLpFunding,
+        control: ExecutionControl,
+    ): Pair<Sample, List<Int>>? {
+        val exact = requireNotNull(checked.exactReals)
+        if (control() || !funding.reserveAllocation(384L + 96L * (exact.size + checked.numIntVars))) return null
+        control.charge(1L + exact.size + checked.numIntVars)
+        val integers = checked.ints
+        val closed = mutableListOf<Int>()
+        var saving = BigFraction.ZERO
+        for (link in closing) {
+            if (control()) return null
+            control.charge(8L)
+            if (checked.exactIntValue(link.integer) != BIG_ONE || !exact[link.arc].isZero) continue
+            val cost = objective.coefficient(SourceCoordinate(SourceCoordinate.Kind.Integer, link.integer)) ?: continue
+            if (cost <= BigFraction.ZERO) continue
+            integers[link.integer] = 0L
+            closed += link.integer
+            saving += cost
+        }
+        if (closed.isEmpty()) return null
+        val reals = exact.toMutableList()
+        val coefficient = checkNotNull(objective.coefficient(objectiveColumn))
+        reals[objectiveColumn.id] += saving * coefficient.reciprocal()
+        return checked.copy(ints = integers, exactInts = null, exactReals = reals,
+            reals = DoubleArray(reals.size) { reals[it].toDouble() }) to closed
+    }
+
     fun propose(funding: SourceLpFunding, control: ExecutionControl, allowSplit: Boolean, rankCost: Boolean,
         accept: (Sample, Int, Int) -> Boolean,
     ) {
