@@ -256,7 +256,7 @@ class LpHintsTest {
     }
 
     @Test
-    fun `automatic variable advice preserves first gain and reaches the deferred cutoff`() {
+    fun `automatic variable advice preserves first gain and improves the deferred gain`() {
         val builder = LpBuilder()
         repeat(2) { builder.addVar(0, 10, cost = 1L) }
         val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
@@ -290,7 +290,8 @@ class LpHintsTest {
         }
 
         val cases = listOf(
-            Triple(doubleArrayOf(2.25, 3.0625), 10.0, baseline),
+            Triple(doubleArrayOf(2.25, 3.25), 10.0, baseline),
+            Triple(doubleArrayOf(2.25, 3.125), 10.0, proposal),
             Triple(doubleArrayOf(2.25, 3.125), 96.75, proposal),
             Triple(doubleArrayOf(2.25, 3.0625), 96.625, baseline),
             Triple(doubleArrayOf(2.25, 3.140625), 96.8125, baseline),
