@@ -166,8 +166,9 @@ internal fun SourceProofContext.pinnedConstant(): BigFraction = objective.entrie
 }
 
 internal fun SourceProofContext.numericContext(): SourceProofContext {
+    if (!hasBooleanCoordinates && affineObjectiveAvailable) return view(checker = null)
     val sourceCoordinates = coordinates
-    if (sourceCoordinates.none { it.kind == SourceCoordinate.Kind.Boolean }) {
+    if (!hasBooleanCoordinates) {
         return SourceProofContext(scope, sourceCoordinates, premises, objective, objectiveConstant,
             semantics = semantics)
     }
