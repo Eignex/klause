@@ -31,10 +31,10 @@ internal fun triangularCrashBasis(
     model: LpModel,
     cancellation: ExecutionControl = ExecutionControl.Never,
     workLimit: Long = 0L,
-    violatedRows: BooleanArray? = null,
+    rowViolations: DoubleArray? = null,
 ): CrashBasisAttempt {
     require(workLimit >= 0L)
-    require(violatedRows == null || violatedRows.size == model.m)
+    require(rowViolations == null || rowViolations.size == model.m)
     var work = 0L
     var candidates = 0
     var selectedCount = 0
@@ -76,7 +76,7 @@ internal fun triangularCrashBasis(
     val uncovered = BooleanArray(model.m) { true }
     val selected = BooleanArray(model.n)
     val headings = IntArray(model.m) { model.slackCol(it) }
-    if (violatedRows != null) {
+    if (rowViolations != null) {
         passes++
         val sortWork = model.n.toLong() * (1L + Int.SIZE_BITS - model.n.countLeadingZeroBits())
         if (workLimit > 0L && sortWork > workLimit - work) {
@@ -89,29 +89,48 @@ internal fun triangularCrashBasis(
             if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
             val rows = supportRows[column]
             val values = supportValues[column]
-            if (!charge(2L * rows.size + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
+            if (!charge(3L * rows.size + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
             var pivotRow = -1
             var pivotMagnitude = 0.0
             var largestMagnitude = 0.0
+            var movementVotes = 0
             for (index in rows.indices) {
                 val magnitude = abs(values[index])
                 largestMagnitude = maxOf(largestMagnitude, magnitude)
                 val row = rows[index]
-                if (uncovered[row] && violatedRows[row] && magnitude > pivotMagnitude) {
-                    pivotRow = row
-                    pivotMagnitude = magnitude
+                val violation = rowViolations[row]
+                if (uncovered[row] && violation != 0.0) {
+                    pivotMagnitude = maxOf(pivotMagnitude, magnitude)
+                    movementVotes += if (increasesCrashColumn(values[index], violation)) 1 else -1
                 }
             }
-            if (pivotRow < 0 || !largestMagnitude.isFinite() ||
+            if (pivotMagnitude == 0.0 || !largestMagnitude.isFinite() ||
                 pivotMagnitude / largestMagnitude < MIN_CRASH_PIVOT_RATIO
             ) continue
+            var pivotPreferred = false
+            var pivotViolation = 0.0
+            for (index in rows.indices) {
+                val row = rows[index]
+                val violation = rowViolations[row]
+                if (!uncovered[row] || violation == 0.0 || abs(values[index]) != pivotMagnitude) continue
+                val preferred = movementVotes != 0 &&
+                    increasesCrashColumn(values[index], violation) == (movementVotes > 0)
+                if (pivotRow < 0 || (preferred && !pivotPreferred) ||
+                    (preferred == pivotPreferred && abs(violation) > pivotViolation)
+                ) {
+                    pivotRow = row
+                    pivotPreferred = preferred
+                    pivotViolation = abs(violation)
+                }
+            }
+            if (pivotRow < 0) continue
             // Later structural rows must have zero entries in this column. The other rows keep their logicals.
             for (row in rows) uncovered[row] = false
             headings[pivotRow] = column
             selectedCount++
         }
     }
-    while (violatedRows == null) {
+    while (rowViolations == null) {
         passes++
         var bestColumn = -1
         var bestRow = -1
@@ -187,5 +206,9 @@ internal fun triangularCrashBasis(
     val captureEligible = status.none { it == VarStatus.FIXED }
     return result(Basis(headings, status, captureEligible))
 }
+
+// Increasing a structural column moves its logical value against the coefficient sign.
+private fun increasesCrashColumn(coefficient: Double, violation: Double): Boolean =
+    (coefficient < 0.0) == (violation > 0.0)
 
 private const val MIN_CRASH_PIVOT_RATIO = 1e-7

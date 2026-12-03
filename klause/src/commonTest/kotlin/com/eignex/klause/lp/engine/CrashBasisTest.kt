@@ -37,7 +37,7 @@ class CrashBasisTest {
         builder.addRow(intArrayOf(second), longArrayOf(1L), Relation.GE, 1L)
         val model = builder.build(Sense.MINIMIZE)
 
-        val attempt = triangularCrashBasis(model, violatedRows = booleanArrayOf(true, false, true))
+        val attempt = triangularCrashBasis(model, rowViolations = doubleArrayOf(1.0, 0.0, 1.0))
 
         assertContentEquals(intArrayOf(first, model.slackCol(1), second), assertNotNull(attempt.basis).basicVars)
     }

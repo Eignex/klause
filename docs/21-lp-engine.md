@@ -74,8 +74,9 @@ continues through primal repair.
 A root query can propose a triangular basis from a prepared logical basis with
 one structural objective column. A feasible start or a violation set that fits
 the packed dual leaving index keeps the logical basis. Zero-cost structural
-columns compete for rows whose logical bounds are violated. Once a column takes
-a row, later pivot rows must be outside its support. The remaining rows keep
+columns compete for rows whose logical bounds are violated. Equal-magnitude pivots
+favor the movement direction requested by more uncovered violated rows. Once a
+column takes a row, later pivot rows must be outside its support. The remaining rows keep
 their logical columns. The usual refactor and dual feasibility checks admit the
 proposal within the solve allowance. Source claims still require exact certification.
 
