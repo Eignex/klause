@@ -11,6 +11,7 @@ internal class LpDirectionalHistory(
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
     private val pairSiblings: Boolean = false,
+    private val onRepeatedPair: ((VarRef, Double, SiblingForecast) -> Unit)? = null,
 ) {
     private class Direction {
         var count = 0
@@ -313,6 +314,9 @@ internal class LpDirectionalHistory(
         charge(2L)
         if (latest.down == previous.down && latest.up == previous.up) {
             observe("PASSIVE_SIBLING_PAIR_REPEAT")
+            if (onRepeatedPair != null) {
+                traceSiblingForecast(variable, value)?.let { onRepeatedPair.invoke(variable, value, it) }
+            }
             return false
         }
         return true

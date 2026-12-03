@@ -27,7 +27,8 @@ internal class LpHints(
 ) : LpHintSink {
     private val pairSiblings = pairedSiblingOrder && !directionalGains
     private val collect = (directionalGains || pairSiblings) && numIntVars.toLong() + numBoolVars <= 8192L
-    private val history = LpDirectionalHistory(observe, charge = charge, pairSiblings = pairSiblings)
+    private val history = LpDirectionalHistory(observe, charge = charge, pairSiblings = pairSiblings,
+        onRepeatedPair = siblingTrace?.let { ::traceRepeatedPair })
     private val passiveChoice = if (collect && directionalGains) LpPassiveVariableChoice(applyAdvice, observe, charge)
     else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge, pairSiblings) else null
@@ -183,6 +184,15 @@ internal class LpHints(
 
     fun traceNomination(ordered: List<SearchDecision>, depth: Int) {
         traceParent?.let { siblingTrace?.nominate(it, ordered, depth, applyAdvice) }
+    }
+
+    private fun traceRepeatedPair(variable: VarRef, value: Double, forecast: LpDirectionalHistory.SiblingForecast) {
+        val scope = passivePoint ?: return
+        val state = passiveState ?: return
+        if (variable is VarRef.IntVar) {
+            siblingTrace?.repeatedPair(LpSiblingDecisionTrace.Parent(solveStamp, variable.varId, value, scope, state,
+                cutoff, forecast))
+        }
     }
 
     fun directionalScore(variable: VarRef): Double {

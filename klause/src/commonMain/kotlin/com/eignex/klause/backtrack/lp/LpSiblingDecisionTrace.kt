@@ -46,6 +46,7 @@ internal class LpSiblingDecisionTrace(private val emit: (String) -> Unit, traceP
     private val prefix = if (tracePrefix) ArrayList<Nomination>() else null
     private var restartCount = 0
     private var truncated = false
+    private var repeatedPairs = 0
 
     fun nominate(parent: Parent, ordered: List<SearchDecision>, depth: Int, applied: Boolean) {
         if (ordered.size != 2) return
@@ -87,12 +88,22 @@ internal class LpSiblingDecisionTrace(private val emit: (String) -> Unit, traceP
     }
 
     private fun emitSelection(kind: String, parent: Parent, decision: SearchDecision, depth: Int, applied: Boolean) {
-        val projected = parent.forecast
         emit("$kind stamp=${parent.stamp} depth=$depth mode=${if (applied) "applied" else "withheld"} " +
-            "variable=${parent.variable} point=${parent.point} parent=${projected.parent} " +
+            "${geometry(parent)} decision=$decision")
+    }
+
+    fun repeatedPair(parent: Parent) {
+        if (repeatedPairs < 32) emit("repeat-decline restart=$restartCount stamp=${parent.stamp} ${geometry(parent)}")
+        if (repeatedPairs == 32) emit("repeat-decline-truncated")
+        if (repeatedPairs <= 32) repeatedPairs++
+    }
+
+    private fun geometry(parent: Parent): String {
+        val projected = parent.forecast
+        return "variable=${parent.variable} point=${parent.point} parent=${projected.parent} " +
             "cutoff=${parent.cutoff - parent.scope.objectiveConstant.toDouble()} " +
             "recent=${projected.recentDown},${projected.recentUp},${projected.recentAge} " +
-            "prior=${projected.priorDown},${projected.priorUp},${projected.priorAge} decision=$decision")
+            "prior=${projected.priorDown},${projected.priorUp},${projected.priorAge}"
     }
 
     fun beforeLp(depth: Int, cutoff: Double) {

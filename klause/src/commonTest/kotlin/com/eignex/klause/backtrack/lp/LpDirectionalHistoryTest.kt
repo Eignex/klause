@@ -34,6 +34,25 @@ class LpDirectionalHistoryTest {
     }
 
     @Test
+    fun `a repeated pair reports both projections from the live parent`() {
+        val retained = ArrayList<LpDirectionalHistory.SiblingForecast>()
+        val history = LpDirectionalHistory({}, pairSiblings = true, onRepeatedPair = { _, _, sample ->
+            retained.add(sample)
+        })
+        val variable = VarRef.IntVar(0)
+        repeat(2) { recordSiblingFrame(history, variable, downGain = 3.0, upGain = 1.0) }
+        history.beginNode(0)
+        history.record(11.0)
+
+        history.preferPairedUpperChild(variable, 0.375, 20.0)
+
+        val sample = retained.single()
+        assertEquals(11.0, sample.parent)
+        assertEquals(listOf(2.25, 1.25, 2.25, 1.25), listOf(sample.recentDown, sample.recentUp, sample.priorDown,
+            sample.priorUp))
+    }
+
+    @Test
     fun `unmatched observations cannot form a second sibling pair`() {
         val history = LpDirectionalHistory({}, pairSiblings = true)
         val variable = VarRef.IntVar(0)
