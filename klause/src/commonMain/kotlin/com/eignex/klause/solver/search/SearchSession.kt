@@ -97,6 +97,12 @@ class SearchSession(
     override fun registerAtom(positive: SearchTheoryDecision, negative: SearchTheoryDecision): SearchTheoryAtom? =
         if (cancelled()) null else atoms?.register(positive, negative)
 
+    internal fun allowConditionNames(bounds: Long) {
+        atoms?.allowConditionNames(bounds)
+    }
+
+    internal val conditionNamesFull: Boolean get() = atoms?.full == true
+
     override fun atomLiteral(decision: SearchDecision): Int? = if (atoms == null) {
         (decision as? SearchDecision.Bool)?.literal
     } else {

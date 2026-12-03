@@ -16,6 +16,22 @@ import kotlin.test.assertTrue
 
 class SearchAtomRegistryTest {
     @Test
+    fun `private condition names should use bounded additional capacity`() {
+        val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(0, maxAtoms = 1))
+        assertNotNull(session.registerAtom(Symbol("source"), Symbol("not source")))
+        assertTrue(session.conditionNamesFull)
+
+        session.allowConditionNames(2)
+        assertFalse(session.conditionNamesFull)
+        assertNotNull(session.registerAtom(Symbol("lower"), Symbol("not lower")))
+        assertNotNull(session.registerAtom(Symbol("upper"), Symbol("not upper")))
+        session.allowConditionNames(2)
+
+        assertTrue(session.conditionNamesFull)
+        assertNull(session.registerAtom(Symbol("extra"), Symbol("not extra")))
+    }
+
+    @Test
     fun `integer bound names should share exact complements through rollback`() {
         val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(1))
         val upper = SearchDecision.IntAtMost(4, 7L)

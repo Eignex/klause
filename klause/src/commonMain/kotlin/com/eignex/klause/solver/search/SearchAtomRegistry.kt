@@ -15,6 +15,8 @@ class SearchAtomRegistry(
     private val names = HashMap<SearchTheoryDecision, RegisteredTheoryDecision>()
     private val assertions = ArrayList<RegisteredTheoryDecision>()
     private var attached = false
+    private var atomLimit = maxAtoms
+    internal val full: Boolean get() = assertions.size / 2 >= atomLimit
 
     init {
         require(sourceBooleanCount in 0..MAX_BOOLEAN_COUNT)
@@ -24,6 +26,14 @@ class SearchAtomRegistry(
     internal fun attach() {
         check(!attached) { "an atom registry belongs to exactly one search session" }
         attached = true
+    }
+
+    /** Allow one private window's sides in addition to the session's normal branch names. */
+    internal fun allowConditionNames(bounds: Long) {
+        require(bounds >= 0)
+        val room = (MAX_BOOLEAN_COUNT - sourceBooleanCount).coerceAtMost(Int.MAX_VALUE / 2)
+        val conditioned = (maxAtoms.toLong() + minOf(bounds, room.toLong())).coerceAtMost(room.toLong())
+        atomLimit = maxOf(atomLimit, conditioned.toInt())
     }
 
     internal fun register(positive: SearchTheoryDecision, negative: SearchTheoryDecision): SearchTheoryAtom? {
@@ -37,7 +47,7 @@ class SearchAtomRegistry(
             val complement = assertions[(previous.literal xor 1) - sourceBooleanCount * 2]
             return if (complement.payload == negative) SearchTheoryAtom(previous, complement) else null
         }
-        if (negative in names || assertions.size / 2 >= maxAtoms) return null
+        if (negative in names || full) return null
         val variable = sourceBooleanCount.toLong() + assertions.size / 2
         if (variable >= MAX_BOOLEAN_COUNT) return null
         val literal = variable.toInt() shl 1

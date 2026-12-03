@@ -186,14 +186,23 @@ internal class RetainedLinearQueries(
         if (model.numIntVars + model.numRealVars == 0 && !session.consumeCheck()) {
             return ExactNeighborhoodResult.Undecided
         }
+        if (onConditioned != null) {
+            session.allowConditionNames(conditions.sumOf { it.lower.size.toLong() + it.upper.size })
+        }
         val enclosingLevel = session.decisionLevel
+        var replaceFullSession = false
         return try {
             val asserted = if (onConditioned == null) {
                 applyConditions(session, conditions) {}
             } else {
                 session.deferPropagation { applyConditions(session, conditions) { observe("BoundaryOpened") } }
             }
-            if (asserted !is ComponentResult.Consistent) return asserted.result()
+            if (asserted !is ComponentResult.Consistent) {
+                replaceFullSession = onConditioned != null && asserted == ComponentResult.Indeterminate &&
+                    session.conditionNamesFull
+                if (replaceFullSession) observe("ConditionNamesFull")
+                return asserted.result()
+            }
             if (onConditioned != null) {
                 observe("ConditionAsserted")
                 val propagated = session.propagate()
@@ -229,6 +238,10 @@ internal class RetainedLinearQueries(
             }
         } finally {
             session.popTo(enclosingLevel)
+            if (replaceFullSession) {
+                planned = null
+                search.close()
+            }
         }
     }
 
