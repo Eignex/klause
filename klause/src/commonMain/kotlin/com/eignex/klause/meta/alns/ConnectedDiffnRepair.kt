@@ -99,6 +99,12 @@ internal class ConnectedDiffnRepair(
         }
         if (!admitted || remaining == 0L || stop()) return Step(grant - remaining)
         val center = acquireCenter()
+        proposalCenter?.takeIf { bound && it !== center }?.let { previous ->
+            observe {
+                "connected Diffn newer center ${scopeDescription()} from=${objective.evaluateExact(previous)} " +
+                    "to=${objective.evaluateExact(center)} nodes=$scopeNodes remaining=$remaining"
+            }
+        }
         if (proposalCenter !== center) {
             proposalCenter = center
             proposals = DiffnOrderScope.proposals(source.problem, objective, center) { axis, origins, wider ->
@@ -141,11 +147,14 @@ internal class ConnectedDiffnRepair(
             scopeNodes = 0L
             scopeWorkStarted = search.work
             observe {
+                val fixed = pins.intKeys.indices.joinToString(",") { i ->
+                    "${pins.intKeys[i]}:${pins.intValues[i]}"
+                }
                 val maxima = pins.deductions.intMaxKeys.indices.joinToString(",") { i ->
                     "${pins.deductions.intMaxKeys[i]}:${pins.deductions.intMaxValues[i]}"
                 }
                 "connected Diffn bound ${scopeDescription()} center=${objective.evaluateExact(center)} " +
-                    "pins=${pins.numInts} maxima=$maxima remaining=$remaining"
+                    "pins=${pins.numInts} fixed=$fixed maxima=$maxima remaining=$remaining"
             }
         }
         if (remaining == 0L || stop()) return Step(grant - remaining)
