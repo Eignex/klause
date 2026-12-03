@@ -377,12 +377,10 @@ internal class ReconstructionAuthority private constructor(
 
     private fun admitMatrix(): List<List<Pair<Int, BigFraction>>> {
         val retained = source?.reconstructionColumns()
-        if (retained != null && (if (probeMatrix == null) {
-                meter.payRetainedMatrix(retained)
-            } else {
-                probeMatrix.admit(retained.columns, meter)
-            })
-        ) return retained.columns
+        if (retained != null) {
+            val admitted = probeMatrix?.admit(retained.columns, meter) ?: meter.payRetainedMatrix(retained)
+            if (admitted) return retained.columns
+        }
         var entries = 0
         var maximumBits = 0
         fun admit(value: BigFraction) {
