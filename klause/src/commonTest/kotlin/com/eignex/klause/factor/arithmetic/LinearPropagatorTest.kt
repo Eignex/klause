@@ -88,6 +88,21 @@ class LinearPropagatorTest {
     }
 
     @Test
+    fun `a feasible linear residual should not wrap its quotient into a conflict`() {
+        val state = PropagationState(
+            Problem(
+                0, 2, arrayOf(IntDomain(0, 1), IntDomain(Long.MIN_VALUE, 0)),
+                arrayOf(Linear(longArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.EQ, Long.MIN_VALUE)),
+            ),
+            Assumptions.None,
+        )
+
+        val consistent = state.factorAt(0).propagate(state, 0)
+
+        assertTrue(consistent)
+    }
+
+    @Test
     fun `nonbinding linear bounds should retain their coefficient visit charges`() {
         for (op in listOf(LinearOp.LE, LinearOp.GE, LinearOp.EQ)) {
             val state = PropagationState(

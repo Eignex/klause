@@ -684,6 +684,8 @@ private fun tightenLinearTerms(
             !hiOverflow && !subOverflows(sumHi, hiTerm) && !subOverflows(bound, sumHi - hiTerm)
         ) {
             val needed = bound - (sumHi - hiTerm)
+            // MIN_VALUE / -1 gives an upper bound above every Long value.
+            if (c == -1L && needed == Long.MIN_VALUE) continue
             if (c > 0) {
                 val t = ceilDivLong(needed, c)
                 if (!tightenLinearMin(state, v, t) { hiReason(i, liftBudget(-c, t, needed)) }) return false
