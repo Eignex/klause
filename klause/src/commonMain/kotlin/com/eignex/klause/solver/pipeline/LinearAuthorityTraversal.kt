@@ -149,9 +149,6 @@ internal class LinearAuthorityTraversal(
         }
     }
 
-    fun preferCheckedSplitContinuation(): Boolean =
-        (current.split as? CoverageSplit.Integer)?.appliedReliability == true
-
     fun prepareReliabilityCommit(decision: SearchDecision): (() -> Unit)? {
         if (decision !is SearchDecision.Theory) return null
         val split = current.split as? CoverageSplit.Integer ?: return null
