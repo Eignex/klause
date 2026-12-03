@@ -140,6 +140,7 @@ private class OpenRangeProbe(private val problem: Problem,
     private val rowSign = LongArrayList()
     private val rowGuard = IntArrayList()
     private val rowGuardValue = LongArrayList()
+    private val rowClauses = ArrayList<Clause?>()
     private var incidenceStart = IntArray(0)
     private var incidence = IntArray(0)
     private var prepared = false
@@ -256,13 +257,20 @@ private class OpenRangeProbe(private val problem: Problem,
             }
             val bound = subExact(constants.bound, shift)
             val guard = if (row.activator == LinearRow.ALWAYS) -1 else numInts + row.activator
-            addRow(coeffs, cols, row.relation, bound, guard)
+            addRow(coeffs, cols, row.relation, bound, guard, row as? Clause)
         } catch (_: CheckedLongOverflowException) {
             return
         }
     }
 
-    private fun addRow(coeffs: LongArray, cols: IntArray, relation: LinearOp, bound: Long, guard: Int) {
+    private fun addRow(
+        coeffs: LongArray,
+        cols: IntArray,
+        relation: LinearOp,
+        bound: Long,
+        guard: Int,
+        clause: Clause?,
+    ) {
         fun half(rhs: Long, sign: Long, guardValue: Long) {
             rowCoeffs.add(coeffs)
             rowCols.add(cols)
@@ -270,6 +278,7 @@ private class OpenRangeProbe(private val problem: Problem,
             rowSign.add(sign)
             rowGuard.add(guard)
             rowGuardValue.add(guardValue)
+            rowClauses.add(clause)
         }
         if (relation == LinearOp.LE || relation == LinearOp.EQ) half(bound, 1L, 1L)
         if (relation == LinearOp.GE || relation == LinearOp.EQ) half(bound, -1L, 1L)
@@ -350,8 +359,12 @@ private class OpenRangeProbe(private val problem: Problem,
     }
 
     private fun process(h: Int) {
-        val cols = rowCols[h]
         if (!visit()) return
+        rowClauses[h]?.let { clause ->
+            propagateClause(clause.literals, rowCols[h])
+            return
+        }
+        val cols = rowCols[h]
         val guard = rowGuard[h]
         val coeffs = rowCoeffs[h]
         val bound = rowBound[h]
@@ -367,6 +380,27 @@ private class OpenRangeProbe(private val problem: Problem,
             } else {
                 propagateRow(coeffs, cols, bound, sign, this, ::visit)
             }
+        }
+    }
+
+    private fun propagateClause(literals: IntArray, columns: IntArray) {
+        var unassigned = -1
+        for (index in literals.indices) {
+            if (!visit()) return
+            val column = columns[index]
+            if (lo[column] == hi[column]) {
+                if ((lo[column] == 1L) == Lit.isPositive(literals[index])) return
+            } else {
+                if (unassigned >= 0) return
+                unassigned = index
+            }
+        }
+        if (unassigned < 0) {
+            conflict = true
+        } else if (Lit.isPositive(literals[unassigned])) {
+            setLo(columns[unassigned], 1L)
+        } else {
+            setHi(columns[unassigned], 0L)
         }
     }
 

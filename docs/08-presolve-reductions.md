@@ -299,6 +299,8 @@ row and graph visits charge and poll the pass token. An interruption retains com
 unconditional deductions and retracts the active hypothetical branch. Candidate,
 entry and representation limits bound optional analysis, not solve time.
 Open-range probing caches its invocation meter and charges every visit exactly.
+It propagates source clauses directly from their Boolean bounds. Other admitted
+source rows propagate through interval arithmetic.
 Full cancellation polls occur at entry, root-row and hypothetical-branch boundaries,
 and within scans at a fixed visit or work stride. An interrupted scan can spend at
 most one polling stride beyond a stop; hypothetical retraction always completes.
