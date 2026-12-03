@@ -35,10 +35,6 @@ klause-generated-3828-v1/district-spectrum
 klause-generated-4652-v1/harbor-slotting
 klause-generated-4652-v1/coolant-delivery
 
-# #4653 owns these proof-learning confirmation families and their related encodings.
-klause-generated-4653-v1/relay-budget
-klause-generated-4653-v1/storage-reservation
-
 # #3843 holds these prospective integer-linear optimization lineages and their related encodings.
 # Scope: https://github.com/Eignex/klause/issues/3843#issuecomment-7349845573
 # Local custody claim SHA-256: 458f09b927452f4cf57e109f8a873af0f7514de7d4cdafe3334e3992809321fb
