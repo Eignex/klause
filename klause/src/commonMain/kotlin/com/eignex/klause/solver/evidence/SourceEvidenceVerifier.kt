@@ -86,6 +86,7 @@ class SourceProofContext private constructor(
     internal val coordinateCount: Int get() = data.coordinates.size
     internal val premiseCount: Int get() = data.premises.size
     internal val affineObjectiveAvailable: Boolean get() = data.objective != null
+    internal val hasBooleanCoordinates: Boolean get() = data.hasBooleanCoordinates
 
     /** Declared source coordinates. */
     val coordinates: Set<SourceCoordinate> get() = data.coordinates.toSet()
@@ -135,6 +136,7 @@ class SourceProofContext private constructor(
         val coordinates = coordinates.toSet()
         val premises = premises.toMap()
         val objective = objective?.filterValues { !it.isZero }?.toMap()
+        val hasBooleanCoordinates = this.coordinates.any { it.kind == SourceCoordinate.Kind.Boolean }
 
         init {
             require(this.premises.keys.none { it.isBlank() })
