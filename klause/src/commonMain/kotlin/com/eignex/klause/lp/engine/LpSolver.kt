@@ -108,6 +108,11 @@ internal data class LpSolveMetrics(
     val basisBuildDeclines: Long = 0L,
     val basisBuildUnmeasured: Long = 0L,
     val factorEntriesBuilt: Long = 0L,
+    val componentScalarStages: Long = 0L,
+    val componentRowStages: Long = 0L,
+    val componentJoinStages: Long = 0L,
+    val componentScalarCopies: Long = 0L,
+    val componentScalarAdoptions: Long = 0L,
     val dualLeavingRowsInspected: Long = 0L,
     val dualLeavingIndexedSelections: Long = 0L,
     val objectiveTransposeSolves: Long = 0L,
@@ -145,6 +150,11 @@ internal data class LpSolveMetrics(
         basisBuildDeclines = basisBuildDeclines - previous.basisBuildDeclines,
         basisBuildUnmeasured = basisBuildUnmeasured - previous.basisBuildUnmeasured,
         factorEntriesBuilt = factorEntriesBuilt - previous.factorEntriesBuilt,
+        componentScalarStages = componentScalarStages - previous.componentScalarStages,
+        componentRowStages = componentRowStages - previous.componentRowStages,
+        componentJoinStages = componentJoinStages - previous.componentJoinStages,
+        componentScalarCopies = componentScalarCopies - previous.componentScalarCopies,
+        componentScalarAdoptions = componentScalarAdoptions - previous.componentScalarAdoptions,
         dualLeavingRowsInspected = dualLeavingRowsInspected - previous.dualLeavingRowsInspected,
         dualLeavingIndexedSelections = dualLeavingIndexedSelections - previous.dualLeavingIndexedSelections,
         objectiveTransposeSolves = objectiveTransposeSolves - previous.objectiveTransposeSolves,
@@ -177,6 +187,11 @@ internal data class LpSolveMetrics(
         basisBuildDeclines + other.basisBuildDeclines,
         basisBuildUnmeasured + other.basisBuildUnmeasured,
         factorEntriesBuilt + other.factorEntriesBuilt,
+        componentScalarStages + other.componentScalarStages,
+        componentRowStages + other.componentRowStages,
+        componentJoinStages + other.componentJoinStages,
+        componentScalarCopies + other.componentScalarCopies,
+        componentScalarAdoptions + other.componentScalarAdoptions,
         dualLeavingRowsInspected + other.dualLeavingRowsInspected,
         dualLeavingIndexedSelections + other.dualLeavingIndexedSelections,
         objectiveTransposeSolves + other.objectiveTransposeSolves,
@@ -268,9 +283,20 @@ internal interface LpSolver : AutoCloseable {
 
 internal class LpPrimalGuidance(val coordinates: DoubleArray, val known: BooleanArray)
 
+internal class LpComponentRefutation(val ray: LongArray, val columns: IntArray)
+
 // Component results certify without one monolithic exact problem. Factories return this capability explicitly so a
 // decorator around a component engine cannot hide the certification routes.
 internal interface ComponentLpSolverCapability : LpSolver {
+    // A checked numerical refutation and its structural scope in parent coordinates.
+    fun numericalFarkasRay(
+        state: LpExactState,
+        slack: LpBoundSlack,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+        canCheck: (Long) -> Boolean = { true },
+        onAdditionalWork: (Long) -> Unit = {},
+    ): LpComponentRefutation? = null
+
     fun partialBoundDuals(cancellation: ExecutionControl = ExecutionControl.Never): DoubleArray? = null
 
     fun partialPrimalGuidance(cancellation: ExecutionControl = ExecutionControl.Never): LpPrimalGuidance? = null

@@ -738,6 +738,7 @@ internal class ResumableMinimize(
         )
         lpEngine.preparation().forEach { yield(Unit) }
         lpEngine.lpHints = lpHints
+        lpEngine.hasComponentHintIncumbent = { incumbents.current() != null }
         yield(Unit)
         brancher = BacktrackBrancher(
             session, params, sink, restart, LpGuidedBranching(), nativeConflict = { cp.lastConflict },
@@ -968,7 +969,7 @@ internal class ResumableMinimize(
         closed = true
         installation = null
         repairBinding = null
-        lpHints?.resetHistory()
+        lpHints?.resetScope()
         resources.close()
     }
 
@@ -994,7 +995,7 @@ internal class ResumableMinimize(
         closed = true
         installation = null
         repairBinding = null
-        lpHints?.resetHistory()
+        lpHints?.resetScope()
         resources.closeAfter(failure)
     }
 
@@ -1066,7 +1067,8 @@ internal class ResumableMinimize(
 
     private fun prepareReboundRoot(seeded: PropagationResult): Boolean {
         lpEngine.cpAdapter.resetRoot()
-        lpHints?.resetHistory()
+        lpHints?.resetScope()
+        lpEngine.resetComponentFragmentEvidence()
         cp.rebase()
         searchSession.resetRootFacts()
         rootIsExhausted = seeded is PropagationResult.Unsat || session.isUnsatAtRoot

@@ -36,7 +36,9 @@ import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
@@ -47,6 +49,7 @@ import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseTimer
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpPrimalGuidance
+import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.lp.engine.LpSolveMetrics
@@ -391,7 +394,7 @@ internal class LpEngine(
                 params.solveBudgetMillis,
                 params.randomSeed,
                 params.zeroObjectivePricing,
-            ),
+            ).withComponentReuseWorkHorizon(params.componentReuseWorkHorizon),
             sink,
             solveContext,
             projections = projections,
@@ -587,7 +590,7 @@ internal class LpEngine(
         return values
     }
 
-    private fun rootGuidanceFits(additionalBytes: Long): Boolean {
+    internal fun rootGuidanceFits(additionalBytes: Long): Boolean {
         val rounding = rootRoundingWarmStart
         val targets = rootPrimalTargets
         val roundingBytes = rounding?.primal?.size?.toLong()?.times(Double.SIZE_BYTES) ?: 0L
@@ -832,7 +835,7 @@ internal class LpEngine(
         component: ComponentLpSolverCapability?,
         cancellation: ExecutionControl,
     ) {
-        if (component == null) return
+        if (!params.lpPlan.componentOwnership || component == null) return
         retainPartialPrimalGuidance(relaxation, cancellation, "PARTIAL_RETAINED") {
             component.partialPrimalGuidance(cancellation)
         }
@@ -1109,7 +1112,7 @@ internal class LpEngine(
     }
 
     fun recordSearchCuts(cuts: List<Cut>, primal: DoubleArray, relaxation: LpRelaxation, session: PropagationSession) {
-        val sources = relaxation.sourceMap?.withCpBounds(relaxation.model, session)
+        val sources = relaxation.sourceMap?.withCpBounds(relaxation.model, session, ::noteSourceWork)
         val active = relaxation.withModel(relaxation.model, sources)
         sources?.let(cutPool::remap)
         var added = 0
@@ -1180,6 +1183,208 @@ internal class LpEngine(
         },
         warmupSolves = LpEffortLadder.DEFAULT_WARMUP,
     )
+    private val componentReuseFunded = componentReuseFundingAvailable(lpEffortGovernor.remainingWork(),
+        params.componentReuseWorkHorizon, params.cancellation.deadline() != null)
+    private val nodeQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
+        LpEffortLadder.DEFAULT_WARMUP)
+    private val startupQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
+        LpEffortLadder.DEFAULT_WARMUP)
+    private var nodeWorkFunding = nodeQueryFunding
+    private var chargeUnfinishedRootDebt = false
+    private var lateStartupRemaining: Long? = null
+    private var chargeLateStartup = false
+    private var nodeQueryStartWork = 0L
+    private var initialNodeConsulted = false
+    private var initialComponentOwner: Any? = null
+    private var initialRootOverdrawn = false
+    private var initialRootHasBasis = false
+    private val componentNodeCadence = LpComponentNodeCadence()
+    private val componentOffers = LpComponentOfferBudget { sink.lp.observeComponentDeferredWork(it) }
+    internal var nodeQueryDeferred = false
+        private set
+    private val admitNodeQuery: (Boolean) -> Boolean = { retained ->
+        val usesStartupCredit = retained && componentCreditApplies() && componentStartupCreditAvailable()
+        if (usesStartupCredit && initialRootOverdrawn) {
+            nodeWorkFunding = startupQueryFunding
+            chargeUnfinishedRootDebt = !initialRootHasBasis
+        }
+        chargeLateStartup = usesStartupCredit && !initialRootOverdrawn
+        if (chargeLateStartup && lateStartupRemaining == null) {
+            lateStartupRemaining = componentReusePreparationWork(lpEffortGovernor.remainingWork())
+        }
+        var admitted = nodeWorkFunding.available || chargeLateStartup
+        if (admitted && retained && !componentOffers.claim()) {
+            observeComponentDeferral(afterPreparation = true)
+            admitted = false
+        }
+        if (admitted && usesStartupCredit && initialRootHasBasis) initialComponentOwner = null
+        nodeQueryDeferred = !admitted
+        admitted
+    }
+
+    private val automaticComponentReuse: Boolean
+        get() = params.lpPlan.componentReuse && componentReuseFunded && !sparseTrialActive
+    internal val automaticRootPumpComponents: Boolean
+        get() = automaticComponentReuse && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual &&
+            problem.numRealVars == 0 && problem.numBoolVars == 0
+
+    private fun automaticNodeComponentOwner(session: PropagationSession): Any? =
+        if (automaticComponentReuse && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual &&
+            cutPool.size == 0 && cpAdapter.hasFixedNodeLayout(session)
+        ) propagator.componentOwnerIdentity else null
+
+    private class SettledRetainedRoot(
+        val owner: Any,
+        val cutoff: Double,
+        val fixingCutoffBits: Long,
+        val objectiveVar: Int,
+        val objectiveAscending: Boolean,
+        val confirmed: Boolean,
+        val hasIncumbent: Boolean,
+        val baseModel: ExactLpModel,
+        val rows: LpScopedRows,
+        val assertions: List<LpBoundAssertion>,
+    )
+
+    private var settledRetainedRoot: SettledRetainedRoot? = null
+    private var confirmingRetainedRoot: SettledRetainedRoot? = null
+    private var expensiveRetainedRootOwner: Any? = null
+
+    private fun forgetRetainedRoot() {
+        settledRetainedRoot = null
+        confirmingRetainedRoot = null
+        expensiveRetainedRootOwner = null
+    }
+
+    internal fun deferSettledRetainedRoot(
+        session: PropagationSession, model: LpModel, cutoff: Double, objectiveVar: Int, objectiveAscending: Boolean,
+    ): Boolean {
+        if (session.decisionLevel != 0) return false
+        confirmingRetainedRoot = null
+        val root = settledRetainedRoot ?: return false
+        val state = model.exactState
+        if (root.owner !== automaticNodeComponentOwner(session) || state == null || state.depth != 0 ||
+            state !== propagator.state || propagator.floatPaused ||
+            root.cutoff != cutoff || root.fixingCutoffBits != fixingCutoff.toBits() ||
+            root.objectiveVar != objectiveVar || root.objectiveAscending != objectiveAscending ||
+            root.hasIncumbent != hasComponentHintIncumbent() ||
+            root.baseModel !== state.baseModel || root.rows !== state.rows ||
+            root.assertions.size != state.assertionView.size
+        ) {
+            settledRetainedRoot = null
+            return false
+        }
+        val assertions = state.assertionView
+        noteNodeOverhead(if (root.assertions === assertions) 1L else 1L + assertions.size)
+        if (root.assertions != assertions) {
+            settledRetainedRoot = null
+            return false
+        }
+        if (!root.hasIncumbent && expensiveRetainedRootOwner !== root.owner && !root.confirmed) {
+            confirmingRetainedRoot = root
+            return false
+        }
+        sink.lp.observeComponentQueryDeferral(afterPreparation = true)
+        return true
+    }
+
+    internal fun recordSettledRetainedRoot(
+        session: PropagationSession, model: LpModel, cutoff: Double, objectiveVar: Int, objectiveAscending: Boolean,
+    ) {
+        if (session.decisionLevel != 0 || cutoff.isNaN() || !numericalDeductions) {
+            return
+        }
+        val owner = automaticNodeComponentOwner(session) ?: return
+        val state = model.exactState?.takeIf { it.depth == 0 } ?: return
+        if (state !== propagator.state || propagator.floatPaused || params.cancellation()) return
+        val hasIncumbent = hasComponentHintIncumbent()
+        if (!hasIncumbent && nodeQueryFunding.spendsWarmupBudget(pendingSolveOps)) expensiveRetainedRootOwner = owner
+        val fixingBits = fixingCutoff.toBits()
+        val previous = confirmingRetainedRoot
+        confirmingRetainedRoot = null
+        noteNodeOverhead(1L + state.assertionView.size)
+        val confirmed = previous != null && previous.owner === owner && previous.cutoff == cutoff &&
+            previous.fixingCutoffBits == fixingBits && previous.objectiveVar == objectiveVar &&
+            previous.objectiveAscending == objectiveAscending && previous.hasIncumbent == hasIncumbent &&
+            previous.baseModel === state.baseModel && previous.rows === state.rows &&
+            previous.assertions == state.assertionView
+        settledRetainedRoot = SettledRetainedRoot(
+            owner, cutoff, fixingBits, objectiveVar, objectiveAscending, confirmed, hasIncumbent,
+            state.baseModel, state.rows, state.assertionView,
+        )
+    }
+
+    private fun fundsComponentOffers(session: PropagationSession): Boolean =
+        session.decisionLevel > 0 && automaticComponentReuse &&
+            !params.lpPlan.componentOwnership && !params.lpPlan.realResidual
+
+    internal fun queryAdmissionFor(session: PropagationSession, strictSourceCheck: Boolean): ((Boolean) -> Boolean)? {
+        nodeQueryDeferred = false
+        return admitNodeQuery.takeIf { !strictSourceCheck && fundsComponentOffers(session) }
+    }
+
+    private fun componentCreditApplies(): Boolean {
+        val root = initialComponentOwner ?: return false
+        return root === propagator.componentOwnerIdentity && !hasComponentHintIncumbent()
+    }
+
+    private fun componentStartupCreditAvailable(): Boolean = if (initialRootOverdrawn) {
+        startupQueryFunding.available
+    } else {
+        !nodeQueryFunding.available && lateStartupRemaining != 0L
+    }
+
+    private fun workSinceNodeQueryStart(): Long =
+        if (totalSolveOps == Long.MAX_VALUE) Long.MAX_VALUE else totalSolveOps - nodeQueryStartWork
+
+    private fun lateStartupQueryWorkAllowance(): Long? {
+        if (!chargeLateStartup) return null
+        val remaining = lateStartupRemaining ?: return null
+        return (remaining - workSinceNodeQueryStart()).coerceAtLeast(0L)
+    }
+
+    private fun chargeLateStartupWork(work: Long) {
+        val remaining = lateStartupRemaining ?: return
+        lateStartupRemaining = if (nodeQueryFunding.spendsWarmupBudget(work)) {
+            0L
+        } else {
+            (remaining - work).coerceAtLeast(0L)
+        }
+    }
+
+    private fun emptyScopeCharge(componentOwner: Any?, width: Long): Long =
+        if (initialRootOverdrawn && !initialRootHasBasis && componentOwner != null &&
+            componentOwner === initialComponentOwner && hasComponentHintIncumbent()
+        ) 1L else width
+
+    private fun recordInitialNodeConsultation(depth: Int, outcome: LpNodeOutcome) {
+        if (initialNodeConsulted || pendingSolveOps <= 0L) return
+        initialNodeConsulted = true
+        val overdrawn = !nodeQueryFunding.available
+        val hasBasis = outcome.basis != null
+        initialComponentOwner = propagator.componentOwnerIdentity.takeIf {
+            depth == 0 && automaticComponentReuse && numericalDeductions && !params.lpPlan.componentOwnership &&
+                !params.lpPlan.realResidual && !outcome.prune && (!hasBasis || overdrawn)
+        }
+        initialRootOverdrawn = initialComponentOwner != null && overdrawn
+        initialRootHasBasis = initialComponentOwner != null && hasBasis
+    }
+
+    private fun shouldRunComponentNode(session: PropagationSession, cutoff: Double): Boolean {
+        val owner = automaticNodeComponentOwner(session)
+        if (owner != null && numericalDeductions && session.decisionLevel > 0 && !componentOffers.available) {
+            observeComponentDeferral(afterPreparation = false)
+            return false
+        }
+        return componentNodeCadence.shouldRun(owner, cutoff)
+    }
+
+    private fun observeComponentDeferral(afterPreparation: Boolean) {
+        componentOffers.observeDeferral()
+        sink.lp.observeComponentQueryDeferral(afterPreparation)
+    }
+
+    private var componentFundingDeclineObserved = false
 
     private val lpPivotBudget = LpPivotBudget(
         cap = params.lpPlan.boundMaxPivots,
@@ -1252,12 +1457,23 @@ internal class LpEngine(
 
     internal fun scopedNodeAllowance(): Long? = if (scopedSearch) nodeWorkAllowance() else null
 
+    internal fun retainedNodeQueryAllowance(): Long? {
+        val startup = lateStartupQueryWorkAllowance()
+        val scoped = scopedNodeAllowance() ?: return startup
+        return startup?.let { minOf(it, scoped) } ?: scoped
+    }
+
     internal fun nodePreparationWorkBudget(): Long = if (sparseRootWork) {
         retainedRootCumulativeWork().coerceAtLeast(1L)
-    } else if (separateNodePreparation) {
-        val containing = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: if (sparseRootWork ||
-            params.lpPlan.componentOwnership
-        ) {
+    } else if (automaticComponentReuse && !params.lpPlan.componentOwnership) {
+        val grant = componentReusePreparationWork(lpEffortGovernor.remainingWork())
+        scopedNodeAllowance()?.let { minOf(it.coerceAtLeast(1L), grant) } ?: grant
+    } else ordinaryNodePreparationWorkBudget()
+
+    private fun ordinaryNodePreparationWorkBudget(): Long = if (sparseRootWork) {
+        retainedRootCumulativeWork().coerceAtLeast(1L)
+    } else if (ordinarySeparateNodePreparation) {
+        val containing = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: if (params.lpPlan.componentOwnership) {
             retainedRootRemainingWork().coerceAtLeast(1L)
         } else nodeWorkBudget()
         val offered = nodeWorkAllowance()?.coerceAtLeast(1L)
@@ -1268,13 +1484,19 @@ internal class LpEngine(
         }
     } else nodeWorkBudget()
 
-    internal fun rootPrimalWorkBudget(additionalWork: Long = 0L): Long {
+    internal fun rootPrimalWorkBudget(additionalWork: Long = 0L): Long =
+        rootPrimalRemainingWork(additionalWork)?.coerceAtLeast(1L) ?: 0L
+
+    internal fun rootPumpRemainingWork(additionalWork: Long = 0L): Long? =
+        rootPrimalRemainingWork(saturatedAdd(additionalWork, sink.lp.standaloneWork))
+
+    private fun rootPrimalRemainingWork(additionalWork: Long): Long? {
         val root = params.lpPlan.rootMaxWork.takeIf {
             it > 0L && params.lpPlan.rootBudgetFraction > 0.0
-        }?.let { (it - minOf(it, totalSolveOps) - minOf(it, additionalWork)).coerceAtLeast(1L) }
-        val remaining = lpEffortGovernor.remainingWork()?.let { (it - additionalWork).coerceAtLeast(1L) }
+        }?.let { (it - minOf(it, totalSolveOps) - minOf(it, additionalWork)).coerceAtLeast(0L) }
+        val remaining = lpEffortGovernor.remainingWork()?.let { (it - additionalWork).coerceAtLeast(0L) }
         return when {
-            root == null -> remaining ?: 0L
+            root == null -> remaining
             remaining == null -> root
             else -> minOf(root, remaining)
         }
@@ -1345,9 +1567,11 @@ internal class LpEngine(
         ) lpWorkBudget.observeWorkStop()
     }
 
-    private val separateNodePreparation: Boolean get() = scopedSearch || sparseTrialActive || sparseTrialRequested ||
-        requestedPlan.componentOwnership ||
-        rootQueryPolicy != LpRootQueryPolicy.SHARED_WORK
+    private val ordinarySeparateNodePreparation: Boolean get() = scopedSearch || sparseTrialActive ||
+        sparseTrialRequested || requestedPlan.componentOwnership || rootQueryPolicy != LpRootQueryPolicy.SHARED_WORK
+
+    private val separateNodePreparation: Boolean get() =
+        (requestedPlan.componentReuse && componentReuseFunded) || ordinarySeparateNodePreparation
 
     internal val measuresRootQueries: Boolean get() = sparseTrialActive ||
         rootQueryPolicy == LpRootQueryPolicy.INTERRUPTED_WORK ||
@@ -1384,6 +1608,16 @@ internal class LpEngine(
 
     // Set by the search when LP branching is on; the engine only records into it.
     var lpHints: LpHintSink? = null
+    var hasComponentHintIncumbent: () -> Boolean = { false }
+    val componentGuidanceEvidence = LpComponentGuidanceEvidence()
+
+    internal fun resetComponentFragmentEvidence() {
+        componentGuidanceEvidence.reset()
+        componentOffers.resetNativeObservation()
+        initialComponentOwner = null
+        forgetRetainedRoot()
+    }
+
     private var lpBackjump: Learned? = null
 
     // Cutoff that reduced-cost fixing reads in place of a lower pruning cutoff, so fixings never depend on an
@@ -1418,13 +1652,19 @@ internal class LpEngine(
     internal val propagator = LpPropagator(
         cpAdapter,
         onEdit = { noteNodeOverhead(it * LpNodeOverhead.EDIT) },
+        emptyScopeCharge = ::emptyScopeCharge,
+        onOwnerReleased = ::forgetRetainedRoot,
         effort = {
             LpEffortProfile(
                 iterations = nodePivotBudget(),
                 work = nodePreparationWorkBudget(),
                 trackDegeneracy = adaptiveWork,
                 pricing = pricingOptions,
-                componentSplit = params.lpPlan.componentOwnership,
+                componentSplit = params.lpPlan.componentOwnership || automaticComponentReuse,
+                componentAdmission = if (automaticComponentReuse && !params.lpPlan.componentOwnership)
+                    numericalComponentAdmission else null,
+                monolithicPreparationWork = if (automaticComponentReuse && !params.lpPlan.componentOwnership)
+                    ordinaryNodePreparationWorkBudget() else null,
             )
         },
         solveContext = solveContext,
@@ -1433,6 +1673,7 @@ internal class LpEngine(
             nodeQueryWorkBudget() ?: nodeWorkBudget().takeIf { separateNodePreparation }
         },
         onPreparation = if (separateNodePreparation) ::observeNodePreparation else null,
+        structuralPreparationAllowance = if (scopedSearch) ::scopedNodeAllowance else null,
         continuationAllowance = {
             if (sparseRootWork) retainedRootCumulativeWork() else
                 lpEffortGovernor.remainingWork()?.takeIf { rootQueryPolicy == LpRootQueryPolicy.CHECKPOINTED_WORK }
@@ -1895,9 +2136,23 @@ internal class LpEngine(
             if (rootBoundHandedOff && session.decisionLevel == 0) return false
             if (sparseTrialActive && session.decisionLevel == 0 && retainedRootCumulativeWork() <= 0L) return false
             lpEffortGovernor.observeNode()
+            val usesNodeCredit = !params.lpPlan.realResidual && !sparseTrialActive
+            if (usesNodeCredit) {
+                nodeQueryFunding.observeWork(totalSolveWork())
+                nodeQueryFunding.observeNode()
+                if (initialRootHasBasis && nodeQueryFunding.available) initialComponentOwner = null
+            }
+            val rootCredit = fundsComponentOffers(session) && componentCreditApplies()
+            if (rootCredit && initialRootOverdrawn) startupQueryFunding.observeNode()
+            if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
+                sink.lp.observeComponentQueryFundingRestored()
+            }
             if (!params.lpPlan.realResidual && (
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
                         ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
+                        (usesNodeCredit && !nodeQueryFunding.available &&
+                            !(rootCredit && componentStartupCreditAvailable())) ||
+                        !shouldRunComponentNode(session, effectiveBound) ||
                         !lpLadder.shouldRun()
                     )
             ) {
@@ -1912,21 +2167,39 @@ internal class LpEngine(
                 null
             }
             nodeWorkStoppedAfterProgress = false
-            val outcome = lpBoundAndFix(
-                lpRelaxerL,
-                session,
-                effectiveBound,
-                sink,
-                objectiveVar = objectiveVar,
-                objectiveAscending = objectiveAscending,
-                cancellation = params.cancellation,
-                hints = lpHints,
-                learn = params.lpPlan.learn,
-                warm = warm,
-                cutsAllowed = cutsAllowed,
-            )
+            nodeWorkFunding = nodeQueryFunding
+            chargeUnfinishedRootDebt = false
+            chargeLateStartup = false
+            nodeQueryStartWork = totalSolveOps
+            val outcome = try {
+                lpBoundAndFix(
+                    lpRelaxerL,
+                    session,
+                    effectiveBound,
+                    sink,
+                    objectiveVar = objectiveVar,
+                    objectiveAscending = objectiveAscending,
+                    cancellation = params.cancellation,
+                    hints = lpHints,
+                    learn = params.lpPlan.learn,
+                    warm = warm,
+                    cutsAllowed = cutsAllowed,
+                )
+            } finally {
+                if (usesNodeCredit) {
+                    nodeQueryFunding.observeWork(totalSolveWork(), nodeWorkFunding, chargeUnfinishedRootDebt)
+                    if (chargeLateStartup) chargeLateStartupWork(workSinceNodeQueryStart())
+                }
+                chargeLateStartup = false
+            }
+            if (outcome.queryDeferred) {
+                pendingSolveOps = 0L
+                return false
+            }
+            recordInitialNodeConsultation(depth, outcome)
             lpEffortGovernor.observeSolve(pendingSolveOps, outcome.prune,
                 nodeWorkStoppedAfterProgress && outcome.basis == null)
+            componentNodeCadence.record(automaticNodeComponentOwner(session), effectiveBound, outcome.prune)
             pendingSolveOps = 0L
             if (lpEffortGovernor.isDemoted) sink.lp.observeDemoted()
             lpPivotBudget.observe(pruned = outcome.prune, couldPrune = effectiveBound.isFinite())
@@ -2069,6 +2342,12 @@ internal class LpEngine(
                 observeRootAdmission(LpRootAdmissionObservation(LpRootAdmissionDisposition.NOT_CONFIGURED))
             }
         }
+        if (params.lpPlan.bounding && params.lpPlan.componentReuse && !componentReuseFunded &&
+            !params.lpPlan.componentOwnership && !sparseTrialActive && !componentFundingDeclineObserved
+        ) {
+            sink.lp.observeComponentAdmission("FUNDING", 0, 0L)
+            componentFundingDeclineObserved = true
+        }
         structuralCutSupport = structuralCutSupport || params.lpPlan.circuit
         val schedulingResources = IntArrayList()
         val schedulingCuts = params.lpPlan.schedulingCompletionCuts && params.lpPlan.cuts &&
@@ -2209,6 +2488,7 @@ internal object LpNodeOverhead {
     const val EXACT = 32L
     const val FIXING = 2L
     const val EDIT = 1L
+    const val GUIDANCE = 1L
 }
 
 // Rows, columns and nonzeros: the size every whole-model pass is linear in.

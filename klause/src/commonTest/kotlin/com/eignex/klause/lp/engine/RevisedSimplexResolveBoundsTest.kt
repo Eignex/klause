@@ -122,17 +122,28 @@ class RevisedSimplexResolveBoundsTest {
             listOf(ExactLpRow()),
             ExactLpObjective(listOf(zero, zero)),
         )
-        val trail = LpBoundTrail(authority)
-        RevisedSimplex(assertNotNull(trail.state.ownerWorkingModel())).use { solver ->
-            assertNotNull(solver.solve())
-            assertTrue(trail.push())
-            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
-            assertTrue(trail.assertBound(1, false, ExactLpSide(one), 1L))
-            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+        for (staged in listOf(false, true)) {
+            val token = ExecutionControl.Never
+            val trail = LpBoundTrail(authority)
+            RevisedSimplex(assertNotNull(trail.state.ownerWorkingModel())).use { solver ->
+                assertNotNull(solver.solve())
+                assertTrue(trail.push())
+                assertTrue(solver.adopt(trail.state, token))
+                val previous = assertNotNull(trail.state.ownerWorkingModel())
+                assertTrue(trail.assertBound(1, false, ExactLpSide(one), 1L))
+                if (staged) {
+                    val next = assertNotNull(trail.state.ownerWorkingModel())
+                    assertNotNull(solver.prepareScalarAdoption(
+                        previous, next, token, LpComponentStaging(100_000L, token),
+                    )).commit()
+                } else {
+                    assertTrue(solver.adopt(trail.state, token))
+                }
 
-            val result = assertNotNull(solver.resolveBounds())
+                val result = assertNotNull(solver.resolveBounds())
 
-            assertEquals(-1.0, result.primal[0])
+                assertEquals(-1.0, result.primal[0])
+            }
         }
     }
 

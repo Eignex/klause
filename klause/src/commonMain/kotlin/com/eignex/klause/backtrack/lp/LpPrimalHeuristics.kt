@@ -399,8 +399,19 @@ internal fun LpEngine.lpFeasibilityPump(
     initial: Sample? = null,
     accept: (Sample) -> Sample? = { it },
 ): Sample? {
+    val components = if (automaticRootPumpComponents) PumpComponentOwner(this) else null
+    return components.use { feasibilityPump(objective, cancellation, initial, accept, it) }
+}
+
+private fun LpEngine.feasibilityPump(
+    objective: LinearObjective,
+    cancellation: ExecutionControl,
+    initial: Sample?,
+    accept: (Sample) -> Sample?,
+    components: PumpComponentOwner?,
+): Sample? {
     val seed = initial?.takeIf { it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars }
-    var solved = solveRelaxation(objective, cancellation) ?: return null
+    var solved = solveRelaxation(objective, cancellation, components = components) ?: return null
     val seen = HashSet<String>()
     val rng = Random(params.randomSeed ?: 0L)
     var restarts = 0
@@ -430,6 +441,7 @@ internal fun LpEngine.lpFeasibilityPump(
         val started = TimeSource.Monotonic.markNow()
         val session = PropagationSession(problem, cancellation)
         var outcome = "PINNING_DECLINED"
+        var failedPinning = false
         try {
             if (!session.isUnsatAtRoot) {
                 val sample = pinToward(session, relaxation) { col ->
@@ -440,14 +452,16 @@ internal fun LpEngine.lpFeasibilityPump(
                     outcome = "PROPOSED"
                     accept(sample)?.let { return it }
                 }
+                failedPinning = sample == null && !session.fixpointCancelled
             }
         } finally {
             primalPropagationWork += session.work
             if (session.fixpointCancelled || session.probeCancelled) outcome = "CANCELLED"
             sink.lp.observePrimalPhase("PRIMAL_PUMP_ROUND", outcome, started.elapsedNow().inWholeNanoseconds)
         }
+        if (failedPinning && components?.continueAfterFailedPinning(session, cancellation) == false) return null
         val distance = distanceObjective(relaxation, intTarget, boolTarget) ?: return null
-        solved = solveRelaxation(distance, cancellation, preparedRoot) ?: return null
+        solved = solveRelaxation(distance, cancellation, preparedRoot, components) ?: return null
         if (preparedRoot?.valid == false) preparedRoot = null
     }
     return null
@@ -508,47 +522,73 @@ private fun LpEngine.solveRelaxation(
     obj: LinearObjective,
     cancellation: ExecutionControl,
     previous: PumpPreparation? = null,
+    components: PumpComponentOwner? = null,
 ): Pair<LpRelaxation, DoubleArray>? {
-    val reused = previous?.let { preparePumpObjective(it, obj, cancellation) }
     if (cancellation() || lpWorkAllowanceSpent()) return null
-    val relaxation = reused ?: run {
-        val started = TimeSource.Monotonic.markNow()
-        val before = totalSolveWork()
-        val session = PropagationSession(problem, cancellation)
-        var outcome = "INTERRUPTED"
-        try {
-            if (session.isUnsatAtRoot) {
-                outcome = "ROOT_INFEASIBLE"
-                return null
-            }
-            var built: LpRelaxation? = null
-            primalRelaxer(obj).prepareBuild(SessionDomains(session), cancellation, onWork = {
-                val work = it * LpNodeOverhead.BUILD
-                noteNodeOverhead(work)
-                cancellation.charge(work)
-            }, onComplete = { built = it }).forEach { }
-            outcome = "BUILT"
-            checkNotNull(built)
-        } catch (_: LpAssemblyCancelled) {
-            outcome = "CANCELLED"
-            return null
-        } catch (_: CheckedLongOverflowException) {
-            outcome = "SCALAR_WIDTH"
-            return null
-        } finally {
-            primalPropagationWork += session.work
-            sink.lp.observePrimalPhase("PRIMAL_LP_ASSEMBLY", outcome,
-                started.elapsedNow().inWholeNanoseconds, totalSolveWork() - before)
-        }
+    val retained = components?.rebind(obj, cancellation)
+    if (components != null && retained != null) {
+        val result = components.solveRebound(retained, cancellation)
+        if (result != null) return retained.relaxation to result.primal
     }
+    if (cancellation() || lpWorkAllowanceSpent() || (components != null && rootPumpRemainingWork() == 0L)) return null
+    val stamp = components?.captureSource(cancellation)
+    val prepared = previous?.let { preparePumpObjective(it, obj, cancellation) }
+    if (cancellation() || lpWorkAllowanceSpent()) return null
+    val relaxation = prepared ?: buildPumpRelaxation(obj, cancellation) ?: return null
     if (relaxation.model.n == 0 || cancellation() || lpWorkAllowanceSpent()) return null
     val result = try {
-        solvePrimalRelaxation(relaxation.model, cancellation, primal = true)
-            ?: solvePrimalRelaxation(relaxation.model, cancellation, primal = false)
+        val component = if (components != null && stamp != null) {
+            components.solveFirst(relaxation, stamp, cancellation)
+        } else null
+        if (component != null) {
+            component
+        } else if (
+            cancellation() || lpWorkAllowanceSpent() ||
+            (components != null && rootPumpRemainingWork() == 0L)
+        ) {
+            return null
+        } else {
+            solvePrimalRelaxation(relaxation.model, cancellation, primal = true)
+                ?: solvePrimalRelaxation(relaxation.model, cancellation, primal = false)
+        }
     } catch (_: CheckedLongOverflowException) {
         return null
     } ?: return null
     return relaxation to result.primal
+}
+
+private fun LpEngine.buildPumpRelaxation(
+    objective: LinearObjective,
+    cancellation: ExecutionControl,
+): LpRelaxation? {
+    val started = TimeSource.Monotonic.markNow()
+    val before = totalSolveWork()
+    val session = PropagationSession(problem, cancellation)
+    var outcome = "INTERRUPTED"
+    try {
+        if (session.isUnsatAtRoot) {
+            outcome = "ROOT_INFEASIBLE"
+            return null
+        }
+        var built: LpRelaxation? = null
+        primalRelaxer(objective).prepareBuild(SessionDomains(session), cancellation, onWork = {
+            val work = it * LpNodeOverhead.BUILD
+            noteNodeOverhead(work)
+            cancellation.charge(work)
+        }, onComplete = { built = it }).forEach { }
+        outcome = "BUILT"
+        return checkNotNull(built)
+    } catch (_: LpAssemblyCancelled) {
+        outcome = "CANCELLED"
+        return null
+    } catch (_: CheckedLongOverflowException) {
+        outcome = "SCALAR_WIDTH"
+        return null
+    } finally {
+        primalPropagationWork += session.work
+        sink.lp.observePrimalPhase("PRIMAL_LP_ASSEMBLY", outcome,
+            started.elapsedNow().inWholeNanoseconds, totalSolveWork() - before)
+    }
 }
 
 private class PumpPreparation(
