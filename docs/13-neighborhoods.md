@@ -391,11 +391,12 @@ rectangle, the automatic ALNS worker can spend part of its existing slice on
 a connected separation block. It charges the shared-origin scan to that slice
 and can resume it in a later one. A pair with one realized separation induces a
 directed edge on that axis. Inbound and outbound closures release the geometry
-of the connected rectangles, keeping unrelated
-rectangle coordinates fixed. A perpendicular order path can extend the scope
-to a longer outside span. The proposal releases its endpoint rectangle and
-keeps intermediate geometry pinned where its columns are unshared with the
-released rectangles. Source disjunctions and dependent coordinates
+of the connected rectangles, keeping unrelated rectangle coordinates fixed.
+When the closure meets the perpendicular component of a longer outside span,
+the search can release the geometry of that component too. A component that
+leaves no outside pins must shorten the outside span. The narrower proposal
+releases the endpoint and fixes unshared columns of intermediate rectangles.
+Source disjunctions and dependent coordinates
 remain available to repair. Each scope rebinds one retained LP-first source
 search with a monotone exact cutoff. LP queries read the rebound trail.
 Numerical preparation and LP query offers use up to half of each bounded
