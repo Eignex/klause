@@ -11,21 +11,27 @@ internal class LpChildCompletionOrder(
     private val decisionAt: (Int) -> SearchDecision?,
 ) {
     class Scope(
-        private val relaxation: LpRelaxation,
-        private val state: LpExactState,
+        relaxation: LpRelaxation,
+        state: LpExactState,
         val cutoff: Double,
     ) {
+        private val model = state.baseModel
+        private val rows = state.rows
+        private val objectiveConstant = relaxation.objectiveConstant
+        private val variables = relaxation.colVarId
+        private val booleans = relaxation.colIsBool
+
         fun matches(other: Scope, charge: (Long) -> Unit): Boolean {
-            if (cutoff != other.cutoff || state.baseModel !== other.state.baseModel || state.rows !== other.state.rows ||
-                relaxation.objectiveConstant != other.relaxation.objectiveConstant
+            if (cutoff != other.cutoff || model !== other.model || rows !== other.rows ||
+                objectiveConstant != other.objectiveConstant
             ) return false
-            if (relaxation.colVarId !== other.relaxation.colVarId) {
-                charge(relaxation.colVarId.size.toLong())
-                if (!relaxation.colVarId.contentEquals(other.relaxation.colVarId)) return false
+            if (variables !== other.variables) {
+                charge(variables.size.toLong())
+                if (!variables.contentEquals(other.variables)) return false
             }
-            if (relaxation.colIsBool !== other.relaxation.colIsBool) {
-                charge(relaxation.colIsBool.size.toLong())
-                if (!relaxation.colIsBool.contentEquals(other.relaxation.colIsBool)) return false
+            if (booleans !== other.booleans) {
+                charge(booleans.size.toLong())
+                if (!booleans.contentEquals(other.booleans)) return false
             }
             return true
         }
@@ -48,13 +54,29 @@ internal class LpChildCompletionOrder(
         var compatible = false
     }
 
-    private class Sample(val frame: Frame, val endWork: Long)
+    private class Sample(frame: Frame, val endWork: Long) {
+        val variable = frame.lower.variable
+        val split = frame.lower.upper
+        val stamp = frame.stamp
+        val scope = frame.scope
+        val lowerWork = frame.lowerWork
+        val upperWork = frame.upperWork
+    }
 
     private class History(var latest: Sample, var previous: Sample? = null)
 
     private val active = ArrayList<Frame>()
     private val samples = MutableIntObjectMap<History>()
+    private val expiry = arrayOfNulls<Sample>(MAX_AGE + 1)
+    private var currentStamp = 0
     private var querying: Frame? = null
+
+    fun advance(stamp: Int) {
+        // A live scalar point can start one split. Its slot expires when the next point reuses it.
+        if (stamp < currentStamp) reset()
+        evict(stamp.mod(expiry.size))
+        currentStamp = stamp
+    }
 
     fun observe(
         lower: SearchDecision.IntAtMost,
@@ -70,12 +92,10 @@ internal class LpChildCompletionOrder(
         val previous = history.previous ?: return false
         val latest = history.latest
         charge(8L)
-        if (stamp - previous.frame.stamp !in 0..MAX_AGE || stamp - latest.frame.stamp !in 0..MAX_AGE ||
-            latest.frame.lower.upper != lower.upper || previous.frame.lower.upper != lower.upper ||
-            !scope.matches(latest.frame.scope, charge) || !scope.matches(previous.frame.scope, charge)
+        if (latest.split != lower.upper || previous.split != lower.upper ||
+            !scope.matches(latest.scope, charge) || !scope.matches(previous.scope, charge)
         ) return false
-        return maxOf(latest.frame.upperWork, previous.frame.upperWork) <
-            minOf(latest.frame.lowerWork, previous.frame.lowerWork)
+        return maxOf(latest.upperWork, previous.upperWork) < minOf(latest.lowerWork, previous.lowerWork)
     }
 
     fun commit(decision: SearchDecision, depth: Int) {
@@ -143,22 +163,39 @@ internal class LpChildCompletionOrder(
         newSlice()
         if (samples.size > 0) charge(samples.size.toLong())
         samples.clear()
+        expiry.fill(null)
     }
 
     private fun save(frame: Frame) {
         charge(5L)
+        if (currentStamp - frame.stamp !in 0..MAX_AGE) {
+            samples.remove(frame.lower.variable)
+            return
+        }
+        val slot = frame.stamp.mod(expiry.size)
+        evict(slot)
         val history = samples[frame.lower.variable]
         val current = Sample(frame, spent())
+        expiry[slot] = current
         if (history == null) {
             samples.put(frame.lower.variable, History(current))
             return
         }
         val latest = history.latest
         history.previous = latest.takeIf {
-            it.endWork <= frame.startWork && it.frame.stamp < frame.stamp && it.frame.lower.upper == frame.lower.upper &&
-                frame.scope.matches(it.frame.scope, charge)
+            it.endWork <= frame.startWork && it.stamp < frame.stamp && it.split == frame.lower.upper &&
+                frame.scope.matches(it.scope, charge)
         }
         history.latest = current
+    }
+
+    private fun evict(slot: Int) {
+        val expired = expiry[slot] ?: return
+        charge(1L)
+        expiry[slot] = null
+        val history = samples[expired.variable] ?: return
+        if (history.latest === expired) samples.remove(expired.variable)
+        else if (history.previous === expired) history.previous = null
     }
 
     private fun discardFrom(depth: Int) {

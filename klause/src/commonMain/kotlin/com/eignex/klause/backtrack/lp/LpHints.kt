@@ -71,7 +71,6 @@ internal class LpHints(
                 charge(2L)
                 objectiveRecorded = true
                 passiveState = state
-                completion.recordObjective(LpChildCompletionOrder.Scope(relaxation, state, cutoff))
             }
             return
         }
@@ -148,6 +147,16 @@ internal class LpHints(
     }
 
     fun finishNode(state: LpExactState? = null) {
+        val completion = childCompletionOrder
+        val point = passivePoint
+        val pointState = passiveState
+        if (completion != null && point != null && pointState != null && passivePointCurrent()) {
+            if (state != null && pointState.baseModel === state.baseModel && pointState.rows === state.rows) {
+                completion.recordObjective(LpChildCompletionOrder.Scope(point, pointState, cutoff))
+            } else {
+                clearPassivePoint()
+            }
+        }
         passiveChoice?.clear()
         passiveValues?.clear()
         passiveCollection?.clear()
@@ -476,6 +485,7 @@ internal class LpHints(
         freshRecord = true
         val model = relaxation.model
         solveStamp++
+        childCompletionOrder?.advance(solveStamp)
         for (col in relaxation.colVarId.indices) {
             val v = relaxation.colVarId[col]
             if (v < 0 || col >= primal.size) continue

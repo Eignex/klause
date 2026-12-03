@@ -436,11 +436,13 @@ value order while paying the same comparison work.
 The pausable finite default LP worker can order a lower-first adjacent integer
 split using measured sibling completion work. Each observation starts with a
 fresh scalar LP point and covers two actual child visits in the same worker slice
-and LP scope. Both visits must retract chronologically under the same incumbent
+and LP scope. Each point must belong to the live row scope at the end of the node
+query. Both visits must retract chronologically under the same incumbent
 cutoff and neither may install an incumbent. The two most recent non-overlapping
-observations for the same partition must be in age. The worker visits the upper
-child first only when the larger observed upper cost is below the smaller
-observed lower cost. Censored visits supply no observation. A restart or incumbent
+observations for the same partition must be recent. Completed observations retain
+the scope identities and expire after 256 subsequent scalar points. The worker
+visits the upper child first only when the larger observed upper cost is below
+the smaller observed lower cost. Censored visits supply no observation. A restart or incumbent
 installation clears the history. The lookup is charged to the LP allowance and
 the current point and cancellation are rechecked before nomination and commitment.
 This order carries no pruning authority.

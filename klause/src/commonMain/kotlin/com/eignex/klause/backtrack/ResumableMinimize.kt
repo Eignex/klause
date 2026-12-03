@@ -739,7 +739,7 @@ internal class ResumableMinimize(
         )
         lpEngine.preparation().forEach { yield(Unit) }
         val plan = lpEngine.params.lpPlan
-        if (params.lpChildCompletionOrder && !params.lpDirectionalGains && pausable && !rebindable &&
+        if (solver.lpChildCompletionOrder && !params.lpDirectionalGains && pausable && !rebindable &&
             problem.numRealVars == 0 && plan.bounding && plan.branching
         ) {
             lpHints?.installChildCompletion(LpChildCompletionOrder(

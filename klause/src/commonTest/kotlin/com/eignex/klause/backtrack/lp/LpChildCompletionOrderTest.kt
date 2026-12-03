@@ -41,6 +41,17 @@ class LpChildCompletionOrderTest {
         assertFalse(search.observe(3, cutoff = 19.0))
     }
 
+    @Test
+    fun `a completion pair expires after the next 256 scalar points`() {
+        val search = Fixture()
+        search.recordPair(1, lowerWork = 34, upperWork = 5)
+        search.recordPair(2, lowerWork = 20, upperWork = 9)
+        for (stamp in 3..256) search.advance(stamp)
+
+        assertTrue(search.observe(257))
+        assertFalse(search.observe(258))
+    }
+
     private class Fixture {
         private val relaxation: LpRelaxation
         private val trail: LpBoundTrail
@@ -58,8 +69,12 @@ class LpChildCompletionOrderTest {
                 booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
         }
 
-        fun observe(stamp: Int, cutoff: Double = 20.0): Boolean =
-            order.observe(lower, upper, 2, stamp, LpChildCompletionOrder.Scope(relaxation, trail.state, cutoff))
+        fun advance(stamp: Int) = order.advance(stamp)
+
+        fun observe(stamp: Int, cutoff: Double = 20.0): Boolean {
+            advance(stamp)
+            return order.observe(lower, upper, 2, stamp, LpChildCompletionOrder.Scope(relaxation, trail.state, cutoff))
+        }
 
         fun recordPair(stamp: Int, lowerWork: Long, upperWork: Long) {
             observe(stamp)

@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundTrail
 import com.eignex.klause.lp.engine.LpBuilder
+import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
@@ -24,6 +25,46 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LpHintsTest {
+    @Test
+    fun `a child point from retired rows cannot teach completion order`() {
+        val builder = LpBuilder()
+        val column = builder.addVar(0, 10, cost = 1)
+        builder.addRow(intArrayOf(column), longArrayOf(1), Relation.LE, 10L)
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val initial = trail.state
+        val relaxation = LpRelaxation(assertNotNull(initial.ownerWorkingModel()), intArrayOf(0),
+            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        assertTrue(trail.deactivate(setOf(0L)))
+        var work = 0L
+        var committed: SearchDecision? = null
+        val order = LpChildCompletionOrder({}, { work }, { committed })
+        val hints = LpHints(1, 0).also { it.installChildCompletion(order) }
+        val lower = SearchDecision.IntAtMost(0, 2)
+        val upper = SearchDecision.IntAtLeast(0, 3)
+        val alternatives = listOf(lower, upper)
+        val variable = VarRef.IntVar(0)
+        fun point(depth: Int, current: LpExactState) {
+            hints.beginNode(depth, 100.0)
+            hints.record(relaxation, doubleArrayOf(2.5), DoubleArray(relaxation.model.m))
+            hints.recordObjective(relaxation, 10.0)
+            hints.finishNode(current)
+        }
+        for (upperScope in listOf(initial, trail.state)) {
+            point(0, initial)
+            hints.orderAlternatives(variable, alternatives, ExecutionControl.Never, depth = 1)
+            for ((decision, current, cost) in listOf(Triple(lower, initial, 20L), Triple(upper, upperScope, 5L))) {
+                committed = decision
+                hints.commit(decision, 1)
+                point(1, current)
+                work += cost
+                order.retract(0, chronological = true)
+            }
+        }
+        point(0, initial)
+
+        assertEquals(alternatives, hints.orderAlternatives(variable, alternatives, ExecutionControl.Never, depth = 1))
+    }
+
     @Test
     fun `cancellation discards a reliable variable commitment`() {
         val builder = LpBuilder()

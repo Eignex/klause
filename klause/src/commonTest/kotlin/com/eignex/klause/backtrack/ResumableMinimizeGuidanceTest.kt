@@ -51,9 +51,11 @@ class ResumableMinimizeGuidanceTest {
         )).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(2, 2, 3))
         val params = BacktrackParams(lpConfig = LpConfig.parse("default"),
-            lpPlan = LpPlan(rootBudgetFraction = 0.0, rootCutHarvest = false), lpChildCompletionOrder = true)
+            lpPlan = LpPlan(rootBudgetFraction = 0.0, rootCutHarvest = false))
+        val solver = BacktrackSolver(problem, LpSolveContext.Production, nativeProjection = null,
+            mixedIntegerBlockFastPath = false, lpChildCompletionOrder = true)
 
-        BacktrackSolver(problem).resumable(objective, params).use { search ->
+        solver.resumable(objective, params).use { search ->
             search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 100_000L) {}
 
             val outcomes = search.stats.lp.phases["DIRECTIONAL_BRANCH_NODE"]?.outcomes.orEmpty()
