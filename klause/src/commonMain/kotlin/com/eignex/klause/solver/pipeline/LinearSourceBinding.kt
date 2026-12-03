@@ -70,49 +70,70 @@ internal fun Problem.linearAuthorityContext(
         SourceRevision(identity, "klause-ir-exact-v1"),
         objective = SourceObjective("$identity/objective", sense),
     )
-    val captured = sourceProofContext(scope, objective, cancellation) ?: return null
-    val affine = LinearSourceSemanticsChecker(
+    val captured = sourceProofContext(scope, objective, cancellation)?.view(checker = null) ?: return null
+    return captured.view(checker = BoundLinearSourceChecker(this, captured))
+}
+
+internal sealed interface CheckedAffinePoint {
+    val context: SourceProofContext
+    val sample: Sample
+}
+
+internal fun checkInheritedWitness(proof: CheckedAffinePoint, cancellation: ExecutionControl): SourceEvidenceCheck =
+    when (val checker = proof.context.semanticsChecker) {
+        is BoundLinearSourceChecker -> checker.witnessAfterAffine(proof, cancellation)
+        null -> SourceEvidenceCheck.Checked
+        else -> checker.witness(proof.sample, proof.context.scope, cancellation)
+    }
+
+private class BoundLinearSourceChecker(
+    private val source: Problem,
+    private val captured: SourceProofContext,
+) : SourceSemanticsChecker {
+    private val affine = LinearSourceSemanticsChecker(
         captured.coordinates,
         captured.premises.values.toList(),
         captured.objective,
         captured.objectiveConstant,
     )
-    val source = this
-    val checker = object : SourceSemanticsChecker {
-        override fun witness(sample: Sample, scope: SourceScope, cancellation: ExecutionControl): SourceEvidenceCheck {
-            val checked = affine.witness(sample, scope, cancellation)
-            if (checked != SourceEvidenceCheck.Checked) return checked
-            for (id in 0 until source.numIntVars) {
-                if (cancellation()) return SourceEvidenceCheck.Unavailable("affine source check cancelled")
-                val domain = source.intDomainOrNull(id) ?: continue
-                val value = sample.exactIntValue(id)
-                if (!value.fitsLong() || value.toLongExact() !in domain) {
-                    return SourceEvidenceCheck.Rejected("integer value is outside its original declared set")
-                }
-            }
-            return SourceEvidenceCheck.Checked
-        }
 
-        override fun objectiveEquals(
-            sample: Sample,
-            value: SourceValue,
-            scope: SourceScope,
-            cancellation: ExecutionControl,
-        ): SourceEvidenceCheck = affine.objectiveEquals(sample, value, scope, cancellation)
-
-        override fun ray(claim: SourceClaim.Ray, scope: SourceScope,
-            cancellation: ExecutionControl): SourceEvidenceCheck {
-            val checked = witness(claim.sample, scope, cancellation)
-            return if (checked == SourceEvidenceCheck.Checked) affine.ray(claim, scope, cancellation) else checked
-        }
+    override fun witness(sample: Sample, scope: SourceScope, cancellation: ExecutionControl): SourceEvidenceCheck {
+        val checked = affine.witness(sample, scope, cancellation)
+        return if (checked == SourceEvidenceCheck.Checked) integerDomains(sample, cancellation) else checked
     }
-    return SourceProofContext(
-        scope,
-        captured.coordinates,
-        captured.premises,
-        captured.objective,
-        captured.objectiveConstant,
-        checker,
-        captured.semantics,
-    )
+
+    fun witnessAfterAffine(proof: CheckedAffinePoint, cancellation: ExecutionControl): SourceEvidenceCheck {
+        val context = proof.context
+        if (context.semanticsChecker !== this || context.scope.revision != captured.scope.revision ||
+            context.scope.objective != captured.scope.objective ||
+            !context.scope.condition.implies(captured.scope.condition) || !context.hasSameLinearData(captured)) {
+            return SourceEvidenceCheck.Rejected("affine witness proof belongs to another source scope")
+        }
+        cancellation.charge(source.numIntVars.toLong())
+        return integerDomains(proof.sample, cancellation)
+    }
+
+    private fun integerDomains(sample: Sample, cancellation: ExecutionControl): SourceEvidenceCheck {
+        for (id in 0 until source.numIntVars) {
+            if (cancellation()) return SourceEvidenceCheck.Unavailable("affine source check cancelled")
+            val domain = source.intDomainOrNull(id) ?: continue
+            val value = sample.exactIntValue(id)
+            if (!value.fitsLong() || value.toLongExact() !in domain) {
+                return SourceEvidenceCheck.Rejected("integer value is outside its original declared set")
+            }
+        }
+        return SourceEvidenceCheck.Checked
+    }
+
+    override fun objectiveEquals(
+        sample: Sample,
+        value: SourceValue,
+        scope: SourceScope,
+        cancellation: ExecutionControl,
+    ): SourceEvidenceCheck = affine.objectiveEquals(sample, value, scope, cancellation)
+
+    override fun ray(claim: SourceClaim.Ray, scope: SourceScope, cancellation: ExecutionControl): SourceEvidenceCheck {
+        val checked = witness(claim.sample, scope, cancellation)
+        return if (checked == SourceEvidenceCheck.Checked) affine.ray(claim, scope, cancellation) else checked
+    }
 }

@@ -27,6 +27,7 @@ import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
+import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.SourceSemanticsChecker
 import com.eignex.klause.solver.objective.LinearObjective
@@ -105,28 +106,34 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
     @Test
     fun `an integral receiving witness should pass its original check with the ordered pin`() {
         val (model, objective, center) = mixedReceiver()
-        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE, ExecutionControl.Never))
+        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
+            ExecutionControl.Never))
+        val checked = mutableListOf<BigFraction>()
+
+        val result = assertNotNull(receiveMixed(source, center, checked))
+
+        assertContentEquals(longArrayOf(1, 0), assertNotNull(result.sample).ints)
+        assertEquals(listOf(BigFraction.ONE, BigFraction.ZERO), checked)
+    }
+
+    private fun receiveMixed(source: SourceProofContext, center: Sample,
+        checked: MutableList<BigFraction>): JointMixedResidual.Result? {
         val funding = SourceLpFunding(100_000, 100_000).also { it.grant(100_000) }
         val budget = SourceLpBudget(funding = funding)
         val pins = mapOf(1 to BigFraction.ZERO)
         val condition = ExactNeighborhoodCondition(emptyMap(), pins, pins, BigFraction.ONE)
-        val checked = mutableListOf<BigFraction>()
         val original: (Sample, BigFraction, ExecutionControl) -> Boolean = { _, value, _ ->
             checked += value
             true
         }
-
-        val result = LinearIncumbentCompletion(budget, original) { _, _ -> }.use { completion ->
+        return LinearIncumbentCompletion(budget, original) { _, _ -> }.use { completion ->
             var search: JointMixedResidual.ReceivingSearch? = null
             completion.completeForReceiving(source, center, ExecutionControl.Never, { true }) { offer ->
                 search = JointMixedResidual.startReceiving(source, condition, offer, BigFraction.ONE,
                     budget, ExecutionControl.Never, original)
             }
-            assertNotNull(assertNotNull(search).advance(ExecutionControl.Never, original))
+            assertNotNull(search).advance(ExecutionControl.Never, original)
         }
-
-        assertContentEquals(longArrayOf(1, 0), assertNotNull(result.sample).ints)
-        assertEquals(listOf(BigFraction.ONE, BigFraction.ZERO), checked)
     }
 
     @Test
@@ -142,24 +149,23 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
         }
         val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
             ExecutionControl.Never)).view(checker = inherited)
-        val funding = SourceLpFunding(100_000, 100_000).also { it.grant(100_000) }
-        val budget = SourceLpBudget(funding = funding)
-        val pins = mapOf(1 to BigFraction.ZERO)
-        val condition = ExactNeighborhoodCondition(emptyMap(), pins, pins, BigFraction.ONE)
         val checked = mutableListOf<BigFraction>()
-        val original: (Sample, BigFraction, ExecutionControl) -> Boolean = { _, value, _ ->
-            checked += value
-            true
-        }
 
-        val result = LinearIncumbentCompletion(budget, original) { _, _ -> }.use { completion ->
-            var search: JointMixedResidual.ReceivingSearch? = null
-            completion.completeForReceiving(source, center, ExecutionControl.Never, { true }) { offer ->
-                search = JointMixedResidual.startReceiving(source, condition, offer, BigFraction.ONE,
-                    budget, ExecutionControl.Never, original)
-            }
-            assertNotNull(search).advance(ExecutionControl.Never, original)
-        }
+        val result = receiveMixed(source, center, checked)
+
+        assertNull(result)
+        assertEquals(listOf(BigFraction.ONE), checked)
+    }
+
+    @Test
+    fun `an inherited checker should reject an affine receipt from a different source revision`() {
+        val (model, objective, center) = mixedReceiver()
+        val first = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE, ExecutionControl.Never))
+        val second = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
+            ExecutionControl.Never)).view(checker = first.semanticsChecker)
+        val checked = mutableListOf<BigFraction>()
+
+        val result = receiveMixed(second, center, checked)
 
         assertNull(result)
         assertEquals(listOf(BigFraction.ONE), checked)
