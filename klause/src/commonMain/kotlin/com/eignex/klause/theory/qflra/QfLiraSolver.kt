@@ -29,11 +29,14 @@ import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpColdRootStage
+import com.eignex.klause.lp.engine.LpColdRootTrace
 import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
+import com.eignex.klause.lp.engine.measure
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
@@ -221,6 +224,9 @@ class ExactLiraSearchComponent internal constructor(
     private var outcome: ComponentCheck? = null
     private var unconsumedLpPoint: List<BigFraction>? = null
     private var retainedLpPoint: List<BigFraction>? = null
+    private var coldRootTraceStarted = false
+    private var coldRootHintQueries: IntArray? = null
+    private var coldRootHintQueryCount = 0
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
     private var sourceCheckedPoint: List<BigFraction>? = null
@@ -436,7 +442,7 @@ class ExactLiraSearchComponent internal constructor(
         return variables.toIntArray() to SearchCandidateHints { variable ->
             if (pointHintRows == null) return@SearchCandidateHints null
             observeCompleteStage("POINT_HINT_CONSULTED")
-            if (!partialPointHintAvailable()) {
+            val preference = if (!partialPointHintAvailable()) {
                 observeCompleteStage("POINT_HINT_UNAVAILABLE")
                 null
             } else {
@@ -448,6 +454,15 @@ class ExactLiraSearchComponent internal constructor(
                 observeCompleteStage(if (preference == null) "POINT_HINT_NO_PREFERENCE" else "POINT_HINT_PREFERRED")
                 preference
             }
+            val queries = coldRootHintQueries
+            if (queries != null && coldRootHintQueryCount < queries.size) {
+                queries[coldRootHintQueryCount++] = variable * 3 + when (preference) {
+                    null -> 0
+                    false -> 1
+                    true -> 2
+                }
+            }
+            preference
         }
     }
 
@@ -1048,6 +1063,10 @@ class ExactLiraSearchComponent internal constructor(
         lp.onRestart(context)
     }
     override fun close() {
+        coldRootHintQueries?.let {
+            println("COLD_ROOT_HINT_QUERIES values=${it.take(coldRootHintQueryCount).joinToString(",")}")
+        }
+        coldRootHintQueries = null
         integerDifference?.close()
         integerDifference = null
         floatCandidate = null
@@ -1720,9 +1739,14 @@ class ExactLiraSearchComponent internal constructor(
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
+        val rootTrace = beginColdRootTrace(completeTraversalObserved && context.decisionLevel == 0 &&
+            model.numIntVars == 0 && system.usesStrictMargin)
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
-            solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
+            rootTrace.measure(LpColdRootStage.COMPLETE_QUERY) {
+                solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION, coldRootTrace = rootTrace)
+            }
         }
+        val firstRootResult = if (rootTrace != null) result else null
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
             !system.hasPositiveMargin(result.exactPrimal) && !operationStop()
@@ -1754,7 +1778,10 @@ class ExactLiraSearchComponent internal constructor(
                 ).joinToString("_")
             smtStats?.observeCompleteSearchLinearOutcome(key)
         }
-        if (result == null) return ComponentResult.Indeterminate
+        if (result == null) {
+            rootTrace?.emit(null, null, false)
+            return ComponentResult.Indeterminate
+        }
         if (operationStop()) return ComponentResult.Indeterminate
         if (gmiTrialGate != null && result.float != null) retainedGmiBasis = SmtGmiBasis.capture(result.float)
         dirty = false
@@ -1781,7 +1808,9 @@ class ExactLiraSearchComponent internal constructor(
         }
         if (complete && candidate != null) smtStats?.observeCompleteSearchLinearPoint()
         if (bools.any { it == UNASSIGNED }) {
-            candidate?.let { capturePointHints(it, context) }
+            rootTrace.measure(LpColdRootStage.INITIAL_HINTS) {
+                candidate?.let { capturePointHints(it, context) }
+            }
         } else if (candidate == null && mixedPointCompletion && result.float?.optimal == true &&
             model.numIntVars > 0 && model.numRealVars > 0 &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy
@@ -1794,12 +1823,22 @@ class ExactLiraSearchComponent internal constructor(
         }
         if (operationStop()) return ComponentResult.Indeterminate
         captureCompleteWitness(candidate)
+        if (rootTrace != null) {
+            rootTrace.emit(firstRootResult?.exactPrimal, pointHintValues, result === firstRootResult)
+            coldRootHintQueries = IntArray(16)
+        }
         // Source integer branching requires an independently checked continuous witness.
         return ComponentResult.Consistent
     }
 
-    private fun solvePrimaryLp(claim: LpClaim) =
-        lp.solve(sparsePointRecovery = true, claim = claim).also {
+    private fun beginColdRootTrace(eligible: Boolean): LpColdRootTrace? {
+        if (!eligible || coldRootTraceStarted) return null
+        coldRootTraceStarted = true
+        return LpColdRootTrace()
+    }
+
+    private fun solvePrimaryLp(claim: LpClaim, coldRootTrace: LpColdRootTrace? = null) =
+        lp.solve(sparsePointRecovery = true, claim = claim, coldRootTrace = coldRootTrace).also {
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
 
