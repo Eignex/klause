@@ -111,7 +111,7 @@ internal object FinitePortfolioLpCapture {
                 "portfolio-policy", "portfolio-progress", "capture-mode", "inspect-rays",
                 "source-refutation-center-step", "capture-root-points", "lp-ceiling", "automatic-sparse",
                 "source-archive-sha256", "frozen-opening", "frozen-opening-sha256", "mixed-chain", "mixed-frontier",
-                "mixed-frontier-recenter", "mixed-receiver-probe", "mixed-receiver-rational")
+                "mixed-frontier-recenter", "mixed-receiver-probe", "mixed-receiver-rational", "mixed-completion-reals")
         })
         val mode = options["capture-mode"] ?: "portfolio"
         require(mode in setOf("portfolio", "joint-before", "joint-ordinary", "joint-handoff", "joint-ranked"))
@@ -424,7 +424,8 @@ internal object FinitePortfolioLpCapture {
                         else replayMixedOpening(requireNotNull(mixedReplaySource) { "mixed replay source unavailable" },
                             out, sourceHash, seed, frozen, options["mixed-chain"] == "true",
                             options["mixed-frontier"] == "true", options["mixed-frontier-recenter"] == "true",
-                            options["mixed-receiver-probe"] == "true", options["mixed-receiver-rational"] == "true")
+                            options["mixed-receiver-probe"] == "true", options["mixed-receiver-rational"] == "true",
+                            options["mixed-completion-reals"])
                         val finite = (result as? SourceExecutionResult.Finite)?.result?.outcome
                             as? FiniteSolveOutcome.Completed
                         val rootLibraryFailures = finite?.stats?.lp?.phases
@@ -598,7 +599,7 @@ internal object FinitePortfolioLpCapture {
 
     private fun replayMixedOpening(
         opening: Any, out: File, sourceHash: String, seed: Long, text: String, chain: Boolean, frontier: Boolean,
-        recenter: Boolean, receiver: Boolean, rationalReceiver: Boolean,
+        recenter: Boolean, receiver: Boolean, rationalReceiver: Boolean, completionReals: String?,
     ) {
         val source = get(opening, "Source") as SourceProofContext
         val system = NumericalFrontierSnapshot.system(source).toString()
@@ -643,8 +644,14 @@ internal object FinitePortfolioLpCapture {
         val allocation = field("remainingAllocation").toLong()
         val operations = field("remainingOperations").toInt()
         val wallNs = minOf(1_000_000_000L, field("ownerRemainingNs").toLong())
-        val shortReceiver = receiver || rationalReceiver
-        val arms = if (rationalReceiver) listOf("algebraic-rows-95" to false, "rational-rows-95" to false,
+        val offered = completionReals?.split(',')?.map { it.toDouble() }?.toDoubleArray()?.let { reals ->
+            require(reals.size == exact.size && reals.all { it.isFinite() })
+            Sample(BooleanArray(0), ints, reals)
+        }
+        val shortReceiver = receiver || rationalReceiver || offered != null
+        val arms = if (offered != null) listOf("generic-95" to false, "direct-95" to true,
+            "generic-9.85" to false, "direct-9.85" to true)
+        else if (rationalReceiver) listOf("algebraic-rows-95" to false, "rational-rows-95" to false,
             "algebraic-rows-18" to false, "rational-rows-18" to false)
         else if (receiver) listOf("score-all-95" to false, "reject-row-95" to false,
             "score-all-18" to false, "reject-row-18" to false)
@@ -655,8 +662,10 @@ internal object FinitePortfolioLpCapture {
         out.resolve("mixed-replay.jsonl").bufferedWriter().use { rows ->
             val passes = if (shortReceiver) listOf(arms, listOf(arms[1], arms[0], arms[3], arms[2])) else listOf(arms)
             for ((repetition, order) in passes.withIndex()) for ((name, wider) in order) {
-                val receiverNs = if (shortReceiver) name.substringAfterLast('-').toLong() * 1_000_000L else null
-                val replay = requireNotNull(call(opening, "replayMixed", center, pins, cutoff, work, allocation,
+                val receiverNs = if (shortReceiver) (name.substringAfterLast('-').toDouble() * 1_000_000).toLong() else null
+                val replay = requireNotNull(if (offered != null) call(opening, "replayMixedCompletion", offered, pins,
+                    cutoff, work, allocation, operations, wallNs, requireNotNull(receiverNs), wider)
+                else call(opening, "replayMixed", center, pins, cutoff, work, allocation,
                     operations, wallNs, chain || frontier || recenter || wider, wider.takeIf { chain || frontier },
                     when (name) {
                         "residual-frontier" -> 1

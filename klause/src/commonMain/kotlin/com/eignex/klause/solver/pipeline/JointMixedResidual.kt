@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.withLinearAuthority
@@ -14,6 +15,7 @@ import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.LongHashSet
@@ -59,6 +61,30 @@ internal class JointMixedResidual private constructor(
         return Sample(BooleanArray(0), LongArray(columns) { (bits ushr it) and 1L },
             DoubleArray(reals) { values[it].toDouble() },
             exactReals = values.map(BigFraction::ofLong)) to BigFraction.ofLong(bound)
+    }
+
+    private fun completeOffer(source: SourceProofContext, offered: Sample, funding: SourceLpFunding,
+        stop: ExecutionControl, originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): Sample? {
+        val work = 1L + rows.size.toLong() * (2L + columns) + columns + reals
+        val bytes = 256L + 64L * (columns + reals)
+        if (stop() || funding.availableWork <= work || !funding.reserveAllocation(bytes)) return null
+        funding.charge(work)
+        var bits = 0L
+        for (id in 0 until columns) {
+            if (stop()) return null
+            when (offered.exactIntValue(id)) {
+                BigFraction.ZERO.num -> Unit
+                BIG_ONE -> bits = bits or (1L shl id)
+                else -> return null
+            }
+        }
+        val (sample, value) = witness(bits)
+        val authority = source.withLinearAuthority()
+        val evidence = SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
+        if (SourceEvidenceVerifier(authority).verify(evidence, stop) != SourceEvidenceCheck.Checked ||
+            authority.semanticsChecker?.objectiveEquals(sample, SourceValue.Rational(value), source.scope,
+                stop) != SourceEvidenceCheck.Checked || !originalCheck(sample, value, stop) || stop()) return null
+        return sample
     }
 
     private fun searchFrontier(
@@ -155,6 +181,71 @@ internal class JointMixedResidual private constructor(
     companion object {
         private fun real(id: Int) = SourceCoordinate(SourceCoordinate.Kind.Real, id)
         private fun integer(id: Int) = SourceCoordinate(SourceCoordinate.Kind.Integer, id)
+
+        fun compareCompletion(source: SourceProofContext, offered: Sample, pins: IntArray, cutoff: BigFraction,
+            work: Long, allocation: Long, operations: Int, wallNs: Long, receiverNs: Long, direct: Boolean,
+            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): JointRankedReplay {
+            require(offered.exactReals == null && offered.algebraicReals == null && offered.symbolicReals == null)
+            val elapsed = TimeSource.Monotonic.markNow()
+            val wall = ExecutionControl.after(wallNs.nanoseconds)
+            val funding = SourceLpFunding(work, allocation)
+            funding.grant(work)
+            val budget = SourceLpBudget(maxOperations = operations, funding = funding)
+            var receiver: ExecutionControl? = null
+            val stop = object : ExecutionControl() {
+                override fun isCancelled() = wall() || receiver?.invoke() == true || funding.paused || budget.operationDenied
+                override fun deadline() = receiver?.deadline() ?: wall.deadline()
+                override val accounting = WorkMeter { units -> funding.charge(units) }
+            }
+            val projection = if (direct) prepare(source, offered, funding, stop) else null
+            val projectionWork = funding.spent
+            val pinWork = 1L + pins.size * 16L
+            val ordered = linkedMapOf<SourceCoordinate, BigFraction>()
+            if (!stop() && funding.availableWork > pinWork && funding.reserveAllocation(1024L + pins.size * 192L)) {
+                funding.charge(pinWork)
+                for (id in pins) {
+                    require(id in 0 until offered.numIntVars && offered.exactIntValue(id).signum() == 0)
+                    ordered[integer(id)] = BigFraction.ZERO
+                }
+            }
+            val scope = source.scope.copy(condition = source.scope.condition.copy(lower = ordered, upper = ordered))
+            val scoped = source.atScope(scope)
+            val setupNs = elapsed.elapsedNow().inWholeNanoseconds
+            val beforeCompletion = funding.spent
+            var originalAttempts = 0
+            var originalAccepts = 0
+            var originalWork = 0L
+            fun checkOriginal(candidate: Sample, goal: BigFraction, cancellation: ExecutionControl): Boolean {
+                if (goal != cutoff || cancellation()) return false
+                originalAttempts++
+                val before = funding.spent
+                val accepted = originalCheck(candidate, goal, cancellation)
+                originalWork += funding.spent - before
+                if (accepted) originalAccepts++
+                return accepted
+            }
+            val stages = mutableMapOf<String, Long>()
+            val receiving = TimeSource.Monotonic.markNow()
+            receiver = ExecutionControl.after(receiverNs.nanoseconds)
+            var checked = if (ordered.size != pins.size || stop()) null
+            else if (!direct) {
+                LinearIncumbentCompletion(budget, ::checkOriginal) { name, count ->
+                    stages[name] = (stages[name] ?: 0L) + count
+                }.use { it.complete(scoped, offered, stop) }
+            } else projection?.completeOffer(scoped, offered, funding, stop, ::checkOriginal)
+            if (stop()) checked = null
+            return JointRankedReplay(mapOf(
+                "projectionVerified" to (projection != null).toString(), "projectionWork" to projectionWork.toString(),
+                "pins" to ordered.size.toString(), "workLimit" to work.toString(), "allocationLimit" to allocation.toString(),
+                "operationLimit" to operations.toString(), "lpOperations" to budget.operations.toString(),
+                "setupNs" to setupNs.toString(), "completionWork" to (funding.spent - beforeCompletion).toString(),
+                "receiverLimitNs" to receiverNs.toString(), "receiverElapsedNs" to receiving.elapsedNow().inWholeNanoseconds.toString(),
+                "receiverExpired" to requireNotNull(receiver).invoke().toString(), "originalAttempts" to originalAttempts.toString(),
+                "originalAccepts" to originalAccepts.toString(), "originalWork" to originalWork.toString(),
+                "totalWork" to funding.spent.toString(), "totalAllocation" to funding.allocated.toString(),
+                "checkedObjective" to (cutoff.takeIf { checked != null }?.toString() ?: "none"),
+            ) + stages.mapKeys { (stage, _) -> "generic/$stage" }.mapValues { (_, value) -> value.toString() }, emptyMap(), checked)
+        }
 
         private fun whole(value: BigFraction): Long? {
             if (value.den != BIG_ONE || !value.num.fitsLong()) return null

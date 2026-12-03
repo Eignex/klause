@@ -33,6 +33,11 @@ internal class JointMixedReplaySource(
     val source: SourceProofContext,
     private val originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
 ) {
+    fun replayMixedCompletion(offered: Sample, pins: IntArray, frozenCutoff: BigFraction, work: Long,
+        allocation: Long, operations: Int, wallNs: Long, receiverNs: Long, direct: Boolean): JointRankedReplay =
+        JointMixedResidual.compareCompletion(source, offered, pins, frozenCutoff, work, allocation, operations,
+            wallNs, receiverNs, direct, originalCheck)
+
     fun replayMixed(frozenCenter: Sample, pins: IntArray, frozenCutoff: BigFraction, work: Long,
         allocation: Long, operations: Int, wallNs: Long, ranked: Boolean, chainWider: Boolean?,
         frontierPasses: Int, receiverNs: Long?, shortCircuit: Boolean, rationalRows: Boolean): JointRankedReplay =
