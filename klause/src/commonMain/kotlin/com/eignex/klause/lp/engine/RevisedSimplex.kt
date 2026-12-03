@@ -92,6 +92,9 @@ internal class RevisedSimplex(
     LpDirectionalCostSolver,
     LpDirectionalProbeSolver,
     LpDirectionalValueSolver {
+    private val startup = if (model.exactState != null) SimplexStartupCensus() else null
+    private val startupConstruction = startup?.let { TimeSource.Monotonic.markNow() }
+    private val startupMatrixReused = initialMatrix != null
     private var activeSolve: LpSolveCursor<FloatLpResult?>? = null
     private var solveStarted = false
     override val currentWork: Long get() = work.ops
@@ -180,11 +183,14 @@ internal class RevisedSimplex(
     private var objectiveCostColumn: Int? = null
     private var numerical = initialScaling?.also {
         require(it.source === model && (!it.applied || !allowUnscaledFallback))
-    } ?: LpScalingView.create(model, scalingOptions)
+    } ?: startup.measureStartup(StartupPath.CONSTRUCTION, StartupStage.SCALING) {
+        LpScalingView.create(model, scalingOptions, startup)
+    }
         set(value) {
             if (!field.sharesCostsWith(value)) objectiveCostColumn = null
             field = value
         }
+    private val startupInitiallyScaled = numerical.applied
     private var continuationAvailable = false
     private var stoppedContinuationBasis: Basis? = null
 
@@ -204,13 +210,17 @@ internal class RevisedSimplex(
     // Logical columns explicit, so [basicVar] names exactly what the basis solver factorizes.
     private var columns: SparseMatrix = initialMatrix?.also {
         require(initialScaling != null && it.matches(numerical))
-    }?.columns ?: lpColumns(numerical)
+    }?.columns ?: startup.measureStartup(StartupPath.CONSTRUCTION, StartupStage.CSC) { lpColumns(numerical) }
 
     // The CSC the seam holds, read for pricing rather than copied.
+    private val startupViews = startup?.let { TimeSource.Monotonic.markNow() }
     private var colPtr: IntArray = initialMatrix?.colPtr ?: columns.copyColumnPointers()
     private var rowIdx: IntArray = initialMatrix?.rowIdx ?: columns.copyRowIndices()
     private var colVal: DoubleArray = initialMatrix?.colVal ?: columns.values
     private var columnViews = ColumnViews(columns)
+    init {
+        if (startupViews != null) startup?.elapsed(StartupPath.CONSTRUCTION, StartupStage.COLUMN_VIEWS, startupViews)
+    }
 
     // `columns` by row, so the pivot row from a hypersparse ρ = B⁻ᵀeᵣ costs only the rows it touches.
     private lateinit var rowCols: Array<IntArray>
@@ -504,7 +514,9 @@ internal class RevisedSimplex(
     }
 
     init {
-        if (initialMatrix == null) rebuildRowView() else {
+        if (initialMatrix == null) startup.measureStartup(StartupPath.CONSTRUCTION, StartupStage.ROW_VIEW) {
+            rebuildRowView()
+        } else {
             rowCols = initialMatrix.rowCols
             rowVals = initialMatrix.rowVals
         }
@@ -549,8 +561,12 @@ internal class RevisedSimplex(
         return columnDot(y, j)
     }
 
-    private fun solver(): BasisSolver = basisLifecycle.solver(columns, basisSolverFactory,
-        pricing.basisEntryLimit, pricing.basisWorkLimit, initialOrder) { cancellation() }
+    private fun solver(): BasisSolver = basisLifecycle.current ?: startup.measureStartup(
+        StartupPath.BASIS_CREATION, StartupStage.TOTAL,
+    ) {
+        basisLifecycle.solver(columns, basisSolverFactory,
+            pricing.basisEntryLimit, pricing.basisWorkLimit, initialOrder) { cancellation() }
+    }
 
     internal val hasInitialOrder: Boolean get() = initialOrder != null
 
@@ -593,6 +609,7 @@ internal class RevisedSimplex(
         if (failure != null) {
             if (cleanup == null) cleanup = failure else if (cleanup !== failure) cleanup.addSuppressed(failure)
         }
+        startup?.report(m, numVars, colVal.size, startupInitiallyScaled, startupMatrixReused)
         cleanup?.let { throw it }
     }
 
@@ -1054,26 +1071,35 @@ internal class RevisedSimplex(
         return Basis(basicVar.copyOf(), status.copyOf(), captureEligible = false)
     }
 
-    private fun prepareSourceBasis(warm: Basis?, token: ExecutionControl): Basis? {
-        if (activeSolve != null) return null
-        observations.termination = null
-        continuationAvailable = false
-        stoppedContinuationBasis = null
-        exactBasisCache.clear()
-        resetSolveState(false)
-        basisLifecycle.kept = false
-        basicValueCache.invalidate()
-        if (model.exactState == null || token()) return null
-        solveControl.stopToken = token
-        return try {
-            val imported = warm != null && tryWarmStart(warm)
-            if (!imported) coldStart()
-            var prepared = refactorize(if (imported) LpRefactorReason.WARM_START else LpRefactorReason.INITIAL)
-            if (prepared == SimplexBasisRefactor.FAILED && imported && repairStop == null && !token() &&
-                (workLimit == 0L || work.ops < workLimit)
-            ) {
-                coldStart()
-                prepared = refactorize(LpRefactorReason.SINGULAR_RECOVERY)
+    private fun prepareSourceBasis(warm: Basis?, token: ExecutionControl): Basis? = startup.measureStartup(
+        StartupPath.PREPARED, StartupStage.TOTAL,
+    ) preparation@{
+        startup.measureStartup(StartupPath.PREPARED, StartupStage.ALLOWANCE) {
+            if (activeSolve != null) return@preparation null
+            observations.termination = null
+            continuationAvailable = false
+            stoppedContinuationBasis = null
+            exactBasisCache.clear()
+            resetSolveState(false)
+            basisLifecycle.kept = false
+            basicValueCache.invalidate()
+            if (model.exactState == null || token()) return@preparation null
+            solveControl.stopToken = token
+        }
+        try {
+            val imported = startup.measureStartup(StartupPath.PREPARED, StartupStage.SEATING) {
+                val accepted = warm != null && tryWarmStart(warm)
+                if (!accepted) coldStart()
+                accepted
+            }
+            val prepared = startup.measureStartup(StartupPath.PREPARED, StartupStage.FACTORIZATION) {
+                val initial = refactorize(if (imported) LpRefactorReason.WARM_START else LpRefactorReason.INITIAL)
+                if (initial == SimplexBasisRefactor.FAILED && imported && repairStop == null && !token() &&
+                    (workLimit == 0L || work.ops < workLimit)
+                ) {
+                    coldStart()
+                    refactorize(LpRefactorReason.SINGULAR_RECOVERY)
+                } else initial
             }
             if (prepared == SimplexBasisRefactor.FAILED || token() ||
                 (workLimit > 0L && work.ops > workLimit)
@@ -1100,11 +1126,13 @@ internal class RevisedSimplex(
             return true
         }
         if (!current.sameMatrix(state) || token.pollStop()) return false
-        val next = state.ownerWorkingModel(LpProjectionMeter(cancellation = token)) ?: return false
+        val next = startup.measureStartup(StartupPath.ADOPTION, StartupStage.PROJECTION) {
+            state.ownerWorkingModel(LpProjectionMeter(cancellation = token))
+        } ?: return false
         if (token.pollStop()) return false
         continuationAvailable = false
         stoppedContinuationBasis = null
-        refreshNumerical(next)
+        startup.measureStartup(StartupPath.ADOPTION, StartupStage.SCALAR_REFRESH) { refreshNumerical(next) }
         solveControl.stopToken = token
         solvedExactState = null
         optimalBasis = null
@@ -1483,15 +1511,24 @@ internal class RevisedSimplex(
         reset: Boolean = true,
         progress: SolveProgress = SolveProgress(),
     ): FloatLpResult? {
+        val startupPath = when {
+            !reset -> StartupPath.RESTART
+            reuse && basisLifecycle.kept && basisLifecycle.factorized -> StartupPath.RETAINED
+            warm != null -> StartupPath.IMPORT
+            else -> StartupPath.COLD
+        }
+        val preflightStarted = startup?.let { TimeSource.Monotonic.markNow() }
         // Per-solve state: the infeasibility certificate slots and counters must not leak across a
         // persistent instance's solves.
-        if (reset) resetSolveState(reuse || warm != null)
-        if (!reset && !resourcesRemain(progress)) return null
-        if (model.exactState != null &&
-            (enforced != null || cancellation() || model.exactState?.conflict != null)
-        ) {
-            if (cancellation()) observations.termination = LpFloatTermination.CANCELLED
-            return null
+        startup.measureStartup(startupPath, StartupStage.ALLOWANCE) {
+            if (reset) resetSolveState(reuse || warm != null)
+            if (!reset && !resourcesRemain(progress)) return null
+            if (model.exactState != null &&
+                (enforced != null || cancellation() || model.exactState?.conflict != null)
+            ) {
+                if (cancellation()) observations.termination = LpFloatTermination.CANCELLED
+                return null
+            }
         }
         var kept = reuse && basisLifecycle.kept && basisLifecycle.factorized
         basisLifecycle.kept = false
@@ -1500,21 +1537,25 @@ internal class RevisedSimplex(
         observations.warmStarted = if (reset) kept else observations.warmStarted || kept
         // A warm basis can be singular; the slack cold start never is.
         if (!kept) {
-            artificialBounds.clear()
-            if (warm == null) {
-                coldStart()
-            } else {
-                if (!tryWarmStart(warm)) coldStart() else observations.warmStarted = true
+            startup.measureStartup(startupPath, StartupStage.SEATING) {
+                artificialBounds.clear()
+                if (warm == null) {
+                    coldStart()
+                } else {
+                    if (!tryWarmStart(warm)) coldStart() else observations.warmStarted = true
+                }
             }
-            if (refactorize(
-                    if (observations.warmStarted) LpRefactorReason.WARM_START else LpRefactorReason.INITIAL,
-                ) == SimplexBasisRefactor.FAILED
-            ) {
-                if (repairStop != null || factorCopyFailed) return null
-                // The warm basis factorized singular, so the solve runs from the slack start after all.
-                coldStart()
-                observations.warmStarted = false
-                if (refactorize(LpRefactorReason.SINGULAR_RECOVERY) == SimplexBasisRefactor.FAILED) return null
+            startup.measureStartup(startupPath, StartupStage.FACTORIZATION) {
+                if (refactorize(
+                        if (observations.warmStarted) LpRefactorReason.WARM_START else LpRefactorReason.INITIAL,
+                    ) == SimplexBasisRefactor.FAILED
+                ) {
+                    if (repairStop != null || factorCopyFailed) return null
+                    // The warm basis factorized singular, so the solve runs from the slack start after all.
+                    coldStart()
+                    observations.warmStarted = false
+                    if (refactorize(LpRefactorReason.SINGULAR_RECOVERY) == SimplexBasisRefactor.FAILED) return null
+                }
             }
         }
         val seeded = pendingProbeValues && hasImportedFactors
@@ -1537,7 +1578,9 @@ internal class RevisedSimplex(
                 }
             }
         }
-        if (model.exactState != null) repairNonbasicStatuses()
+        if (model.exactState != null) startup.measureStartup(startupPath, StartupStage.STATUS_REPAIR) {
+            repairNonbasicStatuses()
+        }
         val before = basicValueCache.model?.exactState
         val after = model.exactState
         val objectiveOnly = kept && before != null && after != null && before.sameMatrix(after) &&
@@ -1553,7 +1596,8 @@ internal class RevisedSimplex(
         val sameObjective = before?.model?.objective == after?.model?.objective
         val sameSeats = basicValueCache.status?.contentEquals(status) == true
         if ((observations.warmStarted || after != null) &&
-            (!kept || !sameObjective || !sameSeats) && !dualFeasible()
+            (!kept || !sameObjective || !sameSeats) &&
+            !startup.measureStartup(startupPath, StartupStage.OPENING_DUAL) { dualFeasible() }
         ) {
             val pivotsBeforeOpening = observations.pivots
             when (trySingletonStart(kept, progress)) {
@@ -1562,7 +1606,7 @@ internal class RevisedSimplex(
                 IterationResult.FAILED -> return null
             }
             val changedOpening = observations.pivots > pivotsBeforeOpening
-            if (!changedOpening || !dualFeasible()) {
+            if (!changedOpening || !startup.measureStartup(startupPath, StartupStage.OPENING_DUAL) { dualFeasible() }) {
                 // Only the slack start is boxed: a warm or kept basis carries a pivot path the primal can
                 // continue, and boxing it would trade that for a cold dual.
                 val slackStart = !kept && !observations.warmStarted && after != null
@@ -1578,15 +1622,23 @@ internal class RevisedSimplex(
         resetGamma()
         // Bounds stay fixed for this solve; the leaving scan otherwise reads every basic column from the
         // exact model on every iteration. Artificial sides count as finite until they are dropped.
-        val finite = if (m > 0 && model.exactState != null) dualBoundPresence.capture(model, artificialBounds) else null
+        val finite = if (m > 0 && model.exactState != null) {
+            startup.measureStartup(startupPath, StartupStage.FINITE_SIDES) {
+                dualBoundPresence.capture(model, artificialBounds)
+            }
+        } else null
         val beta = dualBeta
         // Cached basic values were seated on the real bounds, which an artificial seat does not match.
-        val useCached = kept && model.exactState != null && !artificialBounds.active && basicValueCache.restore(
-            model, numerical, status, beta, workspace, work, colPtr,
-            accumulate = { rhs, delta, column -> sparseAxpy(rhs, delta, column) },
-            solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
-        )
+        val useCached = kept && model.exactState != null && !artificialBounds.active &&
+            startup.measureStartup(startupPath, StartupStage.BASIC_VALUES) {
+                basicValueCache.restore(
+                    model, numerical, status, beta, workspace, work, colPtr,
+                    accumulate = { rhs, delta, column -> sparseAxpy(rhs, delta, column) },
+                    solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
+                )
+            }
         hasImportedParentValues = seeded && useCached
+        if (preflightStarted != null) startup?.elapsed(startupPath, StartupStage.DUAL_ENTRY, preflightStarted)
         return when (dualPhase.run(
             model, numerical, enforced, progress, finite?.lower, finite?.upper, rowCols, rowVals, useCached,
             objectiveCostColumn() == NO_OBJECTIVE_COST,
@@ -2618,6 +2670,12 @@ internal class RevisedSimplex(
             reset = false,
             progress = progress,
         )
+    }
+
+    init {
+        if (startupConstruction != null) {
+            startup?.elapsed(StartupPath.CONSTRUCTION, StartupStage.TOTAL, startupConstruction)
+        }
     }
 
     private companion object {

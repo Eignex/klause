@@ -229,8 +229,14 @@ internal class LpScalingView private constructor(
     }
 
     companion object {
-        fun create(model: LpModel, options: LpScalingOptions = LpScalingOptions()): LpScalingView {
-            val conditioning = lpConditioning(model)
+        fun create(
+            model: LpModel,
+            options: LpScalingOptions = LpScalingOptions(),
+            startup: SimplexStartupCensus? = null,
+        ): LpScalingView {
+            val conditioning = startup.measureStartup(StartupPath.CONSTRUCTION, StartupStage.CONDITIONING) {
+                lpConditioning(model)
+            }
             if (!options.enabled) {
                 return identity(model, conditioning, LpScalingDecline.DISABLED, eligible = false)
             }
