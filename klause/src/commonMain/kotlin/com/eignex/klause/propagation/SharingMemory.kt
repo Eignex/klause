@@ -9,6 +9,7 @@ import com.eignex.util.collections.storage.primitiveCapacityBytes
 
 internal fun PropagationState.sharingMemory(sample: SharingMemoryObservation) {
     selectedRetirements.sharingMemory(sample)
+    integerRowPublicationStack?.let { sample.owned(it, it.primitiveCapacityBytes, true) }
     sample.owned(this, Long.SIZE_BYTES * 2L, true)
     val protected = protectedLearnedMemory(sample)
     nativeEngine?.sharingMemory(sample, protected) ?: learnedSharingMemory(sample, protected)

@@ -363,12 +363,12 @@ backtrack-only (`cp`) optimization portfolio enables it on `satOptimized`, `sele
 rows and integer columns. An explicit integer-learning control, recipe pool, arm
 count or source search annotation uses the configured learning mode.
 
-On the automatic `selector-switch` route, the first admitted nonroot row acts
-through its native publication subtree. After a pop below its publication level,
-it stops contributing propagation, arithmetic reasons and duplicate suppression.
-The learned store keeps its historical premises until ordinary reclamation can
-remove it. A first row admitted at root retains ordinary lifetime, as do the
-worker's subsequent rows.
+On the automatic `selector-switch` route, a row admitted below root starts in its
+native publication subtree. A later completed firing in that subtree earns
+ordinary lifetime if it tightens a bound or detects a conflict. After a pop below
+its publication level, a row without that evidence stops contributing propagation,
+arithmetic reasons and duplicate suppression. Its historical premises stay in the
+learned store while needed. Root admissions retain ordinary lifetime.
 
 Mandatory finite `Linear` inequalities and the explaining half of equalities provide integer
 rows. Mandatory `ExactLinear` rows provide the same source when every coordinate is

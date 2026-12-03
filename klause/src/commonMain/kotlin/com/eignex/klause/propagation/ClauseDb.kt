@@ -279,8 +279,7 @@ internal fun PropagationState.forgetLearnedClauses(
         remap[i] = if (retained[i]) newCount++ else -1
     }
     if (newCount == n) return true
-    subtreeIntegerRowIndex = remap.getOrElse(subtreeIntegerRowIndex) { -1 }
-    expiredSubtreeIntegerRowIndex = remap.getOrElse(expiredSubtreeIntegerRowIndex) { -1 }
+    remapIntegerRowPublicationScopes(remap)
     work += selectedRetirements.remapWork
     selectedRetirements.remap(remap)
     arithmeticLearningTrace?.remap(baseFactorCount, remap)

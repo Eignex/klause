@@ -121,7 +121,7 @@ object PortfolioBuilder {
         }
         val selected = if (automaticIntegerRows) plan.arms.map { config ->
             if (config is BacktrackWorkerConfig && config.label in integerRowOptimizationWorkers) {
-                config.withIntegerRowLearning(scopeFirstRow = config.label == BacktrackArm.SelectorSwitch.label)
+                config.withIntegerRowLearning(scopeUnprovenRows = config.label == BacktrackArm.SelectorSwitch.label)
             } else config
         } else plan.arms
         val residuals = if (scenario.reportLsResiduals) selected.map { it.withLsResiduals() } else selected

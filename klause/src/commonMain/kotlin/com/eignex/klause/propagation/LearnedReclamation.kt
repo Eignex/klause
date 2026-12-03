@@ -135,9 +135,11 @@ internal fun PropagationState.prepareReclamation(
     nativeEngine?.prepareReclamation(budget, retained, keep)?.let { return retained }
     for (i in 0 until count) {
         budget.visit()
-        retained[i] = retained[i] || (i != expiredSubtreeIntegerRowIndex && !learned.retiredOf(i) &&
+        retained[i] = retained[i] || (!learned.retiredOf(i) &&
+            (learned.store[i] as? LearnedIntegerPropagator)?.outsidePublicationSubtree != true &&
             (learned.store[i, GeneralLearnedRows.PERMANENT] == 1 || keep(i, learned.store[i, GeneralLearnedRows.LBD])))
     }
+    integerRowPublicationStack?.let { budget.atomic(it.size * 3L) }
     if (factorAttribution != null) budget.atomic(count.toLong() * count)
     budget.atomic(propQueue.size.toLong() * 3L + atoms.dirtyFactors.size * 3L + learned.pendingAttach.size,
         (propQueue.size.toLong() + atoms.dirtyFactors.size) * Int.SIZE_BYTES)

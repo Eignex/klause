@@ -23,7 +23,8 @@ internal class LearnedIntegerPropagator(
 ) : LearnedPropagator {
     // Admission owns this propagator, so its cache owner can unlink it without scanning other rows.
     internal var retentionSlot = -1
-    internal var outsidePublicationSubtree = false
+    private var publicationActivity = PublicationActivity.Ordinary
+    internal val outsidePublicationSubtree: Boolean get() = publicationActivity == PublicationActivity.Expired
     private var fired = false
     override val boolVars: IntArray =
         if (row.guard == Lit.NONE) emptyIntArray() else intArrayOf(Lit.variable(row.guard))
@@ -32,6 +33,16 @@ internal class LearnedIntegerPropagator(
     private val wordSafe = admissionState != null && compact != null && wordActivityFits(compact, admissionState)
     override val initialIntEventWatches: IntArray = compact?.initialIntEventWatches ?: IntArray(intVars.size * 2) {
         IntEvent.pack(intVars[it / 2], if (it % 2 == 0) IntEvent.LB_RAISED else IntEvent.UB_LOWERED)
+    }
+
+    internal fun trackPublication() {
+        publicationActivity = PublicationActivity.Tracking
+    }
+
+    internal fun endPublication(): Boolean {
+        val earnedCarry = publicationActivity == PublicationActivity.Useful
+        publicationActivity = if (earnedCarry) PublicationActivity.Ordinary else PublicationActivity.Expired
+        return earnedCarry
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
@@ -44,6 +55,9 @@ internal class LearnedIntegerPropagator(
         var consistent = true
         try {
             consistent = propagateRow(state)
+            if (publicationActivity == PublicationActivity.Tracking &&
+                (!consistent || state.propagations != propagationsBefore)
+            ) publicationActivity = PublicationActivity.Useful
             return consistent
         } finally {
             if (!initial && (!consistent || state.propagations != propagationsBefore)) {
@@ -52,6 +66,8 @@ internal class LearnedIntegerPropagator(
             state.integerRowPropagationWork += state.work - workBefore
         }
     }
+
+    private enum class PublicationActivity { Ordinary, Tracking, Useful, Expired }
 
     private fun propagateRow(state: PropagationState): Boolean {
         if (!state.integerGuardTrueAt(row.guard)) return true

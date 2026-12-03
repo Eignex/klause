@@ -1055,7 +1055,7 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
                 Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
             )), pbLearning = false).apply {
             enableIntegerRowLearning()
-            configureFirstIntegerRowSubtree(enabled = true)
+            configureIntegerRowPublicationHistory(enabled = true)
         }
         val dummy = native.learnedClauseCount
         native.addLearnedClause(Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false))), lbd = 3)
@@ -1073,6 +1073,28 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a row that tightens again in its publication subtree should propagate in a sibling`() {
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            )), pbLearning = false).apply {
+            enableIntegerRowLearning()
+            configureIntegerRowPublicationHistory(enabled = true)
+        }
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+        val row = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(row))
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 3))
+        native.popToLevel(0)
+
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 11))
+
+        assertEquals(2L, native.intDomain(0).max)
+    }
+
+    @Test
     fun `compaction can reclaim an expired integer row with its fallback retained`() {
         val native = PropagationSession(Problem(0, 3,
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
@@ -1080,7 +1102,7 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
                 Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
             )), pbLearning = false).apply {
             enableIntegerRowLearning()
-            configureFirstIntegerRowSubtree(enabled = true)
+            configureIntegerRowPublicationHistory(enabled = true)
         }
         assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
         val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))

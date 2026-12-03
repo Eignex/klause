@@ -310,10 +310,11 @@ class PropagationState private constructor(
     internal var integerRowPropagationWork = 0L
     internal var integerRowPostInitialFires = 0L
     internal var integerRowPostInitialUsefulFires = 0L
-    internal var integerRowFirstSubtreeExits = 0L
-    internal var integerRowFirstSiblingWakeSkips = 0L
-    internal var subtreeIntegerRowIndex = -1
-    internal var expiredSubtreeIntegerRowIndex = -1
+    internal var integerRowPublicationScopes = 0L
+    internal var integerRowPublicationCarries = 0L
+    internal var integerRowPublicationExits = 0L
+    internal var integerRowPublicationWakeSkips = 0L
+    internal var integerRowPublicationStack: LongArrayList? = null
     internal var arithmeticLearningLimits = ArithmeticLearningLimits()
     internal var factorAttribution: FactorAttribution? = null
     internal var historicalTableReasons = false
@@ -1106,9 +1107,9 @@ class PropagationState private constructor(
             // Cheap bake: defer an expensive factor's first fire (heavy state build + sweep) to the
             // first search fire. It re-enqueues if a cheap factor later wakes it, and is skipped again.
             if (skipExpensiveBake && f.expensiveBake) continue
-            if (expiredSubtreeIntegerRowIndex >= 0 && fid == baseFactorCount + expiredSubtreeIntegerRowIndex) {
+            if (fid >= baseFactorCount && f is LearnedIntegerPropagator && f.outsidePublicationSubtree) {
                 work++
-                integerRowFirstSiblingWakeSkips++
+                integerRowPublicationWakeSkips++
                 schedule?.observe(f.propagationFamily(), 1L)
                 drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
                 continue
