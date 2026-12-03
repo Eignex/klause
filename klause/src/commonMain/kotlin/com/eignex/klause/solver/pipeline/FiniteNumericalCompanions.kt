@@ -271,7 +271,7 @@ internal class FiniteNumericalCompanions private constructor(
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, readVersion)
                     readVersion
                 },
-                publishZeroLoadClosure = false)
+                publishZeroLoadClosure = true)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
