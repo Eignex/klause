@@ -22,10 +22,10 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.subExact
 
 internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int): Boolean =
-    factorId in 0 until totalFactorCount && when (factorAt(factorId)) {
+    factorId in 0 until totalFactorCount && when (val factor = factorAt(factorId)) {
         is LinearPropagator, is WideLinearPropagator, is ReifiedLinearPropagator,
         is WideReifiedLinearPropagator, is ElementPropagator -> true
-        is LearnedIntegerPropagator -> integerRowReuse
+        is LearnedIntegerPropagator -> integerRowReuse && !factor.outsidePublicationSubtree
         else -> false
     }
 
@@ -78,6 +78,7 @@ internal class GuardedIntegerSource(
             if (!state.integerRowReuse) return decline("retained-reuse-disabled", factorId)
             val retained = state.factorAt(factorId) as? LearnedIntegerPropagator
                 ?: return decline("not-arithmetic", factorId)
+            if (retained.outsidePublicationSubtree) return decline("retained-subtree-ended", factorId)
             if (!state.integerGuardTrueAt(retained.row.guard, trail)) return decline("guard-history", factorId)
             return IntegerSourceRow(retained.row)
         }
