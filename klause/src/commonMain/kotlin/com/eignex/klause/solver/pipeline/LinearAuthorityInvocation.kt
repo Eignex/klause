@@ -37,6 +37,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -51,8 +53,9 @@ internal data class LinearInvocationResult(
     val gapClosed: Boolean = false,
 )
 
-private const val PUBLISH_CAPACITY_REROUTE = true
+private const val PUBLISH_CAPACITY_REROUTE = false
 private const val RECENTER_CAPACITY_REROUTE = true
+private const val CAPTURE_UNLOADED_REROUTE = false
 
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
@@ -102,6 +105,7 @@ internal class LinearAuthorityInvocation(
     private var closed = false
     private var lastRerouteVersion = 0L
     private var rerouteProved = false
+    private var unloadedOpening: UnloadedRerouteOpening? = null
     private var currentStop = params.timeout.withAccounting(params.cancellation) or params.cancellation
     private val stop = object : ExecutionControl() {
         override fun isCancelled(): Boolean = closed || currentStop()
@@ -364,7 +368,10 @@ internal class LinearAuthorityInvocation(
                     observeExternalOffer(true, "RerouteRepresentationDeclined")
                     return@withinWorkAllowance
                 }
-                val network = LinearCapacityReroute.capture(context, center, funding, token, requireLoaded = true)
+                val network = LinearCapacityReroute.capture(context, center, funding, token, requireLoaded = true,
+                    onUnloaded = if (CAPTURE_UNLOADED_REROUTE) {
+                        { retainUnloadedOpening(center, version to cutoff, token) }
+                    } else null)
                 if (network == null) {
                     observeExternalOffer(true, "RerouteNetworkDeclined")
                     return@withinWorkAllowance
@@ -415,6 +422,45 @@ internal class LinearAuthorityInvocation(
     }
 
     private data class RerouteWitness(val sample: Sample, val value: BigFraction, val closed: Int, val length: Int)
+
+    private data class UnloadedRerouteOpening(
+        val center: Sample,
+        val offer: Pair<Long, BigFraction>,
+        val cutoff: BigFraction?,
+        val remainingWork: Long,
+        val remainingAllocation: Long,
+        val spent: Long,
+        val remainingWallNanos: Long?,
+    )
+
+    private fun retainUnloadedOpening(
+        center: Sample,
+        offer: Pair<Long, BigFraction>,
+        token: ExecutionControl,
+    ) {
+        if (token()) return
+        val grant = funding.availableWork
+        val allocation = funding.remainingAllocation
+        val before = funding.spent
+        val wall = sliceEnd?.let { (it - clock.markNow()).inWholeNanoseconds }
+        if (grant <= 1L || (wall != null && wall <= 0L) || !funding.reserveAllocation(192L)) return
+        token.charge(1L)
+        if (token()) return
+        unloadedOpening = UnloadedRerouteOpening(center, offer, value, grant, allocation, before, wall)
+        observeExternalOffer(true, "RerouteUnloadedOpeningCaptured")
+    }
+
+    private fun emitUnloadedOpening() {
+        val opening = unloadedOpening ?: return
+        unloadedOpening = null
+        val frame = sparseClosureFrame(context, opening.center, opening.center, opening.offer,
+            SourceEvidenceCheck.Rejected("unloaded activation declined the reroute"),
+            opening.remainingWork, opening.remainingWork, opening.remainingAllocation,
+            opening.spent, opening.cutoff)
+        val metadata = mapOf("captureKind" to JsonPrimitive("loaded-reroute-unloaded-decline")) +
+            opening.remainingWallNanos?.let { mapOf("remainingWallNanos" to JsonPrimitive(it)) }.orEmpty()
+        println("c % unloaded-reroute-frame ${JsonObject(frame + metadata)}")
+    }
 
     private fun checkedCapacityReroute(
         network: LinearCapacityReroute,
@@ -732,6 +778,7 @@ internal class LinearAuthorityInvocation(
     override fun close() {
         if (closed) return
         closed = true
+        emitUnloadedOpening()
         state.capture(session)
         try {
             session.popTo(0)

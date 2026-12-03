@@ -119,6 +119,7 @@ internal class LinearCapacityReroute private constructor(
             funding: SourceLpFunding,
             control: ExecutionControl,
             requireLoaded: Boolean = false,
+            onUnloaded: (() -> Unit)? = null,
         ): LinearCapacityReroute? {
             val reals = requireNotNull(sample.exactReals)
             if (sample.numBoolVars != 0 ||
@@ -233,7 +234,11 @@ internal class LinearCapacityReroute private constructor(
                 .filter { costs[it.integer]?.let { cost -> cost > BigFraction.ZERO } == true &&
                     sample.exactIntValue(it.integer) == BIG_ONE && endpoints[it.arc].isNotEmpty() }
                 .sortedWith { first, second -> costs.getValue(second.integer).compareTo(costs.getValue(first.integer)) }
-            if (closing.isEmpty() || (requireLoaded && closing.any { reals[it.arc].isZero })) return null
+            if (closing.isEmpty()) return null
+            if (requireLoaded && closing.any { reals[it.arc].isZero }) {
+                onUnloaded?.invoke()
+                return null
+            }
             return LinearCapacityReroute(sample, point, objective, objectiveColumn, endpoints, adjacency,
                 capacityLower, upper.copyOf(incidence.size), closing, supplies.size)
         }
