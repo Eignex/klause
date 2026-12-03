@@ -48,6 +48,7 @@ internal class CompactFrontierRefutations(
     private var materialized = 0L
     private var cached = 0L
     private var incrementalMisses = 0L
+    private var incrementalUniqueMatches = 0L
     var completeMiss = -1L
         private set
 
@@ -61,6 +62,7 @@ internal class CompactFrontierRefutations(
         "numericalProofLearningCompactMaterializations" to materialized,
         "numericalProofLearningInfeasibilityCachedMatches" to cached,
         "numericalProofLearningIncrementalMisses" to incrementalMisses,
+        "numericalProofLearningIncrementalUniqueMatches" to incrementalUniqueMatches,
     )
 
     fun retain(evidence: SourceEvidence) {
@@ -68,10 +70,13 @@ internal class CompactFrontierRefutations(
         try {
             val refutation = compactRefutation(source, evidence, ::pay) ?: return
             lifecycle.note(LearnedKind.SourceRefutation, LearnedStage.Constructed)
-            if (!pay(5L + entries.size * 2L, 640L) || stop()) return
-            if (entries.any { !it.rejected && it.refutation.bounds == refutation.bounds }) return
             val first = refutation.bounds.first.key
             val second = refutation.bounds.second.key
+            val firstWatch = watched[first]
+            val secondWatch = watched[second]
+            val duplicates = if ((firstWatch?.size ?: 0) <= (secondWatch?.size ?: 0)) firstWatch else secondWatch
+            if (!pay(5L + (duplicates?.size ?: 0) * 2L, 640L) || stop()) return
+            if (duplicates?.any { !it.rejected && it.refutation.bounds == refutation.bounds } == true) return
             val key = if ((indexed[first]?.size ?: 0) <= (indexed[second]?.size ?: 0)) first else second
             if (entries.size == MAX_ENTRIES) evict()
             val entry = Entry(refutation, key, ++retained)
@@ -110,14 +115,11 @@ internal class CompactFrontierRefutations(
             completeMiss = retained
             return null
         }
-        if (parentMiss >= 0L && changedSide >= 0L) {
-            val possible = deltaMatches(condition, parentMiss, changedSide) ?: return null
-            if (!possible) {
-                completeMiss = retained
-                incrementalMisses++
-                return null
-            }
-        }
+        return if (parentMiss >= 0L && changedSide >= 0L) selectDelta(condition, parentMiss, changedSide)
+        else selectFull(condition)
+    }
+
+    private fun selectFull(condition: SourceCondition): Entry? {
         if (!pay(1L + condition.coordinateRestrictionCount)) return null
         condition.forEachNumericBound { coordinate, _, upper ->
             val bucket = indexed[CompactRefutation.Side.key(coordinate, upper)] ?: return@forEachNumericBound
@@ -132,16 +134,19 @@ internal class CompactFrontierRefutations(
         return null
     }
 
-    private fun deltaMatches(condition: SourceCondition, parentMiss: Long, changedSide: Long): Boolean? {
+    private fun selectDelta(condition: SourceCondition, parentMiss: Long, changedSide: Long): Entry? {
         if (!pay(1L)) return null
         // The parent ruled out older entries. An existing pair can only gain a match on the changed side.
+        var match: Entry? = null
         val affected = watched[changedSide]
         if (affected != null) {
             for (index in affected.lastIndex downTo 0) {
                 val entry = affected[index]
                 if (entry.rejected || entry.epoch > parentMiss) continue
                 if (!pay(2L)) return null
-                if (entry.refutation.bounds.holds(condition)) return true
+                if (!entry.refutation.bounds.holds(condition)) continue
+                if (match != null) return selectFull(condition)
+                match = entry
             }
         }
         for (index in entries.lastIndex downTo 0) {
@@ -149,9 +154,17 @@ internal class CompactFrontierRefutations(
             if (entry.epoch <= parentMiss) break
             if (entry.rejected) continue
             if (!pay(2L)) return null
-            if (entry.refutation.bounds.holds(condition)) return true
+            if (!entry.refutation.bounds.holds(condition)) continue
+            if (match != null) return selectFull(condition)
+            match = entry
         }
-        return false
+        if (match == null) {
+            completeMiss = retained
+            incrementalMisses++
+        } else {
+            incrementalUniqueMatches++
+        }
+        return match
     }
 
     private fun check(entry: Entry): SourceEvidence? {
