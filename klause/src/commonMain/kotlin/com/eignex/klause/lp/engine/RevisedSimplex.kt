@@ -587,6 +587,7 @@ internal class RevisedSimplex(
         infeasibleBasis = null
         infeasibleRow = -1
         infeasibleRay = null
+        dualPhase.reportRatioCensus(m, n)
         val failure = basisLifecycle.retire()
         basicValueCache.invalidate()
         solvedExactState = null

@@ -5,6 +5,7 @@ import com.eignex.klause.util.SparseSlices
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
+import kotlin.time.TimeSource
 
 @Suppress("LongParameterList")
 internal class DualSimplexPhase(
@@ -39,6 +40,7 @@ internal class DualSimplexPhase(
     private val reducedPricing = DualReducedCostPricing(basis, workspace, operations, observations, work, tolerance)
     private val harrisTolerance: Double get() = 0.5 * tolerance
     private val minimumDelta: Double get() = 0.01 * tolerance
+    private val ratioCensus = DualRatioCensus()
     var infeasibleRow: Int = -1
         private set
     var publishStoppedBound: Boolean = false
@@ -215,8 +217,13 @@ internal class DualSimplexPhase(
                 SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
             }
             epoch++
-            val touchedCount = formPivotRow(epoch, pivotRow, rowCols, rowVals)
-            if (!collectEligibleEntering(model, numerical, touchedCount, belowLower, enforced)) {
+            val touchedCount = measureRatioPhase({ ratioCensus.rowNanos += it }) {
+                formPivotRow(epoch, pivotRow, rowCols, rowVals)
+            }
+            val eligibility = measureRatioPhase({ ratioCensus.eligibilityNanos += it }) {
+                collectEligibleEntering(model, numerical, touchedCount, belowLower, enforced)
+            }
+            if (!eligibility) {
                 if (!reducedPricing.carried) return DualPhaseResult.NUMERICAL_FAILURE
                 reducedPricing.clear()
                 progress.dualIterations--
@@ -225,19 +232,21 @@ internal class DualSimplexPhase(
             val entering = if (elig.isEmpty()) {
                 EnteringChoice.Selected(null)
             } else {
-                chooseEntering(
-                    elig,
-                    eligOrdered,
-                    theoryCandidates,
-                    ratioBuf,
-                    pivotRowEntry,
-                    worst,
-                    r,
-                    enforced,
-                    model,
-                    numerical,
-                    zeroObjective,
-                )
+                measureRatioPhase({ ratioCensus.enteringNanos += it }) {
+                    chooseEntering(
+                        elig,
+                        eligOrdered,
+                        theoryCandidates,
+                        ratioBuf,
+                        pivotRowEntry,
+                        worst,
+                        r,
+                        enforced,
+                        model,
+                        numerical,
+                        zeroObjective,
+                    )
+                }
             }
             if (entering == EnteringChoice.ResourceStopped) {
                 observations.lastTheoryPricingResourceStops++
@@ -524,11 +533,26 @@ internal class DualSimplexPhase(
 
     // Stable, so ratio ties keep their eligibility order.
     private fun sortByRatio(elig: IntArrayList, ordered: IntArray, ratioBuf: DoubleArray) {
+        val started = TimeSource.Monotonic.markNow()
         val order = argsortBy(elig.size, pricingOrder, pricingScratch) { a, b ->
             ratioBuf[elig[a]].compareTo(ratioBuf[elig[b]])
         }
         for (position in 0 until elig.size) ordered[position] = elig[order[position]]
         for (position in 0 until elig.size) elig[position] = ordered[position]
+        val elapsed = started.elapsedNow().inWholeNanoseconds
+        ratioCensus.recordSort(
+            elig.size,
+            (0 until elig.size).all { order[it] == it },
+            ratioBuf[elig[0]].compareTo(ratioBuf[elig[elig.size - 1]]) == 0,
+            elapsed,
+        )
+    }
+
+    fun reportRatioCensus(rows: Int, columns: Int) = ratioCensus.report(rows, columns)
+
+    private inline fun <T> measureRatioPhase(record: (Long) -> Unit, block: () -> T): T {
+        val started = TimeSource.Monotonic.markNow()
+        return block().also { record(started.elapsedNow().inWholeNanoseconds) }
     }
 
     // The largest-pivot column from [from] on that can finish the [remaining] step within the Harris bound, or -1;
