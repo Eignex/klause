@@ -91,6 +91,27 @@ class LpPassiveVariableChoiceTest {
     }
 
     @Test
+    fun `trace reports only accepted changed commitments`() {
+        val baseline = LpPassiveVariableChoice.Candidate(VarRef.IntVar(0), 0.25)
+        val proposal = LpPassiveVariableChoice.Candidate(VarRef.IntVar(1), 0.75)
+        val decision: SearchDecision = SearchDecision.IntAtMost(1, 0)
+        val reports = ArrayList<SearchDecision>()
+        val choice = LpPassiveVariableChoice(true, {}, {}, trace = { ordinary, proposed, stamp, committed ->
+            assertEquals(baseline, ordinary)
+            assertEquals(proposal, proposed)
+            assertEquals(2, stamp)
+            reports.add(committed)
+        })
+        for (stamp in 1..2) {
+            choice.select(proposal, baseline, stamp, { true }, { true })
+            choice.branch(proposal.variable, stamp)
+            choice.commit(decision) { stamp == 2 }
+        }
+
+        assertEquals(listOf(decision), reports)
+    }
+
+    @Test
     fun `selection invalidated while bookkeeping is charged keeps the baseline`() {
         val baseline = LpPassiveVariableChoice.Candidate(VarRef.IntVar(0), 0.25)
         val proposal = LpPassiveVariableChoice.Candidate(VarRef.IntVar(1), 0.75)
