@@ -11,6 +11,8 @@ internal class SearchFrontierRun<K>(
     private val pause: () -> Boolean,
     private val revision: () -> Long = { 0L },
     private val maximumPending: Int = 4096,
+    private val preferFirstChild: (() -> Boolean)? = null,
+    private val prepareDecisionCommit: ((SearchDecision) -> (() -> Unit)?)? = null,
 ) {
     private class Path(val parent: Path?, val decision: SearchDecision) {
         val depth: Int = (parent?.depth ?: 0) + 1
@@ -23,6 +25,7 @@ internal class SearchFrontierRun<K>(
     private var current: Path? = null
     private var started = false
     private var sequence = 0L
+    private var preferredSequence = Long.MIN_VALUE
     private var observedRevision = revision()
     private var committed = 0L
     private var terminal: SearchRunEvent? = null
@@ -66,7 +69,14 @@ internal class SearchFrontierRun<K>(
                         return finish(SearchRunEvent.Indeterminate.Budget)
                     }
                     val key = rank()
-                    for (decision in alternatives) enqueue(Entry(Path(entry.path, decision), key, sequence++))
+                    val prefer = preferFirstChild?.invoke() == true
+                    val continuationRank = if (prefer && compare.compare(entry.rank, key) < 0) entry.rank else key
+                    for (index in alternatives.indices) {
+                        val continuation = index == 0 && prefer
+                        val order = if (continuation) preferredSequence++ else sequence++
+                        val childRank = if (continuation) continuationRank else key
+                        enqueue(Entry(Path(entry.path, alternatives[index]), childRank, order))
+                    }
                     selected = null
                 }
             }
@@ -107,6 +117,7 @@ internal class SearchFrontierRun<K>(
                 return finish(SearchRunEvent.Indeterminate.Budget)
             }
             val level = session.decisionLevel
+            val onCommit = prepareDecisionCommit?.invoke(path.decision)
             if (session.push(path.decision) !is ComponentResult.Consistent) {
                 session.popTo(level)
                 return finish(SearchRunEvent.Indeterminate.Component)
@@ -119,6 +130,7 @@ internal class SearchFrontierRun<K>(
                     session.markDecisionBudgetExhausted()
                     return finish(SearchRunEvent.Indeterminate.Budget)
                 }
+                onCommit?.invoke()
             }
         }
         return null

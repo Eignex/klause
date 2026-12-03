@@ -201,7 +201,13 @@ retirement and engine closure release the pending buffers.
 
 Numerical frontier traversal orders alternatives by inherited checked objective
 bounds, visiting unbounded alternatives first. It keeps both children of every
-split, including unresolved leaves. Improved checked incumbents reawaken those
+split, including unresolved leaves. Reliability branching estimates gain from
+checked parent and child objective bounds in their respective scopes. Each side
+needs two recent, consistent observations. The traversal charges history and
+ranking to source LP funding. It changes the split only when the candidate's
+conservative score exceeds the source-order choice's range. The first advised
+child can inherit the parent's scheduling rank. Its complementary child receives
+the ordinary rank. Improved checked incumbents reawaken unresolved
 leaves for dominance closure. An ancestor bound can close a queued child without
 another LP query. The traversal can reuse the checked ancestor proof for siblings
 whose scopes imply its assumptions. An import keeps the ancestor scope for final
