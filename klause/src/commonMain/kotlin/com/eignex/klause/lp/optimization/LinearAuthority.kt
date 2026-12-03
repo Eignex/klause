@@ -689,13 +689,13 @@ internal class LinearAuthority(
                 SourceEvidenceVerifier(context).verify(it, cancellation) == SourceEvidenceCheck.Checked
             }
         }
-        fun checkedRefutation(weights: List<BigFraction>): SourceEvidence? {
+        fun checkedRefutation(weights: List<BigFraction>, observeCheck: Boolean = true): SourceEvidence? {
             val proposed = LinearPinnedRefutation(derivation(weights))
             return checked(SourceClaim.Refutation, proposed)?.also {
                 val imported = it.derivation as? SourceRefutationImport
                 val used = imported?.evidence?.derivation ?: it.derivation
                 conflictFamilies = if (used === proposed) supportedFamilies(weights) else emptySet()
-                observeCutConsumption(conflictFamilies, "CHECKED_CONFLICT")
+                if (observeCheck) observeCutConsumption(conflictFamilies, "CHECKED_CONFLICT")
             }
         }
         fun refutation(result: LinearAuthorityLpResult): SourceEvidence? {
@@ -727,8 +727,7 @@ internal class LinearAuthority(
         }
         if (guide?.paused == true) return LinearAuthorityResult(paused = true)
         guide?.coordinateConflictWeights?.let { weights ->
-            val evidence = checked(SourceClaim.Refutation, LinearPinnedRefutation(derivation(weights)))
-            conflictFamilies = if (evidence != null) supportedFamilies(weights) else emptySet()
+            val evidence = checkedRefutation(weights, observeCheck = false)
             return LinearAuthorityResult(evidence = evidence, coordinateConflict = evidence != null,
                 cutConflictFamilies = conflictFamilies)
         }
