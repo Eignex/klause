@@ -108,8 +108,8 @@ internal fun certifyRetainedDualPair(
         hint: LpRetainedDualLine.Proposal, endpoint: Long, upper: Boolean,
     ): CertifiedLpBound? {
         val projection = LpProjectionMeter(work, allocation, cancellation)
-        val model = try {
-            state.probeBound(column, upper, endpoint, projection)?.ownerWorkingModel(projection)
+        val child = try {
+            state.probeBound(column, upper, endpoint, projection)
         } catch (_: LpProjectionStop) {
             null
         } finally {
@@ -117,13 +117,15 @@ internal fun certifyRetainedDualPair(
             allocation -= projection.allocation
             observe(LpProbeMetrics(projection.work, 0L, 0, certificateAllocation = projection.allocation))
         }
-        if (model == null || work == 0L || allocation == 0L) {
+        if (child == null || work == 0L || allocation == 0L) {
             observe(LpProbeMetrics(0L, 0L, 0,
                 if (cancellation()) LpProbeDecline.CANCELLED else LpProbeDecline.ALLOWANCE))
             return null
         }
-        val checked = certifyLpBoundOnly(model, hint.duals, LpCertificationGrant(work, allocation).restrict(limits),
-            cancellation, policy = policy, basis = hint.basis, preferBasis = true, probeMatrix = matrix)
+        val checked = certifyLpProbeBound(
+            child, hint.duals, hint.basis, LpCertificationGrant(work, allocation).restrict(limits),
+            policy, cancellation, matrix,
+        )
         val metrics = checked.metrics
         work -= metrics.work
         allocation -= metrics.allocation

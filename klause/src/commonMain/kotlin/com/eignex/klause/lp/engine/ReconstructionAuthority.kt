@@ -247,9 +247,9 @@ internal class ReconstructionAuthority private constructor(
     val meter: ReconstructionMeter,
     private val probeMatrix: ProbeReconstructionMatrix?,
 ) {
-    constructor(model: LpModel, meter: ReconstructionMeter, probeMatrix: ProbeReconstructionMatrix? = null) :
-        this(model.exactState, model, meter, probeMatrix)
-    constructor(state: LpExactState, meter: ReconstructionMeter) : this(state, null, meter, null)
+    constructor(model: LpModel, meter: ReconstructionMeter) : this(model.exactState, model, meter, null)
+    constructor(state: LpExactState, meter: ReconstructionMeter, probeMatrix: ProbeReconstructionMatrix? = null) :
+        this(state, null, meter, probeMatrix)
 
     private val source = state?.model
     val n = source?.n ?: requireNotNull(floating).n
