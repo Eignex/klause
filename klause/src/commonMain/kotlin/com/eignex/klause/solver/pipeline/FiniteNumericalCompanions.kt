@@ -108,7 +108,7 @@ internal class FiniteNumericalCompanions private constructor(
 
     fun factories(plan: PreparedSourcePlan, firstArm: Int, sharePoints: Boolean = true,
         gap: OptimalityGap? = null, capacityBranchGuidance: Boolean = false,
-        reliabilityCheckedPairs: Boolean = false): List<PortfolioArmFactory> {
+        reliabilityCheckedPairs: Boolean = false, jointCapacityPoses: Boolean = false): List<PortfolioArmFactory> {
         val identity = ModelIdentity.of(model, objective)
         val guideCapacityClosures = capacityBranchGuidance && sharePoints && model.binaryIntegers &&
             incumbentCompletionCheck != null
@@ -132,11 +132,11 @@ internal class FiniteNumericalCompanions private constructor(
                     val limits = local(slot)
                     val search = if (admission == null) {
                         numericalSearch(limits, worker, requireNotNull(context), sharePoints, gap,
-                            guideCapacityClosures, reliabilityCheckedPairs)
+                            guideCapacityClosures, reliabilityCheckedPairs, jointCapacityPoses)
                     } else DeferredCompanionSearch({ admission.declineReason }) { global, millis ->
                         admission.contextForStart(global, millis)?.let {
                             numericalSearch(limits, worker, it, sharePoints, gap,
-                                guideCapacityClosures, reliabilityCheckedPairs)
+                                guideCapacityClosures, reliabilityCheckedPairs, jointCapacityPoses)
                         }
                     }
                     BoundedCompanionSearch(search, "finiteNumericalCompanion",
@@ -226,7 +226,7 @@ internal class FiniteNumericalCompanions private constructor(
 
     private fun numericalSearch(limits: TheoryParams, worker: PortfolioWorker,
         context: SourceProofContext, sharePoints: Boolean, gap: OptimalityGap?,
-        guideCapacityClosures: Boolean, reliabilityCheckedPairs: Boolean): ResumableSearch =
+        guideCapacityClosures: Boolean, reliabilityCheckedPairs: Boolean, jointCapacityPoses: Boolean): ResumableSearch =
         object : ResumableSearch {
             private var readVersion = 0L
             private var importedVersion = 0L
@@ -239,7 +239,7 @@ internal class FiniteNumericalCompanions private constructor(
                 }, observeExternalIncumbents = true, sharedCompletions = completionSharing,
                 incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = repairGuidance,
                 gap = gap, useSourceGap = false, capacityBranchGuidance = guideCapacityClosures,
-                reliabilityCheckedPairs = reliabilityCheckedPairs)
+                reliabilityCheckedPairs = reliabilityCheckedPairs, shareCapacityTopology = jointCapacityPoses)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null

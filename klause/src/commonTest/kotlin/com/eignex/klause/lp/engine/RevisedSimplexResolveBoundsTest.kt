@@ -112,6 +112,31 @@ class RevisedSimplexResolveBoundsTest {
     }
 
     @Test
+    fun `a newly finite basic side should enter dual leaving selection`() {
+        val one = ExactLpNumber.of(1L)
+        val zero = ExactLpNumber.of(0L)
+        val authority = ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, one))),
+            listOf(zero),
+            List(2) { ExactLpColumn(ExactLpBounds()) },
+            listOf(ExactLpRow()),
+            ExactLpObjective(listOf(zero, zero)),
+        )
+        val trail = LpBoundTrail(authority)
+        RevisedSimplex(assertNotNull(trail.state.ownerWorkingModel())).use { solver ->
+            assertNotNull(solver.solve())
+            assertTrue(trail.push())
+            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+            assertTrue(trail.assertBound(1, false, ExactLpSide(one), 1L))
+            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+
+            val result = assertNotNull(solver.resolveBounds())
+
+            assertEquals(-1.0, result.primal[0])
+        }
+    }
+
+    @Test
     fun `a model with a different matrix should be refused rather than reused`() {
         val initial = LpExactState(assertNotNull(base().authoritativeModel()))
         val simplex = RevisedSimplex(assertNotNull(initial.toWorkingModel()))

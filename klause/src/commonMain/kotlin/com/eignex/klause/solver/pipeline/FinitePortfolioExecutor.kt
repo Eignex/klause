@@ -94,6 +94,7 @@ internal fun FinitePipeline.portfolioExecutor(
     adaptiveCompanionRepair: Boolean = false,
     capacityBranchGuidance: Boolean = false,
     reliabilityCheckedPairs: Boolean = false,
+    jointCapacityPoses: Boolean = false,
     onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
     onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
     onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
@@ -134,7 +135,8 @@ internal fun FinitePipeline.portfolioExecutor(
         FiniteCompanionControls(params = numericalCompanions, incumbentCompletionCheck = incumbentCompletionCheck,
             funded = fundedCompanions, waitForImprovement = waitForCompanionImprovement,
             adaptiveRepair = adaptiveCompanionRepair, onJointRepair = onJointRepair,
-            capacityBranchGuidance = capacityBranchGuidance, reliabilityCheckedPairs = reliabilityCheckedPairs),
+            capacityBranchGuidance = capacityBranchGuidance, reliabilityCheckedPairs = reliabilityCheckedPairs,
+            jointCapacityPoses = jointCapacityPoses),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
         problem, scenario, objective, lsObjective, definitionalSweep, onEvent,

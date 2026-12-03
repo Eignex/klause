@@ -23,6 +23,7 @@ internal class FiniteCompanionControls(
     val onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
     val capacityBranchGuidance: Boolean = false,
     val reliabilityCheckedPairs: Boolean = false,
+    val jointCapacityPoses: Boolean = false,
 )
 
 // Admission, construction, arm order, preparation telemetry and scheduler shares of the companions; the finite
@@ -54,7 +55,7 @@ internal class FiniteCompanionArms private constructor(
     fun arrange(plan: PreparedSourcePlan, finite: List<PortfolioArmFactory>): List<PortfolioArmFactory> {
         val additional = companions?.factories(plan, finite.size, gap = gap,
             capacityBranchGuidance = controls.capacityBranchGuidance,
-            reliabilityCheckedPairs = controls.reliabilityCheckedPairs).orEmpty()
+            reliabilityCheckedPairs = controls.reliabilityCheckedPairs, jointCapacityPoses = controls.jointCapacityPoses).orEmpty()
         return additional.take(1) + finite + additional.drop(1)
     }
 
