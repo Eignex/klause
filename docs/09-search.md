@@ -431,8 +431,8 @@ lower-first integer split. A pair comprises two immediate child optima attached 
 one parent branch in a matching LP scope. The worker projects the normalized gains
 of each of the two latest in-age pairs to the current fractional point. It visits
 the upper child first when both pairs predict a strictly smaller gain for that
-child, both children stay below the incumbent gap and the two pairs supply
-distinct normalized gains. This comparison uses each
+child, both children stay below the incumbent gap and each direction's normalized
+gains differ beyond the numerical comparison tolerance. This comparison uses each
 pair separately, so a change in gain scale between parents can preserve a
 consistent directional preference. It reuses the same freshness, cancellation,
 replay and exhaustive-split checks as the opt-in child order.

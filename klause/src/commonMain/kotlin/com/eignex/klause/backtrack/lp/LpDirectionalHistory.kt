@@ -310,13 +310,16 @@ internal class LpDirectionalHistory(
         val previous = samples.previous ?: return false
         val latest = samples.latest
         if (!favorsUpper(latest, fraction, gap) || !favorsUpper(previous, fraction, gap)) return false
-        charge(2L)
-        if (latest.down == previous.down && latest.up == previous.up) {
+        charge(8L)
+        if (sameSiblingGain(latest.down, previous.down) || sameSiblingGain(latest.up, previous.up)) {
             observe("PASSIVE_SIBLING_PAIR_REPEAT")
             return false
         }
         return true
     }
+
+    private fun sameSiblingGain(first: Double, second: Double): Boolean =
+        abs(first - second) <= 1e-9 * maxOf(1.0, first, second)
 
     private fun favorsUpper(pair: SiblingPair, fraction: Double, gap: Double): Boolean {
         if (stamp - pair.stamp > maxAge) return false
