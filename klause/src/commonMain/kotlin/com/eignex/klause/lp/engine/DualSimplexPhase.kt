@@ -201,7 +201,7 @@ internal class DualSimplexPhase(
                 }
             }
 
-            measureFloatingWorkerCost(PrimaryWorkerStage.LP_FLOAT_DUAL_START) {
+            measureFloatingWorkerCost(PrimaryWorkerStage.LP_FLOAT_PRICING_PREPARE) {
                 reducedPricing.prepare(carryPricing && !artificialBounds.active)
             }
             when (operations.refactorAtSafePoint()) {

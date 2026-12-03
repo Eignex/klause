@@ -9,7 +9,8 @@ internal enum class PrimaryWorkerStage(val floatingSolve: Boolean = false) {
     LP_FLOAT_PRICING(true), LP_FLOAT_FTRAN(true), LP_FLOAT_BTRAN(true), LP_FLOAT_UPDATE(true),
     LP_FLOAT_REFACTOR(true), LP_FLOAT_REPAIR(true), LP_FLOAT_FEASIBILITY_SCAN(true), LP_FLOAT_OUTPUT(true),
     LP_FLOAT_DUAL_LOOP(true), LP_FLOAT_RHS(true), LP_FLOAT_BASIS_ADAPTER(true), LP_FLOAT_DUAL_STEP(true),
-    LP_FLOAT_DUAL_START(true), LP_FLOAT_SEATS(true),
+    LP_FLOAT_DUAL_START(true), LP_FLOAT_DUAL_START_SCAN(true), LP_FLOAT_PRICING_PREPARE(true), LP_FLOAT_SEATS(true),
+    LP_FLOAT_QUALITY_EMPTY(true), LP_FLOAT_QUALITY_FORWARD(true), LP_FLOAT_QUALITY_TRANSPOSE(true),
 }
 
 internal class PrimaryWorkerClock {

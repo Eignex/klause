@@ -803,8 +803,13 @@ internal class RevisedSimplex(
         cadenceChecked: Boolean = false,
     ) {
         if ((!cadenceChecked && !shouldSampleQuality()) || (cadenceChecked && cancellation())) return
+        val stage = when {
+            solution.count == 0 -> PrimaryWorkerStage.LP_FLOAT_QUALITY_EMPTY
+            transpose -> PrimaryWorkerStage.LP_FLOAT_QUALITY_TRANSPOSE
+            else -> PrimaryWorkerStage.LP_FLOAT_QUALITY_FORWARD
+        }
         val quality = try {
-            solver.solveQuality(rhs, solution, transpose)
+            measureFloatingWorkerCost(stage) { solver.solveQuality(rhs, solution, transpose) }
         } catch (_: BasisArithmeticException) {
             BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
         } catch (_: ArithmeticException) {
@@ -1864,7 +1869,10 @@ internal class RevisedSimplex(
     }
 
     private fun dualFeasible(): Boolean = measureFloatingWorkerCost(PrimaryWorkerStage.LP_FLOAT_DUAL_START) {
-        checkDualFeasibility(duals(), 0, numVars, terminalPricing = false)
+        val y = duals()
+        measureFloatingWorkerCost(PrimaryWorkerStage.LP_FLOAT_DUAL_START_SCAN) {
+            checkDualFeasibility(y, 0, numVars, terminalPricing = false)
+        }
     }
 
     private fun checkDualFeasibility(y: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
