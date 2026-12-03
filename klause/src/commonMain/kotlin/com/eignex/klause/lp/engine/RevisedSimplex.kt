@@ -1060,6 +1060,7 @@ internal class RevisedSimplex(
             (0 until numVars).any { source.model.column(it).origin != target.model.column(it).origin }
         ) return null
 
+        staging.reserve(dualBoundPresence.adoptionWork(previous, next))
         staging.reserveConstruction(view.refreshWorkBound(next))
         staging.startConstruction()
         var refreshed: LpScalingView? = null
