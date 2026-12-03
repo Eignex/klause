@@ -128,6 +128,9 @@ internal class ExactRowForm(
     private val fixedComparison = if (booleanLiterals.isEmpty()) {
         ExactComparison(terms, rhs, relation, strict, hasReals, ordered)
     } else null
+    private val fixedComplement = if (fixedComparison != null) {
+        ExactComparison(terms, rhs, relation.complemented(), !strict, hasReals, ordered)
+    } else null
 
     fun sameNumericInputs(previous: List<BigFraction>, current: List<BigFraction>, visit: () -> Boolean): Boolean =
         terms.keys.all { visit() && previous[it] == current[it] }
@@ -154,7 +157,8 @@ internal class ExactRowForm(
     }
 
     fun comparison(truth: Boolean, booleanValue: (Int) -> Boolean): ExactComparison {
-        if (truth) fixedComparison?.let { return it }
+        val fixed = if (truth) fixedComparison else fixedComplement
+        if (fixed != null) return fixed
         var bound = rhs
         for (k in booleanLiterals.indices) {
             val literal = booleanLiterals[k]
