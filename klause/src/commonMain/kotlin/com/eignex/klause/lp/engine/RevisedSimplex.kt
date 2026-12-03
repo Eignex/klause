@@ -193,6 +193,7 @@ internal class RevisedSimplex(
     private val dualBoundPresence = SimplexDualBoundPresence()
     private val dualRhs = workspace.dualRhs
     private val dualValues = workspace.dualValues
+    private val dualValuesVector = DenseVector.wrap(dualValues)
     private val qualityRhs = workspace.qualityRhs
     private val qualityRhsVector = DenseVector.wrap(qualityRhs)
     private val basicRhs = workspace.basicRhs
@@ -541,7 +542,8 @@ internal class RevisedSimplex(
     // Uncharged pricing reads the current owner so an unscaled fallback cannot retain a retired CSC generation.
     internal fun columnDot(y: DoubleArray, j: Int): Double {
         if (j >= n) return y[j - n]
-        return koblas.dot(columnViews[j], DenseVector.wrap(y))
+        val input = if (y === dualValues) dualValuesVector else DenseVector.wrap(y)
+        return koblas.dot(columnViews[j], input)
     }
 
     private fun dotColumn(y: DoubleArray, j: Int): Double {
