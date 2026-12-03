@@ -358,3 +358,9 @@ klause-generated-4657-v5/lineage-b
 # Protocol: https://github.com/Eignex/klause/issues/4653#issuecomment-7383620956
 klause-generated-4653-v1/relay-budget
 klause-generated-4653-v1/storage-reservation
+
+# #3843 first use covers two finite integer-linear optimization lineages and their related encodings.
+# Reserve: https://github.com/Eignex/klause/pull/5008
+# Protocol: https://github.com/Eignex/klause/issues/3843#issuecomment-7350822210
+klause-generated-3843-v1/lineage-a
+klause-generated-3843-v1/lineage-b
