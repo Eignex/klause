@@ -99,6 +99,7 @@ internal class LinearAuthorityTraversal(
     private val frontierRefutations = budget.funding?.takeIf {
         proofLearning != SourceProofLearning.Disabled && ownsAuthority && !useRefutationReuse &&
             !propagateRefutations && !source.hasBooleanCoordinates && !source.scope.condition.hasIntegerRows &&
+            source.semantics?.relaxesFeasibility != true &&
             source.coordinates.any { it.kind == SourceCoordinate.Kind.Integer }
     }?.let { CompactFrontierRefutations(source, budget, it, cancellation) }
     private val authority = borrowedAuthority ?: LinearAuthority(budget, { shape ->

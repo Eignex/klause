@@ -341,6 +341,20 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a source with positive feasibility tolerance should skip frontier refutation learning`() {
+        val semantics = SourceSemantics(SourceFormat.IR,
+            feasibilityTolerance = SourceTolerance(SemanticRational.ONE)).resolve()
+        val source = SourceProofContext(scope, setOf(integer),
+            mapOf("lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE),
+                BigFraction.MINUS_ONE))), mapOf(integer to BigFraction.ONE), semantics = semantics)
+
+        val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true,
+            proofLearning = SourceProofLearning.Automatic).use { it.run { _, _ -> } }
+
+        assertNull(assertNotNull(result.stats.smt.completeSearchStages)["numericalProofLearningWork"])
+    }
+
+    @Test
     fun `an exact source should finish integer optimization without applying its declared gap`() {
         val semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = SourceTolerance(),
             optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve()
