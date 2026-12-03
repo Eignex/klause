@@ -137,6 +137,19 @@ class PortfolioBuilderTest {
     }
 
     @Test
+    fun `compact sources at the dense base cap keep the ordinary portfolio route`() {
+        val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(row),
+            settings = ProblemSettings(lpMaxTableauCells = 4L))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
+
+        val eligible = with(PortfolioBuilder) { scenario.permitsSparseRootDefault(problem, objective) }
+
+        assertFalse(eligible)
+    }
+
+    @Test
     fun `source row overlap should keep the ordinary portfolio without sparse preparation`() {
         val columns = 10
         val row = Linear(IntArray(columns) { 1 }, IntArray(columns) { it }, LinearOp.GE, 1)
