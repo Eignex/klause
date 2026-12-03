@@ -68,8 +68,12 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             budget.spend(bytes = 48)
             used.add(event.key)
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
-            row = event.combination.reduced(state, budget = budget) ?: event.combination
-            if (row.minimum(state, budget = budget) <= row.bound) return decline("combination-lost-conflict")
+            val combination = event.combination
+            row = combination.reduced(state, budget = budget) ?: combination
+            // The endpoint check certifies this combination on the same live bounds.
+            if (row !== combination && row.minimum(state, budget = budget) <= row.bound) {
+                return decline("combination-lost-conflict")
+            }
             val duplicate = state.learned.integerRows?.any {
                 budget.spend()
                 if (it.row.directionHash == row.directionHash) budget.spend(row.variables.size.toLong())
@@ -268,15 +272,13 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.combination-shape-or-guard")
             return null
         }
-        var roundedReason = false
-        if (combination.minimum(state, budget = budget) <= combination.bound) {
-            val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget)
-            reduced?.let { row.resolve(it, variable, budget) }?.let {
-                combination = it
-                roundedReason = true
-            }
+        val roundedReason = combination.minimum(state, budget = budget) <= combination.bound
+        if (roundedReason) {
+            val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget) ?: return null
+            if (reduced === sourceRow) return null
+            combination = row.resolve(reduced, variable, budget) ?: return null
+            if (combination.minimum(state, budget = budget) <= combination.bound) return null
         }
-        if (combination.minimum(state, budget = budget) <= combination.bound) return null
         if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
         state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
             marker[2].toLong(), if (roundedReason) 1L else 0L)
