@@ -23,6 +23,7 @@ internal class LpHints(
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
     private val separatedVariableGainsOnly: Boolean = false,
+    deferVariableAdviceUntilResume: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
@@ -35,6 +36,8 @@ internal class LpHints(
     private var freshRecord = false
     private var objectiveRecorded = false
     private var directionalChoice: VarRef? = null
+    private var variableAdviceReady = !deferVariableAdviceUntilResume
+    private var committedInLpScope = false
     private var scopeModel: ExactLpModel? = null
     private var scopeRows: LpScopedRows? = null
 
@@ -166,8 +169,13 @@ internal class LpHints(
         passiveValues?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
         passiveCollection?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
         if (collect && scopeModel != null) {
+            if (!variableAdviceReady) committedInLpScope = true
             history.commit(decision, depth)
         }
+    }
+
+    fun pauseSearchSlice() {
+        if (committedInLpScope) variableAdviceReady = true
     }
 
     fun directionalScore(variable: VarRef): Double {
@@ -180,7 +188,7 @@ internal class LpHints(
         return readyDirectionalScore(if (isBool) VarRef.Bool(varId) else VarRef.IntVar(varId))
     }
 
-    private fun hasDirectionalScore(): Boolean = collect && directionalGains && objectiveRecorded &&
+    private fun hasDirectionalScore(): Boolean = variableAdviceReady && collect && directionalGains && objectiveRecorded &&
         history.hasReliableHistory && passivePointCurrent()
 
     val hasDirectionalCandidates: Boolean get() = hasDirectionalScore()

@@ -702,7 +702,8 @@ internal class ResumableMinimize(
                 problem.numRealVars == 0 && plan.bounding && plan.branching
             lpHints = LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains || automatic,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice, separatedVariableGainsOnly = automatic)
+                applyAdvice = params.lpDirectionalAdvice, separatedVariableGainsOnly = automatic,
+                deferVariableAdviceUntilResume = automatic && pausable && !rebindable)
         }
         lpEngine.lpHints = lpHints
         yield(Unit)
@@ -849,6 +850,7 @@ internal class ResumableMinimize(
                     is StepEvent.Terminal -> return e.result
 
                     StepEvent.Paused -> {
+                        lpHints?.pauseSearchSlice()
                         if (!clauseExchangeEnded) {
                             if (sliceCancelled())
                                 params.clauseExchange?.onSearchEnd(session)

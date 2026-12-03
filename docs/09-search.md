@@ -414,7 +414,10 @@ references for variables that have held reliable positive gains in both directio
 each visit still checks the variable's own current observations and fractional point.
 Index growth, visits and reclamation charge the LP allowance. Reset invalidates an
 active visit, and equal scores retain Boolean-before-integer, ascending-ID precedence.
-On discrete working models the default finite LP portfolio worker accepts a variable
+On discrete working models the default finite LP portfolio worker collects directional
+history before consuming automatic variable advice. It starts consuming advice after
+resuming from a slice that committed a branch in an LP scope. A preparation-only pause
+does not enable consumption. The worker accepts a variable
 replacement when the proposal's conservative geometric gain exceeds the upper
 geometric gain from the ordinary variable's recent samples. A relative tolerance
 keeps close scores in ordinary order. Automatic variable advice retains ordinary
