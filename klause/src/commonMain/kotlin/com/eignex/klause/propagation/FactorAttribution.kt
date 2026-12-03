@@ -31,7 +31,9 @@ internal fun Propagator.propagationFamily(): FactorFamily = when (this) {
     else -> FactorFamily.Other
 }
 
-internal enum class ProofInterval { ConflictAnalysis, IntegerDerivation, NativePremise, SourceCheck }
+internal enum class ProofInterval {
+    ConflictAnalysis, IntegerDerivation, NativePremise, SourceCheck, NamedLeafValidation, InheritedLeafValidation,
+}
 
 internal inline fun <T> PropagationState.measureProofInterval(phase: ProofInterval, action: () -> T): T {
     val attribution = factorAttribution ?: return action()

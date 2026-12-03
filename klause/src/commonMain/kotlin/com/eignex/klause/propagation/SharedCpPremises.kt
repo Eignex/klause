@@ -140,9 +140,16 @@ private fun PropagationState.sharedPremise(
         if (runCancelled) return SearchAtomPremise.Unavailable
         if (antecedents == null) {
             // Inherited integer proofs can contain Unavailable below a conjunction.
-            val premise = sharedIntegerLeaf(atom, Lit.isPositive(literal), context, sourceIntId)
+            var named = 0
+            val premise = sharedIntegerLeaf(atom, Lit.isPositive(literal), context, sourceIntId) { named++ }
             if (premise === SearchAtomPremise.Unavailable) return premise
-            remember(literal, premise, memo != null && namedIntegerLeaf(premise, context))
+            val phase = if (named == (premise as? SearchAtomPremise.All)?.premises?.size) {
+                ProofInterval.NamedLeafValidation
+            } else {
+                ProofInterval.InheritedLeafValidation
+            }
+            val reusable = memo != null && measureProofInterval(phase) { namedIntegerLeaf(premise, context) }
+            remember(literal, premise, reusable)
             continue
         }
         val active = visiting ?: IntHashSet().also { visiting = it }
@@ -204,6 +211,7 @@ private fun PropagationState.sharedIntegerLeaf(
     positive: Boolean,
     context: SearchContext,
     sourceIntId: (Int) -> Int,
+    matchedName: () -> Unit,
 ): SearchAtomPremise {
     val variable = sourceIntId(atoms.intVar[atom])
     val threshold = atoms.threshold[atom]
@@ -231,16 +239,17 @@ private fun PropagationState.sharedIntegerLeaf(
         }
     }
     val premises = decisions.map { decision ->
-        val premise = context.sharedIntegerPremise(decision)
+        val premise = context.sharedIntegerPremise(decision, matchedName)
         if (premise === SearchAtomPremise.Unavailable) return premise
         premise
     }
     return SearchAtomPremise.All(premises)
 }
 
-private fun SearchContext.sharedIntegerPremise(decision: SearchDecision): SearchAtomPremise {
+private fun SearchContext.sharedIntegerPremise(decision: SearchDecision, matchedName: () -> Unit = {}): SearchAtomPremise {
     val literal = atomLiteral(decision)
     if (literal != null && boolValue(literal ushr 1) == Lit.isPositive(literal)) {
+        matchedName()
         return SearchAtomPremise.Asserted(decision)
     }
     return when (decision) {
