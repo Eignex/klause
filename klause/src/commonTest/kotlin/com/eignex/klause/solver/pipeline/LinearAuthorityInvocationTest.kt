@@ -55,6 +55,45 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     )
 
     @Test
+    fun `a checked approximate receipt should publish an exact unloaded closure`() {
+        val firstFlow = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
+        val secondFlow = SourceCoordinate(SourceCoordinate.Kind.Real, 2)
+        val parameter = SourceCoordinate(SourceCoordinate.Kind.Real, 3)
+        val five = BigFraction.ofLong(5L)
+        val one = BigFraction.ONE
+        val zero = BigFraction.ZERO
+        val premises = mapOf(
+            "integer lower" to SourceInequality(mapOf(integer to one.negated()), zero),
+            "integer upper" to SourceInequality(mapOf(integer to one), one),
+            "first lower" to SourceInequality(mapOf(firstFlow to one.negated()), zero),
+            "second lower" to SourceInequality(mapOf(secondFlow to one.negated()), zero),
+            "first cap" to SourceInequality(mapOf(firstFlow to one, integer to one.negated()), zero),
+            "second cap" to SourceInequality(mapOf(secondFlow to one, integer to one.negated()), zero),
+            "parameter lower" to SourceInequality(mapOf(parameter to one.negated()), zero),
+            "parameter upper" to SourceInequality(mapOf(parameter to one), BigFraction.ofLong(2L)),
+            "objective lower" to SourceInequality(mapOf(real to one.negated(), integer to five, parameter to one), zero),
+            "objective upper" to SourceInequality(mapOf(real to one, integer to five.negated(), parameter to one.negated()), zero),
+        ).mapValues { SourcePremise(it.value) }
+        val source = SourceProofContext(scope, setOf(real, integer, firstFlow, secondFlow, parameter),
+            premises, mapOf(real to one))
+        val cutoff = assertNotNull(BigFraction.ofDouble(6.500000000000001))
+        val received = Sample(booleanArrayOf(), longArrayOf(1L), doubleArrayOf(cutoff.toDouble(), 0.0, 0.0, 1.5))
+        val originalChecks = mutableListOf<BigFraction>()
+        val published = mutableListOf<BigFraction>()
+
+        LinearAuthorityInvocation(source, TheoryParams(), external = { received },
+            incumbentCompletionCheck = { _, value, _ -> originalChecks.add(value) },
+            capacityReceipt = { if (it === received) 1L to cutoff else null }).use { invocation ->
+            invocation.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) { candidate, value ->
+                if (candidate.exactCapacityClosureWitness) published += value
+            }
+        }
+
+        assertEquals(listOf(five, zero), originalChecks)
+        assertEquals(listOf(zero), published)
+    }
+
+    @Test
     fun `ordinary linear optimization should cross the former cumulative defaults`() {
         val source = SourceProofContext(scope, setOf(bool, real), mapOf(
             "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),

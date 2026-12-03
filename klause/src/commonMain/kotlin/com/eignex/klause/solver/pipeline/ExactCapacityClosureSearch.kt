@@ -6,7 +6,7 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
-internal class ExactCapacityClosureTrial(
+internal class ExactCapacityClosureSearch(
     private val source: SourceProofContext,
     private val funding: SourceLpFunding,
     private val control: ExecutionControl,
@@ -14,9 +14,11 @@ internal class ExactCapacityClosureTrial(
     private val checkOriginal: (Sample, BigFraction, ExecutionControl) -> Boolean,
     private val observe: (String, Long) -> Unit,
 ) {
-    data class Proof(val centerValue: BigFraction, val point: Sample, val value: BigFraction, val column: Int)
+    data class Proof(val point: Sample, val value: BigFraction)
 
-    fun search(offered: Sample, cutoff: BigFraction, onCenterChecked: () -> Unit): Proof? {
+    fun search(offered: Sample, cutoff: BigFraction, support: UnloadedCapacityClosures,
+        onCenterChecked: () -> Unit,
+    ): Proof? {
         val exact = represent(offered) ?: return null
         val center = checkedCenter(exact) ?: return null
         val anchor = center.first
@@ -28,18 +30,18 @@ internal class ExactCapacityClosureTrial(
         observe("CentersChecked", 1L)
         onCenterChecked()
         var proof: Proof? = null
-        tryUnloadedCapacityClosure(source, anchor, funding, control, observe) { candidate, column ->
+        support.tryFrom(anchor, funding, control, observe) { candidate ->
             val value = checkWorking(candidate, control)
             if (value == null || value >= centerValue || value >= cutoff || control()) {
                 observe("CandidateWorkingDeclined", 1L)
-                return@tryUnloadedCapacityClosure false
+                return@tryFrom false
             }
             if (!checkOriginal(candidate, value, control) || control()) {
                 observe("CandidateOriginalRejected", 1L)
-                return@tryUnloadedCapacityClosure false
+                return@tryFrom false
             }
             observe("CandidatesChecked", 1L)
-            proof = Proof(centerValue, candidate, value, column)
+            proof = Proof(candidate, value)
             true
         }
         return proof
