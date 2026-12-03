@@ -112,7 +112,10 @@ copy; an artificial box never authorizes a source proof, ray or bound.
 owns sparse and small dense elimination, DFS reach, Forrest-Tomlin updates, logical
 repair, indexed forward/transpose solves and rational factors. Each owner has fixed
 dimension, both permutations and three-valued update results. Mutable coefficient
-inputs are captured defensively before use. Dense partial-pivot LU is selected only
+inputs are captured defensively before use. A fresh permuted diagonal basis can
+publish its full-size factors directly, sharing each diagonal factor with its
+transpose. Budgeted elimination and proposed orders follow the ordinary pivot path.
+Dense partial-pivot LU is selected only
 for dimensions 2–6 with at least 50% density in the selected basis and a pivot policy
 without entry or work limits; it produces the
 same CSC factors as sparse LU, and a numerical decline retries sparse. Rational

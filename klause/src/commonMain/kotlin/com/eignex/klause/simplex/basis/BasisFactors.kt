@@ -114,6 +114,9 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
         }
         val columns = basisColumns.copyOf()
         val units = unitRows.copyOf()
+        if (proposedOrder == null && policy.maxEntries == Long.MAX_VALUE && policy.maxWork == Long.MAX_VALUE) {
+            buildDiagonal(columns, units, policy.absoluteTolerance)?.let { return it }
+        }
         fun attempt(order: SymbolicLu?) = LuConstruction(source, columns, units, policy, order, buffers).build()
 
         val proposal = proposedOrder?.let { copyOrderProposal(it, dimension) }
@@ -152,6 +155,42 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
         }
         val fresh = attempt(null)
         return fresh.result(LuBuildReport(false, false, false, null, null, fresh.work))
+    }
+
+    private fun buildDiagonal(columns: IntArray, units: IntArray, tolerance: Double): LuBuildResult.Built? {
+        val n = dimension
+        val rowOrder = IntArray(n)
+        val diagonal = DoubleArray(n)
+        val usedRows = BooleanArray(n)
+        val pointers = ownedSource.pointers
+        for (slot in 0 until n) {
+            val unitRow = units[slot]
+            val row: Int
+            val value: Double
+            if (unitRow >= 0) {
+                row = unitRow
+                value = 1.0
+            } else {
+                val column = columns[slot]
+                val start = pointers[column]
+                if (pointers[column + 1] - start != 1) return null
+                row = ownedSource.rows[start]
+                value = ownedSource.values[start]
+            }
+            if (usedRows[row] || !value.isFinite() || value == 0.0 || abs(value) < tolerance) return null
+            usedRows[row] = true
+            rowOrder[slot] = row
+            diagonal[slot] = value
+        }
+
+        // Distinct singleton rows cannot change the degree of any other column. Fresh elimination
+        // takes the columns in slot order and each triangular factor equals its transpose.
+        val lower = SparseMatrix.wrap(n, n, IntArray(n + 1), IntArray(0), DoubleArray(0))
+        val upper = SparseMatrix.wrap(n, n, IntArray(n + 1) { it }, IntArray(n) { it }, diagonal)
+        val symbolic = SymbolicLu(rowOrder, IntArray(n) { it })
+        val factors = LuFactors(columns, units, symbolic, lower, upper, lower, upper)
+        val work = LuBuildWork(n, n, n, 0, n.toLong(), 0, 0, 0, n)
+        return LuBuildResult.Built(factors, work, LuBuildReport(false, false, false, null, null, work))
     }
 }
 
