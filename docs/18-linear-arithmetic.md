@@ -252,6 +252,9 @@ When the point changes, a row without Boolean terms can retain its preference if
 all its numeric coordinates are equal to the preceding completed point's values.
 Rows sharing an activator still need agreeing preferences. Interrupted evaluation
 publishes no hint snapshot.
+When a scope has no current preferences, automatic pure-real traversal can order
+splits with the last completed preferences for rows without Boolean terms.
+Restart clears this fallback. Feasibility still requires the exact check.
 
 The incremental route shares bounded cancellation checkpoints across source and
 point-hint scans, independently of accounting. Every debit is recorded directly.
