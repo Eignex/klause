@@ -166,6 +166,33 @@ class LinearProofLearningTest {
     }
 
     @Test
+    fun `a compact refutation should materialize only for compatible bounds`() {
+        val other = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
+        val local = SourceProofContext(scope, setOf(x, y, other), mapOf(
+            "sum" to SourcePremise(SourceInequality(mapOf(x to one, y to one), zero)),
+        ))
+        val policy = learning(local, wholeRegionsOnly = true, twoBoundsOnly = true)
+        val partial = scope.condition.bound(x, one, upper = false)
+        val required = partial.bound(y, zero, upper = false)
+        val producer = required.bound(other, one, upper = false)
+        val receiver = required.bound(other, zero, upper = true)
+        val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(one, SourceDerivation.Premise("sum")),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(x, upper = false)),
+            SourceDerivation.Combination.Term(one, SourceDerivation.Assumption(y, upper = false)),
+        )))
+        policy.retain(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+
+        assertNull(policy.find(partial) { null })
+        assertEquals(0L, policy.observations()["numericalProofLearningCompactMaterializations"] ?: 0L)
+        val match = assertNotNull(policy.find(receiver) { null })
+
+        assertEquals(1L, policy.observations()["numericalProofLearningCompactMaterializations"])
+        assertEquals(SourceEvidenceCheck.Checked,
+            SourceEvidenceVerifier(local.withLinearAuthority().atScope(match.evidence.scope)).verify(match.evidence))
+    }
+
+    @Test
     fun `a refutation with two numeric premises should keep its additional guard`() {
         val other = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
         val local = SourceProofContext(scope, setOf(x, y, other, guard), mapOf(

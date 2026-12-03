@@ -98,6 +98,8 @@ class SourceCondition(
         other.capturedBools.all { (id, value) -> capturedBools[id] == value } &&
             capturedIntegerRows.containsAll(other.capturedIntegerRows)
 
+    internal fun sameBooleanPins(other: SourceCondition): Boolean = capturedBools == other.capturedBools
+
     internal fun pin(id: Int, value: Boolean): SourceCondition =
         SourceCondition(capturedBools + (id to value), capturedLower, capturedUpper).withRows(capturedIntegerRows)
 

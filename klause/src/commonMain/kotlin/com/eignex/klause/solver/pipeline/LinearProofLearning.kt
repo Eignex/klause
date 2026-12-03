@@ -29,14 +29,12 @@ internal class LinearProofLearning(
     private val stop: ExecutionControl,
     private val wholeRegionsOnly: Boolean = false,
     private val twoBoundsOnly: Boolean = false,
-    private val traceRetained: ((Long, Long) -> Unit)? = null,
     private val observe: (String) -> Unit,
 ) {
     internal sealed interface Offer
 
     internal class Match internal constructor(
         internal val kind: LearnedKind, val evidence: SourceEvidence, val missing: Restriction?,
-        val traceEntry: Long, val traceCheckWork: Long, val traceCached: Boolean,
     ) : Offer
 
     internal class DeferredUnit internal constructor(val restriction: Restriction, val check: () -> Match?) : Offer
@@ -51,22 +49,12 @@ internal class LinearProofLearning(
         val splitThreshold: BigFraction get() = if (upper) endpoint else endpoint - BigFraction.ONE
     }
 
-    private class TwoRequiredBounds(private val first: Restriction, private val second: Restriction) {
-        fun holds(condition: SourceCondition): Boolean = holds(condition, first) && holds(condition, second)
-
-        private fun holds(condition: SourceCondition, bound: Restriction): Boolean {
-            val current = condition.boundValue(bound.coordinate, bound.upper) ?: return false
-            return if (bound.upper) current <= bound.endpoint else current >= bound.endpoint
-        }
-    }
-
     private class Entry(
-        val proof: SourceEvidence, val kind: LearnedKind, val value: BigFraction?,
+        var proof: SourceEvidence?, val kind: LearnedKind, val value: BigFraction?,
         val anchors: LongArray,
-        val requiredBounds: TwoRequiredBounds?,
+        val requiredBounds: CompactRefutationScope?,
         var unchecked: ReducedLinearProof?,
     ) {
-        var traceId = 0L
         var rejected = false
         var retired = false
         var unitOffered = false
@@ -104,12 +92,15 @@ internal class LinearProofLearning(
     private var spent = 0L
     private var matchWork = 0L
     private var lookup = 0L
-    private var retainedSequence = 0L
+    private var compactEntries = 0L
+    private var compactMaterializations = 0L
     private val cutoffRetention = RetentionMetrics()
     private val infeasibilityRetention = RetentionMetrics()
 
     fun observations(): Map<String, Long> = lifecycle.snapshot() +
-        mapOf("numericalProofLearningWork" to spent, "numericalProofLearningMatchWork" to matchWork) +
+        mapOf("numericalProofLearningWork" to spent, "numericalProofLearningMatchWork" to matchWork,
+            "numericalProofLearningCompactEntries" to compactEntries,
+            "numericalProofLearningCompactMaterializations" to compactMaterializations) +
         cutoffRetention.counts("Cutoff") + infeasibilityRetention.counts("Infeasibility")
 
     fun retain(evidence: SourceEvidence) {
@@ -129,54 +120,65 @@ internal class LinearProofLearning(
     }
 
     private fun retain(evidence: SourceEvidence, kind: LearnedKind, metrics: RetentionMetrics) {
-        val retentionStart = spent
         if (evidence.scope.condition.coordinateRestrictionCount <= source.scope.condition.coordinateRestrictionCount ||
             !pay(1L)) return
         lifecycle.note(kind, LearnedStage.Constructed)
         val before = spent
-        val reduced = reduceLinearProofScope(source, evidence, ::pay)
+        val reduced = reduceLinearProofScope(source, evidence, wholeRegionsOnly && twoBoundsOnly, ::pay)
         metrics.reductionWork += spent - before
         if (reduced == null) {
             metrics.declinedReductions++
             return
         }
         val proof = reduced.evidence
-        val condition = proof.scope.condition
-        val restrictionCount = condition.coordinateRestrictionCount
-        if (restrictionCount > 40L || !pay(restrictionCount + 1L, 384L + 64L * restrictionCount)) return
-        val requiredBounds = if (wholeRegionsOnly && kind == LearnedKind.SourceRefutation) {
-            twoRequiredBounds(condition)
-        } else null
+        val condition = proof?.scope?.condition
+        val restrictionCount = condition?.coordinateRestrictionCount ?:
+            checkNotNull(reduced.compactScope).restrictionCount(source.scope.condition)
+        val indexedRestrictions = if (condition == null) 2L else restrictionCount
+        if (restrictionCount > 40L || !pay(indexedRestrictions + 1L, 384L + 64L * indexedRestrictions)) return
+        val requiredBounds = reduced.compactScope ?: condition?.takeIf {
+            wholeRegionsOnly && kind == LearnedKind.SourceRefutation
+        }?.let(::twoRequiredBounds)
         if (twoBoundsOnly && kind == LearnedKind.SourceRefutation && requiredBounds == null) {
             observe("numericalProofLearningTwoBoundDeclines")
             return
         }
-        if (!pay(entries.size * (1L + restrictionCount))) return
-        if (entries.any { !it.rejected && it.proof.scope == proof.scope && it.proof.claim == proof.claim }) {
+        val duplicateWork = if (requiredBounds != null) 2L else 1L + restrictionCount
+        if (!pay(entries.size * duplicateWork)) return
+        if (entries.any {
+                !it.rejected && if (requiredBounds != null) it.requiredBounds == requiredBounds
+                else proof != null && it.proof?.scope == proof.scope && it.proof?.claim == proof.claim
+            }
+        ) {
             metrics.duplicateEntries++
             return
         }
-        val anchors = anchors(condition, kind)
+        val anchors = if (condition != null) anchors(condition, kind) else {
+            val bounds = checkNotNull(requiredBounds)
+            val first = bounds.first.side
+            val second = bounds.second.side
+            longArrayOf(if ((indexed[first]?.size ?: 0) <= (indexed[second]?.size ?: 0)) first else second)
+        }
         val value = ((evidence.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
         if (stop()) return
         if (entries.size == MAX_ENTRIES) evict()
         val entry = Entry(proof, kind, value, anchors, requiredBounds, reduced)
         entries.addLast(entry)
         metrics.indexedEntries++
+        if (condition == null) compactEntries++
         for (anchor in anchors) {
             val bucket = indexed[anchor] ?: arrayListOf<Entry>().also { indexed.put(anchor, it) }
             bucket += entry
-        }
-        if (traceRetained != null && kind == LearnedKind.SourceRefutation) {
-            entry.traceId = ++retainedSequence
-            traceRetained.invoke(entry.traceId, spent - retentionStart)
         }
     }
 
     private fun checkScope(entry: Entry): Boolean {
         if (entry.rejected) return false
         val reduced = entry.unchecked ?: return true
-        val proof = entry.proof
+        val proof = entry.proof ?: reduced.materialize(source, ::pay)?.also {
+            entry.proof = it
+            compactMaterializations++
+        } ?: return false
         val premises = reduced.capture(source, ::pay) ?: return false
         val shape = 1L + premises.work + premises.rows.size
         if (!pay(shape, 48L * shape)) return false
@@ -203,23 +205,23 @@ internal class LinearProofLearning(
         return true
     }
 
-    private fun twoRequiredBounds(condition: SourceCondition): TwoRequiredBounds? {
+    private fun twoRequiredBounds(condition: SourceCondition): CompactRefutationScope? {
         val root = source.scope.condition
         if (!pay(1L + condition.coordinateRestrictionCount + condition.integerRowStorageEntries)) return null
         if (!root.impliesBooleanAndRows(condition)) return null
-        var first: Restriction? = null
-        var second: Restriction? = null
+        var first: CompactProofBound? = null
+        var second: CompactProofBound? = null
         condition.forEachNumericBound { coordinate, endpoint, upper ->
             if (endpoint != root.boundValue(coordinate, upper)) {
                 if (second != null || !pay(1L, 64L)) return null
-                val bound = Restriction(coordinate, endpoint, upper)
+                val bound = CompactProofBound(coordinate, endpoint, upper)
                 if (first == null) first = bound else second = bound
             }
         }
         val firstBound = first ?: return null
         val secondBound = second ?: return null
         if (!pay(1L, 64L)) return null
-        return TwoRequiredBounds(firstBound, secondBound)
+        return CompactRefutationScope.of(firstBound, secondBound)
     }
 
     private fun anchors(condition: SourceCondition, kind: LearnedKind): LongArray {
@@ -281,16 +283,24 @@ internal class LinearProofLearning(
             for (index in bucket.lastIndex downTo 0) {
                 val entry = bucket[index]
                 if (entry.visited == lookup || entry.rejected) continue
-                val required = entry.proof.scope.condition
+                val requiredBounds = entry.requiredBounds
+                if (requiredBounds != null) {
+                    entry.visited = lookup
+                    if (!pay(2L)) return false
+                    if (requiredBounds.holds(condition)) {
+                        selected = entry
+                        return true
+                    }
+                    continue
+                }
+                val required = checkNotNull(entry.proof).scope.condition
                 if (coordinate != null) {
                     if (!pay(1L)) return false
                     val anchor = checkNotNull(required.boundValue(coordinate, upper))
                     if (if (upper) endpoint > anchor else endpoint < anchor) continue
                 }
                 entry.visited = lookup
-                val requiredBounds = entry.requiredBounds
-                val work = if (requiredBounds != null) 2L else
-                    1L + required.coordinateRestrictionCount + required.integerRowStorageEntries
+                val work = 1L + required.coordinateRestrictionCount + required.integerRowStorageEntries
                 if (!pay(work)) return false
                 if (entry.kind == LearnedKind.SourceCutoff) {
                     val standing = incumbent() ?: continue
@@ -299,8 +309,7 @@ internal class LinearProofLearning(
                 }
                 val offerUnit = allowUnit && unit == null && !entry.unitOffered &&
                     entry.kind == LearnedKind.SourceRefutation
-                val fit = if (requiredBounds == null) fitRegion(condition, required, offerUnit)
-                else WholeRegion.takeIf { requiredBounds.holds(condition) }
+                val fit = fitRegion(condition, required, offerUnit)
                 when (fit) {
                     WholeRegion -> {
                         selected = entry
@@ -366,13 +375,14 @@ internal class LinearProofLearning(
         if (!checked || !pay(1L, bytes)) return null
         if (entry.requiredBounds != null) observe("numericalProofLearningTwoBoundMatches")
         if (cached) metrics.cachedMatches++
-        val derivation = if (entry.kind == LearnedKind.SourceCutoff) SourceBoundImport(entry.proof)
-        else SourceDerivation.Import(entry.proof)
+        val proof = checkNotNull(entry.proof)
+        val derivation = if (entry.kind == LearnedKind.SourceCutoff) SourceBoundImport(proof)
+        else SourceDerivation.Import(proof)
         val proved = missing?.let { condition.bound(it.coordinate, it.endpoint, it.upper) } ?: condition
-        val evidence = SourceEvidence(source.scope.copy(condition = proved), entry.proof.claim, derivation)
+        val evidence = SourceEvidence(source.scope.copy(condition = proved), proof.claim, derivation)
         if (missing != null) entry.unitOffered = true
         lifecycle.note(entry.kind, LearnedStage.Asserted)
-        return Match(entry.kind, evidence, missing, entry.traceId, scopeWork, cached)
+        return Match(entry.kind, evidence, missing)
     }
 
     fun consumed(match: Match) {
