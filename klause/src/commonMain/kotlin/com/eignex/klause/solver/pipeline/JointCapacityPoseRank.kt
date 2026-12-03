@@ -87,7 +87,11 @@ internal data class JointCapacityPoseRank(
         }
 
         fun activationCosts(source: SourceProofContext, stop: ExecutionControl = ExecutionControl.Never):
-            Map<Int, BigFraction>? {
+            Map<Int, BigFraction>? = activationObjective(source, stop)?.costs
+
+        class ActivationObjective(val column: Int, val coefficient: BigFraction, val costs: Map<Int, BigFraction>)
+
+        fun activationObjective(source: SourceProofContext, stop: ExecutionControl): ActivationObjective? {
             val objective = source.objective.entries.singleOrNull() ?: return null
             if (objective.key.kind != SourceCoordinate.Kind.Real || objective.value <= BigFraction.ZERO) return null
             val candidates = source.premises.values.filter { premise ->
@@ -104,8 +108,9 @@ internal data class JointCapacityPoseRank(
             if (row.supportSize != opposite.supportSize || row.rhs != opposite.rhs.negated() ||
                 row.coefficients.any { (id, value) -> stop() || opposite.coefficient(id) != value.negated() }
             ) return null
-            return row.coefficients.entries.filter { it.key.kind == SourceCoordinate.Kind.Integer }
+            val costs = row.coefficients.entries.filter { it.key.kind == SourceCoordinate.Kind.Integer }
                 .associate { it.key.id to it.value }
+            return ActivationObjective(objective.key.id, requireNotNull(row.coefficient(objective.key)), costs)
         }
     }
 }
