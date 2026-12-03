@@ -65,6 +65,27 @@ internal class JointMixedResidual private constructor(
             exactReals = values.map(BigFraction::ofLong)) to BigFraction.ofLong(bound)
     }
 
+    fun reconstruct(center: Sample, budget: SourceLpBudget, stop: ExecutionControl): Sample? {
+        if (center.numBoolVars != 0 || center.numIntVars != columns || center.numRealVars != reals ||
+            center.algebraicReals != null || center.symbolicReals != null || stop()
+        ) return null
+        val funding = checkNotNull(budget.funding)
+        val work = 1L + columns + rows.size.toLong() * (2L + columns) + reals
+        val bytes = 256L + 64L * (columns + reals)
+        if (funding.availableWork <= work || !funding.reserveAllocation(bytes)) return null
+        budget.observe(preparation = work)
+        var bits = 0L
+        for (id in 0 until columns) {
+            if (stop()) return null
+            when (center.exactIntValue(id)) {
+                BIG_ONE -> bits = bits or (1L shl id)
+                BigFraction.ZERO.num -> Unit
+                else -> return null
+            }
+        }
+        return witness(bits).first.takeUnless { stop() }
+    }
+
     private fun integralWorkingWitness(sample: Sample, scope: SourceProofContext, value: BigFraction,
         cutoff: BigFraction, funding: SourceLpFunding, stop: ExecutionControl): Boolean {
         val exact = sample.exactReals ?: return false
@@ -232,14 +253,15 @@ internal class JointMixedResidual private constructor(
         fun startReceiving(source: SourceProofContext, condition: ExactNeighborhoodCondition,
             offer: LinearIncumbentCompletion.CheckedOffer, cutoff: BigFraction, budget: SourceLpBudget,
             cancellation: ExecutionControl,
-            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): ReceivingSearch? {
+            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
+            projection: JointMixedResidual? = null): ReceivingSearch? {
             val threshold = whole(cutoff) ?: return null
             if (!offer.certifies(source, originalCheck) || condition.bools.isNotEmpty() ||
                 condition.lower != condition.upper) return null
             val center = offer.sample
             val stop = metered(budget, cancellation)
             val funding = checkNotNull(budget.funding)
-            val model = prepare(source, center, budget, stop) ?: return null
+            val model = projectionFor(source, center, budget, stop, projection) ?: return null
             val work = 1L + 16L * condition.lower.size + model.rows.size.toLong() *
                 (2L + model.columns + model.rows.size)
             val bytes = 1280L + 192L * condition.lower.size + 32L * (model.columns + model.rows.size)
@@ -290,12 +312,21 @@ internal class JointMixedResidual private constructor(
             first.rhs == second.rhs.negated() && first.supportSize == second.supportSize &&
                 first.coefficients.all { (id, value) -> second.coefficient(id) == value.negated() }
 
-        private fun prepare(source: SourceProofContext, center: Sample,
+        private fun projectionFor(source: SourceProofContext, center: Sample, budget: SourceLpBudget,
+            stop: ExecutionControl, projection: JointMixedResidual?): JointMixedResidual? {
+            if (projection == null) {
+                return prepare(source, center.numIntVars, center.numRealVars, center.numBoolVars, budget, stop)
+            }
+            return projection.takeIf {
+                it.source === source && it.columns == center.numIntVars && it.reals == center.numRealVars &&
+                    center.numBoolVars == 0
+            }
+        }
+
+        fun prepare(source: SourceProofContext, columns: Int, reals: Int, bools: Int,
             budget: SourceLpBudget, stop: ExecutionControl): JointMixedResidual? {
             val funding = checkNotNull(budget.funding)
-            val columns = center.numIntVars
-            val reals = center.numRealVars
-            if (columns !in 2..62 || reals !in 4..96 || center.numBoolVars != 0 || source.premiseCount > 4096 ||
+            if (columns !in 2..62 || reals !in 4..96 || bools != 0 || source.premiseCount > 4096 ||
                 source.scope.condition.coordinateRestrictionCount != 0L ||
                 source.scope.condition.integerRowStorageEntries != 0L || !source.objectiveConstant.isZero ||
                 source.scope.objective?.sense != ObjectiveSense.MINIMIZE) return null
@@ -388,7 +419,7 @@ internal class JointMixedResidual private constructor(
                 override val accounting = WorkMeter { units -> budget.observe(boundCertification = units) }
             }
             if (condition.bools.isNotEmpty() || condition.lower != condition.upper) return Result("PinsDeclined")
-            val model = prepare(source, center, budget, stop)
+            val model = prepare(source, center.numIntVars, center.numRealVars, center.numBoolVars, budget, stop)
                 ?: return Result(if (stop()) "Stopped" else "ProjectionDeclined")
             val columns = model.columns
             val pinWork = 1L + 16L * condition.lower.size + model.rows.size.toLong() * columns

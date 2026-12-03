@@ -632,6 +632,12 @@ split. An explicit completion setting takes precedence over automatic selection.
 The frontier retains its depth preference through later verified discoveries. A
 capacity closure still requires the current checked imported point.
 
+Joint can use the allowance left after a receiving query yields to reconstruct
+and check a mixed residual center. The ordinary query retains its own cutoff.
+Joint uses the checked offer's objective and ordered agreement pins for the
+private repair pose. It checks an improved pose on the original source before
+publication.
+
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces
 enters companion publication and original-source rechecking.
