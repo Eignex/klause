@@ -351,6 +351,7 @@ private object FrozenRectangleRepair : BenchSuite {
                 put("completeVerdict", if (presolveInfeasible) "scoped-presolve-infeasible" else result?.verdict() ?: "skipped")
                 put("completeCutoff", cutoff)
                 (result as? MinimizeResult.Optimal)?.gapBound?.let { put("completeGapBound", it) }
+                result?.stats?.search?.nodes?.sum?.let { put("completeSearchNodes", it) }
                 result?.stats?.search?.propagationWork?.sum?.let { put("completePropagationWork", it) }
                 presolveBudget?.let { put("preparationWork", it.spent()) }
                 put("preparationMs", preparation)
