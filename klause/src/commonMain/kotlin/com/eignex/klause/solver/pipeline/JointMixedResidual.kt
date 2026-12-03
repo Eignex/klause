@@ -137,12 +137,12 @@ internal class JointMixedResidual private constructor(
     class ReceivingSearch(
         private val model: JointMixedResidual,
         private val scope: SourceProofContext,
-        private val bits: Long,
-        private val cutoff: BigFraction,
-        private val threshold: Long,
+        private var bits: Long,
+        private var cutoff: BigFraction,
+        private var threshold: Long,
         private val movable: IntArray,
-        private val origin: LongArray,
-        private val rowOrder: List<Int>,
+        private var origin: LongArray,
+        private var rowOrder: List<Int>,
         private val budget: SourceLpBudget,
     ) {
         private val funding = checkNotNull(budget.funding)
@@ -150,6 +150,9 @@ internal class JointMixedResidual private constructor(
         private var radius = 1
         private var candidate = 0L
         private var estimate = 0L
+        private var checkedBits = bits
+        var recentered = false
+            private set
         var visited = 0L
             private set
         var workingAttempts = 0L
@@ -172,6 +175,42 @@ internal class JointMixedResidual private constructor(
         }
 
         fun advance(cancellation: ExecutionControl,
+            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): Result? =
+            advance(cancellation, continueFromChecked = false, originalCheck)
+
+        fun advance(cancellation: ExecutionControl, continueFromChecked: Boolean,
+            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): Result? {
+            val first = advanceWithinGrant(cancellation, originalCheck) ?: return null
+            if (!continueFromChecked || recentered || !recenter(requireNotNull(first.value), cancellation)) {
+                return first
+            }
+            val second = advanceWithinGrant(cancellation, originalCheck)
+            return (second ?: first).copy(visited = visited)
+        }
+
+        private fun recenter(value: BigFraction, cancellation: ExecutionControl): Boolean {
+            val work = 1L + model.rows.size.toLong() * (2L + model.columns + model.rows.size)
+            val bytes = 128L + 32L * (model.columns + model.rows.size)
+            if (value.isZero || cancellation() || funding.availableWork <= work ||
+                funding.remainingAllocation <= bytes || !funding.reserveAllocation(bytes)
+            ) return false
+            budget.observe(preparation = work)
+            val residuals = model.residuals(checkedBits)
+            val order = model.rows.indices.sortedByDescending { abs(residuals[it]) }
+            if (cancellation() || funding.paused) return false
+            bits = checkedBits
+            origin = residuals
+            rowOrder = order
+            cutoff = value
+            threshold = requireNotNull(whole(value))
+            positions.fill(0)
+            radius = 1
+            done = false
+            recentered = true
+            return true
+        }
+
+        private fun advanceWithinGrant(cancellation: ExecutionControl,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): Result? = try {
             advanceGranted(cancellation, originalCheck)
         } catch (_: ReceivingWorkExhausted) {
@@ -193,11 +232,13 @@ internal class JointMixedResidual private constructor(
                     val bytes = 256L + 64L * (model.columns + model.reals)
                     if (funding.availableWork <= price || !funding.reserveAllocation(bytes)) return null
                     budget.observe(preparation = price)
-                    val (sample, value) = model.witness(bits xor candidate)
+                    val proposedBits = bits xor candidate
+                    val (sample, value) = model.witness(proposedBits)
                     val accepted = value == BigFraction.ofLong(estimate) && value < cutoff && verifies(sample, value)
                     if (stop()) return null
                     candidate = 0L
                     if (accepted) {
+                        checkedBits = proposedBits
                         done = true
                         return Result("Checked", visited, sample, value)
                     }

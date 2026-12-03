@@ -633,6 +633,8 @@ For a verified signed residual projection, Joint instead uses the checked offer
 as a private target. This target can open even without an ordinary query cutoff
 and is tied to the receiving source version and ordered pins. The existing
 Joint turn pays for projection, private pose work and both source checks.
+A checked private improvement can seed one further search with the same pins
+and the remaining turn grant. Joint keeps the checked result if that search stops.
 
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces

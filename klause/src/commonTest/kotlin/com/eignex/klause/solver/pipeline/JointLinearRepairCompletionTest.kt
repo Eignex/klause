@@ -49,7 +49,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
-    private fun mixedReceiver(): Triple<Problem, LinearObjective, Sample> {
+    private fun mixedReceiver(balanceBothBinaries: Boolean = false): Triple<Problem, LinearObjective, Sample> {
         val cap = Term.ofRealVar(0)
         val positive = Term.ofRealVar(1)
         val negative = Term.ofRealVar(2)
@@ -57,19 +57,23 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
         val one = BigFraction.ONE
         val minusOne = BigFraction.MINUS_ONE
         val zero = BigFraction.ZERO
+        val initial = BigFraction.ofLong(if (balanceBothBinaries) 2L else 1L)
+        val binaryTerms = if (balanceBothBinaries) intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1))
+        else intArrayOf(Term.ofIntVar(0))
         val model = Problem(0,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(1, 1), null, null),
             factors = arrayOf(
                 ExactLinear.of(intArrayOf(positive, cap), listOf(one, minusOne), LinearOp.LE, zero),
                 ExactLinear.of(intArrayOf(negative, cap), listOf(one, minusOne), LinearOp.LE, zero),
-                ExactLinear.of(intArrayOf(Term.ofIntVar(0), positive, negative),
-                    listOf(one, one, minusOne), LinearOp.EQ, one),
+                ExactLinear.of(binaryTerms + intArrayOf(positive, negative),
+                    List(binaryTerms.size + 1) { one } + minusOne, LinearOp.EQ, initial),
                 ExactLinear.of(intArrayOf(objectiveCoordinate, cap), listOf(one, minusOne), LinearOp.EQ, zero),
             ), numRealVars = 4, realLower = doubleArrayOf(0.0, 0.0, 0.0, Double.NEGATIVE_INFINITY),
             realUpper = DoubleArray(4) { Double.POSITIVE_INFINITY })
         val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 0.0, 1.0))
-        val center = Sample(BooleanArray(0), longArrayOf(0, 0), doubleArrayOf(1.0, 1.0, 0.0, 1.0),
-            exactReals = listOf(one, one, zero, one))
+        val center = Sample(BooleanArray(0), longArrayOf(0, 0),
+            doubleArrayOf(initial.toDouble(), initial.toDouble(), 0.0, initial.toDouble()),
+            exactReals = listOf(initial, initial, zero, initial))
         return Triple(model, objective, center)
     }
 
@@ -240,6 +244,40 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
                     budget, ExecutionControl.Never, original)
             }
             assertNotNull(search).advance(ExecutionControl.Never, original)
+        }
+    }
+
+    @Test
+    fun `a stopped recentered check should keep the prior checked witness`() {
+        val (model, objective, center) = mixedReceiver(balanceBothBinaries = true)
+        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
+            ExecutionControl.Never))
+        val funding = SourceLpFunding(100_000, 100_000).also { it.grant(100_000) }
+        val budget = SourceLpBudget(funding = funding)
+        val cutoff = BigFraction.ofLong(2L)
+        val condition = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap(), cutoff)
+        var secondChecking = false
+        val original: (Sample, BigFraction, ExecutionControl) -> Boolean = { _, value, control ->
+            if (value.isZero) {
+                secondChecking = true
+                control.charge(5_000L)
+            }
+            true
+        }
+
+        LinearIncumbentCompletion(budget, original) { _, _ -> }.use { completion ->
+            var search: JointMixedResidual.ReceivingSearch? = null
+            completion.completeForReceiving(source, center, ExecutionControl.Never, { true }) { offer ->
+                search = JointMixedResidual.startReceiving(source, condition, offer, cutoff,
+                    budget, ExecutionControl.Never, original)
+            }
+            val receiving = assertNotNull(search)
+            val result = funding.withinWorkAllowance(5_000L) {
+                receiving.advance(ExecutionControl.Never, continueFromChecked = true, original)
+            }
+
+            assertTrue(secondChecking)
+            assertEquals(BigFraction.ONE, assertNotNull(result).value)
         }
     }
 

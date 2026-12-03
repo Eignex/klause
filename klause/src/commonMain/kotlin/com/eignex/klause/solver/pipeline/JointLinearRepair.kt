@@ -1213,7 +1213,9 @@ internal class JointLinearRepair(
                 lastCheckedTargetVersion = offer.version
                 observe("jointRepairLateMixedCheckedTargetOpened")
             }
-            val result = search.advance(token) { candidate, value, checking ->
+            val recentered = search.recentered
+            val result = search.advance(token, continueFromChecked = automaticProjection != null) { candidate, value,
+                checking ->
                 val before = funding.spent
                 var accepted = false
                 try {
@@ -1226,6 +1228,7 @@ internal class JointLinearRepair(
                     observe("jointRepairLateMixed$stage")
                 }
             }
+            if (search.recentered && !recentered) observe("jointRepairLateMixedRecentered")
             stages["jointRepairLateMixedVisited"] = search.visited
             stages["jointRepairLateMixedWorkingAttempts"] = search.workingAttempts
             stages["jointRepairLateMixedWorkingChecked"] = search.workingChecked
