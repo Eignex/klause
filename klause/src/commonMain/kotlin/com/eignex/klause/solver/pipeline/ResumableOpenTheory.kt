@@ -60,17 +60,18 @@ internal class ResumableOpenTheory(
         verdict?.let { return it }
         globalToken = global.bindStopControl()
         sliceEndWork = if (sliceWork >= 0L) state.work.spent + sliceWork else Long.MAX_VALUE
+        val offeredMillis = if (run == null) maxOf(sliceMillis, 8_000L) else sliceMillis
         sliceEnd =
-            if (sliceMillis == Long.MAX_VALUE) null else TimeSource.Monotonic.markNow() + sliceMillis.milliseconds
+            if (offeredMillis == Long.MAX_VALUE) null else TimeSource.Monotonic.markNow() + offeredMillis.milliseconds
         expandedThisSlice = false
-        val current = run ?: when (val begun = begin()) {
+        val current = run ?: when (val begun = observeCompleteWorkerRss("begin") { begin() }) {
             is OpenTheoryStart.Decided -> return decide(begun.result)
             is OpenTheoryStart.Running -> begun.run.also {
                 preparationStats = it.preparationStats
                 run = it
             }
         }
-        val result = current.advance() ?: return null
+        val result = observeCompleteWorkerRss("advance") { current.advance() } ?: return null
         return decide(result)
     }
 
@@ -88,11 +89,13 @@ internal class ResumableOpenTheory(
 
     override fun close() {
         val current = run ?: return
-        try {
-            if (verdict == null) state.capture(current.session)
-            current.close()
-        } finally {
-            run = null
+        observeCompleteWorkerRss("retirement") {
+            try {
+                if (verdict == null) state.capture(current.session)
+                current.close()
+            } finally {
+                run = null
+            }
         }
     }
 }
