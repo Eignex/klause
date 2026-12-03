@@ -2471,8 +2471,8 @@ internal class RevisedSimplex(
         limits: ReconstructionLimits, policy: LpCertificationPolicy, token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
     ): LpDirectionalBounds? {
-        fun decline(reason: LpProbeDecline): LpDirectionalBounds? {
-            observe(LpProbeMetrics(0L, 0L, 0, reason))
+        fun decline(reason: LpProbeDecline, zeroGainAbsorber: Int? = null): LpDirectionalBounds? {
+            observe(LpProbeMetrics(0L, 0L, 0, reason, zeroGainAbsorber = zeroGainAbsorber))
             return null
         }
         if (token()) return decline(LpProbeDecline.CANCELLED)
@@ -2503,15 +2503,25 @@ internal class RevisedSimplex(
             val line = LpRetainedDualLine(numerical, basis, dualValues, row, slot, tolerance, token)
             if (!line.price()) return decline(if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.NO_OPTIMUM)
             val scale = numerical.sourceCoordinate(column, 1.0)
-            val down = line.proposal(upper = true, (value - split.toDouble()) / scale)
+            val downViolation = (value - split.toDouble()) / scale
+            val upViolation = ((split + 1L).toDouble() - value) / scale
+            val down = line.proposal(upper = true, downViolation)
                 ?: return decline(LpProbeDecline.CERTIFICATE)
-            val up = line.proposal(upper = false, ((split + 1L).toDouble() - value) / scale)
+            val up = line.proposal(upper = false, upViolation)
                 ?: return decline(LpProbeDecline.CERTIFICATE)
             if (minimumGain != null) {
                 val objectiveScale = state.model.objective.scale.approximation
-                if (!objectiveScale.isFinite() || objectiveScale <= 0.0 || minOf(down.gain, up.gain) <= 0.0 ||
-                    maxOf(down.gain, up.gain) / objectiveScale < minimumGain
-                ) return decline(LpProbeDecline.GAIN)
+                if (!objectiveScale.isFinite() || objectiveScale <= 0.0) {
+                    return decline(LpProbeDecline.GAIN_OBJECTIVE_SCALE)
+                }
+                if (minOf(down.gain, up.gain) <= 0.0) {
+                    val absorber = if (down.gain <= 0.0) line.zeroGainAbsorber(upper = true, downViolation)
+                    else line.zeroGainAbsorber(upper = false, upViolation)
+                    return decline(LpProbeDecline.GAIN_SIDE_ZERO, absorber)
+                }
+                if (maxOf(down.gain, up.gain) / objectiveScale < minimumGain) {
+                    return decline(LpProbeDecline.GAIN_CUTOFF_GAP)
+                }
             }
             certifyRetainedDualPair(state, column, split, down, up,
                 LpCertificationGrant(allowance - charge, limits.maxAllocation), limits, policy, token,

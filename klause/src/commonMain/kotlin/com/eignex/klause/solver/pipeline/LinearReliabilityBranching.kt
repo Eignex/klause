@@ -206,6 +206,8 @@ internal class LinearReliabilityBranching(
         observe("ProbePreparationWork", metrics.preparationWork)
         observe("ProbeAllocation", metrics.modeledAllocation)
         metrics.decline?.let { observe("ProbeDeclined" + it.name, 1L) }
+        metrics.reconstructionDecline?.let { observe("ProbeReconstructionDeclined" + it.name, 1L) }
+        metrics.zeroGainAbsorber?.let { observe("ProbeZeroGainAbsorber@" + it, 1L) }
     }
 
     private fun boundValue(

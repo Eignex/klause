@@ -94,6 +94,17 @@ internal class LpRetainedDualLine(
         }
         return null
     }
+
+    fun zeroGainAbsorber(upper: Boolean, violation: Double): Int? {
+        val direction = if (upper) 1.0 else -1.0
+        for (column in effects.indices) {
+            if (column % 256 == 0 && cancellation()) return null
+            val eligible = effects[column] * direction > 0.0 ||
+                (basis.status[column] == VarStatus.FREE && effects[column] != 0.0)
+            if (eligible && ratio[column] == 0.0 && displacement[column] >= violation) return column
+        }
+        return null
+    }
 }
 
 internal fun certifyRetainedDualPair(
@@ -134,7 +145,7 @@ internal fun certifyRetainedDualPair(
         }
         observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline, certificateWork = metrics.work,
             certificateAllocation = metrics.allocation, certificateBasisWork = metrics.basisWork,
-            certificateRestarts = metrics.verificationRestarts))
+            certificateRestarts = metrics.verificationRestarts, reconstructionDecline = metrics.decline))
         return checked.bound.takeUnless { cancellation() }
     }
     val below = check(down, split, upper = true) ?: return null

@@ -22,7 +22,9 @@ internal enum class LpProbeDecline {
     SPLIT,
     CHILD,
     CERTIFICATE,
-    GAIN,
+    GAIN_SIDE_ZERO,
+    GAIN_CUTOFF_GAP,
+    GAIN_OBJECTIVE_SCALE,
 }
 
 internal enum class LpProbeReuse { INDEPENDENT, IDENTITY, SCALED }
@@ -69,6 +71,8 @@ internal data class LpProbeMetrics(
     val certificateAllocation: Long = 0L,
     val certificateBasisWork: Long = 0L,
     val certificateRestarts: Int = 0,
+    val reconstructionDecline: ReconstructionDecline? = null,
+    val zeroGainAbsorber: Int? = null,
 ) {
     val work: Long get() {
         val numericalWork = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
