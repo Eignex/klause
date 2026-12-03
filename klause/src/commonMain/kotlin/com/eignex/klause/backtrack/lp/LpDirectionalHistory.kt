@@ -29,7 +29,8 @@ internal class LpDirectionalHistory(
     private class Parent(val objective: Double, val variable: VarRef, val value: Double, val split: Double)
     private class Pending(val parent: Parent, val up: Boolean, val distance: Double, val depth: Int)
 
-    private val gains = HashMap<VarRef, Gains>()
+    private var gains = HashMap<VarRef, Gains>()
+    private var restartReferences: HashMap<VarRef, Gains>? = null
     private var candidates: Array<VarRef?>? = null
     private var candidateCount = 0
     private var generation = 0L
@@ -62,13 +63,23 @@ internal class LpDirectionalHistory(
 
     val hasObservations: Boolean get() = observed
 
-    fun clear(report: Boolean = true) {
+    fun clear(report: Boolean = true, retainReferences: Boolean = false) {
         generation++
         val retainedCandidates = candidateCount
         candidates = null
         candidateCount = 0
-        charge(1L + gains.size + retainedCandidates)
-        gains.clear()
+        val prior = restartReferences
+        val discardedGains = if (retainReferences) 0 else gains.size
+        charge(1L + retainedCandidates + discardedGains + (prior?.size ?: 0))
+        if (retainReferences) {
+            prior?.clear()
+            restartReferences = gains
+            gains = prior ?: HashMap()
+        } else {
+            gains.clear()
+            prior?.clear()
+            restartReferences = null
+        }
         trimParents(0)
         pending = null
         objective = Double.NaN
@@ -242,7 +253,7 @@ internal class LpDirectionalHistory(
     }
 
     fun upperEstimate(variable: VarRef, value: Double): Double {
-        val history = reliable(variable, value) ?: return Double.NaN
+        val history = referenceGains(variable, value, reportRetained = true) ?: return Double.NaN
         return projectedScore(value, maxOf(history.down.latest, history.down.previous),
             maxOf(history.up.latest, history.up.previous))
     }
@@ -252,7 +263,7 @@ internal class LpDirectionalHistory(
     fun cutoffGap(cutoff: Double): Double = cutoff - objective
 
     fun childGainFloor(variable: VarRef, value: Double, gap: Double): ChildGainFloor? {
-        val history = reliable(variable, value) ?: return null
+        val history = referenceGains(variable, value) ?: return null
         charge(12L)
         val fraction = value - floor(value)
         val downLower = history.down.gain * fraction
@@ -310,6 +321,32 @@ internal class LpDirectionalHistory(
         val fraction = value - floor(value)
         if (fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) return null
         return history
+    }
+
+    private fun referenceGains(variable: VarRef, value: Double, reportRetained: Boolean = false): Gains? {
+        reliable(variable, value)?.let { return it }
+        if (restartReferences.isNullOrEmpty() || !value.isFinite() || (variable is VarRef.Bool && value !in 0.0..1.0))
+            return null
+        val fraction = value - floor(value)
+        if (fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) return null
+        charge(1L)
+        val prior = restartReferences?.get(variable) ?: return null
+        expire(prior.down)
+        expire(prior.up)
+        if (!prior.down.stable || !prior.up.stable) return null
+        val current = gains[variable]
+        if (current != null) {
+            charge(2L)
+            if (!current.down.within(prior.down) || !current.up.within(prior.up)) return null
+        }
+        if (reportRetained) observe("PASSIVE_VARIABLE_RESTART_REFERENCE_USED")
+        return prior
+    }
+
+    private fun Direction.within(prior: Direction): Boolean {
+        if (count == 0) return true
+        val interval = prior.gain..maxOf(prior.latest, prior.previous)
+        return latest in interval && (count < RELIABILITY || previous in interval)
     }
 
     fun preferUnderObservedDirection(variable: VarRef, value: Double): Boolean? {

@@ -417,7 +417,13 @@ active visit, and equal scores retain Boolean-before-integer, ascending-ID prece
 On discrete working models the default finite LP portfolio worker collects directional
 history before consuming automatic variable advice. It starts consuming advice after
 resuming from a slice that committed a branch in an LP scope. A preparation-only pause
-does not enable consumption. The worker accepts a variable
+does not enable consumption. After resumption, an internal restart can retain the
+preceding epoch's in-age gains for the ordinary reference only. Reuse requires a
+fresh matching LP scope and point, and any current samples must lie within the
+retained ranges. Proposals use observations from the current epoch. Each restart
+discards pending observations, and only the immediately preceding epoch can supply
+the reference.
+The worker accepts a variable
 replacement when the proposal's conservative geometric gain exceeds the upper
 geometric gain from the ordinary variable's recent samples. A relative tolerance
 keeps close scores in ordinary order. Automatic variable advice retains ordinary

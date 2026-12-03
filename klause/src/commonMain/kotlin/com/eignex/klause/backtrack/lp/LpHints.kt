@@ -23,7 +23,7 @@ internal class LpHints(
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
     private val separatedVariableGainsOnly: Boolean = false,
-    deferVariableAdviceUntilResume: Boolean = false,
+    private val deferVariableAdviceUntilResume: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
@@ -378,6 +378,19 @@ internal class LpHints(
     private val boolRc by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(numBoolVars) { Double.NaN } }
 
     private var recorded = false
+
+    fun restartHistory() {
+        if (!deferVariableAdviceUntilResume || !variableAdviceReady || scopeModel == null) {
+            resetHistory()
+            return
+        }
+        clearPassivePoint()
+        charge(2L)
+        history.clear(retainReferences = true)
+        freshRecord = false
+        objectiveRecorded = false
+        directionalChoice = null
+    }
 
     fun resetHistory() {
         clearPassivePoint()

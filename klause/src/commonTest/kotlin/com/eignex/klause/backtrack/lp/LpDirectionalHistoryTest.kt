@@ -11,6 +11,31 @@ import kotlin.test.assertTrue
 
 class LpDirectionalHistoryTest {
     @Test
+    fun `retained reference declines when a fresh sample contradicts its range`() {
+        val history = LpDirectionalHistory({})
+        val variable = VarRef.Bool(0)
+        history.beginNode(0)
+        history.record(0.0)
+        history.branch(variable, 0.5)
+        repeat(2) {
+            for (literal in listOf(0, 1)) {
+                history.commit(SearchDecision.Bool(literal), 1)
+                history.beginNode(1)
+                history.record(2.0)
+            }
+        }
+        history.clear(retainReferences = true)
+        history.beginNode(0)
+        history.record(0.0)
+        history.branch(variable, 0.5)
+        history.commit(SearchDecision.Bool(0), 1)
+        history.beginNode(1)
+        history.record(5.0)
+
+        assertTrue(history.upperEstimate(variable, 0.5).isNaN())
+    }
+
+    @Test
     fun `candidate visits include each mature positive variable once`() {
         val history = LpDirectionalHistory({})
         val variables = (0 until 20).map { VarRef.Bool(it) }

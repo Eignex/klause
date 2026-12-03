@@ -388,6 +388,50 @@ class LpHintsTest {
     }
 
     @Test
+    fun `resumed restart references require a matching scope`() {
+        val builder = LpBuilder()
+        repeat(2) { builder.addVar(0, 1, cost = 1L) }
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val columns = intArrayOf(0, 1)
+        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), columns,
+            BooleanArray(2), 0L, columns, IntArray(0))
+        val point = doubleArrayOf(0.5, 0.5)
+        val dual = DoubleArray(0)
+        val baseline = VarRef.IntVar(0)
+        val proposal = VarRef.IntVar(1)
+        for (resumedCutoff in listOf(100.0, 90.0)) {
+            val hints = LpHints(2, 0, directionalGains = true, separatedVariableGainsOnly = true,
+                deferVariableAdviceUntilResume = true)
+            fun train(variable: VarRef.IntVar, cutoff: Double, gain: Double) {
+                repeat(2) {
+                    hints.beginNode(0, cutoff)
+                    hints.record(relaxation, point, dual)
+                    hints.recordObjective(relaxation, 10.0)
+                    hints.branch(variable)
+                    for (up in listOf(false, true)) {
+                        hints.commit(if (up) SearchDecision.IntAtLeast(variable.varId, 1)
+                        else SearchDecision.IntAtMost(variable.varId, 0), 1)
+                        hints.beginNode(1, cutoff)
+                        val child = point.copyOf().also { it[variable.varId] = if (up) 1.0 else 0.0 }
+                        hints.record(relaxation, child, dual)
+                        hints.recordObjective(relaxation, 10.0 + gain)
+                    }
+                }
+            }
+            train(baseline, 100.0, 1.0)
+            hints.pauseSearchSlice()
+            hints.restartHistory()
+            train(proposal, resumedCutoff, 3.0)
+            hints.beginNode(0, resumedCutoff)
+            hints.record(relaxation, point, dual)
+            hints.recordObjective(relaxation, 10.0)
+
+            val expected = if (resumedCutoff == 100.0) proposal else baseline
+            assertEquals(expected, hints.pickVariable(baseline, 1e-9, { true }, { false }))
+        }
+    }
+
+    @Test
     fun `sparse candidate ties retain kind and variable order among available variables`() {
         val builder = LpBuilder()
         repeat(4) { builder.addVar(0, 1, cost = 1L) }
