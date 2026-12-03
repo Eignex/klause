@@ -422,6 +422,9 @@ class OpenTheoryEngine internal constructor(
         )
         var handedOff = false
         var failure: Throwable? = null
+        val earlyPointCensus = if (plan.theoryPipeline == ProblemPipeline.EXACT_LRA && model.numIntVars == 0) {
+            EarlyRealPointCensus(prepared.mapping, state.smt)
+        } else null
         try {
             val automaticRealLinear = automaticRealLinearScheduling && plan.theoryPipeline == ProblemPipeline.EXACT_LRA
             (planned.theory as? ExactLiraSearchComponent)?.let {
@@ -433,9 +436,7 @@ class OpenTheoryEngine internal constructor(
                 if (automaticRealLinear) {
                     it.deferAlternatePartialNumericalChecks()
                 }
-                if (plan.theoryPipeline == ProblemPipeline.EXACT_LRA && model.numIntVars == 0) {
-                    it.observeEarlyPointWith(EarlyRealPointCensus(prepared.mapping, state.smt)::observe)
-                }
+                earlyPointCensus?.let { census -> it.observeEarlyPointWith(census::observe) }
             }
             planned.session.bindOpenTheoryWork(work)
             when (planned.session.initialize()) {
@@ -494,7 +495,7 @@ class OpenTheoryEngine internal constructor(
                     SearchBranchKind.Finite)) else SearchBranchSelection.Default,
             )
             handedOff = true
-            return OpenTheoryStart.Running(OpenTheoryRun(planned, run, prepared, stats, state, params))
+            return OpenTheoryStart.Running(OpenTheoryRun(planned, run, prepared, stats, state, params, earlyPointCensus))
         } catch (primary: Throwable) {
             failure = primary
             throw primary
@@ -511,6 +512,7 @@ class OpenTheoryEngine internal constructor(
         private val stats: SolveStatsSink,
         private val state: OpenTheorySolveState,
         private val params: TheoryParams,
+        private val earlyPointCensus: EarlyRealPointCensus?,
     ) : AutoCloseable {
         private val witnesses = SourceWitnessAssembler(prepared.mapping.target, prepared.source)
 
@@ -523,6 +525,7 @@ class OpenTheoryEngine internal constructor(
             is SearchRunEvent.Satisfied -> {
                 val assignment = witnesses.assemble(event.model, prepared.mapping)
                 if (assignment != null) {
+                    earlyPointCensus?.observeOrdinaryWitness()
                     OpenTheoryResult.Sat(assignment, stats.finish(state, planned.session))
                 } else if (params.timeout() || params.cancellation() || state.work.exhausted) {
                     unknown(params.timeout(), stats = stats, state = state, session = planned.session)
