@@ -737,7 +737,7 @@ internal class ResumableMinimize(
                 problem.numRealVars == 0 && plan.bounding && plan.branching
             lpHints = LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains || automatic,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice, separatedVariableGainsOnly = automatic)
+                applyAdvice = params.lpDirectionalAdvice, automaticVariableOrder = automatic)
         }
         lpEngine.lpHints = lpHints
         yield(Unit)
@@ -1839,14 +1839,14 @@ internal class ResumableMinimize(
             lpEngine.restartRootPrimalTargets()
         }
 
-        override fun pick(session: PropagationSession): VarRef? {
+        override fun pick(session: PropagationSession, replaying: Boolean): VarRef? {
             if (incumbents.current() == null && !preferFullRootValue(session)) {
                 lpEngine.pickRootComponent(session, params.cancellation)?.let {
                     lpHints?.selected(null)
                     return it
                 }
             }
-            return lpEngine.lpBranchPick(session, lpHints)
+            return lpEngine.lpBranchPick(session, lpHints, replaying)
         }
 
         override fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> {
