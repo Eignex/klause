@@ -40,7 +40,6 @@ import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.prepareCandidateArcCount
 import com.eignex.klause.lp.relaxation.prepareSchedulingViews
 import com.eignex.klause.lp.rootDomainOf
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
@@ -58,8 +57,6 @@ internal data class LpAdmission(
     val sparseTrial: SparseLpAdmission? = null,
     val observation: LpRootAdmissionObservation? = null,
 )
-
-internal enum class PortfolioLpSupport { NONE, DENSE_BOUNDING, OTHER }
 
 /**
  * Structural auto-configuration of the LP-relaxation family. Each technique is enabled only when the
@@ -114,19 +111,15 @@ object LpAutoConfig {
         return checkNotNull(result)
     }
 
-    internal fun portfolioLpSupport(
+    internal fun resolve(
         problem: Problem,
         config: LpConfig,
+        base: LpPlan,
         objective: LinearObjective?,
-    ): PortfolioLpSupport {
-        val inspectSparse = config.permitsAutomaticSparse() &&
-            (problem as? BakedProblem)?.factorProjections?.builtInRelaxation != false
-        var support = PortfolioLpSupport.NONE
-        sequence<Unit> {
-            prepare(problem, config, LpPlan(), objective, allowAutomaticSparse = inspectSparse,
-                portfolioSupport = { support = it })
-        }.forEach { }
-        return support
+    ): LpPlan {
+        var result: LpPlan? = null
+        sequence<Unit> { result = prepare(problem, config, base, objective) }.forEach { }
+        return checkNotNull(result)
     }
 
     internal fun admission(problem: Problem, config: LpConfig, base: LpPlan): LpAdmission {
@@ -147,7 +140,6 @@ object LpAutoConfig {
         sourcePreparation: LpSourcePreparation = config.sourcePreparation ?: base.sourcePreparation,
         allowAutomaticSparse: Boolean = false,
         captureSparseAdmission: Boolean = false,
-        portfolioSupport: ((PortfolioLpSupport) -> Unit)? = null,
         observe: ((LpAdmission) -> Unit)? = null,
     ): LpPlan {
         var visits = 0
@@ -171,12 +163,8 @@ object LpAutoConfig {
         var arrayMinMax = false
         var product = false
         var rows = 0L
-        val sparseSource = if (allowAutomaticSparse && portfolioSupport != null) {
-            SparseSourceEligibility(problem, config.requiresLowOverlap)
-        } else null
         for (f in problem.factors) {
             if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
-            sparseSource?.include(f)
             if (f is Linear) {
                 lpEmittable = true
                 rows += 1
@@ -396,13 +384,13 @@ object LpAutoConfig {
             sparseGuard(trace, true, 14, config.overrides.none { (technique, enabled) ->
                 enabled && technique.timing == LpTiming.EXHAUSTIVE
             })
-        val sparseApplicable = sparseGuard(trace, false, 0, true) &&
+        val sparse = if (sparseGuard(trace, false, 0, true) &&
             sparseGuard(trace, false, 1, sparsePermitted) &&
             sparseGuard(trace, false, 2, !base.bounding) &&
             sparseGuard(trace, false, 3, explicitSparse || automaticSparse) &&
             sparseGuard(trace, false, 4, structApplicable) &&
             sparseGuard(trace, false, 5, config.resolved(LpTechnique.BOUNDING))
-        val sparse = if (sparseApplicable && !(automaticSparse && portfolioSupport != null)) {
+        ) {
             if (sparseTrialAllowed) prepareSparseLpAdmission(problem, objective, cancellation,
                 minOf(sparseTrialWork, base.rootMaxWork.takeIf { it > 0L } ?: SPARSE_LP_MAX_WORK).also {
                     trace?.helperPreparationWork = it
@@ -431,12 +419,6 @@ object LpAutoConfig {
                 componentOwnership = base.componentOwnership, sourcePreparation = sourcePreparation,
             )
         }
-        portfolioSupport?.invoke(when {
-            lpActive && sparse?.admitted != true -> PortfolioLpSupport.DENSE_BOUNDING
-            !plan.hasDefaultNumericalSettings() ||
-                (automaticSparse && sparseApplicable && sparseSource?.supported == true) -> PortfolioLpSupport.OTHER
-            else -> PortfolioLpSupport.NONE
-        })
         observe?.invoke(LpAdmission(rows, baseCols, cells, structApplicable,
             config.resolved(LpTechnique.BOUNDING).also { trace?.boundingPermitted = it },
             (coneRequested || cells <= ceilingCap).also { trace?.withinCeiling = it }, base.bounding, plan,
