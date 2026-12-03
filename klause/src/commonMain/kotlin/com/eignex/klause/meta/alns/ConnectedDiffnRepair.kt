@@ -43,6 +43,16 @@ internal class ConnectedDiffnRepair(
     var debt = 0L
         private set
     private var installed = false
+    internal var proposalWork = 0L
+        private set
+    internal var installations = 0L
+        private set
+    internal var bindings = 0L
+        private set
+    internal var work = 0L
+        private set
+    internal var retirements = 0L
+        private set
 
     fun advance(
         center: Sample,
@@ -58,6 +68,7 @@ internal class ConnectedDiffnRepair(
         if (remaining == 0L || stop()) return Step(repaid)
 
         fun charge(cost: Long, native: Long = 0L) {
+            work = saturatedAdd(work, cost)
             params.nodeBudget?.allowance?.spendWork((cost - native).coerceAtLeast(0L))
         }
 
@@ -77,6 +88,7 @@ internal class ConnectedDiffnRepair(
             while (remaining > 0L && !stop() && pending.hasNext()) {
                 scope = pending.next()
                 remaining--
+                proposalWork++
                 charge(1L)
                 if (scope != null) break
             }
@@ -88,6 +100,7 @@ internal class ConnectedDiffnRepair(
         if (!installed) {
             val before = search.work
             installed = search.prepare(this.stop, remaining)
+            if (installed) installations++
             pay((search.work - before).coerceAtLeast(0L))
         }
         if (!installed || remaining == 0L || stop()) return Step(grant - remaining)
@@ -99,6 +112,7 @@ internal class ConnectedDiffnRepair(
             pay((search.work - before).coerceAtLeast(0L))
             if (!complete) return Step(grant - remaining)
             bound = true
+            bindings++
         }
         if (remaining == 0L || stop()) return Step(grant - remaining)
         val before = search.work
@@ -114,6 +128,7 @@ internal class ConnectedDiffnRepair(
         debt = saturatedAdd(debt, over)
         val nodes = (search.stats.search.nodes.sum - beforeNodes).toLong()
         if (step.reason != null || step.sample != null) {
+            retirements++
             bound = false
             scope = null
             scopeAssumptions = null

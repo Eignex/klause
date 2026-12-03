@@ -444,12 +444,15 @@ internal class Alns(
             val started = TimeSource.Monotonic.markNow()
             val step = repair.advance(bestSample, params.assumptions,
                 params.cancellation.shorten(1.0 / CONNECTED_SHARE), work)
+            telemetry.connected = repair
             telemetry.repairNanos += started.elapsedNow().inWholeNanoseconds
             telemetry.repairCpNodes += step.nodes
+            telemetry.connectedNodes += step.nodes
             if (params.cancellation.workScheduled()) telemetry.repairDebt = repair.debt
             val charged = ceil(step.work * instructionsPerWork).toLong().coerceAtMost(instructions)
             telemetry.outerAllowance += charged
             if (step.sample != null && adopt(step.sample)) {
+                telemetry.connectedIncumbents++
                 onIncumbent?.invoke(result())
             }
             return charged
@@ -788,10 +791,20 @@ internal class Alns(
         var bootstrapLsMillis = 0L
         var repairNanos = 0L
         var repairDebt = 0L
+        var connected: ConnectedDiffnRepair? = null
+        var connectedNodes = 0L
+        var connectedIncumbents = 0L
 
         fun snapshot() = AlnsStats(
             bootstrapCpNodes, bootstrapLsMoves, repairCpNodes, repairLsMoves, outerAllowance,
             bootstrapCpMillis, bootstrapLsMillis, repairNanos / 1_000_000,
+            connectedProposalWork = connected?.proposalWork ?: 0L,
+            connectedInstallations = connected?.installations ?: 0L,
+            connectedBindings = connected?.bindings ?: 0L,
+            connectedWork = connected?.work ?: 0L,
+            connectedNodes = connectedNodes,
+            connectedRetirements = connected?.retirements ?: 0L,
+            connectedIncumbents = connectedIncumbents,
         )
     }
 
