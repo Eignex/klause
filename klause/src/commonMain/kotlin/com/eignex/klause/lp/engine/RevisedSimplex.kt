@@ -16,6 +16,8 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measureFloatingWorkerCost
 import com.eignex.klause.util.pollStop
 import com.eignex.koblas.DenseVector
 import com.eignex.koblas.SparseMatrix
@@ -832,7 +834,7 @@ internal class RevisedSimplex(
         out: DoubleArray,
         carrier: IndexedVector,
         boundUpdateFtran: Boolean = false,
-    ): DoubleArray {
+    ): DoubleArray = measureFloatingWorkerCost(PrimaryWorkerStage.LP_FLOAT_BASIS_ADAPTER) {
         requireFiniteRhs(b)
         carrier.scatter(b)
         chargeSolve(carrier, SimplexBasisOperation.DENSE_FTRAN)
@@ -844,7 +846,7 @@ internal class RevisedSimplex(
             boundUpdateFtran,
         )
         sampleSolveQuality(solver, b, carrier, transpose = false)
-        return carrier.gather(out)
+        carrier.gather(out)
     }
 
     private fun requireFiniteRhs(b: DoubleArray) {
@@ -861,7 +863,7 @@ internal class RevisedSimplex(
 
     private fun btranPrepared(
         b: DoubleArray, out: DoubleArray, carrier: IndexedVector, objective: Boolean,
-    ): DoubleArray {
+    ): DoubleArray = measureFloatingWorkerCost(PrimaryWorkerStage.LP_FLOAT_BASIS_ADAPTER) {
         chargeSolve(carrier, SimplexBasisOperation.DENSE_BTRAN)
         val solver = solver()
         val before = operationWork(solver)
@@ -869,11 +871,11 @@ internal class RevisedSimplex(
         profiled(SimplexProfilePhase.BTRAN) { solver.btran(carrier, expectedDensity = 1.0) }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
         sampleSolveQuality(solver, b, carrier, transpose = true)
-        return carrier.gather(out)
+        carrier.gather(out)
     }
 
     // Left exactly as the solver filled it, so [foldPivot] can hand it back without another solve.
-    private fun spike(q: Int) {
+    private fun spike(q: Int) = measureFloatingWorkerCost(PrimaryWorkerStage.LP_FLOAT_BASIS_ADAPTER) {
         scatterColumn(q, spikeVec)
         chargeSolve(spikeVec, SimplexBasisOperation.ENTERING_FTRAN)
         val solver = solver()
@@ -894,7 +896,7 @@ internal class RevisedSimplex(
     }
 
     // ρ = B⁻ᵀeᵣ, left as the solver filled it.
-    private fun pivotalRow(r: Int) {
+    private fun pivotalRow(r: Int) = measureFloatingWorkerCost(PrimaryWorkerStage.LP_FLOAT_BASIS_ADAPTER) {
         pivotEtaVec.unit(r)
         chargeSolve(pivotEtaVec, SimplexBasisOperation.PIVOTAL_BTRAN)
         val solver = solver()
@@ -1693,10 +1695,13 @@ internal class RevisedSimplex(
             solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
         )
         hasImportedParentValues = seeded && useCached
-        return when (dualPhase.run(
-            model, numerical, enforced, progress, finite?.lower, finite?.upper, rowCols, rowVals, useCached,
-            objectiveCostColumn() == NO_OBJECTIVE_COST,
-        )) {
+        val result = measureFloatingWorkerCost(PrimaryWorkerStage.LP_FLOAT_DUAL_LOOP) {
+            dualPhase.run(
+                model, numerical, enforced, progress, finite?.lower, finite?.upper, rowCols, rowVals, useCached,
+                objectiveCostColumn() == NO_OBJECTIVE_COST,
+            )
+        }
+        return when (result) {
             DualPhaseResult.OPTIMAL -> if (progress.dualCarriedPricingUsed) finishCarriedDual(beta, progress)
             else optimal(beta)
             DualPhaseResult.RESTART -> restartDual(enforced, progress)
@@ -1800,7 +1805,7 @@ internal class RevisedSimplex(
         }
 
     // b − Σ_{j nonbasic at upper} A_j·u_j.
-    private fun adjustedRhs(out: DoubleArray) {
+    private fun adjustedRhs(out: DoubleArray) = measureFloatingWorkerCost(PrimaryWorkerStage.LP_FLOAT_RHS) {
         work.add(m)
         for (i in 0 until m) out[i] = numerical.rhsD(i)
         for (j in 0 until numVars) {
@@ -1846,7 +1851,7 @@ internal class RevisedSimplex(
         else -> VarStatus.FREE
     }
 
-    private fun repairNonbasicStatuses() {
+    private fun repairNonbasicStatuses() = measureFloatingWorkerCost(PrimaryWorkerStage.LP_FLOAT_SEATS) {
         for (j in 0 until numVars) {
             if (status[j] == VarStatus.BASIC) continue
             status[j] = when {
@@ -1858,7 +1863,9 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun dualFeasible(): Boolean = checkDualFeasibility(duals(), 0, numVars, terminalPricing = false)
+    private fun dualFeasible(): Boolean = measureFloatingWorkerCost(PrimaryWorkerStage.LP_FLOAT_DUAL_START) {
+        checkDualFeasibility(duals(), 0, numVars, terminalPricing = false)
+    }
 
     private fun checkDualFeasibility(y: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
         for (j in start until end) {
@@ -2573,7 +2580,7 @@ internal class RevisedSimplex(
         return true
     }
 
-    private fun coldStart() {
+    private fun coldStart() = measureFloatingWorkerCost(PrimaryWorkerStage.LP_FLOAT_SEATS) {
         exactBasisCache.clear()
         for (i in 0 until m) {
             basicVar[i] = model.slackCol(i)

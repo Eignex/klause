@@ -8,6 +8,8 @@ internal enum class PrimaryWorkerStage(val floatingSolve: Boolean = false) {
     SOURCE_POINT, ACTIVE_POINT, POINT_HINTS, LP_QUERY, LP_PREPARE, LP_CERTIFY, LP_FLOAT(true),
     LP_FLOAT_PRICING(true), LP_FLOAT_FTRAN(true), LP_FLOAT_BTRAN(true), LP_FLOAT_UPDATE(true),
     LP_FLOAT_REFACTOR(true), LP_FLOAT_REPAIR(true), LP_FLOAT_FEASIBILITY_SCAN(true), LP_FLOAT_OUTPUT(true),
+    LP_FLOAT_DUAL_LOOP(true), LP_FLOAT_RHS(true), LP_FLOAT_BASIS_ADAPTER(true), LP_FLOAT_DUAL_STEP(true),
+    LP_FLOAT_DUAL_START(true), LP_FLOAT_SEATS(true),
 }
 
 internal class PrimaryWorkerClock {
@@ -62,6 +64,17 @@ internal inline fun <T> observePrimaryWorkerCost(phase: String, slice: Int, bloc
 
 internal inline fun <T> measurePrimaryWorkerCost(stage: PrimaryWorkerStage, block: () -> T): T {
     val clock = activePrimaryWorkerClock ?: return block()
+    val parent = clock.enter(stage)
+    try {
+        return block()
+    } finally {
+        clock.leave(parent)
+    }
+}
+
+internal inline fun <T> measureFloatingWorkerCost(stage: PrimaryWorkerStage, block: () -> T): T {
+    val clock = activePrimaryWorkerClock ?: return block()
+    if (!clock.inFloatingSolve) return block()
     val parent = clock.enter(stage)
     try {
         return block()
