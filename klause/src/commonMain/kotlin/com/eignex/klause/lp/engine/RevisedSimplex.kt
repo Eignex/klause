@@ -291,6 +291,7 @@ internal class RevisedSimplex(
     )
 
     private val basicValueCache = SimplexBasicValues()
+    private val basisAgeTrace = BasisAgeTrace()
     private var pendingProbeValues = false
 
     private val work = solveControl.work
@@ -588,6 +589,7 @@ internal class RevisedSimplex(
         infeasibleRow = -1
         infeasibleRay = null
         val failure = basisLifecycle.retire()
+        basisAgeTrace.emit(m, basisLifecycle.operationWork)
         basicValueCache.invalidate()
         solvedExactState = null
         if (failure != null) {
@@ -628,6 +630,7 @@ internal class RevisedSimplex(
             return@profiled SimplexBasisRefactor.UNCHANGED
         }
         observations.refactorizations++
+        basisAgeTrace.rebuild(reason)
         when (reason) {
             LpRefactorReason.INITIAL -> observations.initialRefactorizations++
             LpRefactorReason.WARM_START -> observations.warmStartRefactorizations++
@@ -808,6 +811,7 @@ internal class RevisedSimplex(
         } catch (_: ArithmeticException) {
             BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
         }
+        basisAgeTrace.sample(solver.updateCount, quality.relativeResidual)
         val pending = pendingSolveQuality
         if (pending == null || quality.relativeResidual > pending.relativeResidual ||
             !quality.relativeResidual.isFinite()
@@ -923,6 +927,7 @@ internal class RevisedSimplex(
         }
         if (outcome != BasisUpdate.SINGULAR) {
             refactorPolicy.recordAcceptedUpdate(operationDelta(before, operationWork(solver)) { it.update })
+            basisAgeTrace.update(solver.updateCount)
         }
         // APPLIED leaves the factors fit to carry on; REFACTORIZE leaves them fit but worn, and SINGULAR
         // parted them from the basis so only a rebuild recovers. The policy rebuilds on either of the

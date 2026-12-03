@@ -7,6 +7,8 @@ import com.eignex.klause.simplex.basis.LuPivotPolicy
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.koblas.SparseMatrix
 
+private const val OBSERVED_BASIS_UPDATE_LIMIT = 50
+
 internal class SimplexBasisLifecycle(m: Int, numVars: Int) {
     val basicVar = IntArray(m)
     val status = Array(numVars) { VarStatus.BASIC }
@@ -29,7 +31,7 @@ internal class SimplexBasisLifecycle(m: Int, numVars: Int) {
         cancelled: () -> Boolean,
     ): BasisSolver = current ?: (factory?.invoke(matrix) ?: KotlinBasisSolver(
         matrix, policy = LuPivotPolicy(maxEntries = entryLimit, maxWork = workLimit, cancelled = cancelled),
-        initialOrder = initialOrder,
+        updateLimit = OBSERVED_BASIS_UPDATE_LIMIT, initialOrder = initialOrder,
     )).also { current = it }
 
     fun installCopy(solver: BasisSolver, columns: IntArray, unitRows: IntArray) {
