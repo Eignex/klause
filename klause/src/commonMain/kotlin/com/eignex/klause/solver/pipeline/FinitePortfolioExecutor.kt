@@ -36,7 +36,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import kotlin.jvm.JvmName
 
 /** Materializes [scenario] over [problem] and schedules it on one lane per core, checking every result an arm
  *  claims against [problem] and reporting each arm quarantined for a refuted claim to [onFault]. */
@@ -68,7 +67,6 @@ internal fun FinitePipeline.portfolioExecutor(
     onEvent, onFault, preparedPlan, cancellation, false,
 )
 
-@JvmName("configuredPortfolioExecutor")
 internal fun FinitePipeline.portfolioExecutor(
     problem: BakedProblem,
     scenario: PortfolioScenario,
@@ -81,8 +79,7 @@ internal fun FinitePipeline.portfolioExecutor(
     cancellation: ExecutionControl,
     numericalCompletion: Boolean,
     sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
-    numericalCompanions: TheoryParams? = null,
-    frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
+    numericalCompanions: FiniteNumericalOptions? = null,
     objectiveCoordinates: ObjectiveCoordinateView? = null,
     incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
     improvementProofShare: Double = 0.5,
@@ -134,10 +131,12 @@ internal fun FinitePipeline.portfolioExecutor(
     val identity = ModelIdentity.of(problem, objective)
     val binding = EngineInvocation(preparedPlan, identity, objective)
     val companionArms = FiniteCompanionArms.assemble(problem, scenario, objective,
-        FiniteCompanionControls(params = numericalCompanions, incumbentCompletionCheck = incumbentCompletionCheck,
+        FiniteCompanionControls(params = numericalCompanions?.params,
+            incumbentCompletionCheck = incumbentCompletionCheck,
             funded = fundedCompanions, waitForImprovement = waitForCompanionImprovement,
             adaptiveRepair = adaptiveCompanionRepair, onJointRepair = onJointRepair,
-            capacityBranchGuidance = capacityBranchGuidance, frontierProofLearning = frontierProofLearning,
+            capacityBranchGuidance = capacityBranchGuidance,
+            frontierProofLearning = numericalCompanions?.frontierProofLearning ?: SourceProofLearning.Automatic,
             jointCapacityPoses = jointCapacityPoses),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(

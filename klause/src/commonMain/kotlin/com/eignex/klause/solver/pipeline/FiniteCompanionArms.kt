@@ -14,6 +14,11 @@ import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
+internal class FiniteNumericalOptions(
+    val params: TheoryParams = TheoryParams(),
+    val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
+)
+
 internal class FiniteCompanionControls(
     val params: TheoryParams? = null,
     val incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
