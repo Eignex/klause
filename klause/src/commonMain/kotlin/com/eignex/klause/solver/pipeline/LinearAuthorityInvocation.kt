@@ -52,7 +52,7 @@ internal data class LinearInvocationResult(
 )
 
 private const val PUBLISH_GROUPED_CAPACITY_CLOSURE = true
-private const val CHECK_CAPACITY_MOVE_BY_DELTA = false
+private const val CHECK_CAPACITY_MOVE_BY_DELTA = true
 
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
