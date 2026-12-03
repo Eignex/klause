@@ -11,6 +11,7 @@ import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.bounding.permitsDefaultSparseShape
+import com.eignex.klause.lp.bounding.permitsDefaultSparseSourceRows
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.propagation.Assumptions
@@ -40,6 +41,9 @@ import com.eignex.util.concurrent.Mutex
 object PortfolioBuilder {
     private val integerRowOptimizationWorkers = setOf(
         BacktrackArm.SatOptimized.label, BacktrackArm.SelectorSwitch.label, BacktrackArm.LpDefault.label,
+    )
+    private val sparseRootWorkers = setOf(
+        BacktrackArm.LpDefault.label, BacktrackArm.LpAggressive.label, BacktrackArm.LpConservative.label,
     )
 
     /**
@@ -109,15 +113,11 @@ object PortfolioBuilder {
         onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
         automaticIntegerRows: Boolean = false,
     ): List<FinitePortfolioFactory> {
-        val inspectSparseRows = scenario.permitsSparseRootDefault(problem, objective)
-        val facts = ProblemFacts.of(
-            problem, profile, scenario.lpCeiling, objective, inspectSparseRows,
-        ) { recipe, eligibility ->
+        val facts = ProblemFacts.of(problem, profile, scenario.lpCeiling, objective) { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
         }
-        val plannedScenario = facts.defaultSparseCeiling?.let { scenario.copy(lpCeiling = it) } ?: scenario
-        val plan = PortfolioComposition.plan(plannedScenario, facts)
+        val plan = PortfolioComposition.plan(scenario, facts)
         if (scenario.btPool != null &&
             plan.arms.any { it is BacktrackWorkerConfig && it.label == BacktrackArm.CoreGuided.label } &&
             (objective == null || !CoreGuidedSearch.admits(problem, objective))
@@ -127,10 +127,17 @@ object PortfolioBuilder {
                     "Integer costs require exact feasibility and closed source bounds.",
             )
         }
-        val selected = if (automaticIntegerRows) plan.arms.map { config ->
-            if (config is BacktrackWorkerConfig && config.label in integerRowOptimizationWorkers) {
-                config.withIntegerRowLearning()
+        val defaultSparse = facts.integerLinear && scenario.permitsSparseRootDefault(problem, objective) &&
+            plan.arms.any { it is BacktrackWorkerConfig && it.label in sparseRootWorkers } &&
+            permitsDefaultSparseSourceRows(problem)
+        val selected = if (automaticIntegerRows || defaultSparse) plan.arms.map { config ->
+            if (config !is BacktrackWorkerConfig) return@map config
+            val root = if (defaultSparse && config.label in sparseRootWorkers) {
+                config.withDefaultSparseAdmission()
             } else config
+            if (automaticIntegerRows && config.label in integerRowOptimizationWorkers) {
+                root.withIntegerRowLearning()
+            } else root
         } else plan.arms
         val residuals = if (scenario.reportLsResiduals) selected.map { it.withLsResiduals() } else selected
         val timed = if (scenario.reportLsPhaseTimes) residuals.map { it.withLsPhaseTimes() } else residuals
@@ -244,7 +251,9 @@ object PortfolioBuilder {
         if (cores != 1 || engine != EngineMix.MIXED || kind != Kind.COP) return false
         if (btPool != null || lsPool != null || objective == null) return false
         if (lpCeiling.emphasis != LpEmphasis.DEFAULT ||
-            LpTechnique.AUTOMATIC_SPARSE in lpCeiling.overrides
+            LpTechnique.AUTOMATIC_SPARSE in lpCeiling.overrides ||
+            lpCeiling.overrides[LpTechnique.SPARSE_TRIAL] == false ||
+            !lpCeiling.resolved(LpTechnique.BOUNDING)
         ) return false
         return permitsDefaultSparseShape(problem) && !problem.intBounds.hasOpenSides
     }
