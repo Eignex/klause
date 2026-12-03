@@ -17,6 +17,7 @@ import com.eignex.util.numbers.BigFraction
 internal class FiniteNumericalOptions(
     val params: TheoryParams = TheoryParams(),
     val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
+    val frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
 )
 
 internal class FiniteCompanionControls(
@@ -28,6 +29,7 @@ internal class FiniteCompanionControls(
     val onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
     val incumbentReuse: FiniteIncumbentReuseControls = FiniteIncumbentReuseControls(),
     val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
+    val frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
 )
 
 // Admission, construction, arm order, preparation telemetry and scheduler shares of the companions; the finite
@@ -123,14 +125,16 @@ internal class FiniteCompanionArms private constructor(
                 FiniteNumericalCompanions.prepare(problem, requireNotNull(objective), requireNotNull(params),
                     cancellation, eligibility.requirements.construction, scenario.companionAfterIncumbent,
                     controls.incumbentCompletionCheck, adaptiveRepair = adaptive, onComparison = comparison,
-                    onObservation = observation, frontierProofLearning = controls.frontierProofLearning)
+                    onObservation = observation, frontierProofLearning = controls.frontierProofLearning,
+                    frontierBranching = controls.frontierBranching)
             } else null
             val companions = if (admission?.initiallyFunded == true) {
                 FiniteNumericalCompanions.deferred(problem, requireNotNull(objective), requireNotNull(params),
                     cancellation, requireNotNull(eligibility).requirements.construction, admission,
                     controls.incumbentCompletionCheck, afterImprovement = controls.waitForImprovement,
                     adaptiveRepair = adaptive, onComparison = comparison, onObservation = observation,
-                    frontierProofLearning = controls.frontierProofLearning)
+                    frontierProofLearning = controls.frontierProofLearning,
+                    frontierBranching = controls.frontierBranching)
             } else preparation?.companions
             eligibility?.let { reportAdmission(it, admission, companions, onEvent) }
             return FiniteCompanionArms(controls, admission, preparation, companions, scenario.optimalityGap)

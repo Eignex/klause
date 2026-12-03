@@ -81,6 +81,7 @@ internal class LinearAuthorityInvocation(
     private val capacityBranchGuidance: Boolean = false,
     private val shareCapacityTopology: Boolean = false,
     proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
+    frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
     private val automaticCapacityColumns: Int? = null,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
 ) : AutoCloseable {
@@ -172,6 +173,7 @@ internal class LinearAuthorityInvocation(
         feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent, proofLearning = proofLearning,
+        reliabilityBranching = if (boundOrdered) frontierBranching else SourceReliabilityBranching.SourceOrder,
         preferCapacityClosure = if (automaticCapacity || (capacityBranchGuidance && guideIncumbent))
             ::preferCapacityClosure else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
@@ -204,6 +206,12 @@ internal class LinearAuthorityInvocation(
                 else -> requireNotNull(left.second).compareTo(requireNotNull(right.second))
             }
         }, ::paused, { incumbentRevision },
+        preferFirstChild = if (frontierBranching == SourceReliabilityBranching.Automatic) {
+            component::preferCheckedSplitContinuation
+        } else null,
+        prepareDecisionCommit = if (frontierBranching != SourceReliabilityBranching.SourceOrder) {
+            component::prepareReliabilityCommit
+        } else null,
     )
 
     private fun frontierRank(): Pair<Int, BigFraction?> {
