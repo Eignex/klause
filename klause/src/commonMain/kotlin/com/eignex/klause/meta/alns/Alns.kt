@@ -233,6 +233,7 @@ internal class Alns(
         private val acceptancePolicy = acceptanceFor?.invoke(bestObj) ?: acceptance
         private var repairSearch: RepairSearch? = null
         private var connectedWorkRemainder = 0L
+        private val connectedTrace = params.onEvent
         private val connected = connectedRepairLp?.let { lp ->
             val solver = backtrack as? BacktrackSolver ?: return@let null
             val btParams = backtrackParams ?: return@let null
@@ -278,6 +279,10 @@ internal class Alns(
             check(!closed) { "the ALNS neighborhood search is closed" }
             currentCancellation = params.cancellation
             val instructionBudget = params.maxInstructions
+            observeConnected {
+                "connected Diffn dispatch center=${objective.evaluateExact(bestSample)} iter=$iter " +
+                    "outer=${telemetry.outerAllowance} instructions=$instructionBudget sliceWork=$sliceWork"
+            }
             val connectedInstructions = advanceConnected(params, onIncumbent, sliceWork, instructionsPerWork)
             if (instructionBudget != null && connectedInstructions >= instructionBudget) return result()
             var initializationInterrupted = false
@@ -439,6 +444,9 @@ internal class Alns(
             val work = slice / CONNECTED_SHARE + fractional / CONNECTED_SHARE
             connectedWorkRemainder = fractional % CONNECTED_SHARE
             if (work == 0L) return 0L
+            observeConnected {
+                "connected Diffn offer center=${objective.evaluateExact(bestSample)} work=$work debt=${repair.debt}"
+            }
             val started = TimeSource.Monotonic.markNow()
             val step = repair.advance(params.assumptions, params.cancellation.shorten(1.0 / CONNECTED_SHARE), work) {
                 pooled.acquire(bestSample, params.cancellation)?.let { sample ->
@@ -451,6 +459,10 @@ internal class Alns(
             if (params.cancellation.workScheduled()) telemetry.repairDebt = repair.debt
             val charged = ceil(step.work * instructionsPerWork).toLong().coerceAtMost(instructions)
             telemetry.outerAllowance += charged
+            observeConnected {
+                "connected Diffn consumed center=${objective.evaluateExact(bestSample)} work=${step.work} " +
+                    "nodes=${step.nodes} charged=$charged debt=${repair.debt}"
+            }
             if (step.sample != null && adopt(step.sample)) {
                 params.onEvent?.invoke(SearchEvent.ConnectedDiffnDiagnostic(
                     "connected Diffn incumbent ${objective.evaluateExact(bestSample)} " +
@@ -459,6 +471,10 @@ internal class Alns(
                 onIncumbent?.invoke(result())
             }
             return charged
+        }
+
+        private inline fun observeConnected(message: () -> String) {
+            if (connected != null) connectedTrace?.invoke(SearchEvent.ConnectedDiffnDiagnostic(message()))
         }
 
         fun result() = MinimizeResult.BestFound(
@@ -472,6 +488,10 @@ internal class Alns(
         override fun close() {
             if (closed) return
             closed = true
+            observeConnected {
+                "connected Diffn closed center=${objective.evaluateExact(bestSample)} iter=$iter " +
+                    "outer=${telemetry.outerAllowance}"
+            }
             repairTrace?.finish(tracedRepair, RepairEndpoint.Censored)
             tracedRepair = null
             closeSearches(listOf(repairSearch, connected))
