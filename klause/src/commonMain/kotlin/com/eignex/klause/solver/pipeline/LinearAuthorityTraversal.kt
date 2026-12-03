@@ -86,6 +86,8 @@ internal class LinearAuthorityTraversal(
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
     private val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
     private val probeCutoff: () -> BigFraction? = { incumbent()?.second },
+    private val privateClosureSplit: ((List<Pair<SourceCoordinate, BigFraction>>, SourceCoordinate) ->
+        Pair<SourceCoordinate, BigFraction>?)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val booleanCoordinates = source.coordinates.asSequence()
@@ -709,10 +711,17 @@ internal class LinearAuthorityTraversal(
             val recommended = historical ?: paid?.candidate
             if (reliability != null && cancellation()) return SearchNodeDisposition.Indeterminate
             val applyReliability = recommended != null && reliabilityBranching == SourceReliabilityBranching.Automatic
-            val candidate = if (applyReliability) recommended
+            val ordinaryCandidate = if (applyReliability) recommended
             else if (supportBranching != null && numericalFeedback != null)
                 supportBranching.select(numericalFeedback, result.fractional, cancellation)
             else result.fractional.firstOrNull()
+            val hasFeedbackChoice = supportBranching != null && numericalFeedback != null
+            val privateCandidate = if (recommended == null && !hasFeedbackChoice &&
+                result.objectiveRelaxationSplit && current.capacityClosures < 2
+            ) {
+                privateClosureSplit?.invoke(result.fractional, ordinaryCandidate?.first ?: coordinate)
+            } else null
+            val candidate = privateCandidate ?: ordinaryCandidate
             val selected = candidate?.floorSplit() ?: (coordinate to threshold)
             if (supportBranching != null && lateFeedback && candidate != result.fractional.firstOrNull()) {
                 observe("numericalSupportLateSelections")
@@ -729,6 +738,11 @@ internal class LinearAuthorityTraversal(
                         split.below.paidBound = paid.split.below
                         split.above.paidBound = paid.split.above
                     }
+                }
+                if (privateCandidate != null) {
+                    split.privateClosure = true
+                    split.below.capacityClosures = current.capacityClosures + 1
+                    observe("numericalPrivateCapacitySplit")
                 }
             }
             if (preferCapacityClosure != null && selected.second.isZero && current.capacityClosures < 2) {
@@ -791,7 +805,7 @@ internal class LinearAuthorityTraversal(
             if (guided.capacityClosures <= current.capacityClosures) observe("numericalCapacityGuidedBranches")
             guided.capacityClosures = maxOf(guided.capacityClosures, current.capacityClosures + 1)
         }
-        val preferUpper = ordinaryUpper && !preferClosure
+        val preferUpper = ordinaryUpper && !preferClosure && !split.privateClosure
         atom?.alternatives()?.let { return if (preferUpper) it.asReversed() else it }
         return (if (preferUpper) listOf(false, true) else listOf(true, false)).map {
             SearchDecision.Theory(IntegerAlternative(split.coordinate, split.threshold, it))
@@ -1041,5 +1055,6 @@ private sealed class CoverageSplit(below: SourceCondition, above: SourceConditio
         var reliabilityParent: LinearReliabilityBranching.Parent? = null
         var appliedReliability: kotlin.Boolean? = null
         var paidAdvice = false
+        var privateClosure = false
     }
 }

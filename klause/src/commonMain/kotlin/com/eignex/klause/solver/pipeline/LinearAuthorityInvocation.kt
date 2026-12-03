@@ -55,6 +55,7 @@ private const val PUBLISH_CAPACITY_REROUTE = true
 private const val RECENTER_CAPACITY_REROUTE = true
 private const val CLOSE_UNUSED_CAPACITY_AFTER_REROUTE = true
 private const val PUBLISH_UNUSED_CAPACITY_AFTER_REROUTE = false
+private const val GUIDE_WITH_UNUSED_CAPACITY = false
 
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
@@ -105,6 +106,7 @@ internal class LinearAuthorityInvocation(
     private var closed = false
     private var lastRerouteVersion = 0L
     private var rerouteProved = false
+    private var privateRerouteClosures: List<Int>? = null
     private var currentStop = params.timeout.withAccounting(params.cancellation) or params.cancellation
     private val stop = object : ExecutionControl() {
         override fun isCancelled(): Boolean = closed || currentStop()
@@ -186,6 +188,7 @@ internal class LinearAuthorityInvocation(
         guideIncumbent = guideIncumbent, proofLearning = proofLearning,
         reliabilityBranching = if (boundOrdered) frontierBranching else SourceReliabilityBranching.SourceOrder,
         probeCutoff = { value },
+        privateClosureSplit = if (rerouteReceipt != null) ::privateClosureSplit else null,
         preferCapacityClosure = if (automaticCapacity || (capacityBranchGuidance && guideIncumbent))
             ::preferCapacityClosure else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
@@ -327,6 +330,7 @@ internal class LinearAuthorityInvocation(
             }
             throw failure
         } finally {
+            privateRerouteClosures = null
             callback = { _, _ -> }
             currentStop = params.timeout.withAccounting(params.cancellation) or params.cancellation
         }
@@ -425,6 +429,10 @@ internal class LinearAuthorityInvocation(
                     callback(publishedSample, publishedValue)
                     observeExternalOffer(true, "RerouteEmitted")
                 }
+                if (unused != null) {
+                    privateRerouteClosures = unused.closed
+                    observeExternalOffer(true, "PrivateRerouteArmed")
+                }
             }
         } catch (_: IncumbentCheckExhausted) {
             observeExternalOffer(true, "RerouteAllowanceSpent")
@@ -439,6 +447,27 @@ internal class LinearAuthorityInvocation(
     private data class RerouteWitness(val sample: Sample, val value: BigFraction, val closed: Int, val length: Int)
 
     private data class UnusedCapacityWitness(val sample: Sample, val value: BigFraction, val closed: List<Int>)
+
+    private fun privateClosureSplit(
+        fractional: List<Pair<SourceCoordinate, BigFraction>>,
+        ordinary: SourceCoordinate,
+    ): Pair<SourceCoordinate, BigFraction>? {
+        val closed = privateRerouteClosures ?: return null
+        privateRerouteClosures = null
+        val work = 8L + fractional.size * (8L + closed.size)
+        if (!chargeCapacityPreparation(work, 0L)) {
+            observeExternalOffer(true, "PrivateRerouteUnavailable")
+            return null
+        }
+        observeExternalOffer(true, "PrivateRerouteConsulted")
+        val choice = fractional.firstOrNull { (coordinate, value) ->
+            coordinate != ordinary && coordinate.kind == SourceCoordinate.Kind.Integer &&
+                coordinate.id in closed && value.signum() > 0 && value < BigFraction.ONE
+        } ?: return null
+        externalOffers["numericalPrivateRerouteCoordinate"] = choice.first.id.toLong()
+        observeExternalOffer(true, "PrivateRerouteMatched")
+        return choice.takeIf { GUIDE_WITH_UNUSED_CAPACITY }
+    }
 
     private fun checkedUnusedCapacity(
         network: LinearCapacityReroute,
