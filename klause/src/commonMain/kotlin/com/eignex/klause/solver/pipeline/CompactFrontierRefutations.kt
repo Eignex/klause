@@ -36,14 +36,16 @@ internal class CompactFrontierRefutations(
         val epoch: Long,
     )
 
-    private class Pending(val origin: SourceCondition, val proof: SourceEvidence)
+    private class Pending(
+        val bounds: CompactRefutation.Bounds, val origin: SourceCondition, val proof: SourceEvidence,
+    )
 
     private val root = source.scope.condition
     private val lifecycle = LearnedLifecycle()
     private val entries = ArrayDeque<Entry>()
     private val indexed = MutableLongObjectMap<MutableList<Entry>>()
     private val watched = MutableLongObjectMap<MutableList<Entry>>()
-    private val pending = linkedMapOf<CompactRefutation.Bounds, Pending>()
+    private var pending: Pending? = null
     private var work = 0L
     private var matching = 0L
     private var retention = 0L
@@ -88,7 +90,7 @@ internal class CompactFrontierRefutations(
             val duplicates = if ((firstWatch?.size ?: 0) <= (secondWatch?.size ?: 0)) firstWatch else secondWatch
             if (!pay(5L + (duplicates?.size ?: 0) * 2L, 640L)) return null
             val existing = duplicates?.firstOrNull { it.bounds == refutation.bounds }
-            val priorProducer = pending[refutation.bounds]
+            val priorProducer = pending?.takeIf { it.bounds == refutation.bounds }
             val proof = existing?.proof ?: priorProducer?.proof ?: prove(refutation) ?: return null
             val premises = proof.scope.condition
             val shape = 1L + premises.coordinateRestrictionCount + premises.integerRowStorageEntries
@@ -107,14 +109,12 @@ internal class CompactFrontierRefutations(
         if (priorProducer != null) {
             val comparison = 1L + origin.coordinateRestrictionCount + origin.integerRowStorageEntries
             if (!pay(comparison) || priorProducer.origin == origin || stop()) return
-            pending.remove(bounds)
+            pending = null
             retain(bounds, proof)
             return
         }
-        if (pending.size + entries.size == MAX_ENTRIES) {
-            if (pending.isEmpty()) evict() else pending.remove(pending.keys.first())
-        }
-        pending[bounds] = Pending(origin, proof)
+        if (entries.size == MAX_ENTRIES) evict()
+        pending = Pending(bounds, origin, proof)
         firstProducers++
     }
 
@@ -292,7 +292,7 @@ internal class CompactFrontierRefutations(
 
     fun clear() {
         while (entries.isNotEmpty()) evict()
-        pending.clear()
+        pending = null
     }
 
     private companion object {

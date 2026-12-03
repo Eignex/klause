@@ -100,6 +100,17 @@ class CompactFrontierRefutationsTest {
     }
 
     @Test
+    fun `a different unconfirmed proof should replace the pending refutation`() {
+        val learning = learning(source())
+        val stronger = producer.bound(y, one, upper = false)
+        learning.establish(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+        learning.establish(SourceEvidence(scope.copy(condition = stronger), SourceClaim.Refutation, proof))
+        learning.establish(SourceEvidence(scope.copy(condition = differentProducer), SourceClaim.Refutation, proof))
+
+        assertNull(learning.find(receiver))
+    }
+
+    @Test
     fun `several matches after a parent miss should keep the full lookup order`() {
         val learning = learning(source())
         val tighterX = required.bound(x, BigFraction.ofLong(2L), upper = false)
