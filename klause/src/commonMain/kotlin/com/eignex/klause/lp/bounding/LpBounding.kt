@@ -17,6 +17,7 @@ import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpComponentRefutation
 import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseMetrics
@@ -41,6 +42,7 @@ import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.nodeDualCertificate
 import com.eignex.klause.lp.engine.observeLpClaim
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
+import com.eignex.klause.lp.relaxation.CutSourceWork
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -130,24 +132,31 @@ internal fun LpEngine.solveNode(
     warm: Basis?,
     cancellation: ExecutionControl,
     continuationWorkAllowance: (() -> Long?)? = null,
+    queryAdmission: ((Boolean) -> Boolean)? = null,
 ): Pair<LpSolver, FloatLpResult?>? {
     val scopedAllowance = this::scopedNodeAllowance
     scopedAllowance()?.let { work ->
         propagator.resetSolveMetrics()
         if (work == 0L) return null
     }
+    val queryAllowance = this::retainedNodeQueryAllowance
     nodeUsesTrail = cpAdapter.currentModel === model
-    if (nodeUsesTrail) return propagator.solveFloat(
-        warm, cancellation, continuationWorkAllowance, queryAllowance = scopedAllowance,
-        preparationAllowance = scopedAllowance,
-    )
+    if (nodeUsesTrail) {
+        return propagator.solveFloat(
+            warm, cancellation, continuationWorkAllowance,
+            queryAllowance = queryAllowance, queryAdmission = queryAdmission, preparationAllowance = scopedAllowance,
+        )
+    }
     model.authoritativeModel()?.let { exact ->
         nodeUsesTrail = true
         cpAdapter.localModel()
         if (!propagator.install(model, exact)) return null
-        return propagator.solveFloat(warm, cancellation, continuationWorkAllowance, queryAllowance = scopedAllowance,
-            preparationAllowance = scopedAllowance)
+        return propagator.solveFloat(
+            warm, cancellation, continuationWorkAllowance,
+            queryAllowance = queryAllowance, queryAdmission = queryAdmission, preparationAllowance = scopedAllowance,
+        )
     }
+    if (queryAdmission?.invoke(false) == false) return null
     noteNodeOverhead(model.extent() * LpNodeOverhead.SETUP)
     if (scopedAllowance() == 0L) return null
     val fresh = newPersistentLpSolver(
@@ -194,7 +203,12 @@ private fun LpEngine.observeSolveCost(sink: SolveStatsSink, solver: LpSolver) {
 }
 
 // The explanation is null when learning is off or the prune has no expressible reason.
-internal class LpNodeOutcome(val prune: Boolean, val basis: Basis?, val explanation: IntArray? = null)
+internal class LpNodeOutcome(
+    val prune: Boolean,
+    val basis: Basis?,
+    val explanation: IntArray? = null,
+    val queryDeferred: Boolean = false,
+)
 
 // Bounded, restart-spanning dedup of LP clauses. Entries record whether the persistent CP session
 // already holds the clause so restart sharing does not register it twice; retained keys outlive a drain.
@@ -316,7 +330,24 @@ private fun LpEngine.solveSelectedCuts(
     return LpCutOutcome.Pruned(if (learn) learnedClause(tightened, ray, session, sink) else null)
 }
 
-private fun LpHintSink.recordPoint(relaxation: LpRelaxation, result: FloatLpResult) {
+private fun LpHintSink.recordPoint(engine: LpEngine, relaxation: LpRelaxation, result: FloatLpResult) {
+    if (result.blocks > 1 && !engine.params.lpPlan.componentOwnership) {
+        val permitted = engine.componentGuidanceEvidence.permitsPoint(
+            engine.hasComponentHintIncumbent(), result.optimal,
+        ) { points, refutations, use ->
+            val observer = engine.sink.lp.certificationObserver(LpRoute.NODE)
+            observer.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "COMPONENT_GUIDANCE_POINTS", 0L,
+                steps = points))
+            observer.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "COMPONENT_GUIDANCE_REFUTATIONS", 0L,
+                steps = refutations))
+            engine.sink.observeDeduction(if (use) "COMPONENT_GUIDANCE_ENABLED" else "COMPONENT_GUIDANCE_WITHHELD")
+        }
+        if (!permitted) return
+        engine.noteNodeOverhead(1L)
+        recordComponentValues(relaxation, result.primal)
+        return
+    }
+    engine.noteNodeOverhead(relaxation.model.extent() * LpNodeOverhead.GUIDANCE)
     record(relaxation, result.primal, result.duals)
     if (result.optimal) recordObjective(relaxation, result.objective)
 }
@@ -402,8 +433,12 @@ internal fun LpEngine.sparseSafePrune(
     activateCutAttribution(relaxation)
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     if (relaxation.model.n == 0 && relaxation.model.m == 0 && cutPool.size == 0) return LpNodeOutcome(false, null)
-    sink.lp.observeSolve()
     val model = relaxation.model
+    if (session.decisionLevel == 0 &&
+        deferSettledRetainedRoot(session, model, bound, objectiveVar, objectiveAscending)
+    ) {
+        return LpNodeOutcome(false, null, queryDeferred = true)
+    }
     // Nodes solve the root's matrix, so a deeper reading would repeat the O(nnz) pass for the same answer.
     if (session.decisionLevel == 0) {
         val spread = lpConditioning(model)
@@ -414,10 +449,16 @@ internal fun LpEngine.sparseSafePrune(
             spread.rowRatio,
         )
     }
-    if (!numericalDeductions && scopedNodeAllowance() == null && model.rowStrict.any { it }) {
+    val strictSource = !numericalDeductions && model.rowStrict.any { it }
+    val strictSourceCheck = strictSource && scopedNodeAllowance() == null
+    if (strictSourceCheck) {
+        sink.lp.observeSolve()
         strictSourcePrune(relaxation, session, bound, sink, cancellation, learn)?.let { return it }
     }
-    val attempted = solveNode(model, warm, cancellation)
+    val attempted = solveNode(model, warm, cancellation,
+        queryAdmission = queryAdmissionFor(session, strictSource))
+    if (nodeQueryDeferred) return LpNodeOutcome(false, null, queryDeferred = true)
+    if (!strictSourceCheck) sink.lp.observeSolve()
     if (attempted == null) {
         sink.lp.observeEngineCost(LpRoute.NODE, propagator.lastMetrics)
         noteSolveOps(propagator.lastMetrics.workOps)
@@ -447,15 +488,32 @@ internal fun LpEngine.sparseSafePrune(
             return LpNodeOutcome(false, null)
         }
         // A dual-unbounded termination is only a candidate infeasibility until its ray is confirmed.
-        val ray = simplex.infeasibleRay?.let { infeasibilityRay(model, it, sink) }
+        val localRay = if (numericalDeductions && simplex is ComponentLpSolverCapability) {
+            model.exactState?.let {
+                simplex.numericalFarkasRay(
+                    it, solveContext.refutationSlack, cancellation,
+                    canCheck = { work -> !lpWorkAllowanceSpent(work) },
+                    onAdditionalWork = this::noteNodeOverhead,
+                )
+            }
+        } else null
+        if (cancellation()) return LpNodeOutcome(false, null)
+        val ray = localRay?.ray ?: simplex.infeasibleRay?.let { infeasibilityRay(model, it, sink) }
+        if (cancellation()) return LpNodeOutcome(false, null)
         if (ray != null) {
+            if (localRay != null) {
+                sink.observeDeduction("FARKAS_COMPONENT")
+                if (!params.lpPlan.componentOwnership) {
+                    componentGuidanceEvidence.recordRefutation(hasComponentHintIncumbent())
+                }
+            }
             observeCutRayUse(relaxation, ray)
             recordPruneBound(Double.POSITIVE_INFINITY)
             sink.lp.observeInfeasiblePrune()
             LpClaim.CONTRADICTION.consumed(sink.lp.certificationObserver(LpRoute.NODE))
             hints?.recordInfeasible()
             // A ray citing an auxiliary column or unbacked non-global row prunes reason-less.
-            val clause = if (learn) learnedClause(relaxation, ray, session, sink) else null
+            val clause = if (learn) learnedClause(relaxation, ray, session, sink, localRay) else null
             return LpNodeOutcome(true, null, clause)
         }
         return LpNodeOutcome(false, null)
@@ -479,7 +537,10 @@ internal fun LpEngine.sparseSafePrune(
         if (cancellation.pollStop()) return LpNodeOutcome(false, optimalBasis)
         val constant = cutPool.constantContradiction()
         if (constant == null) {
-            hints?.recordPoint(relaxation, result)
+            hints?.recordPoint(this, relaxation, result)
+            if (session.decisionLevel == 0 && result.optimal && optimalBasis != null) {
+                recordSettledRetainedRoot(session, model, bound, objectiveVar, objectiveAscending)
+            }
             return LpNodeOutcome(false, optimalBasis)
         }
         val outcome = solveSelectedCuts(
@@ -492,7 +553,7 @@ internal fun LpEngine.sparseSafePrune(
                 LpNodeOutcome(true, null, outcome.explanation)
             }
             is LpCutOutcome.Solved -> {
-                hints?.recordPoint(outcome.relaxation, outcome.result)
+                hints?.recordPoint(this, outcome.relaxation, outcome.result)
                 LpNodeOutcome(false, outcome.result.basis)
             }
         }
@@ -562,7 +623,7 @@ internal fun LpEngine.sparseSafePrune(
     // One certificate backs the prune bound, the objective-bound reason and reduced-cost fixing. A null
     // exact certificate sends each to its sound certificate-less path.
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
-    hints?.recordPoint(boundRel, boundRes)
+    hints?.recordPoint(this, boundRel, boundRes)
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     activateCutAttribution(boundRel)
     val additionalCertificates = ArrayList<LpDeductionCertificate>(2)
@@ -738,6 +799,9 @@ internal fun LpEngine.sparseSafePrune(
         applyMixedRowBounds(boundRel, session, sink, learn, cancellation, rowMeter, relaxer) { optimalBasis = null }
     ) {
         return LpNodeOutcome(true, null)
+    }
+    if (session.decisionLevel == 0 && boundRes.optimal && optimalBasis != null) {
+        recordSettledRetainedRoot(session, boundRel.model, bound, objectiveVar, objectiveAscending)
     }
     return LpNodeOutcome(false, optimalBasis)
 }
@@ -929,6 +993,15 @@ private fun learnedClause(
     ray: LongArray,
     session: PropagationSession,
     sink: SolveStatsSink,
-): IntArray? = LpExplanation.infeasibilityClause(relaxation, ray, session).also {
-    sink.observeDeduction(if (it != null) "FARKAS_CITABLE" else "FARKAS_CLAUSELESS")
+    component: LpComponentRefutation? = null,
+): IntArray? {
+    val clause = if (component != null) LpExplanation.infeasibilityClause(relaxation, component, session)
+    else LpExplanation.infeasibilityClause(relaxation, ray, session)
+    sink.observeDeduction(if (clause != null) "FARKAS_CITABLE" else "FARKAS_CLAUSELESS")
+    return clause
+}
+
+internal fun LpEngine.noteSourceWork(work: CutSourceWork) {
+    noteNodeOverhead(work.structural * LpNodeOverhead.BUILD)
+    noteNodeOverhead(work.exact * LpNodeOverhead.EXACT)
 }

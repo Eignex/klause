@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PollStride
 import com.eignex.util.numbers.BIG_ONE
 
 private const val COMPACT_AUTHORITY_SCALAR_RADIUS = 8
@@ -9,20 +11,34 @@ internal fun LpModel.authoritativeModel(): ExactLpModel? = authoritativeModel(nu
 
 internal fun LpModel.authoritativeModel(
     structuralColumn: ((Int) -> ExactLpColumn?)?,
+): ExactLpModel? = authoritativeModel(ExecutionControl.Never, structuralColumn)
+
+internal fun LpModel.authoritativeModel(
+    cancellation: ExecutionControl,
+    structuralColumn: ((Int) -> ExactLpColumn?)? = null,
 ): ExactLpModel? {
+    if (cancellation()) return null
     exactState?.let { return it.model }
-    if (!finiteExactInput()) return null
+    if (!finiteExactInput(cancellation)) return null
+    val stride = if (cancellation === ExecutionControl.Never) null else PollStride()
     val dv = doubleView
-    val integralRows = logicalIntegrality()
+    val integralRows = logicalIntegrality(cancellation) ?: return null
     val compactScalars = if (dv == null) CompactAuthorityScalars() else null
     val pointers = dv?.colPtr ?: csc.colPtr
     return ExactLpModel.fromOwnedStorage(
         List(n) { column ->
+            if (stride?.due() == true && cancellation()) return null
             buildList(pointers[column + 1] - pointers[column]) {
                 if (compactScalars != null) {
-                    forEachInColumn(column) { row, value -> add(ExactLpEntry(row, compactScalars.value(value))) }
+                    forEachInColumn(column) { row, value ->
+                        if (stride?.due() == true && cancellation()) return null
+                        add(ExactLpEntry(row, compactScalars.value(value)))
+                    }
                 } else {
-                    forEachInColumnD(column) { row, value -> add(ExactLpEntry(row, ExactLpNumber.ofIeee(value))) }
+                    forEachInColumnD(column) { row, value ->
+                        if (stride?.due() == true && cancellation()) return null
+                        add(ExactLpEntry(row, ExactLpNumber.ofIeee(value)))
+                    }
                 }
             }
         },
@@ -30,6 +46,7 @@ internal fun LpModel.authoritativeModel(
             List(m) { view.shifts.value.rhs(it)?.let(ExactLpNumber::of) ?: ExactLpNumber.ofIeee(view.rhs[it]) }
         } ?: List(m) { requireNotNull(compactScalars).value(rhs[it]) },
         List(numVars) { column ->
+            if (stride?.due() == true && cancellation()) return null
             // The adapter validates prepared columns against this normalized layout before import.
             (if (column < n && dv == null) structuralColumn?.invoke(column) else null) ?: ExactLpColumn(
                 authoritativeBounds(column),
@@ -43,6 +60,7 @@ internal fun LpModel.authoritativeModel(
             )
         },
         List(m) { row ->
+            if (stride?.due() == true && cancellation()) return null
             ExactLpRow(
                 rowGlobal[row],
                 rowStrict[row],
@@ -61,7 +79,7 @@ internal fun LpModel.authoritativeModel(
             } ?: ExactLpNumber.of(objConstant),
             sense = sense,
         ),
-    )
+    ).takeUnless { cancellation() }
 }
 
 private class CompactAuthorityScalars {
@@ -76,13 +94,16 @@ private class CompactAuthorityScalars {
     }
 }
 
-private fun LpModel.logicalIntegrality(): BooleanArray {
+private fun LpModel.logicalIntegrality(cancellation: ExecutionControl): BooleanArray? {
+    val stride = if (cancellation === ExecutionControl.Never) null else PollStride()
     val integral = BooleanArray(m) { true }
     if (doubleView == null) {
         // Integral coefficients, RHS and shifts leave only continuous participation to check.
         for (column in 0 until n) {
+            if (stride?.due() == true && cancellation()) return null
             if (!colContinuous[column]) continue
             forEachInColumn(column) { row, value ->
+                if (stride?.due() == true && cancellation()) return null
                 if (value != 0L) integral[row] = false
             }
         }
@@ -90,7 +111,9 @@ private fun LpModel.logicalIntegrality(): BooleanArray {
     }
     val rowOrigins = MutableList(m) { exactRhs(it) }
     for (column in 0 until n) {
+        if (stride?.due() == true && cancellation()) return null
         forEachRationalColumn(column) { row, value ->
+            if (stride?.due() == true && cancellation()) return null
             if (!value.isZero) {
                 if (colContinuous[column] || value.den != BIG_ONE) integral[row] = false
                 rowOrigins[row] += value * exactShift(column)

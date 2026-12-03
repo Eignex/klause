@@ -12,6 +12,7 @@ import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpComponentAdmission
 import com.eignex.klause.lp.engine.LpExactCitedSide
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpExactSupport
@@ -25,6 +26,7 @@ import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolver
+import com.eignex.klause.lp.engine.reportLpPreparation
 import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.lp.relaxation.LpCutEdit
 import com.eignex.klause.lp.relaxation.LpSourceCompaction
@@ -58,6 +60,8 @@ internal data class LpEffortProfile(
     val continuation: ExactContinuationLimits = ExactContinuationLimits(),
     val fullContinuation: Boolean = true,
     val componentSplit: Boolean = false,
+    val componentAdmission: LpComponentAdmission? = null,
+    val monolithicPreparationWork: Long? = null,
 )
 
 internal interface LpSearchPolicy {
@@ -97,6 +101,9 @@ internal class LpPropagator(
     private val queryWorkAllowance: () -> Long? = { null },
     private var onPreparation: ((LpSolveMetrics) -> Unit)? = null,
     private val continuationAllowance: () -> Long? = { null },
+    private val emptyScopeCharge: (componentOwner: Any?, width: Long) -> Long = { _, width -> width },
+    private val onOwnerReleased: () -> Unit = {},
+    private val structuralPreparationAllowance: (() -> Long?)? = null,
 ) : SearchComponent,
     SearchBrancher,
     SearchBranchProposal,
@@ -117,6 +124,12 @@ internal class LpPropagator(
     private var nextWitness = 0L
     private var preparedWork = 0L
     private var preparedRefactors = 0L
+    private var preparedScalarStages = 0L
+    private var preparedScalarCopies = 0L
+    private var preparedScalarAdoptions = 0L
+    val componentOwnerIdentity: Any? get() = owner?.componentOwnerIdentity
+    private var preparedRowStages = 0L
+    private var preparedJoinStages = 0L
     private var solved = false
     private var floatAttempt = 0L
     private var floatContinuation = 0L
@@ -231,6 +244,9 @@ internal class LpPropagator(
             maxRetainedRows = profile.maxRows,
             pricing = profile.pricing,
             componentSplit = profile.componentSplit,
+            componentAdmission = profile.componentAdmission,
+            monolithicPreparationWork = profile.monolithicPreparationWork,
+            structuralPreparationAllowance = structuralPreparationAllowance,
         )
     }
 
@@ -242,7 +258,11 @@ internal class LpPropagator(
         }
         if (current.state.depth < depth) {
             val width = current.state.model.numVars.toLong()
-            if (!current.pushToDepth(depth, token) { onEdit(width) }) return invalidate()
+            val markWork = emptyScopeCharge(current.componentOwnerIdentity, width)
+            val advanced = current.pushToDepth(depth, token) { requiresSnapshot ->
+                onEdit(if (requiresSnapshot) width else markWork)
+            }
+            if (!advanced) return invalidate()
         }
         return true
     }
@@ -367,40 +387,45 @@ internal class LpPropagator(
         cuts: LpCutEdit,
         sources: LpSourceCompaction? = null,
     ): Boolean = withOwner { current ->
-        if (current.state !== before || cuts.sourceState !== before || !cuts.isCurrent() ||
-            cuts.retired.isNotEmpty() || cuts.rows.isNotEmpty() ||
-            (sources != null && (sources.sourceState !== before || sources.remap !== remap || !sources.isCurrent())) ||
-            cancellation()
-        ) {
-            return@withOwner false
+        withPreparationReport(current) {
+            if (current.state !== before || cuts.sourceState !== before || !cuts.isCurrent() ||
+                cuts.retired.isNotEmpty() || cuts.rows.isNotEmpty() ||
+                (sources != null &&
+                    (sources.sourceState !== before || sources.remap !== remap || !sources.isCurrent())) ||
+                cancellation()
+            ) {
+                return@withOwner false
+            }
+            onEdit(before.model.numVars.toLong())
+            if (!current.compact(remap)) return@withOwner false
+            retainWitnesses()
+            lastMetrics = LpSolveMetrics()
+            sources?.commit()
+            cuts.commit()
+            true
         }
-        onEdit(before.model.numVars.toLong())
-        if (!current.compact(remap)) return@withOwner false
-        retainWitnesses()
-        lastMetrics = LpSolveMetrics()
-        sources?.commit()
-        cuts.commit()
-        true
     } == true
 
     fun editCuts(edit: LpCutEdit): Boolean = withOwner { current ->
-        val before = current.state
-        if (edit.sourceState !== before || !edit.isCurrent() || cancellation()) return@withOwner false
-        if (edit.retired.isNotEmpty() || edit.rows.isNotEmpty()) {
-            onEdit(before.model.numVars.toLong() + edit.rows.size)
-            if (!current.replaceRows(edit.retired, emptyList(), edit.rows, before.depth > 0)) return@withOwner false
-            retainWitnesses()
-            lastMetrics = LpSolveMetrics()
+        withPreparationReport(current) {
+            val before = current.state
+            if (edit.sourceState !== before || !edit.isCurrent() || cancellation()) return@withOwner false
+            if (edit.retired.isNotEmpty() || edit.rows.isNotEmpty()) {
+                onEdit(before.model.numVars.toLong() + edit.rows.size)
+                if (!current.replaceRows(edit.retired, emptyList(), edit.rows, before.depth > 0)) return@withOwner false
+                retainWitnesses()
+                lastMetrics = LpSolveMetrics()
+            }
+            edit.commit()
+            true
         }
-        edit.commit()
-        true
     } == true
 
     fun editSources(
         edit: LpSourceEdit,
         premise: (Int, Boolean) -> SearchAtomPremise = { _, _ -> SearchAtomPremise.Unavailable },
     ): Boolean = withOwner { current ->
-        try {
+        withPreparationReport(current) {
             val before = current.state
             if (edit.sourceState !== before || !edit.isCurrent() ||
                 edit.bounds.size != before.model.n + edit.columns.size || cancellation()
@@ -429,17 +454,12 @@ internal class LpPropagator(
             lastMetrics = LpSolveMetrics()
             edit.commit()
             true
-        } finally {
-            onPreparation?.invoke(takePreparationMetrics(current))
         }
     } == true
 
     fun prepare(token: ExecutionControl, workAllowance: Long): Boolean = withOwner { current ->
-        try {
+        withPreparationReport(current, updateLast = true) {
             current.prepare(token, workAllowance)
-        } finally {
-            lastMetrics = takePreparationMetrics(current)
-            onPreparation?.invoke(lastMetrics)
         }
     } == true
 
@@ -451,9 +471,10 @@ internal class LpPropagator(
         token: ExecutionControl = cancellation,
         continuationWorkAllowance: (() -> Long?)? = null,
         queryAllowance: (() -> Long?)? = null,
+        queryAdmission: ((Boolean) -> Boolean)? = null,
         preparationAllowance: () -> Long? = { null },
     ): Pair<LpSolver, FloatLpResult?>? =
-        solveOwned(token.takeIf { onPreparation != null }, preparationAllowance) { current ->
+        solveOwned(token.takeIf { onPreparation != null }, queryAdmission, preparationAllowance) { current ->
             val standard = queryWorkAllowance()
             val requested = queryAllowance?.invoke()
             val offered = when {
@@ -501,18 +522,20 @@ internal class LpPropagator(
 
     private inline fun <T> solveOwned(
         prepareToken: ExecutionControl? = null,
+        noinline queryAdmission: ((Boolean) -> Boolean)? = null,
         preparationAllowance: () -> Long? = { null },
         action: (LpScopedSolver) -> T,
     ): T? = withOwner { current ->
         var queryStarted = false
         try {
             if (prepareToken != null) {
-                val ready = try {
+                val ready = withPreparationReport(current) {
                     current.prepare(prepareToken, preparationAllowance())
-                } finally {
-                    onPreparation?.invoke(takePreparationMetrics(current))
                 }
                 if (!ready) return@withOwner null
+            }
+            if (queryAdmission?.invoke(current.componentOwnerIdentity != null) == false) {
+                return@withOwner null
             }
             queryStarted = true
             action(current)
@@ -553,12 +576,44 @@ internal class LpPropagator(
     private fun takePreparationMetrics(current: LpScopedSolver): LpSolveMetrics {
         val metrics = current.metrics
         val preparation = LpSolveMetrics(
-            workOps = metrics.preparationWork - preparedWork,
+            workOps = metrics.measuredPreparationWork - preparedWork,
             initialRefactorizations = (metrics.preparationRefactorizations - preparedRefactors).toInt(),
+            componentScalarStages = metrics.componentScalarStages - preparedScalarStages,
+            componentScalarCopies = metrics.componentScalarCopies - preparedScalarCopies,
+            componentScalarAdoptions = metrics.componentScalarAdoptions - preparedScalarAdoptions,
+            componentRowStages = metrics.componentRowStages - preparedRowStages,
+            componentJoinStages = metrics.componentJoinStages - preparedJoinStages,
         )
-        preparedWork = metrics.preparationWork
+        preparedWork = metrics.measuredPreparationWork
         preparedRefactors = metrics.preparationRefactorizations
+        preparedScalarStages = metrics.componentScalarStages
+        preparedScalarCopies = metrics.componentScalarCopies
+        preparedScalarAdoptions = metrics.componentScalarAdoptions
+        preparedRowStages = metrics.componentRowStages
+        preparedJoinStages = metrics.componentJoinStages
         return preparation
+    }
+
+    @Suppress("TooGenericExceptionCaught") // Reporting preserves an action's primary failure.
+    private inline fun <T> withPreparationReport(
+        current: LpScopedSolver,
+        updateLast: Boolean = false,
+        action: () -> T,
+    ): T {
+        var failure: Throwable? = null
+        try {
+            return action()
+        } catch (primary: Throwable) {
+            failure = primary
+            throw primary
+        } finally {
+            reportLpPreparation(failure) {
+                if (updateLast) {
+                    lastMetrics = takePreparationMetrics(current)
+                    onPreparation?.invoke(lastMetrics)
+                } else onPreparation?.invoke(takePreparationMetrics(current))
+            }
+        }
     }
 
     override fun initialize(context: SearchContext): ComponentResult {
@@ -642,10 +697,16 @@ internal class LpPropagator(
         val current = owner ?: return
         val retained = current.state
         owner = null
+        onOwnerReleased()
         current.close()
         solved = false
         preparedWork = 0L
         preparedRefactors = 0L
+        preparedScalarStages = 0L
+        preparedScalarCopies = 0L
+        preparedScalarAdoptions = 0L
+        preparedRowStages = 0L
+        preparedJoinStages = 0L
         owner = newOwner(retained)
     }
 
@@ -653,6 +714,7 @@ internal class LpPropagator(
         floatContinuation = 0L
         val previous = owner
         owner = null
+        if (previous != null) onOwnerReleased()
         invalidated = false
         modelKey = null
         proofContext = null
@@ -662,6 +724,11 @@ internal class LpPropagator(
         nextWitness = 0L
         preparedWork = 0L
         preparedRefactors = 0L
+        preparedScalarStages = 0L
+        preparedScalarCopies = 0L
+        preparedScalarAdoptions = 0L
+        preparedRowStages = 0L
+        preparedJoinStages = 0L
         lastMetrics = LpSolveMetrics()
         previous?.close()
     }

@@ -11,6 +11,7 @@ import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.kumulant.stat.summary.CountStat
 import com.eignex.kumulant.stat.summary.MaxStat
 import com.eignex.kumulant.stat.summary.SumResult
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource.Monotonic
 
@@ -19,6 +20,11 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     private val phases = LinkedHashMap<String, LpPhaseStats>()
     private val directionalOutcomes = LinkedHashMap<String, Long>()
     private var directionalCalls = 0L
+    private var componentDeferredBeforePreparation = 0L
+    private var componentDeferredAfterPreparation = 0L
+    private var componentQueryFundingRestored = 0L
+    private var componentDeferredWorkWindows = 0L
+    private var componentDeferredWindowWork = 0L
     private var templatePreparationSeen = false
     private var templateAssemblySeen = false
     private var templateNanos = 0L
@@ -105,8 +111,22 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     }
 
     private fun phaseSnapshot(): Map<String, LpPhaseStats> {
-        if (!templatePreparationSeen && !templateAssemblySeen && directionalCalls == 0L) return phases.toMap()
+        val componentEvents = componentDeferredBeforePreparation + componentDeferredAfterPreparation +
+            componentQueryFundingRestored
+        if (!templatePreparationSeen && !templateAssemblySeen && directionalCalls == 0L && componentEvents == 0L) {
+            return phases.toMap()
+        }
         return phases.toMutableMap().apply {
+            if (componentEvents != 0L) put("COMPONENT_QUERY_${probeRoute.name}", LpPhaseStats(
+                calls = componentEvents,
+                outcomes = mapOf(
+                    "BEFORE_PREPARATION" to componentDeferredBeforePreparation,
+                    "AFTER_PREPARATION" to componentDeferredAfterPreparation,
+                    "RESTORED" to componentQueryFundingRestored,
+                    "DEFERRED_WINDOWS" to componentDeferredWorkWindows,
+                    "DEFERRED_WORK_SUM" to componentDeferredWindowWork,
+                ),
+            ))
             if (directionalCalls != 0L) {
                 val key = "DIRECTIONAL_BRANCH_NODE"
                 put(key, getValue(key).mergedWith(LpPhaseStats(
@@ -164,6 +184,28 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         val key = "${stage}_ROOT"
         val delta = LpPhaseStats(calls = 1L, nanos = nanos, work = work, outcomes = mapOf(outcome to 1L))
         phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(delta)
+    }
+
+    fun observeComponentAdmission(outcome: String, blocks: Int, modeledBytes: Long, basisEntries: Long = 0L) {
+        val key = "COMPONENT_ADMISSION_${probeRoute.name}"
+        val delta = LpPhaseStats(calls = 1L, outcomes = mapOf(
+            outcome to 1L, "BLOCKS_SUM" to blocks.toLong(), "MODELED_BYTES_SUM" to modeledBytes,
+            "BASIS_ENTRY_LIMIT_SUM" to basisEntries, "BASIS_RESERVED_BYTES_SUM" to 256L * basisEntries,
+        ))
+        phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(delta)
+    }
+
+    fun observeComponentQueryDeferral(afterPreparation: Boolean) {
+        if (afterPreparation) componentDeferredAfterPreparation++ else componentDeferredBeforePreparation++
+    }
+
+    fun observeComponentQueryFundingRestored() {
+        componentQueryFundingRestored++
+    }
+
+    fun observeComponentDeferredWork(work: Long) {
+        componentDeferredWindowWork = saturatedAdd(componentDeferredWindowWork, work)
+        componentDeferredWorkWindows++
     }
 
     val solves: CountStat = CountStat()
@@ -250,6 +292,18 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
                 LpPhaseStats(calls = metrics.componentSolves.toLong() + metrics.componentReuses,
                     outcomes = mapOf("SOLVED" to metrics.componentSolves.toLong(),
                         "REUSED" to metrics.componentReuses.toLong())),
+            )
+        }
+        val staged = metrics.componentScalarStages + metrics.componentRowStages + metrics.componentJoinStages
+        if (staged > 0L || metrics.componentScalarCopies > 0L || metrics.componentScalarAdoptions > 0L) {
+            val key = "COMPONENT_STAGING_${effectiveRoute.name}"
+            phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(
+                LpPhaseStats(calls = staged,
+                    outcomes = mapOf("SCALAR_ATTEMPT" to metrics.componentScalarStages,
+                        "LOCAL_ROWS_ATTEMPT" to metrics.componentRowStages,
+                        "JOINED_ATTEMPT" to metrics.componentJoinStages,
+                        "SCALAR_COPY" to metrics.componentScalarCopies,
+                        "SCALAR_ADOPTED" to metrics.componentScalarAdoptions)),
             )
         }
         if (metrics.sourceResidualCalls > 0L) {

@@ -9,6 +9,11 @@ internal class SimplexDualBoundPresence {
     private var real: Sides? = null
     private var current = false
 
+    fun adoptionWork(previous: LpModel, next: LpModel): Long {
+        if (!current || previous === next) return 0L
+        return next.exactState?.projectedScalarChanges(previous, next)?.bounds?.size?.toLong() ?: 0L
+    }
+
     fun adopt(previous: LpModel, next: LpModel) {
         if (!current || previous === next) return
         val changes = next.exactState?.projectedScalarChanges(previous, next)

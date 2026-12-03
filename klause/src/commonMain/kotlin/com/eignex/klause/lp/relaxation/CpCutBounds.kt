@@ -31,16 +31,19 @@ internal class CpCutBounds private constructor(
     }
 
     companion object {
-        fun capture(session: PropagationSession): CpCutBounds {
+        fun capture(session: PropagationSession, work: CutSourceWorkMeter): CpCutBounds {
             val lower = LongArray(session.problem.numIntVars)
             val upper = LongArray(session.problem.numIntVars)
             for (variable in lower.indices) {
                 val domain = session.intDomain(variable)
                 lower[variable] = domain.min
+                work.structural()
                 upper[variable] = domain.max
+                work.structural()
             }
             val pins = ByteArray(session.problem.numBoolVars) {
                 val value = session.boolValue(it)
+                work.structural()
                 if (value == null) -1 else if (value) 1 else 0
             }
             return CpCutBounds(lower, upper, pins)

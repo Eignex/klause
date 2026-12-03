@@ -20,7 +20,11 @@ import com.eignex.klause.lp.engine.CutProofFact
 import com.eignex.klause.lp.engine.CutProvenance
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
+import com.eignex.klause.lp.engine.ExactLpBounds
+import com.eignex.klause.lp.engine.ExactLpColumn
+import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.TableauCutProvenance
@@ -47,6 +51,63 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class CpLpAdapterTest {
+    @Test
+    fun `a persistent base with stable rows admits fixed layout queries`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
+        ))
+        LpEngine(problem, LinearObjective(),
+            LpParams(lpPlan = LpPlan(bounding = true)), SolveStatsSink(backend = "fixed-layout")).use { engine ->
+            val session = PropagationSession(problem)
+            assertNotNull(engine.nodeRelaxation(assertNotNull(engine.lpRelaxer), session))
+
+            assertTrue(engine.cpAdapter.hasFixedNodeLayout(session))
+        }
+    }
+
+    @Test
+    fun `a retired row prevents fixed node layout admission`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
+        ))
+        LpEngine(problem, LinearObjective(),
+            LpParams(lpPlan = LpPlan(bounding = true)), SolveStatsSink(backend = "source-work")).use { engine ->
+            val session = PropagationSession(problem)
+            assertNotNull(engine.cpAdapter.relaxation(assertNotNull(engine.lpRelaxer), session))
+            assertTrue(engine.cpAdapter.hasFixedNodeLayout(session))
+            val propagator = engine.propagator
+            assertTrue(propagator.atLevel(1))
+            val row = LpScopedRow(
+                assertNotNull(propagator.state).rows.lastId + 1L,
+                listOf(0 to ExactLpNumber.of(1L)),
+                ExactLpNumber.of(7L),
+                ExactLpColumn(ExactLpBounds()),
+            )
+            assertTrue(propagator.append(row, scoped = true))
+
+            assertTrue(propagator.atLevel(0))
+
+            assertFalse(engine.cpAdapter.hasFixedNodeLayout(session))
+        }
+    }
+
+    @Test
+    fun `cut source refresh should debit pending and containing work`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyList())
+        LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1)),
+            LpParams(lpPlan = LpPlan(bounding = true)), SolveStatsSink(backend = "source-work")).use { engine ->
+            val session = PropagationSession(problem)
+            val base = assertNotNull(engine.nodeRelaxation(assertNotNull(engine.lpRelaxer), session))
+            val beforeTotal = engine.totalSolveWork()
+            val beforePending = engine.pendingNodeSolveWork()
+
+            assertNotNull(engine.cpAdapter.cutRelaxation(base, session))
+            val charged = engine.totalSolveWork() - beforeTotal
+
+            assertTrue(charged > 0L)
+            assertEquals(charged, engine.pendingNodeSolveWork() - beforePending)
+        }
+    }
 
     @Test
     fun `LP pass should catch up skipped CP scopes and restore ancestor bounds`() {
