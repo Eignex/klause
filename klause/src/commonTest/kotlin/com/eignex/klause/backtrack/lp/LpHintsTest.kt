@@ -47,7 +47,7 @@ class LpHintsTest {
             hints.beginNode(depth, 100.0)
             hints.record(relaxation, doubleArrayOf(2.5), DoubleArray(relaxation.model.m))
             hints.recordObjective(relaxation, 10.0)
-            hints.finishNode(current)
+            hints.finishNode(initial, liveOwner = current)
         }
         for (upperScope in listOf(initial, trail.state)) {
             point(0, initial)

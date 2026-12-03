@@ -146,12 +146,13 @@ internal class LpHints(
         history.infeasible()
     }
 
-    fun finishNode(state: LpExactState? = null) {
+    fun finishNode(state: LpExactState? = null, liveOwner: LpExactState? = null) {
         val completion = childCompletionOrder
         val point = passivePoint
         val pointState = passiveState
         if (completion != null && point != null && pointState != null && passivePointCurrent()) {
-            if (state != null && pointState.baseModel === state.baseModel && pointState.rows === state.rows) {
+            // The exact owner can replace rows even when projection of the replacement declines.
+            if (liveOwner != null && pointState.baseModel === liveOwner.baseModel && pointState.rows === liveOwner.rows) {
                 completion.recordObjective(LpChildCompletionOrder.Scope(point, pointState, cutoff))
             } else {
                 clearPassivePoint()
