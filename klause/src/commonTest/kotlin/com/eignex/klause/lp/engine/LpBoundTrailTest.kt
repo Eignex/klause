@@ -373,6 +373,39 @@ class LpBoundTrailTest {
     }
 
     @Test
+    fun `a reused live witness after a newer batch entry should reject the entire batch`() {
+        val source = assertNotNull(LpBuilder().apply { addVar(0, 10) }.build(Sense.MINIMIZE).authoritativeModel())
+        val existing = LpBoundAssertion(0, false, ExactLpSide(ExactLpNumber.of(1L)), 4, 0)
+        val initial = LpExactState(source, listOf(existing))
+        val trail = LpBoundTrail(initial)
+        val fresh = existing.copy(side = ExactLpSide(ExactLpNumber.of(2L)), witness = 6)
+        val duplicate = existing.copy(upper = true, side = ExactLpSide(ExactLpNumber.of(8L)))
+
+        assertEquals(LpBoundBatchResult.Declined(2), trail.assertBounds(listOf(fresh, duplicate)))
+
+        assertSame(initial, trail.state)
+    }
+
+    @Test
+    fun `a popped witness should be reusable in an out of order batch`() {
+        val source = assertNotNull(LpBuilder().apply { addVar(0, 10) }.build(Sense.MINIMIZE).authoritativeModel())
+        val trail = LpBoundTrail(source)
+        val lower = ExactLpSide(ExactLpNumber.of(1L))
+        assertTrue(trail.assertBound(0, false, lower, 4))
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 6))
+        assertTrue(trail.pop(0))
+        val updates = listOf(
+            LpBoundAssertion(0, false, ExactLpSide(ExactLpNumber.of(3L)), 6, 0),
+            LpBoundAssertion(0, true, ExactLpSide(ExactLpNumber.of(8L)), 2, 0),
+        )
+
+        assertEquals(LpBoundBatchResult.Applied(2), trail.assertBounds(updates))
+
+        assertEquals(listOf(4L, 6L, 2L), trail.state.assertions.map { it.witness })
+    }
+
+    @Test
     fun `cancelled adoption should preserve the continuation target and successful adoption retire it`() {
         val source = assertNotNull(
             LpBuilder().apply {

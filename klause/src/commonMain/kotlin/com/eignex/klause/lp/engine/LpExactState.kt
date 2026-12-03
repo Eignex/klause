@@ -120,6 +120,8 @@ internal class LpExactState internal constructor(
     val model: ExactLpModel
     val conflict: LpBoundConflict?
     val trailStorageUnits: Long
+    // Compatible descendants can retain an upper bound after popping, so only greater witnesses skip lookup.
+    val assertionWitnessCeiling: Long
 
     internal fun probeBound(column: Int, upper: Boolean, endpoint: Long, meter: LpProjectionMeter): LpExactState? {
         if (column !in 0 until model.n || boundRevision == Long.MAX_VALUE) return null
@@ -173,7 +175,7 @@ internal class LpExactState internal constructor(
             changedBounds = emptySet()
             trailStorageUnits = activeAssertions.sumOf { it.storageUnits() } + scopeMarks.size
             validateRows()
-            validateAssertions(0)
+            assertionWitnessCeiling = validateAssertions(0, -1L)
             lower = arrayOfNulls(baseModel.numVars)
             upper = arrayOfNulls(baseModel.numVars)
             for (j in 0 until baseModel.numVars) seedDeclared(j)
@@ -190,7 +192,7 @@ internal class LpExactState internal constructor(
             }
             for (index in shared until activeAssertions.size) storage += activeAssertions[index].storageUnits()
             trailStorageUnits = storage
-            validateAssertions(shared)
+            assertionWitnessCeiling = validateAssertions(shared, source.assertionWitnessCeiling)
             val touched = HashSet<Int>()
             for (index in shared until source.activeAssertions.size) touched.add(source.activeAssertions[index].column)
             for (index in shared until activeAssertions.size) touched.add(activeAssertions[index].column)
@@ -252,8 +254,10 @@ internal class LpExactState internal constructor(
     }
 
     // Checks the assertions from [from] on; the ones before it were checked when the state that shares them was built.
-    private fun validateAssertions(from: Int) {
+    private fun validateAssertions(from: Int, prefixWitnessCeiling: Long): Long {
         val witnesses = LongHashSet()
+        var ceiling = prefixWitnessCeiling
+        var overlapsPrefix = false
         for (index in from until activeAssertions.size) {
             val assertion = activeAssertions[index]
             require(assertion.column in 0 until baseModel.numVars && assertion.witness >= 0L)
@@ -264,10 +268,13 @@ internal class LpExactState internal constructor(
             )
             require(assertion.depth == scopeMarks.count { it <= index })
             require(witnesses.add(assertion.witness))
+            ceiling = maxOf(ceiling, assertion.witness)
+            overlapsPrefix = overlapsPrefix || assertion.witness <= prefixWitnessCeiling
         }
-        if (from > 0 && !witnesses.isEmpty()) {
+        if (overlapsPrefix) {
             for (index in 0 until from) require(activeAssertions[index].witness !in witnesses)
         }
+        return ceiling
     }
 
     private fun sharedPrefix(before: List<LpBoundAssertion>): Int {
