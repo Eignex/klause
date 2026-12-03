@@ -185,6 +185,8 @@ class PropagationSession private constructor(
     private val trail: IntArrayList = IntArrayList()
     private var seededRestrictions: DeducedRestrictions = DeducedRestrictions.None
     private var scopedLearnedAssertion = false
+    private var scopeNextIntegerRow = false
+    private var integerRowPublicationLevel = 0
     internal val canProjectTreeConflict: Boolean get() = !scopedLearnedAssertion && !fixpointCancelled
     private var simplifiedRootSources: MutableSet<Int>? = null
     private var inprocessingRootPending = false
@@ -677,6 +679,7 @@ class PropagationSession private constructor(
         state.undoTo(requireNotNull(levelStates[0]))
         if (levelTop > 1) levelTruncateAfterRoot()
         clearPins()
+        expireIntegerRowBelow(0)
         seededRestrictions = assumptions.deductions
 
         // Iterating the primitive arrays directly (vs. forEachBool / forEachInt) lets the first
@@ -988,6 +991,10 @@ class PropagationSession private constructor(
         state.integerRowReuse = reuse
     }
 
+    internal fun configureFirstIntegerRowSubtree(enabled: Boolean) {
+        scopeNextIntegerRow = enabled
+    }
+
     internal fun configureMixedIntegerBlockFastPath(enabled: Boolean) {
         state.mixedIntegerBlockFastPath = enabled
     }
@@ -1009,7 +1016,15 @@ class PropagationSession private constructor(
         registerAndPropagate(base = state.undoTop, attachmentStage = if (captureAttachment) "row" else null) {
             val before = state.work
             try {
-                state.addLearnedIntegerRow(row, lbd)
+                val factor = state.addLearnedIntegerRow(row, lbd)
+                if (scopeNextIntegerRow) {
+                    scopeNextIntegerRow = false
+                    if (decisionLevel > 0) {
+                        state.subtreeIntegerRowIndex = factor - state.baseFactorCount
+                        integerRowPublicationLevel = decisionLevel
+                    }
+                }
+                factor
             } finally {
                 state.integerRowAttachmentWork += state.work - before
             }
@@ -1456,6 +1471,8 @@ class PropagationSession private constructor(
             "learningIntegerPropagationWork" to it.integerRowPropagationWork,
             "learningIntegerPostInitialFires" to it.integerRowPostInitialFires,
             "learningIntegerPostInitialUsefulFires" to it.integerRowPostInitialUsefulFires,
+            "learningIntegerFirstSubtreeExits" to it.integerRowFirstSubtreeExits,
+            "learningIntegerFirstSiblingWakeSkips" to it.integerRowFirstSiblingWakeSkips,
         ) else counts
     } ?: retiredLifecycle
 
@@ -1807,6 +1824,19 @@ class PropagationSession private constructor(
             levelPop()
         }
         state.undoTo(levelLast())
+        expireIntegerRowBelow(level)
+    }
+
+    private fun expireIntegerRowBelow(level: Int) {
+        val index = state.subtreeIntegerRowIndex
+        if (index < 0) return
+        if (level >= integerRowPublicationLevel) return
+        state.subtreeIntegerRowIndex = -1
+        if (state.retiredLearnedFactor(state.baseFactorCount + index)) return
+        val row = state.learned.store[index] as? LearnedIntegerPropagator ?: return
+        state.expiredSubtreeIntegerRowIndex = index
+        row.outsidePublicationSubtree = true
+        state.integerRowFirstSubtreeExits++
     }
 
     /** Pop until `v` of [kind] is no longer pinned. No-op if `v` is already unpinned. */

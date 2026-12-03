@@ -363,6 +363,13 @@ backtrack-only (`cp`) optimization portfolio enables it on `satOptimized`, `sele
 rows and integer columns. An explicit integer-learning control, recipe pool, arm
 count or source search annotation uses the configured learning mode.
 
+On the automatic `selector-switch` route, the first admitted nonroot row acts
+through its native publication subtree. After a pop below its publication level,
+it stops contributing propagation, arithmetic reasons and duplicate suppression.
+The learned store keeps its historical premises until ordinary reclamation can
+remove it. A first row admitted at root retains ordinary lifetime, as do the
+worker's subsequent rows.
+
 Mandatory finite `Linear` inequalities and the explaining half of equalities provide integer
 rows. Mandatory `ExactLinear` rows provide the same source when every coordinate is
 integer and the complete compact or arbitrary-precision projection preserves their
