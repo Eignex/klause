@@ -137,7 +137,9 @@ internal object RedundantConstraints {
         val keysByShallow = HashMap<Long, HashSet<StructuralKey>>()
         for (f in factors) {
             visit(scan)
-            val sk = shallowKey(f, scan)
+            val sk = measurePrimaryWorkerCost(PrimaryWorkerStage.SUBSUME_SHALLOW_KEYS) {
+                shallowKey(f, scan)
+            }
             val first = firstByShallow[sk]
             if (first == null) {
                 firstByShallow[sk] = f
@@ -145,11 +147,14 @@ internal object RedundantConstraints {
                 continue
             }
             // Shallow collision: the full keys decide. The first factor's key is built once, here.
-            val keys = keysByShallow.getOrPut(sk) { hashSetOf(fullKey(first, scan)) }
-            if (keys.add(fullKey(f, scan))) deduped.add(f)
+            val keys = keysByShallow.getOrPut(sk) { hashSetOf(measuredFullKey(first, scan)) }
+            if (keys.add(measuredFullKey(f, scan))) deduped.add(f)
         }
         return deduped
     }
+
+    private fun measuredFullKey(factor: Factor, scan: ScanMeter): StructuralKey =
+        measurePrimaryWorkerCost(PrimaryWorkerStage.SUBSUME_EXACT_KEYS) { fullKey(factor, scan) }
 
     private fun sameVectorSurvivors(deduped: List<Factor>, scan: ScanMeter): List<Factor> {
         // Unit-coefficient clause rows have the same bound; their duplicates were removed by keys.
