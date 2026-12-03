@@ -55,7 +55,7 @@ internal data class LinearInvocationResult(
 
 private const val PUBLISH_CAPACITY_REROUTE = false
 private const val RECENTER_CAPACITY_REROUTE = true
-private const val CAPTURE_UNLOADED_REROUTE = false
+private const val CAPTURE_UNLOADED_REROUTE = true
 
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
