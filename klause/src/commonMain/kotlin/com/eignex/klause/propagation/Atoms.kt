@@ -304,10 +304,10 @@ internal fun PropagationState.propagateAtomsForVar(
     val newMax = d.max
     // Materialize the frontier bound atoms before the crossing loop, so a crossed looser atom can cite the
     // frontier as its monotonicity anchor without a mid-iteration insert into this var's atom index.
-    if (newMin > oldMin) atomVarGe(v, newMin)
-    if (newMax < oldMax) atomVarLe(v, newMax)
-    if (newMin > oldMin) wakeRaisedMin(v, idx, oldMin, newMin, reqMin, antNear, antFar)
-    if (newMax < oldMax) wakeLoweredMax(v, idx, newMax, oldMax, reqMax, antNear, antFar)
+    val minFrontier = if (newMin > oldMin) atomVarGe(v, newMin) else -1
+    val maxFrontier = if (newMax < oldMax) atomVarLe(v, newMax) else -1
+    if (minFrontier >= 0) wakeRaisedMin(v, idx, oldMin, newMin, reqMin, minFrontier, antNear, antFar)
+    if (maxFrontier >= 0) wakeLoweredMax(v, idx, newMax, oldMax, reqMax, maxFrontier, antNear, antFar)
     if (carved != NO_CARVE && carved in (newMin + 1) until newMax) {
         atoms.pendingMoveAnt = antFar
         idx.eq.visitRange(carved, carved) { id -> wakeAtom(id, false) }
@@ -320,6 +320,7 @@ internal fun PropagationState.propagateAtomsForVar(
 
 // Each side of a move is its own method: inlined together, the crossing visits and every [wakeAtom] they inline make
 // one body C2 compiles at many times the cost of the two apart.
+// A swept equality can cite the decision frontier without giving the level another unexplained literal.
 @Suppress("LongParameterList")
 private fun PropagationState.wakeRaisedMin(
     v: Int,
@@ -327,12 +328,16 @@ private fun PropagationState.wakeRaisedMin(
     oldMin: Long,
     newMin: Long,
     reqMin: Long,
+    frontier: Int,
     antNear: IntArray?,
     antFar: IntArray?,
 ) {
-    val near = antNear ?: decidedFrontier(idx.find(AtomKind.GE, newMin))
+    var reason = antNear
     wakeMinCrossing(idx, oldMin, newMin, antFar) { id ->
-        recordEqDeath(v, atoms.threshold[id], near = atoms.threshold[id] < reqMin, near, antFar)
+        val value = atoms.threshold[id]
+        val near = value < reqMin
+        if (near && reason == null && currentLevel > 0) reason = intArrayOf(Lit.make(frontier, false))
+        recordEqDeath(v, value, near, reason, antFar)
         wakeAtom(id, false)
     }
 }
@@ -344,12 +349,16 @@ private fun PropagationState.wakeLoweredMax(
     newMax: Long,
     oldMax: Long,
     reqMax: Long,
+    frontier: Int,
     antNear: IntArray?,
     antFar: IntArray?,
 ) {
-    val near = antNear ?: decidedFrontier(idx.find(AtomKind.LE, newMax))
+    var reason = antNear
     wakeMaxCrossing(idx, newMax, oldMax, antFar) { id ->
-        recordEqDeath(v, atoms.threshold[id], near = atoms.threshold[id] > reqMax, near, antFar)
+        val value = atoms.threshold[id]
+        val near = value > reqMax
+        if (near && reason == null && currentLevel > 0) reason = intArrayOf(Lit.make(frontier, false))
+        recordEqDeath(v, value, near, reason, antFar)
         wakeAtom(id, false)
     }
 }
@@ -427,11 +436,6 @@ internal fun PropagationState.propagateAtomsForSetRestriction(
         idx.eq.visitRange(newMin, newMin) { id -> wakeAtom(id, true) }
     }
 }
-
-// A decision moves its bound with no reason, yet each value it sweeps past is still ruled out by the decided
-// frontier bound, which the crossing stamps first; citing it keeps the decision the level's one unexplained literal.
-private fun PropagationState.decidedFrontier(frontier: Int): IntArray? =
-    if (frontier >= 0 && currentLevel > 0) intArrayOf(Lit.make(problem.numBoolVars + frontier, false)) else null
 
 // A value killed below the requested raised min (or above the lowered max) is ruled out by that bound alone,
 // whose reason cites other variables: `antNear ⟹ v ≥ reqMin ⟹ v ≠ k`. Recording it at the first death lets a
