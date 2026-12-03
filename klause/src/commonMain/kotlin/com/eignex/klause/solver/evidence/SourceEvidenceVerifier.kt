@@ -86,6 +86,7 @@ class SourceProofContext private constructor(
     internal val coordinateCount: Int get() = data.coordinates.size
     internal val premiseCount: Int get() = data.premises.size
     internal val affineObjectiveAvailable: Boolean get() = data.objective != null
+    internal val hasBooleanCoordinates: Boolean get() = data.hasBooleanCoordinates
 
     /** Declared source coordinates. */
     val coordinates: Set<SourceCoordinate> get() = data.coordinates.toSet()
@@ -126,17 +127,26 @@ class SourceProofContext private constructor(
         checker: SourceSemanticsChecker? = semanticsChecker,
     ): SourceProofContext = SourceProofContext(scope, data, checker, semantics)
 
-    private class LinearData(
-        coordinates: Set<SourceCoordinate>,
-        premises: Map<String, SourcePremise>,
-        objective: Map<SourceCoordinate, BigFraction>?,
-        val objectiveConstant: BigFraction,
-    ) {
-        val coordinates = coordinates.toSet()
-        val premises = premises.toMap()
-        val objective = objective?.filterValues { !it.isZero }?.toMap()
+    internal fun projectPremises(scope: SourceScope, premises: Map<String, SourcePremise>): SourceProofContext? =
+        data.projectPremises(premises)?.let { SourceProofContext(scope, it, null, semantics) }
 
-        init {
+    private class LinearData private constructor(
+        val coordinates: Set<SourceCoordinate>,
+        val premises: Map<String, SourcePremise>,
+        val objective: Map<SourceCoordinate, BigFraction>?,
+        val objectiveConstant: BigFraction,
+        knownBooleanCoordinates: Boolean?,
+    ) {
+        val hasBooleanCoordinates =
+            knownBooleanCoordinates ?: coordinates.any { it.kind == SourceCoordinate.Kind.Boolean }
+
+        constructor(
+            coordinates: Set<SourceCoordinate>,
+            premises: Map<String, SourcePremise>,
+            objective: Map<SourceCoordinate, BigFraction>?,
+            objectiveConstant: BigFraction,
+        ) : this(coordinates.toSet(), premises.toMap(), objective?.filterValues { !it.isZero }?.toMap(),
+            objectiveConstant, null) {
             require(this.premises.keys.none { it.isBlank() })
             require(this.objective.orEmpty().keys.all { it in this.coordinates })
             require(this.premises.values.all { premise ->
@@ -146,6 +156,11 @@ class SourceProofContext private constructor(
                     } &&
                     premise.integerPins.keys.all { it in this.coordinates }
             })
+        }
+
+        fun projectPremises(selected: Map<String, SourcePremise>): LinearData? {
+            if (!selected.all { (id, premise) -> premises[id] === premise }) return null
+            return LinearData(coordinates, selected.toMap(), objective, objectiveConstant, hasBooleanCoordinates)
         }
 
         fun matches(other: LinearData): Boolean =
