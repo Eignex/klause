@@ -157,6 +157,8 @@ internal class LinearAuthorityInvocation(
         feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent,
+        reliabilityBranching = if (boundOrdered) params.sourceReliabilityBranching
+            else SourceReliabilityBranching.SourceOrder,
         preferCapacityClosure = if (capacityBranchGuidance && guideIncumbent) ::preferCapacityClosure else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
@@ -188,6 +190,9 @@ internal class LinearAuthorityInvocation(
                 else -> requireNotNull(left.second).compareTo(requireNotNull(right.second))
             }
         }, ::paused, { incumbentRevision },
+        preferFirstChild = if (params.sourceReliabilityBranching != SourceReliabilityBranching.SourceOrder) {
+            component::preferCheckedSplitContinuation
+        } else null,
     )
 
     private fun frontierRank(): Pair<Int, BigFraction?> {

@@ -25,6 +25,18 @@ enum class OpenBranching(
     }
 }
 
+/** Controls checked numerical branching advice. */
+enum class SourceReliabilityBranching {
+    /** Use funded checked child history when it separates two candidate scores. */
+    Automatic,
+
+    /** Use source split order without gathering numerical branching history. */
+    SourceOrder,
+
+    /** Fund the same history and ranking with source split order. */
+    Withheld,
+}
+
 internal const val DEFAULT_HINT_MIN_SPLITS = 128L
 
 /** Cooperative limits shared by complete open-model theories. */
@@ -109,6 +121,8 @@ data class TheoryParams(
     val sourceCutBranching: Boolean = false,
     /** Move a pre-incumbent joint repair center using paid conditional refutation advice. */
     val sourceRefutationCenterStep: Boolean = false,
+    /** Admission and consumption of checked history in numerical frontier branching. */
+    val sourceReliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
 ) {
     init {
         require(!sourceRefutationResolution) { "source-refutation-resolution has been removed" }
