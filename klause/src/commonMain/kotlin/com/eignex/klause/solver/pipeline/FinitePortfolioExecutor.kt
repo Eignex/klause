@@ -72,6 +72,7 @@ internal class FiniteIncumbentReuseControls(
     val jointCapacityPoses: Boolean = false,
     val jointMixedResidual: Boolean = false,
     val automatic: Boolean = false,
+    val exactCapacityClosure: Boolean = false,
 )
 
 internal fun FinitePipeline.portfolioExecutor(

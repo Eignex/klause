@@ -29,6 +29,7 @@ import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LeafRealCompletion
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.binaryIntegers
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
 import com.eignex.klause.presolve.SourceMapping
@@ -618,12 +619,16 @@ private fun executePortfolio(
         probePolicy == InitialProbePolicy.ORDINARY && !deferLpProbes && !bufferedPublications
     ) request.seedAnchoredTour(callbacks) else null
     val incumbentReuse = request.executionOptions.reader().let { reader ->
+        val automatic = reader[ExecutionOption.automaticIncumbentReuse]
+        val explicitCompletion = reader[ExecutionOption.sourceIncumbentCompletion] != null
         FiniteIncumbentReuseControls(
             capacityBranchGuidance = reader[ExecutionOption.capacityBranchGuidance] == true,
             jointCapacityPoses = reader[ExecutionOption.jointCapacityPoses] == true,
             jointMixedResidual = reader[ExecutionOption.jointMixedResidual] == true,
-            automatic = reader[ExecutionOption.automaticIncumbentReuse] == true &&
-                reader[ExecutionOption.sourceIncumbentCompletion] == null,
+            automatic = automatic == true && !explicitCompletion,
+            exactCapacityClosure = automatic == null && !explicitCompletion &&
+                request.numericalCompanionParams != null && request.problem.numBoolVars == 0 &&
+                request.problem.numRealVars > 0 && request.problem.binaryIntegers,
         )
     }
     val executor = FinitePipeline.portfolioExecutor(
@@ -658,7 +663,7 @@ private fun executePortfolio(
             }
         },
         objectiveCoordinates = request.objectiveCoordinates,
-        incumbentCompletionCheck = request.incumbentCompletionCheck(incumbentReuse.automatic),
+        incumbentCompletionCheck = request.incumbentCompletionCheck(incumbentReuse),
         improvementProofShare = proofShare ?: 0.5,
         deferLpProbes = deferLpProbes,
         includeRestartingProof = includeRestartingProof,
@@ -832,6 +837,10 @@ private fun backtrackDryRun(
 
 private fun AttributedImprovement.toFiniteImprovement(preamble: Duration): FiniteImprovement {
     val improvement = result as MinimizeResult.WithSample
-    val label = if (improvement.sample.capacityBranchWitness) "$workerLabel/capacity-guided-branch" else workerLabel
+    val label = when {
+        improvement.sample.exactCapacityClosureWitness -> "$workerLabel/exact-capacity-closure"
+        improvement.sample.capacityBranchWitness -> "$workerLabel/capacity-guided-branch"
+        else -> workerLabel
+    }
     return FiniteImprovement(improvement.sample, label, (elapsed + preamble).inWholeMilliseconds, improvement.objective)
 }

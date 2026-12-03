@@ -115,6 +115,8 @@ internal class FiniteNumericalCompanions private constructor(
         val sharesCheckedOffers = sharePoints && model.binaryIntegers && incumbentCompletionCheck != null
         val guideCapacityClosures = incumbentReuse.capacityBranchGuidance && sharesCheckedOffers
         val automatic = incumbentReuse.automatic && sharesCheckedOffers && !params.sourceIncumbentCompletion
+        val exactCapacityClosure = incumbentReuse.exactCapacityClosure && sharesCheckedOffers &&
+            !params.sourceIncumbentCompletion && model.numBoolVars == 0 && model.numRealVars > 0
         fun mixedShape(source: SourceProofContext): Boolean = automatic &&
             JointMixedResidual.hasRequiredShape(source, model.numIntVars, model.numRealVars, model.numBoolVars)
         val automaticGuidance = if (automatic && (context == null || mixedShape(context)))
@@ -140,7 +142,7 @@ internal class FiniteNumericalCompanions private constructor(
                     fun open(source: SourceProofContext): ResumableSearch {
                         val mixed = mixedShape(source)
                         return numericalSearch(limits, worker, source, sharePoints, gap, guideCapacityClosures,
-                            incumbentReuse.jointCapacityPoses, automatic && !mixed,
+                            incumbentReuse.jointCapacityPoses, automatic && !mixed, exactCapacityClosure,
                             if (mixed) automaticGuidance else repairGuidance)
                     }
                     val search = if (admission == null) {
@@ -252,6 +254,7 @@ internal class FiniteNumericalCompanions private constructor(
     private fun numericalSearch(limits: TheoryParams, worker: PortfolioWorker,
         context: SourceProofContext, sharePoints: Boolean, gap: OptimalityGap?,
         guideCapacityClosures: Boolean, jointCapacityPoses: Boolean, automaticCapacity: Boolean,
+        exactCapacityClosure: Boolean,
         guidance: LinearRepairGuidance?): ResumableSearch =
         object : ResumableSearch {
             private var readVersion = 0L
@@ -267,7 +270,16 @@ internal class FiniteNumericalCompanions private constructor(
                 gap = gap, useSourceGap = false, capacityBranchGuidance = guideCapacityClosures,
                 proofLearning = frontierProofLearning, frontierBranching = frontierBranching,
                 shareCapacityTopology = jointCapacityPoses,
-                automaticCapacityColumns = model.numIntVars.takeIf { automaticCapacity })
+                automaticCapacityColumns = model.numIntVars.takeIf { automaticCapacity },
+                capacityReceipt = if (exactCapacityClosure) { sample ->
+                    incumbents.exchange.current()?.takeIf {
+                        it.assignment === sample && it.version == readVersion
+                    }?.let { it.version to it.objective }
+                } else null,
+                onExactCapacityUse = { version ->
+                    worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_IMPORTED, version)
+                    worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, version)
+                })
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null

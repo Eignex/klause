@@ -55,6 +55,56 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     )
 
     @Test
+    fun `a checked approximate receipt should publish a grouped unloaded closure`() {
+        val firstFlow = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
+        val secondFlow = SourceCoordinate(SourceCoordinate.Kind.Real, 2)
+        val thirdFlow = SourceCoordinate(SourceCoordinate.Kind.Real, 3)
+        val fourthFlow = SourceCoordinate(SourceCoordinate.Kind.Real, 4)
+        val parameter = SourceCoordinate(SourceCoordinate.Kind.Real, 5)
+        val other = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
+        val five = BigFraction.ofLong(5L)
+        val seven = BigFraction.ofLong(7L)
+        val one = BigFraction.ONE
+        val zero = BigFraction.ZERO
+        val flowGroups = mapOf(integer to listOf(firstFlow, secondFlow), other to listOf(thirdFlow, fourthFlow))
+        val objective = mapOf(real to one.negated(), integer to five, other to seven, parameter to one)
+        val premises = buildMap {
+            for ((activation, flows) in flowGroups) {
+                val lower = SourceInequality(mapOf(activation to one.negated()), zero)
+                put("binary lower/${activation.id}", SourcePremise(lower))
+                put("binary upper/${activation.id}", SourcePremise(SourceInequality(mapOf(activation to one), one)))
+                for (flow in flows) {
+                    put("flow lower/${flow.id}", SourcePremise(SourceInequality(mapOf(flow to one.negated()), zero)))
+                    val capacity = SourceInequality(mapOf(flow to one, activation to one.negated()), zero)
+                    put("flow cap/${flow.id}", SourcePremise(capacity))
+                }
+            }
+            put("parameter lower", SourcePremise(SourceInequality(mapOf(parameter to one.negated()), zero)))
+            put("parameter upper", SourcePremise(SourceInequality(mapOf(parameter to one), BigFraction.ofLong(2L))))
+            put("objective lower", SourcePremise(SourceInequality(objective, zero)))
+            put("objective upper", SourcePremise(SourceInequality(objective.mapValues { it.value.negated() }, zero)))
+        }
+        val coordinates = (objective.keys + flowGroups.values.flatten()).toSet()
+        val source = SourceProofContext(scope, coordinates, premises, mapOf(real to one))
+        val cutoff = assertNotNull(BigFraction.ofDouble(13.500000000000002))
+        val received = Sample(booleanArrayOf(), longArrayOf(1L, 1L),
+            doubleArrayOf(cutoff.toDouble(), 0.0, 0.0, 0.0, 0.0, 1.5))
+        val originalChecks = mutableListOf<BigFraction>()
+        val published = mutableListOf<BigFraction>()
+
+        LinearAuthorityInvocation(source, TheoryParams(), external = { received },
+            incumbentCompletionCheck = { _, value, _ -> originalChecks.add(value) },
+            capacityReceipt = { if (it === received) 1L to cutoff else null }).use { invocation ->
+            invocation.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) { candidate, value ->
+                if (candidate.exactCapacityClosureWitness) published += value
+            }
+        }
+
+        assertEquals(listOf(five + seven, zero), originalChecks)
+        assertEquals(listOf(zero), published)
+    }
+
+    @Test
     fun `ordinary linear optimization should cross the former cumulative defaults`() {
         val source = SourceProofContext(scope, setOf(bool, real), mapOf(
             "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
