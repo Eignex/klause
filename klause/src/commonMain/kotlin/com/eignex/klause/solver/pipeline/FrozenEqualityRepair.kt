@@ -22,6 +22,7 @@ internal fun repairFrozenEqualities(
     funding: SourceLpFunding,
     control: ExecutionControl,
     observe: (String, Long) -> Unit,
+    interval: Boolean = false,
 ): Sample? {
     val real = requireNotNull(sample.exactReals).toMutableList()
     if (control() || !funding.reserveAllocation(512L + 128L * real.size + 256L * source.premiseCount)) return null
@@ -107,18 +108,120 @@ internal fun repairFrozenEqualities(
         observe(if (reduction.inconsistent) "ActiveEqualityInconsistent" else "ActiveEqualityUnavailable", 1L)
         return null
     }
+    val freeDimension = unresolved.size - reduction.pivots.size
+    observe("ActiveEqualityFreeDimension", freeDimension.toLong())
+    val parameter = if (interval && freeDimension == 1) {
+        val pivots = reduction.pivots.toSet()
+        unresolved[unresolved.indices.single { it !in pivots }]
+    } else null
+    val preferred = parameter?.let(real::get)
+    val slope = parameter?.let { id ->
+        if (!funding.reserveAllocation(64L * real.size)) return null
+        real[id] = BigFraction.ZERO
+        MutableList(real.size) { column -> if (column == id) BigFraction.ONE else BigFraction.ZERO }
+    }
     for (index in reduction.rows.indices.reversed()) {
         if (control()) return null
         val row = reduction.rows[index]
         var rhs = BigFraction.of(reduction.rhs[index], BIG_ONE)
+        var derivative = BigFraction.ZERO
         for (entry in 1 until row.index.size) {
             if (control()) return null
             control.charge(8L)
-            rhs -= BigFraction.of(row.value[entry], BIG_ONE) * real[unresolved[row.index[entry]]]
+            val realId = unresolved[row.index[entry]]
+            val coefficient = BigFraction.of(row.value[entry], BIG_ONE)
+            rhs -= coefficient * real[realId]
+            if (slope != null) {
+                control.charge(8L)
+                derivative -= coefficient * slope[realId]
+            }
         }
-        real[unresolved[reduction.pivots[index]]] = rhs * BigFraction.of(row.value[0], BIG_ONE).reciprocal()
+        val realId = unresolved[reduction.pivots[index]]
+        val inverse = BigFraction.of(row.value[0], BIG_ONE).reciprocal()
+        real[realId] = rhs * inverse
+        if (slope != null) slope[realId] = derivative * inverse
+    }
+    if (slope != null) {
+        val value = chooseFrozenParameter(source, sample, real, slope, requireNotNull(preferred), control, observe)
+            ?: return null
+        for (index in real.indices) {
+            if (control()) return null
+            control.charge(4L)
+            real[index] += value * slope[index]
+        }
     }
     val approx = DoubleArray(real.size) { real[it].toDouble() }
     if (control() || approx.any { !it.isFinite() }) return null
     return sample.copy(reals = approx, exactReals = real)
+}
+
+private fun chooseFrozenParameter(
+    source: SourceProofContext,
+    sample: Sample,
+    constant: List<BigFraction>,
+    slope: List<BigFraction>,
+    preferred: BigFraction,
+    control: ExecutionControl,
+    observe: (String, Long) -> Unit,
+): BigFraction? {
+    if (source.scope.condition.coordinateRestrictionCount != 0L || source.scope.condition.hasIntegerRows) return null
+    var lower: BigFraction? = null
+    var upper: BigFraction? = null
+    for (premise in source.premises.values) {
+        if (control()) return null
+        if (premise.guards.any { (id, value) -> sample.boolValue(id) != value } ||
+            premise.integerPins.any { (coordinate, value) ->
+                BigFraction.of(sample.exactIntValue(coordinate.id), BIG_ONE) != value
+            }
+        ) continue
+        val row = premise.inequality
+        if (row.strict) return null
+        var available = row.rhs
+        var derivative = BigFraction.ZERO
+        if (!row.forEachCoefficient { key, coefficient ->
+                if (control()) return@forEachCoefficient false
+                control.charge(12L)
+                val id = key.id
+                when (key.kind) {
+                    SourceCoordinate.Kind.Boolean -> if (sample.boolValue(id)) available -= coefficient
+                    SourceCoordinate.Kind.Integer -> available -= coefficient *
+                        BigFraction.of(sample.exactIntValue(id), BIG_ONE)
+                    SourceCoordinate.Kind.Real -> {
+                        available -= coefficient * constant[id]
+                        derivative += coefficient * slope[id]
+                    }
+                }
+                true
+            }
+        ) return null
+        if (derivative.isZero) {
+            if (available < BigFraction.ZERO) {
+                observe("ActiveEqualityIntervalConstantConflict", 1L)
+                return null
+            }
+        } else {
+            val bound = available * derivative.reciprocal()
+            if (derivative > BigFraction.ZERO) {
+                if (upper?.let { bound < it } != false) upper = bound
+            } else if (lower?.let { bound > it } != false) lower = bound
+        }
+    }
+    if (lower != null && upper != null && lower > upper) {
+        observe("ActiveEqualityIntervalEmpty", 1L)
+        return null
+    }
+    observe("ActiveEqualityIntervalReady", 1L)
+    var preferredValue = preferred
+    if (lower != null && preferredValue < lower) preferredValue = lower
+    if (upper != null && preferredValue > upper) preferredValue = upper
+    var direction = BigFraction.ZERO
+    for ((coordinate, coefficient) in source.objective) {
+        if (control()) return null
+        if (coordinate.kind == SourceCoordinate.Kind.Real) direction += coefficient * slope[coordinate.id]
+    }
+    return when {
+        direction > BigFraction.ZERO -> lower ?: preferredValue
+        direction < BigFraction.ZERO -> upper ?: preferredValue
+        else -> preferredValue
+    }
 }

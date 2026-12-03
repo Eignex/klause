@@ -54,8 +54,9 @@ private object SparseClosureReplaySuite : BenchSuite {
     override fun describe() = BenchDescriptor("sparse-closure-replay", "Exact verification of a frozen working frame")
 
     override fun plan(request: BenchRequest): List<BenchCase> {
-        require(request.parameters.keys == setOf("cases", "recourse"))
+        require(request.parameters.keys == setOf("cases", "recourse", "interval"))
         val recourse = request.parameters.getValue("recourse").toBooleanStrict()
+        val interval = request.parameters.getValue("interval").toBooleanStrict()
         val cases = BenchProtocol.json.decodeFromString<List<BenchCase>>(request.parameters.getValue("cases"))
         require(cases.size in 1..4 && cases.map { it.id }.distinct().size == cases.size)
         return cases.map { case ->
@@ -63,7 +64,7 @@ private object SparseClosureReplaySuite : BenchSuite {
             require(source.root == BenchInputRoot.CORPUS && source.role == "model" && source.sha256 != null)
             require(case.parameters.keys == setOf("frame", "frame-sha256", "plain-sha256"))
             require(case.attributes.getValue("suite") == "miplib3" && case.attributes.getValue("problem") == "modglob")
-            case.copy(parameters = case.parameters + ("recourse" to recourse.toString()),
+            case.copy(parameters = case.parameters + mapOf("recourse" to recourse.toString(), "interval" to interval.toString()),
                 resources = BenchResources(1, 4096, 90))
         }
     }
@@ -106,7 +107,8 @@ private object SparseClosureReplaySuite : BenchSuite {
         }.invoke(null, original, NumericalResidualProfile.call(preparation, "getSourceMapping"))
         val replay = Class.forName(PIPELINE + "SparseClosureReplayKt").methods.single { it.name == "replaySparseClosure" }
         val output = replay.invoke(null, working, frame, checker,
-            case.parameters.getValue("recourse").toBooleanStrict(), stop) as JsonObject
+            case.parameters.getValue("recourse").toBooleanStrict(),
+            case.parameters.getValue("interval").toBooleanStrict(), stop) as JsonObject
         val details = buildJsonObject {
             put("sourceSha256", sourceHash)
             put("frameSha256", frameHash)
