@@ -1876,8 +1876,9 @@ internal class ResumableMinimize(
         }
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
-            val ordered = lpHints?.orderAlternatives(variable, alternatives, params.cancellation, session.decisionLevel + 1)
-                ?: alternatives
+            val ordered = lpHints?.orderAlternatives(
+                variable, alternatives, params.cancellation, session.decisionLevel + 1,
+            ) ?: alternatives
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first

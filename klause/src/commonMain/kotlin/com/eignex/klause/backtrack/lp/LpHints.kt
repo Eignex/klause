@@ -152,7 +152,9 @@ internal class LpHints(
         val pointState = passiveState
         if (completion != null && point != null && pointState != null && passivePointCurrent()) {
             // The exact owner can replace rows even when projection of the replacement declines.
-            if (liveOwner != null && pointState.baseModel === liveOwner.baseModel && pointState.rows === liveOwner.rows) {
+            if (liveOwner != null && pointState.baseModel === liveOwner.baseModel &&
+                pointState.rows === liveOwner.rows
+            ) {
                 completion.recordObjective(LpChildCompletionOrder.Scope(point, pointState, cutoff))
             } else {
                 clearPassivePoint()
