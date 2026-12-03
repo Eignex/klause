@@ -266,9 +266,11 @@ class LpHintsTest {
         val proposal = VarRef.IntVar(1)
         val hints = LpHints(2, 0, directionalGains = true, separatedVariableGainsOnly = true)
         repeat(2) { sample ->
+            val fraction = if (sample == 0) 0.25 else 0.5
+            val parent = doubleArrayOf(2.25, 3.0 + fraction)
             for (variable in listOf(baseline, proposal)) {
                 hints.beginNode(0, 100.0)
-                hints.record(relaxation, doubleArrayOf(2.25, 3.25), DoubleArray(0))
+                hints.record(relaxation, parent, DoubleArray(0))
                 hints.recordObjective(relaxation, 10.0)
                 hints.branch(variable)
                 val split = if (variable == baseline) 2L else 3L
@@ -276,10 +278,12 @@ class LpHintsTest {
                     hints.commit(if (up) SearchDecision.IntAtLeast(variable.varId, split + 1L)
                     else SearchDecision.IntAtMost(variable.varId, split), 1)
                     hints.beginNode(1, 100.0)
-                    val child = doubleArrayOf(2.25, 3.25)
+                    val child = parent.copyOf()
                     child[variable.varId] = if (up) split + 1.0 else split.toDouble()
                     hints.record(relaxation, child, DoubleArray(0))
-                    val gain = if (variable == baseline) 2.0 + sample else 2.8
+                    val movement = if (up) 1.0 - fraction else fraction
+                    val trainingMovement = if (up) 0.75 else 0.25
+                    val gain = if (variable == baseline) 2.0 + sample else 2.8 * movement / trainingMovement
                     hints.recordObjective(relaxation, 10.0 + gain)
                 }
             }

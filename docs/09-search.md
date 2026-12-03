@@ -416,9 +416,13 @@ Index growth, visits and reclamation charge the LP allowance. Reset invalidates 
 active visit, and equal scores retain Boolean-before-integer, ascending-ID precedence.
 On discrete working models the default finite LP portfolio worker accepts a variable
 replacement when the proposal's conservative geometric gain exceeds the upper
-geometric gain from the ordinary variable's recent samples. A relative tolerance
-keeps close scores in ordinary order. Automatic variable advice retains ordinary
-child order.
+geometric gain from the ordinary variable's recent samples. For each direction,
+the proposal uses at most the larger of its two observed movements from the parent
+LP point to the split. The ordinary reference uses at least the smaller of its
+two observed movements. The comparison therefore requires evidence for a larger
+proposal gain even when the current fractional point is outside the sampled movement
+range. A relative tolerance keeps close scores in ordinary order. Automatic variable
+advice retains ordinary child order.
 
 The same recent directional estimates can order the selected variable's two
 existing adjacent alternatives. It visits the lower predicted gain first to seek

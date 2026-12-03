@@ -25,7 +25,7 @@ internal class LpHints(
     private val separatedVariableGainsOnly: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
-    private val history = LpDirectionalHistory(observe, charge = charge)
+    private val history = LpDirectionalHistory(observe, charge = charge, boundMovement = separatedVariableGainsOnly)
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect && !separatedVariableGainsOnly) LpPassiveValueChoice(applyAdvice, observe, charge)
     else null

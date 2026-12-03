@@ -11,6 +11,27 @@ import kotlin.test.assertTrue
 
 class LpDirectionalHistoryTest {
     @Test
+    fun `automatic estimates limit movements outside the sampled interval`() {
+        val history = LpDirectionalHistory({}, boundMovement = true)
+        val variable = VarRef.Bool(0)
+        for (movement in listOf(0.25, 0.5)) {
+            for (up in listOf(false, true)) {
+                history.beginNode(0)
+                history.record(0.0)
+                history.branch(variable, if (up) 1.0 - movement else movement)
+                history.commit(SearchDecision.Bool(if (up) 0 else 1), 1)
+                history.beginNode(1)
+                history.record(8.0 * movement)
+            }
+        }
+
+        assertEquals(8.0 * sqrt(0.50 * 0.125), history.score(variable, 0.875), 1e-9)
+        assertEquals(8.0 * sqrt(0.875 * 0.25), history.upperEstimate(variable, 0.875), 1e-9)
+        assertEquals(4.0, history.score(variable, 0.5), 1e-9)
+        assertEquals(4.0, history.upperEstimate(variable, 0.5), 1e-9)
+    }
+
+    @Test
     fun `candidate visits include each mature positive variable once`() {
         val history = LpDirectionalHistory({})
         val variables = (0 until 20).map { VarRef.Bool(it) }

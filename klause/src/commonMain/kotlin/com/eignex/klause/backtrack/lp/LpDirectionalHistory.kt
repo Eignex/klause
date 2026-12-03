@@ -10,11 +10,14 @@ internal class LpDirectionalHistory(
     private val observe: (String) -> Unit,
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
+    private val boundMovement: Boolean = false,
 ) {
     private class Direction {
         var count = 0
         var latest = 0.0
         var previous = 0.0
+        var latestDistance = 0.0
+        var previousDistance = 0.0
         var stamp = 0L
         var previousStamp = 0L
 
@@ -96,6 +99,11 @@ internal class LpDirectionalHistory(
         direction.previous = direction.latest
         direction.previousStamp = direction.stamp
         direction.latest = normalized
+        if (boundMovement) {
+            charge(2L)
+            direction.previousDistance = direction.latestDistance
+            direction.latestDistance = child.distance
+        }
         direction.count = minOf(direction.count + 1, RELIABILITY)
         direction.stamp = stamp
         observed = true
@@ -236,26 +244,38 @@ internal class LpDirectionalHistory(
     fun score(variable: VarRef, value: Double): Double = estimate(variable, value)
         .takeIf { it > 0.0 } ?: Double.NaN
 
-    fun estimate(variable: VarRef, value: Double): Double {
-        val history = reliable(variable, value) ?: return Double.NaN
-        return projectedScore(value, history.down.gain, history.up.gain)
-    }
+    fun estimate(variable: VarRef, value: Double): Double = projectedScore(variable, value, upper = false)
 
-    fun upperEstimate(variable: VarRef, value: Double): Double {
-        val history = reliable(variable, value) ?: return Double.NaN
-        return projectedScore(value, maxOf(history.down.latest, history.down.previous),
-            maxOf(history.up.latest, history.up.previous))
-    }
+    fun upperEstimate(variable: VarRef, value: Double): Double = projectedScore(variable, value, upper = true)
 
-    private fun projectedScore(value: Double, downGain: Double, upGain: Double): Double {
+    private fun projectedScore(variable: VarRef, value: Double, upper: Boolean): Double {
+        val history = reliable(variable, value) ?: return Double.NaN
+        val downGain = if (upper) maxOf(history.down.latest, history.down.previous) else history.down.gain
+        val upGain = if (upper) maxOf(history.up.latest, history.up.previous) else history.up.gain
         if (downGain == 0.0 || upGain == 0.0) return 0.0
+
         charge(2L)
         val fraction = value - floor(value)
-        val downRoot = sqrt(downGain) * sqrt(fraction)
-        val upRoot = sqrt(upGain) * sqrt(1.0 - fraction)
+        val complement = 1.0 - fraction
+        var downDistance = fraction
+        var upDistance = complement
+        if (boundMovement) {
+            charge(4L)
+            downDistance = boundedMovement(history.down, fraction, upper)
+            upDistance = boundedMovement(history.up, complement, upper)
+            if (downDistance != fraction || upDistance != complement) {
+                observe(if (upper) "PASSIVE_VARIABLE_REFERENCE_MOVEMENT_LIMITED" else "PASSIVE_VARIABLE_PROPOSAL_MOVEMENT_LIMITED")
+            }
+        }
+        val downRoot = sqrt(downGain) * sqrt(downDistance)
+        val upRoot = sqrt(upGain) * sqrt(upDistance)
         val score = downRoot * upRoot
         return score.takeIf { it.isFinite() && it > 0.0 } ?: Double.NaN
     }
+
+    private fun boundedMovement(direction: Direction, distance: Double, upper: Boolean): Double =
+        if (upper) maxOf(distance, minOf(direction.latestDistance, direction.previousDistance))
+        else minOf(distance, maxOf(direction.latestDistance, direction.previousDistance))
 
     fun preferGainDirection(variable: VarRef, value: Double, cutoff: Double = Double.POSITIVE_INFINITY): Boolean? {
         val history = reliable(variable, value) ?: return null
