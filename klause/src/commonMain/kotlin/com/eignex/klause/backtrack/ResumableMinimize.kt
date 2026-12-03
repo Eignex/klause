@@ -742,7 +742,8 @@ internal class ResumableMinimize(
                 pairedSiblingOrder = siblingOrder,
                 siblingTrace = params.onEvent?.takeIf { siblingOrder && !params.lpDirectionalGains }?.let { emit ->
                     LpSiblingDecisionTrace { emit(SearchEvent.FiniteSiblingTrace(it)) }
-                })
+                },
+                withholdFirstSiblingOrder = true)
         }
         lpEngine.lpHints = lpHints
         yield(Unit)

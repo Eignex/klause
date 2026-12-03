@@ -24,13 +24,16 @@ internal class LpHints(
     private val applyAdvice: Boolean = true,
     pairedSiblingOrder: Boolean = false,
     val siblingTrace: LpSiblingDecisionTrace? = null,
+    withholdFirstSiblingOrder: Boolean = false,
 ) : LpHintSink {
     private val pairSiblings = pairedSiblingOrder && !directionalGains
     private val collect = (directionalGains || pairSiblings) && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge, pairSiblings = pairSiblings)
     private val passiveChoice = if (collect && directionalGains) LpPassiveVariableChoice(applyAdvice, observe, charge)
     else null
-    private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge, pairSiblings) else null
+    private val passiveValues = if (collect) {
+        LpPassiveValueChoice(applyAdvice, observe, charge, pairSiblings, pairSiblings && withholdFirstSiblingOrder)
+    } else null
     private val passiveCollection = if (collect && directionalGains) LpPassiveCollection(observe, charge) else null
     private var passivePoint: LpRelaxation? = null
     private var passiveState: LpExactState? = null
@@ -172,8 +175,9 @@ internal class LpHints(
             charge(2L)
             passiveChoice.commit(decision) { !cancelled() && passivePointCurrent() }
         }
+        val childApplied = passiveValues?.nominationApplied == true
         val childChanged = passiveValues?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() } == true
-        if (childChanged) traceParent?.let { siblingTrace?.commit(it, decision, depth, applyAdvice) }
+        if (childChanged) traceParent?.let { siblingTrace?.commit(it, decision, depth, childApplied) }
         traceParent = null
         passiveCollection?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
         if (collect && scopeModel != null) {
@@ -182,7 +186,7 @@ internal class LpHints(
     }
 
     fun traceNomination(ordered: List<SearchDecision>, depth: Int) {
-        traceParent?.let { siblingTrace?.nominate(it, ordered, depth, applyAdvice) }
+        traceParent?.let { siblingTrace?.nominate(it, ordered, depth, passiveValues?.nominationApplied == true) }
     }
 
     fun directionalScore(variable: VarRef): Double {

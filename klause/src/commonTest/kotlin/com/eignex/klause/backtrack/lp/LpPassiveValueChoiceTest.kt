@@ -48,6 +48,39 @@ class LpPassiveValueChoiceTest {
     }
 
     @Test
+    fun `withholding the first live order leaves the next proposal active`() {
+        val variable = VarRef.IntVar(0)
+        val down = SearchDecision.IntAtMost(0, 2)
+        val up = SearchDecision.IntAtLeast(0, 3)
+        val ordinary = listOf(down, up)
+        val history = LpDirectionalHistory({})
+        history.beginNode(0)
+        history.record(10.0)
+        history.branch(variable, 2.75)
+        repeat(2) {
+            for ((decision, objective) in listOf(down to 13.0, up to 11.0)) {
+                history.commit(decision, 1)
+                history.beginNode(1)
+                history.record(objective)
+            }
+        }
+        val events = ArrayList<String>()
+        val choice = LpPassiveValueChoice(true, events::add, {}, withholdFirstOrder = true)
+        var freshnessChecks = 0
+
+        choice.select(variable, 2.75, ordinary, history, 7) { ++freshnessChecks < 3 }
+        val first = choice.select(variable, 2.75, ordinary, history, 8) { true }
+        choice.commit(first.first(), 8) { true }
+        val second = choice.select(variable, 2.75, ordinary, history, 9) { true }
+        choice.commit(second.first(), 9) { true }
+
+        assertEquals(ordinary, first)
+        assertEquals(ordinary.reversed(), second)
+        assertEquals(1, events.count { it == "PASSIVE_VALUE_COMMIT_WITHHELD_CHANGED" })
+        assertEquals(1, events.count { it == "PASSIVE_VALUE_COMMIT_CHANGED" })
+    }
+
+    @Test
     fun `unavailable or invalidated value advice cannot count a commitment`() {
         for (condition in listOf("missing", "aged", "selection", "charge", "stamp", "decision", "commit", "clear")) {
             val history = LpDirectionalHistory({}, maxAge = 4L)
