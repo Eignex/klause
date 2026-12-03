@@ -242,6 +242,22 @@ internal class LiveQfLraSystem(
         point?.getOrNull(it)?.signum()?.let { sign -> sign > 0 } == true
     } ?: (point != null)
 
+    fun observesFeasiblePointSegment(first: List<BigFraction>, second: List<BigFraction>, stop: ExecutionControl): Boolean? {
+        val state = lp.state ?: return null
+        if (state.conflict != null || first.size != pointColumns || second.size != pointColumns || stop()) return null
+        if (!hasPositiveMargin(first) || !hasPositiveMargin(second)) return null
+        val census = SmtPointSegmentCensus(first, second, stop)
+        for (column in first.indices) {
+            val holds = census.restrict(column, null, state.model.column(column).bounds)
+            if (holds != true) return holds
+        }
+        for ((term, column) in definitions) {
+            val holds = census.restrict(column, term, state.model.column(column).bounds)
+            if (holds != true) return holds
+        }
+        return true.takeUnless { stop() }
+    }
+
     fun acceptsPoint(point: List<BigFraction>, stop: ExecutionControl): Boolean {
         val state = lp.state ?: return false
         if (point.size != pointColumns || !hasPositiveMargin(point) || state.conflict != null || stop()) return false

@@ -221,6 +221,7 @@ class ExactLiraSearchComponent internal constructor(
     private var outcome: ComponentCheck? = null
     private var unconsumedLpPoint: List<BigFraction>? = null
     private var retainedLpPoint: List<BigFraction>? = null
+    private var earlierLpPoint: List<BigFraction>? = null
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
     private var sourceCheckedPoint: List<BigFraction>? = null
@@ -1043,6 +1044,7 @@ class ExactLiraSearchComponent internal constructor(
     }
     override fun retract(decisionLevel: Int) = lp.retract(decisionLevel)
     override fun onRestart(context: SearchContext) {
+        earlierLpPoint = null
         floatCandidate = null
         pointHintValues = null
         lp.onRestart(context)
@@ -1055,6 +1057,7 @@ class ExactLiraSearchComponent internal constructor(
         partialLinearSharedInputs.clear()
         partialLinearInputModel = null
         retainedLpPoint = null
+        earlierLpPoint = null
         sourceCheckedPoint = null
         sourceCheckedBooleans = null
         if (systemDelegate.isInitialized()) system.releasePoint()
@@ -1720,8 +1723,21 @@ class ExactLiraSearchComponent internal constructor(
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
+        val earlier = earlierLpPoint
+        val observesSegment = earlier != null && retained != null && deferPartialNumericalChecks &&
+            system.usesStrictMargin && lp.state?.conflict == null
+        val segmentStart = if (observesSegment) TimeSource.Monotonic.markNow() else null
+        val segment = if (observesSegment) {
+            system.observesFeasiblePointSegment(checkNotNull(retained), checkNotNull(earlier), ExecutionControl { operationStop() })
+        } else null
+        val segmentNs = segmentStart?.elapsedNow()?.inWholeNanoseconds
+        val solveStart = if (observesSegment) TimeSource.Monotonic.markNow() else null
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
             solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
+        }
+        if (solveStart != null) {
+            println("; POINT_SEGMENT feasible=$segment scanNs=$segmentNs lpNs=${solveStart.elapsedNow().inWholeNanoseconds} " +
+                "depth=${context.decisionLevel} point=${system.hasPositiveMargin(result?.exactPrimal)} verdict=${result?.verdict}")
         }
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
@@ -1768,7 +1784,13 @@ class ExactLiraSearchComponent internal constructor(
         }
         candidate = result.exactPrimal?.takeIf(system::hasPositiveMargin)
             ?.take(model.numRealVars + model.numIntVars)
-        if (candidate != null) retainedLpPoint = result.exactPrimal?.take(system.pointColumns)
+        if (candidate != null) {
+            val next = result.exactPrimal?.take(system.pointColumns)
+            if (deferPartialNumericalChecks && system.usesStrictMargin && next != retainedLpPoint) {
+                earlierLpPoint = retainedLpPoint
+            }
+            retainedLpPoint = next
+        }
         unconsumedLpPoint = candidate
         val marginConflict = system.usesStrictMargin && result.lowerBound?.let { it >= BigFraction.ZERO } == true
         if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
