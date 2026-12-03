@@ -480,6 +480,7 @@ internal class LpPropagator(
         token: ExecutionControl = cancellation,
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+        projectedRootPoint: ((List<BigFraction>) -> Boolean)? = null,
         coldRootTrace: LpColdRootTrace? = null,
     ): CertifiedLpResult? =
         solveOwned {
@@ -492,6 +493,7 @@ internal class LpPropagator(
                 observer = certificationObserver,
                 sparsePointRecovery = sparsePointRecovery,
                 claim = claim,
+                projectedRootPoint = projectedRootPoint,
                 coldRootTrace = coldRootTrace,
             ).also { solved = true }
         }

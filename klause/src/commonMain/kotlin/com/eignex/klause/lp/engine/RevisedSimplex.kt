@@ -1065,18 +1065,19 @@ internal class RevisedSimplex(
         basicValueCache.invalidate()
         if (model.exactState == null || token()) return null
         solveControl.stopToken = token
+        val preparationLimit = solveControl.effectiveWorkLimit
         return try {
             val imported = warm != null && tryWarmStart(warm)
             if (!imported) coldStart()
             var prepared = refactorize(if (imported) LpRefactorReason.WARM_START else LpRefactorReason.INITIAL)
             if (prepared == SimplexBasisRefactor.FAILED && imported && repairStop == null && !token() &&
-                (workLimit == 0L || work.ops < workLimit)
+                (preparationLimit == 0L || work.ops < preparationLimit)
             ) {
                 coldStart()
                 prepared = refactorize(LpRefactorReason.SINGULAR_RECOVERY)
             }
             if (prepared == SimplexBasisRefactor.FAILED || token() ||
-                (workLimit > 0L && work.ops > workLimit)
+                (preparationLimit > 0L && work.ops > preparationLimit)
             ) {
                 null
             } else {

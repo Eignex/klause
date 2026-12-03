@@ -60,6 +60,16 @@ opening preserves nonsingularity and the exact region. Repricing seats the other
 nonbasics on their available minimizing sides; unresolved dual infeasibility
 continues through primal repair.
 
+A cold pure-real feasibility query with a strict margin can project out rows
+whose implicit logical columns are unrestricted, continuous and unpriced, and
+whose row metadata is nonstrict. Each omitted logical can absorb its equation
+for any point in the retained structural coordinates. The full exact model
+checks a positive-margin point before the solver returns it. Restoring those
+logical columns as basic completes the compact basis with an identity block.
+The ordinary full owner prepares the expanded basis for subsequent bound
+changes. The caller funds projection, checking and preparation, with the full
+query available when the proposal declines.
+
 Primal feasibility repair minimizes the convex sum of basic-bound violations
 along an entering edge. It passes bound crossings while the directional slope
 remains negative, then pivots at the minimizing crossing or flips the entering

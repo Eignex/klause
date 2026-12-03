@@ -1739,11 +1739,12 @@ class ExactLiraSearchComponent internal constructor(
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
-        val rootTrace = beginColdRootTrace(completeTraversalObserved && context.decisionLevel == 0 &&
-            model.numIntVars == 0 && system.usesStrictMargin)
+        val projectedRoot = completeTraversalObserved && context.decisionLevel == 0 &&
+            model.numIntVars == 0 && system.usesStrictMargin
+        val rootTrace = beginColdRootTrace(projectedRoot)
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
             rootTrace.measure(LpColdRootStage.COMPLETE_QUERY) {
-                solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION, coldRootTrace = rootTrace)
+                solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION, projectedRoot, rootTrace)
             }
         }
         val firstRootResult = if (rootTrace != null) result else null
@@ -1837,8 +1838,9 @@ class ExactLiraSearchComponent internal constructor(
         return LpColdRootTrace()
     }
 
-    private fun solvePrimaryLp(claim: LpClaim, coldRootTrace: LpColdRootTrace? = null) =
-        lp.solve(sparsePointRecovery = true, claim = claim, coldRootTrace = coldRootTrace).also {
+    private fun solvePrimaryLp(claim: LpClaim, projectedRoot: Boolean = false, coldRootTrace: LpColdRootTrace? = null) =
+        lp.solve(sparsePointRecovery = true, claim = claim,
+            projectedRootPoint = if (projectedRoot) system::hasPositiveMargin else null, coldRootTrace = coldRootTrace).also {
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
 

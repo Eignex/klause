@@ -55,8 +55,9 @@ internal fun recoverExactPointWitness(
     request: LpRefinementRequest,
     cancellation: ExecutionControl,
     observer: LpCertificationObserver? = null,
+    pointCache: LpRefinementCache = request.pointCache,
 ): ExactPointRecovery {
-    val meter = RefinementMeter(request.effectiveLimits(), request.pointCache, cancellation, perAttempt = true)
+    val meter = RefinementMeter(request.effectiveLimits(), pointCache, cancellation, perAttempt = true)
     var witness: ExactLpWitness? = null
     var checks = 0
     var repairs = 0
