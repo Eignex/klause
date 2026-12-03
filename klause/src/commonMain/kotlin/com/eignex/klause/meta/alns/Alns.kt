@@ -438,21 +438,28 @@ internal class Alns(
             val work = slice / CONNECTED_SHARE + fractional / CONNECTED_SHARE
             connectedWorkRemainder = fractional % CONNECTED_SHARE
             if (work == 0L) return 0L
-            val started = TimeSource.Monotonic.markNow()
-            val step = repair.advance(params.assumptions, params.cancellation.shorten(1.0 / CONNECTED_SHARE), work) {
-                pooled.acquire(bestSample, params.cancellation)?.let { sample ->
-                    if (adopt(sample, publish = false)) onIncumbent?.invoke(result())
+            val stop = params.cancellation.shorten(1.0 / CONNECTED_SHARE)
+            var remaining = work
+            var charged = 0L
+            do {
+                val started = TimeSource.Monotonic.markNow()
+                val step = repair.advance(params.assumptions, stop, remaining) {
+                    pooled.acquire(bestSample, params.cancellation)?.let { sample ->
+                        if (adopt(sample, publish = false)) onIncumbent?.invoke(result())
+                    }
+                    bestSample
                 }
-                bestSample
-            }
-            telemetry.repairNanos += started.elapsedNow().inWholeNanoseconds
-            telemetry.repairCpNodes += step.nodes
-            if (params.cancellation.workScheduled()) telemetry.repairDebt = repair.debt
-            val charged = ceil(step.work * instructionsPerWork).toLong().coerceAtMost(instructions)
-            telemetry.outerAllowance += charged
-            if (step.sample != null && adopt(step.sample)) {
+                remaining -= step.work
+                val total = ceil((work - remaining) * instructionsPerWork).toLong().coerceAtMost(instructions)
+                telemetry.outerAllowance += total - charged
+                charged = total
+                telemetry.repairNanos += started.elapsedNow().inWholeNanoseconds
+                telemetry.repairCpNodes += step.nodes
+                if (params.cancellation.workScheduled()) telemetry.repairDebt = repair.debt
+                if (step.sample == null || !adopt(step.sample)) break
+                repair.onPublication(step)
                 onIncumbent?.invoke(result())
-            }
+            } while (step.widenAfterImprovement && remaining > 0L && !stop())
             return charged
         }
 
