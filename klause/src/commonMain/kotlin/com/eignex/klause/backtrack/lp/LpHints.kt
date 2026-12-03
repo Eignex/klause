@@ -30,6 +30,7 @@ internal class LpHints(
     private val history = LpDirectionalHistory(observe, charge = charge)
     private var tracedVariables = 0
     private var tracedCollections = 0
+    private var tracedReferenceDeclines = 0
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge,
         trace = traceVariable?.let { emit -> { baseline, proposal, stamp, decision ->
             if (tracedVariables < 16) {
@@ -263,6 +264,7 @@ internal class LpHints(
         if (!current()) return baseline.also { selected(null) }
         if (!reference.isFinite()) {
             observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
+            traceReferenceDecline(baseline, baselinePoint, available, downFirst)
             return baseline.also { selected(null) }
         }
         val minimumFirstGain = firstGainFloor(baseline, baselinePoint)
@@ -300,6 +302,23 @@ internal class LpHints(
         val supported = downFirst(variable.varId, floor(point).toLong())
         if (!supported) observe("PASSIVE_VARIABLE_SPLIT_UNAVAILABLE")
         return supported
+    }
+
+    private fun traceReferenceDecline(
+        baseline: VarRef,
+        point: Double,
+        available: (VarRef) -> Boolean,
+        downFirst: ((Int, Long) -> Boolean)?,
+    ) {
+        val trace = traceVariable ?: return
+        if (!automaticVariableOrder || !committedLpSplit || baseline !is VarRef.IntVar || downFirst == null) return
+        if (tracedReferenceDeclines >= MAX_TRACE_REFERENCE_DECLINES) return
+        tracedReferenceDeclines++
+        val detail = history.tracePartialReference(baseline, point, cutoff - scopeConstant.toDouble(),
+            candidatePoint = ::value, eligible = { candidate, split ->
+                available(candidate) && downFirst(candidate.varId, split)
+            })
+        trace("reference stamp=$solveStamp baseline=${baseline.varId} $detail")
     }
 
     private fun firstGainFloor(variable: VarRef, point: Double): Double =
@@ -551,6 +570,8 @@ internal class LpHints(
     }
 
     private companion object {
+        const val MAX_TRACE_REFERENCE_DECLINES = 1024
+
         const val RC_TOL = 1e-7
 
         const val RC_DECAY = 0.9

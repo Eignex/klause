@@ -35,6 +35,64 @@ class LpDirectionalHistoryTest {
     }
 
     @Test
+    fun `partial reference trace finds a stable replacement that covers the cutoff`() {
+        val history = LpDirectionalHistory({})
+        val ordinary = VarRef.IntVar(0)
+        val weakDeferred = VarRef.IntVar(1)
+        val strongDeferred = VarRef.IntVar(2)
+        for ((variable, deferred) in listOf(weakDeferred to 9.0, strongDeferred to 12.0)) {
+            repeat(2) {
+                samplePartialReference(history, variable, up = false, gain = 5.0)
+                samplePartialReference(history, variable, up = true, gain = deferred)
+            }
+        }
+        repeat(2) { samplePartialReference(history, ordinary, up = false, gain = 3.0) }
+        samplePartialReference(history, ordinary, up = true, gain = 1.0)
+        history.beginNode(0)
+        history.record(10.0)
+
+        val diagnosis = history.tracePartialReference(ordinary, 0.5, 20.0, { 0.5 }, { _, _ -> true })
+
+        assertEquals(
+            "partial gap=10.0 firstUpper=3.0 deferredSample=1.0 proposal=2 " +
+                "firstLower=5.0 candidateFirstUpper=5.0 deferredLower=12.0",
+            diagnosis,
+        )
+    }
+
+    @Test
+    fun `partial reference trace does not charge work`() {
+        var charges = 0L
+        val history = LpDirectionalHistory({}, charge = { charges += it })
+        val ordinary = VarRef.IntVar(0)
+        val proposal = VarRef.IntVar(1)
+        repeat(2) {
+            samplePartialReference(history, proposal, up = false, gain = 5.0)
+            samplePartialReference(history, proposal, up = true, gain = 12.0)
+            samplePartialReference(history, ordinary, up = false, gain = 3.0)
+        }
+        samplePartialReference(history, ordinary, up = true, gain = 1.0)
+        history.beginNode(0)
+        history.record(10.0)
+        val before = charges
+
+        history.tracePartialReference(ordinary, 0.5, 20.0, { 0.5 }, { _, _ -> true })
+
+        assertEquals(before, charges)
+    }
+
+    private fun samplePartialReference(history: LpDirectionalHistory, variable: VarRef.IntVar, up: Boolean, gain: Double) {
+        history.beginNode(0)
+        history.record(10.0)
+        history.branch(variable, 0.5)
+        val decision = if (up) SearchDecision.IntAtLeast(variable.varId, 1)
+        else SearchDecision.IntAtMost(variable.varId, 0)
+        history.commit(decision, 1)
+        history.beginNode(1)
+        history.record(10.0 + gain)
+    }
+
+    @Test
     fun `reset during a charged candidate visit stops the old traversal`() {
         for (reset in listOf(false, true)) {
             var visiting = false

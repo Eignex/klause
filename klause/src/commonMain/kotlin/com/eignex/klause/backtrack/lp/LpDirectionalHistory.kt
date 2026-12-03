@@ -249,6 +249,76 @@ internal class LpDirectionalHistory(
 
     fun traceGap(cutoff: Double): Double = cutoff - objective
 
+    fun tracePartialReference(
+        variable: VarRef.IntVar,
+        point: Double,
+        cutoff: Double,
+        candidatePoint: (VarRef.IntVar) -> Double,
+        eligible: (VarRef.IntVar, Long) -> Boolean,
+    ): String {
+        val gap = cutoff - objective
+        val fraction = point - floor(point)
+        if (!gap.isFinite() || gap <= 0.0 || !traceFractional(fraction)) return "invalid-frame"
+        val ordinary = gains[variable] ?: return "missing"
+        if (traceSampleCount(ordinary.down) < RELIABILITY) return "first-samples"
+        if (!ordinary.down.stable) return "first-unstable"
+        val firstUpper = maxOf(ordinary.down.latest, ordinary.down.previous) * fraction
+        if (firstUpper >= gap) return "first-cutoff"
+        val deferredSamples = traceSampleCount(ordinary.up)
+        if (deferredSamples == 0) return "deferred-empty"
+        if (deferredSamples != 1) return "deferred-pair"
+        val deferredSample = ordinary.up.latest * (1.0 - fraction)
+        val proposal = tracePartialProposal(variable, gap, firstUpper, candidatePoint, eligible)
+        return "partial gap=$gap firstUpper=$firstUpper deferredSample=$deferredSample proposal=$proposal"
+    }
+
+    private fun tracePartialProposal(
+        ordinary: VarRef.IntVar,
+        gap: Double,
+        firstUpper: Double,
+        point: (VarRef.IntVar) -> Double,
+        eligible: (VarRef.IntVar, Long) -> Boolean,
+    ): String {
+        val entries = candidates ?: return "none"
+        var best: VarRef.IntVar? = null
+        var bestFirst = firstUpper
+        var bestFirstUpper = Double.NaN
+        var bestDeferred = Double.NaN
+        for (index in 0 until candidateCount) {
+            val variable = entries[index] as? VarRef.IntVar ?: continue
+            if (variable == ordinary) continue
+            val value = point(variable)
+            val split = floor(value)
+            val fraction = value - split
+            if (!traceFractional(fraction)) continue
+            val history = checkNotNull(gains[variable])
+            if (traceSampleCount(history.down) < RELIABILITY || !history.down.stable ||
+                traceSampleCount(history.up) < RELIABILITY || !history.up.stable
+            ) continue
+            val first = history.down.gain * fraction
+            val firstLimit = maxOf(history.down.latest, history.down.previous) * fraction
+            val deferred = history.up.gain * (1.0 - fraction)
+            if (first - firstUpper <= first * 1e-9 || firstLimit >= gap || deferred < gap) continue
+            val previous = best
+            if (first < bestFirst || first == bestFirst && previous != null && previous.varId < variable.varId) continue
+            if (!eligible(variable, split.toLong())) continue
+            best = variable
+            bestFirst = first
+            bestFirstUpper = firstLimit
+            bestDeferred = deferred
+        }
+        return best?.let { "${it.varId} firstLower=$bestFirst candidateFirstUpper=$bestFirstUpper deferredLower=$bestDeferred" }
+            ?: "none"
+    }
+
+    private fun traceFractional(fraction: Double): Boolean = fraction > DISTANCE_TOL && fraction < 1.0 - DISTANCE_TOL
+
+    private fun traceSampleCount(direction: Direction): Int = when {
+        stamp - direction.stamp > maxAge -> 0
+        direction.count >= RELIABILITY && stamp - direction.previousStamp > maxAge -> 1
+        else -> direction.count
+    }
+
     fun estimate(variable: VarRef, value: Double): Double {
         val history = reliable(variable, value) ?: return Double.NaN
         return projectedScore(value, history.down.gain, history.up.gain)
