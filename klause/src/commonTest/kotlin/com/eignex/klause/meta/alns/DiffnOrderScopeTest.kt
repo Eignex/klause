@@ -105,10 +105,21 @@ class DiffnOrderScopeTest {
         )
     }
 
+    @Test
+    fun `a wider offer precedes a narrower fallback from a stronger anchor`() {
+        val scope = chainScopes(includeUnrelatedPair = true, strongUnrelatedPair = true).first()
+
+        assertEquals(
+            mapOf(4 to 30L, 5 to 46L, 10 to 0L, 11 to 0L, 16 to 14L, 17 to 14L, 22 to 2L, 23 to 2L),
+            scope.ints,
+        )
+    }
+
     private fun chainScopes(
         includeUnrelatedPair: Boolean,
         preferExpanded: Boolean = true,
         includeSecondLinkedRectangle: Boolean = false,
+        strongUnrelatedPair: Boolean = false,
         offered: (DiffnOrderScope.SpanTarget?) -> Unit = {},
     ): Sequence<Assumptions> {
         val edges = buildList {
@@ -123,12 +134,21 @@ class DiffnOrderScopeTest {
                 heightVars = intArrayOf(left + 18, right + 18),
             )
         }
-        val problem = Problem(0, 24, Array(24) { IntDomain(0, 50) }, pairs).bake()
+        val domains = Array(24) { i ->
+            if (strongUnrelatedPair && i in 16..17) IntDomain(14, 14) else IntDomain(0, 50)
+        }
+        val problem = Problem(0, 24, domains, pairs).bake()
         val geometry = longArrayOf(0, 6, 4, 8, 40, 42, 0, 0, 4, 2, 0, 0, 6, 6, 10, 1, 1, 1, 2, 2, 2, 2, 2, 2)
         if (includeSecondLinkedRectangle) {
             geometry[4] = 7L
             geometry[10] = 6L
             geometry[16] = 4L
+        }
+        if (strongUnrelatedPair) {
+            geometry[4] = 30L
+            geometry[5] = 46L
+            geometry[16] = 14L
+            geometry[17] = 14L
         }
         val center = Sample(booleanArrayOf(), geometry)
         return DiffnOrderScope.proposals(problem, LinearObjective(), center, preferExpanded, offered)

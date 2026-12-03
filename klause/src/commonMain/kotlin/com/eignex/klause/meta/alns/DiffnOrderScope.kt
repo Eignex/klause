@@ -70,6 +70,7 @@ internal object DiffnOrderScope {
     private data class Anchor(val axis: Int, val origin: Int, val incoming: Boolean, val pressure: Double)
     private data class LinkedComponent(val origins: Set<Int>, val primarySpan: Long)
     private data class Expansion(val block: Set<Int>, val span: Side, val target: SpanTarget, val nextOrigin: Int?)
+    private data class NarrowOffer(val axis: Int, val origins: Set<Int>)
 
     data class SpanTarget(val dimension: Int, val maximum: Long) {
         fun reachedBy(sample: Sample): Boolean = sample.intValue(dimension) <= maximum
@@ -146,6 +147,7 @@ internal object DiffnOrderScope {
             }
             val proposed = Array(2) { HashSet<Set<Int>>() }
             val expandedProposals = HashSet<Assumptions>()
+            val deferredNarrow = ArrayList<NarrowOffer>()
             while (anchors.isNotEmpty()) {
                 var best = 0
                 for (i in 1 until anchors.size) {
@@ -166,12 +168,16 @@ internal object DiffnOrderScope {
                 val expansion = widest[anchor.axis]?.let { largest ->
                     expand(problem, block, rectangles, graph[1 - anchor.axis], anchor.axis, largest, center)
                 }
-                val narrow = if (proposed[anchor.axis].add(block)) {
-                    scopePins(rectangles, block, anchor.axis, center, keepOrthogonal = true).takeUnless { it.isEmpty }
-                } else null
-                if (!preferExpanded && narrow != null) {
-                    offered(expansion?.target)
-                    yield(narrow)
+                if (proposed[anchor.axis].add(block)) {
+                    if (preferExpanded) {
+                        deferredNarrow.add(NarrowOffer(anchor.axis, block))
+                    } else {
+                        val narrow = scopePins(rectangles, block, anchor.axis, center, keepOrthogonal = true)
+                        if (!narrow.isEmpty) {
+                            offered(expansion?.target)
+                            yield(narrow)
+                        }
+                    }
                 }
                 if (expansion != null) {
                     if (preferExpanded && expansion.nextOrigin != null && expansion.block.size > block.size + 1) {
@@ -194,7 +200,10 @@ internal object DiffnOrderScope {
                         yield(scope)
                     }
                 }
-                if (preferExpanded && narrow != null) {
+            }
+            for ((axis, origins) in deferredNarrow) {
+                val narrow = scopePins(rectangles, origins, axis, center, keepOrthogonal = true)
+                if (!narrow.isEmpty) {
                     offered(null)
                     yield(narrow)
                 }
