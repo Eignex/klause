@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.RuntimeInitializedTest
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
@@ -344,14 +345,18 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     fun `a source with positive feasibility tolerance should skip frontier refutation learning`() {
         val semantics = SourceSemantics(SourceFormat.IR,
             feasibilityTolerance = SourceTolerance(SemanticRational.ONE)).resolve()
-        val source = SourceProofContext(scope, setOf(integer),
-            mapOf("lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE),
-                BigFraction.MINUS_ONE))), mapOf(integer to BigFraction.ONE), semantics = semantics)
+        val envelope = EffectiveSourceSemantics(semantics.declared,
+            semantics.effective.copy(feasibilityTolerance = SourceTolerance()), usesFeasibilityEnvelope = true)
+        for (interpretation in listOf(semantics, envelope)) {
+            val source = SourceProofContext(scope, setOf(integer),
+                mapOf("lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE),
+                    BigFraction.MINUS_ONE))), mapOf(integer to BigFraction.ONE), semantics = interpretation)
 
-        val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true,
-            proofLearning = SourceProofLearning.Automatic).use { it.run { _, _ -> } }
+            val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true,
+                proofLearning = SourceProofLearning.Automatic).use { it.run { _, _ -> } }
 
-        assertNull(assertNotNull(result.stats.smt.completeSearchStages)["numericalProofLearningWork"])
+            assertNull(assertNotNull(result.stats.smt.completeSearchStages)["numericalProofLearningWork"])
+        }
     }
 
     @Test
