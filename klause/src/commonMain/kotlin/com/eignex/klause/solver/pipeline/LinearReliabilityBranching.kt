@@ -655,6 +655,9 @@ internal class LinearReliabilityBranching(
                 record(prefix + "RationalCheckpointRestarts", reconstruction.verificationRestarts.toLong())
                 if (reconstruction.parentMatrixReused) record(prefix + "RationalCheckpointParentMatrixReused", 1L)
                 if (reconstruction.matrixScaleReused) record(prefix + "RationalCheckpointMatrixScaleReused", 1L)
+                if (reconstruction.wideProbeColumns > 0) {
+                    record(prefix + "RationalCheckpointWideProbeColumns", reconstruction.wideProbeColumns.toLong())
+                }
             }
         }
         metrics.decline?.let { record(prefix + "Declined" + it.name, 1L) }

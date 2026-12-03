@@ -96,6 +96,7 @@ internal data class ReconstructionMetrics(
     val basisDualRejection: ReconstructionDualRejection? = null,
     val parentMatrixReused: Boolean = false,
     val matrixScaleReused: Boolean = false,
+    val wideProbeColumns: Int = 0,
 )
 
 internal class ReconstructedCertificate(
@@ -136,6 +137,7 @@ internal class ReconstructionMeter(
     var basisDualRejection: ReconstructionDualRejection? = null
     var parentMatrixReused = false
     var matrixScaleReused = false
+    var wideProbeColumns = 0
     val spentWork: Long get() = work
     val spentAllocation: Long get() = allocation
 
@@ -246,6 +248,7 @@ internal class ReconstructionMeter(
         attempts, pointChecks, dualChecks, rayChecks, pointSuccesses, dualSuccesses, raySuccesses,
         vectorRestarts, verificationRestarts, work, allocation, maxBits, decline, phase, dualRejection, vectorRejection,
         entryRejection, basisRepair, basisWork, basisDualRejection, parentMatrixReused, matrixScaleReused,
+        wideProbeColumns,
     )
 
     fun basisLimits(): RationalBasisLimits = RationalBasisLimits(
@@ -305,6 +308,8 @@ internal class ProbeReconstructionMatrix {
         meter.admitRetainedBits(bits)
         return true
     }
+
+    fun coefficientsFitLong(matrix: List<List<Pair<Int, BigFraction>>>): Boolean = columns === matrix && bits <= 63
 
     fun remember(matrix: List<List<Pair<Int, BigFraction>>>, entryCount: Int, maximumBits: Int, exactScale: Long) {
         if (columns !== matrix) coefficientScale = null
@@ -385,6 +390,8 @@ internal class ReconstructionAuthority private constructor(
     }
 
     fun probeCoefficientScale(): BigInt = checkNotNull(probeMatrix).coefficientScale(matrix, meter)
+
+    fun probeCoefficientsFitLong(): Boolean = checkNotNull(probeMatrix).coefficientsFitLong(matrix)
 
     private fun admitMatrix(): List<List<Pair<Int, BigFraction>>> {
         val retained = source?.reconstructionColumns()

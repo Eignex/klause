@@ -7,9 +7,42 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ReconstructionAuthorityTest {
+    @Test
+    fun `a paid dual should price a fractional residual at the selected upper bound`() {
+        val model = LpBuilder().apply {
+            addRealVar(0.0, 4.0)
+            addRealRow(intArrayOf(0), doubleArrayOf(-0.125), Relation.LE, 0.0)
+        }.build(Sense.MINIMIZE)
+        val multiplier = listOf(BigFraction.ofLong(-1L))
+        val wide = ReconstructionAuthority(model, ReconstructionMeter(), ProbeReconstructionMatrix())
+        val narrow = ReconstructionAuthority(
+            model, ReconstructionMeter(ReconstructionLimits(maxBits = 127)), ProbeReconstructionMatrix(),
+        )
+
+        assertEquals(BigFraction.of(bigIntOf(-1L), bigIntOf(2L)), scaledProbeBound(narrow, multiplier))
+        assertEquals(scaledProbeBound(narrow, multiplier), scaledProbeBound(wide, multiplier))
+    }
+
+    @Test
+    fun `a paid dual should reject a fractional residual requiring an open side`() {
+        val model = LpBuilder().apply {
+            addRealVar(0.0, null)
+            addRealRow(intArrayOf(0), doubleArrayOf(-0.125), Relation.LE, 0.0)
+        }.build(Sense.MINIMIZE)
+        val meter = ReconstructionMeter()
+        val authority = ReconstructionAuthority(model, meter, ProbeReconstructionMatrix())
+
+        assertNull(scaledProbeBound(authority, listOf(BigFraction.ofLong(-1L))))
+        assertEquals(
+            ReconstructionDualRejection(0, true, BigFraction.of(bigIntOf(-1L), bigIntOf(8L))),
+            meter.dualRejection,
+        )
+    }
+
     @Test
     fun `a paid child should reuse the exact scale of retained coefficients`() {
         val source = assertNotNull(LpBuilder().apply {

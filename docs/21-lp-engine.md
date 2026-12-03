@@ -308,6 +308,8 @@ A changed matrix has a separate capture. A paid dual probe can also reuse the
 coefficient denominator scale if it fits a positive `Long`. Larger scales use
 arbitrary-precision construction. The probe checks the current multipliers and
 objective coefficients against the combined scale before pricing the child box.
+When the scale and its inputs fit in signed machine words, reduced-cost column
+sums use checked wide integers. Overflow or larger inputs use arbitrary precision.
 
 ### Safe objective bounds
 
