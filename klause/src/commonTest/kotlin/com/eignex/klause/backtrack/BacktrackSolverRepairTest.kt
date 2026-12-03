@@ -13,6 +13,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.LpQueryRoute
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -32,6 +33,26 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BacktrackSolverRepairTest {
+    @Test
+    fun `a yielding repair should retain unfinished search after a checked improvement`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray()).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L))
+        val params = BacktrackParams(valueSelector = IndomainMax, lpConfig = LpConfig.OFF)
+        val stop = ExecutionControl.Never
+
+        BacktrackSolver(problem).openRepair(objective, params, deferredPreparation = true,
+            yieldOnIncumbent = { true }).use { repair ->
+            assertTrue(repair.prepare(stop, 10_000L))
+            assertTrue(repair.beginExact(Assumptions.None, 100L, BigFraction.ofLong(4L), stop))
+
+            val first = repair.runSlice(stop, Long.MAX_VALUE, 10_000L)
+            val next = repair.runSlice(stop, Long.MAX_VALUE, 10_000L)
+
+            assertEquals(3L, assertNotNull(first.sample).intValue(0))
+            assertEquals(2L, assertNotNull(next.sample).intValue(0))
+        }
+    }
+
     @Test
     fun `deferred repair should reserve part of a bounded LP first slice for CP`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(
