@@ -364,7 +364,10 @@ internal class LinearAuthorityTraversal(
         val value = coverage.value ?: return
         val checkedValue = ((rootBound?.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
         if (checkedValue != null && if (minimizes) value <= checkedValue else value >= checkedValue) return
-        checked(SourceClaim.Bound(value), coverage.proof)?.let { rootBound = it }
+        checked(SourceClaim.Bound(value), coverage.proof)?.let {
+            rootBound = it
+            if (coverage.usesPaidBound) observe("numericalReliabilityPaidCoverageRootBound")
+        }
     }
 
     fun gapBound(): SourceEvidence? {
@@ -820,6 +823,8 @@ internal class LinearAuthorityTraversal(
                     traceScopedBranch("PaidCoverage$mode", selected.first)
                     observe("numericalReliabilityPaidCoverage$mode")
                     if (applied) {
+                        split.below.paidBound = paidCoverage.first
+                        split.above.paidBound = paidCoverage.second
                         split.below.partialBound = paidCoverage.first
                         split.above.partialBound = paidCoverage.second
                     }
@@ -921,6 +926,7 @@ internal class LinearAuthorityTraversal(
         pending--
         observe("numericalIncumbentBoundClosures")
         observe("numericalClosedLeaves")
+        if (bound === current.paidBound) observe("numericalReliabilityPaidCoverageCutoff")
         return true
     }
 
@@ -1044,6 +1050,7 @@ private class CoverageNode(val condition: SourceCondition) {
     var canPreferCapacityClosure = false
     var capacityClosures = 0
     var partialBound: SourceEvidence? = null
+    var paidBound: SourceEvidence? = null
     var partialCutFamilies: Set<CutFamily> = emptySet()
     var coveredCutFamilies: Set<CutFamily> = emptySet()
 
@@ -1054,17 +1061,20 @@ private class CoverageNode(val condition: SourceCondition) {
         else -> emptySet()
     }
 
-    fun boundCoverage(inherited: SourceEvidence?, minimizes: Boolean, cancellation: ExecutionControl): BoundCoverage? {
+    fun boundCoverage(
+        inherited: SourceEvidence?, minimizes: Boolean, cancellation: ExecutionControl, inheritedPaid: Boolean = false,
+    ): BoundCoverage? {
         if (cancellation()) return null
         fun value(evidence: SourceEvidence): BigFraction =
             ((evidence.claim as SourceClaim.Bound).value as SourceValue.Rational).value
         val bound = listOfNotNull(inherited, coveredBound, result?.bound, partialBound).reduceOrNull { left, right ->
             if (if (minimizes) value(left) >= value(right) else value(left) <= value(right)) left else right
         }
+        val usesPaidBound = bound != null && (bound === paidBound || (bound === inherited && inheritedPaid))
         val children = split
         if (children != null) {
-            val below = children.below.boundCoverage(bound, minimizes, cancellation) ?: return null
-            val above = children.above.boundCoverage(bound, minimizes, cancellation) ?: return null
+            val below = children.below.boundCoverage(bound, minimizes, cancellation, usesPaidBound) ?: return null
+            val above = children.above.boundCoverage(bound, minimizes, cancellation, usesPaidBound) ?: return null
             val selected = listOfNotNull(below.value, above.value).reduceOrNull { left, right ->
                 if (if (minimizes) left <= right else left >= right) left else right
             }
@@ -1074,11 +1084,11 @@ private class CoverageNode(val condition: SourceCondition) {
                     children.threshold, below.proof, above.proof)
                 is CoverageSplit.Aggregate -> SourceIntegerAggregateSplit(children.row, below.proof, above.proof)
             }
-            return BoundCoverage(selected, proof)
+            return BoundCoverage(selected, proof, below.usesPaidBound || above.usesPaidBound)
         }
         val terminal = result?.evidence
         if (terminal?.claim == SourceClaim.Refutation) return BoundCoverage(null, terminal.derivation)
-        return bound?.let { BoundCoverage(value(it), it.derivation) }
+        return bound?.let { BoundCoverage(value(it), it.derivation, usesPaidBound) }
     }
 
     fun completedLeaves(): List<LinearAuthorityResult>? {
@@ -1115,7 +1125,7 @@ private class CoverageNode(val condition: SourceCondition) {
     }
 }
 
-private class BoundCoverage(val value: BigFraction?, val proof: SourceDerivation)
+private class BoundCoverage(val value: BigFraction?, val proof: SourceDerivation, val usesPaidBound: Boolean = false)
 
 private sealed class CoverageSplit(below: SourceCondition, above: SourceCondition) {
     val below = CoverageNode(below)
