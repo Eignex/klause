@@ -421,8 +421,11 @@ the proposal uses at most the larger of its two observed movements from the pare
 LP point to the split. The ordinary reference uses at least the smaller of its
 two observed movements. The comparison therefore requires evidence for a larger
 proposal gain even when the current fractional point is outside the sampled movement
-range. A relative tolerance keeps close scores in ordinary order. Automatic variable
-advice retains ordinary child order.
+range. A relative tolerance keeps close scores in ordinary order. With a finite
+incumbent gap, a replacement must also preserve the number of split directions
+whose conservative gain estimates reach the gap. These estimates guide selection
+and carry no pruning authority. Automatic variable advice retains ordinary child
+order.
 
 The same recent directional estimates can order the selected variable's two
 existing adjacent alternatives. It visits the lower predicted gain first to seek

@@ -277,6 +277,17 @@ internal class LpDirectionalHistory(
         if (upper) maxOf(distance, minOf(direction.latestDistance, direction.previousDistance))
         else minOf(distance, maxOf(direction.latestDistance, direction.previousDistance))
 
+    fun cutoffGap(cutoff: Double): Double = cutoff - objective
+
+    fun predictedCutoffCoverage(variable: VarRef, value: Double, gap: Double): Int {
+        val history = reliable(variable, value) ?: return 0
+        charge(6L)
+        val fraction = value - floor(value)
+        val down = history.down.gain * boundedMovement(history.down, fraction, upper = false)
+        val up = history.up.gain * boundedMovement(history.up, 1.0 - fraction, upper = false)
+        return (if (down >= gap) 1 else 0) + (if (up >= gap) 1 else 0)
+    }
+
     fun preferGainDirection(variable: VarRef, value: Double, cutoff: Double = Double.POSITIVE_INFINITY): Boolean? {
         val history = reliable(variable, value) ?: return null
         val fraction = value - floor(value)

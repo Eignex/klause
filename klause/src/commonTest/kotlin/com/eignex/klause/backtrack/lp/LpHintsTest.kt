@@ -299,6 +299,46 @@ class LpHintsTest {
     }
 
     @Test
+    fun `automatic variable advice preserves predicted cutoff coverage`() {
+        val builder = LpBuilder()
+        repeat(2) { builder.addVar(0, 10, cost = 1L) }
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0, 1),
+            booleanArrayOf(false, false), 0L, intArrayOf(0, 1), IntArray(0))
+        val baseline = VarRef.IntVar(0)
+        val proposal = VarRef.IntVar(1)
+        val parent = doubleArrayOf(2.5, 3.5)
+        val dual = DoubleArray(0)
+
+        for ((cutoff, expected) in listOf(15.0 to proposal, 17.0 to baseline)) {
+            val hints = LpHints(2, 0, directionalGains = true, separatedVariableGainsOnly = true)
+            for ((variable, gains) in listOf(baseline to (1.0 to 8.0), proposal to (4.0 to 6.0))) {
+                hints.beginNode(0, cutoff)
+                hints.record(relaxation, parent, dual)
+                hints.recordObjective(relaxation, 10.0)
+                hints.branch(variable)
+                val split = if (variable == baseline) 2L else 3L
+                repeat(2) {
+                    for ((up, gain) in listOf(false to gains.first, true to gains.second)) {
+                        hints.commit(if (up) SearchDecision.IntAtLeast(variable.varId, split + 1L)
+                            else SearchDecision.IntAtMost(variable.varId, split), 1)
+                        hints.beginNode(1, cutoff)
+                        val child = parent.copyOf()
+                        child[variable.varId] = (if (up) split + 1L else split).toDouble()
+                        hints.record(relaxation, child, dual)
+                        hints.recordObjective(relaxation, 10.0 + gain)
+                    }
+                }
+            }
+            hints.beginNode(0, cutoff)
+            hints.record(relaxation, parent, dual)
+            hints.recordObjective(relaxation, 10.0)
+
+            assertEquals(expected, hints.pickVariable(baseline, 1e-9, { true }, { false }))
+        }
+    }
+
+    @Test
     fun `sparse candidate ties retain kind and variable order among available variables`() {
         val builder = LpBuilder()
         repeat(4) { builder.addVar(0, 1, cost = 1L) }
