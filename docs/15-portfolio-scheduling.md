@@ -88,6 +88,10 @@ session-ownership and objective-coordinate wrappers and charges auxiliary work t
 the containing ledger, including atomic overspend. Native instruction limits retain
 their own currency; [local search](12-local-search.md) owns the inspected operations.
 
+On the work schedule, a private rectangle repair charges atomic overspend when it
+occurs. A later offer that repays the debt charges only the rest of that offer.
+The adjustment uses the same work units as the containing scheduler.
+
 Clause-learning credit follows each search instance's cumulative counter. Opening a
 replacement handle or an independent one-shot search resets that counter's cursor;
 retained slices earn only new clauses. Root-fixing maxima and the best violation

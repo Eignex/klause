@@ -445,6 +445,7 @@ internal object PortfolioComposition {
         if (scenario.cores >= scenario.arms || !facts.offersAll(AlnsWorkerConfig.NEEDS)) return null
         val arm = RosterCandidate(ArmRole.NeighbourhoodImprovement) {
             AlnsWorkerConfig(nodeBudget = scenario.nodeBudget)
+                .withConnectedRepairLp(scenario.lpCeiling)
         }
         return RosterRank(listOf(arm), repeating = emptyList())
     }

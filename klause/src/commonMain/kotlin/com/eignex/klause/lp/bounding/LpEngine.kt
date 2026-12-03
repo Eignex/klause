@@ -168,6 +168,7 @@ internal class LpEngine(
         params0.lpConfig?.sourcePreparation ?: params0.lpPlan.sourcePreparation,
     private val eagerSourcePreparation: Boolean = false,
     rootPointObserver: LpRootPointObserver? = null,
+    private val scopedSearch: Boolean = false,
 ) : AutoCloseable {
     init {
         projections?.requireSource(problem)
@@ -1249,6 +1250,8 @@ internal class LpEngine(
         return if (containing == 0L) offered else minOf(containing, offered)
     }
 
+    internal fun scopedNodeAllowance(): Long? = if (scopedSearch) nodeWorkAllowance() else null
+
     internal fun nodePreparationWorkBudget(): Long = if (sparseRootWork) {
         retainedRootCumulativeWork().coerceAtLeast(1L)
     } else if (separateNodePreparation) {
@@ -1342,7 +1345,7 @@ internal class LpEngine(
         ) lpWorkBudget.observeWorkStop()
     }
 
-    private val separateNodePreparation: Boolean get() = sparseTrialActive || sparseTrialRequested ||
+    private val separateNodePreparation: Boolean get() = scopedSearch || sparseTrialActive || sparseTrialRequested ||
         requestedPlan.componentOwnership ||
         rootQueryPolicy != LpRootQueryPolicy.SHARED_WORK
 
@@ -1490,7 +1493,7 @@ internal class LpEngine(
     internal fun prepareRootLayout(lifetime: ExecutionControl, pause: ExecutionControl): Boolean {
         check(!closed) { "LP engine is closed" }
         val relaxer = lpRelaxer ?: return true
-        if (!retainedRootEnabled || !relaxer.persistentLayoutCandidate) return true
+        if ((!retainedRootEnabled && !scopedSearch) || !relaxer.persistentLayoutCandidate) return true
         if (persistentRelaxer === relaxer) return !pause()
         val timer = LpPhaseTimer(sink.lp.certificationObserver(LpRoute.ROOT), LpSolvePhase.ROOT_LAYOUT_PREPARATION)
         val before = totalSolveWork()
@@ -1510,6 +1513,7 @@ internal class LpEngine(
             } else false
         } catch (_: LpAssemblyCancelled) {
             discardRootLayoutPreparation()
+            if (scopedSearch && lifetime()) return false
             persistentRelaxer = relaxer
             persistentRelaxation = null
             preparedRootRelaxation = null
@@ -1545,9 +1549,11 @@ internal class LpEngine(
             noteNodeOverhead((base.model.extent() - charged).coerceAtLeast(0L) * LpNodeOverhead.BUILD)
             if (!token() && base.persistentEligible && !base.model.hasContinuous) {
                 persistentRelaxation = base
-                preparedRootRelaxation = cpAdapter.sourceRootRelaxation(base, token)
-                if (sparseTrialActive) sourceRootBoundLayout = preparedRootRelaxation
-                if (preparedRootRelaxation == null) cpAdapter.reset() else prepareRootNumericalOwner(token)
+                if (!scopedSearch) {
+                    preparedRootRelaxation = cpAdapter.sourceRootRelaxation(base, token)
+                    if (sparseTrialActive) sourceRootBoundLayout = preparedRootRelaxation
+                    if (preparedRootRelaxation == null) cpAdapter.reset() else prepareRootNumericalOwner(token)
+                }
             }
             persistentRelaxer = relaxer
         }
@@ -1884,6 +1890,7 @@ internal class LpEngine(
             objectiveAscending: Boolean,
         ): Boolean {
             val lpRelaxerL = lpRelaxer ?: return false
+            if (scopedNodeAllowance() == 0L) return false
             if (lpEffortGovernor.allowanceSpent) return false
             if (rootBoundHandedOff && session.decisionLevel == 0) return false
             if (sparseTrialActive && session.decisionLevel == 0 && retainedRootCumulativeWork() <= 0L) return false
@@ -2028,10 +2035,12 @@ internal class LpEngine(
 
     internal fun preparation(): Iterator<Unit> = sequence {
         params.lpConfig?.let { config ->
-            val queryWork = sparseAdmissionQueryWork(config)
             val admissionCancellation = params.cancellation
             val projectionAllowed = projections?.builtInRelaxation != false
             val preparationWork = retainedRootRemainingWork()
+            val queryWork = sparseAdmissionQueryWork(config).let { work ->
+                if (scopedSearch) minOf(work, preparationWork) else work
+            }
             val plan = with(LpAutoConfig) {
                 prepare(problem, config, requestedPlan, objective, admissionCancellation,
                     sparseTrialAllowed = projectionAllowed,
