@@ -241,7 +241,19 @@ internal class LpDirectionalHistory(
         return projectedScore(value, history.down.gain, history.up.gain)
     }
 
-    fun deferredGain(variable: VarRef, value: Double, cutoff: Double, upper: Boolean): Double {
+    fun firstUpperEstimate(variable: VarRef, value: Double): Double {
+        val history = reliable(variable, value) ?: return Double.NaN
+        charge(2L)
+        return maxOf(history.down.latest, history.down.previous) * (value - floor(value))
+    }
+
+    fun deferredGain(
+        variable: VarRef,
+        value: Double,
+        cutoff: Double,
+        upper: Boolean,
+        minimumFirstGain: Double = 0.0,
+    ): Double {
         val gap = cutoff - objective
         if (variable !is VarRef.IntVar || !gap.isFinite() || gap <= 0.0) return Double.NaN
         val history = reliable(variable, value) ?: return Double.NaN
@@ -260,6 +272,14 @@ internal class LpDirectionalHistory(
             observe(if (upper) "PASSIVE_VARIABLE_REFERENCE_DEFERRED_CUTOFF"
             else "PASSIVE_VARIABLE_PROPOSAL_DEFERRED_BELOW_CUTOFF")
             return Double.NaN
+        }
+        if (!upper) {
+            charge(2L)
+            val firstLower = history.down.gain * fraction
+            if (minimumFirstGain - firstLower > minimumFirstGain * 1e-9) {
+                observe("PASSIVE_VARIABLE_FIRST_GAIN_REGRESSION")
+                return Double.NaN
+            }
         }
         return gain
     }
