@@ -233,7 +233,8 @@ internal class ExactNeighborhood(
             ReceivingCenter(point, boolCount).also { receiving = it }
         }
         fun hasGrant(): Boolean =
-            charged < end && charged < maximumInstructions && nodeBudget?.exhausted() != true && !cancellation.pollStop()
+            charged < end && charged < maximumInstructions &&
+                nodeBudget?.exhausted() != true && !cancellation.pollStop()
         while (incoming.nextBoolean < boolCount) {
             if (!hasGrant()) return false
             val index = incoming.nextBoolean++
