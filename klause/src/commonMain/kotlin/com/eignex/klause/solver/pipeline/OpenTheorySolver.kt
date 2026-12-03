@@ -433,6 +433,7 @@ class OpenTheoryEngine internal constructor(
                 if (automaticRealLinear) {
                     it.deferAlternatePartialNumericalChecks()
                     it.useSourcePolarityForOpeningPoint()
+                    it.useViolatedLogicalCrashAtOpening()
                 }
             }
             planned.session.bindOpenTheoryWork(work)
