@@ -2491,21 +2491,34 @@ internal class RevisedSimplex(
             return decline(LpProbeDecline.SPLIT)
         }
         val sortPasses = Int.SIZE_BITS - numVars.countLeadingZeroBits()
-        val transposeWork = maxOf(nnzB, factors.nnz).toLong() + factors.updateCount.toLong() * m
-        val charge = 2L * colVal.size + (16L + 4L * sortPasses) * numVars + 8L * m + transposeWork
+        val transposeWork = 8L * m + maxOf(nnzB, factors.nnz).toLong() + factors.updateCount.toLong() * m
+        val pricingWork = 2L * colVal.size + (16L + 4L * sortPasses) * numVars
+        val charge = transposeWork + pricingWork
         if (charge >= allowance || limits.maxAllocation == 0L) return decline(LpProbeDecline.ALLOWANCE)
-        // The caller charges preparation separately from the exact certificate allocation grant.
-        observe(LpProbeMetrics(charge, 0L, 0))
+        observe(LpProbeMetrics(transposeWork, 0L, 0))
         return try {
             val row = IndexedVector(m)
             row.unit(slot)
             factors.btran(row, expectedDensity = 1.0)
+            val scale = numerical.sourceCoordinate(column, 1.0)
+            val downViolation = (value - split.toDouble()) / scale
+            val upViolation = ((split + 1L).toDouble() - value) / scale
+            val screeningWork = 12L * row.count
+            val screen = minimumGain != null && screeningWork < allowance - charge
+            if (screen) {
+                observe(LpProbeMetrics(screeningWork, 0L, 0))
+                val zeroGain = hasZeroLogicalGain(
+                    numerical, basis, dualValues, row, downViolation, upViolation, tolerance, token,
+                )
+                if (token()) return decline(LpProbeDecline.CANCELLED)
+                if (zeroGain) return decline(LpProbeDecline.ZERO_LOGICAL_GAIN)
+            }
+            observe(LpProbeMetrics(pricingWork, 0L, 0))
             val line = LpRetainedDualLine(numerical, basis, dualValues, row, slot, tolerance, token)
             if (!line.price()) return decline(if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.NO_OPTIMUM)
-            val scale = numerical.sourceCoordinate(column, 1.0)
-            val down = line.proposal(upper = true, (value - split.toDouble()) / scale)
+            val down = line.proposal(upper = true, downViolation)
                 ?: return decline(LpProbeDecline.CERTIFICATE)
-            val up = line.proposal(upper = false, ((split + 1L).toDouble() - value) / scale)
+            val up = line.proposal(upper = false, upViolation)
                 ?: return decline(LpProbeDecline.CERTIFICATE)
             if (minimumGain != null) {
                 val objectiveScale = state.model.objective.scale.approximation
@@ -2513,8 +2526,9 @@ internal class RevisedSimplex(
                     maxOf(down.gain, up.gain) / objectiveScale < minimumGain
                 ) return decline(LpProbeDecline.GAIN)
             }
+            val certificateWork = allowance - charge - if (screen) screeningWork else 0L
             certifyRetainedDualPair(state, column, split, down, up,
-                LpCertificationGrant(allowance - charge, limits.maxAllocation), limits, policy, token,
+                LpCertificationGrant(certificateWork, limits.maxAllocation), limits, policy, token,
                 observe)
         } catch (_: ArithmeticException) {
             decline(LpProbeDecline.CHILD)
