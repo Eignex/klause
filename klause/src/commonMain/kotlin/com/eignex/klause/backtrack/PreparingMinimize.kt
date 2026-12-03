@@ -7,6 +7,7 @@ import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.ReseedGuard
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.SliceWorkAccounting
+import com.eignex.klause.solver.SliceWorkSnapshot
 import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
@@ -67,6 +68,7 @@ internal class PreparingMinimize(
     override val preparationPending: Boolean get() = !closed && (search?.preparationPending ?: true)
     override val stats: SolveStats get() = search?.stats ?: sink.snapshot()
     override val work: Long get() = search?.work ?: budget.spent()
+    override val workSnapshot: SliceWorkSnapshot get() = search?.workSnapshot ?: budget.snapshot()
 
     override fun runSlice(
         global: ExecutionControl,

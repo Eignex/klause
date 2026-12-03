@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.solver.SliceWorkSnapshot
 import com.eignex.klause.solver.result.SearchStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.util.numbers.saturatedAdd
@@ -93,6 +94,8 @@ internal class SliceBudget(
     fun spent(): Long = saturatedAdd(
         saturatedAdd(nodeCount(), lpWork() / LP_WORK_PER_NODE), propagationWork() / PROPAGATION_WORK_PER_NODE,
     )
+
+    fun snapshot(): SliceWorkSnapshot = SliceWorkSnapshot(nodeCount(), lpWork(), propagationWork())
 
     fun expired(): Boolean {
         charge()
