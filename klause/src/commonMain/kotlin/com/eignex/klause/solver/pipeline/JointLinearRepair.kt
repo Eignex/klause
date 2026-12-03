@@ -128,6 +128,9 @@ internal class JointLinearRepair(
     private var rootStarted = false
     private var rootPreparationPending = false
     private var query: LinearAuthorityInvocation? = null
+    private var receivingControl: ExecutionControl? = null
+    private var lastTimedOffer: Sample? = null
+    private var lastReadyOffer: Sample? = null
     private var anchor: Sample? = null
     private var pending: ExactNeighborhoodCondition? = null
     private val refutedConditions = ArrayDeque<ExactNeighborhoodCondition>()
@@ -199,20 +202,46 @@ internal class JointLinearRepair(
             phase, raw, completed, cutoff, candidate, disposition))
     }
 
-    private fun externalIncumbent(cutoff: BigFraction? = pending?.cutoff, allowEqual: Boolean = false): Sample? {
+    private fun externalIncumbent(
+        cutoff: BigFraction? = pending?.cutoff, allowEqual: Boolean = false, inQuery: Boolean = false,
+    ): Sample? {
         val offered = external() ?: return null
+        val trace = inQuery && mixedResidualEnabled && onComparison != null
+        val firstArrival = trace && offered !== lastTimedOffer
+        if (firstArrival) {
+            lastTimedOffer = offered
+            compareReceiving("arrival", if (offered.exactReals == null) "inexact" else "exact", cutoff)
+        }
         val raw = if (completion != null && offered.exactReals != null && cutoff != null)
             objectiveValue(offered) else comparisonValue(offered)
         val declined = cutoff != null && raw != null && (if (allowEqual) raw > cutoff else raw >= cutoff)
         if (completion != null && offered.exactReals != null && declined) {
+            if (firstArrival) compareReceiving("completion", "not-improving", cutoff)
             compare("external", "not-improving", raw = raw, cutoff = cutoff)
             return null
         }
         val completed = if (completion != null)
             completion.complete(source, offered, stop) else offered
+        if (trace && completed != null && offered !== lastReadyOffer) {
+            lastReadyOffer = offered
+            compareReceiving("completion", "available", cutoff)
+        } else if (firstArrival && completed == null) compareReceiving("completion", "unavailable", cutoff)
         compare("external", if (completed == null) "completion-unavailable" else "available",
             raw = raw, completed = completed?.let(::comparisonValue), cutoff = cutoff)
         return completed
+    }
+
+    private fun compareReceiving(phase: String, disposition: String, cutoff: BigFraction?) {
+        val report = onComparison ?: return
+        val active = query ?: return
+        val outer = receivingControl?.deadline()?.let {
+            (it - TimeSource.Monotonic.markNow()).inWholeNanoseconds
+        }
+        preparationWork++
+        report(JointRepairComparison(conditionSequence, "receiver-$phase", cutoff = cutoff,
+            disposition = "$disposition availableWork=${funding.availableWork} " +
+                "remainingWork=${funding.remainingWork} remainingAllocation=${funding.remainingAllocation} " +
+                "activeNs=${active.receivingSliceNanos()} outerNs=$outer"))
     }
 
     private fun checkedExternalCenter(cutoff: BigFraction? = null, allowEqual: Boolean = false): CheckedCenter? {
@@ -641,7 +670,7 @@ internal class JointLinearRepair(
                 params.copy(sourceIncumbentCompletion = false, sourceRefutationCenterStep = false),
                 external = {
                     (if (seed != null && query?.hasIncumbent != true) seed
-                    else externalIncumbent() ?: seed ?: anchor).also { sample ->
+                    else externalIncumbent(inQuery = true) ?: seed ?: anchor).also { sample ->
                         if (sample != null) {
                             querySawExternal = true
                             refutedConditions.clear()
@@ -665,7 +694,12 @@ internal class JointLinearRepair(
         val active = requireNotNull(query)
         val millis = cancellation.deadline()?.let { (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds }
             ?.coerceIn(1, QUERY_SLICE_MILLIS) ?: QUERY_SLICE_MILLIS
-        val result = active.runSlice(ExecutionControl.Never, millis, QUERY_SLICE_WORK) { _, _ -> }
+        receivingControl = cancellation.takeIf { onComparison != null && mixedResidualEnabled }
+        val result = try {
+            active.runSlice(ExecutionControl.Never, millis, QUERY_SLICE_WORK) { _, _ -> }
+        } finally {
+            receivingControl = null
+        }
         val snapshot = result ?: active.snapshot(TerminationReason.BudgetExhausted)
         val imported = completion != null && active.incumbentIsImported
         if (imported && snapshot.incumbent != null) observe("jointRepairImportedPointWithheld")

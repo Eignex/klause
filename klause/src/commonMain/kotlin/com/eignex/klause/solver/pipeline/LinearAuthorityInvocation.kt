@@ -282,6 +282,8 @@ internal class LinearAuthorityInvocation(
 
     private fun paused(): Boolean = work > startWork && (work >= endWork || sliceEnd?.hasPassedNow() == true)
 
+    fun receivingSliceNanos(): Long? = sliceEnd?.let { (it - TimeSource.Monotonic.markNow()).inWholeNanoseconds }
+
     private fun offer(sample: Sample) = offer(sample, external = false)
 
     private fun consumeImport(sample: Sample) {
