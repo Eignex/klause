@@ -34,6 +34,7 @@ import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.Vsids
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.ComparableTimeMark
@@ -71,7 +72,7 @@ internal class LinearAuthorityInvocation(
     private val onIncumbentUse: (() -> Unit)? = null,
     private val observeExternalIncumbents: Boolean = false,
     sharedCompletions: LinearIncumbentSharing? = null,
-    incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
+    private val incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
     private val repairGuidance: LinearRepairGuidance? = null,
     gap: OptimalityGap? = null,
     useSourceGap: Boolean = true,
@@ -122,14 +123,12 @@ internal class LinearAuthorityInvocation(
     private var automaticEvaluatedOffer: Sample? = null
     private var automaticOfferHasSaving = false
     private var automaticCapacitySeed: Sample? = null
+    private var automaticCheckedOffer: Pair<Sample, BigFraction>? = null
     private var result: LinearInvocationResult? = null
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
         onWork = state.smt::observeSourceLp, funding = funding)
-    private val completion = if (params.sourceIncumbentCompletion || automaticCapacity)
-        LinearIncumbentCompletion(budget, incumbentCompletionCheck, sharedCompletions) { stage, count ->
-            val key = "numericalExternalCompletion$stage"
-            externalOffers[key] = (externalOffers[key] ?: 0L) + count
-        } else null
+    private val completion = if (params.sourceIncumbentCompletion)
+        LinearIncumbentCompletion(budget, incumbentCompletionCheck, sharedCompletions, ::observeCompletion) else null
     val isDone: Boolean get() = result != null
     val hasIncumbent: Boolean get() = incumbent != null
     val incumbentIsImported: Boolean get() = incumbent != null && incumbent === importedIncumbent
@@ -314,19 +313,60 @@ internal class LinearAuthorityInvocation(
 
     fun canPayReceivingReceipt(): Boolean = work < endWork && sliceEnd?.hasPassedNow() != true
 
+    private class AutomaticCheckExhausted : RuntimeException()
+
     private fun checkAutomaticOffer(sample: Sample): Boolean {
+        val original = incumbentCompletionCheck ?: return false
         val remaining = (endWork - work).coerceIn(0L, Long.MAX_VALUE / LP_WORK_PER_NODE)
         val allowance = (remaining * LP_WORK_PER_NODE - funding.spent % LP_WORK_PER_NODE).coerceAtLeast(0L)
         if (allowance == 0L || automaticCheckStop()) return false
-        return budget.withinChargedWorkAllowance(allowance) {
-            val checked = completion?.complete(context, sample, automaticCheckStop)
-                ?: return@withinChargedWorkAllowance false
-            if (checked !== incumbent) offer(checked, external = true, automaticallyCompleted = true)
-            true
-        } == true
+        val started = TimeSource.Monotonic.markNow()
+        val exact = try {
+            funding.withinWorkAllowance(allowance) { verifyAutomaticOffer(sample, original) }
+        } catch (_: AutomaticCheckExhausted) {
+            null
+        } finally {
+            observeCompletion("Nanos", started.elapsedNow().inWholeNanoseconds)
+        } ?: return false
+        acceptOffer(sample, exact, external = true)
+        return true
     }
 
     private fun offer(sample: Sample) = offer(sample, external = false)
+
+    private fun verifyAutomaticOffer(sample: Sample, original: (Sample, BigFraction, ExecutionControl) -> Boolean):
+        BigFraction? {
+        val checking = object : ExecutionControl() {
+            override val accounting = WorkMeter { units ->
+                val paid = minOf(units, funding.availableWork)
+                budget.observe(boundCertification = paid)
+                if (paid < units) throw AutomaticCheckExhausted()
+            }
+            override fun isCancelled(): Boolean {
+                if (automaticCheckStop() || funding.paused) return true
+                charge(1L)
+                return funding.paused
+            }
+            override fun deadline() = automaticCheckStop.deadline()
+        }
+        if (checking()) return null
+        automaticCheckedOffer?.takeIf { it.first === sample }?.let {
+            observeCompletion("ExactCheckedReused", 1L)
+            return it.second
+        }
+        val exact = workingValue(sample, external = true, checking) ?: return null
+        if (checking()) return null
+        val accepted = original(sample, exact, checking)
+        if (checking()) {
+            observeCompletion("ExactOriginalUnavailable", 1L)
+            return null
+        }
+        observeCompletion(if (accepted) "ExactOriginalChecked" else "ExactOriginalRejected", 1L)
+        if (!accepted) return null
+        // The source exchange owns the sample, so retention needs only two references.
+        if (funding.reserveAllocation(64L)) automaticCheckedOffer = sample to exact
+        return exact
+    }
 
     private fun consumeImport(sample: Sample) {
         if (sample === importedIncumbent && sample !== consumedIncumbent) {
@@ -445,33 +485,44 @@ internal class LinearAuthorityInvocation(
         }
     }
 
-    private fun offer(sample: Sample, external: Boolean, automaticallyCompleted: Boolean = false) {
-        val cancellation = if (automaticallyCompleted) automaticCheckStop else stop
-        val checking = if (external && (params.sourceIncumbentCompletion || automaticallyCompleted))
-            completion?.checking(cancellation) ?: cancellation else cancellation
+    private fun observeCompletion(stage: String, count: Long) {
+        val key = "numericalExternalCompletion$stage"
+        externalOffers[key] = (externalOffers[key] ?: 0L) + count
+    }
+
+    private fun offer(sample: Sample, external: Boolean) {
+        val checking = if (external) completion?.checking(stop) ?: stop else stop
+        val exact = workingValue(sample, external, checking) ?: return
+        acceptOffer(sample, exact, external)
+    }
+
+    private fun workingValue(sample: Sample, external: Boolean, checking: ExecutionControl): BigFraction? {
         if (checking()) {
             observeExternalOffer(external, "Stopped")
-            return
+            return null
         }
         if (sample.exactReals == null && context.objective.keys.any {
                 it.kind == com.eignex.klause.solver.evidence.SourceCoordinate.Kind.Real
             }
         ) {
             observeExternalOffer(external, "MissingExactReals")
-            return
+            return null
         }
         val checked = SourceEvidenceVerifier(context.withLinearAuthority()).verify(SourceEvidence(context.scope,
             SourceClaim.Witness(sample), SourceDerivation.SourceWitness), checking)
         if (checked != SourceEvidenceCheck.Checked) {
             observeExternalOffer(external, if (checked is SourceEvidenceCheck.Rejected) "PointRejected"
             else "PointUnavailable")
-            return
+            return null
         }
         val exact = context.linearValue(sample, checking)
         if (exact == null) {
             observeExternalOffer(external, "ObjectiveUnavailable")
-            return
         }
+        return exact
+    }
+
+    private fun acceptOffer(sample: Sample, exact: BigFraction, external: Boolean) {
         val standing = value
         val minimizes = context.scope.objective?.sense == ObjectiveSense.MINIMIZE
         if (standing != null && if (minimizes) exact >= standing else exact <= standing) {

@@ -101,21 +101,6 @@ internal class SourceLpBudget(
         private set
 
     private var reported = SourceLpWorkStats()
-    private var boundMeasurements = false
-
-    private class WorkMeasurementExhausted : RuntimeException()
-
-    fun <T> withinChargedWorkAllowance(work: Long, block: () -> T): T? {
-        val enclosing = boundMeasurements
-        boundMeasurements = true
-        return try {
-            checkNotNull(funding).withinWorkAllowance(work, block)
-        } catch (_: WorkMeasurementExhausted) {
-            null
-        } finally {
-            boundMeasurements = enclosing
-        }
-    }
 
     fun observe(
         preparation: Long = 0L,
@@ -125,23 +110,6 @@ internal class SourceLpBudget(
         boundCertification: Long = 0L,
         conflictCertification: Long = 0L,
     ) {
-        if (boundMeasurements) {
-            var remaining = checkNotNull(funding).availableWork
-            var declined = false
-            fun pay(requested: Long): Long {
-                val paid = minOf(requested, remaining)
-                remaining -= paid
-                if (paid < requested) declined = true
-                return paid
-            }
-            recordWork(pay(preparation), pay(floatWork), pay(continuation), pay(refinement),
-                pay(boundCertification), pay(conflictCertification))
-            if (declined) throw WorkMeasurementExhausted()
-        } else recordWork(preparation, floatWork, continuation, refinement, boundCertification, conflictCertification)
-    }
-
-    private fun recordWork(preparation: Long, floatWork: Long, continuation: Long, refinement: Long,
-        boundCertification: Long, conflictCertification: Long) {
         funding?.charge(preparation)
         funding?.charge(floatWork)
         funding?.charge(continuation)
@@ -283,7 +251,6 @@ internal class SourceLpBudget(
     ): T? {
         val activeCap = maxActiveNanos
         if (cancellation() || paused) return null
-        if (boundMeasurements && checkNotNull(funding).availableWork < 1024L) return null
         if (resumed == null && operations >= maxOperations) {
             operationDenied = true
             return null
