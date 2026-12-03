@@ -509,11 +509,12 @@ internal fun reconstructCertificate(
     limits: ReconstructionLimits = ReconstructionLimits(),
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
 ): ReconstructedCertificate = reconstructCandidates(
-    model, primal?.size ?: 0, duals?.size ?: 0, ray?.size ?: 0,
+    model.n, model.m, primal?.size ?: 0, duals?.size ?: 0, ray?.size ?: 0,
     primal?.let { values -> { meter -> reconstructIeee(values, meter) } },
     duals?.let { values -> { meter -> reconstructIeee(values, meter) } },
     ray?.let { values -> { meter -> reconstructIeee(values, meter) } },
     basis, cancellation, limits,
+    capture = { ReconstructionAuthority(model, it) },
     goal = if (claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION) {
         ReconstructionGoal.POINT
     } else ReconstructionGoal.ATTAINMENT,
@@ -534,11 +535,12 @@ internal fun reconstructRationalCertificate(
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: ReconstructionLimits = ReconstructionLimits(),
 ): ReconstructedCertificate = reconstructCandidates(
-    model, primal?.size ?: 0, duals?.size ?: 0, ray?.size ?: 0,
+    model.n, model.m, primal?.size ?: 0, duals?.size ?: 0, ray?.size ?: 0,
     primal?.let { values -> { meter -> values.map(meter::fraction) } },
     duals?.let { values -> { meter -> values.map(meter::fraction) } },
     ray?.let { values -> { meter -> values.map(meter::fraction) } },
     basis, cancellation, limits,
+    capture = { ReconstructionAuthority(model, it) },
 )
 
 private fun reconstructIeee(values: DoubleArray, meter: ReconstructionMeter): List<BigFraction> = values.map {
@@ -571,7 +573,8 @@ private fun repairBoundMultipliers(
 }
 
 private fun reconstructCandidates(
-    model: LpModel,
+    columns: Int,
+    rows: Int,
     primalSize: Int,
     dualSize: Int,
     raySize: Int,
@@ -581,13 +584,14 @@ private fun reconstructCandidates(
     basis: Basis?,
     cancellation: ExecutionControl,
     limits: ReconstructionLimits,
+    capture: (ReconstructionMeter) -> ReconstructionAuthority,
     goal: ReconstructionGoal = ReconstructionGoal.ATTAINMENT,
     inputObserver: LpCertificationObserver? = null,
     preferBasis: Boolean = false,
-    probeMatrix: ProbeReconstructionMatrix? = null,
+    compactBound: Boolean = false,
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
-    require(probeMatrix == null || goal == ReconstructionGoal.BOUND)
+    require(!compactBound || goal == ReconstructionGoal.BOUND)
     val meter = ReconstructionMeter(limits, cancellation)
     var run: ReconstructionRun? = null
     var decline: ReconstructionDecline? = null
@@ -596,17 +600,17 @@ private fun reconstructCandidates(
         var inputComplete = false
         val authority = try {
             meter.step()
-            if ((primal != null && primalSize != model.n) || (duals != null && dualSize != model.m) ||
-                (ray != null && raySize != model.m)
+            if ((primal != null && primalSize != columns) || (duals != null && dualSize != rows) ||
+                (ray != null && raySize != rows)
             ) {
                 throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
             }
             validate(meter)
-            ReconstructionAuthority(model, meter, probeMatrix).also { inputComplete = true }
+            capture(meter).also { inputComplete = true }
         } finally {
             inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }
-        val current = ReconstructionRun(authority, meter, compactBound = probeMatrix != null)
+        val current = ReconstructionRun(authority, meter, compactBound)
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
@@ -1037,20 +1041,34 @@ internal fun certifyLpBoundOnly(
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
     basis: Basis? = null,
     preferBasis: Boolean = false,
-    probeMatrix: ProbeReconstructionMatrix? = null,
 ): ReconstructedCertificate {
     val observation = observer?.takeUnless { it is LpClaimObservation }?.let {
         LpClaimObservation(LpClaim.BOUND, it)
     }
-    val checked = certifyLpBoundOnlyWithin(model, duals, limits, cancellation, observation ?: observer, policy, basis,
-        preferBasis, probeMatrix)
+    val checked = certifyLpBoundOnlyWithin(
+        model.n, model.m, duals, limits, cancellation, observation ?: observer, policy, basis, preferBasis,
+    ) { ReconstructionAuthority(model, it) }
     observation?.finish(CertifiedLpResult(null, checked.bound, null, null, checked.conflict,
         false, { null }, reconstruction = checked.metrics))
     return checked
 }
 
+internal fun certifyLpProbeBound(
+    state: LpExactState,
+    duals: DoubleArray,
+    basis: Basis,
+    limits: ReconstructionLimits,
+    policy: LpCertificationPolicy,
+    cancellation: ExecutionControl,
+    probeMatrix: ProbeReconstructionMatrix,
+): ReconstructedCertificate = certifyLpBoundOnlyWithin(
+    state.model.n, state.model.m, duals, limits, cancellation, null, policy, basis,
+    preferBasis = true, compactBound = true,
+) { ReconstructionAuthority(state, it, probeMatrix) }
+
 private fun certifyLpBoundOnlyWithin(
-    model: LpModel,
+    columns: Int,
+    rows: Int,
     duals: DoubleArray,
     limits: ReconstructionLimits,
     cancellation: ExecutionControl = ExecutionControl.Never,
@@ -1058,16 +1076,18 @@ private fun certifyLpBoundOnlyWithin(
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
     basis: Basis? = null,
     preferBasis: Boolean,
-    probeMatrix: ProbeReconstructionMatrix?,
+    compactBound: Boolean = false,
+    capture: (ReconstructionMeter) -> ReconstructionAuthority,
 ): ReconstructedCertificate {
     val timer = LpPhaseTimer(observer, LpSolvePhase.BOUND_CERTIFICATE)
     val checked = reconstructCandidates(
-        model, 0, duals.size, 0, null,
+        columns, rows, 0, duals.size, 0, null,
         { meter -> reconstructIeee(duals, meter) }, null, basis, cancellation, limits,
+        capture,
         goal = ReconstructionGoal.BOUND,
         inputObserver = observer,
         preferBasis = preferBasis,
-        probeMatrix = probeMatrix,
+        compactBound = compactBound,
         validate = { meter ->
             meter.poll()
             meter.step(duals.size.toLong())
