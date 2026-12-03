@@ -140,7 +140,7 @@ internal class LinearAuthorityTraversal(
         source.coordinates.count { it.kind == SourceCoordinate.Kind.Integer } >
         source.coordinates.count { it.kind == SourceCoordinate.Kind.Real }
     private val useCutoffProbes = reliabilityBranching != SourceReliabilityBranching.SourceOrder &&
-        source.objective.keys.any { it.kind == SourceCoordinate.Kind.Real }
+        useGuidance && !pointCuts && source.objective.keys.any { it.kind == SourceCoordinate.Kind.Real }
     private val reliability = budget.funding?.takeIf {
         (useHistoricalAdvice || useCutoffProbes) && ownsAuthority &&
             !useSupportBranching && source.scope.objective != null
@@ -693,7 +693,7 @@ internal class LinearAuthorityTraversal(
                 reliability?.recommend(result.fractional)
             } else null
             val paid = if (useCutoffProbes && reliability != null && historical == null &&
-                result.objectiveRelaxationSplit && queried.bound != null && useGuidance && !pointCuts && !pause()
+                result.objectiveRelaxationSplit && queried.bound != null && !pause()
             ) {
                 reliability.probe(
                     result.fractional, queried.bound, current.condition, probeCutoff,
