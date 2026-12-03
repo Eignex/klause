@@ -98,10 +98,10 @@ internal class LinearAuthorityTraversal(
     private val ownsAuthority = borrowedAuthority == null
     private val frontierRefutations = budget.funding?.takeIf {
         val semantics = source.semantics
-        val exactFeasibility = semantics?.relaxesFeasibility != true && semantics?.usesFeasibilityEnvelope != true
         proofLearning != SourceProofLearning.Disabled && ownsAuthority && !useRefutationReuse &&
             !propagateRefutations && !source.hasBooleanCoordinates && !source.scope.condition.hasIntegerRows &&
-            exactFeasibility &&
+            semantics?.usesFeasibilityEnvelope != true &&
+            (semantics?.relaxesFeasibility != true || source.coordinates.none { it.kind == SourceCoordinate.Kind.Real }) &&
             source.coordinates.any { it.kind == SourceCoordinate.Kind.Integer }
     }?.let { CompactFrontierRefutations(source, budget, it, cancellation) }
     private val authority = borrowedAuthority ?: LinearAuthority(budget, { shape ->

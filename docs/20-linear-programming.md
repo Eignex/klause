@@ -745,8 +745,9 @@ its oldest entry and charges cumulative source funding; reaching its separate
 allocation limit clears it and leaves ordinary traversal running. Unknown or
 cancelled checks close nothing.
 
-On a Boolean-free source with exact feasibility, funded numerical frontier
-learning can retain an affine refutation with two non-root bound sides.
+Funded numerical frontier learning can retain an affine refutation with two
+non-root bound sides on Boolean-free sources with exact feasibility or an
+integer-only frontier under direct feasibility tolerances.
 Proofs with integer premise pins or aggregate row assumptions use the
 producer's ordinary proof check. The
 reduced theorem checks against the captured numeric declarations and can close
