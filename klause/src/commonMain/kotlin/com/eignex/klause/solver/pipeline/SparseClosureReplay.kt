@@ -59,7 +59,7 @@ internal fun replaySparseClosure(
     val funding = SourceLpFunding(limit, allocation).also { it.grant(limit) }
     val budget = SourceLpBudget(funding = funding)
     val stages = linkedMapOf<String, Long>()
-    val control = BoundedIncumbentCheck(budget, cancellation, pollWork = true)
+    val control = BoundedIncumbentCheck(budget, cancellation)
     val workingPassBytes by lazy {
         var bytes = 512L + 16L * source.coordinateCount
         if (!source.allPremises { _, premise ->
