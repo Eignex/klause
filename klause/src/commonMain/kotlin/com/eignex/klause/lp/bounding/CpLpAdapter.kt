@@ -149,7 +149,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         } ?: return null
         if (!engine.propagator.install(base, exact, cancellation) || cancellation()) return null
         val model = requireNotNull(engine.propagator.state).ownerWorkingModel() ?: return null
-        val rebound = base.withModel(model, base.sourceMap?.withBounds(model, onWork = engine::noteSourceWork))
+        val rebound = base.withModel(model, base.sourceMap?.withBounds(model) { engine.noteSourceWork(it, "source-root-bounds") })
         currentModel = model
         persistentState = true
         sourceRoot = true
@@ -169,7 +169,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         if (cancellation() || !core.editSources(edit) { _, _ -> SearchAtomPremise.Unavailable } || cancellation()) {
             return null
         }
-        val rebound = retained.relaxation(requireNotNull(core.state), domains, engine::noteSourceWork)
+        val rebound = retained.relaxation(requireNotNull(core.state), domains) { engine.noteSourceWork(it, "source-root-layout") }
         currentModel = rebound.model
         persistentState = true
         sourceRoot = true
@@ -216,7 +216,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
             } ?: return null
         }
         if (!core.editSources(edit) { column, upper -> boundPremise(edit, column, upper, session) }) return null
-        val rebound = retained.relaxation(requireNotNull(core.state), domains, engine::noteSourceWork)
+        val rebound = retained.relaxation(requireNotNull(core.state), domains) { engine.noteSourceWork(it, "retained-node-layout") }
         currentModel = rebound.model
         persistentState = true
         return rebound
@@ -300,7 +300,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         if (result !is LpBoundBatchResult.Applied) return null
         val state = requireNotNull(core.state)
         val proof = state.ownerWorkingModel() ?: return null
-        val sources = base.sourceMap?.withCpBounds(proof, session, engine::noteSourceWork)
+        val sources = base.sourceMap?.withCpBounds(proof, session) { engine.noteSourceWork(it, "fixed-node-bounds") }
         val rebound = base.withModel(proof, sources)
         currentModel = proof
         persistentState = true
@@ -354,7 +354,8 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         selected: List<Cut>? = null,
     ): LpRelaxation? {
         if (currentModel !== base.model || native !== session) return null
-        val map = base.sourceMap?.withCpBounds(base.model, session, engine::noteSourceWork) ?: return null
+        val map = base.sourceMap?.withCpBounds(base.model, session) { engine.noteSourceWork(it, "cut-node-bounds") }
+            ?: return null
         return applyCuts(base, map, selected, session, engine.params.cancellation)
     }
 
@@ -388,7 +389,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         val state = requireNotNull(core.state)
         val model = if (state === before) base.model else state.ownerWorkingModel() ?: return null
         val parents = cuts.parentRows(state)
-        val rebound = base.withModel(model, map.withParentRows(parents, engine::noteSourceWork))
+        val rebound = base.withModel(model, map.withParentRows(parents) { engine.noteSourceWork(it, "cut-parents") })
         val compacted = if (session == null) rebound else compactRelaxation(rebound, session)
         currentModel = compacted.model
         return compacted
@@ -413,11 +414,11 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         if (!core.compact(before, remap, cutEdit, edit)) return base
         val state = requireNotNull(core.state)
         val model = requireNotNull(state.ownerWorkingModel())
-        val rebound = source?.relaxation(state, SessionDomains(session), engine::noteSourceWork) ?: base.withModel(
-            model, base.sourceMap?.withBounds(model, onWork = engine::noteSourceWork), remap = remap,
+        val rebound = source?.relaxation(state, SessionDomains(session)) { engine.noteSourceWork(it, "compact-layout") } ?: base.withModel(
+            model, base.sourceMap?.withBounds(model) { engine.noteSourceWork(it, "compact-bounds") }, remap = remap,
         )
-        val map = rebound.sourceMap?.withCpBounds(model, session, engine::noteSourceWork)
-            ?.withParentRows(cuts.parentRows(state), engine::noteSourceWork)
+        val map = rebound.sourceMap?.withCpBounds(model, session) { engine.noteSourceWork(it, "compact-node-bounds") }
+            ?.withParentRows(cuts.parentRows(state)) { engine.noteSourceWork(it, "compact-parents") }
         if (map != null) engine.cutPool.remap(map)
         return rebound.withModel(model, map)
     }

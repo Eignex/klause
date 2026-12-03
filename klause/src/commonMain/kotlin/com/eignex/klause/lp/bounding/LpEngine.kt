@@ -1112,7 +1112,7 @@ internal class LpEngine(
     }
 
     fun recordSearchCuts(cuts: List<Cut>, primal: DoubleArray, relaxation: LpRelaxation, session: PropagationSession) {
-        val sources = relaxation.sourceMap?.withCpBounds(relaxation.model, session, ::noteSourceWork)
+        val sources = relaxation.sourceMap?.withCpBounds(relaxation.model, session) { noteSourceWork(it, "search-cuts") }
         val active = relaxation.withModel(relaxation.model, sources)
         sources?.let(cutPool::remap)
         var added = 0
@@ -1508,12 +1508,17 @@ internal class LpEngine(
     private var pendingSolveOps = 0L
     private var nodeWorkStoppedAfterProgress = false
 
-    internal fun noteSolveOps(ops: Long) {
+    val chargeSites = linkedMapOf<String, Long>()
+
+    internal fun noteSolveOps(ops: Long) = noteSolveOps(ops, "node-solve")
+
+    private fun noteSolveOps(ops: Long, site: String) {
         pendingSolveOps = saturatedAdd(pendingSolveOps, ops)
-        chargeWork(ops)
+        chargeWork(ops, site)
     }
 
-    private fun chargeWork(ops: Long) {
+    private fun chargeWork(ops: Long, site: String = "engine-work") {
+        if (ops > 0) chargeSites[site] = saturatedAdd(chargeSites[site] ?: 0L, ops)
         containingWork(ops)
         totalSolveOps = saturatedAdd(totalSolveOps, ops)
         lpEffortGovernor.chargeWork(ops)
@@ -1529,16 +1534,18 @@ internal class LpEngine(
     internal fun pendingNodeSolveWork(): Long = pendingSolveOps
 
     internal fun noteRootOverhead(ops: Long) {
-        chargeWork(ops)
+        chargeWork(ops, "root-overhead")
         sink.lp.observeOverhead(ops)
     }
 
     // Node-LP work the simplex does not meter (assembly, solver setup, exact certification, fixing, bound
     // edits) counts like solve work, so the effort governor sees what an LP node costs.
-    internal fun noteNodeOverhead(ops: Long) {
+    internal fun noteNodeOverhead(ops: Long) = noteNodeOverhead(ops, "node-overhead")
+
+    internal fun noteNodeOverhead(ops: Long, site: String) {
         if (ops <= 0L) return
         totalOverheadOps = saturatedAdd(totalOverheadOps, ops)
-        noteSolveOps(ops)
+        noteSolveOps(ops, site)
         sink.lp.observeOverhead(ops)
     }
 

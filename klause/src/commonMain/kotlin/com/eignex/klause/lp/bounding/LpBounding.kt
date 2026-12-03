@@ -1001,7 +1001,7 @@ private fun learnedClause(
     return clause
 }
 
-internal fun LpEngine.noteSourceWork(work: CutSourceWork) {
-    noteNodeOverhead(work.structural * LpNodeOverhead.BUILD)
-    noteNodeOverhead(work.exact * LpNodeOverhead.EXACT)
+internal fun LpEngine.noteSourceWork(work: CutSourceWork, site: String) {
+    noteNodeOverhead(work.structural * LpNodeOverhead.BUILD, "$site-structural")
+    noteNodeOverhead(work.exact * LpNodeOverhead.EXACT, "$site-exact")
 }
