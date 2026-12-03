@@ -457,6 +457,8 @@ class ExactLiraSearchComponent internal constructor(
             !current.cancelled() && !pointHintStop() && !parentStop()
     }
 
+    internal fun awaitsDeferredRealCheck(): Boolean = partialNumericalCheckDeferred && !partialPointHintAvailable()
+
     internal fun partialPointHintBool(variable: Int): Boolean? =
         if (partialPointHintAvailable()) context?.boolValue(variable) else null
 

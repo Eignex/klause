@@ -111,9 +111,11 @@ A check proceeds in four steps:
    checked against every selected source row before it becomes a witness.
 
 In the default single-lane real feasibility portfolio, the complete worker starts
-with source-order Boolean decisions. A traversal that reaches 768 decisions can
-restart once and use conflict-activity order. The restart repropagates retained
-learned clauses and spends the same solve-wide allowances.
+with source-order Boolean decisions. While a partial numerical check is deferred
+and no current point supplies a hint, a free source Boolean from the latest learned
+conflict can take precedence. A traversal that reaches 768 decisions can restart
+once and use conflict-activity order. The restart repropagates retained learned
+clauses and spends the same solve-wide allowances.
 
 Retraction pops the LP scope together with the Boolean decisions that justified its
 rows and discards candidates, so a witness never outlives its premises.

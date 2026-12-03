@@ -424,7 +424,8 @@ class OpenTheoryEngine internal constructor(
         var failure: Throwable? = null
         try {
             val automaticRealLinear = automaticRealLinearScheduling && plan.theoryPipeline == ProblemPipeline.EXACT_LRA
-            (planned.theory as? ExactLiraSearchComponent)?.let {
+            val realLinear = planned.theory as? ExactLiraSearchComponent
+            realLinear?.let {
                 it.observePrimaryLpWith(stats.lp.certificationObserver(LpRoute.STANDALONE))
                 it.observeCompleteTraversal()
                 it.useMixedPointCompletion()
@@ -453,7 +454,11 @@ class OpenTheoryEngine internal constructor(
                 )
             }
             val activityRestart = if (automaticRealLinear && model.numBoolVars > 0) {
-                ActivityRestartBooleanBranching(model.numBoolVars, REAL_LINEAR_RESTART_DECISIONS)
+                ActivityRestartBooleanBranching(
+                    model.numBoolVars,
+                    REAL_LINEAR_RESTART_DECISIONS,
+                    preferLatestConflict = realLinear?.let { it::awaitsDeferredRealCheck },
+                )
             } else null
             val solveParams = SearchSolveParams(
                 maxDecisions = state.remainingDecisions(),

@@ -9,6 +9,19 @@ import kotlin.test.assertNull
 class HeuristicBranchingTest {
 
     @Test
+    fun `the latest conflict should order only a split that asks for it`() {
+        val session = SearchSession(emptyList())
+        var preferConflict = false
+        val branching = ActivityRestartBooleanBranching(numBoolVars = 4, initialDecisions = 10L) { preferConflict }
+        branching.onLearnedConflict(asserting(intArrayOf(3 shl 1)))
+        assertEquals(listOf(SearchDecision.Bool(1), SearchDecision.Bool(0)), branching.alternatives(session))
+
+        preferConflict = true
+
+        assertEquals(listOf(SearchDecision.Bool(7), SearchDecision.Bool(6)), branching.alternatives(session))
+    }
+
+    @Test
     fun `the first restart should switch Boolean order within the same decision budget`() {
         val session = SearchSession(emptyList())
         assertIs<ComponentResult.Consistent>(session.initialize())

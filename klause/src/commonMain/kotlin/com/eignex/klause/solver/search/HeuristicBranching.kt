@@ -78,17 +78,33 @@ class HeuristicBooleanBranching(
 internal class ActivityRestartBooleanBranching(
     private val numBoolVars: Int,
     private val initialDecisions: Long,
+    private val preferLatestConflict: (() -> Boolean)? = null,
 ) : BooleanBranching, SearchRestartPolicy, SearchRunObserver, SearchUnassignListener {
     private val sourceOrder = BooleanBranching.SourceOrder(numBoolVars)
     private var activity: HeuristicBooleanBranching? = null
+    private var latestConflict: IntArray? = null
 
-    override fun alternatives(context: SearchContext): List<SearchDecision>? =
-        (activity ?: sourceOrder).alternatives(context)
+    override fun alternatives(context: SearchContext): List<SearchDecision>? {
+        val restarted = activity
+        if (restarted != null) return restarted.alternatives(context)
+        if (preferLatestConflict?.invoke() == true) {
+            val literal = latestConflict?.firstOrNull {
+                val variable = it ushr 1
+                variable < numBoolVars && context.boolValue(variable) == null
+            }
+            if (literal != null) {
+                val positive = literal and -2
+                return listOf(SearchDecision.Bool(positive or 1), SearchDecision.Bool(positive))
+            }
+        }
+        return sourceOrder.alternatives(context)
+    }
 
     override fun shouldRestart(decisionsThisRun: Long): Boolean =
         activity == null && decisionsThisRun >= initialDecisions
 
     override fun onRestart() {
+        latestConflict = null
         activity = HeuristicBooleanBranching(Vsids(), numBoolVars)
     }
 
@@ -97,7 +113,9 @@ internal class ActivityRestartBooleanBranching(
     }
 
     override fun onLearnedConflict(conflict: SearchLearnedConflict) {
-        activity?.onLearnedConflict(conflict)
+        val restarted = activity
+        if (restarted != null) restarted.onLearnedConflict(conflict)
+        else if (preferLatestConflict != null) latestConflict = conflict.guardLiterals.copyOf()
     }
 
     override fun onUnassign(variable: Int) {
