@@ -573,7 +573,8 @@ internal class LinearAuthorityTraversal(
         val queried = if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
         else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts,
             checkedChild = current.enteredPaidBound.takeIf {
-                reliabilityBranching == SourceReliabilityBranching.CheckedProbeReceiver
+                reliabilityBranching == SourceReliabilityBranching.CheckedProbeReceiver ||
+                    reliabilityBranching == SourceReliabilityBranching.CheckedProbeEarlier
             })
         else authority.check(branch, cancellation)
         if (childFunding != null) current.childQueryWork += childFunding.spent - workBefore
@@ -690,7 +691,9 @@ internal class LinearAuthorityTraversal(
             val paid = if (historical == null && reliabilityBranching.probe && result.objectiveRelaxationSplit &&
                 queried.bound != null && useGuidance && !pointCuts && !pause()
             ) {
-                reliability?.probe(result.fractional, queried.bound, current.condition) { candidate, allowance, report ->
+                val earlier = reliabilityBranching == SourceReliabilityBranching.CheckedProbeEarlier
+                reliability?.probe(result.fractional, queried.bound, current.condition, earlier) {
+                    candidate, allowance, report ->
                     authority.checkDirectionalBounds(branch, useCuts, candidate, allowance, cancellation,
                         onProjection = { stage, count -> observe("numericalReliabilityProbe" + stage, count) },
                         observe = report)

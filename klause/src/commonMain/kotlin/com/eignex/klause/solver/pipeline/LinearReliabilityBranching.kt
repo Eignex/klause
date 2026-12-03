@@ -25,6 +25,7 @@ internal enum class SourceReliabilityBranching(val applyHistory: Boolean, val pr
     CheckedProbe(true, probe = true),
     CheckedProbeWithheld(true, probe = true),
     CheckedProbeReceiver(true, probe = true),
+    CheckedProbeEarlier(true, probe = true),
 }
 
 internal class LinearReliabilityBranching(
@@ -132,10 +133,12 @@ internal class LinearReliabilityBranching(
 
     fun probe(
         candidates: List<Pair<SourceCoordinate, BigFraction>>, bound: SourceEvidence, condition: SourceCondition,
+        earlier: Boolean = false,
         measure: (Pair<SourceCoordinate, BigFraction>, Long, (LpProbeMetrics) -> Unit) -> LinearCheckedSplit?,
     ): CheckedChoice? {
         if (probes > 0 || candidates.size < 2 || stop()) return null
-        if (condition != DIAGNOSTIC_PARENT) {
+        val target = if (earlier) DIAGNOSTIC_ANCESTOR else DIAGNOSTIC_PARENT
+        if (condition != target) {
             if (nearbyParents < MAX_NEARBY_PARENTS && condition.coordinateRestrictionCount in 3L..6L &&
                 candidates.any { it.first == DIAGNOSTIC_COORDINATE } && pay(8L)) {
                 nearbyParents++
@@ -273,11 +276,14 @@ internal class LinearReliabilityBranching(
         const val MAX_NEARBY_PARENTS = 8
         const val MIN_SCOPED_WORK = 8_192L
         val DIAGNOSTIC_COORDINATE = SourceCoordinate(SourceCoordinate.Kind.Integer, 21)
-        val DIAGNOSTIC_PARENT = SourceCondition(
-            lower = listOf(1, 2, 6).associate {
+        val DIAGNOSTIC_ANCESTOR = SourceCondition(
+            lower = listOf(1, 2).associate {
                 SourceCoordinate(SourceCoordinate.Kind.Integer, it) to BigFraction.ONE
             },
             upper = mapOf(SourceCoordinate(SourceCoordinate.Kind.Integer, 0) to BigFraction.ZERO),
+        )
+        val DIAGNOSTIC_PARENT = DIAGNOSTIC_ANCESTOR.bound(
+            SourceCoordinate(SourceCoordinate.Kind.Integer, 6), BigFraction.ONE, upper = false,
         )
     }
 }
