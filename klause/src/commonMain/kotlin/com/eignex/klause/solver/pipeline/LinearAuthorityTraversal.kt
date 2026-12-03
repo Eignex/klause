@@ -96,14 +96,14 @@ internal class LinearAuthorityTraversal(
         !propagateRefutations) LinearAggregateBranches(budget) else null
 
     private val ownsAuthority = borrowedAuthority == null
+    private val useTolerantRetention = source.semantics?.relaxesFeasibility == true
     private val refutationFunding = budget.funding?.takeIf {
         proofLearning != SourceProofLearning.Disabled && ownsAuthority && !useRefutationReuse &&
             !propagateRefutations && !source.hasBooleanCoordinates && !source.scope.condition.hasIntegerRows &&
             source.semantics?.usesFeasibilityEnvelope != true &&
-            source.coordinates.any { it.kind == SourceCoordinate.Kind.Integer }
+            admitFrontierRefutations()
     }
-    private val learnAfterIncumbent = source.semantics?.relaxesFeasibility == true
-    private val frontierRefutations = refutationFunding?.takeUnless { learnAfterIncumbent }
+    private val frontierRefutations = refutationFunding?.takeUnless { useTolerantRetention }
         ?.let { CompactFrontierRefutations(source, budget, it, cancellation) }
     private var tolerantRefutations: CompactFrontierRefutations? = null
     private val authority = borrowedAuthority ?: LinearAuthority(budget, { shape ->
@@ -119,7 +119,7 @@ internal class LinearAuthorityTraversal(
             if (!shape.admitted) observe("numericalSparseLpDeclines")
         } else if (!shape.admitted) observe("numericalLpShapesOutsideDimensionGuard")
     }, retainLp = true, aggregateCuts = aggregateCuts, establishRefutation = frontierRefutations?.let { it::establish },
-        onCheckedRefutation = if (learnAfterIncumbent && refutationFunding != null) {
+        onCheckedRefutation = if (useTolerantRetention && refutationFunding != null) {
             ::retainTolerantRefutation
         } else null)
     private val initialCutObservations = authority.cutObservations()
@@ -128,9 +128,17 @@ internal class LinearAuthorityTraversal(
     private val refutations = if (useRefutationReuse || propagateRefutations)
         LinearRefutationReuse(source, budget, cancellation) else null
 
+    private fun admitFrontierRefutations(): Boolean {
+        val coordinates = source.coordinates
+        if (!useTolerantRetention) return coordinates.any { it.kind == SourceCoordinate.Kind.Integer }
+        val integers = coordinates.count { it.kind == SourceCoordinate.Kind.Integer }
+        return integers > coordinates.count { it.kind == SourceCoordinate.Kind.Real }
+    }
+
     private fun retainTolerantRefutation(evidence: SourceEvidence) {
         val funding = refutationFunding ?: return
-        if (cancellation() || incumbent() == null) return
+        if (cancellation()) return
+        observe("numericalProofLearningOrdinaryVerifiedProducers")
         val learning = tolerantRefutations ?: CompactFrontierRefutations(source, budget, funding, cancellation)
             .also { tolerantRefutations = it }
         learning.retainChecked(evidence)
@@ -212,7 +220,7 @@ internal class LinearAuthorityTraversal(
                 "numericalSupportSelections" to it.selections, "numericalSupportFallbacks" to it.fallbacks)
         }
             ?: emptyMap()) + refutations?.observations().orEmpty() +
-            (frontierRefutations ?: tolerantRefutations)?.observations().orEmpty()
+        (frontierRefutations ?: tolerantRefutations)?.observations().orEmpty()
 
     private fun observe(stage: String) {
         observations[stage] = (observations[stage] ?: 0L) + 1L
