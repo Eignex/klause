@@ -132,8 +132,8 @@ internal class LinearProofLearning(
         }
         val proof = reduced.evidence
         val condition = proof?.scope?.condition
-        val restrictionCount = condition?.coordinateRestrictionCount ?:
-            checkNotNull(reduced.compactScope).restrictionCount(source.scope.condition)
+        val restrictionCount = condition?.coordinateRestrictionCount
+            ?: checkNotNull(reduced.compactScope).restrictionCount(source.scope.condition)
         val indexedRestrictions = if (condition == null) 2L else restrictionCount
         if (restrictionCount > 40L || !pay(indexedRestrictions + 1L, 384L + 64L * indexedRestrictions)) return
         val requiredBounds = reduced.compactScope ?: condition?.takeIf {

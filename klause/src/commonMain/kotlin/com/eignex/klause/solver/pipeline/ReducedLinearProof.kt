@@ -22,6 +22,7 @@ internal data class CompactProofBound(val coordinate: SourceCoordinate, val endp
     }
 }
 
+@ConsistentCopyVisibility
 internal data class CompactRefutationScope private constructor(
     val first: CompactProofBound, val second: CompactProofBound,
 ) {
