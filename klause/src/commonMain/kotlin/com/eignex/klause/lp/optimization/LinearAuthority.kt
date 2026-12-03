@@ -115,7 +115,8 @@ internal class LinearAuthority(
 
     fun checkDirectionalBounds(
         source: SourceProofContext, cuts: Boolean, candidate: Pair<SourceCoordinate, BigFraction>, allowance: Long,
-        cancellation: ExecutionControl, onProjection: (String, Long) -> Unit = { _, _ -> },
+        cancellation: ExecutionControl, minimumGain: Double? = null,
+        onProjection: (String, Long) -> Unit = { _, _ -> },
         observe: (LpProbeMetrics) -> Unit,
     ): LinearCheckedSplit? {
         val parent = query?.takeIf { it.matches(source, cuts = cuts) } ?: return null
@@ -135,7 +136,8 @@ internal class LinearAuthority(
             funding.charge(0L, metrics.modeledAllocation)
             observe(metrics)
         }
-        return lp.withDirectionalBounds(parent, column, threshold.num.toLongExact(), grant, cancellation, ::charge) {
+        return lp.withDirectionalBounds(parent, column, threshold.num.toLongExact(), grant, cancellation,
+            minimumGain, ::charge) {
             bounds, packed, emitted, active ->
             val projectionWork = minOf(allowance - (funding.spent - before), funding.availableWork)
             if (projectionWork <= parent.costs.size) return@withDirectionalBounds null

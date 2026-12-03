@@ -21,7 +21,7 @@ internal class LpRetainedDualLine(
     private val order = IntArray(point.numVars)
     private val sortScratch = IntArray(point.numVars)
 
-    class Proposal(val duals: DoubleArray, val basis: Basis)
+    class Proposal(val duals: DoubleArray, val basis: Basis, val gain: Double)
 
     fun price(): Boolean {
         for (column in basis.status.indices) {
@@ -68,13 +68,17 @@ internal class LpRetainedDualLine(
             ratio[columns[left]].compareTo(ratio[columns[right]])
         }
         var remaining = violation
+        var previousRatio = 0.0
+        var gain = 0.0
         for (index in 0 until count) {
             if (index % 256 == 0 && cancellation()) return null
             val entering = columns[sorted[index]]
             val span = displacement[entering]
+            val nextRatio = ratio[entering]
+            gain += remaining * (nextRatio - previousRatio)
             if (span >= remaining || index + 1 == count) {
-                val step = ratio[entering] * direction
-                if (!step.isFinite()) return null
+                val step = nextRatio * direction
+                if (!step.isFinite() || !gain.isFinite()) return null
                 val multipliers = DoubleArray(duals.size) { row ->
                     point.sourceDual(row, duals[row] + step * pivotalRow[row])
                 }
@@ -83,9 +87,10 @@ internal class LpRetainedDualLine(
                 statuses[headings[slot]] = if (upper) VarStatus.AT_UPPER else VarStatus.AT_LOWER
                 headings[slot] = entering
                 statuses[entering] = VarStatus.BASIC
-                return Proposal(multipliers, Basis(headings, statuses))
+                return Proposal(multipliers, Basis(headings, statuses), gain)
             }
             remaining -= span
+            previousRatio = nextRatio
         }
         return null
     }

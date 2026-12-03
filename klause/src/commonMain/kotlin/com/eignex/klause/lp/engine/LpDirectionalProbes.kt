@@ -9,7 +9,9 @@ internal data class LpDirectionalValues(val down: Double, val up: Double)
 
 internal data class LpDirectionalBounds(val down: CertifiedLpBound, val up: CertifiedLpBound)
 
-internal data class LpProbeSource(val model: LpModel, val basis: Basis, val retainedDualLine: Boolean = false)
+internal data class LpProbeSource(
+    val model: LpModel, val basis: Basis, val retainedDualLine: Boolean = false, val minimumGain: Double? = null,
+)
 
 internal enum class LpProbeDecline {
     CANCELLED,
@@ -22,6 +24,7 @@ internal enum class LpProbeDecline {
     SPLIT,
     CHILD,
     CERTIFICATE,
+    GAIN,
 }
 
 internal enum class LpProbeReuse { INDEPENDENT, IDENTITY, SCALED }

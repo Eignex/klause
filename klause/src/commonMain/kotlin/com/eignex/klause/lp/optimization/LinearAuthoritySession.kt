@@ -291,7 +291,8 @@ internal class LinearAuthoritySession(
 
     fun <T> withDirectionalBounds(
         scope: SourceScope, column: Int, split: Long, grant: LpCertificationGrant, cancellation: ExecutionControl,
-        observe: (LpProbeMetrics) -> Unit, consume: (LpDirectionalBounds, SparseSourceLp, ExecutionControl) -> T?,
+        minimumGain: Double?, observe: (LpProbeMetrics) -> Unit,
+        consume: (LpDirectionalBounds, SparseSourceLp, ExecutionControl) -> T?,
     ): T? {
         val current = owner?.takeIf { authority == scope && query?.scope == scope } ?: return null
         val basis = completed?.probeBasis ?: return null
@@ -305,7 +306,9 @@ internal class LinearAuthoritySession(
             if (work <= 0L) return@resumeSparse null
             val model = current.state.ownerWorkingModel() ?: return@resumeSparse null
             val limits = grant.restrict(policy.certificate)
-            val pair = current.directionalBounds(LpProbeSource(model, basis, retainedDualLine = true),
+            val source = LpProbeSource(model, basis, retainedDualLine = minimumGain != null,
+                minimumGain = minimumGain?.takeIf { it > 0.0 })
+            val pair = current.directionalBounds(source,
                 intArrayOf(column), longArrayOf(split), work, limits, token, observe)?.single() ?: return@resumeSparse null
             consume(pair, prepared, token)
         }
