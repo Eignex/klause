@@ -52,6 +52,7 @@ internal data class LinearInvocationResult(
 )
 
 private const val PUBLISH_GROUPED_CAPACITY_CLOSURE = true
+private const val CHECK_CAPACITY_MOVE_BY_DELTA = false
 
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
@@ -380,10 +381,43 @@ internal class LinearAuthorityInvocation(
                 val verifier = capacityVerifier ?: prepareCapacityVerifier(arithmetic, control)?.also {
                     capacityVerifier = it
                 } ?: return@withinWorkAllowance
+                val copies = if (context.semanticsChecker == null) 1L else 2L
+                fun checkWorking(point: Sample, checking: ExecutionControl): BigFraction? {
+                    arithmetic.reserve(copies * verifier.witnessBytes)
+                    return workingValue(point, false, checking, verifier.checker)
+                }
                 val trial = ExactCapacityClosureSearch(context, funding, control, arithmetic,
-                    { sample, checking ->
-                        arithmetic.reserve(verifier.witnessBytes)
-                        workingValue(sample, false, checking, verifier.checker)
+                    ::checkWorking,
+                    { anchor, point, checking ->
+                        val checkWork = funding.spent
+                        val checkBytes = funding.allocated
+                        try {
+                            val reduced = if (CHECK_CAPACITY_MOVE_BY_DELTA) {
+                                try {
+                                    checkExactCapacityMove(context, anchor, point, checking, arithmetic,
+                                        verifier.witnessBytes, ::observeExactCapacity)
+                                } catch (_: CapacityClosureArithmeticUnavailable) {
+                                    null
+                                }
+                            } else null
+                            when (reduced) {
+                                null -> {
+                                    observeExactCapacity("MoveFullChecks", 1L)
+                                    checkWorking(point, checking)
+                                }
+                                SourceEvidenceCheck.Checked -> {
+                                    observeExactCapacity("MoveDeltaChecked", 1L)
+                                    context.linearValue(point, checking)
+                                }
+                                else -> {
+                                    observeExactCapacity("MoveDeltaDeclined", 1L)
+                                    null
+                                }
+                            }
+                        } finally {
+                            observeExactCapacity("MoveCheckWork", funding.spent - checkWork)
+                            observeExactCapacity("MoveCheckAllocation", funding.allocated - checkBytes)
+                        }
                     }, original, ::observeExactCapacity)
                 observeExactCapacity("Openings", 1L)
                 val proof = trial.search(sample, cutoff, support) { onExactCapacityUse(version) }
