@@ -6,13 +6,16 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
+import com.eignex.klause.portfolio.PortfolioLifecycleKind
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
+import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.search.SearchCandidateHints
@@ -106,8 +109,14 @@ internal class OpenExactNeighborhood(
     override fun check(
         condition: ExactNeighborhoodCondition,
         cancellation: ExecutionControl,
+    ): ExactNeighborhoodResult = check(condition, cancellation, null)
+
+    private fun check(
+        condition: ExactNeighborhoodCondition,
+        cancellation: ExecutionControl,
+        onConditioned: (() -> Unit)?,
     ): ExactNeighborhoodResult {
-        val result = queries.check(condition, cancellation)
+        val result = queries.check(condition, cancellation, onConditioned)
         if (result !is ExactNeighborhoodResult.Witness) return result
         if ((params.timeout.withAccounting(
                 cancellation,
@@ -156,6 +165,7 @@ internal class OpenExactNeighborhood(
         nativeWork: () -> Long = { work },
         completionStats: () -> SolveStats = { stats },
         onClose: () -> Unit = ::close,
+        sharedIncumbents: ExactNeighborhoodIncumbents? = null,
     ): ExactNeighborhood =
         ExactNeighborhood(model.numBoolVars, centers(), completion, objective,
             coordinateValues = { sample -> coordinates(sample) }, adaptive = adaptive, seed = seed,
@@ -164,7 +174,28 @@ internal class OpenExactNeighborhood(
             maximumImprovementMoves = maximumImprovementMoves, nativeWork = nativeWork,
             completionStats = completionStats, onClose = onClose,
             prepareBooleanCenter = if (completion === this) queries::prepareBooleanCenter else null,
-            rootBooleanValue = queries::rootBooleanValue)
+            rootBooleanValue = queries::rootBooleanValue, sharedIncumbents = sharedIncumbents)
+
+    fun incumbentGuidance(
+        source: IncumbentSource<Sample, OpenIncumbentValue>,
+        observe: (PortfolioLifecycleKind, Long) -> Unit,
+    ): ExactNeighborhoodIncumbents = ExactNeighborhoodIncumbents(
+        current = {
+            source.current()?.let { point ->
+                val sample = point.assignment
+                if (sample.numBoolVars == model.numBoolVars && sample.numIntVars == model.numIntVars &&
+                    sample.exactReals.orEmpty().size == model.numRealVars
+                ) VerifiedIncumbent(sample, point.objective.execution, point.version)
+                else null
+            }
+        },
+        coordinate = { sample, index ->
+            if (index < model.numIntVars) BigFraction.of(sample.exactIntValue(index), BIG_ONE)
+            else requireNotNull(sample.exactReals)[index - model.numIntVars]
+        },
+        check = ::check,
+        observe = observe,
+    )
 
     private fun coordinates(sample: Sample): List<BigFraction> =
         List(model.numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE) } + sample.exactReals.orEmpty()

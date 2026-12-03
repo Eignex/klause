@@ -278,6 +278,14 @@ The linear adapter asserts exact rational bounds and strict objective cutoffs in
 a private retained theory search and retracts them after every verdict, so sibling
 conditions inherit nothing. Native work shares one allowance across repairs.
 
+Open rational optimization portfolios offer their accepted assignment and execution
+objective to the exact-neighborhood workers in the same source scope. A newer
+complete rational point can supply the center and strict cutoff of a fresh
+conditioned query. Copying that center spends the worker's existing instruction and
+node allowances and can pause across slices. Consumption is recorded after the
+query applies the condition. Each seat retains the first version it consumed.
+Publication and proof authority still depend on that worker's own checked results.
+
 The quadratic adapter uses the same contract with exact algebraic objective ordering,
 repairing finite assignments and continuous windows together
 ([quadratic strategy execution](19-nonlinear-arithmetic.md#quadratic-strategy-execution)).

@@ -131,14 +131,21 @@ internal class RetainedLinearQueries(
         return session.boolValue(variable)
     }
 
-    override fun check(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): ExactNeighborhoodResult {
+    override fun check(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): ExactNeighborhoodResult =
+        check(condition, cancellation, null)
+
+    fun check(
+        condition: ExactNeighborhoodCondition,
+        cancellation: ExecutionControl,
+        onConditioned: (() -> Unit)?,
+    ): ExactNeighborhoodResult {
         check(!closed) { "conditioned query owner is closed" }
         check(!checking) { "a worker may execute one conditioned query at a time" }
         validate(condition)
         return scope.withCondition(condition, cancellation) { conditions ->
             checking = true
             try {
-                decide(conditions)
+                decide(conditions, onConditioned)
             } catch (_: CancellationException) {
                 ExactNeighborhoodResult.Undecided
             } finally {
@@ -147,7 +154,10 @@ internal class RetainedLinearQueries(
         }
     }
 
-    private fun decide(conditions: List<ExactNeighborhoodCondition>): ExactNeighborhoodResult {
+    private fun decide(
+        conditions: List<ExactNeighborhoodCondition>,
+        onConditioned: (() -> Unit)?,
+    ): ExactNeighborhoodResult {
         if (scope.stop() || exhausted) return ExactNeighborhoodResult.Undecided
         if (sourceRefuted) return ExactNeighborhoodResult.Refuted
         val search = prepared() ?: return if (sourceRefuted) ExactNeighborhoodResult.Refuted
@@ -160,8 +170,11 @@ internal class RetainedLinearQueries(
         return try {
             val boundary = session.push(SearchDecision.Theory(marker))
             if (boundary !is ComponentResult.Consistent) return boundary.result()
-            for (condition in conditions) {
-                val applied = apply(session, condition)
+            for (index in conditions.indices) {
+                val applied = apply(session, conditions[index])
+                if (onConditioned != null && index == conditions.lastIndex && !scope.stop() &&
+                    (applied is ComponentResult.Consistent || applied is ComponentResult.Conflict)
+                ) onConditioned()
                 if (applied !is ComponentResult.Consistent) return applied.result()
             }
             val cutoff = conditions.mapNotNull { it.cutoff }

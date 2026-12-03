@@ -16,6 +16,7 @@ import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.Portfolio
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioIncumbents
+import com.eignex.klause.portfolio.PortfolioLifecycleKind
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.kind
@@ -31,6 +32,7 @@ import com.eignex.klause.solver.evidence.absSourceWitnessContext
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceKind
+import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
@@ -196,8 +198,11 @@ internal class OpenPortfolio(
         val integral = minimizer.takeIf { context == null }
         val rational = request != null && integral == null
         val firstLocalArm = if (integral != null || rational) 1 else 0
-        val localSearch = localSearchFactories(firstLocalArm, stop, objective)
         val incumbents = sourceValues.incumbents()
+        val neighborhoodHandoff = context?.let {
+            OpenNeighborhoodHandoff(incumbents.exchange, maxOf(firstLocalArm + localSearchArms, lanes))
+        }
+        val localSearch = localSearchFactories(firstLocalArm, stop, objective, neighborhoodHandoff)
         val identity = ModelIdentity.of(sourceModel, objective)
         val binding = EngineInvocation(
             preparedPlan,
@@ -285,7 +290,8 @@ internal class OpenPortfolio(
             nodeBudget = theoryParams.nodeBudget,
             reseedStaleThreshold = 0,
         )
-        val portfolio = PortfolioInvocation(preparedPlan, boundFactories, controls, evidence) { arms ->
+        val portfolio = PortfolioInvocation(preparedPlan, boundFactories, controls, evidence,
+            liveStages = neighborhoodHandoff?.let { it::stages }) { arms ->
             val shares = reservedShares(arms, share)
             PortfolioInvocationPolicy(profile, shares)
         }
@@ -457,6 +463,7 @@ internal class OpenPortfolio(
         firstArm: Int,
         cancellation: ExecutionControl,
         objective: LinearObjective?,
+        handoff: OpenNeighborhoodHandoff? = null,
     ): List<PortfolioArmFactory> {
         if (completeOnly) return emptyList()
         val route = preparedPlan.execution.finiteLinear?.ownership?.theoryPipeline ?: ProblemPipeline.UNSUPPORTED_OPEN
@@ -492,6 +499,14 @@ internal class OpenPortfolio(
                                 adaptive,
                                 slot.baseSeed + slot.index - firstArm,
                                 maximumImprovementMoves = if (adaptive) local.alnsIterations.toLong() else null,
+                                sharedIncumbents = handoff?.let {
+                                    adapter.incumbentGuidance(it.source) { kind, version ->
+                                        if (kind == PortfolioLifecycleKind.INCUMBENT_CONSUMED) {
+                                            it.recordUse(slot.index, version)
+                                        }
+                                        worker.observeLifecycle(kind, version)
+                                    }
+                                },
                             )
                         },
                     )
@@ -587,6 +602,20 @@ internal class OpenPortfolio(
 
         // Wall-clock ceiling on the seed LP, a small slice beside any portfolio budget.
         val SEED_BUDGET: Duration = 500.milliseconds
+    }
+}
+
+private class OpenNeighborhoodHandoff(val source: IncumbentSource<Sample, OpenIncumbentValue>, seats: Int) {
+    private val firstUsed = LongArray(seats)
+
+    fun recordUse(seat: Int, version: Long) {
+        if (firstUsed[seat] == 0L) firstUsed[seat] = version
+    }
+
+    fun stages(): Map<String, Long> = buildMap {
+        for (seat in firstUsed.indices) {
+            if (firstUsed[seat] != 0L) put("openNeighborhoodFirstConsumedVersion.$seat", firstUsed[seat])
+        }
     }
 }
 

@@ -190,7 +190,7 @@ internal fun FinitePipeline.portfolioExecutor(
         onFault,
         optimizationIncumbents = companionArms.incumbents,
         preparationStages = companionArms.preparationStages,
-        livePreparationStages = companionArms.livePreparationStages,
+        liveStages = companionArms.livePreparationStages,
         objectiveBound = companionArms.objectiveBound,
     ) { workers ->
         companionArms.bindWorkers(workers)

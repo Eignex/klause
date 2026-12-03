@@ -83,7 +83,7 @@ internal class PortfolioInvocation(
     onFault: ((ArmFault) -> Unit)? = null,
     private val optimizationIncumbents: PortfolioIncumbents<BigFraction>? = null,
     preparationStages: Map<String, Long> = emptyMap(),
-    private val livePreparationStages: (() -> Map<String, Long>)? = null,
+    private val liveStages: (() -> Map<String, Long>)? = null,
     private val objectiveBound: (() -> SourceEvidence?)? = null,
     policy: (List<PortfolioWorker>) -> PortfolioInvocationPolicy = { PortfolioInvocationPolicy() },
 ) : PortfolioExecutor {
@@ -169,7 +169,7 @@ internal class PortfolioInvocation(
         }
 
     private fun withPreparationStats(stats: SolveStats): SolveStats {
-        val preparation = preparationStages + livePreparationStages?.invoke().orEmpty()
+        val preparation = preparationStages + liveStages?.invoke().orEmpty()
         if (preparation.isEmpty()) return stats
         val stages = stats.smt.completeSearchStages.orEmpty().toMutableMap()
         for ((key, value) in preparation) stages[key] = (stages[key] ?: 0L) + value
@@ -208,7 +208,7 @@ internal class PortfolioInvocation(
     }
 
     private fun withPreparationStats(result: SolveResult): SolveResult {
-        if (preparationStages.isEmpty() && livePreparationStages == null) return result
+        if (preparationStages.isEmpty() && liveStages == null) return result
         val stats = withPreparationStats(result.stats)
         return when (result) {
             is SolveResult.Sat -> result.copy(stats = stats)
@@ -218,7 +218,7 @@ internal class PortfolioInvocation(
     }
 
     private fun withPreparationStats(result: MinimizeResult): MinimizeResult {
-        if (preparationStages.isEmpty() && livePreparationStages == null) return result
+        if (preparationStages.isEmpty() && liveStages == null) return result
         val stats = withPreparationStats(result.stats)
         return when (result) {
             is MinimizeResult.Optimal -> result.copy(stats = stats)

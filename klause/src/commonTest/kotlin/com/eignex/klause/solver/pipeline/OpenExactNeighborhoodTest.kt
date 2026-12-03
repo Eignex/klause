@@ -7,9 +7,12 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.portfolio.PortfolioLifecycleKind
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
+import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
@@ -704,5 +707,37 @@ class OpenExactNeighborhoodTest {
         val result = assertIs<MinimizeResult.BestFound>(search.minimizeResult(TerminationReason.BudgetExhausted))
         assertTrue(objective.evaluateExact(result.sample) < BigFraction.ZERO)
         assertTrue(result.sample.exactReals?.single()!! <= BigFraction.ofLong(2))
+    }
+
+    @Test
+    fun `open repair should use the accepted version in an improving query`() {
+        val model = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
+            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0))
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+        val center = BigFraction.ofLong(6)
+        val pool = IncumbentExchange<Sample, OpenIncumbentValue>({ candidate, standing ->
+            candidate.source < standing.source
+        })
+        pool.offer(Sample(BooleanArray(0), LongArray(0), doubleArrayOf(6.0), exactReals = listOf(center)),
+            OpenIncumbentValue(center, center))
+        val adapter = OpenExactNeighborhood(model, TheoryParams(), objective)
+        val lifecycle = mutableListOf<Pair<PortfolioLifecycleKind, Long>>()
+        val worker = exactNeighborhoodWorker("ls/exact-neighborhood", 0, objective, ExecutionControl.Never,
+            exhausted = { adapter.exhausted }, open = {
+                adapter.search(false, maximumMoves = 1,
+                    sharedIncumbents = adapter.incumbentGuidance(pool) { kind, version ->
+                        lifecycle.add(kind to version)
+                    })
+            })
+
+        val result = requireNotNull(worker.newResumableSearch { 6.0 }).use {
+            it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1000) {}
+        }
+
+        val improvement = assertIs<MinimizeResult.BestFound>(result)
+        val value = objective.evaluateExact(improvement.sample)
+        assertTrue(value >= BigFraction.ofLong(5) && value < center)
+        assertEquals(listOf(PortfolioLifecycleKind.INCUMBENT_READ, PortfolioLifecycleKind.INCUMBENT_IMPORTED,
+            PortfolioLifecycleKind.INCUMBENT_CONSUMED).map { it to 1L }, lifecycle)
     }
 }

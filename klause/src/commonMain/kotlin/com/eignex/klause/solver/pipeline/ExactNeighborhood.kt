@@ -1,7 +1,9 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.portfolio.PortfolioLifecycleKind
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.NodeAllowance
 import com.eignex.klause.solver.result.MinimizeResult
@@ -65,6 +67,7 @@ internal class ExactNeighborhood(
     private val reviseRefutedCenter: ((MutableList<BigFraction>, BooleanArray,
         ExactNeighborhoodCondition, ExecutionControl) -> Unit)? = null,
     private val continuePausedCompletion: () -> Boolean = { false },
+    private val sharedIncumbents: ExactNeighborhoodIncumbents? = null,
 ) : AutoCloseable {
     init {
         require(rootCoordinateCount in 0..centers.size)
@@ -76,7 +79,12 @@ internal class ExactNeighborhood(
     private var radius = BigFraction.ONE
     private var round = 0L
     private var incumbent: Sample? = null
+    private var incumbentValue: BigFraction? = null
     private var value: BigFraction? = null
+    private var readVersion = 0L
+    private var centerVersion = 0L
+    private var usedVersion = 0L
+    private var receiving: ReceivingCenter? = null
     private val weights = DoubleArray(3) { 1.0 }
     private val sink = SolveStatsSink(if (adaptive) "exact-alns" else "exact-ls").also { it.start() }
     private var moves = 0L
@@ -91,6 +99,12 @@ internal class ExactNeighborhood(
     private var pending: Pair<Int, ExactNeighborhoodCondition>? = null
     val stats: SolveStats get() = sink.snapshot().mergedWith(completionStats())
     val work: Long get() = charged
+
+    private class ReceivingCenter(val point: VerifiedIncumbent<Sample, BigFraction>, boolCount: Int) {
+        val coordinates = mutableListOf<BigFraction>()
+        val bools = BooleanArray(boolCount)
+        var nextBoolean = 0
+    }
 
     // Adaptive mode draws the neighborhood size by roulette over decaying operator weights, as in adaptive
     // large neighborhood search (S. Ropke and D. Pisinger, Transportation Science 40(4), 2006,
@@ -150,6 +164,7 @@ internal class ExactNeighborhood(
                 centerCopied = true
                 continue
             }
+            if (pending == null && !receiveCenter(cancellation, end)) return searchAllowanceSpent()
             val total = centers.size + boolCount
             val operator = pending?.first ?: operator()
             val count = when (operator) {
@@ -161,14 +176,15 @@ internal class ExactNeighborhood(
             if (pending == null) onProposalOperator?.invoke(operator, round)
             val condition = pending?.second ?: proposal?.propose(centers, bools, count,
                 moves, radius, value) ?: run {
-                val selected = if (moves == 0L) emptySet() else (0 until total).shuffled(random).take(count).toSet()
+                val selected = if (moves == 0L && centerVersion == 0L) emptySet()
+                else (0 until total).shuffled(random).take(count).toSet()
                 val lower = centers.indices.associateWith { if (it in selected) centers[it] - radius else centers[it] }
                 val upper = centers.indices.associateWith { if (it in selected) centers[it] + radius else centers[it] }
                 val pins = (0 until boolCount).filter { centers.size + it !in selected }.associateWith { bools[it] }
                 ExactNeighborhoodCondition(pins, lower, upper, value)
             }
             pending = operator to condition
-            val result = completion.check(condition, cancellation)
+            val result = check(condition, cancellation)
             if (result == ExactNeighborhoodResult.Refuted) {
                 reviseRefutedCenter?.invoke(centers, bools, condition, cancellation)
             }
@@ -179,7 +195,7 @@ internal class ExactNeighborhood(
                 return searchAllowanceSpent()
             }
             pending = null
-            if (incumbent != null) improvementMoves++
+            if (incumbent != null || centerVersion != 0L) improvementMoves++
             moves++
             sink.ls.recordCompletion(
                 result is ExactNeighborhoodResult.Refuted, result is ExactNeighborhoodResult.Undecided,
@@ -206,6 +222,51 @@ internal class ExactNeighborhood(
         return searchAllowanceSpent()
     }
 
+    private fun receiveCenter(cancellation: ExecutionControl, end: Long): Boolean {
+        val shared = sharedIncumbents ?: return true
+        val incoming = receiving ?: run {
+            val point = shared.current() ?: return true
+            if (point.version <= readVersion) return true
+            readVersion = point.version
+            shared.observe(PortfolioLifecycleKind.INCUMBENT_READ, readVersion)
+            if (value?.let { point.objective >= it } == true) return true
+            ReceivingCenter(point, boolCount).also { receiving = it }
+        }
+        fun hasGrant(): Boolean =
+            charged < end && charged < maximumInstructions && nodeBudget?.exhausted() != true && !cancellation.pollStop()
+        while (incoming.nextBoolean < boolCount) {
+            if (!hasGrant()) return false
+            val index = incoming.nextBoolean++
+            incoming.bools[index] = incoming.point.assignment.boolValue(index)
+            charge(1)
+        }
+        while (incoming.coordinates.size < centers.size) {
+            if (!hasGrant()) return false
+            incoming.coordinates.add(shared.coordinate(incoming.point.assignment, incoming.coordinates.size))
+            charge(1)
+        }
+        if (!hasGrant()) return false
+        centers = incoming.coordinates
+        bools = incoming.bools
+        value = incoming.point.objective
+        centerVersion = incoming.point.version
+        receiving = null
+        radius = BigFraction.ONE
+        round = 0L
+        shared.observe(PortfolioLifecycleKind.INCUMBENT_IMPORTED, centerVersion)
+        return true
+    }
+
+    private fun check(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): ExactNeighborhoodResult {
+        val shared = sharedIncumbents
+        val version = centerVersion
+        if (shared == null || version == 0L || version == usedVersion) return completion.check(condition, cancellation)
+        return shared.check(condition, cancellation) {
+            usedVersion = version
+            shared.observe(PortfolioLifecycleKind.INCUMBENT_CONSUMED, version)
+        }
+    }
+
     private fun searchAllowanceSpent(): Boolean = moves >= maximumMoves || charged >= maximumInstructions ||
         improvementAllowanceSpent() || nodeBudget?.exhausted() == true || completionExhausted()
 
@@ -214,14 +275,16 @@ internal class ExactNeighborhood(
         nodeBudget?.spendMoves(cost)
     }
 
-    private fun improvementAllowanceSpent(): Boolean = incumbent != null &&
+    private fun improvementAllowanceSpent(): Boolean = (incumbent != null || centerVersion != 0L) &&
         maximumImprovementMoves?.let { improvementMoves >= it } == true
 
     private fun accept(sample: Sample, onIncumbent: (Sample, BigFraction?) -> Unit): Boolean {
         val candidateValue = objective?.evaluateExact(sample)
         if (value != null && candidateValue != null && candidateValue >= requireNotNull(value)) return false
         incumbent = sample
+        incumbentValue = candidateValue
         value = candidateValue
+        centerVersion = 0L
         centers = coordinateValues(sample).toMutableList()
         bools = sample.bools
         sink.ls.recordIncumbent(candidateValue?.toDouble() ?: Double.NaN, 0.0, sink.elapsedMs())
@@ -235,12 +298,13 @@ internal class ExactNeighborhood(
         ?: SolveResult.Unknown(reason, resultStats(reason))
 
     fun minimizeResult(reason: TerminationReason): MinimizeResult = incumbent?.let {
-        MinimizeResult.BestFound(it, requireNotNull(value).toDouble(), reason, resultStats(reason))
+        MinimizeResult.BestFound(it, requireNotNull(incumbentValue).toDouble(), reason, resultStats(reason))
     } ?: MinimizeResult.Unknown(reason, resultStats(reason))
 
     override fun close() {
         if (closed) return
         closed = true
+        receiving = null
         onClose()
     }
 }

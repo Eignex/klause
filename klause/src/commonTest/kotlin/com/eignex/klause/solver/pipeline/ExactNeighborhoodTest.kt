@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
@@ -15,6 +16,38 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class ExactNeighborhoodTest {
+    @Test
+    fun `a borrowed cutoff should keep the worker witness and its own objective`() {
+        val local = Sample(BooleanArray(0), longArrayOf(8))
+        val borrowed = Sample(BooleanArray(0), longArrayOf(6))
+        var shared: VerifiedIncumbent<Sample, BigFraction>? = null
+        val search = ExactNeighborhood(
+            0, listOf(BigFraction.ZERO), ExactNeighborhoodCompletion { _, _ ->
+                ExactNeighborhoodResult.Witness(local)
+            },
+            objective = LinearObjective(intCoefficients = longArrayOf(1)),
+            coordinateValues = { listOf(BigFraction.ofLong(it.intValue(0))) },
+            maximumMoves = 2,
+            sharedIncumbents = ExactNeighborhoodIncumbents(
+                current = { shared },
+                coordinate = { sample, index -> BigFraction.ofLong(sample.intValue(index)) },
+                check = { _, _, onConditioned ->
+                    onConditioned()
+                    ExactNeighborhoodResult.Refuted
+                },
+                observe = { _, _ -> },
+            ),
+        )
+        search.advance(ExecutionControl.Never, 1)
+        shared = VerifiedIncumbent(borrowed, BigFraction.ofLong(6), 1)
+
+        search.advance(ExecutionControl.Never, 3)
+
+        val result = assertIs<MinimizeResult.BestFound>(search.minimizeResult(TerminationReason.BudgetExhausted))
+        assertEquals(8L, result.sample.intValue(0))
+        assertEquals(8.0, result.objective)
+    }
+
     @Test
     fun `a progressing private pause should retain the remaining instruction grant`() {
         var work = 0L
