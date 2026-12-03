@@ -394,6 +394,29 @@ internal class LiveQfLraSystem(
         stop: ExecutionControl,
         committed: (Int) -> Unit,
     ): Boolean {
+        val depth = lp.state?.depth ?: -1
+        val before = assertionCost.copy()
+        val wasObserved = observeAssertionCost
+        val started = TimeSource.Monotonic.markNow()
+        observeAssertionCost = true
+        var committedCount = 0
+        try {
+            return assertComparisonsWithin(comparisons, stop) { index ->
+                committed(index)
+                committedCount++
+            }
+        } finally {
+            observeAssertionCost = wasObserved
+            assertionCost.emitComparisons(before, depth, comparisons.size, committedCount,
+                started.elapsedNow().inWholeNanoseconds)
+        }
+    }
+
+    private fun assertComparisonsWithin(
+        comparisons: List<PremisedSmtComparison>,
+        stop: ExecutionControl,
+        committed: (Int) -> Unit,
+    ): Boolean {
         if (stop() || lp.state == null) return false
         val batch = SmtSourceBoundBatch(lp, ::assertBounds, committed)
         for ((index, input) in comparisons.withIndex()) {
@@ -405,9 +428,17 @@ internal class LiveQfLraSystem(
                 committed(index)
                 continue
             }
-            // Direct source bounds can expose root fixings to the next comparison's normalization.
-            if (lp.state?.depth == 0 && batch.hasBoundsBelow(pointColumns) && !batch.flush()) return batch.conflict
             val comparison = input.comparison
+            // Direct source bounds can expose root fixings to the next comparison's normalization.
+            if (lp.state?.depth == 0 && batch.hasBoundsBelow(pointColumns)) {
+                if (observeAssertionCost) {
+                    assertionCost.rootBarriers++
+                    val readsPending = comparison.terms.keys.any(batch::hasPending) ||
+                        (comparison.strict && marginColumn?.let(batch::hasPending) == true)
+                    if (readsPending) assertionCost.relatedRootBarriers++
+                }
+                if (!batch.flush()) return batch.conflict
+            }
             val keys = preparedTerms[comparison.ordered] ?: SmtRowKeys(comparison)
             val rows = ArrayList<ExactRationalInequality>(2)
             comparison.rowsInto(rows)
@@ -658,6 +689,18 @@ internal class LiveQfLraSystem(
     private fun rootFixedColumns(columns: IntArray): Map<Int, FixedSmtColumn> {
         val state = lp.state ?: return emptyMap()
         if (state.depth != 0) return emptyMap()
+        return measureAssertion({ assertionCost.rootFixNs += it }) {
+            val fixed = findRootFixedColumns(state, columns)
+            if (observeAssertionCost) {
+                assertionCost.rootFixCalls++
+                assertionCost.rootFixInputs += columns.size
+                assertionCost.rootFixFound += fixed.size
+            }
+            fixed
+        }
+    }
+
+    private fun findRootFixedColumns(state: LpExactState, columns: IntArray): Map<Int, FixedSmtColumn> {
         val fixed = columns.filter { column ->
             if (column in declaredFixed) return@filter false
             val lower = state.activeSide(column, false)?.side ?: return@filter false
@@ -683,12 +726,30 @@ internal class LiveQfLraSystem(
 
 internal data class PremisedSmtComparison(val comparison: ExactComparison, val premise: SearchAtomPremise)
 
-internal class SmtSourceAssertionCost {
-    var definitionAppends = 0L
-    var definitionNs = 0L
-    var boundCalls = 0L
-    var boundSides = 0L
-    var boundNs = 0L
+internal data class SmtSourceAssertionCost(
+    var definitionAppends: Long = 0,
+    var definitionNs: Long = 0,
+    var boundCalls: Long = 0,
+    var boundSides: Long = 0,
+    var boundNs: Long = 0,
+    var rootFixCalls: Long = 0,
+    var rootFixInputs: Long = 0,
+    var rootFixFound: Long = 0,
+    var rootFixNs: Long = 0,
+    var rootBarriers: Long = 0,
+    var relatedRootBarriers: Long = 0,
+) {
+    fun emitComparisons(before: SmtSourceAssertionCost, depth: Int, requested: Int, committed: Int, elapsed: Long) {
+        println(
+            "SOURCE_COMPARISON_COST depth=$depth requested=$requested committed=$committed elapsedNs=$elapsed " +
+                "definitions=${definitionAppends - before.definitionAppends} " +
+                "definitionNs=${definitionNs - before.definitionNs} boundCalls=${boundCalls - before.boundCalls} " +
+                "boundSides=${boundSides - before.boundSides} boundNs=${boundNs - before.boundNs} " +
+                "rootFixCalls=${rootFixCalls - before.rootFixCalls} rootFixInputs=${rootFixInputs - before.rootFixInputs} " +
+                "rootFixFound=${rootFixFound - before.rootFixFound} rootFixNs=${rootFixNs - before.rootFixNs} " +
+                "rootBarriers=${rootBarriers - before.rootBarriers} relatedRootBarriers=${relatedRootBarriers - before.relatedRootBarriers}",
+        )
+    }
 }
 
 private class SmtSourceBoundBatch(
@@ -706,6 +767,8 @@ private class SmtSourceBoundBatch(
         private set
 
     fun hasBoundsBelow(columns: Int): Boolean = leastColumn < columns
+
+    fun hasPending(column: Int): Boolean = lower.containsKey(column) || upper.containsKey(column)
 
     private fun activeSide(column: Int, upperSide: Boolean): ExactLpSide? =
         (if (upperSide) upper[column] else lower[column]) ?: lp.state?.activeSide(column, upperSide)?.side
