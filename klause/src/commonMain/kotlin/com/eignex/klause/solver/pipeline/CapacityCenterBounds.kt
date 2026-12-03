@@ -12,6 +12,7 @@ internal fun projectCapacityCenterBounds(
     sample: Sample,
     funding: SourceLpFunding,
     control: ExecutionControl,
+    arithmetic: CapacityClosureArithmetic,
     observe: (String, Long) -> Unit,
 ): Sample? {
     val size = sample.numRealVars
@@ -21,7 +22,8 @@ internal fun projectCapacityCenterBounds(
     fun restrict(coordinate: SourceCoordinate, bound: BigFraction, upper: Boolean) {
         if (coordinate.kind != SourceCoordinate.Kind.Real) return
         val current = values[coordinate.id]
-        if (if (upper) current > bound else current < bound) {
+        val comparison = arithmetic.compare(current, bound)
+        if (if (upper) comparison > 0 else comparison < 0) {
             values[coordinate.id] = bound
             changed++
         }
@@ -38,9 +40,10 @@ internal fun projectCapacityCenterBounds(
         val (coordinate, coefficient) = row.coefficients.entries.single()
         if (coordinate.kind != SourceCoordinate.Kind.Real || coefficient.isZero) continue
         control.charge(8L)
-        restrict(coordinate, row.rhs * coefficient.reciprocal(), coefficient > BigFraction.ZERO)
+        restrict(coordinate, arithmetic.divide(row.rhs, coefficient), coefficient.signum() > 0)
     }
     observe("ProjectedRealBounds", changed)
-    return if (changed == 0L) null else sample.copy(reals = DoubleArray(size) { values[it].toDouble() },
-        exactReals = values)
+    if (changed == 0L) return null
+    val approx = DoubleArray(size) { arithmetic.rounded(values[it]) }
+    return if (approx.any { !it.isFinite() }) null else sample.copy(reals = approx, exactReals = values)
 }
