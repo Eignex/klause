@@ -24,6 +24,7 @@ internal class LinearCapacityReroute private constructor(
     private val upper: Array<BigFraction?>,
     private val closing: List<ActivatedFlow>,
     val supplyRows: Int,
+    val hasUnloadedActiveCapacity: Boolean,
 ) {
     var testedClosures = 0
         private set
@@ -233,9 +234,10 @@ internal class LinearCapacityReroute private constructor(
                 .filter { costs[it.integer]?.let { cost -> cost > BigFraction.ZERO } == true &&
                     sample.exactIntValue(it.integer) == BIG_ONE && endpoints[it.arc].isNotEmpty() }
                 .sortedWith { first, second -> costs.getValue(second.integer).compareTo(costs.getValue(first.integer)) }
-            if (closing.isEmpty() || (requireLoaded && closing.any { reals[it.arc].isZero })) return null
+            val unloaded = closing.any { reals[it.arc].isZero }
+            if (closing.isEmpty() || (requireLoaded && unloaded)) return null
             return LinearCapacityReroute(sample, point, objective, objectiveColumn, endpoints, adjacency,
-                capacityLower, upper.copyOf(incidence.size), closing, supplies.size)
+                capacityLower, upper.copyOf(incidence.size), closing, supplies.size, unloaded)
         }
 
         private fun tightenUpper(bounds: Array<BigFraction?>, column: Int, value: BigFraction) {
