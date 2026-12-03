@@ -27,6 +27,8 @@ import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
+import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.solver.evidence.SourceSemanticsChecker
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
@@ -45,8 +47,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
-    @Test
-    fun `a checked mixed proposal should improve before topology arrives`() {
+    private fun mixedReceiver(): Triple<Problem, LinearObjective, Sample> {
         val cap = Term.ofRealVar(0)
         val positive = Term.ofRealVar(1)
         val negative = Term.ofRealVar(2)
@@ -65,6 +66,14 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
             ), numRealVars = 4, realLower = doubleArrayOf(0.0, 0.0, 0.0, Double.NEGATIVE_INFINITY),
             realUpper = DoubleArray(4) { Double.POSITIVE_INFINITY })
         val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 0.0, 1.0))
+        val center = Sample(BooleanArray(0), longArrayOf(0, 0), doubleArrayOf(1.0, 1.0, 0.0, 1.0),
+            exactReals = listOf(one, one, zero, one))
+        return Triple(model, objective, center)
+    }
+
+    @Test
+    fun `a checked mixed proposal should improve before topology arrives`() {
+        val (model, objective, center) = mixedReceiver()
         val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
             ExecutionControl.Never))
         val guidance = LinearRepairGuidance()
@@ -73,8 +82,6 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
             SourceCoordinate(SourceCoordinate.Kind.Integer, 0) to 0.5,
             SourceCoordinate(SourceCoordinate.Kind.Integer, 1) to 0.0,
         ), budget, ExecutionControl.Never))
-        val center = Sample(BooleanArray(0), longArrayOf(0, 0), doubleArrayOf(1.0, 1.0, 0.0, 1.0),
-            exactReals = listOf(one, one, zero, one))
         val events = mutableListOf<JointRepairComparison>()
         val verifier = SourceEvidenceVerifier(source.withLinearAuthority())
 
@@ -88,11 +95,74 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
                 assertTrue(search.advance(ExecutionControl.Never, 5_000))
 
                 val result = assertIs<MinimizeResult.WithSample>(search.minimizeResult(TerminationReason.BudgetExhausted))
-                assertEquals(zero, objective.evaluateExact(result.sample))
+                assertEquals(BigFraction.ZERO, objective.evaluateExact(result.sample))
                 assertContentEquals(longArrayOf(1, 0), result.sample.ints)
                 assertTrue(events.none { it.phase == "query" })
             }
         }
+    }
+
+    @Test
+    fun `an integral receiving witness should pass its original check with the ordered pin`() {
+        val (model, objective, center) = mixedReceiver()
+        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE, ExecutionControl.Never))
+        val funding = SourceLpFunding(100_000, 100_000).also { it.grant(100_000) }
+        val budget = SourceLpBudget(funding = funding)
+        val pins = mapOf(1 to BigFraction.ZERO)
+        val condition = ExactNeighborhoodCondition(emptyMap(), pins, pins, BigFraction.ONE)
+        val checked = mutableListOf<BigFraction>()
+        val original: (Sample, BigFraction, ExecutionControl) -> Boolean = { _, value, _ ->
+            checked += value
+            true
+        }
+
+        val result = LinearIncumbentCompletion(budget, original) { _, _ -> }.use { completion ->
+            var search: JointMixedResidual.ReceivingSearch? = null
+            completion.completeForReceiving(source, center, ExecutionControl.Never, { true }) { offer ->
+                search = JointMixedResidual.startReceiving(source, condition, offer, BigFraction.ONE,
+                    budget, ExecutionControl.Never, original)
+            }
+            assertNotNull(assertNotNull(search).advance(ExecutionControl.Never, original))
+        }
+
+        assertContentEquals(longArrayOf(1, 0), assertNotNull(result.sample).ints)
+        assertEquals(listOf(BigFraction.ONE, BigFraction.ZERO), checked)
+    }
+
+    @Test
+    fun `an inherited working rejection should withhold an integral receiving witness`() {
+        val (model, objective, center) = mixedReceiver()
+        val inherited = object : SourceSemanticsChecker {
+            override fun witness(sample: Sample, scope: SourceScope, cancellation: ExecutionControl) =
+                if (sample.intValue(0) == 0L) SourceEvidenceCheck.Checked
+                else SourceEvidenceCheck.Rejected("inherited constraint")
+
+            override fun ray(claim: SourceClaim.Ray, scope: SourceScope, cancellation: ExecutionControl) =
+                SourceEvidenceCheck.Unavailable("no recession proof")
+        }
+        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
+            ExecutionControl.Never)).view(checker = inherited)
+        val funding = SourceLpFunding(100_000, 100_000).also { it.grant(100_000) }
+        val budget = SourceLpBudget(funding = funding)
+        val pins = mapOf(1 to BigFraction.ZERO)
+        val condition = ExactNeighborhoodCondition(emptyMap(), pins, pins, BigFraction.ONE)
+        val checked = mutableListOf<BigFraction>()
+        val original: (Sample, BigFraction, ExecutionControl) -> Boolean = { _, value, _ ->
+            checked += value
+            true
+        }
+
+        val result = LinearIncumbentCompletion(budget, original) { _, _ -> }.use { completion ->
+            var search: JointMixedResidual.ReceivingSearch? = null
+            completion.completeForReceiving(source, center, ExecutionControl.Never, { true }) { offer ->
+                search = JointMixedResidual.startReceiving(source, condition, offer, BigFraction.ONE,
+                    budget, ExecutionControl.Never, original)
+            }
+            assertNotNull(search).advance(ExecutionControl.Never, original)
+        }
+
+        assertNull(result)
+        assertEquals(listOf(BigFraction.ONE), checked)
     }
 
     @Test
