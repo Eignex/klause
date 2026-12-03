@@ -66,6 +66,7 @@ internal class LinearReliabilityBranching(
     private var stamp = 0L
     private var probeWork = 0L
     private var probes = 0
+    private var lastProbeCoordinate = -1
 
     class CheckedChoice(val candidate: Pair<SourceCoordinate, BigFraction>, val split: LinearCheckedSplit)
 
@@ -132,24 +133,19 @@ internal class LinearReliabilityBranching(
         candidates: List<Pair<SourceCoordinate, BigFraction>>, bound: SourceEvidence, condition: SourceCondition,
         measure: (Pair<SourceCoordinate, BigFraction>, Long, (LpProbeMetrics) -> Unit) -> LinearCheckedSplit?,
     ): CheckedChoice? {
-        if (probes > 0 || candidates.size < 2 || stop()) return null
-        if (condition != DIAGNOSTIC_PARENT) return null
-        observe("ProbeTargetParent", 1L)
-        val challenger = candidates.drop(1).firstOrNull {
-            it.first == DIAGNOSTIC_COORDINATE && validFraction(fraction(it))
-        } ?: return null
-        observe("ProbeTargetFractional", 1L)
+        if (probes >= MAX_PROBES || candidates.size < 2 || stop()) return null
         val offered = minOf(MAX_PROBE_WORK, funding.availableWork / 8L, funding.remainingAllocation / 64L,
             (funding.spent - probeWork) / 32L - probeWork)
-        observe("ProbeTargetOffered", offered.coerceAtLeast(0L))
         if (offered < MAX_PROBE_WORK) return null
         val reference = boundValue(bound, condition) ?: return null
         val first = candidates.first()
         val firstFraction = fraction(first)
         if (!validFraction(firstFraction)) return null
         val baseline = prediction(first.first, firstFraction)
+        val challenger = probeCandidate(candidates) ?: return null
         if (!pay(8L)) return null
         probes++
+        lastProbeCoordinate = challenger.first.id
         observe("ProbeBatches", 1L)
         observe("ProbeCandidate@" + challenger.first.id, 1L)
         val before = funding.spent
@@ -169,12 +165,33 @@ internal class LinearReliabilityBranching(
         val minimizes = source.objective?.sense == ObjectiveSense.MINIMIZE
         val downGain = (if (minimizes) below - reference else reference - below).toDouble()
         val upGain = (if (minimizes) above - reference else reference - above).toDouble()
-        observe("ProbeTargetDownGainBits", downGain.toRawBits())
-        observe("ProbeTargetUpGainBits", upGain.toRawBits())
         if (!downGain.isFinite() || !upGain.isFinite() || minOf(downGain, upGain) <= 0.0 || stop()) return null
+        observe("ProbePositivePairs", 1L)
         if (baseline != null && score(downGain, upGain) <= baseline.ceiling) return null
         observe("RecommendationsFromProbe", 1L)
         return CheckedChoice(challenger, pair)
+    }
+
+    private fun probeCandidate(candidates: List<Pair<SourceCoordinate, BigFraction>>): Pair<SourceCoordinate, BigFraction>? {
+        var best: Pair<SourceCoordinate, BigFraction>? = null
+        var bestBalance = 0.0
+        for (index in 1 until minOf(candidates.size, MAX_CANDIDATES)) {
+            if (!pay(8L)) return null
+            val candidate = candidates[index]
+            if (candidate.first.id == lastProbeCoordinate) continue
+            val observed = history[candidate.first.id] ?: continue
+            val fraction = fraction(candidate)
+            if (!validFraction(fraction) || prediction(candidate.first, fraction) != null) continue
+            observed.down.gain.expire(stamp, HISTORY_AGE)
+            observed.up.gain.expire(stamp, HISTORY_AGE)
+            if (!observed.down.gain.observed && !observed.up.gain.observed) continue
+            val balance = minOf(fraction, 1.0 - fraction)
+            if (balance > bestBalance) {
+                best = candidate
+                bestBalance = balance
+            }
+        }
+        return best
     }
 
     private fun recordProbe(metrics: LpProbeMetrics) {
@@ -252,13 +269,7 @@ internal class LinearReliabilityBranching(
         const val HISTORY_AGE = 128L
         const val DISTANCE_TOLERANCE = 1e-6
         const val MAX_CANDIDATES = 64
+        const val MAX_PROBES = 2
         const val MAX_PROBE_WORK = 131_072L
-        val DIAGNOSTIC_COORDINATE = SourceCoordinate(SourceCoordinate.Kind.Integer, 85)
-        val DIAGNOSTIC_PARENT = SourceCondition(
-            lower = mapOf(SourceCoordinate(SourceCoordinate.Kind.Integer, 11) to BigFraction.ONE),
-            upper = listOf(19, 42, 48).associate {
-                SourceCoordinate(SourceCoordinate.Kind.Integer, it) to BigFraction.ZERO
-            },
-        )
     }
 }
