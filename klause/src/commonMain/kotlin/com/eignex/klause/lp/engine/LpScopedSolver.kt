@@ -361,6 +361,11 @@ internal class LpScopedSolver(
             return
         }
         // Keep the ordinary certified result and exact-state caches while changing the numerical owner.
+        if (previous is RevisedSimplex && replacement is RevisedSimplex) {
+            trace.seeded = trace.measure(LpColdRootStage.BASIC_VALUES_HANDOFF) {
+                replacement.seedReseatedBasicValues(previous, basis, token)
+            }
+        }
         solver = replacement
         closeOwner(previous)
         trace.reseated = true

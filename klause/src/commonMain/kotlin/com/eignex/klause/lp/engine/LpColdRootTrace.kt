@@ -12,6 +12,7 @@ internal enum class LpColdRootStage {
     FULL_INPUT,
     EXACT,
     FULL_WARM_PREPARATION,
+    BASIC_VALUES_HANDOFF,
     INITIAL_HINTS,
 }
 
@@ -20,6 +21,7 @@ internal class LpColdRootTrace {
     var basis: Basis? = null
     var floatingPoint: DoubleArray? = null
     var reseated = false
+    var seeded = false
 
     fun record(stage: LpColdRootStage, elapsed: Long) {
         nanos[stage.ordinal] += elapsed
@@ -33,7 +35,7 @@ internal class LpColdRootTrace {
         val exact = point?.joinToString(",") { "${it.num}/${it.den}" } ?: "-"
         val suggestions = hints?.joinToString(",") ?: "-"
         println("COLD_ROOT_TRACE ns=$clocks headings=$headings seats=$seats floating=$doubles " +
-            "exact=$exact hints=$suggestions used=$used reseated=$reseated")
+            "exact=$exact hints=$suggestions used=$used reseated=$reseated seeded=$seeded")
     }
 }
 

@@ -2150,6 +2150,25 @@ internal class RevisedSimplex(
         basicValueCache.numerical === numerical && !basicValueCache.primalOnly &&
         basicValueCache.values?.size == m && basicValueCache.status?.size == numVars && optimalPrimal?.size == n
 
+    internal fun seedReseatedBasicValues(parent: RevisedSimplex, basis: Basis, token: ExecutionControl): Boolean {
+        if (token() || activeSolve != null || parent.activeSolve != null || !basisLifecycle.kept ||
+            !basisLifecycle.factorized || !parent.currentProbeValues(model, basis)
+        ) return false
+        token.charge(6L * m + 6L * numVars)
+        if (token() || numerical.applied != parent.numerical.applied ||
+            !numerical.rowExponents.contentEquals(parent.numerical.rowExponents) ||
+            !numerical.columnExponents.contentEquals(parent.numerical.columnExponents) ||
+            !basicVar.contentEquals(basis.basicVars) || !status.contentEquals(basis.status) ||
+            !parent.basicVar.contentEquals(basis.basicVars) || !parent.status.contentEquals(basis.status)
+        ) return false
+        val values = parent.basicValueCache.values?.copyOf() ?: return false
+        val seats = parent.basicValueCache.status?.copyOf() ?: return false
+        if (token() || !values.all { it.isFinite() } || !seats.contentEquals(status)) return false
+        // The same scaled coordinates and seats make the old values a valid restoration input.
+        basicValueCache.seed(model, numerical, values, seats)
+        return true
+    }
+
     private fun probeValueWork(point: LpModel, basis: Basis, columns: IntArray): Long {
         if (!currentProbeValues(point, basis) || columns.any {
                 status[it] != VarStatus.BASIC || cost(it) == 0.0 || optimalPrimal?.get(it) == model.loShiftD(it)
