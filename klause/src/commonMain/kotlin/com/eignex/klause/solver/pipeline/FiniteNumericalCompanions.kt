@@ -226,7 +226,8 @@ internal class FiniteNumericalCompanions private constructor(
 
     private fun numericalSearch(limits: TheoryParams, worker: PortfolioWorker,
         context: SourceProofContext, sharePoints: Boolean, gap: OptimalityGap?,
-        guideCapacityClosures: Boolean, reliabilityCheckedPairs: Boolean, jointCapacityPoses: Boolean): ResumableSearch =
+        guideCapacityClosures: Boolean, reliabilityCheckedPairs: Boolean, jointCapacityPoses: Boolean,
+    ): ResumableSearch =
         object : ResumableSearch {
             private var readVersion = 0L
             private var importedVersion = 0L

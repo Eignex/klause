@@ -270,6 +270,11 @@ internal class LinearAuthorityTraversal(
         observations[stage] = (observations[stage] ?: 0L) + 1L
     }
 
+    private fun traceScopedBranch(stage: String, coordinate: SourceCoordinate) {
+        observations["numericalReliabilityScopedBranch@${branchingTraceScope(current.condition)}@$stage"] =
+            coordinate.id.toLong()
+    }
+
     private fun linkCapture(scope: SourceScope) {
         val capture = authority.capture ?: return
         val parent = path.getOrNull(path.lastIndex - 1)?.second
@@ -732,7 +737,11 @@ internal class LinearAuthorityTraversal(
                     }
                 }
             } else null
-            if (cancellation()) return SearchNodeDisposition.Indeterminate
+            val scopedAdvice = recommendation?.takeIf { it.fromScopedProbePair }?.candidate?.first
+            if (cancellation()) {
+                scopedAdvice?.let { traceScopedBranch("CancelledBeforeReservation", it) }
+                return SearchNodeDisposition.Indeterminate
+            }
             val applied = recommendation != null && reliabilityBranching == SourceReliabilityBranching.Automatic
             val candidate = if (applied) checkNotNull(recommendation).candidate
             else if (supportBranching != null && numericalFeedback != null)
@@ -742,7 +751,11 @@ internal class LinearAuthorityTraversal(
             if (supportBranching != null && lateFeedback && candidate != result.fractional.firstOrNull()) {
                 observe("numericalSupportLateSelections")
             }
-            if (!reserveSplit()) return SearchNodeDisposition.Pause
+            if (!reserveSplit()) {
+                scopedAdvice?.let { traceScopedBranch("ReservationDeclined", it) }
+                return SearchNodeDisposition.Pause
+            }
+            if (scopedAdvice != null) traceScopedBranch("Reserved", selected.first)
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition).also { split ->
                 if (candidate != null && result.objectiveRelaxationSplit) {
                     split.reliabilityParent = reliability?.parent(candidate, queried.bound, current.condition)
@@ -761,9 +774,11 @@ internal class LinearAuthorityTraversal(
                 current.canPreferCapacityClosure = value != null && value + value <= BigFraction.ONE
             }
             observe("numericalFractionalSplits")
-            return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
-                SearchNodeDisposition.Pause
-            else SearchNodeDisposition.Expand
+            if (resourceStopped || (propagateRefutations && budget.funding?.paused == true)) {
+                if (scopedAdvice != null) traceScopedBranch("PausedAfterReservation", selected.first)
+                return SearchNodeDisposition.Pause
+            }
+            return SearchNodeDisposition.Expand
         }
         if (result.evidence != null) return SearchNodeDisposition.Prune
         val guarded = branch.premises.values.filter { it.integerPins.isNotEmpty() }
@@ -795,6 +810,8 @@ internal class LinearAuthorityTraversal(
             return listOf(true, false).map { SearchDecision.Theory(AggregateAlternative(split.row, it)) }
         }
         val split = current.split as? CoverageSplit.Integer ?: return null
+        val scopedAdvice = split.reliabilityScopedProbeAdvice && split.reliabilityAdviceApplied != null
+        if (scopedAdvice) traceScopedBranch("RequestedAlternatives", split.coordinate)
         val ordinaryUpper = if (guideIncumbent && !cancellation() &&
             (budget.funding?.availableWork ?: Long.MAX_VALUE) > 1L) {
             budget.observe(preparation = 1L)
@@ -807,7 +824,10 @@ internal class LinearAuthorityTraversal(
         if (ordinaryUpper) observe("numericalIncumbentBranchPreferences")
         // Fund the exact split before the optional branch-order setup.
         val atom = if (propagateRefutations) {
-            integerAtom(context, split.coordinate, split.threshold) ?: return null
+            integerAtom(context, split.coordinate, split.threshold) ?: run {
+                if (scopedAdvice) traceScopedBranch("NamingDeclined", split.coordinate)
+                return null
+            }
         } else null
         val preferClosure = ordinaryUpper && current.canPreferCapacityClosure && current.capacityClosures < 2 &&
             preferCapacityClosure?.invoke(split.coordinate) == true
@@ -817,6 +837,7 @@ internal class LinearAuthorityTraversal(
             guided.capacityClosures = maxOf(guided.capacityClosures, current.capacityClosures + 1)
         }
         val preferUpper = ordinaryUpper && !preferClosure
+        if (scopedAdvice) traceScopedBranch("OfferedAlternatives", split.coordinate)
         atom?.alternatives()?.let { return if (preferUpper) it.asReversed() else it }
         return (if (preferUpper) listOf(false, true) else listOf(true, false)).map {
             SearchDecision.Theory(IntegerAlternative(split.coordinate, split.threshold, it))

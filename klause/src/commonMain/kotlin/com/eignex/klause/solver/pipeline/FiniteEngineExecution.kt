@@ -630,7 +630,10 @@ private fun executePortfolio(
         onJointRepair = request.onPortfolioJointRepair,
         onSession = request.onPortfolioSession,
         onRootPoint = request.onPortfolioRootPoint,
-        numericalCompanions = request.numericalCompanionParams,
+        numericalCompanions = request.numericalCompanionParams?.let {
+            FiniteNumericalOptions(it, request.executionOptions.reader()[ExecutionOption.sourceReliabilityCheckedPairs] ==
+                true)
+        },
         sourceHints = request.sourceInvocation?.let { invocation ->
             { strategies ->
                 invocation.heuristicHints(
@@ -654,8 +657,6 @@ private fun executePortfolio(
         waitForCompanionImprovement = admission == "progress-funded",
         adaptiveCompanionRepair = adaptiveCompanionRepair,
         capacityBranchGuidance = request.executionOptions.reader()[ExecutionOption.capacityBranchGuidance] == true,
-        reliabilityCheckedPairs = request.executionOptions.reader()[ExecutionOption.sourceReliabilityCheckedPairs] ==
-            true,
         jointCapacityPoses = request.executionOptions.reader()[ExecutionOption.jointCapacityPoses] == true,
         bufferedPublications = bufferedPublications,
         privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
