@@ -47,6 +47,7 @@ internal class RetainedLinearQueries(
     private val hints: (ExecutionControl, OpenTheorySolveState) -> SearchCandidateHints = { _, _ ->
         SearchCandidateHints.None
     },
+    private val sourceOpeningStage: () -> String = { "Session" },
     private val open: (ExecutionControl, OpenTheorySolveState) -> PlannedSearch?,
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private val state = OpenTheorySolveState(params)
@@ -56,11 +57,17 @@ internal class RetainedLinearQueries(
     private var sourceDeclined = false
     private var checking = false
     private var closed = false
+    private var borrowedStages: MutableMap<String, Long>? = null
     private val marker = object : SearchTheoryDecision {}
     val work: Long get() = state.work.spent
-    val stats: SolveStats get() = SolveStats(openTheory = state.work.snapshot(), smt = state.smt.snapshot(),
-        openTheoryClauses = planned?.session?.learnedClauseStats() ?: state.clauses, openHints = state.hints,
-        search = state.progress(planned?.session))
+    val stats: SolveStats get() {
+        val smt = state.smt.snapshot()
+        val stages = borrowedStages?.let { smt.completeSearchStages.orEmpty() + it }
+        return SolveStats(openTheory = state.work.snapshot(),
+            smt = if (stages == null) smt else smt.copy(completeSearchStages = stages),
+            openTheoryClauses = planned?.session?.learnedClauseStats() ?: state.clauses, openHints = state.hints,
+            search = state.progress(planned?.session))
+    }
     val declined: Boolean get() = sourceDeclined
     val exhausted: Boolean get() = sourceDeclined || !state.work.hasAllowance() ||
         state.work.acceptedChecks >= params.maxLeaves
@@ -158,10 +165,23 @@ internal class RetainedLinearQueries(
         conditions: List<ExactNeighborhoodCondition>,
         onConditioned: (() -> Unit)?,
     ): ExactNeighborhoodResult {
-        if (scope.stop() || exhausted) return ExactNeighborhoodResult.Undecided
+        fun observe(stage: String) {
+            if (onConditioned == null) return
+            val stages = borrowedStages ?: mutableMapOf<String, Long>().also { borrowedStages = it }
+            val key = "openNeighborhoodBorrowed$stage"
+            stages[key] = (stages[key] ?: 0L) + 1L
+        }
+        observe("Attempted")
+        if (scope.stop() || exhausted) {
+            observe("StoppedBeforeSource")
+            return ExactNeighborhoodResult.Undecided
+        }
         if (sourceRefuted) return ExactNeighborhoodResult.Refuted
-        val search = prepared() ?: return if (sourceRefuted) ExactNeighborhoodResult.Refuted
-        else ExactNeighborhoodResult.Undecided
+        val search = prepared() ?: run {
+            if (onConditioned != null) observe("StoppedAt${sourceOpeningStage()}")
+            return if (sourceRefuted) ExactNeighborhoodResult.Refuted else ExactNeighborhoodResult.Undecided
+        }
+        observe("SourceReady")
         val session = search.session
         if (model.numIntVars + model.numRealVars == 0 && !session.consumeCheck()) {
             return ExactNeighborhoodResult.Undecided
@@ -170,11 +190,15 @@ internal class RetainedLinearQueries(
         return try {
             val boundary = session.push(SearchDecision.Theory(marker))
             if (boundary !is ComponentResult.Consistent) return boundary.result()
+            observe("BoundaryOpened")
             for (index in conditions.indices) {
                 val applied = apply(session, conditions[index])
                 if (onConditioned != null && index == conditions.lastIndex && !scope.stop() &&
                     (applied is ComponentResult.Consistent || applied is ComponentResult.Conflict)
-                ) onConditioned()
+                ) {
+                    observe("ConditionApplied")
+                    onConditioned()
+                }
                 if (applied !is ComponentResult.Consistent) return applied.result()
             }
             val cutoff = conditions.mapNotNull { it.cutoff }

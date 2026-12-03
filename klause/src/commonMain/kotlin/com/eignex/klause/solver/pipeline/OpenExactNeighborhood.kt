@@ -78,6 +78,12 @@ internal class OpenExactNeighborhood(
         val projection = source?.execution?.finiteLinear
         if (projection == null) SearchCandidateHints.None
         else state.candidateHints(projection.ownership, projection.model, stop)
+    }, sourceOpeningStage = {
+        when {
+            components == null -> "Plan"
+            !sourcePrepared -> "Rows"
+            else -> "Session"
+        }
     }, open = ::open)
     val exhausted: Boolean get() = queries.exhausted
     val declined: Boolean get() = queries.declined
