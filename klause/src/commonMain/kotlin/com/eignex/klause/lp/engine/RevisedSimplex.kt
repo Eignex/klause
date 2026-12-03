@@ -1752,7 +1752,20 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun dualFeasible(): Boolean = checkDualFeasibility(duals(), 0, numVars, terminalPricing = false)
+    private fun dualFeasible(): Boolean {
+        val dual = duals()
+        val column = objectiveCostColumn()
+        if (model.exactState == null || column == MULTIPLE_OBJECTIVE_COST || (column >= 0 && dualVec.count != 0)) {
+            return checkDualFeasibility(dual, 0, numVars, terminalPricing = false)
+        }
+        // A zero dual over the finite exact projection leaves the sole objective cost as the only possible violation.
+        if (column == NO_OBJECTIVE_COST) return true
+        work.add(1)
+        if (status[column] == VarStatus.BASIC || model.fixed(column)) return true
+        val reduced = cost(column)
+        return (reduced.isFinite() && status[column].allowsReducedCost(reduced, tolerance)) ||
+            recordDualFailure(column, reduced)
+    }
 
     private fun checkDualFeasibility(y: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
         for (j in start until end) {
