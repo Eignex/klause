@@ -7,7 +7,7 @@ import com.eignex.klause.simplex.basis.LuPivotPolicy
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.koblas.SparseMatrix
 
-private const val OBSERVED_BASIS_UPDATE_LIMIT = 50
+private const val OBSERVED_BASIS_UPDATE_LIMIT = 64
 
 internal class SimplexBasisLifecycle(m: Int, numVars: Int) {
     val basicVar = IntArray(m)
