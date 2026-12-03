@@ -56,9 +56,11 @@ Child-value consultations instead accept a completed current iterate and report
 child objectives in minimized source units without a parent-optimum claim.
 An exact directional bound query prices the path of dual multipliers along one
 retained basis transpose row. Finite bound flips consume part of the displacement
-to the split endpoint. A priced step proposes multipliers and basis headings for
-the corresponding immutable child. The bound-only reconstruction reads the
-child's exact state and checks each proposal with the remaining shared work and
+to the split endpoint. A zero-price logical column that absorbs the split
+violation in either direction can decline a positive-gain query before structural
+pricing. A priced step proposes multipliers and basis headings for the
+corresponding immutable child. The bound-only reconstruction reads the child's
+exact state and checks each proposal with the remaining shared work and
 certificate allocation. The child checks share coefficient admission and a common
 denominator for the exact scaled residuals. Both bounds return checked dual
 multipliers for original-source verification.

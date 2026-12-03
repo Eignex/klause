@@ -23,6 +23,7 @@ internal enum class LpProbeDecline {
     CHILD,
     CERTIFICATE,
     GAIN,
+    ZERO_LOGICAL_GAIN,
 }
 
 internal enum class LpProbeReuse { INDEPENDENT, IDENTITY, SCALED }

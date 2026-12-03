@@ -5,6 +5,41 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.argsortBy
 import kotlin.math.abs
 
+internal fun hasZeroLogicalGain(
+    point: LpScalingView,
+    basis: Basis,
+    duals: DoubleArray,
+    pivotalRow: IndexedVector,
+    downViolation: Double,
+    upViolation: Double,
+    tolerance: Double,
+    cancellation: ExecutionControl,
+): Boolean {
+    var visited = 0
+    pivotalRow.forEachStored { row, coefficient ->
+        if (visited++ % 256 == 0 && cancellation()) return false
+        val column = point.n + row
+        val seat = basis.status[column]
+        if (seat == VarStatus.BASIC || seat == VarStatus.FIXED) return@forEachStored
+        val magnitude = abs(coefficient)
+        if (!magnitude.isFinite() || magnitude <= tolerance) return@forEachStored
+        val orientation = if (seat == VarStatus.AT_UPPER) -1.0 else 1.0
+        val price = orientation * (point.costD(column) - duals[row])
+        val maximumPrice = if (seat == VarStatus.FREE) tolerance else 0.0
+        if (!(price >= -tolerance && price <= maximumPrice)) return@forEachStored
+        val range = point.boundRangeD(column)
+        val span = if (range == Double.MAX_VALUE) Double.POSITIVE_INFINITY else magnitude * range
+        val violation = when {
+            seat == VarStatus.FREE -> minOf(downViolation, upViolation)
+            orientation * coefficient > 0.0 -> downViolation
+            else -> upViolation
+        }
+        // A zero-price logical column that absorbs the whole violation makes this direction unprofitable.
+        if (violation.isFinite() && violation > 0.0 && span >= violation) return true
+    }
+    return false
+}
+
 internal class LpRetainedDualLine(
     private val point: LpScalingView,
     private val basis: Basis,
