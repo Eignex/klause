@@ -90,13 +90,14 @@ internal class LinearAuthorityLp(
 
     fun <T> withDirectionalBounds(
         parent: LinearAuthorityQuery, column: Int, split: Long, grant: LpCertificationGrant,
-        cancellation: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+        cancellation: ExecutionControl, minimumGain: Double?, observe: (LpProbeMetrics) -> Unit,
         consume: (LpDirectionalBounds, LinearAuthorityModel, SparseSourceLp, ExecutionControl) -> T?,
     ): T? {
         val packed = guidancePacked?.takeIf {
             guidanceRows === parent.closureRows && guidanceInactive == parent.inactive
         } ?: return null
-        return session?.withDirectionalBounds(parent.context.scope, column, split, grant, cancellation, observe) {
+        return session?.withDirectionalBounds(parent.context.scope, column, split, grant, cancellation,
+            minimumGain, observe) {
             bounds, emitted, active -> consume(bounds, packed, emitted, active)
         }
     }

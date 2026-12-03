@@ -573,7 +573,7 @@ internal class LinearAuthorityTraversal(
         val queried = if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
         else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts,
             checkedChild = current.enteredPaidBound.takeIf {
-                reliabilityBranching == SourceReliabilityBranching.CheckedProbeReceiver
+                reliabilityBranching == SourceReliabilityBranching.CheckedProbeReceiver || reliabilityBranching.cutoffOnly
             })
         else authority.check(branch, cancellation)
         if (childFunding != null) current.childQueryWork += childFunding.spent - workBefore
@@ -690,8 +690,12 @@ internal class LinearAuthorityTraversal(
             val paid = if (historical == null && reliabilityBranching.probe && result.objectiveRelaxationSplit &&
                 queried.bound != null && useGuidance && !pointCuts && !pause()
             ) {
-                reliability?.probe(result.fractional, queried.bound, current.condition) { candidate, allowance, report ->
+                val cutoffOnly = reliabilityBranching.cutoffOnly
+                val cutoff = if (cutoffOnly) incumbent()?.second else null
+                reliability?.probe(result.fractional, queried.bound, current.condition, cutoffOnly, cutoff) {
+                    candidate, allowance, minimumGain, report ->
                     authority.checkDirectionalBounds(branch, useCuts, candidate, allowance, cancellation,
+                        minimumGain = minimumGain ?: 0.0,
                         onProjection = { stage, count -> observe("numericalReliabilityProbe" + stage, count) },
                         observe = report)
                 }
@@ -699,7 +703,8 @@ internal class LinearAuthorityTraversal(
             val recommended = historical ?: paid?.candidate
             if (reliability != null && cancellation()) return SearchNodeDisposition.Indeterminate
             val applyReliability = recommended != null && if (paid == null) reliabilityBranching.applyHistory
-                else reliabilityBranching != SourceReliabilityBranching.CheckedProbeWithheld
+                else reliabilityBranching != SourceReliabilityBranching.CheckedProbeWithheld &&
+                    reliabilityBranching != SourceReliabilityBranching.CheckedProbeCutoffWithheld
             val candidate = if (applyReliability) recommended
             else if (supportBranching != null && numericalFeedback != null)
                 supportBranching.select(numericalFeedback, result.fractional, cancellation)
@@ -806,6 +811,9 @@ internal class LinearAuthorityTraversal(
         current.pending = false
         current.coveredBound = bound
         current.coveredCutFamilies = families
+        if (retained == null && current.enteredPaidBound === bound) {
+            observe("numericalReliabilityProbeCutoffClosures")
+        }
         recordPaidBoundUse(bound)
         authority.observeCutConsumption(families, "BOUND_PRUNE")
         pending--

@@ -2431,6 +2431,13 @@ internal class RevisedSimplex(
                 ?: return decline(LpProbeDecline.CERTIFICATE)
             val up = line.proposal(upper = false, ((split + 1L).toDouble() - value) / scale)
                 ?: return decline(LpProbeDecline.CERTIFICATE)
+            val minimum = source.minimumGain
+            if (minimum != null) {
+                val objectiveScale = state.model.objective.scale.approximation
+                if (!objectiveScale.isFinite() || objectiveScale <= 0.0 || minOf(down.gain, up.gain) <= 0.0 ||
+                    maxOf(down.gain, up.gain) / objectiveScale < minimum
+                ) return decline(LpProbeDecline.GAIN)
+            }
             certifyRetainedDualPair(state, column, split, down, up,
                 LpCertificationGrant(allowance - charge, limits.maxAllocation - allocation), limits, policy, token,
                 observe)
