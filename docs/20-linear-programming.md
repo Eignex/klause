@@ -747,12 +747,12 @@ cancelled checks close nothing.
 
 Funded numerical frontier learning retains an affine refutation with two non-root
 bound sides as a pair of source-coordinate requirements. The index admits it only
-when the root already supplies the other Boolean and row conditions. A receiving
-scope must imply both sides. A matching entry materializes the reduced source scope
-and verifies the necessary premises before it can close a leaf. The proof travels
-between compatible frontier regions under the same source revision and objective.
+when the root already supplies the other Boolean and row conditions. The producer
+can close through an exact check of the reduced theorem. A declined reduction
+uses the original producer proof check. Each receiver matches the source
+revision and objective and implies the retained sides and root restrictions.
 An exhaustive miss lets a child recheck older entries on its tightened bound and
-new entries since the parent lookup. A unique candidate proceeds to exact scope
+new entries since the parent lookup. A unique candidate proceeds to implication
 checking. Multiple candidates use the full lookup order. Retention uses the
 smaller of a proof's two bound indexes to check for duplicates.
 Incumbent cutoff claims use their own scope and active incumbent requirement.

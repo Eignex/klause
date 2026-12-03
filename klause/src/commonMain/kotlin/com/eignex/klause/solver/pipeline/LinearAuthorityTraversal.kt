@@ -96,6 +96,10 @@ internal class LinearAuthorityTraversal(
         !propagateRefutations) LinearAggregateBranches(budget) else null
 
     private val ownsAuthority = borrowedAuthority == null
+    private val frontierRefutations = budget.funding?.takeIf {
+        proofLearning != SourceProofLearning.Disabled && ownsAuthority && !useRefutationReuse &&
+            !propagateRefutations && source.coordinates.any { it.kind == SourceCoordinate.Kind.Integer }
+    }?.let { CompactFrontierRefutations(source, budget, it, cancellation) }
     private val authority = borrowedAuthority ?: LinearAuthority(budget, { shape ->
         observations["numericalLpInputMaxRows"] =
             maxOf(observations["numericalLpInputMaxRows"] ?: 0L, shape.inputRows.toLong())
@@ -108,16 +112,12 @@ internal class LinearAuthorityTraversal(
             shape.phase?.let { observe("numericalSparseLpPhase$it") }
             if (!shape.admitted) observe("numericalSparseLpDeclines")
         } else if (!shape.admitted) observe("numericalLpShapesOutsideDimensionGuard")
-    }, retainLp = true, aggregateCuts = aggregateCuts)
+    }, retainLp = true, aggregateCuts = aggregateCuts, establishRefutation = frontierRefutations?.let { it::establish })
     private val initialCutObservations = authority.cutObservations()
     private val activeRows = if (useActiveRows || composeBooleanBranches)
         LinearActiveRows(source, budget, composeBranches = composeBooleanBranches) else null
     private val refutations = if (useRefutationReuse || propagateRefutations)
         LinearRefutationReuse(source, budget, cancellation) else null
-    private val frontierRefutations = budget.funding?.takeIf {
-        proofLearning != SourceProofLearning.Disabled && ownsAuthority && refutations == null &&
-            source.coordinates.any { it.kind == SourceCoordinate.Kind.Integer }
-    }?.let { CompactFrontierRefutations(source, budget, it, cancellation) }
 
     // A callback without an explicit request receives the full projection.
     private val feedback = if (useSupportBranching || onNumericalFeedback != null) {
@@ -555,10 +555,7 @@ internal class LinearAuthorityTraversal(
         val numericalFeedback = feedback?.consume(branch)?.also { onNumericalFeedback?.invoke(it) }
         val lateFeedback = feedback != null && feedback.lateCollections != lateBefore
         observe("numericalChecks")
-        result.evidence?.takeIf { it.claim == SourceClaim.Refutation }?.let {
-            refutations?.retain(it)
-            frontierRefutations?.retain(it)
-        }
+        result.evidence?.takeIf { it.claim == SourceClaim.Refutation }?.let { refutations?.retain(it) }
         if (result.evidence?.claim == SourceClaim.Refutation) {
             authority.observeCutConsumption(result.cutConflictFamilies, "CONFLICT_PRUNE")
         }

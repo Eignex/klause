@@ -41,13 +41,25 @@ class CompactFrontierRefutationsTest {
     )))
 
     @Test
+    fun `a producer should receive a verified import of the reduced refutation`() {
+        val source = source()
+        val learning = learning(source)
+        val evidence = SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof)
+
+        val imported = assertNotNull(learning.establish(evidence))
+
+        assertEquals(required, (imported.derivation as SourceDerivation.Import).evidence.scope.condition)
+        assertEquals(SourceEvidenceCheck.Checked,
+            SourceEvidenceVerifier(source.withLinearAuthority().atScope(evidence.scope)).verify(imported))
+    }
+
+    @Test
     fun `a compact refutation should close a different branch after both bounds hold`() {
         val source = source()
         val learning = learning(source)
-        learning.retain(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+        learning.establish(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
 
         assertNull(learning.find(partial))
-        assertEquals(0L, learning.observations()["numericalProofLearningCompactMaterializations"])
         val learned = assertNotNull(learning.find(receiver))
 
         assertEquals(SourceEvidenceCheck.Checked,
@@ -57,7 +69,7 @@ class CompactFrontierRefutationsTest {
     @Test
     fun `a parent miss should allow a child to satisfy the second proof bound`() {
         val learning = learning(source())
-        learning.retain(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+        learning.establish(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
         assertNull(learning.find(partial))
         val epoch = learning.completeMiss
         assertEquals(1L, epoch)
@@ -74,7 +86,7 @@ class CompactFrontierRefutationsTest {
         assertNull(learning.find(required))
         val epoch = learning.completeMiss
         assertEquals(0L, epoch)
-        learning.retain(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+        learning.establish(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
         val unrelated = CompactRefutation.Side.key(branch, upper = true)
 
         val learned = learning.find(receiver, epoch, unrelated)
@@ -87,11 +99,11 @@ class CompactFrontierRefutationsTest {
         val learning = learning(source())
         val tighterX = producer.bound(x, BigFraction.ofLong(2L), upper = false)
         val tighterY = producer.bound(y, one, upper = false)
-        learning.retain(SourceEvidence(scope.copy(condition = tighterX), SourceClaim.Refutation, proof))
-        learning.retain(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+        learning.establish(SourceEvidence(scope.copy(condition = tighterX), SourceClaim.Refutation, proof))
+        learning.establish(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
         assertNull(learning.find(partial))
         val epoch = learning.completeMiss
-        learning.retain(SourceEvidence(scope.copy(condition = tighterY), SourceClaim.Refutation, proof))
+        learning.establish(SourceEvidence(scope.copy(condition = tighterY), SourceClaim.Refutation, proof))
         val child = partial.bound(y, one, upper = false)
 
         val learned = assertNotNull(learning.find(child, epoch, CompactRefutation.Side.key(y, upper = false)))
@@ -104,7 +116,7 @@ class CompactFrontierRefutationsTest {
         val source = source(guarded = true)
         val learning = learning(source)
         val guardedProducer = producer.pin(0, true)
-        learning.retain(SourceEvidence(scope.copy(condition = guardedProducer), SourceClaim.Refutation, proof))
+        learning.establish(SourceEvidence(scope.copy(condition = guardedProducer), SourceClaim.Refutation, proof))
 
         assertNull(learning.find(receiver))
     }
@@ -113,7 +125,7 @@ class CompactFrontierRefutationsTest {
     fun `an interrupted lookup should leave the refutation available for a later checked receiver`() {
         var stopped = false
         val learning = learning(source(), ExecutionControl { stopped })
-        learning.retain(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+        learning.establish(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
 
         stopped = true
         assertNull(learning.find(receiver))

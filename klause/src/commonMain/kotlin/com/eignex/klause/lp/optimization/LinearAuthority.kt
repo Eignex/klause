@@ -51,6 +51,7 @@ internal class LinearAuthority(
     guidancePolicy: SparseSourceLpPolicy = SparseSourceLpPolicy(),
     additionalCuts: List<LinearAuthorityCut> = emptyList(),
     private val aggregateCuts: Boolean = false,
+    private val establishRefutation: ((SourceEvidence) -> SourceEvidence?)? = null,
 ) : AutoCloseable {
     init {
         require(additionalCuts.size <= 64)
@@ -682,6 +683,7 @@ internal class LinearAuthority(
             })
         fun checked(claim: SourceClaim, proof: SourceDerivation): SourceEvidence? {
             val evidence = SourceEvidence(source.scope, claim, proof)
+            if (claim == SourceClaim.Refutation) establishRefutation?.invoke(evidence)?.let { return it }
             return evidence.takeIf {
                 SourceEvidenceVerifier(context).verify(it, cancellation) == SourceEvidenceCheck.Checked
             }
