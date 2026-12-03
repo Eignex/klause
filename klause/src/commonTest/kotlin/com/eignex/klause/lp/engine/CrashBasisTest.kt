@@ -37,9 +37,22 @@ class CrashBasisTest {
         builder.addRow(intArrayOf(second), longArrayOf(1L), Relation.GE, 1L)
         val model = builder.build(Sense.MINIMIZE)
 
-        val attempt = triangularCrashBasis(model, violatedRows = booleanArrayOf(true, false, true))
+        val attempt = triangularCrashBasis(model, rowViolations = doubleArrayOf(1.0, 0.0, 1.0))
 
         assertContentEquals(intArrayOf(first, model.slackCol(1), second), assertNotNull(attempt.basis).basicVars)
+    }
+
+    @Test
+    fun `equal pivot coefficients favor the more violated row`() {
+        val builder = LpBuilder()
+        val column = builder.addVar(0L, 10L)
+        builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
+        builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 3L)
+        val model = builder.build(Sense.MINIMIZE)
+
+        val attempt = triangularCrashBasis(model, rowViolations = doubleArrayOf(1.0, 3.0))
+
+        assertContentEquals(intArrayOf(model.slackCol(0), column), assertNotNull(attempt.basis).basicVars)
     }
 
     @Test

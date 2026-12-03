@@ -31,10 +31,10 @@ internal fun triangularCrashBasis(
     model: LpModel,
     cancellation: ExecutionControl = ExecutionControl.Never,
     workLimit: Long = 0L,
-    violatedRows: BooleanArray? = null,
+    rowViolations: DoubleArray? = null,
 ): CrashBasisAttempt {
     require(workLimit >= 0L)
-    require(violatedRows == null || violatedRows.size == model.m)
+    require(rowViolations == null || rowViolations.size == model.m)
     var work = 0L
     var candidates = 0
     var selectedCount = 0
@@ -76,7 +76,7 @@ internal fun triangularCrashBasis(
     val uncovered = BooleanArray(model.m) { true }
     val selected = BooleanArray(model.n)
     val headings = IntArray(model.m) { model.slackCol(it) }
-    if (violatedRows != null) {
+    if (rowViolations != null) {
         passes++
         val sortWork = model.n.toLong() * (1L + Int.SIZE_BITS - model.n.countLeadingZeroBits())
         if (workLimit > 0L && sortWork > workLimit - work) {
@@ -92,14 +92,18 @@ internal fun triangularCrashBasis(
             if (!charge(2L * rows.size + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
             var pivotRow = -1
             var pivotMagnitude = 0.0
+            var pivotViolation = 0.0
             var largestMagnitude = 0.0
             for (index in rows.indices) {
                 val magnitude = abs(values[index])
                 largestMagnitude = maxOf(largestMagnitude, magnitude)
                 val row = rows[index]
-                if (uncovered[row] && violatedRows[row] && magnitude > pivotMagnitude) {
+                val violation = rowViolations[row]
+                val better = magnitude > pivotMagnitude || (magnitude == pivotMagnitude && violation > pivotViolation)
+                if (uncovered[row] && violation > 0.0 && better) {
                     pivotRow = row
                     pivotMagnitude = magnitude
+                    pivotViolation = violation
                 }
             }
             if (pivotRow < 0 || !largestMagnitude.isFinite() ||
@@ -111,7 +115,7 @@ internal fun triangularCrashBasis(
             selectedCount++
         }
     }
-    while (violatedRows == null) {
+    while (rowViolations == null) {
         passes++
         var bestColumn = -1
         var bestRow = -1
