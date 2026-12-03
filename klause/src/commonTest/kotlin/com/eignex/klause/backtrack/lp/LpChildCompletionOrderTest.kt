@@ -1,0 +1,80 @@
+package com.eignex.klause.backtrack.lp
+
+import com.eignex.klause.lp.engine.LpBoundTrail
+import com.eignex.klause.lp.engine.LpBuilder
+import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.engine.authoritativeModel
+import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.solver.search.SearchDecision
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class LpChildCompletionOrderTest {
+    @Test
+    fun `two separated completion pairs prefer the upper child`() {
+        val search = Fixture()
+        search.recordPair(1, lowerWork = 34, upperWork = 5)
+        search.recordPair(2, lowerWork = 20, upperWork = 9)
+
+        assertTrue(search.observe(3))
+    }
+
+    @Test
+    fun `an unfinished sibling provides no completion pair`() {
+        val search = Fixture()
+        search.recordPair(1, lowerWork = 34, upperWork = 5)
+        search.observe(2)
+        search.visit(search.lower, 20, chronological = true)
+        search.visit(search.upper, 3, chronological = false)
+
+        assertFalse(search.observe(3))
+    }
+
+    @Test
+    fun `evidence under a looser cutoff preserves ordinary order`() {
+        val search = Fixture()
+        search.recordPair(1, lowerWork = 34, upperWork = 5)
+        search.recordPair(2, lowerWork = 20, upperWork = 9)
+
+        assertFalse(search.observe(3, cutoff = 19.0))
+    }
+
+    private class Fixture {
+        private val relaxation: LpRelaxation
+        private val trail: LpBoundTrail
+        val lower = SearchDecision.IntAtMost(0, 2)
+        val upper = SearchDecision.IntAtLeast(0, 3)
+        private var work = 0L
+        private var active: SearchDecision? = null
+        private val order = LpChildCompletionOrder({}, { work }, { active })
+
+        init {
+            val builder = LpBuilder()
+            builder.addVar(0, 10, cost = 1L)
+            trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
+                booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        }
+
+        fun observe(stamp: Int, cutoff: Double = 20.0): Boolean =
+            order.observe(lower, upper, 2, stamp, LpChildCompletionOrder.Scope(relaxation, trail.state, cutoff))
+
+        fun recordPair(stamp: Int, lowerWork: Long, upperWork: Long) {
+            observe(stamp)
+            visit(lower, lowerWork, chronological = true)
+            visit(upper, upperWork, chronological = true)
+        }
+
+        fun visit(decision: SearchDecision, visitWork: Long, chronological: Boolean) {
+            active = decision
+            order.commit(decision, 2)
+            order.beginNode(2, 20.0)
+            order.recordObjective(LpChildCompletionOrder.Scope(relaxation, trail.state, 20.0))
+            work += visitWork
+            order.retract(1, chronological)
+            active = null
+        }
+    }
+}

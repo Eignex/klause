@@ -18,6 +18,7 @@ import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchBrancher
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchRetractionObserver
 import com.eignex.klause.solver.search.VarRef
 import kotlin.random.Random
 
@@ -43,7 +44,7 @@ internal class BacktrackBrancher(
     leafColumns: LeafColumns? = null,
     preferCompactDiffnEnds: Boolean = false,
 ) : SearchBrancher,
-    SearchBranchAttemptObserver {
+    SearchBranchAttemptObserver, SearchRetractionObserver {
     // Node count from which the next restart may count root fixings. The count visits every variable, so it runs
     // at most once per that many nodes: one visit per node, amortized.
     private var nextRootCount = 0L
@@ -145,6 +146,10 @@ internal class BacktrackBrancher(
         sink?.search?.observeNode(decisionLevel)
     }
 
+    override fun onRetraction(level: Int, chronological: Boolean) {
+        branching.onRetraction(level, chronological)
+    }
+
     override fun onConflict(decision: SearchDecision?) {
         sink?.search?.observeFail()
         // A prune without a decision, or a refuted hinted decision, shows the replayed point cannot lead further.
@@ -230,6 +235,7 @@ internal fun splitIntAlternatives(
 
 // Search-only branch guidance layered over the configured selectors.
 internal interface BacktrackBranching {
+    fun onRetraction(level: Int, chronological: Boolean) {}
     fun onBranch(variable: VarRef) {}
 
     fun onCommit(decision: SearchDecision, depth: Int) {}

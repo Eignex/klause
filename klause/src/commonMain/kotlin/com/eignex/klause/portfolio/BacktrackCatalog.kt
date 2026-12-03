@@ -111,7 +111,9 @@ object BacktrackCatalog {
     }
 
     private fun lpArm(emphasis: LpEmphasis) = BacktrackRecipe("lp-${emphasis.name.lowercase()}") { seed, onEvent ->
-        BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent).copy(lpConfig = LpConfig(emphasis))
+        BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent).copy(
+            lpConfig = LpConfig(emphasis), lpChildCompletionOrder = emphasis == LpEmphasis.DEFAULT,
+        )
     }
 
     private fun lpTreeSearchArm() = BacktrackRecipe("lp-lbtree") { seed, onEvent ->

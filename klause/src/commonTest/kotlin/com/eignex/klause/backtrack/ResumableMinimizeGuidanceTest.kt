@@ -43,6 +43,25 @@ import kotlin.test.assertTrue
 
 class ResumableMinimizeGuidanceTest {
     @Test
+    fun `automatic child completion records points from the resolved bounding plan`() {
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) }, listOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+        )).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(2, 2, 3))
+        val params = BacktrackParams(lpConfig = LpConfig.parse("default"),
+            lpPlan = LpPlan(rootBudgetFraction = 0.0, rootCutHarvest = false), lpChildCompletionOrder = true)
+
+        BacktrackSolver(problem).resumable(objective, params).use { search ->
+            search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 100_000L) {}
+
+            val outcomes = search.stats.lp.phases["DIRECTIONAL_BRANCH_NODE"]?.outcomes.orEmpty()
+            assertTrue((outcomes["PASSIVE_COMPLETION_POINT"] ?: 0L) > 0L)
+        }
+    }
+
+    @Test
     fun `component repair revisits earlier pins before passing root coordinates to search`() {
         val problem = Problem(0, 8, Array(8) { IntDomain(0, if (it % 4 == 0) 2 else 1) },
             (0 until 2).flatMap { group ->

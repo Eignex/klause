@@ -51,6 +51,15 @@ internal class LpPassiveValueChoice(
         if (alternatives != listOf(down, up) && alternatives != listOf(up, down)) return alternatives
         if (!fresh()) return alternatives.also { observe("PASSIVE_VALUE_STALE") }
         val proposal = if (preferUp) up else down
+        return nominate(alternatives, proposal, stamp, fresh)
+    }
+
+    fun nominate(
+        alternatives: List<SearchDecision>,
+        proposal: SearchDecision,
+        stamp: Int,
+        fresh: () -> Boolean,
+    ): List<SearchDecision> {
         changed = proposal != alternatives.first()
         nomination = if (applyAdvice) proposal else alternatives.first()
         nominationStamp = stamp

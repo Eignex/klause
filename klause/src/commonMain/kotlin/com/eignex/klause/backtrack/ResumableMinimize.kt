@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.backtrack.lp.LpChildCompletionOrder
 import com.eignex.klause.backtrack.lp.LpHints
 import com.eignex.klause.backtrack.lp.lbTreeSearch
 import com.eignex.klause.backtrack.lp.lpBranchPick
@@ -737,6 +738,14 @@ internal class ResumableMinimize(
             ),
         )
         lpEngine.preparation().forEach { yield(Unit) }
+        val plan = lpEngine.params.lpPlan
+        if (params.lpChildCompletionOrder && !params.lpDirectionalGains && pausable && !rebindable &&
+            problem.numRealVars == 0 && plan.bounding && plan.branching
+        ) {
+            lpHints?.installChildCompletion(LpChildCompletionOrder(
+                { lpEngine.noteNodeOverhead(it) }, { slice.spent() }, { searchSession.decisionAt(it) },
+            ))
+        }
         lpEngine.lpHints = lpHints
         lpEngine.hasComponentHintIncumbent = { incumbents.current() != null }
         yield(Unit)
@@ -886,6 +895,7 @@ internal class ResumableMinimize(
         done?.let { return it }
         check(!closed) { "search is closed" }
         globalToken = ( baseCancellation.lifetimeCancellation() or global).bindStopControl()
+        lpHints?.childCompletionOrder?.newSlice()
         if (!run.learnedPropagationPending) guideByClausePrimalCandidate()
         if (!rootIsExhausted) {
             val admitted = slice.begin(sliceMillis, sliceNodes)
@@ -1377,6 +1387,7 @@ internal class ResumableMinimize(
             return null
         }
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
+        lpHints?.childCompletionOrder?.reset()
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
             brancher.onSolution(sample)
@@ -1832,6 +1843,10 @@ internal class ResumableMinimize(
             lpHints?.commit(decision, depth, params.cancellation)
         }
 
+        override fun onRetraction(level: Int, chronological: Boolean) {
+            lpHints?.childCompletionOrder?.retract(level, chronological)
+        }
+
         override fun onRestart() {
             lpHints?.resetHistory()
             restartRootTargetsPending = incumbents.current() == null &&
@@ -1861,7 +1876,8 @@ internal class ResumableMinimize(
         }
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
-            val ordered = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
+            val ordered = lpHints?.orderAlternatives(variable, alternatives, params.cancellation, session.decisionLevel + 1)
+                ?: alternatives
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first

@@ -433,6 +433,18 @@ Value nominations and matching committed changes have separate counters from
 variable advice and missing-direction collection. Withheld advice retains ordinary
 value order while paying the same comparison work.
 
+The pausable finite default LP worker can order a lower-first adjacent integer
+split using measured sibling completion work. Each observation starts with a
+fresh scalar LP point and covers two actual child visits in the same worker slice
+and LP scope. Both visits must retract chronologically under the same incumbent
+cutoff and neither may install an incumbent. The two most recent non-overlapping
+observations for the same partition must be in age. The worker visits the upper
+child first only when the larger observed upper cost is below the smaller
+observed lower cost. Censored visits supply no observation. A restart or incumbent
+installation clears the history. The lookup is charged to the LP allowance and
+the current point and cancellation are rechecked before nomination and commitment.
+This order carries no pruning authority.
+
 With a finite incumbent cutoff, the same opt-in path can visit an under-observed
 child first to collect missing passive information. It uses a recent positive
 directional estimate for the selected variable and only reorders the two adjacent alternatives
