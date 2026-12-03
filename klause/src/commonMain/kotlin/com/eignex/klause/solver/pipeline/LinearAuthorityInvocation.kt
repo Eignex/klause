@@ -131,7 +131,8 @@ internal class LinearAuthorityInvocation(
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
         onWork = state.smt::observeSourceLp, funding = funding)
     private val completion = if (params.sourceIncumbentCompletion)
-        LinearIncumbentCompletion(budget, incumbentCompletionCheck, sharedCompletions, ::observeCompletion) else null
+        LinearIncumbentCompletion(budget, incumbentCompletionCheck, sharedCompletions,
+            observe = ::observeCompletion) else null
     val isDone: Boolean get() = result != null
     val hasIncumbent: Boolean get() = incumbent != null
     val incumbentIsImported: Boolean get() = incumbent != null && incumbent === importedIncumbent
