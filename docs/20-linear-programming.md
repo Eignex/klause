@@ -439,7 +439,9 @@ guards, including preparation and query allowances at the producer and helper.
 The default screen requires ordering work within the factor cap and total pair
 incidence in rows and columns within eight times the nonzero count. The portfolio
 seats its workers using ordinary eligibility. Before materializing selected
-LP workers on integer-linear sources, it counts declared row pairs and nonzeros.
+LP workers on integer-linear sources, it estimates the dense size with at most
+one row per declared factor. If that estimate exceeds the base cap, it counts
+declared row pairs and nonzeros.
 The overlap screen can stop once even the most favorable remaining rows cannot
 bring total row pairs within the limit. The setting applies to the selected LP
 bounding recipes. Each owner applies funded checks when opened. Eligible
