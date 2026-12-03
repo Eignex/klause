@@ -128,6 +128,7 @@ private object FrozenRectangleRepair : BenchSuite {
             require(p.getValue("span-rectangle").toInt() > 0)
             require(p.getValue("span-axis") in setOf("width", "height"))
         }
+        p["lb-tree-search"]?.toBooleanStrict()
         val reference = policy == "reference-source"
         p["exact-value-order"]?.let {
             require(policy.startsWith("target-") && it in setOf("random", "compact"))
@@ -327,7 +328,10 @@ private object FrozenRectangleRepair : BenchSuite {
             val preparation = prepare.elapsedNow().inWholeMilliseconds
             val presolveInfeasible = prepared?.presolve?.infeasible == true
             val result = if (prepared == null || presolveInfeasible || guard()) null else {
-                val recipe = BacktrackCatalog.byLabel("lp-lbtree").build(seed + index, null)
+                val base = BacktrackCatalog.byLabel("lp-lbtree").build(seed + index, null)
+                val recipe = p["lb-tree-search"]?.let { value ->
+                    base.copy(lpPlan = base.lpPlan.copy(lbTreeSearch = value.toBooleanStrict()))
+                } ?: base
                 val valueSelector = when (exactValueOrder) {
                     "random" -> IndomainRandom
                     "compact" -> BacktrackCatalog.byLabel("satOptimized").build(seed + index, null).valueSelector
@@ -353,6 +357,11 @@ private object FrozenRectangleRepair : BenchSuite {
                 (result as? MinimizeResult.Optimal)?.gapBound?.let { put("completeGapBound", it) }
                 result?.stats?.search?.nodes?.sum?.let { put("completeSearchNodes", it) }
                 result?.stats?.search?.propagationWork?.sum?.let { put("completePropagationWork", it) }
+                result?.stats?.lp?.let { lp ->
+                    put("nodeLpPasses", lp.nodePasses.sum)
+                    put("standaloneLpPasses", lp.standalonePasses.sum)
+                    put("rootLpPasses", lp.rootPasses.sum)
+                }
                 presolveBudget?.let { put("preparationWork", it.spent()) }
                 put("preparationMs", preparation)
                 put("elapsedMs", trial.elapsedNow().inWholeMilliseconds)
@@ -395,6 +404,7 @@ private object FrozenRectangleRepair : BenchSuite {
                     put("rectangle", p.getValue("span-rectangle").toInt())
                     put("maximum", spanCap.maximum)
                 })
+                p["lb-tree-search"]?.let { put("lbTreeSearch", it.toBooleanStrict()) }
                 put("observedBestScore", best)
                 put("independentlyCheckedBestScore", sourceCheckedBest)
                 if (target != null) {
