@@ -35,10 +35,7 @@ internal class LearnedIntegerPropagator(
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        if (outsidePublicationSubtree) {
-            state.integerRowFirstSiblingWakeSkips++
-            return true
-        }
+        if (outsidePublicationSubtree) return true
         val initial = !fired
         fired = true
         if (!initial) state.integerRowPostInitialFires++

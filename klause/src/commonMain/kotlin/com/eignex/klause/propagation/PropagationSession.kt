@@ -134,7 +134,6 @@ class PropagationSession private constructor(
         retiredPropagationCount = owner.propagations
         retiredLifecycle = learnedLifecycle()
         retiredPreparationStatistics = preparationStatistics()
-        subtreeIntegerRow = null
         retainedState = null
         levelStates = emptyArray()
         levelTop = 0
@@ -187,7 +186,6 @@ class PropagationSession private constructor(
     private var seededRestrictions: DeducedRestrictions = DeducedRestrictions.None
     private var scopedLearnedAssertion = false
     private var scopeNextIntegerRow = false
-    private var subtreeIntegerRow: LearnedIntegerPropagator? = null
     private var integerRowPublicationLevel = 0
     internal val canProjectTreeConflict: Boolean get() = !scopedLearnedAssertion && !fixpointCancelled
     private var simplifiedRootSources: MutableSet<Int>? = null
@@ -1022,7 +1020,7 @@ class PropagationSession private constructor(
                 if (scopeNextIntegerRow) {
                     scopeNextIntegerRow = false
                     if (decisionLevel > 0) {
-                        subtreeIntegerRow = state.factorAt(factor) as LearnedIntegerPropagator
+                        state.subtreeIntegerRowIndex = factor - state.baseFactorCount
                         integerRowPublicationLevel = decisionLevel
                     }
                 }
@@ -1830,13 +1828,15 @@ class PropagationSession private constructor(
     }
 
     private fun expireIntegerRowBelow(level: Int) {
-        val row = subtreeIntegerRow ?: return
+        val index = state.subtreeIntegerRowIndex
+        if (index < 0) return
         if (level >= integerRowPublicationLevel) return
-        subtreeIntegerRow = null
-        if (row.retentionSlot >= 0) {
-            row.outsidePublicationSubtree = true
-            state.integerRowFirstSubtreeExits++
-        }
+        state.subtreeIntegerRowIndex = -1
+        if (state.retiredLearnedFactor(state.baseFactorCount + index)) return
+        val row = state.learned.store[index] as? LearnedIntegerPropagator ?: return
+        state.expiredSubtreeIntegerRowIndex = index
+        row.outsidePublicationSubtree = true
+        state.integerRowFirstSubtreeExits++
     }
 
     /** Pop until `v` of [kind] is no longer pinned. No-op if `v` is already unpinned. */

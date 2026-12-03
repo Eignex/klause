@@ -46,43 +46,45 @@ internal class BacktrackWorkerConfig(
     private val numericalLp: Boolean = false,
     private val optimalityGap: OptimalityGap? = null,
     private val onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
+    private val scopeFirstIntegerRow: Boolean = false,
 ) : WorkerConfig {
 
     fun withToleranceCheck(check: (Sample) -> Boolean): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, check, coreRefinement, onLpQuery, onGuidance, numericalLp,
-            optimalityGap, onRootPoint)
+            optimalityGap, onRootPoint, scopeFirstIntegerRow)
 
     fun withNumericalLp(): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery, onGuidance, true,
-            optimalityGap, onRootPoint)
+            optimalityGap, onRootPoint, scopeFirstIntegerRow)
 
     fun withOptimalityGap(gap: OptimalityGap): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery, onGuidance,
-            numericalLp, gap, onRootPoint)
+            numericalLp, gap, onRootPoint, scopeFirstIntegerRow)
 
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig =
         BacktrackWorkerConfig(recipe.spending(budget), zeroObjectivePricing, toleranceCheck, coreRefinement,
-            onLpQuery, onGuidance, numericalLp, optimalityGap, onRootPoint)
+            onLpQuery, onGuidance, numericalLp, optimalityGap, onRootPoint, scopeFirstIntegerRow)
 
     override fun withCoreRefinement(mode: CoreRefinementMode): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, mode, onLpQuery, onGuidance, numericalLp,
-            optimalityGap, onRootPoint)
+            optimalityGap, onRootPoint, scopeFirstIntegerRow)
 
-    fun withIntegerRowLearning(): BacktrackWorkerConfig =
+    fun withIntegerRowLearning(scopeFirstRow: Boolean): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe.editing { it.copy(integerRowLearning = true) }, zeroObjectivePricing,
-            toleranceCheck, coreRefinement, onLpQuery, onGuidance, numericalLp, optimalityGap, onRootPoint)
+            toleranceCheck, coreRefinement, onLpQuery, onGuidance, numericalLp, optimalityGap, onRootPoint,
+            scopeFirstRow)
 
     fun withLpQueryObserver(observer: (String, Double?, LpQueryObservation) -> Unit): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, observer, onGuidance,
-            numericalLp, optimalityGap, onRootPoint)
+            numericalLp, optimalityGap, onRootPoint, scopeFirstIntegerRow)
 
     fun withGuidanceObserver(observer: (String, PooledGuidanceObservation) -> Unit): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery, observer,
-            numericalLp, optimalityGap, onRootPoint)
+            numericalLp, optimalityGap, onRootPoint, scopeFirstIntegerRow)
 
     fun withRootPointObserver(observer: (String, LpRootPointObservation) -> Unit): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery, onGuidance,
-            numericalLp, optimalityGap, observer)
+            numericalLp, optimalityGap, observer, scopeFirstIntegerRow)
 
     fun withSessionObserver(observer: (String, PropagationSession) -> Unit): BacktrackWorkerConfig {
         fun observing(delegate: VariableSelector): VariableSelector = object : VariableSelector by delegate {
@@ -96,7 +98,7 @@ internal class BacktrackWorkerConfig(
             recipe.build(seed, events).let { it.copy(variableSelector = observing(it.variableSelector)) }
         }
         return BacktrackWorkerConfig(observed, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery,
-            onGuidance, numericalLp, optimalityGap, onRootPoint)
+            onGuidance, numericalLp, optimalityGap, onRootPoint, scopeFirstIntegerRow)
     }
 
     override val label: String get() = recipe.label
@@ -263,7 +265,9 @@ internal class BacktrackWorkerConfig(
         } ?: finite
         val mixedIntegerBlockFastPath = objective != null &&
             (label == BacktrackArm.SatOptimized.label || label == BacktrackArm.SelectorSwitch.label)
-        val solver = BacktrackSolver(problem, context, matchedPools?.nativeProjection, mixedIntegerBlockFastPath)
+        val solver = BacktrackSolver(
+            problem, context, matchedPools?.nativeProjection, mixedIntegerBlockFastPath, scopeFirstIntegerRow,
+        )
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(
             workerLabel,

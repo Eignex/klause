@@ -34,7 +34,6 @@ import com.eignex.util.concurrent.Mutex
  * invocation and its own execution assumptions.
  */
 object PortfolioBuilder {
-    private const val SCOPE_FIRST_SELECTOR_ROW = true
     private val integerRowOptimizationWorkers = setOf(
         BacktrackArm.SatOptimized.label, BacktrackArm.SelectorSwitch.label, BacktrackArm.LpDefault.label,
     )
@@ -122,12 +121,7 @@ object PortfolioBuilder {
         }
         val selected = if (automaticIntegerRows) plan.arms.map { config ->
             if (config is BacktrackWorkerConfig && config.label in integerRowOptimizationWorkers) {
-                val learned = config.withIntegerRowLearning()
-                if (config.label == BacktrackArm.SelectorSwitch.label) {
-                    learned.withSessionObserver { _, session ->
-                        session.configureFirstIntegerRowSubtree(SCOPE_FIRST_SELECTOR_ROW)
-                    }
-                } else learned
+                config.withIntegerRowLearning(scopeFirstRow = config.label == BacktrackArm.SelectorSwitch.label)
             } else config
         } else plan.arms
         val residuals = if (scenario.reportLsResiduals) selected.map { it.withLsResiduals() } else selected

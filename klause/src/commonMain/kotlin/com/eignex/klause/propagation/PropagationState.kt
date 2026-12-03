@@ -312,6 +312,8 @@ class PropagationState private constructor(
     internal var integerRowPostInitialUsefulFires = 0L
     internal var integerRowFirstSubtreeExits = 0L
     internal var integerRowFirstSiblingWakeSkips = 0L
+    internal var subtreeIntegerRowIndex = -1
+    internal var expiredSubtreeIntegerRowIndex = -1
     internal var arithmeticLearningLimits = ArithmeticLearningLimits()
     internal var factorAttribution: FactorAttribution? = null
     internal var historicalTableReasons = false
@@ -1104,6 +1106,13 @@ class PropagationState private constructor(
             // Cheap bake: defer an expensive factor's first fire (heavy state build + sweep) to the
             // first search fire. It re-enqueues if a cheap factor later wakes it, and is skipped again.
             if (skipExpensiveBake && f.expensiveBake) continue
+            if (expiredSubtreeIntegerRowIndex >= 0 && fid == baseFactorCount + expiredSubtreeIntegerRowIndex) {
+                work++
+                integerRowFirstSiblingWakeSkips++
+                schedule?.observe(f.propagationFamily(), 1L)
+                drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
+                continue
+            }
             val attribution = factorAttribution
             val family = if (attribution == null) 0 else attribution.family(f)
             val before = work
