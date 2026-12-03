@@ -22,7 +22,9 @@ import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.SubsumeState
 import com.eignex.klause.presolve.asSourceDelta
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
 import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap
@@ -111,11 +113,22 @@ internal object RedundantConstraints {
         } finally {
             scan.flush()
         }
-        return finishAfterPhase2(problem, ranges, survivors, cancellation, subsets)
+        return measurePrimaryWorkerCost(PrimaryWorkerStage.SUBSUME_REMAINDER) {
+            finishAfterPhase2(problem, ranges, survivors, cancellation, subsets)
+        }
     }
 
     private fun survivorsOfPhases1And2(problem: Problem, scan: ScanMeter): List<Factor> {
         if (!scan.check()) throw Interrupted()
+        val deduped = measurePrimaryWorkerCost(PrimaryWorkerStage.SUBSUME_DUPLICATES) {
+            deduplicate(problem, scan)
+        }
+        return measurePrimaryWorkerCost(PrimaryWorkerStage.SUBSUME_VECTORS) {
+            sameVectorSurvivors(deduped, scan)
+        }
+    }
+
+    private fun deduplicate(problem: Problem, scan: ScanMeter): List<Factor> {
         val factors = problem.factors
         // Phase 1 is two-tier: a cheap [shallowKey] buckets the factors, and the full structural key (a
         // Table's embeds its whole tuple set) is built only on a collision. True duplicates always collide.
@@ -135,6 +148,10 @@ internal object RedundantConstraints {
             val keys = keysByShallow.getOrPut(sk) { hashSetOf(fullKey(first, scan)) }
             if (keys.add(fullKey(f, scan))) deduped.add(f)
         }
+        return deduped
+    }
+
+    private fun sameVectorSurvivors(deduped: List<Factor>, scan: ScanMeter): List<Factor> {
         // Unit-coefficient clause rows have the same bound; their duplicates were removed by keys.
         if (deduped.all {
                 visit(scan)
