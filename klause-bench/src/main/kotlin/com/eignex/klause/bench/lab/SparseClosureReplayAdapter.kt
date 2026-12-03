@@ -1,6 +1,7 @@
 package com.eignex.klause.bench.lab
 
 import com.eignex.klause.bench.metric.sha256
+import com.eignex.klause.bench.profile.NumericalResidualProfile
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
@@ -99,10 +100,10 @@ private object SparseClosureReplaySuite : BenchSuite {
             .apply { isAccessible = true }
         val working = capture.invoke(companion, preparation.problem, requireNotNull(preparation.objective), stop)
             as SourceProofContext
-        val original = requireNotNull(invoke(invocation, "getLinearSource"))
+        val original = requireNotNull(NumericalResidualProfile.call(invocation, "getLinearSource"))
         val checker = Class.forName(PIPELINE + "FiniteIncumbentCompletionKt").methods.single {
             it.name == "incumbentCompletionCheck" && it.parameterTypes.first().simpleName == "PreparedLinearSource"
-        }.invoke(null, original, invoke(preparation, "getSourceMapping"))
+        }.invoke(null, original, NumericalResidualProfile.call(preparation, "getSourceMapping"))
         val replay = Class.forName(PIPELINE + "SparseClosureReplayKt").methods.single { it.name == "replaySparseClosure" }
         val output = replay.invoke(null, working, frame, checker,
             case.parameters.getValue("recourse").toBooleanStrict(), stop) as JsonObject
@@ -117,7 +118,4 @@ private object SparseClosureReplaySuite : BenchSuite {
         return BenchResult(case.id, status, details = details,
             artifacts = listOf(context.artifact("frozen-closure.json", "application/json")))
     }
-
-    private fun invoke(owner: Any, name: String): Any? =
-        owner.javaClass.methods.single { it.name == name && it.parameterCount == 0 }.invoke(owner)
 }
