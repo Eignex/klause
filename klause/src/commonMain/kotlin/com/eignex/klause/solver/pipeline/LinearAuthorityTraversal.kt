@@ -141,7 +141,8 @@ internal class LinearAuthorityTraversal(
     }?.takeIf {
         val coordinates = source.coordinates
         val integers = coordinates.count { it.kind == SourceCoordinate.Kind.Integer }
-        integers >= 2 && integers > coordinates.count { it.kind == SourceCoordinate.Kind.Real }
+        integers >= 2 && (reliabilityBranching.probe ||
+            integers > coordinates.count { it.kind == SourceCoordinate.Kind.Real })
     }?.let { funding ->
         LinearReliabilityBranching(source.scope, budget, funding, cancellation) { stage, count ->
             val key = "numericalReliability$stage"
