@@ -120,19 +120,19 @@ internal object RedundantConstraints {
         // Phase 1 is two-tier: a cheap [shallowKey] buckets the factors, and the full structural key (a
         // Table's embeds its whole tuple set) is built only on a collision. True duplicates always collide.
         val deduped = ArrayList<Factor>(factors.size)
-        val firstByShallow = HashMap<Long, Factor>()
-        val keysByShallow = HashMap<Long, HashSet<StructuralKey>>()
+        val firstByShallow = MutableLongObjectMap<Factor>()
+        val keysByShallow = MutableLongObjectMap<HashSet<StructuralKey>>()
         for (f in factors) {
             visit(scan)
             val sk = shallowKey(f, scan)
             val first = firstByShallow[sk]
             if (first == null) {
-                firstByShallow[sk] = f
+                firstByShallow.put(sk, f)
                 deduped.add(f)
                 continue
             }
             // Shallow collision: the full keys decide. The first factor's key is built once, here.
-            val keys = keysByShallow.getOrPut(sk) { hashSetOf(fullKey(first, scan)) }
+            val keys = keysByShallow[sk] ?: hashSetOf(fullKey(first, scan)).also { keysByShallow.put(sk, it) }
             if (keys.add(fullKey(f, scan))) deduped.add(f)
         }
         // Unit-coefficient clause rows have the same bound; their duplicates were removed by keys.
