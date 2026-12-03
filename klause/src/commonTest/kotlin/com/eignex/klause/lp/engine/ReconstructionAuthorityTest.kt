@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -41,6 +42,20 @@ class ReconstructionAuthorityTest {
             ReconstructionDualRejection(0, true, BigFraction.of(bigIntOf(-1L), bigIntOf(8L))),
             meter.dualRejection,
         )
+    }
+
+    @Test
+    fun `a paid dual should check wide products with a combined scale beyond one word`() {
+        val model = LpBuilder().apply {
+            addRealVar(0.0, 4.0)
+            addRealRow(intArrayOf(0), doubleArrayOf(-1.0 / (1L shl 46)), Relation.LE, 0.0)
+        }.build(Sense.MINIMIZE)
+        val meter = ReconstructionMeter()
+        val authority = ReconstructionAuthority(model, meter, ProbeReconstructionMatrix())
+        val multiplier = listOf(BigFraction.of(bigIntOf(-1L), bigIntOf(1L shl 20)))
+
+        assertEquals(BigFraction.of(bigIntOf(-1L), bigIntOf(1L) shl 64), scaledProbeBound(authority, multiplier))
+        assertTrue(meter.wideProbeColumns > 0)
     }
 
     @Test

@@ -16,19 +16,20 @@ import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLong
+import kotlin.math.abs
 
 private val NEGATIVE_UNIT = bigIntOf(-1L)
 
 // A common positive scale lets each reduced-cost dot product stay integral until a bound contributes.
 internal fun scaledProbeBound(authority: ReconstructionAuthority, multiplier: List<BigFraction>): BigFraction? {
     val meter = authority.meter
-    var divisor = authority.probeCoefficientScale()
+    val coefficientScale = authority.probeCoefficientScale()
     var dualScale = BIG_ONE
     for (value in multiplier) dualScale = extendScale(dualScale, value.den, meter)
-    divisor = meter.integer(divisor * dualScale)
+    var divisor = meter.integer(coefficientScale * dualScale)
     for (cost in authority.costs) divisor = extendScale(divisor, cost.den, meter)
     val weights = ScaledProbeWeights(multiplier, divisor, meter)
-    val wide = if (authority.probeCoefficientsFitLong()) weights.wideColumns() else null
+    val wide = if (authority.probeCoefficientsFitLong()) weights.wideColumns(coefficientScale) else null
     var value = authority.constant
     for (row in multiplier.indices) {
         meter.step()
@@ -41,15 +42,19 @@ internal fun scaledProbeBound(authority: ReconstructionAuthority, multiplier: Li
         meter.step()
         val cost = authority.costs[column]
         val entries = authority.matrix[column]
-        val wideReduced = wide?.reduced(cost, entries)
-        val reduced = if (wideReduced == null) weights.reduced(cost, entries) else null
-        val sign = wideReduced?.scaledSign() ?: checkNotNull(reduced).signum()
+        val wideDot = wide?.negativeDot(entries)
+        val reduced = when {
+            wideDot == null -> weights.reduced(cost, entries)
+            cost.isZero -> null
+            else -> meter.integer(weights.costNumerator(cost) + wideDot.toScaledBigInt())
+        }
+        val sign = reduced?.signum() ?: checkNotNull(wideDot).scaledSign()
         if (sign == 0) continue
         val upper = sign < 0
         val bounds = authority.bounds[column]
         val side = if (upper) bounds.upper else bounds.lower
         if (side?.number?.value?.isZero == true) continue
-        val numerator = reduced ?: checkNotNull(wideReduced).toScaledBigInt()
+        val numerator = reduced ?: checkNotNull(wideDot).toScaledBigInt()
         val residual = meter.fraction(BigFraction.of(numerator, divisor))
         if (side == null) {
             meter.dualRejection = ReconstructionDualRejection(column, upper, residual)
@@ -89,20 +94,27 @@ private class ScaledProbeWeights(
         factors = arrayOfNulls(multipliers.size)
     }
 
-    fun wideColumns(): WideProbeColumns? {
-        if (meter.limits.maxBits < 128 || divisor.magnitudeBitLength() > 63) return null
-        for (weight in scaled) {
-            meter.step()
-            if (weight.magnitudeBitLength() > 63) return null
-        }
+    fun wideColumns(coefficientScale: BigInt): WideProbeColumns? {
+        if (meter.limits.maxBits < 128 || coefficientScale.magnitudeBitLength() > 63) return null
         meter.storage(64L + scaled.size * Long.SIZE_BYTES)
-        return WideProbeColumns(divisor.toLong(), LongArray(scaled.size) { scaled[it].toLong() }, meter)
+        var usable = false
+        val narrow = LongArray(scaled.size) { row ->
+            meter.step()
+            val weight = scaled[row]
+            if (weight.isZero()) return@LongArray 0L
+            // Each full row weight includes the coefficient scale as a separate exact factor.
+            val factored = if (coefficientScale == BIG_ONE) weight else meter.integer(weight / coefficientScale)
+            if (factored.magnitudeBitLength() > 63) return@LongArray Long.MIN_VALUE
+            usable = true
+            factored.toLong()
+        }
+        return if (usable) WideProbeColumns(coefficientScale.toLong(), narrow, meter) else null
     }
 
+    fun costNumerator(cost: BigFraction): BigInt = meter.integer(meter.integer(divisor / cost.den) * cost.num)
+
     fun reduced(cost: BigFraction, entries: List<Pair<Int, BigFraction>>): BigInt {
-        var reduced = if (cost.isZero) BIG_ZERO else meter.integer(
-            meter.integer(divisor / cost.den) * cost.num,
-        )
+        var reduced = if (cost.isZero) BIG_ZERO else costNumerator(cost)
         for ((row, coefficient) in entries) {
             meter.step()
             val weight = get(row, coefficient.den)
@@ -132,25 +144,23 @@ private class ScaledProbeWeights(
 }
 
 private class WideProbeColumns(
-    private val divisor: Long,
+    private val coefficientScale: Long,
     private val weights: LongArray,
     private val meter: ReconstructionMeter,
 ) {
     private val sum = Int128()
 
-    fun reduced(cost: BigFraction, entries: List<Pair<Int, BigFraction>>): Int128? {
+    fun negativeDot(entries: List<Pair<Int, BigFraction>>): Int128? {
         sum.clear()
-        if (!cost.isZero) {
-            meter.step()
-            if (cost.num.magnitudeBitLength() > 63) return null
-            sum.addProduct(divisor / cost.den.toLong(), cost.num.toLong())
-        }
         for ((row, coefficient) in entries) {
             meter.step()
             val weight = weights[row]
             if (weight == 0L) continue
-            // The common scale includes separate factors for coefficient and multiplier denominators.
-            sum.addProduct(weight / coefficient.den.toLong(), -coefficient.num.toLong())
+            if (weight == Long.MIN_VALUE) return null
+            val numerator = coefficient.num.toLong()
+            val factor = coefficientScale / coefficient.den.toLong()
+            if (abs(numerator) > Long.MAX_VALUE / factor) return null
+            sum.addProduct(weight, -numerator * factor)
             if (sum.overflow) return null
         }
         meter.wideProbeColumns++
