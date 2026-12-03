@@ -16,10 +16,10 @@ internal class LpRetainedDualLine(
 ) {
     private val ratio = DoubleArray(point.numVars)
     private val displacement = DoubleArray(point.numVars)
-    private val effects = DoubleArray(point.numVars)
-    private val columns = IntArray(point.numVars)
-    private val order = IntArray(point.numVars)
-    private val sortScratch = IntArray(point.numVars)
+    private val downColumns = IntArray(point.numVars)
+    private val upColumns = IntArray(point.numVars)
+    private var downSize = 0
+    private var upSize = 0
 
     class Proposal(val duals: DoubleArray, val basis: Basis)
 
@@ -45,7 +45,9 @@ internal class LpRetainedDualLine(
             val orientation = if (seat == VarStatus.AT_UPPER) -1.0 else 1.0
             val price = orientation * reduced
             if (price < -tolerance || (seat == VarStatus.FREE && abs(price) > tolerance)) return false
-            effects[column] = orientation * coefficient
+            val effect = orientation * coefficient
+            if (effect > 0.0 || seat == VarStatus.FREE) downColumns[downSize++] = column
+            if (effect < 0.0 || seat == VarStatus.FREE) upColumns[upSize++] = column
             ratio[column] = if (seat == VarStatus.FREE) 0.0 else maxOf(0.0, price) / abs(coefficient)
             val range = point.boundRangeD(column)
             displacement[column] = if (range == Double.MAX_VALUE) Double.POSITIVE_INFINITY
@@ -55,16 +57,12 @@ internal class LpRetainedDualLine(
     }
 
     // Finite bound flips consume part of the violation before a breakpoint stops the dual step.
-    fun proposal(upper: Boolean, violation: Double): Proposal? {
+    fun proposal(upper: Boolean, violation: Double, chargeSort: (Int) -> Boolean): Proposal? {
         val direction = if (upper) 1.0 else -1.0
-        var count = 0
-        for (column in effects.indices) {
-            if (effects[column] * direction > 0.0 ||
-                (basis.status[column] == VarStatus.FREE && effects[column] != 0.0)
-            ) columns[count++] = column
-        }
-        if (count == 0) return null
-        val sorted = argsortBy(count, order, sortScratch) { left, right ->
+        val columns = if (upper) downColumns else upColumns
+        val count = if (upper) downSize else upSize
+        if (count == 0 || !chargeSort(count)) return null
+        val sorted = argsortBy(count, IntArray(count), IntArray(count)) { left, right ->
             ratio[columns[left]].compareTo(ratio[columns[right]])
         }
         var remaining = violation

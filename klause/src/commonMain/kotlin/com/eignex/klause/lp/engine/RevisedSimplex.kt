@@ -2414,12 +2414,26 @@ internal class RevisedSimplex(
         if (slot < 0 || !(split.toDouble() < value && value < (split + 1L).toDouble())) {
             return decline(LpProbeDecline.SPLIT)
         }
-        val sortPasses = Int.SIZE_BITS - numVars.countLeadingZeroBits()
-        val charge = 2L * colVal.size + (16L + 4L * sortPasses) * numVars + 8L * m + nnzB +
+        val charge = 2L * colVal.size + 16L * numVars + 8L * m + nnzB +
             factors.updateCount.toLong() * m
         if (charge >= allowance || limits.maxAllocation == 0L) return decline(LpProbeDecline.ALLOWANCE)
         // The caller charges preparation separately from the exact certificate allocation grant.
         observe(LpProbeMetrics(charge, 0L, 0))
+        var remaining = allowance - charge
+        var sortDecline: LpProbeDecline? = null
+        fun chargeSort(count: Int): Boolean {
+            val passes = Int.SIZE_BITS - count.countLeadingZeroBits()
+            val work = 2L * count * passes
+            sortDecline = when {
+                token() -> LpProbeDecline.CANCELLED
+                work >= remaining -> LpProbeDecline.ALLOWANCE
+                else -> null
+            }
+            if (sortDecline != null) return false
+            remaining -= work
+            observe(LpProbeMetrics(work, 0L, 0))
+            return true
+        }
         return try {
             val row = IndexedVector(m)
             row.unit(slot)
@@ -2427,12 +2441,12 @@ internal class RevisedSimplex(
             val line = LpRetainedDualLine(numerical, basis, dualValues, row, slot, tolerance, token)
             if (!line.price()) return decline(if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.NO_OPTIMUM)
             val scale = numerical.sourceCoordinate(column, 1.0)
-            val down = line.proposal(upper = true, (value - split.toDouble()) / scale)
-                ?: return decline(LpProbeDecline.CERTIFICATE)
-            val up = line.proposal(upper = false, ((split + 1L).toDouble() - value) / scale)
-                ?: return decline(LpProbeDecline.CERTIFICATE)
+            val down = line.proposal(upper = true, (value - split.toDouble()) / scale, ::chargeSort)
+                ?: return decline(sortDecline ?: LpProbeDecline.CERTIFICATE)
+            val up = line.proposal(upper = false, ((split + 1L).toDouble() - value) / scale, ::chargeSort)
+                ?: return decline(sortDecline ?: LpProbeDecline.CERTIFICATE)
             certifyRetainedDualPair(state, column, split, down, up,
-                LpCertificationGrant(allowance - charge, limits.maxAllocation), limits, policy, token,
+                LpCertificationGrant(remaining, limits.maxAllocation), limits, policy, token,
                 observe)
         } catch (_: ArithmeticException) {
             decline(LpProbeDecline.CHILD)
