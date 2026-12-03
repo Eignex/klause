@@ -121,19 +121,48 @@ internal object RedundantConstraints {
         // Table's embeds its whole tuple set) is built only on a collision. True duplicates always collide.
         val deduped = ArrayList<Factor>(factors.size)
         val firstByShallow = HashMap<Long, Factor>()
-        val keysByShallow = HashMap<Long, HashSet<StructuralKey>>()
+        val keysByShallow = HashMap<Long, HashMap<StructuralKey, Factor>>()
+        val census = linkedMapOf<String, DuplicateCensus>()
         for (f in factors) {
             visit(scan)
             val sk = shallowKey(f, scan)
+            val counts = census.getOrPut(duplicateFamily(f), ::DuplicateCensus)
+            counts.seen++
             val first = firstByShallow[sk]
             if (first == null) {
+                counts.newBuckets++
                 firstByShallow[sk] = f
                 deduped.add(f)
                 continue
             }
             // Shallow collision: the full keys decide. The first factor's key is built once, here.
-            val keys = keysByShallow.getOrPut(sk) { hashSetOf(fullKey(first, scan)) }
-            if (keys.add(fullKey(f, scan))) deduped.add(f)
+            val keys = keysByShallow.getOrPut(sk) {
+                census.getValue(duplicateFamily(first)).firstKeys++
+                hashMapOf(fullKey(first, scan) to first)
+            }
+            counts.incomingKeys++
+            if (f::class != first::class) counts.crossFamily++
+            val key = fullKey(f, scan)
+            val representative = keys[key]
+            if (representative == null) {
+                counts.distinctCollision++
+                keys[key] = f
+                deduped.add(f)
+            } else if (representative === f) {
+                counts.sameRepresentative++
+                if (first === f) counts.sameShallowFirst++
+            } else {
+                counts.equalDifferentObject++
+            }
+        }
+        for ((family, counts) in census) {
+            println(
+                "SUBSUME_CENSUS input=${factors.size} survivors=${deduped.size} family=$family " +
+                    "seen=${counts.seen} newBuckets=${counts.newBuckets} firstKeys=${counts.firstKeys} " +
+                    "incomingKeys=${counts.incomingKeys} crossFamily=${counts.crossFamily} " +
+                    "distinctCollision=${counts.distinctCollision} sameRepresentative=${counts.sameRepresentative} " +
+                    "sameShallowFirst=${counts.sameShallowFirst} equalDifferentObject=${counts.equalDifferentObject}",
+            )
         }
         // Unit-coefficient clause rows have the same bound; their duplicates were removed by keys.
         if (deduped.all {
@@ -187,6 +216,23 @@ internal object RedundantConstraints {
         }
         if (!scan.check()) throw Interrupted()
         return out
+    }
+
+    private fun duplicateFamily(factor: Factor): String = when (factor) {
+        is Clause -> if (factor.size == 2) "ClauseBinary" else "ClauseOther"
+        else -> factor::class.simpleName ?: "Unknown"
+    }
+
+    private class DuplicateCensus {
+        var seen = 0
+        var newBuckets = 0
+        var firstKeys = 0
+        var incomingKeys = 0
+        var crossFamily = 0
+        var distinctCollision = 0
+        var sameRepresentative = 0
+        var sameShallowFirst = 0
+        var equalDifferentObject = 0
     }
 
     // [out] holds the phase-1/2 survivors in `Problem.factors` order.
