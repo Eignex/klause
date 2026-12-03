@@ -484,11 +484,15 @@ internal fun propagateLinearBounds(
         state.work++
         val d = state.intDomains[vars[i]]
         val c = coeffs[i]
-        if (mulOverflows(c, d.min) || mulOverflows(c, d.max)) {
+        val min = d.min
+        val max = d.max
+        // Signed 32-bit operands fit both endpoint products in a word.
+        val productBits = (c xor (c shr 63)) or (min xor (min shr 63)) or (max xor (max shr 63))
+        if (productBits ushr 31 != 0L && (mulOverflows(c, min) || mulOverflows(c, max))) {
             return linearFeasible128(state, coeffs, vars, op, bound)
         }
-        val a = c * d.min
-        val b = c * d.max
+        val a = c * min
+        val b = c * max
         val lo = if (a <= b) a else b
         val hi = if (a <= b) b else a
         if (!termWidthOverflow) {
