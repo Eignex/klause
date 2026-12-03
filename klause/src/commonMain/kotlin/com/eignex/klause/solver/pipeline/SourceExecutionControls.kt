@@ -229,6 +229,7 @@ private fun ExecutionOptionReader.frontierBranching(): SourceReliabilityBranchin
         "withheld" -> SourceReliabilityBranching.Withheld
         "checked-probe" -> SourceReliabilityBranching.CheckedProbe
         "checked-probe-withheld" -> SourceReliabilityBranching.CheckedProbeWithheld
+        "checked-probe-receiver" -> SourceReliabilityBranching.CheckedProbeReceiver
         else -> pipelineConfigError("engine param source-reliability-branching has unknown value " + policy)
     }
 

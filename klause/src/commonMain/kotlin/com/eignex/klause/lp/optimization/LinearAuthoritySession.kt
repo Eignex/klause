@@ -169,6 +169,7 @@ internal class LinearAuthoritySession(
         cancellation: ExecutionControl,
         policy: SparseSourceLpPolicy,
         observer: LpCertificationObserver,
+        checkedLower: BigFraction? = null,
         consume: (LpRootGuidance, SparseSourceLp, ExecutionControl) -> T?,
     ): T? {
         callerAllocationDeclined = false
@@ -233,7 +234,8 @@ internal class LinearAuthoritySession(
                 ?: return@resumeSparse null
             completed?.let {
                 val usable = it.primal != null || it.bound != null || it.conflict != null
-                if (completedPolicy?.certificate == policy.certificate &&
+                if ((it.recognizedBound == null || it.recognizedBound == checkedLower) &&
+                    completedPolicy?.certificate == policy.certificate &&
                     (usable || completedPolicy?.floating == profile)) {
                     onLifecycle("QueryReused", 1L)
                     return@resumeSparse consume(it, prepared, token)
@@ -245,7 +247,7 @@ internal class LinearAuthoritySession(
             val preparation = current.metrics.preparationWork
             try {
                 val guidance = current.advanceRootGuidance(quantum, profile,
-                    policy.certificate, token, observer)
+                    policy.certificate, token, observer, checkedLower = checkedLower)
                     .also {
                         val work = it.certificateMetrics?.work ?: 0L
                         if (it.termination == LpFloatTermination.INFEASIBLE_CANDIDATE) {
