@@ -29,6 +29,17 @@ internal data class JointRankedReplay(
     val checkedPoint: Sample?,
 )
 
+internal class JointMixedReplaySource(
+    val source: SourceProofContext,
+    private val originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
+) {
+    fun replayMixed(frozenCenter: Sample, pins: IntArray, frozenCutoff: BigFraction, work: Long,
+        allocation: Long, operations: Int, wallNs: Long, ranked: Boolean, chainWider: Boolean?,
+        frontier: Boolean): JointRankedReplay =
+        JointMixedResidual.compare(source, frozenCenter, pins, frozenCutoff, work, allocation, operations,
+            wallNs, ranked, chainWider, frontier, originalCheck)
+}
+
 internal class JointRankedOpening(
     val source: SourceProofContext,
     val condition: ExactNeighborhoodCondition,
@@ -49,12 +60,6 @@ internal class JointRankedOpening(
     val links: List<List<Int>> get() = List(center.numIntVars) { id ->
         buildList { topology.forEachLinked(id, ::add) }
     }
-
-    fun replayMixed(frozenCenter: Sample, pins: IntArray, frozenCutoff: BigFraction, work: Long,
-        allocation: Long, operations: Int, wallNs: Long, ranked: Boolean, chainWider: Boolean?,
-        frontier: Boolean): JointRankedReplay =
-        JointMixedResidual.compare(source, frozenCenter, pins, frozenCutoff, work, allocation, operations,
-            wallNs, ranked, chainWider, frontier, originalCheck)
 
     fun checkCenter(): Map<String, String> {
         val funding = SourceLpFunding(1_000_000L, 4_194_304L)

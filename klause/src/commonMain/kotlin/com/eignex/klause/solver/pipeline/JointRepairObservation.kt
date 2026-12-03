@@ -37,6 +37,7 @@ internal data class JointRepairObservation(
     val realCount: Int? = null,
     val booleanCount: Int? = null,
     val rankedOpening: JointRankedOpening? = null,
+    val mixedReplaySource: JointMixedReplaySource? = null,
 )
 
 internal class JointRepairObservationCapture(
@@ -183,6 +184,10 @@ internal class JointRepairObservationCapture(
     fun ranked(proposal: Long, query: Long, opening: JointRankedOpening) = capture {
         if (!pay(64L, 2048L)) return@capture null
         JointRepairObservation(proposal, query, "ranked", "frozen", rankedOpening = opening)
+    }
+
+    fun mixedReplay(proposal: Long, query: Long, source: JointMixedReplaySource) = capture {
+        JointRepairObservation(proposal, query, "mixed-source", "owner-ready", mixedReplaySource = source)
     }
 }
 

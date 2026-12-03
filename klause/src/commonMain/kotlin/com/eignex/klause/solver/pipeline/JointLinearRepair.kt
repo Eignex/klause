@@ -106,6 +106,7 @@ internal class JointLinearRepair(
     private var checkedProposal: CheckedProposal? = null
     private var rankedProbe: LiveJointCapacityProbe? = null
     private var rankedProbeAttempted = false
+    private var mixedReplaySourceCaptured = false
     private var relaxationProposal: ExactNeighborhoodCondition? = null
     private var retainedProposal: ExactNeighborhoodCondition? = null
     private var publishedQueryIncumbent: Sample? = null
@@ -912,11 +913,15 @@ internal class JointLinearRepair(
         condition: ExactNeighborhoodCondition,
         cancellation: ExecutionControl,
     ): JointRepairAttempt? {
+        val originalCheck = incumbentCompletionCheck ?: return null
+        val token = stop or cancellation
+        if (observation != null && !mixedReplaySourceCaptured && !token()) {
+            mixedReplaySourceCaptured = true
+            observation.mixedReplay(proposalSequence, observationQuery, JointMixedReplaySource(source, originalCheck))
+        }
         val checked = checkedProposal?.takeIf { it.condition === condition } ?: return null
         val cutoff = condition.cutoff ?: return null
         val objective = objective ?: return null
-        val originalCheck = incumbentCompletionCheck ?: return null
-        val token = stop or cancellation
         if (!rankedProbeAttempted && sourceIntegers == null && model.numBoolVars == 0) {
             val topology = repairGuidance?.findCapacity(source) ?: return null
             rankedProbeAttempted = true

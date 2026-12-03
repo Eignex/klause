@@ -250,6 +250,7 @@ internal object FinitePortfolioLpCapture {
         var jointRecords = 0
         var jointObserverNs = 0L
         var rankedOpening: Any? = null
+        var mixedReplaySource: Any? = null
         out.resolve("joint-repair.jsonl").bufferedWriter().use { joint ->
             out.resolve("guidance.jsonl").bufferedWriter().use { guidance ->
                 out.resolve("queries.jsonl").bufferedWriter().use { records ->
@@ -378,6 +379,9 @@ internal object FinitePortfolioLpCapture {
                                     val metadata = jointMetadata(worker, workerSeed, sourceHash, observation)
                                     if (captureRanked && rankedOpening == null &&
                                         call(observation, "getRankedOpening") != null) rankedOpening = observation
+                                    if (captureRanked && mixedReplaySource == null && options["frozen-opening"] != null) {
+                                        mixedReplaySource = call(observation, "getMixedReplaySource")
+                                    }
                                     joint.appendLine(metadata.toString())
                                     joint.flush()
                                     jointRecords++
@@ -414,12 +418,11 @@ internal object FinitePortfolioLpCapture {
                             }, finite = FiniteSolveCallbacks({}, { producer = it.workerLabel })))
                         val rootExecutionNs = rootPoints?.let { System.nanoTime() - executionStarted }
                         val rankedExecutionNs = if (captureRanked) System.nanoTime() - executionStarted else null
-                        rankedOpening?.let {
-                            val frozen = options["frozen-opening"]
-                            if (frozen == null) replayRankedOpening(it, out, sourceHash, seed)
-                            else replayMixedOpening(it, out, sourceHash, seed, frozen, options["mixed-chain"] == "true",
-                                options["mixed-frontier"] == "true")
-                        }
+                        val frozen = options["frozen-opening"]
+                        if (frozen == null) rankedOpening?.let { replayRankedOpening(it, out, sourceHash, seed) }
+                        else replayMixedOpening(requireNotNull(mixedReplaySource) { "mixed replay source unavailable" },
+                            out, sourceHash, seed, frozen, options["mixed-chain"] == "true",
+                            options["mixed-frontier"] == "true")
                         val finite = (result as? SourceExecutionResult.Finite)?.result?.outcome
                             as? FiniteSolveOutcome.Completed
                         val rootLibraryFailures = finite?.stats?.lp?.phases
@@ -592,9 +595,8 @@ internal object FinitePortfolioLpCapture {
     }
 
     private fun replayMixedOpening(
-        observation: Any, out: File, sourceHash: String, seed: Long, text: String, chain: Boolean, frontier: Boolean,
+        opening: Any, out: File, sourceHash: String, seed: Long, text: String, chain: Boolean, frontier: Boolean,
     ) {
-        val opening = get(observation, "RankedOpening")
         val source = get(opening, "Source") as SourceProofContext
         val system = NumericalFrontierSnapshot.system(source).toString()
         val frozen = Reports.json.parseToJsonElement(text).jsonObject
@@ -612,7 +614,7 @@ internal object FinitePortfolioLpCapture {
             put("sourceSha256", sourceHash)
             put("matched", matched)
         }.toString())
-        if (!matched) return
+        check(matched) { "frozen mixed source binding differs from the current input" }
         fun rational(value: String): BigFraction = BigFraction.of(
             parseBigInt(value.substringBefore('/')),
             value.substringAfter('/', "").takeIf { it.isNotEmpty() }?.let(::parseBigInt) ?: BIG_ONE,
