@@ -101,6 +101,7 @@ internal class LinearAuthorityInvocation(
     private var exactCapacityProved = false
     private var capacitySupportReady = false
     private var capacitySupport: UnloadedCapacityClosures? = null
+    private var capacityVerifier: CapacityVerifier? = null
     private var currentStop = params.timeout.withAccounting(params.cancellation) or params.cancellation
     private val stop = object : ExecutionControl() {
         override fun isCancelled(): Boolean = closed || currentStop()
@@ -372,8 +373,14 @@ internal class LinearAuthorityInvocation(
                     observeExactCapacity("OfferDeclined", 1L)
                     return@withinWorkAllowance
                 }
+                val verifier = capacityVerifier ?: prepareCapacityVerifier(arithmetic, control)?.also {
+                    capacityVerifier = it
+                } ?: return@withinWorkAllowance
                 val trial = ExactCapacityClosureSearch(context, funding, control, arithmetic,
-                    { sample, checking -> workingValue(sample, false, checking) }, original, ::observeExactCapacity)
+                    { sample, checking ->
+                        arithmetic.reserve(verifier.witnessBytes)
+                        workingValue(sample, false, checking, verifier.checker)
+                    }, original, ::observeExactCapacity)
                 observeExactCapacity("Openings", 1L)
                 val proof = trial.search(sample, cutoff, support) { onExactCapacityUse(version) }
                     ?: return@withinWorkAllowance
@@ -397,6 +404,32 @@ internal class LinearAuthorityInvocation(
     private fun observeExactCapacity(stage: String, units: Long) {
         val key = "numericalExactCapacity$stage"
         externalOffers[key] = (externalOffers[key] ?: 0L) + units
+    }
+
+    private data class CapacityVerifier(val checker: SourceEvidenceVerifier, val witnessBytes: Long)
+
+    private fun prepareCapacityVerifier(
+        arithmetic: CapacityClosureArithmetic,
+        control: ExecutionControl,
+    ): CapacityVerifier? {
+        val coordinates = context.coordinateCount.toLong()
+        var witnessBytes = 512L + 16L * coordinates
+        if (!context.allPremises { _, premise ->
+                if (control()) return@allPremises false
+                val entries = premise.inequality.supportSize.toLong() + premise.guardCount + premise.integerPinCount
+                val rowBytes = 64L + 96L * entries
+                if (rowBytes > Long.MAX_VALUE - witnessBytes) return@allPremises false
+                witnessBytes += rowBytes
+                control.charge(4L + entries)
+                true
+            }
+        ) return null
+        val retained = 512L + 256L * (coordinates + context.premiseCount)
+        if (witnessBytes > Long.MAX_VALUE - retained) return null
+        arithmetic.reserve(retained + witnessBytes)
+        control.charge(1L + 64L * coordinates + 16L * context.premiseCount)
+        if (control()) return null
+        return CapacityVerifier(SourceEvidenceVerifier(context.withLinearAuthority()), witnessBytes)
     }
 
     private class AutomaticCheckExhausted : RuntimeException()
@@ -590,7 +623,9 @@ internal class LinearAuthorityInvocation(
         acceptOffer(sample, exact, external)
     }
 
-    private fun workingValue(sample: Sample, external: Boolean, checking: ExecutionControl): BigFraction? {
+    private fun workingValue(sample: Sample, external: Boolean, checking: ExecutionControl,
+        verifier: SourceEvidenceVerifier? = null,
+    ): BigFraction? {
         if (checking()) {
             observeExternalOffer(external, "Stopped")
             return null
@@ -602,8 +637,10 @@ internal class LinearAuthorityInvocation(
             observeExternalOffer(external, "MissingExactReals")
             return null
         }
-        val checked = SourceEvidenceVerifier(context.withLinearAuthority()).verify(SourceEvidence(context.scope,
-            SourceClaim.Witness(sample), SourceDerivation.SourceWitness), checking)
+        val sourceVerifier = verifier ?: SourceEvidenceVerifier(context.withLinearAuthority())
+        val checked = sourceVerifier.verify(
+            SourceEvidence(context.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness), checking,
+        )
         if (checked != SourceEvidenceCheck.Checked) {
             observeExternalOffer(external, if (checked is SourceEvidenceCheck.Rejected) "PointRejected"
             else "PointUnavailable")
