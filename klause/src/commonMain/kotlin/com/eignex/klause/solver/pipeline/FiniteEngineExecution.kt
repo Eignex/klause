@@ -621,7 +621,8 @@ private fun executePortfolio(
             capacityBranchGuidance = reader[ExecutionOption.capacityBranchGuidance] == true,
             jointCapacityPoses = reader[ExecutionOption.jointCapacityPoses] == true,
             jointMixedResidual = reader[ExecutionOption.jointMixedResidual] == true,
-            automatic = reader[ExecutionOption.automaticIncumbentReuse] == true &&
+            automatic = request.numericalCompanionParams != null &&
+                reader[ExecutionOption.automaticIncumbentReuse] != false &&
                 reader[ExecutionOption.sourceIncumbentCompletion] == null,
         )
     }

@@ -624,17 +624,18 @@ inherited restrictions, then checks the original source again before offering a
 strict improvement. The repair worker pays for projection, search and checks from
 its existing grant. The incumbent and ordinary query retain their own scope.
 
-With `source-automatic-incumbent-reuse=true`, Numerical traversal can use an
-exact received point that offers a linked capacity exchange with a positive
-saving in fixed objective costs. The worker pays for topology, applicability and
-both source checks within its current grant before using the point to order a
-split. An explicit completion setting takes precedence over automatic selection.
+Numerical traversal can use an exact received point that offers a linked capacity
+exchange with a positive saving in fixed objective costs. The worker pays for
+topology, applicability and both source checks within its current grant before
+using the point to order a split.
 The frontier retains its depth preference through later verified discoveries.
 A capacity closure still requires the current checked imported point.
-For a verified signed residual projection, Joint instead uses the checked offer
-as a private target. This target can open even without an ordinary query cutoff
-and is tied to the receiving source version and ordered pins. The existing
-Joint turn pays for projection, private pose work and both source checks.
+With a verified signed residual projection, Joint can use the checked offer as a
+private target. The target uses the receiving source version and ordered pins
+and can open when the ordinary query lacks a cutoff. The existing Joint turn
+pays for projection, private pose work and both source checks.
+An explicit completion setting takes precedence over automatic selection.
+`source-automatic-incumbent-reuse=false` disables automatic selection.
 
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces
