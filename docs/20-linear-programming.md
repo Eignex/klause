@@ -745,6 +745,20 @@ its oldest entry and charges cumulative source funding; reaching its separate
 allocation limit clears it and leaves ordinary traversal running. Unknown or
 cancelled checks close nothing.
 
+On a Boolean-free source with exact feasibility, funded numerical frontier
+learning can retain an affine refutation with two non-root bound sides.
+Proofs with integer premise pins or aggregate row assumptions use the
+producer's ordinary proof check. The
+reduced theorem checks against the captured numeric declarations and can close
+the producing leaf. A single pending proof enters the receiver index after a
+distinct producer offers the same two bounds. Each receiver matches the source
+revision and objective and implies the retained sides and root restrictions.
+An exhaustive miss lets a child recheck older entries on its tightened bound and
+new entries since the parent lookup. A unique candidate proceeds to implication
+checking. Multiple candidates use the full lookup order. Retention uses the
+smaller of a proof's two bound indexes to check for duplicates.
+Incumbent cutoff claims use their own scope and active incumbent requirement.
+
 ### Leaf completion
 
 A leaf relaxation and solve run under the caller's cancellation. Satisfaction

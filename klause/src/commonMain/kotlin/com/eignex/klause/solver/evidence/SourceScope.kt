@@ -74,6 +74,7 @@ class SourceCondition(
     val upper: Map<SourceCoordinate, BigFraction> get() = capturedUpper.toMap()
 
     internal val hasNumericBounds: Boolean get() = capturedLower.isNotEmpty() || capturedUpper.isNotEmpty()
+    internal val hasIntegerRows: Boolean get() = capturedIntegerRows.isNotEmpty()
     internal val coordinateRestrictionCount: Long get() =
         capturedBools.size.toLong() + capturedLower.size + capturedUpper.size
     internal val integerRowStorageEntries: Long get() = capturedIntegerRows.sumOf { it.supportSize.toLong() + 1L }
@@ -85,6 +86,11 @@ class SourceCondition(
 
     internal fun boundValue(coordinate: SourceCoordinate, upper: Boolean): BigFraction? =
         if (upper) capturedUpper[coordinate] else capturedLower[coordinate]
+
+    internal inline fun forEachNumericBound(visit: (SourceCoordinate, BigFraction, Boolean) -> Unit) {
+        for ((coordinate, value) in capturedLower) visit(coordinate, value, false)
+        for ((coordinate, value) in capturedUpper) visit(coordinate, value, true)
+    }
 
     internal fun booleanValue(id: Int): Boolean? = capturedBools[id]
 
@@ -107,6 +113,8 @@ class SourceCondition(
                 other.capturedUpper.all { (id, value) -> capturedUpper[id]?.let { it <= value } == true }) &&
             (capturedIntegerRows === other.capturedIntegerRows ||
                 capturedIntegerRows.containsAll(other.capturedIntegerRows))
+
+    internal fun sameBooleanPins(other: SourceCondition): Boolean = capturedBools == other.capturedBools
 
     internal fun pin(id: Int, value: Boolean): SourceCondition {
         require(id >= 0)
