@@ -396,10 +396,11 @@ first child's upper gain estimate must stay below the incumbent gap. When the
 ordinary deferred child's upper estimate also stays below the gap, the proposal
 must improve that estimate without weakening the first child or reaching the gap
 with its first child's upper estimate. When the ordinary
-deferred estimate reaches the gap, the proposed deferred child's lower estimate
+deferred child's lower estimate reaches the gap, the proposed deferred child's lower estimate
 must reach it and the proposed first child's lower estimate must exceed the
-ordinary first child's upper estimate. Each estimate scales recent normalized
-gains by the current fractional movement. The chosen split remains exhaustive.
+ordinary first child's upper estimate. An ordinary deferred range straddling
+the gap keeps the ordinary split. Each estimate scales recent normalized gains
+by the current fractional movement. The chosen split remains exhaustive.
 The scope retains the most recent oldest-sample stamp of any variable with reliable positive gains
 and skips history lookups until such a variable has been observed, or after all
 such observations have aged out. Samples from different variables cannot open that

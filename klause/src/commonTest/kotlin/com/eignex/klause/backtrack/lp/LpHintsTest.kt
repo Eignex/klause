@@ -274,10 +274,18 @@ class LpHintsTest {
         val baseline = VarRef.IntVar(0)
         val proposal = VarRef.IntVar(1)
         assertAutomaticVariableAdvice(listOf(
-            Triple(doubleArrayOf(2.125, 3.125), 96.75, proposal),
-            Triple(doubleArrayOf(2.125, 3.140625), 96.84375, proposal),
-            Triple(doubleArrayOf(2.125, 3.140625), 96.75, baseline),
-            Triple(doubleArrayOf(2.125, 3.0625), 96.75, baseline),
+            Triple(doubleArrayOf(2.125, 3.125), 97.75, proposal),
+            Triple(doubleArrayOf(2.125, 3.4375), 97.75, baseline),
+            Triple(doubleArrayOf(2.125, 3.0625), 97.75, baseline),
+        ))
+    }
+
+    @Test
+    fun `automatic variable advice preserves an ordinary deferred range crossing the cutoff`() {
+        val baseline = VarRef.IntVar(0)
+        assertAutomaticVariableAdvice(listOf(
+            Triple(doubleArrayOf(2.125, 3.125), 96.75, baseline),
+            Triple(doubleArrayOf(2.125, 3.140625), 96.84375, baseline),
         ))
     }
 

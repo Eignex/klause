@@ -281,7 +281,13 @@ internal class LpDirectionalHistory(
         val rate = if (upper) maxOf(history.up.latest, history.up.previous) else history.up.gain
         val gain = rate * (1.0 - fraction)
         if (!gain.isFinite() || (gain == 0.0 && rate != 0.0)) return Double.NaN
-        if (!upper) {
+        if (upper && gain >= gap) {
+            charge(2L)
+            if (history.up.gain * (1.0 - fraction) < gap) {
+                observe("PASSIVE_VARIABLE_DEFERRED_CUTOFF_UNCERTAIN")
+                return Double.NaN
+            }
+        } else if (!upper) {
             charge(2L)
             val firstLower = history.down.gain * fraction
             if (minimumFirstGain - firstLower > minimumFirstGain * 1e-9) {
