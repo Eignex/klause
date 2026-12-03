@@ -128,6 +128,9 @@ private object FrozenRectangleRepair : BenchSuite {
             require(p.getValue("span-rectangle").toInt() > 0)
             require(p.getValue("span-axis") in setOf("width", "height"))
         }
+        p["peak-span-max"]?.let { maximum ->
+            require(policy == "target-geometry" && maximum.toLong() >= 0)
+        }
         p["lb-tree-search"]?.toBooleanStrict()
         p["scoped-presolve"]?.toBooleanStrict()
         val reference = policy == "reference-source"
@@ -227,6 +230,13 @@ private object FrozenRectangleRepair : BenchSuite {
             val variable = program.intArray("c_${p.getValue("span-axis")}")[p.getValue("span-rectangle").toInt() - 1]
             SpanCap(variable, maximum.toLong())
         }
+        val peakSpanMaximum = p["peak-span-max"]?.toLong()
+        val peakCaps = if (peakSpanMaximum == null) emptyList() else {
+            (program.intArray("c_width") + program.intArray("c_height")).map { SpanCap(it, peakSpanMaximum) }
+        }
+        val spanCaps = (listOfNotNull(spanCap) + peakCaps).groupBy { it.variable }.values.map { caps ->
+            caps.minBy { it.maximum }
+        }
         val pinRows = geometryPins.values.distinct().map { id ->
             Linear(longArrayOf(1L), intArrayOf(id), LinearOp.EQ, center.intValue(id))
         }
@@ -285,7 +295,7 @@ private object FrozenRectangleRepair : BenchSuite {
             check(target == null || score <= target)
             check(scope.all { it.holds(sample) } && released.none { it.holds(sample) })
             check(geometryPins.values.all { sample.intValue(it) == center.intValue(it) })
-            check(spanCap?.holds(sample) != false)
+            check(spanCaps.all { it.holds(sample) })
             check(holds(original, sample, ExecutionControl.Never)) { "Improvement violates the compiled original" }
             val path = "$name-$score.dzn"
             out.resolve(path).writeText(render.render(program, sample))
@@ -300,7 +310,7 @@ private object FrozenRectangleRepair : BenchSuite {
             val trial = TimeSource.Monotonic.markNow()
             val scoped = program.problem.addRows(
                 scope.map(Placement::row) + released.map(Placement::complement) +
-                    pinRows + listOfNotNull(target?.let(::scoreRow), spanCap?.row()),
+                    pinRows + listOfNotNull(target?.let(::scoreRow)) + spanCaps.map(SpanCap::row),
             )
             val limit = NodeBudget(cap)
             val descent = if (geometry) null else LocalSearchSolver(
@@ -405,6 +415,7 @@ private object FrozenRectangleRepair : BenchSuite {
                     put("rectangle", p.getValue("span-rectangle").toInt())
                     put("maximum", spanCap.maximum)
                 })
+                peakSpanMaximum?.let { put("peakSpanMaximum", it) }
                 p["lb-tree-search"]?.let { put("lbTreeSearch", it.toBooleanStrict()) }
                 p["scoped-presolve"]?.let { put("scopedPresolve", scopedPresolve) }
                 put("observedBestScore", best)
