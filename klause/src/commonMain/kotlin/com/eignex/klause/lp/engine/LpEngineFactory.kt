@@ -34,6 +34,7 @@ internal data class LpPricingOptions(
     val tieSeed: Long = 0L,
     val basisEntryLimit: Long = Long.MAX_VALUE,
     val basisWorkLimit: Long = Long.MAX_VALUE,
+    val crashViolatedLogicals: Boolean = false,
 )
 
 // Each `workLimit` bounds one solve in [LpWork] operations; 0 leaves it unbounded.
