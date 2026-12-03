@@ -449,6 +449,36 @@ class SearchSession(
         }
     }
 
+    /** Deliver freshly asserted source bounds together at the private condition's current level. */
+    internal fun dispatchConditionBounds(
+        owner: SearchComponent,
+        assertBounds: (List<RegisteredTheoryDecision>) -> ComponentResult,
+    ): ComponentResult? {
+        val pending = trail.pendingAssertions
+        if (pending.size < 2 || owner !in components) return null
+        val bounds = pending.map { assertion ->
+            if (assertion.source != null || assertion.nextComponent != 0) return null
+            val registered = (assertion.decision as? SearchDecision.Theory)?.decision as? RegisteredTheoryDecision
+                ?: return null
+            if (registered.payload !is SourceBoundPredicate) return null
+            registered
+        }
+        val result = runComponents { component ->
+            if (component === owner) {
+                assertBounds(bounds)
+            } else {
+                for (bound in bounds) {
+                    if (cancelled()) return@runComponents ComponentResult.Indeterminate
+                    val asserted = component.assert(SearchDecision.Theory(bound), this)
+                    if (asserted !is ComponentResult.Consistent) return@runComponents asserted
+                }
+                ComponentResult.Consistent
+            }
+        }
+        if (result is ComponentResult.Consistent) repeat(bounds.size) { pending.removeFirst() }
+        return result
+    }
+
     private fun drainPendingAssertions(): ComponentResult {
         while (trail.pendingAssertions.isNotEmpty()) {
             val pending = trail.pendingAssertions.first()

@@ -33,6 +33,7 @@ import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.Vsids
+import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -205,6 +206,14 @@ internal class RetainedLinearQueries(
             }
             if (onConditioned != null) {
                 observe("ConditionAsserted")
+                val theory = search.theory as? ExactLiraSearchComponent
+                if (theory != null && model.numRealVars > 0) {
+                    val batched = session.dispatchConditionBounds(theory) { theory.assertConditionBounds(it, session) }
+                    if (batched != null) {
+                        if (batched !is ComponentResult.Consistent) return batched.result()
+                        observe("BoundBatchApplied")
+                    }
+                }
                 val propagated = session.propagate()
                 if (!scope.stop() && propagated !is ComponentResult.Indeterminate) {
                     observe("ConditionApplied")

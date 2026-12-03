@@ -739,6 +739,7 @@ class OpenExactNeighborhoodTest {
         assertTrue(value >= BigFraction.ofLong(5) && value < center)
         assertEquals(listOf(PortfolioLifecycleKind.INCUMBENT_READ, PortfolioLifecycleKind.INCUMBENT_IMPORTED,
             PortfolioLifecycleKind.INCUMBENT_CONSUMED).map { it to 1L }, lifecycle)
+        assertEquals(1L, adapter.stats.smt.completeSearchStages?.get("openNeighborhoodBorrowedBoundBatchApplied"))
         assertEquals(1L, adapter.stats.smt.completeSearchStages?.get("openNeighborhoodBorrowedConditionApplied"))
     }
 }

@@ -908,6 +908,51 @@ class ExactLiraSearchComponent internal constructor(
         }
     }
 
+    internal fun assertConditionBounds(
+        decisions: List<RegisteredTheoryDecision>,
+        context: SearchContext,
+    ): ComponentResult {
+        check(context === this.context)
+        beginOperation()
+        return try {
+            if (operationStop() || !installSource() || !lp.atLevel(context.decisionLevel, lpStop)) {
+                return ComponentResult.Indeterminate
+            }
+            val bounds = ArrayList<Pair<SourceBoundAtom, SearchAtomPremise>>(decisions.size)
+            for (decision in decisions) {
+                if (lpStop.poll()) return ComponentResult.Indeterminate
+                val atom = (decision.payload as? SourceBoundPredicate)?.sourceBound
+                    ?: return ComponentResult.Indeterminate
+                val assertion = SearchDecision.Theory(decision)
+                if (context.atomLiteral(assertion) == null) return ComponentResult.Indeterminate
+                lp.sourcePremises?.record(assertion, context)
+                bounds += atom to SearchAtomPremise.Asserted(assertion)
+            }
+            if (!system.assertConditionAtoms(bounds, lpStop)) return ComponentResult.Indeterminate
+            assignment = null
+            outcome = null
+            candidate = null
+            floatCandidate = null
+            pointHintValues = null
+            dirty = true
+            val previousCount = node.sourceBranches.size
+            val branches = node.sourceBranches + bounds.map { it.first }
+            for ((index, bound) in bounds.withIndex()) {
+                branchNames[bound.first] = SearchDecision.Theory(decisions[index])
+            }
+            node = node.copy(
+                sourceBranches = branches,
+                assertedSourceBranchCount = if (node.assertedSourceBranchCount == previousCount) branches.size
+                else node.assertedSourceBranchCount,
+                retainedReduction = null,
+            )
+            nodesByLevel.put(context.decisionLevel, node)
+            if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
+        } finally {
+            endOperation(context)
+        }
+    }
+
     private fun isDeferredDifferenceBranch(decision: SearchDecision.Theory): Boolean {
         if (sourceInstalled) return false
         val registered = decision.decision as? RegisteredTheoryDecision ?: return false

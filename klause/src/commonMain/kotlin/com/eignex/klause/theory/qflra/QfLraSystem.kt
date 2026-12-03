@@ -505,6 +505,24 @@ internal class LiveQfLraSystem(
     }
 
     fun assertAtom(atom: SourceBoundAtom, premise: SearchAtomPremise): Boolean {
+        val bounds = prepareAtom(atom, premise) ?: return false
+        return assertBounds(bounds) !is LpBoundBatchResult.Declined
+    }
+
+    fun assertConditionAtoms(
+        atoms: List<Pair<SourceBoundAtom, SearchAtomPremise>>,
+        stop: ExecutionControl,
+    ): Boolean {
+        val bounds = ArrayList<LpPremisedBound>(atoms.size)
+        for ((atom, premise) in atoms) {
+            stop.charge(1L)
+            if (stop.pollStop()) return false
+            bounds.addAll(prepareAtom(atom, premise) ?: return false)
+        }
+        return !stop() && assertBounds(bounds) !is LpBoundBatchResult.Declined
+    }
+
+    private fun prepareAtom(atom: SourceBoundAtom, premise: SearchAtomPremise): List<LpPremisedBound>? {
         val terms = atom.terms
         val columns = IntArray(terms.size)
         val coefficients = MutableList(terms.size) { BigFraction.ZERO }
@@ -515,23 +533,23 @@ internal class LiveQfLraSystem(
             val index: Int
             val column = when (val key = term.source) {
                 is SearchIntValue -> {
-                    if (key.variable !in 0 until source.numIntVars) return false
+                    if (key.variable !in 0 until source.numIntVars) return null
                     index = integer++
                     source.numRealVars + key.variable
                 }
 
                 is SearchRealValue -> {
-                    if (key.variable !in 0 until source.numRealVars) return false
+                    if (key.variable !in 0 until source.numRealVars) return null
                     index = real++
                     key.variable
                 }
 
-                else -> return false
+                else -> return null
             }
             columns[index] = column
             coefficients[index] = term.coefficient
         }
-        return assertTerms(SmtTermKey(columns, coefficients), atom.upper, atom.threshold, atom.strict, premise)
+        return prepareBounds(SmtTermKey(columns, coefficients), atom.upper, atom.threshold, atom.strict, premise)
     }
 
     fun sourceTerms(atom: SourceBoundAtom): Map<Int, BigFraction>? {
