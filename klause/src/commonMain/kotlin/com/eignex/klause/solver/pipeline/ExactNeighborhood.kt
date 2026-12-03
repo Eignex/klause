@@ -65,6 +65,8 @@ internal class ExactNeighborhood(
     private val reviseRefutedCenter: ((MutableList<BigFraction>, BooleanArray,
         ExactNeighborhoodCondition, ExecutionControl) -> Unit)? = null,
     private val continuePausedCompletion: () -> Boolean = { false },
+    private val completeWithinWork:
+    ((ExactNeighborhoodCondition, ExecutionControl, () -> Long) -> ExactNeighborhoodResult)? = null,
 ) : AutoCloseable {
     init {
         require(rootCoordinateCount in 0..centers.size)
@@ -168,7 +170,14 @@ internal class ExactNeighborhood(
                 ExactNeighborhoodCondition(pins, lower, upper, value)
             }
             pending = operator to condition
-            val result = completion.check(condition, cancellation)
+            val result = completeWithinWork?.invoke(condition, cancellation) {
+                val remaining = minOf(
+                    end - charged, maximumInstructions - charged, nodeBudget?.movesLeft() ?: Long.MAX_VALUE,
+                )
+                // Reserve the unbilled neighborhood moves after any direct node charges by the query.
+                val unpaidWork = (nativeWork() - before).coerceAtLeast(0L)
+                (remaining - 1L - unpaidWork).coerceAtLeast(0L)
+            } ?: completion.check(condition, cancellation)
             if (result == ExactNeighborhoodResult.Refuted) {
                 reviseRefutedCenter?.invoke(centers, bools, condition, cancellation)
             }

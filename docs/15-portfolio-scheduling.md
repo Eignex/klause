@@ -608,6 +608,18 @@ pose under the owner's grant and lifetime. The ranked query can offer a point af
 the working and original source checks. Its proof stays within its own pins, and the
 ordinary proposal remains available when ranked repair finds no improvement.
 
+With `source-joint-mixed-residual=true` and incumbent completion, Joint repair can
+project paired affine equalities that bind binaries and signed real residuals to
+a common objective cap. An exact checked center supplies the binary pose and the
+agreement pins. Joint can carry a pending pose across its existing search turns,
+with its source, pins and cutoff fixed. A receiving query records the checked
+offer and its version. The enclosing repair turn spends its remaining instructions
+on the private pose after the receiving query yields. The projected rows give
+the continuous values for a changed pose. Joint verifies the working rows and
+inherited restrictions, then checks the original source again before offering a
+strict improvement. The repair worker pays for projection, search and checks from
+its existing grant. The incumbent and ordinary query retain their own scope.
+
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces
 enters companion publication and original-source rechecking.

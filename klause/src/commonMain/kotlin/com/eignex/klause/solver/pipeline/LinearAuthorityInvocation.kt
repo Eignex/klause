@@ -282,6 +282,8 @@ internal class LinearAuthorityInvocation(
 
     private fun paused(): Boolean = work > startWork && (work >= endWork || sliceEnd?.hasPassedNow() == true)
 
+    fun canPayReceivingReceipt(): Boolean = work < endWork && sliceEnd?.hasPassedNow() != true
+
     private fun offer(sample: Sample) = offer(sample, external = false)
 
     private fun consumeImport(sample: Sample) {
