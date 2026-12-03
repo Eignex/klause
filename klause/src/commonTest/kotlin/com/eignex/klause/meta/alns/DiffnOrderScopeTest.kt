@@ -13,6 +13,8 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class DiffnOrderScopeTest {
     @Test
@@ -48,6 +50,32 @@ class DiffnOrderScopeTest {
             }
 
             assertEquals(List(7) { 1L } + 0L, charged)
+        }
+    }
+
+    @Test
+    fun `connected repair improves from a newer incumbent outside its active scope`() {
+        val pairs = listOf(0 to 1, 1 to 2).map { (left, right) ->
+            Diffn(
+                intArrayOf(left, right), intArrayOf(left + 3, right + 3), longArrayOf(), longArrayOf(2L, 2L),
+                widthVars = intArrayOf(left + 6, right + 6),
+            )
+        }
+        val domains = arrayOf(
+            IntDomain(0, 0), IntDomain(5, 20), IntDomain(0, 20),
+            IntDomain(0, 0), IntDomain(0, 0), IntDomain(2, 2),
+            IntDomain(5, 5), IntDomain(6, 6), IntDomain(2, 2),
+        )
+        val solver = BacktrackSolver(Problem(0, 9, domains, pairs).bake())
+        val objective = LinearObjective(intCoefficients = longArrayOf(0L, 1L, 100L))
+        val older = Sample(booleanArrayOf(), longArrayOf(0, 8, 8, 0, 0, 2, 5, 6, 2))
+        val newer = Sample(booleanArrayOf(), longArrayOf(0, 8, 7, 0, 0, 2, 5, 6, 2))
+
+        ConnectedDiffnRepair(solver, objective, BacktrackParams(randomSeed = 3), LpConfig.OFF).use { repair ->
+            assertNull(repair.advance(Assumptions.None, ExecutionControl.Never, 62L) { older }.sample)
+            val improved = repair.advance(Assumptions.None, ExecutionControl.Never, 1000L) { newer }.sample
+
+            assertEquals(705L, objective.evaluateLong(assertNotNull(improved)))
         }
     }
 

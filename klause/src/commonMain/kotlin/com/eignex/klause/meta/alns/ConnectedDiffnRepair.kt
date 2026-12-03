@@ -83,11 +83,12 @@ internal class ConnectedDiffnRepair(
         }
         if (!admitted || remaining == 0L || stop()) return Step(grant - remaining)
         val center = acquireCenter()
-        if (!bound && proposalCenter !== center) {
+        if (proposalCenter !== center) {
             proposalCenter = center
             proposals = DiffnOrderScope.proposals(source.problem, objective, center)
             scope = null
             scopeAssumptions = null
+            bound = false
         }
         if (scope == null) {
             val pending = checkNotNull(proposals)
