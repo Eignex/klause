@@ -624,13 +624,15 @@ inherited restrictions, then checks the original source again before offering a
 strict improvement. The repair worker pays for projection, search and checks from
 its existing grant. The incumbent and ordinary query retain their own scope.
 
-With `source-automatic-incumbent-reuse=true`, Numerical traversal can use an
-exact received point that offers a linked capacity exchange with a positive
-saving in fixed objective costs. The worker pays for topology, applicability and
-both source checks within its current grant before using the point to order a
-split. An explicit completion setting takes precedence over automatic selection.
-The frontier retains its depth preference through later verified discoveries. A
-capacity closure still requires the current checked imported point.
+Numerical traversal can use an exact received point that offers a linked
+capacity exchange with a positive saving in fixed objective costs. The worker
+pays for topology, applicability and both source checks within its current
+grant. Automatic traversal enables capacity ordering for splits formed while
+the import is current. Explicit `source-automatic-incumbent-reuse=true` also
+tracks eligibility for splits formed before the import. An explicit completion
+setting takes precedence over automatic selection. The frontier retains its
+depth preference through later verified discoveries. A capacity closure still
+requires the current checked imported point.
 
 Joint can use the allowance left after a receiving query yields to reconstruct
 and check a mixed residual center. The ordinary query retains its own cutoff.

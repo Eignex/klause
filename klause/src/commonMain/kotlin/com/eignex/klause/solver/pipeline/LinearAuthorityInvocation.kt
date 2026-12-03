@@ -83,6 +83,7 @@ internal class LinearAuthorityInvocation(
     proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
     frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
     private val automaticCapacityColumns: Int? = null,
+    private val capacityAfterReceipt: Boolean = false,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
 ) : AutoCloseable {
     init {
@@ -175,7 +176,8 @@ internal class LinearAuthorityInvocation(
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent, proofLearning = proofLearning,
         reliabilityBranching = if (boundOrdered) frontierBranching else SourceReliabilityBranching.SourceOrder,
-        preferCapacityClosure = if (automaticCapacity || (capacityBranchGuidance && guideIncumbent))
+        preferCapacityClosure = if ((automaticCapacity && !capacityAfterReceipt) ||
+            (capacityBranchGuidance && guideIncumbent))
             ::preferCapacityClosure else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
@@ -395,6 +397,7 @@ internal class LinearAuthorityInvocation(
         automaticCapacitySeed = seed
         if (seed != null) rankWithIncumbent = true
         component.setIncumbentGuidance(guideIncumbent || seed != null)
+        if (capacityAfterReceipt) component.setCapacityPreference(if (seed == null) null else ::preferCapacityClosure)
     }
 
     private fun supportsAutomaticCapacity(sample: Sample): Boolean {

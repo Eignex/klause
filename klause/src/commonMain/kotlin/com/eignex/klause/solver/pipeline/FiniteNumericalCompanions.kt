@@ -141,6 +141,7 @@ internal class FiniteNumericalCompanions private constructor(
                         val mixed = mixedShape(source)
                         return numericalSearch(limits, worker, source, sharePoints, gap, guideCapacityClosures,
                             incumbentReuse.jointCapacityPoses, automatic && !mixed,
+                            incumbentReuse.capacityAfterReceipt,
                             if (mixed) automaticGuidance else repairGuidance)
                     }
                     val search = if (admission == null) {
@@ -252,7 +253,7 @@ internal class FiniteNumericalCompanions private constructor(
     private fun numericalSearch(limits: TheoryParams, worker: PortfolioWorker,
         context: SourceProofContext, sharePoints: Boolean, gap: OptimalityGap?,
         guideCapacityClosures: Boolean, jointCapacityPoses: Boolean, automaticCapacity: Boolean,
-        guidance: LinearRepairGuidance?): ResumableSearch =
+        capacityAfterReceipt: Boolean, guidance: LinearRepairGuidance?): ResumableSearch =
         object : ResumableSearch {
             private var readVersion = 0L
             private var importedVersion = 0L
@@ -267,7 +268,8 @@ internal class FiniteNumericalCompanions private constructor(
                 gap = gap, useSourceGap = false, capacityBranchGuidance = guideCapacityClosures,
                 proofLearning = frontierProofLearning, frontierBranching = frontierBranching,
                 shareCapacityTopology = jointCapacityPoses,
-                automaticCapacityColumns = model.numIntVars.takeIf { automaticCapacity })
+                automaticCapacityColumns = model.numIntVars.takeIf { automaticCapacity },
+                capacityAfterReceipt = capacityAfterReceipt)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
