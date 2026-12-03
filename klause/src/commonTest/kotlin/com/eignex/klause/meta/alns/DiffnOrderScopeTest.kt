@@ -72,7 +72,7 @@ class DiffnOrderScopeTest {
         val newer = Sample(booleanArrayOf(), longArrayOf(0, 8, 7, 0, 0, 2, 5, 6, 2))
 
         ConnectedDiffnRepair(solver, objective, BacktrackParams(randomSeed = 3), LpConfig.OFF).use { repair ->
-            assertNull(repair.advance(Assumptions.None, ExecutionControl.Never, 62L) { older }.sample)
+            assertNull(repair.advance(Assumptions.None, ExecutionControl.Never, 106L) { older }.sample)
             val improved = repair.advance(Assumptions.None, ExecutionControl.Never, 1000L) { newer }.sample
 
             assertEquals(705L, objective.evaluateLong(assertNotNull(improved)))
