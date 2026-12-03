@@ -6,6 +6,8 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntDoubleMap
 import kotlin.math.abs
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 internal data class LuPivotPolicy(
     val absoluteTolerance: Double = 1e-10,
@@ -115,20 +117,29 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
         val columns = basisColumns.copyOf()
         val units = unitRows.copyOf()
         if (proposedOrder == null && policy.maxEntries == Long.MAX_VALUE && policy.maxWork == Long.MAX_VALUE) {
-            buildDiagonal(columns, units, policy.absoluteTolerance)?.let { return it }
+            val diagonalStarted = TimeSource.Monotonic.markNow()
+            buildDiagonal(columns, units, policy.absoluteTolerance)?.let {
+                val nanos = diagonalStarted.elapsedNow().inWholeNanoseconds
+                println("BASIS_ZERO_SCHUR route=diagonal dimension=$dimension buildNs=$nanos")
+                return it
+            }
         }
-        fun attempt(order: SymbolicLu?) = LuConstruction(source, columns, units, policy, order, buffers).build()
+        fun attempt(order: SymbolicLu?, route: String): LuAttemptResult {
+            val started = TimeSource.Monotonic.markNow()
+            val construction = LuConstruction(source, columns, units, policy, order, buffers)
+            return construction.buildObserved(started, route)
+        }
 
         val proposal = proposedOrder?.let { copyOrderProposal(it, dimension) }
         if (proposal != null) {
-            val proposed = attempt(proposal)
+            val proposed = attempt(proposal, "proposed")
             if (proposed is LuAttemptResult.Built) {
                 return proposed.result(
                     LuBuildReport(true, true, false, null, null, proposed.work),
                 )
             }
             val rejected = proposed as LuAttemptResult.Rejected
-            val fallback = attempt(null)
+            val fallback = attempt(null, "fallback")
             return fallback.result(
                 LuBuildReport(
                     true,
@@ -141,7 +152,7 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
             )
         }
         if (proposedOrder != null) {
-            val fallback = attempt(null)
+            val fallback = attempt(null, "invalid-order-fallback")
             return fallback.result(
                 LuBuildReport(
                     true,
@@ -153,7 +164,7 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
                 ),
             )
         }
-        val fresh = attempt(null)
+        val fresh = attempt(null, "fresh")
         return fresh.result(LuBuildReport(false, false, false, null, null, fresh.work))
     }
 
@@ -267,6 +278,13 @@ private class LuConstruction(
     private var maximumEntries = 0L
     private var schurUpdates = 0L
     private var fillCreated = 0L
+    private var loadedEntries = 0L
+    private var retiredEntries = 0L
+    private var prefixPivots = 0
+    private var loadCompletedNs = -1L
+    private var kernelStartedNs = -1L
+    private var emissionStartedNs = -1L
+    private lateinit var buildStarted: TimeMark
 
     private var reservedEntries = 0L
     private var storageStopped = false
@@ -301,8 +319,26 @@ private class LuConstruction(
         return true
     }
 
-    fun build(): LuAttemptResult {
-        if (!load()) return rejected(stopReason(LuBuildRejection.NONFINITE_INPUT))
+    fun buildObserved(started: TimeMark, route: String): LuAttemptResult {
+        buildStarted = started
+        val result = build()
+        val completedNs = elapsedNs()
+        val ended = if (result is LuAttemptResult.Rejected) result.reason.name else "BUILT"
+        println(
+            "BASIS_ZERO_SCHUR route=$route dimension=$n limited=$limited outcome=$ended " +
+                "inputEntries=$inputEntries loadedEntries=$loadedEntries retiredEntries=$retiredEntries " +
+                "prefixPivots=$prefixPivots pivots=$pivots schurUpdates=$schurUpdates fill=$fillCreated " +
+                "loadNs=$loadCompletedNs kernelNs=$kernelStartedNs emissionNs=$emissionStartedNs buildNs=$completedNs",
+        )
+        return result
+    }
+
+    private fun elapsedNs() = buildStarted.elapsedNow().inWholeNanoseconds
+
+    private fun build(): LuAttemptResult {
+        val loaded = load()
+        loadCompletedNs = elapsedNs()
+        if (!loaded) return rejected(stopReason(LuBuildRejection.NONFINITE_INPUT))
         var inKernel = false
         while (pivots < n) {
             if (!permitted()) return rejected(stopReason(LuBuildRejection.WORK))
@@ -324,6 +360,7 @@ private class LuConstruction(
             columnOrder[pivots] = pivot.column
             pivots++
         }
+        emissionStartedNs = elapsedNs()
         val symbolic = SymbolicLu(rowOrder, columnOrder)
         val l = lower.matrix(n, symbolic.rowPosition, null)
         val u = upper.matrix(n, null, symbolic.columnPosition)
@@ -351,6 +388,7 @@ private class LuConstruction(
                     }
                 }
             }
+            loadedEntries += columns[j].size
             if (storageStopped || !permitted()) return false
         }
         for (i in n - 1 downTo 0) {
@@ -454,6 +492,9 @@ private class LuConstruction(
         val diagonal = columns[j].getOrDefault(i, 0.0)
         val affectedRowCount = collectAffectedRows(i, j)
         val affectedColumnCount = collectAffectedColumns(i)
+        if (kernelStartedNs < 0 && affectedRowCount > 0 && affectedColumnCount > 1) {
+            kernelStartedNs = elapsedNs()
+        }
         if (!recordMultipliers(j, diagonal, affectedRowCount)) return false
         rowBuckets.remove(i)
         activeRows[i] = false
@@ -473,6 +514,10 @@ private class LuConstruction(
         detachPivotColumn(j, affectedRowCount)
         columns[j].clear()
         rows[i].clear()
+        if (kernelStartedNs < 0) {
+            retiredEntries += affectedRowCount.toLong() + affectedColumnCount
+            prefixPivots++
+        }
         return true
     }
 
