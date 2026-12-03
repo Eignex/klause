@@ -479,6 +479,7 @@ internal class LpPropagator(
         token: ExecutionControl = cancellation,
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+        projectedRootPoint: ((List<BigFraction>) -> Boolean)? = null,
     ): CertifiedLpResult? =
         solveOwned {
             floatContinuation = 0L
@@ -490,6 +491,7 @@ internal class LpPropagator(
                 observer = certificationObserver,
                 sparsePointRecovery = sparsePointRecovery,
                 claim = claim,
+                projectedRootPoint = projectedRootPoint,
             ).also { solved = true }
         }
 

@@ -6,6 +6,7 @@ import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 
 @Suppress("TooGenericExceptionCaught") // Ownership boundaries preserve arbitrary primary and cleanup failures.
@@ -289,6 +290,7 @@ internal class LpScopedSolver(
         refinementLimits: LpRefinementLimits = context.refinementLimits,
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+        projectedRootPoint: ((List<BigFraction>) -> Boolean)? = null,
     ): CertifiedLpResult? {
         requireAvailable()
         if (closed || token()) {
@@ -303,7 +305,25 @@ internal class LpScopedSolver(
             lastFloatTermination = null
             return it
         }
-        val attempt = solveFloat(warm, token) ?: return null
+        val projectionMetrics = if (projectedRootPoint != null && warm == null && solver == null &&
+            state.depth == 0 && claim == LpClaim.FEASIBLE_COMPLETION && !componentSplit && context.onQuery == null &&
+            workLimit == 0L && iterationLimit == 0 && !preparationRestricted &&
+            context.certificationPolicy === ProductionLpCertificationPolicy
+        ) {
+            lastMetrics = LpSolveMetrics()
+            val point = projectRootPoint(token, refinementLimits, projectedRootPoint, observer)
+            if (point != null && !token()) {
+                lastResult = point
+                lastFloatTermination = null
+                return point
+            }
+            lastMetrics
+        } else null
+        val attempt = (if (projectionMetrics == null) solveFloat(warm, token) else try {
+            solveFloat(warm, token)
+        } finally {
+            lastMetrics = projectionMetrics + lastMetrics
+        }) ?: return null
         val certified = certifyLpResult(
             requireNotNull(state.ownerWorkingModel()),
             attempt.first,
@@ -333,6 +353,93 @@ internal class LpScopedSolver(
         if (token()) return null
         lastResult = certified
         return certified
+    }
+
+    private fun projectRootPoint(
+        token: ExecutionControl,
+        limits: LpRefinementLimits,
+        acceptsPoint: (List<BigFraction>) -> Boolean,
+        observer: LpCertificationObserver?,
+    ): CertifiedLpResult? {
+        val admission = token.admission?.takeIf { it.metered }
+        val limit = minOf(
+            context.continuationLimits.maxWork,
+            admission?.quotaAvailable?.div(2L) ?: Long.MAX_VALUE,
+            Int.MAX_VALUE.toLong(),
+        ).toInt()
+        if (limit <= 0 || token()) return null
+        val reservation = if (admission == null) null else admission.reserve(limit) ?: return null
+        val budget = LpColdPointWork(token, (reservation?.capacity ?: limit).toLong(), limits.maxAllocation)
+        val timer = LpPhaseTimer(observer, LpSolvePhase.ROOT_POINT_PROJECTION)
+        var accepted = false
+        return try {
+            val projection = budget.project { state.model.projectFreeLogicalRows(it) } ?: return null
+            val proposal = projectedFloat(projection.model, budget) ?: return null
+            val basis = budget.project { projection.lift(proposal.basis, it) } ?: return null
+            val full = budget.project { state.ownerWorkingModel(it) } ?: return null
+            val grant = budget.grant
+            if (budget.stop()) return null
+            val proofCache = LpRefinementCache()
+            val proof = try {
+                recoverExactPointWitness(full, proposal.primal,
+                    LpRefinementRequest(this, refinementCache, limits.copy(
+                        maxWork = minOf(limits.maxWork, grant.work),
+                        maxAllocation = minOf(limits.maxAllocation, grant.allocation),
+                    )), budget.stop, pointCache = proofCache)
+            } finally {
+                budget.record(proofCache.work, proofCache.allocation)
+            }
+            val witness = proof.witness?.takeIf { acceptsPoint(it.primal) } ?: return null
+            if (budget.stop()) return null
+            val beforeWork = preparationWork
+            val beforeAllocation = preparationAllocation
+            val warmOwner = try {
+                prepared(state, budget.stop, warm = basis, workBudget = budget.grant.work,
+                    allocationBudget = budget.grant.allocation, grantForPreparationOnly = true)
+            } finally {
+                budget.record(preparationWork - beforeWork, preparationAllocation - beforeAllocation)
+            } ?: return null
+            if (budget.stop()) {
+                closeOwner(warmOwner.first)
+                return null
+            }
+            solver = warmOwner.first
+            accepted = true
+            CertifiedLpResult(null, null, witness, null, null, false, { null }, exactPoint = proof)
+        } finally {
+            if (reservation == null) token.charge(budget.work) else {
+                val used = minOf(budget.work, reservation.capacity.toLong())
+                reservation.settle(used.toInt())
+                token.charge(budget.work - used)
+            }
+            timer.finish(if (accepted) "ACCEPTED" else "DECLINED", budget.work, lastMetrics.pivots)
+        }
+    }
+
+    private fun projectedFloat(model: ExactLpModel, budget: LpColdPointWork): FloatLpResult? {
+        if (budget.stop()) return null
+        val grant = budget.grant
+        return LpScopedSolver(LpExactState(model), budget.stop, context,
+            refactorUpdateLimit, iterationLimit, grant.work, trackDegeneracy, maxRetainedRows, pricing).use { child ->
+            child.restrictPreparation(grant)
+            val ready = try {
+                child.prepare(budget.stop, grant.work)
+            } finally {
+                val spent = child.metrics
+                budget.record(spent.preparationWork, spent.preparationAllocation)
+                lastMetrics += LpSolveMetrics(workOps = spent.preparationWork,
+                    initialRefactorizations = spent.preparationRefactorizations.toInt())
+            }
+            if (!ready || budget.stop()) return null
+            try {
+                child.solveFloat(token = budget.stop, allowance = LpFloatAllowance(budget.grant.work, iterationLimit))
+                    ?.second
+            } finally {
+                val spent = child.lastMetrics
+                budget.record(saturatedAdd(spent.workOps, spent.preparationOps))
+                lastMetrics += spent
+            }
+        }
     }
 
     fun directionalGains(
@@ -963,6 +1070,8 @@ internal class LpScopedSolver(
         warm: Basis? = null,
         workBudget: Long = workLimit,
         allowComponents: Boolean = componentSplit,
+        allocationBudget: Long = Long.MAX_VALUE,
+        grantForPreparationOnly: Boolean = false,
     ): Pair<RetainedLpSolver, Basis>? {
         preparationAttempts++
         var candidate: RetainedLpSolver? = null
@@ -971,7 +1080,7 @@ internal class LpScopedSolver(
         val projection = LpProjectionMeter(
             workLimit = minOf(if (workBudget > 0L) workBudget else Long.MAX_VALUE,
                 (preparationWorkLimit - preparationWork).coerceAtLeast(0L)),
-            allocationLimit = (preparationAllocationLimit - preparationAllocation).coerceAtLeast(0L),
+            allocationLimit = minOf(allocationBudget, (preparationAllocationLimit - preparationAllocation).coerceAtLeast(0L)),
             cancellation = token,
         )
         var constructionBound = 0L
@@ -1003,10 +1112,10 @@ internal class LpScopedSolver(
             if (workBudget > 0L && remainingWork <= 0L) return null
             if (candidate == null) candidate = newPersistentLpSolver(
                 working,
-                token,
+                if (grantForPreparationOnly) cancellation else token,
                 refactorUpdateLimit,
                 iterationLimit,
-                remainingWork,
+                if (grantForPreparationOnly) workLimit else remainingWork,
                 trackDegeneracy,
                 context.engineFactory,
                 pricing,
@@ -1016,8 +1125,13 @@ internal class LpScopedSolver(
             if (!candidate.adopt(next, token)) return null
             val basis = try {
                 when (val current = candidate) {
-                    is PersistentLpSolver -> if (warm == null) current.prepareLogicals(token) else
-                        current.prepareBasis(warm, token)
+                    is PersistentLpSolver -> when {
+                        warm == null -> current.prepareLogicals(token)
+                        grantForPreparationOnly -> current.withFloatAllowance(LpFloatAllowance(remainingWork, iterationLimit)) {
+                            current.prepareBasis(warm, token)
+                        }
+                        else -> current.prepareBasis(warm, token)
+                    }
                     is ComponentLpSolver -> current.prepareLogicals(token, remainingWork)
                     else -> null
                 }
@@ -1029,6 +1143,8 @@ internal class LpScopedSolver(
             if (!basis.validFor(next.model) || (warm == null &&
                     (basis.basicVars.indices.any { basis.basicVars[it] != next.model.n + it } ||
                         basis.status.indices.any { (basis.status[it] == VarStatus.BASIC) != (it >= next.model.n) })) ||
+                (grantForPreparationOnly && warm != null &&
+                    (!basis.basicVars.contentEquals(warm.basicVars) || !basis.status.contentEquals(warm.status))) ||
                 token()
             ) {
                 return null

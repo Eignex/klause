@@ -1720,8 +1720,10 @@ class ExactLiraSearchComponent internal constructor(
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
+        val projectedRoot = completeTraversalObserved && context.decisionLevel == 0 &&
+            model.numIntVars == 0 && system.usesStrictMargin
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
-            solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
+            solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION, projectedRoot)
         }
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
@@ -1798,8 +1800,9 @@ class ExactLiraSearchComponent internal constructor(
         return ComponentResult.Consistent
     }
 
-    private fun solvePrimaryLp(claim: LpClaim) =
-        lp.solve(sparsePointRecovery = true, claim = claim).also {
+    private fun solvePrimaryLp(claim: LpClaim, projectedRoot: Boolean = false) =
+        lp.solve(sparsePointRecovery = true, claim = claim,
+            projectedRootPoint = if (projectedRoot) system::hasPositiveMargin else null).also {
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
 
