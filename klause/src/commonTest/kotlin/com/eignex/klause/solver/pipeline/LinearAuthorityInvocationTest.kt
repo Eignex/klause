@@ -387,6 +387,26 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a sparse closure can preserve fractional coordinates outside linked capacity admission`() {
+        val (source, received) = capacityOffer(replacementCost = 4L, extraColumns = 95)
+        val integers = received.ints.also { it[1] = 1 }
+        val floating = received.copy(ints = integers, reals = doubleArrayOf(0.0, 0.5, 7.0), exactReals = null)
+        val checked = mutableListOf<BigFraction>()
+
+        LinearAuthorityInvocation(source, TheoryParams(), external = { floating }, boundOrdered = true,
+            automaticCapacityColumns = floating.numIntVars, incumbentCompletionCheck = { sample, value, _ ->
+                assertEquals(BigFraction.ofDouble(0.5), sample.exactReals?.get(1))
+                checked += value
+                true
+            },
+        ).use { invocation ->
+            invocation.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1_000) { _, _ -> }
+        }
+
+        assertEquals(listOf(BigFraction.ofLong(7L), BigFraction.ofLong(4L)), checked)
+    }
+
+    @Test
     fun `automatic numerical receipt should stop at the current turn allowance`() {
         val (source, received) = capacityOffer(replacementCost = 2L)
         var started = false
@@ -458,7 +478,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         }
     }
 
-    private fun capacityOffer(replacementCost: Long): Pair<SourceProofContext, Sample> {
+    private fun capacityOffer(replacementCost: Long, extraColumns: Int = 0): Pair<SourceProofContext, Sample> {
         val alternative = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
         val replacement = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
         val objective = SourceCoordinate(SourceCoordinate.Kind.Real, 2)
@@ -466,7 +486,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val one = BigFraction.ONE
         val negative = BigFraction.MINUS_ONE
         val three = BigFraction.ofLong(3)
-        val received = Sample(booleanArrayOf(), longArrayOf(1, 0), doubleArrayOf(1.0, 0.0, 3.0),
+        val integers = LongArray(2 + extraColumns).also { it[0] = 1L }
+        val received = Sample(booleanArrayOf(), integers, doubleArrayOf(1.0, 0.0, 3.0),
             exactReals = listOf(one, zero, three))
 
         val costs = mapOf(integer to three, alternative to BigFraction.ofLong(replacementCost), objective to negative)
@@ -478,7 +499,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             "cost" to SourcePremise(SourceInequality(costs, zero)),
             "reverseCost" to SourcePremise(SourceInequality(costs.mapValues { it.value.negated() }, zero)),
         )
-        val source = SourceProofContext(scope, setOf(integer, alternative, real, replacement, objective),
+        val additional = (2 until 2 + extraColumns).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
+        val source = SourceProofContext(scope, setOf(integer, alternative, real, replacement, objective) + additional,
             rows, mapOf(objective to one))
         return source to received
     }

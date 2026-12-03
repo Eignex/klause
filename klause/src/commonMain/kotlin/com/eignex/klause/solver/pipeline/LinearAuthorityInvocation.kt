@@ -97,6 +97,9 @@ internal class LinearAuthorityInvocation(
     private val automaticCapacity = !params.sourceIncumbentCompletion && automaticCapacityColumns != null &&
         automaticCapacityColumns in 2..96 && context.coordinateCount <= 512 && context.premiseCount <= 4_096 &&
         context.scope.objective?.sense == ObjectiveSense.MINIMIZE
+    private val sparseClosureProbe = !params.sourceIncumbentCompletion && !automaticCapacity &&
+        automaticCapacityColumns != null && incumbentCompletionCheck != null &&
+        context.scope.objective?.sense == ObjectiveSense.MINIMIZE
     private var closed = false
     private var currentStop = params.timeout.withAccounting(params.cancellation) or params.cancellation
     private val stop = object : ExecutionControl() {
@@ -105,7 +108,8 @@ internal class LinearAuthorityInvocation(
         override val accounting get() = currentStop.accounting
         override val admission get() = admissionFrom(currentStop)
     }
-    private val automaticCheckStop = if (automaticCapacity) stop or ExecutionControl { !canPayReceivingReceipt() }
+    private val automaticCheckStop = if (automaticCapacity || sparseClosureProbe)
+        stop or ExecutionControl { !canPayReceivingReceipt() }
     else stop
     private var sliceEnd: ComparableTimeMark? = null
     private var endWork = Long.MAX_VALUE
@@ -264,6 +268,10 @@ internal class LinearAuthorityInvocation(
                     if (!supported && exact != null && exact !== sample) closure = probeZeroLoadClosure(exact)
                     automaticTurnSpent = (supported || funding.spent != workBefore) &&
                         (!canPayReceivingReceipt() || funding.paused)
+                } else if (sparseClosureProbe && !zeroLoadProbed) {
+                    val workBefore = funding.spent
+                    exactSparseClosureCenter(sample)?.let(::probeZeroLoadClosure)
+                    automaticTurnSpent = funding.spent != workBefore && (!canPayReceivingReceipt() || funding.paused)
                 }
                 if (!checked && !automaticTurnSpent) {
                     val offered = if (params.sourceIncumbentCompletion) completion?.complete(context, sample, stop)
@@ -507,6 +515,33 @@ internal class LinearAuthorityInvocation(
                 externalOffers[stage] = (externalOffers[stage] ?: 0L) + work
             }
         }
+    }
+
+    private fun exactSparseClosureCenter(sample: Sample): Sample? {
+        if (sample.exactReals != null) return sample
+        if (sample.algebraicReals != null || sample.symbolicReals != null ||
+            sample.numIntVars != automaticCapacityColumns ||
+            sample.numBoolVars.toLong() + sample.numIntVars + sample.numRealVars > context.coordinateCount
+        ) return null
+        if (sample === representedOffer) return exactRepresentation
+        val reals = sample.numRealVars
+        val work = 1L + 48L * reals + 4L * (sample.numIntVars + sample.numBoolVars)
+        val bytes = 256L + 512L * reals + 32L * (sample.numIntVars + sample.numBoolVars)
+        if (!chargeAutomaticCapacityPreparation(work, bytes)) return null
+        externalOffers["numericalZeroLoadSparseRepresentationWork"] = work
+        externalOffers["numericalZeroLoadSparseRepresentationAllocation"] = bytes
+        val values = ArrayList<BigFraction>(reals)
+        for (coordinate in 0 until reals) {
+            if (automaticCheckStop()) return null
+            values += BigFraction.ofDouble(sample.approximateRealValue(coordinate)) ?: return null
+        }
+        var exact = sample.copy(exactReals = values)
+        sample.coordinateFrame?.let { exact = exact.withCoordinateFrame(it) }
+        sample.semantics?.let { exact = exact.withSourceSemantics(it) }
+        representedOffer = sample
+        exactRepresentation = exact
+        observeExternalOffer(true, "ZeroLoadSparseRepresentationBuilt")
+        return exact
     }
 
     private fun representIntegralReals(sample: Sample): Sample? {
