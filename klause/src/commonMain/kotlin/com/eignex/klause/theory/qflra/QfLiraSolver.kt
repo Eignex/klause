@@ -225,6 +225,7 @@ class ExactLiraSearchComponent internal constructor(
     private var partialNumericalCheckDeferred = false
     private var sourceCheckedPoint: List<BigFraction>? = null
     private var sourceCheckedBooleans: IntArray? = null
+    private val sourceRecheckCensus = SmtSourceRecheckCensus()
     private var candidate: List<BigFraction>? = null
         set(value) {
             field = value
@@ -1048,6 +1049,7 @@ class ExactLiraSearchComponent internal constructor(
         lp.onRestart(context)
     }
     override fun close() {
+        sourceRecheckCensus.report()
         integerDifference?.close()
         integerDifference = null
         floatCandidate = null
@@ -1839,9 +1841,14 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun acceptsRetainedSourcePoint(): Boolean {
         val point = retainedLpPoint ?: return false
-        if (model.numIntVars != 0 || solveContext.certificationPolicy !== ProductionLpCertificationPolicy ||
-            !system.acceptsPoint(point, lpStop)
-        ) return false
+        if (model.numIntVars != 0 || solveContext.certificationPolicy !== ProductionLpCertificationPolicy) return false
+        val boundStart = TimeSource.Monotonic.markNow()
+        val acceptedBounds = system.acceptsPoint(point, lpStop)
+        sourceRecheckCensus.boundNanos += boundStart.elapsedNow().inWholeNanoseconds
+        sourceRecheckCensus.boundChecks++
+        if (!acceptedBounds) return false
+        sourceRecheckCensus.acceptedBounds++
+        val selectStart = TimeSource.Monotonic.markNow()
         val prior = sourceCheckedBooleans
         val dependencies = sourceRowsByBoolean
         val selected = if (sourceCheckedPoint === point && prior != null && dependencies != null) {
@@ -1859,20 +1866,32 @@ class ExactLiraSearchComponent internal constructor(
             changed += recurringSourceRows
             changed
         } else preparedRows.indices
+        sourceRecheckCensus.selectionNanos += selectStart.elapsedNow().inWholeNanoseconds
+        val rowsStart = TimeSource.Monotonic.markNow()
         var visited = 0L
-        for (index in selected) {
-            visited++
-            val prepared = preparedRows[index]
-            operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
-            if (lpStop.poll()) return false
-            if (prepared.disjunction && prepared.address !in node.rowAssertions) continue
-            val truth = node.rowTruth(prepared, bools) ?: continue
-            val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
-            val direction = node.disequalityDirections[prepared.address]
-            if (comparison.op == LinearOp.NE && direction == null) return false
-            if (!system.checkedPointSatisfies(comparison, direction, lpStop)) {
-                return false
+        try {
+            for (index in selected) {
+                visited++
+                val prepared = preparedRows[index]
+                operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
+                if (lpStop.poll()) return false
+                if (prepared.disjunction && prepared.address !in node.rowAssertions) continue
+                val truth = node.rowTruth(prepared, bools) ?: continue
+                val compareStart = TimeSource.Monotonic.markNow()
+                val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
+                sourceRecheckCensus.recordComparison(
+                    index, truth, prepared.form.hasBooleanTerms, compareStart.elapsedNow().inWholeNanoseconds,
+                )
+                val direction = node.disequalityDirections[prepared.address]
+                if (comparison.op == LinearOp.NE && direction == null) return false
+                val activityStart = TimeSource.Monotonic.markNow()
+                val satisfied = system.checkedPointSatisfies(comparison, direction, lpStop)
+                sourceRecheckCensus.activityNanos += activityStart.elapsedNow().inWholeNanoseconds
+                if (!satisfied) return false
             }
+        } finally {
+            sourceRecheckCensus.rowsNanos += rowsStart.elapsedNow().inWholeNanoseconds
+            sourceRecheckCensus.rowVisits += visited
         }
         operationAccounting?.charge(bools.size.toLong() + 1L)
         if (operationStop()) return false
