@@ -275,6 +275,36 @@ internal class LinearAuthorityTraversal(
             coordinate.id.toLong()
     }
 
+    private inner class ScopedProbeReceiver(private val name: String) {
+        private val preparation = budget.measuredPreparationWork
+        private val floating = budget.measuredFloatWork
+        private val continuation = budget.measuredContinuationWork
+        private val certification = budget.measuredBoundCertificationWork
+        private val funded = budget.funding?.spent ?: 0L
+        private val allocated = budget.funding?.allocated ?: 0L
+
+        fun record(result: LinearAuthorityResult) {
+            fun add(stage: String, value: Long) {
+                val key = "$name@$stage"
+                observations[key] = (observations[key] ?: 0L) + value
+            }
+            add("Preparation", budget.measuredPreparationWork - preparation)
+            add("Floating", budget.measuredFloatWork - floating)
+            add("Continuation", budget.measuredContinuationWork - continuation)
+            add("Certification", budget.measuredBoundCertificationWork - certification)
+            add("Work", (budget.funding?.spent ?: 0L) - funded)
+            add("Allocation", (budget.funding?.allocated ?: 0L) - allocated)
+            when {
+                result.paused -> add("Paused", 1L)
+                result.callerAllocationDeclined -> add("Declined", 1L)
+                else -> add("Completed", 1L)
+            }
+            val claim = result.bound?.takeIf { it.scope.condition == current.condition }?.claim as? SourceClaim.Bound
+            val value = (claim?.value as? SourceValue.Rational)?.value
+            if (value != null) add("CheckedBound_$value", 1L)
+        }
+    }
+
     fun preferCheckedSplitContinuation(): Boolean {
         val split = current.split as? CoverageSplit.Integer ?: return false
         if (!split.reliabilityScopedProbeAdvice || split.reliabilityAdviceApplied == null) return false
@@ -601,15 +631,21 @@ internal class LinearAuthorityTraversal(
                 queriedNode = current
                 queriedSource = it
             }
-        val parentSplit = if (reliability == null) null
-        else path.getOrNull(path.lastIndex - 1)?.second?.split as? CoverageSplit.Integer
+        val parent = if (reliability == null) null else path.getOrNull(path.lastIndex - 1)?.second
+        val parentSplit = parent?.split as? CoverageSplit.Integer
         val reliabilityParent = parentSplit?.reliabilityParent
         val childFunding = budget.funding.takeIf { reliabilityParent != null }
         val workBefore = childFunding?.spent ?: 0L
+        val receiver = if (parentSplit?.reliabilityScopedProbeAdvice == true) {
+            val side = if (current === parentSplit.below) "Down" else "Up"
+            val trace = branchingTraceScope(checkNotNull(parent).condition)
+            ScopedProbeReceiver("numericalReliabilityReceiver@$trace@${parentSplit.coordinate.id}_$side")
+        } else null
         val queried = if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
         else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
         else authority.check(branch, cancellation)
         if (childFunding != null) current.childQueryWork += childFunding.spent - workBefore
+        receiver?.record(queried)
         if (queryObserver != null) queryObserver.end(queried, budget)
         if (queried.callerAllocationDeclined) {
             allocationStop = TerminationReason.BudgetExhausted

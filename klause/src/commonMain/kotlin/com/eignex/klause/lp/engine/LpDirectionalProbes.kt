@@ -103,6 +103,7 @@ internal class LpProbeCheckpointReceipt(
     val outcome: String, val work: Long, val integerTrace: IntegerCheckpointTrace? = null,
     val basisWork: Long = 0L,
     val reconstruction: ReconstructionMetrics? = null,
+    val checkedMinimizingBound: BigFraction? = null,
 )
 
 internal data class LpProbeMetrics(
@@ -525,7 +526,8 @@ internal class LpDirectionalProbes(
             val checked = certifyLpIntegerCheckpointBound(child, duals, allowance.limits, token, trace)
             return allowance.gain(objective, checked.bound?.value, checked.metrics, parentObjective,
                 checkedReference, token).also {
-                budget.fixedPointCheckpoint = LpProbeCheckpointReceipt(it.receipt.outcome, it.receipt.work, trace)
+                budget.fixedPointCheckpoint = LpProbeCheckpointReceipt(it.receipt.outcome, it.receipt.work, trace,
+                    checkedMinimizingBound = it.receipt.checkedMinimizingBound)
             }.gain
         }
         fun rationalGain(): Double? {
@@ -541,7 +543,7 @@ internal class LpDirectionalProbes(
                     val receipt = it.receipt
                     budget.rationalCheckpoint = if (checkedReference == null) receipt else
                         LpProbeCheckpointReceipt(receipt.outcome, receipt.work, basisWork = receipt.basisWork,
-                            reconstruction = checked.metrics)
+                            reconstruction = checked.metrics, checkedMinimizingBound = receipt.checkedMinimizingBound)
                 }.gain
         }
         val gain = if (rationalFirst) rationalGain() ?: fixedGain() else fixedGain() ?: rationalGain()
@@ -604,7 +606,8 @@ internal class LpDirectionalProbes(
                 val gain = difference.lowerBoundDouble(meter::pointCompare)?.takeIf { it > 0.0 }
                 val outcome = if (gain == null) "NO_POSITIVE_GAIN" else "ACCEPTED"
                 val receipt = LpProbeCheckpointReceipt(outcome, work + meter.spentWork,
-                    basisWork = metrics.basisWork)
+                    basisWork = metrics.basisWork,
+                    checkedMinimizingBound = bound.takeIf { checkedReference != null && gain != null })
                 CheckpointAttempt(receipt, gain)
             } catch (stop: RefinementStop) {
                 CheckpointAttempt(LpProbeCheckpointReceipt("PROJECTION_" + stop.reason.name, work + meter.spentWork))

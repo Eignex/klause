@@ -635,6 +635,7 @@ internal class LinearReliabilityBranching(
         if (metrics.checkpointWork > 0) record(prefix + "CheckpointWork", metrics.checkpointWork)
         metrics.fixedPointCheckpoint?.let {
             record(prefix + "FixedPointCheckpoint" + it.outcome, it.work)
+            it.checkedMinimizingBound?.let { value -> record(prefix + "FixedPointPaidBound_$value", 1L) }
             it.integerTrace?.let { trace ->
                 record(prefix + "CheckpointRoundingStart", trace.roundingStart)
                 record(prefix + "CheckpointRepairStart", trace.repairStart)
@@ -647,6 +648,7 @@ internal class LinearReliabilityBranching(
         }
         metrics.rationalCheckpoint?.let {
             record(prefix + "RationalCheckpoint" + it.outcome, it.work)
+            it.checkedMinimizingBound?.let { value -> record(prefix + "RationalPaidBound_$value", 1L) }
             if (it.basisWork > 0L) record(prefix + "RationalCheckpointBasisWork", it.basisWork)
             it.reconstruction?.let { reconstruction ->
                 record(prefix + "RationalCheckpointAllocation", reconstruction.allocation)
