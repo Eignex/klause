@@ -133,6 +133,7 @@ internal object DiffnOrderScope {
                 }
             }
             val proposed = Array(2) { HashSet<Set<Int>>() }
+            val expandedProposals = HashSet<Assumptions>()
             while (anchors.isNotEmpty()) {
                 var best = 0
                 for (i in 1 until anchors.size) {
@@ -151,53 +152,81 @@ internal object DiffnOrderScope {
                     }
                 }
                 widest[anchor.axis]?.let { largest ->
-                    releaseLinkedLargest(block, rectangles, graph[1 - anchor.axis], anchor.axis, largest, center)
+                    val perpendicular = linkedComponent(
+                        block, rectangles, graph[1 - anchor.axis], anchor.axis, largest, center,
+                    )
+                    if (perpendicular != null) {
+                        val span = largest.side(anchor.axis)
+                        block.add(span.origin)
+                        val expanded = LinkedHashSet(block)
+                        for (box in rectangles) {
+                            yield(null)
+                            if (box.side(1 - anchor.axis).origin in perpendicular) {
+                                expanded.add(box.side(anchor.axis).origin)
+                            }
+                        }
+                        if (expanded.size > block.size) {
+                            val fixed = scopePins(rectangles, expanded, anchor.axis, center, keepOrthogonal = false)
+                            val scope = if (fixed.isEmpty) {
+                                fixed.withTightenedMax(span.dimension, span.length(center) - 1L)
+                            } else fixed
+                            if (expandedProposals.add(scope)) yield(scope)
+                        }
+                    }
                 }
                 if (!proposed[anchor.axis].add(block)) continue
-                val released = HashSet<Int>()
-                val outside = HashSet<Int>()
-                val orthogonalOrigins = HashSet<Int>()
-                val axisColumns = HashSet<Int>()
-                for (box in rectangles) {
-                    yield(null)
-                    if (box.side(anchor.axis).origin !in block) {
-                        box.mark(outside)
-                        continue
-                    }
-                    box.mark(released)
-                    val along = box.side(anchor.axis)
-                    axisColumns.add(along.origin)
-                    if (along.dimension >= 0) axisColumns.add(along.dimension)
-                    orthogonalOrigins.add(box.side(1 - anchor.axis).origin)
-                }
-                val fixed = outside.filterNot { it in released }.ifEmpty {
-                    // If the block covers the model, keep its orthogonal origins as the scope boundary.
-                    orthogonalOrigins.filterNot { it in axisColumns }
-                }.sorted()
-                if (fixed.isEmpty()) continue
-                val keys = fixed.toIntArray()
-                val values = LongArray(keys.size)
-                for ((i, variable) in keys.withIndex()) {
-                    yield(null)
-                    values[i] = center.intValue(variable)
-                }
-                yield(Assumptions(
-                    intArrayOf(), booleanArrayOf(), keys, values,
-                ))
+                val fixed = scopePins(rectangles, block, anchor.axis, center, keepOrthogonal = true)
+                if (!fixed.isEmpty) yield(fixed)
             }
         }.iterator()
 
-    // Perpendicular orders locate the outside span. Keeping intermediate rectangles fixed limits the repair.
-    private suspend fun SequenceScope<Assumptions?>.releaseLinkedLargest(
-        block: MutableSet<Int>,
+    private suspend fun SequenceScope<Assumptions?>.scopePins(
+        rectangles: Set<Box>,
+        block: Set<Int>,
+        axis: Int,
+        center: Sample,
+        keepOrthogonal: Boolean,
+    ): Assumptions {
+        val released = HashSet<Int>()
+        val outside = HashSet<Int>()
+        val orthogonalOrigins = HashSet<Int>()
+        val axisColumns = HashSet<Int>()
+        for (box in rectangles) {
+            yield(null)
+            if (box.side(axis).origin !in block) {
+                box.mark(outside)
+                continue
+            }
+            box.mark(released)
+            if (keepOrthogonal) {
+                val along = box.side(axis)
+                axisColumns.add(along.origin)
+                if (along.dimension >= 0) axisColumns.add(along.dimension)
+                orthogonalOrigins.add(box.side(1 - axis).origin)
+            }
+        }
+        val fixed = outside.filterNot { it in released }.ifEmpty {
+            orthogonalOrigins.filterNot { it in axisColumns }
+        }.sorted()
+        val keys = fixed.toIntArray()
+        val values = LongArray(keys.size)
+        for ((i, variable) in keys.withIndex()) {
+            yield(null)
+            values[i] = center.intValue(variable)
+        }
+        return Assumptions(intArrayOf(), booleanArrayOf(), keys, values)
+    }
+
+    private suspend fun SequenceScope<Assumptions?>.linkedComponent(
+        block: Set<Int>,
         rectangles: Set<Box>,
         orders: Orders,
         axis: Int,
         largest: Box,
         center: Sample,
-    ) {
+    ): Set<Int>? {
         val span = largest.side(axis)
-        if (span.origin in block) return
+        if (span.origin in block) return null
         val length = span.length(center)
         val otherAxis = 1 - axis
         val targets = HashSet<Int>()
@@ -205,7 +234,7 @@ internal object DiffnOrderScope {
             yield(null)
             val along = box.side(axis)
             if (along.origin !in block) continue
-            if (along.length(center) >= length) return
+            if (along.length(center) >= length) return null
             targets.add(box.side(otherAxis).origin)
         }
 
@@ -213,13 +242,11 @@ internal object DiffnOrderScope {
         val pending = ArrayDeque<Int>().apply { add(first) }
         val seen = hashSetOf(first)
         val neighbors = listOf(orders.previous, orders.next)
+        var linked = false
         while (pending.isNotEmpty()) {
             val node = pending.removeFirst()
             yield(null)
-            if (node in targets) {
-                block.add(span.origin)
-                return
-            }
+            if (node in targets) linked = true
             for (direction in neighbors) {
                 for (other in direction[node].orEmpty()) {
                     yield(null)
@@ -227,6 +254,7 @@ internal object DiffnOrderScope {
                 }
             }
         }
+        return seen.takeIf { linked }
     }
 
     private fun side(origin: Int, variables: IntArray?, sizes: LongArray, index: Int): Side =

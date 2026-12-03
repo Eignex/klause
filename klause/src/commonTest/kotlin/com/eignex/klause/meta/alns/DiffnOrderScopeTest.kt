@@ -52,21 +52,47 @@ class DiffnOrderScopeTest {
     }
 
     @Test
-    fun `a perpendicular separation chain should preserve intermediate geometry`() {
-        val pairs = listOf(0 to 1, 1 to 3, 3 to 2, 4 to 5).map { (left, right) ->
-            Diffn(
-                intArrayOf(left, right), intArrayOf(left + 6, right + 6), longArrayOf(), longArrayOf(2L, 2L),
-                widthVars = intArrayOf(left + 12, right + 12),
-            )
-        }
-        val problem = Problem(0, 18, Array(18) { IntDomain(0, 50) }, pairs).bake()
-        val center = Sample(booleanArrayOf(), longArrayOf(0, 6, 4, 8, 40, 42, 0, 0, 4, 2, 0, 0, 6, 6, 10, 1, 1, 1))
-
-        val pins = DiffnOrderScope.proposals(problem, LinearObjective(), center).asSequence().filterNotNull().first()
+    fun `a perpendicular separation component releases both dimensions of intermediate rectangles`() {
+        val scopes = chainScopes(includeUnrelatedPair = true)
 
         assertEquals(
-            mapOf(3 to 8L, 4 to 40L, 5 to 42L, 9 to 2L, 10 to 0L, 11 to 0L, 15 to 1L, 16 to 1L, 17 to 1L),
-            pins.ints,
+            mapOf(4 to 40L, 5 to 42L, 10 to 0L, 11 to 0L, 16 to 1L, 17 to 1L, 22 to 2L, 23 to 2L),
+            scopes.first().ints,
         )
+    }
+
+    @Test
+    fun `the endpoint fallback keeps intermediate geometry fixed`() {
+        val scopes = chainScopes(includeUnrelatedPair = true)
+
+        assertEquals(
+            mapOf(3 to 8L, 4 to 40L, 5 to 42L, 9 to 2L, 10 to 0L, 11 to 0L,
+                15 to 1L, 16 to 1L, 17 to 1L, 21 to 2L, 22 to 2L, 23 to 2L),
+            scopes.drop(1).first().ints,
+        )
+    }
+
+    @Test
+    fun `a model wide component requires a shorter outside span`() {
+        val scope = chainScopes(includeUnrelatedPair = false).first()
+
+        assertEquals(Assumptions.None.withTightenedMax(14, 9L), scope)
+    }
+
+    private fun chainScopes(includeUnrelatedPair: Boolean): Sequence<Assumptions> {
+        val edges = listOf(0 to 1, 1 to 3, 3 to 2)
+        val pairs = (if (includeUnrelatedPair) edges + (4 to 5) else edges).map { (left, right) ->
+            Diffn(
+                intArrayOf(left, right), intArrayOf(left + 6, right + 6), longArrayOf(), longArrayOf(),
+                widthVars = intArrayOf(left + 12, right + 12),
+                heightVars = intArrayOf(left + 18, right + 18),
+            )
+        }
+        val problem = Problem(0, 24, Array(24) { IntDomain(0, 50) }, pairs).bake()
+        val center = Sample(
+            booleanArrayOf(),
+            longArrayOf(0, 6, 4, 8, 40, 42, 0, 0, 4, 2, 0, 0, 6, 6, 10, 1, 1, 1, 2, 2, 2, 2, 2, 2),
+        )
+        return DiffnOrderScope.proposals(problem, LinearObjective(), center).asSequence().filterNotNull()
     }
 }
