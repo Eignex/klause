@@ -227,6 +227,11 @@ bound gains per funded work. Private probes still fund cold comparisons and
 use their bound gains. After probes exhaust, a challenger can guide a cold
 source-order choice only with reliable cost and positive checked gain in both
 directions. A comparison that cannot separate the candidates keeps source order.
+When a selected complementary probe retains exact row weights for both sides,
+the traversal can check both bounds against their original child scopes before
+either child runs an LP query. The two verified bounds contribute to frontier
+coverage, including a sibling that remains queued. Advice withholding pays for
+the same checks and leaves the ordinary split's coverage in place.
 
 An opt-in sparse source consultation checks fully established active rows before
 Boolean completion, using a zero objective. A source-checked contradiction closes

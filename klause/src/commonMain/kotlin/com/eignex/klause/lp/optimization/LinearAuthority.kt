@@ -148,6 +148,55 @@ internal class LinearAuthority(
         retained[scope] = paid
     }
 
+    fun checkPaidAlternatives(
+        source: SourceProofContext,
+        cuts: Boolean,
+        coordinate: SourceCoordinate,
+        threshold: BigFraction,
+        cancellation: ExecutionControl,
+    ): Pair<SourceEvidence, SourceEvidence>? {
+        val parent = query?.takeIf { it.matches(source, cuts = cuts) } ?: return null
+        val retained = paidChildBounds?.takeIf { it.size >= 2 } ?: return null
+        val funding = budget.funding ?: return null
+        val opening = source.scope
+        val below = opening.copy(condition = opening.condition.bound(coordinate, threshold, upper = true))
+        val aboveEndpoint = threshold + BigFraction.ONE
+        val above = opening.copy(condition = opening.condition.bound(coordinate, aboveEndpoint, upper = false))
+        val down = retained[below]?.takeIf { it.branch.upper } ?: return null
+        val up = retained[above]?.takeUnless { it.branch.upper } ?: return null
+        val column = parent.directionalColumn(coordinate)
+        if (down.branch.column != column || up.branch.column != column) return null
+        val allocation = 192L + 192L * (parent.cited.size.toLong() + parent.costs.size)
+        fun check(scope: SourceScope, paid: LpPaidBranchBound, endpoint: BigFraction): SourceEvidence? {
+            val limit = minOf(4096L, funding.availableWork / 8L)
+            if (limit <= 0L || allocation >= funding.remainingAllocation || cancellation()) return null
+            funding.charge(0L, allocation)
+            var work = 0L
+            val token = ExecutionControl { cancellation() || ++work > limit }
+            try {
+                val weights = lp.liftPaidAlternative(parent, paid, endpoint, token) ?: return null
+                val terms = ArrayList<SourceDerivation.Combination.Term>()
+                for ((index, weight) in weights.withIndex()) {
+                    if (token()) return null
+                    if (weight.isZero) continue
+                    val premise = if (index == parent.cited.size) {
+                        SourceDerivation.Assumption(coordinate, paid.branch.upper)
+                    } else parent.cited[index].second
+                    terms += SourceDerivation.Combination.Term(weight, premise)
+                }
+                val evidence = SourceEvidence(scope, SourceClaim.Bound(paid.bound.value * parent.sign),
+                    LinearPinnedObjective(SourceDerivation.Combination(terms)))
+                val checker = SourceEvidenceVerifier(parent.context.view(scope))
+                return evidence.takeIf { checker.verify(it, token) == SourceEvidenceCheck.Checked && !token() }
+            } finally {
+                budget.observe(boundCertification = minOf(work, limit))
+            }
+        }
+        val downProof = check(below, down, threshold) ?: return null
+        val upProof = check(above, up, aboveEndpoint) ?: return null
+        return downProof to upProof
+    }
+
     fun directionalGain(
         source: SourceProofContext, cuts: Boolean, candidate: Pair<SourceCoordinate, BigFraction>,
         upper: Boolean, allowance: Long, cancellation: ExecutionControl, observe: (LpProbeMetrics) -> Unit,

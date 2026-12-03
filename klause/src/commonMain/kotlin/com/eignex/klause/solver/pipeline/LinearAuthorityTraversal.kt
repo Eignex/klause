@@ -799,6 +799,10 @@ internal class LinearAuthorityTraversal(
                 return SearchNodeDisposition.Pause
             }
             if (scopedAdvice != null) traceScopedBranch("Reserved", selected.first)
+            val paidCoverage = scopedAdvice?.let { advised ->
+                val advisedThreshold = checkNotNull(recommendation).candidate.floorSplit().second
+                authority.checkPaidAlternatives(branch, useGuidance && useCuts, advised, advisedThreshold, cancellation)
+            }
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition).also { split ->
                 if (candidate != null && result.objectiveRelaxationSplit) {
                     split.reliabilityParent = reliability?.parent(candidate, queried.bound, current.condition)
@@ -810,6 +814,15 @@ internal class LinearAuthorityTraversal(
                     split.reliabilityFirstChildAdvice = recommendation.fromFirstChild
                     split.reliabilityCheckedChallengerAdvice = recommendation.fromCheckedChallenger
                     split.reliabilityScopedProbeAdvice = recommendation.fromScopedProbePair
+                }
+                if (paidCoverage != null) {
+                    val mode = if (applied) "Offered" else "Withheld"
+                    traceScopedBranch("PaidCoverage$mode", selected.first)
+                    observe("numericalReliabilityPaidCoverage$mode")
+                    if (applied) {
+                        split.below.partialBound = paidCoverage.first
+                        split.above.partialBound = paidCoverage.second
+                    }
                 }
             }
             if (preferCapacityClosure != null && selected.second.isZero && current.capacityClosures < 2) {

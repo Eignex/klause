@@ -290,6 +290,9 @@ internal class LinearAuthoritySession(
         return budget.resumeSparse(reservation, cancellation) { _, active -> block(active) }
     }
 
+    fun directionalRows(opening: SourceScope): SparseSourceLp? =
+        sparse.takeIf { owner != null && authority == opening }
+
     fun directionalGains(
         columns: IntArray, splits: LongArray, allowance: Long, cancellation: ExecutionControl,
         roundoffUlps: Int, checkedReference: BigFraction?, observe: (LpProbeMetrics) -> Unit,
