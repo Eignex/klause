@@ -83,6 +83,7 @@ internal object DiffnOrderScope {
         center: Sample,
         preferExpanded: Boolean = false,
         offered: (SpanTarget?) -> Unit = {},
+        traceOffer: ((Int, Int, Boolean) -> Unit)? = null,
     ): Iterator<Assumptions?> =
         sequence {
             val rectangles = LinkedHashSet<Box>()
@@ -171,6 +172,7 @@ internal object DiffnOrderScope {
                 } else null
                 if (!preferExpanded && narrow != null) {
                     offered(expansion?.target)
+                    traceOffer?.invoke(anchor.axis, block.size, false)
                     yield(narrow)
                 }
                 if (expansion != null) {
@@ -182,11 +184,13 @@ internal object DiffnOrderScope {
                     } else fixed
                     if (expandedProposals.add(scope)) {
                         offered(null)
+                        traceOffer?.invoke(anchor.axis, expansion.block.size, true)
                         yield(scope)
                     }
                 }
                 if (preferExpanded && narrow != null) {
                     offered(null)
+                    traceOffer?.invoke(anchor.axis, block.size, false)
                     yield(narrow)
                 }
             }
