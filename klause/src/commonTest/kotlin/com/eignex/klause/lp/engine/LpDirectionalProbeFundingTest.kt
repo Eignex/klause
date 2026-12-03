@@ -27,12 +27,33 @@ class LpDirectionalProbeFundingTest {
             val point = assertNotNull(solver.solve())
 
             val bounds = solver.directionalBounds(LpProbeSource(model, point.basis), split,
-                0L, 20_000L, null, ReconstructionLimits(maxAllocation = 100_000L),
+                0L, 20_000L, 1.0, ReconstructionLimits(maxAllocation = 100_000L),
                 ProductionLpCertificationPolicy, ExecutionControl.Never) { }
 
             val pair = assertNotNull(bounds)
             assertEquals(BigFraction.ofLong(3L), pair.down.value)
             assertEquals(BigFraction.ofLong(5L), pair.up.value)
+        }
+    }
+
+    @Test
+    fun `a zero price logical side declines a positive gain probe`() {
+        val builder = LpBuilder()
+        val split = builder.addVar(0, 2)
+        builder.addRow(intArrayOf(split), longArrayOf(2L), Relation.GE, 1L)
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val model = assertNotNull(state.ownerWorkingModel())
+        RevisedSimplex(model).use { solver ->
+            val point = assertNotNull(solver.solve())
+            val declines = ArrayList<LpProbeDecline>()
+
+            solver.directionalBounds(
+                LpProbeSource(model, point.basis), split, 0L, 20_000L, 1.0,
+                ReconstructionLimits(maxAllocation = 100_000L), ProductionLpCertificationPolicy,
+                ExecutionControl.Never,
+            ) { it.decline?.let(declines::add) }
+
+            assertEquals(listOf(LpProbeDecline.ZERO_LOGICAL_GAIN), declines)
         }
     }
 
