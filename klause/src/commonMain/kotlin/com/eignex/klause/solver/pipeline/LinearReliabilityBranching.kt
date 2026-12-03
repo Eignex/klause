@@ -32,6 +32,7 @@ internal class LinearReliabilityBranching(
     private val budget: SourceLpBudget,
     private val funding: SourceLpFunding,
     private val stop: ExecutionControl,
+    private val tracePaidSeed: Boolean = false,
     private val observe: (String, Long) -> Unit,
 ) {
     internal class Parent(
@@ -42,7 +43,11 @@ internal class LinearReliabilityBranching(
         val gain = LpDirectionalSamples()
         val work = LpDirectionalSamples()
         var seeded = false
+        var latest: OrdinarySample? = null
+        var previous: OrdinarySample? = null
     }
+
+    private class OrdinarySample(val condition: SourceCondition, val stamp: Long, val gain: Double)
 
     private class History {
         val down = Direction()
@@ -80,6 +85,7 @@ internal class LinearReliabilityBranching(
     private var probeWork = 0L
     private var probes = 0
     private var lastProbeCoordinate = -1
+    private var tracedSeed: PaidSeed? = null
 
     class CheckedChoice(val candidate: Pair<SourceCoordinate, BigFraction>, val split: LinearCheckedSplit)
 
@@ -127,17 +133,27 @@ internal class LinearReliabilityBranching(
         direction.gain.add(gain, stamp)
         direction.work.expire(stamp, HISTORY_AGE)
         direction.work.add(maxOf(1L, work).toDouble(), stamp)
+        if (tracePaidSeed && tracedSeed == null && pay(1L, 48L)) {
+            direction.previous = direction.latest
+            direction.latest = OrdinarySample(parent.condition, stamp, gain)
+        }
         observe(if (upper) "BoundDown" else "BoundUp", 1L)
     }
 
     fun recommend(
-        candidates: List<Pair<SourceCoordinate, BigFraction>>, onSeededChoice: () -> Unit = {},
+        candidates: List<Pair<SourceCoordinate, BigFraction>>, condition: SourceCondition? = null,
+        onSeededChoice: () -> Unit = {},
     ): Pair<SourceCoordinate, BigFraction>? {
         if (candidates.size < 2 || !pay(8L)) return null
         val first = candidates.first()
         val firstFraction = fraction(first)
         if (!validFraction(firstFraction)) return null
-        val baseline = prediction(first.first, firstFraction)?.takeUnless { it.seeded } ?: return null
+        val ordinaryBaseline = prediction(first.first, firstFraction)?.takeUnless { it.seeded }
+        val seed = tracedSeed
+        if (seed != null && condition != null && stamp - seed.stamp in 1L..HISTORY_AGE) {
+            traceLaterOffer(candidates, condition, seed, ordinaryBaseline != null)
+        }
+        val baseline = ordinaryBaseline ?: return null
         var best: Pair<SourceCoordinate, BigFraction>? = null
         var bestForecast: Forecast? = null
         for (index in 1 until minOf(candidates.size, MAX_CANDIDATES)) {
@@ -207,7 +223,15 @@ internal class LinearReliabilityBranching(
             val upSample = upGain / (1.0 - fraction)
             val entry = history[challenger.first.id]
             if (entry != null && downSample.isFinite() && upSample.isFinite() && pay(8L, 64L)) {
-                entry.paid = PaidSeed(condition, stamp, downSample, upSample)
+                val paid = PaidSeed(condition, stamp, downSample, upSample)
+                entry.paid = paid
+                if (tracePaidSeed) {
+                    tracedSeed = paid
+                    tracePriorSample("Down", entry.down.latest, "Latest", condition, downSample)
+                    tracePriorSample("Down", entry.down.previous, "Previous", condition, downSample)
+                    tracePriorSample("Up", entry.up.latest, "Latest", condition, upSample)
+                    tracePriorSample("Up", entry.up.previous, "Previous", condition, upSample)
+                }
                 observe("ProbeSeedStored", 1L)
             }
             return null
@@ -215,6 +239,43 @@ internal class LinearReliabilityBranching(
         if (baseline != null && score(downGain, upGain) <= baseline.ceiling) return null
         observe("RecommendationsFromProbe", 1L)
         return CheckedChoice(challenger, pair)
+    }
+
+    private fun tracePriorSample(
+        direction: String, sample: OrdinarySample?, recency: String, condition: SourceCondition, paid: Double,
+    ) {
+        val stage = "ProbeSeedPrior$direction$recency"
+        if (sample == null) {
+            observe(stage + "Missing", 1L)
+            return
+        }
+        val age = stamp - sample.stamp
+        observe(stage + "Age", age)
+        observe(stage + when {
+            sample.condition == condition -> "SameParent"
+            age > HISTORY_AGE -> "Expired"
+            maxOf(paid, sample.gain) > 2.0 * minOf(paid, sample.gain) -> "DistinctOutOfRange"
+            else -> "DistinctInRange"
+        }, 1L)
+    }
+
+    private fun traceLaterOffer(
+        candidates: List<Pair<SourceCoordinate, BigFraction>>, condition: SourceCondition, seed: PaidSeed,
+        ordinaryBaseline: Boolean,
+    ) {
+        val limit = minOf(candidates.size, MAX_CANDIDATES)
+        if (!pay(limit.toLong())) return
+        for (index in 0 until limit) {
+            if (candidates[index].first.id != lastProbeCoordinate) continue
+            val stage = when {
+                condition == seed.condition -> "SameParent"
+                index == 0 -> "SourceOrder"
+                !ordinaryBaseline -> "DistinctNoReference"
+                else -> "DistinctWithReference"
+            }
+            observe("ProbeSeedLaterOffer" + stage, 1L)
+            return
+        }
     }
 
     private fun probeCandidate(candidates: List<Pair<SourceCoordinate, BigFraction>>): Pair<SourceCoordinate, BigFraction>? {

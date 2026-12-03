@@ -144,7 +144,8 @@ internal class LinearAuthorityTraversal(
         val integers = coordinates.count { it.kind == SourceCoordinate.Kind.Integer }
         integers >= 2 && integers > coordinates.count { it.kind == SourceCoordinate.Kind.Real }
     }?.let { funding ->
-        LinearReliabilityBranching(source.scope, budget, funding, cancellation) { stage, count ->
+        val tracePaidSeed = reliabilityBranching == SourceReliabilityBranching.CheckedProbeTraining
+        LinearReliabilityBranching(source.scope, budget, funding, cancellation, tracePaidSeed) { stage, count ->
             val key = "numericalReliability$stage"
             observations[key] = (observations[key] ?: 0L) + count
         }
@@ -684,7 +685,7 @@ internal class LinearAuthorityTraversal(
             }
             var seeded = false
             val historical = if (result.objectiveRelaxationSplit && queried.bound != null) {
-                reliability?.recommend(result.fractional) { seeded = true }
+                reliability?.recommend(result.fractional, current.condition) { seeded = true }
             } else null
             val paid = if (historical == null && reliabilityBranching.probe && result.objectiveRelaxationSplit &&
                 queried.bound != null && useGuidance && !pointCuts && !pause()
