@@ -51,8 +51,6 @@ internal data class LinearInvocationResult(
     val gapClosed: Boolean = false,
 )
 
-private const val PUBLISH_EXACT_CAPACITY_CLOSURE = true
-
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
     private val params: TheoryParams,
@@ -101,6 +99,8 @@ internal class LinearAuthorityInvocation(
     private var closed = false
     private var lastExactCapacityVersion = 0L
     private var exactCapacityProved = false
+    private var capacitySupportReady = false
+    private var capacitySupport: UnloadedCapacityClosures? = null
     private var currentStop = params.timeout.withAccounting(params.cancellation) or params.cancellation
     private val stop = object : ExecutionControl() {
         override fun isCancelled(): Boolean = closed || currentStop()
@@ -342,10 +342,11 @@ internal class LinearAuthorityInvocation(
         val receipt = capacityReceipt ?: return
         val original = incumbentCompletionCheck ?: return
         val scope = context.scope.condition
-        if (exactCapacityProved || automaticCapacity || sample.numRealVars == 0 ||
-            sample.numIntVars != automaticCapacityColumns || context.scope.objective?.sense != ObjectiveSense.MINIMIZE ||
+        if (exactCapacityProved || sample.exactReals != null || sample.numIntVars == 0 || sample.numRealVars == 0 ||
+            context.scope.objective?.sense != ObjectiveSense.MINIMIZE ||
             scope.coordinateRestrictionCount != 0L || scope.hasIntegerRows || !canPayReceivingReceipt()
         ) return
+        if (capacitySupportReady && capacitySupport == null) return
         val (version, cutoff) = receipt(sample) ?: return
         if (version <= lastExactCapacityVersion || value?.let { it < cutoff } == true) return
         val remaining = (endWork - work).coerceIn(0L, Long.MAX_VALUE / LP_WORK_PER_NODE)
@@ -357,30 +358,30 @@ internal class LinearAuthorityInvocation(
         try {
             funding.withinWorkAllowance(allowance) {
                 val control = BoundedIncumbentCheck(budget, stop or ExecutionControl { !canPayReceivingReceipt() })
-                val trial = ExactCapacityClosureTrial(context, funding, control,
+                if (!capacitySupportReady) {
+                    if (!funding.reserveAllocation(384L)) return@withinWorkAllowance
+                    val captured = UnloadedCapacityClosures.capture(context, sample, funding, control)
+                    if (control()) return@withinWorkAllowance
+                    capacitySupport = captured
+                    capacitySupportReady = true
+                    if (captured == null) observeExactCapacity("UnsupportedSource", 1L)
+                }
+                val support = capacitySupport ?: return@withinWorkAllowance
+                if (!support.hasUnloadedOffer(sample, control)) {
+                    observeExactCapacity("OfferDeclined", 1L)
+                    return@withinWorkAllowance
+                }
+                val trial = ExactCapacityClosureSearch(context, funding, control,
                     { sample, checking -> workingValue(sample, false, checking) }, original, ::observeExactCapacity)
                 observeExactCapacity("Openings", 1L)
-                val proof = trial.search(sample, cutoff) { onExactCapacityUse(version) }
+                val proof = trial.search(sample, cutoff, support) { onExactCapacityUse(version) }
                     ?: return@withinWorkAllowance
-                val traceWork = 64L + 16L * (sample.numIntVars + sample.numRealVars)
-                if (control() || !funding.reserveAllocation(512L + 64L * traceWork)) return@withinWorkAllowance
-                control.charge(traceWork)
-                if (control()) return@withinWorkAllowance
-                val integers = sample.ints.joinToString(",")
-                val reals = sample.exactReals?.joinToString(",")
-                    ?: (0 until sample.numRealVars).joinToString(",") { sample.approximateRealValue(it).toString() }
                 if (control()) return@withinWorkAllowance
                 exactCapacityProved = true
                 observeExactCapacity("Proofs", 1L)
-                println("c % exact-capacity-closure version=$version cutoff=$cutoff center=${proof.centerValue} " +
-                    "candidate=${proof.value} closed=${proof.column} " +
-                    "work=${funding.spent - before} bytes=${funding.allocated - bytes} " +
-                    "publish=$PUBLISH_EXACT_CAPACITY_CLOSURE pins=0 ints=$integers reals=$reals")
-                if (PUBLISH_EXACT_CAPACITY_CLOSURE) {
-                    proof.point.exactCapacityClosureWitness = true
-                    callback(proof.point, proof.value)
-                    observeExactCapacity("Emitted", 1L)
-                }
+                proof.point.exactCapacityClosureWitness = true
+                callback(proof.point, proof.value)
+                observeExactCapacity("Emitted", 1L)
             }
         } catch (_: IncumbentCheckExhausted) {
             observeExactCapacity("AllowanceSpent", 1L)

@@ -110,16 +110,12 @@ internal fun repairCapacityCenterEqualities(
     }
     val freeDimension = unresolved.size - reduction.pivots.size
     observe("ActiveEqualityFreeDimension", freeDimension.toLong())
-    val parameter = if (freeDimension == 1) {
-        val pivots = reduction.pivots.toSet()
-        unresolved[unresolved.indices.single { it !in pivots }]
-    } else null
-    val preferred = parameter?.let(real::get)
-    val slope = parameter?.let { id ->
-        if (!funding.reserveAllocation(64L * real.size)) return null
-        real[id] = BigFraction.ZERO
-        MutableList(real.size) { column -> if (column == id) BigFraction.ONE else BigFraction.ZERO }
-    }
+    if (freeDimension != 1 || !funding.reserveAllocation(64L * real.size)) return null
+    val pivots = reduction.pivots.toSet()
+    val parameter = unresolved[unresolved.indices.single { it !in pivots }]
+    val preferred = real[parameter]
+    real[parameter] = BigFraction.ZERO
+    val slope = MutableList(real.size) { if (it == parameter) BigFraction.ONE else BigFraction.ZERO }
     for (index in reduction.rows.indices.reversed()) {
         if (control()) return null
         val row = reduction.rows[index]
@@ -127,28 +123,22 @@ internal fun repairCapacityCenterEqualities(
         var derivative = BigFraction.ZERO
         for (entry in 1 until row.index.size) {
             if (control()) return null
-            control.charge(8L)
+            control.charge(16L)
             val realId = unresolved[row.index[entry]]
             val coefficient = BigFraction.of(row.value[entry], BIG_ONE)
             rhs -= coefficient * real[realId]
-            if (slope != null) {
-                control.charge(8L)
-                derivative -= coefficient * slope[realId]
-            }
+            derivative -= coefficient * slope[realId]
         }
         val realId = unresolved[reduction.pivots[index]]
         val inverse = BigFraction.of(row.value[0], BIG_ONE).reciprocal()
         real[realId] = rhs * inverse
-        if (slope != null) slope[realId] = derivative * inverse
+        slope[realId] = derivative * inverse
     }
-    if (slope != null) {
-        val value = chooseCapacityCenterParameter(source, sample, real, slope, requireNotNull(preferred), control, observe)
-            ?: return null
-        for (index in real.indices) {
-            if (control()) return null
-            control.charge(4L)
-            real[index] += value * slope[index]
-        }
+    val value = chooseCapacityCenterParameter(source, sample, real, slope, preferred, control, observe) ?: return null
+    for (index in real.indices) {
+        if (control()) return null
+        control.charge(4L)
+        real[index] += value * slope[index]
     }
     val approx = DoubleArray(real.size) { real[it].toDouble() }
     if (control() || approx.any { !it.isFinite() }) return null

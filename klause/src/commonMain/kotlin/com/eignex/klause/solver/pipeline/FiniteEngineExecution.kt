@@ -618,12 +618,14 @@ private fun executePortfolio(
         probePolicy == InitialProbePolicy.ORDINARY && !deferLpProbes && !bufferedPublications
     ) request.seedAnchoredTour(callbacks) else null
     val incumbentReuse = request.executionOptions.reader().let { reader ->
+        val automatic = reader[ExecutionOption.automaticIncumbentReuse]
+        val explicitCompletion = reader[ExecutionOption.sourceIncumbentCompletion] != null
         FiniteIncumbentReuseControls(
             capacityBranchGuidance = reader[ExecutionOption.capacityBranchGuidance] == true,
             jointCapacityPoses = reader[ExecutionOption.jointCapacityPoses] == true,
             jointMixedResidual = reader[ExecutionOption.jointMixedResidual] == true,
-            automatic = reader[ExecutionOption.automaticIncumbentReuse] == true &&
-                reader[ExecutionOption.sourceIncumbentCompletion] == null,
+            automatic = automatic == true && !explicitCompletion,
+            exactCapacityClosure = automatic == null && !explicitCompletion,
         )
     }
     val executor = FinitePipeline.portfolioExecutor(
