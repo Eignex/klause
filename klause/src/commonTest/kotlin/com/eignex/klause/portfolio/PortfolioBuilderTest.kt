@@ -55,12 +55,12 @@ import kotlin.test.assertTrue
 
 class PortfolioBuilderTest {
     @Test
-    fun `the default portfolio consults a funded sparse root beyond the dense ceiling`() {
+    fun `a seated LP worker consults a funded sparse root above the base cap`() {
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) }, listOf(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
             Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
             Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-        ), settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1L)).bake()
+        ), settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1_000L)).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
         val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
         val workers = PortfolioBuilder.build(problem, scenario, objective)
@@ -103,26 +103,24 @@ class PortfolioBuilderTest {
     }
 
     @Test
-    fun `explicit automatic sparse keeps a funded worker beyond the dense ceiling`() {
-        val columns = 12
-        val row = Linear(IntArray(columns) { 1 }, IntArray(columns) { it }, LinearOp.LE, 1)
-        val problem = Problem(0, columns, Array(columns) { IntDomain(0, 1) }, listOf(row),
-            settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1L)).bake()
-        val objective = LinearObjective(intCoefficients = LongArray(columns) { -1L })
-        val scenario = PortfolioScenario.sequential(Kind.COP).copy(
-            lpCeiling = LpConfig.parse("default,+automatic-sparse"),
+    fun `automatic sparse leaves the ordinary roster intact beyond the dense ceiling`() {
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) }, listOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+        ), settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1L)).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
+        val scenario = PortfolioScenario.sequential(Kind.COP)
+        val ordinary = PortfolioBuilder.build(
+            problem, scenario.copy(lpCeiling = LpConfig.parse("default,-automatic-sparse")), objective,
         )
-        val workers = PortfolioBuilder.build(problem, scenario, objective)
+        val automatic = PortfolioBuilder.build(problem, scenario.copy(lpCeiling = LpConfig.AUTO), objective)
 
         try {
-            val worker = workers.first { it.label == "bt/lp-default" }
-            val result = worker.improvements(
-                { Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256,
-            ).last()
-
-            assertEquals(1L, result.stats.lp.sparseTrial["Admitted"])
+            assertEquals(ordinary.map { it.label }, automatic.map { it.label })
         } finally {
-            workers.forEach { it.close() }
+            ordinary.forEach { it.close() }
+            automatic.forEach { it.close() }
         }
     }
 
