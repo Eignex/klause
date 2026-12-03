@@ -583,6 +583,7 @@ class Portfolio(
             val arm = claim.arm
             val worker = workers[arm]
             claim.hadIncumbent = incumbent.current() != null
+            claim.proofSlice?.let { it.workAtStart = run.handles[arm]?.work }
             val opening = run.handles[arm] == null
             val armToken = segmentToken(worker, run.token, claim)
             val workerBound = {
@@ -883,9 +884,10 @@ class Portfolio(
         return if (reason == null) Verification.Accepted(Candidate(sample, value)) else Verification.Rejected(reason)
     }
 
-    private class ProofSliceCapture(val ordinal: Int, val startedMillis: Long, val workAtStart: Long?) {
+    private class ProofSliceCapture(val ordinal: Int, val startedMillis: Long) {
         val imports = mutableListOf<ClauseDrain>()
         var drainCount = 0
+        var workAtStart: Long? = null
         var workAtEnd: Long? = null
         var offeredMillis: Long? = null
         var repaidWork: Long? = null
@@ -1228,9 +1230,7 @@ class Portfolio(
                     val tracedMeter = if (slices != null && claim.arm == tracedProofArm && slices.size < 9 &&
                         claim.selectedPhase == PortfolioPhase.FEASIBILITY
                     ) {
-                        val capture = ProofSliceCapture(
-                            slices.size + 1, epoch.elapsedNow().inWholeMilliseconds, handles[claim.arm]?.work,
-                        )
+                        val capture = ProofSliceCapture(slices.size + 1, epoch.elapsedNow().inWholeMilliseconds)
                         claim.proofSlice = capture
                         workers[claim.arm].sharingMeter?.also { meter ->
                             meter.onClauseDrain = capture::recordDrain
