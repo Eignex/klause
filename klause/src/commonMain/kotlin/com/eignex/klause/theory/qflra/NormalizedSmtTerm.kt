@@ -28,11 +28,29 @@ internal fun normalizeSmtTerm(
     expression: Map<Int, BigFraction>,
     fixed: Map<Int, FixedSmtColumn> = emptyMap(),
 ): NormalizedSmtTerm {
+    val ordered = expression.entries.sortedBy { it.key }
+    return normalizeOrderedSmtTerm(ordered.size, fixed, { ordered[it].key }, { ordered[it].value })
+}
+
+internal fun normalizeSmtTerm(
+    columns: IntArray,
+    coefficients: List<BigFraction>,
+    fixed: Map<Int, FixedSmtColumn>,
+): NormalizedSmtTerm = normalizeOrderedSmtTerm(columns.size, fixed, { columns[it] }, { coefficients[it] })
+
+private inline fun normalizeOrderedSmtTerm(
+    size: Int,
+    fixed: Map<Int, FixedSmtColumn>,
+    columnAt: (Int) -> Int,
+    coefficientAt: (Int) -> BigFraction,
+): NormalizedSmtTerm {
     val residual = LinkedHashMap<Int, BigFraction>()
     val substitutions = ArrayList<SmtTermSubstitution>()
     var offset = BigFraction.ZERO
-    for ((column, coefficient) in expression.entries.sortedBy { it.key }) {
+    for (index in 0 until size) {
+        val coefficient = coefficientAt(index)
         if (coefficient.isZero) continue
+        val column = columnAt(index)
         val fixing = fixed[column]
         if (fixing == null) {
             residual[column] = coefficient

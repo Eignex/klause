@@ -194,7 +194,7 @@ internal class LiveQfLraSystem(
             if (preparationStop.pollStop()) return@apply
             getOrPut(keys.positive) {
                 preparationStop.charge(16L * (keys.positive.columns.size + 1L))
-                SmtTermSlot(intern(keys.positive.expression(), declaredFixed))
+                SmtTermSlot(intern(keys.positive, declaredFixed))
             }
         }
     }
@@ -211,7 +211,7 @@ internal class LiveQfLraSystem(
                     if (preparationStop.pollStop()) return@buildList
                     val interior = key.withMargin(marginColumn, true)
                     val slot = normalized.getOrPut(interior) {
-                        SmtTermSlot(intern(interior.expression(), declaredFixed))
+                        SmtTermSlot(intern(interior, declaredFixed))
                     }
                     interior.slot = slot
                     add(slot.term.coefficients)
@@ -486,7 +486,7 @@ internal class LiveQfLraSystem(
         val slot = if (fixed.isEmpty()) {
             key.slot ?: normalized[key] ?: return null
         } else {
-            SmtTermSlot(intern(key.expression(), declaredFixed + fixed))
+            SmtTermSlot(intern(key, declaredFixed + fixed))
         }
         val term = slot.term
         val column = slot.column.takeIf { it >= 0 } ?: term.coefficients.keys.singleOrNull()
@@ -583,10 +583,10 @@ internal class LiveQfLraSystem(
     ): LpPremisedBound? {
         val fixed = rootFixedColumns(key.columns)
         val slot = if (fixed.isEmpty()) {
-            key.slot ?: normalized.getOrPut(key) { SmtTermSlot(intern(key.expression(), declaredFixed)) }
+            key.slot ?: normalized.getOrPut(key) { SmtTermSlot(intern(key, declaredFixed)) }
                 .also { key.slot = it }
         } else {
-            SmtTermSlot(intern(key.expression(), declaredFixed + fixed))
+            SmtTermSlot(intern(key, declaredFixed + fixed))
         }
         val term = slot.term
         val column = slot.column.takeIf { it >= 0 }
@@ -650,8 +650,8 @@ internal class LiveQfLraSystem(
         }
     }
 
-    private fun intern(expression: Map<Int, BigFraction>, fixed: Map<Int, FixedSmtColumn>): NormalizedSmtTerm {
-        val term = normalizeSmtTerm(expression, fixed)
+    private fun intern(key: SmtTermKey, fixed: Map<Int, FixedSmtColumn>): NormalizedSmtTerm {
+        val term = key.normalize(fixed)
         return term.copy(coefficients = canonicalTerms.getOrPut(term.coefficients) { term.coefficients })
     }
 
@@ -757,13 +757,14 @@ private class SmtTermKey(val columns: IntArray, private val coefficients: List<B
     private var upperMargin: SmtTermKey? = null
     private var lowerMargin: SmtTermKey? = null
 
+    // The private margin follows every source column, so the extended key stays ordered.
     fun withMargin(column: Int, upper: Boolean): SmtTermKey = if (upper) {
-        upperMargin ?: of(expression() + (column to BigFraction.ONE)).also { upperMargin = it }
+        upperMargin ?: SmtTermKey(columns + column, coefficients + BigFraction.ONE).also { upperMargin = it }
     } else {
-        lowerMargin ?: of(expression() + (column to BigFraction.MINUS_ONE)).also { lowerMargin = it }
+        lowerMargin ?: SmtTermKey(columns + column, coefficients + BigFraction.MINUS_ONE).also { lowerMargin = it }
     }
 
-    fun expression(): Map<Int, BigFraction> = columns.indices.associate { columns[it] to coefficients[it] }
+    fun normalize(fixed: Map<Int, FixedSmtColumn>): NormalizedSmtTerm = normalizeSmtTerm(columns, coefficients, fixed)
 
     fun valueAt(point: List<BigFraction>, arithmetic: MixedPointArithmetic): BigFraction? {
         var negative = BigFraction.ZERO
