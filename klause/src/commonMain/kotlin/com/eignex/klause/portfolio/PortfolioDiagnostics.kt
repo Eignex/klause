@@ -68,6 +68,17 @@ sealed interface PortfolioEvent {
         val outcome: String,
     ) : PortfolioEvent
 
+    data class IntegerPublicationWork(
+        val worker: String,
+        val segment: Long,
+        val stage: String,
+        val objective: Double?,
+        val handleWork: Long,
+        val verificationCalls: Long,
+        val verificationNanos: Long,
+        val learning: Map<String, Long>,
+    ) : PortfolioEvent
+
     /** Physical lifecycle observation; separate from deterministic finite work traces. */
     data class Lifecycle(
         /** Stable slot. */

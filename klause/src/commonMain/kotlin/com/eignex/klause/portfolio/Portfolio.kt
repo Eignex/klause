@@ -499,6 +499,16 @@ class Portfolio(
         var terminalPublished = false
         var acceptedVersion = 0L
 
+        fun observeIntegerPublicationWork(claim: Claim, stage: String, objective: Double?) {
+            val observer = onProgress ?: return
+            if (claim.segment != 0L) return
+            val handle = run.handles[claim.arm] ?: return
+            val learning = handle.stats.search.learning.filterKeys { it.startsWith("learningInteger") }
+            if (learning.isEmpty()) return
+            observer(PortfolioEvent.IntegerPublicationWork(workers[claim.arm].label, claim.segment, stage,
+                objective, handle.work, claim.verificationWork, claim.checkingNanos, learning))
+        }
+
         // Install a strictly-improving incumbent and credit it to [claim]'s arm. Called under the run's lock, so the
         // check, the callback and the install are one step: concurrent lanes report improvements in the order they
         // installed and never report one a peer already beat.
@@ -508,6 +518,7 @@ class Portfolio(
             if (!incumbents.isImproving(candidate.objective)) return
             val worker = workers[claim.arm]
             if (incumbent.offer(r.sample, candidate.objective) !is Publication.Installed) return
+            if (before == null) observeIntegerPublicationWork(claim, "first-accepted", r.objective)
             claim.acceptedIncumbents++
             run.endFeasibilityCoverage()
             val cutoffChanged = if (finiteCutoffConsumers && before != null) {
@@ -565,6 +576,10 @@ class Portfolio(
             if (claim.fault != null) return
             val value = incumbents.valueOf(r) ?: return
             if (!incumbents.isImproving(value)) return
+            if (!claim.observedIntegerCandidate) {
+                claim.observedIntegerCandidate = true
+                observeIntegerPublicationWork(claim, "first-offered", r.objective)
+            }
             val waiting = pending[claim.arm]
             if (waiting == null || incumbents.improves(value, waiting.objective)) {
                 pending[claim.arm] = Candidate(r, value)
@@ -674,6 +689,7 @@ class Portfolio(
             if (failure is UnsoundnessException) claim.fault = failure.message
             (terminal as? MinimizeResult.WithSample)?.let { accept(claim, it) }
             check(claim)
+            observeIntegerPublicationWork(claim, "slice-end", terminal?.let { (it as? MinimizeResult.WithSample)?.objective })
             val bounded = handle as? GapBoundedSearch
             // Facts any arm learned after a gap prune reach its peers, so every proof is read below the least gap
             // floor of the run.
@@ -894,6 +910,7 @@ class Portfolio(
         var checkingNanos = 0L
         var closedProof = false
         var acceptedIncumbents = 0L
+        var observedIntegerCandidate = false
         var initializationNanos = 0L
         var initializationWork = 0L
         var selectedPhase = PortfolioPhase.FEASIBILITY
