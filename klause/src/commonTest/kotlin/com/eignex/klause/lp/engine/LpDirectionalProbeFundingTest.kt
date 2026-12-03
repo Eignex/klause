@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -12,6 +13,39 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpDirectionalProbeFundingTest {
+    @Test
+    fun `private directional bounds certify the corresponding child endpoints`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 1, cost = 1L)
+        builder.addVar(0, 2, cost = 2L)
+        builder.addRow(intArrayOf(0, 1), longArrayOf(-2, 2), Relation.GE, -1L)
+        builder.addRow(intArrayOf(0, 1), longArrayOf(2, 2), Relation.GE, 1L)
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val model = assertNotNull(state.ownerWorkingModel())
+        val allowance = 20_000L
+        val limits = ReconstructionLimits(maxAllocation = 100_000L)
+        RevisedSimplex(model).use { solver ->
+            val point = assertNotNull(solver.solve())
+            var work = 0L
+            var certificateWork = 0L
+            var certificateAllocation = 0L
+
+            val bounds = solver.directionalBounds(LpProbeSource(model, point.basis), intArrayOf(0),
+                longArrayOf(0), allowance, limits, ProductionLpCertificationPolicy, ExecutionControl.Never) {
+                work += it.work
+                certificateWork += it.certificateWork
+                certificateAllocation += it.certificateAllocation
+            }
+
+            val pair = assertNotNull(bounds).single()
+            assertEquals(BigFraction.ONE, pair.down.value)
+            assertEquals(BigFraction.ofLong(2L), pair.up.value)
+            assertTrue(certificateWork in 1L..work && work <= allowance)
+            assertTrue(certificateAllocation in 1L..limits.maxAllocation)
+            assertEquals(state, solver.solvedExactState)
+        }
+    }
+
     @Test
     fun `funded parent values reduce complete query work without changing values`() {
         for (rowScale in listOf(1L, 1_000_000L)) {

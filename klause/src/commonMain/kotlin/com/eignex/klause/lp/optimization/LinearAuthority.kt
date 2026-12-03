@@ -4,8 +4,11 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
+import com.eignex.klause.lp.engine.CertifiedLpBound
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.LpCertificationGrant
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.solver.Sample
@@ -45,6 +48,8 @@ internal data class LinearAuthorityResult(
     val callerAllocationDeclined: Boolean = false,
     val objectiveRelaxationSplit: Boolean = false,
 )
+
+internal class LinearCheckedSplit(val below: SourceEvidence, val above: SourceEvidence)
 
 internal class LinearAuthority(
     private val budget: SourceLpBudget,
@@ -99,6 +104,67 @@ internal class LinearAuthority(
     private var capturedQuery: LinearAuthorityQuery? = null
     private var capturedTemplate: LinearAuthorityTemplate? = null
     private var pointListener: ((LinearAuthorityQuery, List<BigFraction>) -> Unit)? = null
+
+    fun checkDirectionalBounds(
+        source: SourceProofContext, cuts: Boolean, candidate: Pair<SourceCoordinate, BigFraction>, allowance: Long,
+        cancellation: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+    ): LinearCheckedSplit? {
+        val parent = query?.takeIf { it.matches(source, cuts = cuts) } ?: return null
+        val funding = budget.funding ?: return null
+        val (coordinate, threshold) = candidate.floorSplit()
+        val column = parent.coordinates.indexOf(coordinate)
+        if (column < 0 || !threshold.num.fitsLong() || cancellation()) return null
+        val projectionWork = allowance / 8L
+        val certificateAllocation = (allowance - projectionWork) * 16L
+        val projectionAllocation = 512L + 192L * (parent.cited.size + parent.costs.size.toLong())
+        if (projectionAllocation + certificateAllocation >= funding.remainingAllocation) return null
+        val grant = LpCertificationGrant(allowance - projectionWork, certificateAllocation)
+        return lp.withDirectionalBounds(parent, column, threshold.num.toLongExact(), grant, cancellation, observe) {
+            bounds, packed, emitted, active ->
+            if (!funding.reserveAllocation(projectionAllocation)) return@withDirectionalBounds null
+            var work = parent.costs.size.toLong()
+            val stop = ExecutionControl {
+                if (active() || work >= projectionWork) true else {
+                    work++
+                    false
+                }
+            }
+            if (work >= projectionWork) return@withDirectionalBounds null
+            val target = parent.costs.map { it.negated() }
+            fun project(bound: CertifiedLpBound, upper: Boolean): SourceEvidence? {
+                if (stop()) return null
+                val endpoint = if (upper) threshold else threshold + BigFraction.ONE
+                val scope = source.scope.copy(condition = source.scope.condition.bound(coordinate, endpoint, upper))
+                val dual = bound.dualMultipliers ?: return null
+                if (dual.size > projectionWork - work) return null
+                work += dual.size
+                val expanded = emitted.sourceRowWeights(dual.map { it.negated() }, stop) ?: return null
+                val weights = packed.lift(expanded, target, stop, LinearAuthorityModel.SplitSide(column, upper))
+                    ?: return null
+                val terms = ArrayList<SourceDerivation.Combination.Term>()
+                for ((index, weight) in weights.withIndex()) {
+                    if (stop()) return null
+                    if (weight.isZero) continue
+                    val premise = if (index == parent.cited.size) SourceDerivation.Assumption(coordinate, upper)
+                        else parent.cited[index].second
+                    terms += SourceDerivation.Combination.Term(weight, premise)
+                }
+                val proof = LinearPinnedObjective(SourceDerivation.Combination(terms))
+                val evidence = SourceEvidence(scope, SourceClaim.Bound(bound.value * parent.sign), proof)
+                return evidence.takeIf {
+                    SourceEvidenceVerifier(parent.context.view(scope)).verify(it, stop) == SourceEvidenceCheck.Checked &&
+                        !stop()
+                }
+            }
+            try {
+                val below = project(bounds.down, true) ?: return@withDirectionalBounds null
+                val above = project(bounds.up, false) ?: return@withDirectionalBounds null
+                LinearCheckedSplit(below, above)
+            } finally {
+                budget.observe(boundCertification = work)
+            }
+        }
+    }
     private var pointPolicy: LinearAuthorityPointCuts? = null
     private var pointFamily: LinearAuthorityTemplate? = null
     private var pointFallback: LinearAuthorityTemplate? = null
