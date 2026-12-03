@@ -12,7 +12,10 @@ import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceInequality
+import com.eignex.klause.solver.evidence.SourceObjective
+import com.eignex.klause.solver.evidence.SourcePremise
 import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.LongHashSet
@@ -58,6 +61,67 @@ internal class JointMixedResidual private constructor(
         return Sample(BooleanArray(0), LongArray(columns) { (bits ushr it) and 1L },
             DoubleArray(reals) { values[it].toDouble() },
             exactReals = values.map(BigFraction::ofLong)) to BigFraction.ofLong(bound)
+    }
+
+    private fun optimizeProjection(
+        origin: SourceScope, center: Long, movable: List<Int>, cutoff: Long, operationLimit: Int,
+        funding: SourceLpFunding, stop: ExecutionControl, onPoint: (Long, Long) -> Unit,
+    ): LinearInvocationResult? {
+        val entries = 2L * rows.size * (movable.size + 1L) + 2L * movable.size + 2L
+        val construction = 64L + 16L * entries
+        if (stop() || funding.availableWork <= construction || !funding.reserveAllocation(512L + 144L * entries)) {
+            return null
+        }
+        funding.charge(construction)
+        val cap = real(0)
+        val coordinates = movable.indices.map(::integer)
+        val positive = BigFraction.ONE
+        val negative = BigFraction.MINUS_ONE
+        val zero = BigFraction.ZERO
+        val upper = BigFraction.ofLong(cutoff - 1L)
+        val premises = linkedMapOf<String, SourcePremise>()
+        fun add(id: String, terms: Map<SourceCoordinate, BigFraction>, rhs: BigFraction) {
+            premises[id] = SourcePremise(SourceInequality(terms, rhs))
+        }
+        for ((i, coordinate) in coordinates.withIndex()) {
+            add("binary/$i/lower", mapOf(coordinate to negative), zero)
+            add("binary/$i/upper", mapOf(coordinate to positive), positive)
+        }
+        add("cap/lower", mapOf(cap to negative), zero)
+        add("cap/upper", mapOf(cap to positive), upper)
+        val fixedCenter = movable.fold(center) { mask, id -> mask and (1L shl id).inv() }
+        val rhs = residuals(fixedCenter)
+        for ((index, row) in rows.withIndex()) {
+            if (stop()) return null
+            val terms = linkedMapOf(cap to negative)
+            val opposite = linkedMapOf(cap to negative)
+            for ((i, id) in movable.withIndex()) {
+                val value = row.weights[id]
+                if (value == 0L) continue
+                terms[coordinates[i]] = BigFraction.ofLong(value)
+                opposite[coordinates[i]] = BigFraction.ofLong(-value)
+            }
+            add("residual/$index/upper", terms, BigFraction.ofLong(rhs[index]))
+            add("residual/$index/lower", opposite, BigFraction.ofLong(-rhs[index]))
+        }
+        val revision = origin.revision.copy(identity = "${origin.revision.identity}/mixed-projection")
+        val scope = SourceScope(revision, objective = SourceObjective("residual-cap", ObjectiveSense.MINIMIZE))
+        val reduced = SourceProofContext(scope, (coordinates + cap).toSet(), premises, mapOf(cap to positive))
+        val limits = TheoryParams(cancellation = stop, sourceLpOperations = operationLimit)
+        return LinearAuthorityInvocation(reduced, limits, funding = funding,
+            boundOrdered = true, useSourceGap = false).use { invocation ->
+            invocation.run { point, _ ->
+                if (stop()) return@run
+                var bits = fixedCenter
+                for ((i, id) in movable.withIndex()) {
+                    if (point.exactIntValue(i) == BIG_ONE) bits = bits or (1L shl id)
+                }
+                val cost = 1L + rows.size.toLong() * (columns + 2L)
+                if (funding.availableWork <= cost) return@run
+                funding.charge(cost)
+                onPoint(bits xor center, residuals(bits).maxOf(::abs))
+            }
+        }
     }
 
     private fun searchFrontier(
@@ -251,7 +315,8 @@ internal class JointMixedResidual private constructor(
         fun compare(source: SourceProofContext, center: Sample, pins: IntArray, cutoff: BigFraction,
             work: Long, allocation: Long, operations: Int, wallNs: Long, ranked: Boolean,
             chainWider: Boolean?, frontierPasses: Int,
-            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): JointRankedReplay {
+            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
+            projected: Boolean = false): JointRankedReplay {
             val elapsed = TimeSource.Monotonic.markNow()
             val wall = ExecutionControl.after(wallNs.nanoseconds)
             val funding = SourceLpFunding(work, allocation)
@@ -310,6 +375,7 @@ internal class JointMixedResidual private constructor(
             var chainStop = "not-requested"
             var frontierWork = 0L
             var completedFrontiers = 0
+            var lpOperations = 0L
             val passes = linkedMapOf<String, String>()
             if (checkedCenter && model != null) {
                 val movable = (0 until columns).filter { pinBits and (1L shl it) == 0L }
@@ -368,7 +434,19 @@ internal class JointMixedResidual private constructor(
                     if (!ranked && value < cutoffLong) check(mask, value)
                     return ranked || witness == null
                 }
-                if (frontierPasses > 0) {
+                if (projected) {
+                    val before = funding.spent
+                    val result = model.optimizeProjection(scoped.scope, bits, movable, cutoffLong, operations, funding, stop) { mask, estimate ->
+                        visited++
+                        if (estimate < requireNotNull(whole(target)) && check(mask, estimate)) {
+                            target = requireNotNull(checkedValue)
+                            best = estimate
+                        }
+                    }
+                    chainStop = result?.reason?.toString() ?: "projection-unavailable"
+                    lpOperations = result?.stats?.smt?.sourceLp?.operations ?: 0L
+                    proposalsWork = funding.spent - before - recourseWork
+                } else if (frontierPasses > 0) {
                     require(frontierPasses <= 2)
                     val before = funding.spent
                     for (pass in 0 until frontierPasses) {
@@ -449,7 +527,8 @@ internal class JointMixedResidual private constructor(
                 "projectionVerified" to (model != null).toString(), "checkedCenter" to checkedCenter.toString(),
                 "mixedRows" to (model?.rows?.size ?: 0).toString(), "pins" to pins.size.toString(),
                 "workLimit" to work.toString(), "allocationLimit" to allocation.toString(),
-                "operationLimit" to operations.toString(), "wallLimitNs" to wallNs.toString(), "lpOperations" to "0",
+                "operationLimit" to operations.toString(), "wallLimitNs" to wallNs.toString(),
+                "lpOperations" to lpOperations.toString(),
                 "projectionWork" to projectionWork.toString(), "centerCheckWork" to centerWork.toString(),
                 "proposalWork" to proposalsWork.toString(), "recourseWork" to recourseWork.toString(),
                 "recourseAllocation" to recourseBytes.toString(), "totalWork" to funding.spent.toString(),

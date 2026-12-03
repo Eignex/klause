@@ -38,6 +38,12 @@ internal class JointMixedReplaySource(
         frontierPasses: Int): JointRankedReplay =
         JointMixedResidual.compare(source, frozenCenter, pins, frozenCutoff, work, allocation, operations,
             wallNs, ranked, chainWider, frontierPasses, originalCheck)
+
+    fun compareProjected(frozenCenter: Sample, pins: IntArray, frozenCutoff: BigFraction, work: Long,
+        allocation: Long, operations: Int, wallNs: Long, projected: Boolean): JointRankedReplay =
+        JointMixedResidual.compare(source, frozenCenter, pins, frozenCutoff, work, allocation, operations,
+            wallNs, ranked = true, chainWider = null, frontierPasses = 2, originalCheck = originalCheck,
+            projected = projected)
 }
 
 internal class JointRankedOpening(
