@@ -256,7 +256,7 @@ class LpHintsTest {
     }
 
     @Test
-    fun `automatic variable advice requires separated geometric gain ranges`() {
+    fun `automatic variable advice improves the deferred gain while both first children stay below cutoff`() {
         val builder = LpBuilder()
         repeat(2) { builder.addVar(0, 10, cost = 1L) }
         val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
@@ -264,7 +264,7 @@ class LpHintsTest {
             booleanArrayOf(false, false), 0L, intArrayOf(0, 1), IntArray(0))
         val baseline = VarRef.IntVar(0)
         val proposal = VarRef.IntVar(1)
-        val hints = LpHints(2, 0, directionalGains = true, separatedVariableGainsOnly = true)
+        val hints = LpHints(2, 0, directionalGains = true, automaticVariableOrder = true)
         repeat(2) { sample ->
             for (variable in listOf(baseline, proposal)) {
                 hints.beginNode(0, 100.0)
@@ -279,18 +279,24 @@ class LpHintsTest {
                     val child = doubleArrayOf(2.25, 3.25)
                     child[variable.varId] = if (up) split + 1.0 else split.toDouble()
                     hints.record(relaxation, child, DoubleArray(0))
-                    val gain = if (variable == baseline) 2.0 + sample else 2.8
+                    val gain = when {
+                        variable == baseline -> 2.0 + sample
+                        up -> 2.8125
+                        else -> 8.0
+                    }
                     hints.recordObjective(relaxation, 10.0 + gain)
                 }
             }
         }
 
-        for ((point, expected) in listOf(3.25 to baseline, 3.5 to proposal)) {
+        val cases = listOf(Triple(3.25, 10.0, baseline), Triple(3.125, 10.0, proposal),
+            Triple(3.125, 96.0, baseline))
+        for ((point, objective, expected) in cases) {
             hints.beginNode(0, 100.0)
             hints.record(relaxation, doubleArrayOf(2.25, point), DoubleArray(0))
-            hints.recordObjective(relaxation, 10.0)
+            hints.recordObjective(relaxation, objective)
 
-            assertEquals(expected, hints.pickVariable(baseline, 1e-9, { true }, { false }))
+            assertEquals(expected, hints.pickVariable(baseline, 1e-9, { true }, { false }, downFirst = { _, _ -> true }))
         }
     }
 
