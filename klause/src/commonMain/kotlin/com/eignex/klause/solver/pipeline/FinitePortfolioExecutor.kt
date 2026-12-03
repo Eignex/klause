@@ -142,6 +142,7 @@ internal fun FinitePipeline.portfolioExecutor(
             adaptiveRepair = adaptiveCompanionRepair, onJointRepair = onJointRepair,
             capacityBranchGuidance = incumbentReuse.capacityBranchGuidance,
             frontierProofLearning = numericalCompanions?.frontierProofLearning ?: SourceProofLearning.Automatic,
+            frontierBranching = numericalCompanions?.frontierBranching ?: SourceReliabilityBranching.Automatic,
             jointCapacityPoses = incumbentReuse.jointCapacityPoses,
             jointMixedResidual = incumbentReuse.jointMixedResidual),
         cancellation, onEvent)
