@@ -34,6 +34,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
+import com.eignex.klause.lp.engine.observeColdPointProjection
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
@@ -95,6 +96,7 @@ import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.toLongExact
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 /** An exact integer/rational witness for an open QF_LIRA or QF_LIA model. */
@@ -221,6 +223,7 @@ class ExactLiraSearchComponent internal constructor(
     private var outcome: ComponentCheck? = null
     private var unconsumedLpPoint: List<BigFraction>? = null
     private var retainedLpPoint: List<BigFraction>? = null
+    private var coldPointProjectionObserved = false
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
     private var sourceCheckedPoint: List<BigFraction>? = null
@@ -1720,8 +1723,23 @@ class ExactLiraSearchComponent internal constructor(
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
+        val root = if (!coldPointProjectionObserved && completeTraversalObserved && smtStats != null &&
+            context.decisionLevel == 0 && model.numIntVars == 0 && system.usesStrictMargin &&
+            solveContext.certificationPolicy === ProductionLpCertificationPolicy
+        ) lp.state?.takeUnless { it.conflict != null } else null
+        val started = root?.let { TimeSource.Monotonic.markNow() }
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
             solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
+        }
+        if (root != null && started != null) {
+            coldPointProjectionObserved = true
+            observeCompleteStage("COLD_POINT_ORDINARY_NS", started.elapsedNow().inWholeNanoseconds)
+            observeCompleteStage("COLD_POINT_ORDINARY_WORK", lp.lastMetrics.workOps)
+            observeCompleteStage("COLD_POINT_ORDINARY_PIVOTS", lp.lastMetrics.pivots.toLong())
+            val stop = ExecutionControl { operationStop() } or ExecutionControl.after(750.milliseconds)
+            observeColdPointProjection(root.model, lp.lastMetrics.workOps, system::hasPositiveMargin, stop) { key, count ->
+                observeCompleteStage("COLD_POINT_$key", count)
+            }
         }
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
