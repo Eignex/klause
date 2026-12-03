@@ -4,6 +4,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.withLinearAuthority
+import com.eignex.klause.lp.optimization.withRationalWitnessAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -60,9 +61,143 @@ internal class JointMixedResidual private constructor(
             exactReals = values.map(BigFraction::ofLong)) to BigFraction.ofLong(bound)
     }
 
+    class ReceivingSearch(
+        private val model: JointMixedResidual,
+        private val scope: SourceProofContext,
+        private val center: Sample,
+        private val bits: Long,
+        private val cutoff: BigFraction,
+        private val threshold: Long,
+        private val movable: IntArray,
+        private val origin: LongArray,
+        private val rowOrder: List<Int>,
+        private val budget: SourceLpBudget,
+    ) {
+        private val funding = checkNotNull(budget.funding)
+        private val positions = IntArray(4)
+        private val verifier = SourceEvidenceVerifier(scope.withRationalWitnessAuthority())
+        private var radius = 1
+        private var checkedCenter = false
+        private var candidate = 0L
+        private var estimate = 0L
+        var visited = 0L
+            private set
+        var done = false
+            private set
+
+        private fun next() {
+            for (i in radius - 1 downTo 0) {
+                if (positions[i] < movable.size - radius + i) {
+                    positions[i]++
+                    for (j in i + 1 until radius) positions[j] = positions[j - 1] + 1
+                    return
+                }
+            }
+            radius++
+            if (radius <= minOf(4, movable.size)) for (i in 0 until radius) positions[i] = i
+        }
+
+        fun advance(cancellation: ExecutionControl,
+            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): Result? {
+            val stop = metered(budget, cancellation)
+            fun verifies(sample: Sample, value: BigFraction): Boolean {
+                val witness = SourceEvidence(scope.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
+                return verifier.verify(witness, stop) == SourceEvidenceCheck.Checked &&
+                    originalCheck(sample, value, stop) && !stop()
+            }
+            if (!checkedCenter && !stop()) {
+                checkedCenter = verifies(center, cutoff)
+                if (!checkedCenter && !stop()) done = true
+            }
+            while (checkedCenter && !done && !stop()) {
+                if (candidate != 0L) {
+                    val price = 1L + model.rows.size.toLong() * (2L + model.columns) + model.reals
+                    val bytes = 256L + 64L * (model.columns + model.reals)
+                    if (funding.availableWork <= price || !funding.reserveAllocation(bytes)) return null
+                    budget.observe(preparation = price)
+                    val (sample, value) = model.witness(bits xor candidate)
+                    val accepted = value == BigFraction.ofLong(estimate) && value < cutoff && verifies(sample, value)
+                    if (stop()) return null
+                    candidate = 0L
+                    if (accepted) {
+                        done = true
+                        return Result("Checked", visited, sample, value)
+                    }
+                }
+                if (radius > minOf(4, movable.size)) {
+                    done = true
+                    return null
+                }
+                val rowCost = 2L + 2L * radius
+                val poseCost = 2L + 2L * radius
+                if (funding.availableWork <= poseCost + rowCost * rowOrder.size) return null
+                var mask = 0L
+                for (i in 0 until radius) mask = mask or (1L shl movable[positions[i]])
+                var value = 0L
+                var scored = 0
+                for (row in rowOrder) {
+                    var activity = origin[row]
+                    val weights = model.rows[row].weights
+                    for (i in 0 until radius) {
+                        val id = movable[positions[i]]
+                        activity += if (bits and (1L shl id) == 0L) -weights[id] else weights[id]
+                    }
+                    value = maxOf(value, abs(activity))
+                    scored++
+                    if (value >= threshold) break
+                }
+                budget.observe(preparation = poseCost + rowCost * scored)
+                visited++
+                if (value < threshold) {
+                    candidate = mask
+                    estimate = value
+                }
+                next()
+            }
+            return null
+        }
+    }
+
     companion object {
         private fun real(id: Int) = SourceCoordinate(SourceCoordinate.Kind.Real, id)
         private fun integer(id: Int) = SourceCoordinate(SourceCoordinate.Kind.Integer, id)
+
+        private fun metered(budget: SourceLpBudget, cancellation: ExecutionControl) = object : ExecutionControl() {
+            override fun isCancelled() = cancellation() || budget.funding?.paused == true
+            override fun deadline() = cancellation.deadline()
+            override val accounting = WorkMeter { units -> budget.observe(boundCertification = units) }
+        }
+
+        fun startReceiving(source: SourceProofContext, condition: ExactNeighborhoodCondition, center: Sample,
+            cutoff: BigFraction, budget: SourceLpBudget, cancellation: ExecutionControl): ReceivingSearch? {
+            val threshold = whole(cutoff) ?: return null
+            if (condition.bools.isNotEmpty() || condition.lower != condition.upper) return null
+            val stop = metered(budget, cancellation)
+            val funding = checkNotNull(budget.funding)
+            val model = prepare(source, center, budget, stop) ?: return null
+            val work = 1L + 16L * condition.lower.size + model.rows.size.toLong() *
+                (2L + model.columns + model.rows.size)
+            val bytes = 1280L + 192L * condition.lower.size + 32L * (model.columns + model.rows.size)
+            if (stop() || funding.availableWork <= work || !funding.reserveAllocation(bytes)) return null
+            budget.observe(preparation = work)
+            var bits = 0L
+            for (id in 0 until model.columns) when (center.exactIntValue(id)) {
+                BIG_ONE -> bits = bits or (1L shl id)
+                BigFraction.ZERO.num -> Unit
+                else -> return null
+            }
+            val pins = linkedMapOf<SourceCoordinate, BigFraction>()
+            for ((id, value) in condition.lower) {
+                if (id !in 0 until model.columns || value != BigFraction.ofLong((bits ushr id) and 1L)) return null
+                pins[integer(id)] = value
+            }
+            val movable = (0 until model.columns).filter { it !in condition.lower }.toIntArray()
+            val origin = model.residuals(bits)
+            if (movable.isEmpty() || origin.maxOf(::abs) != threshold || stop()) return null
+            val order = model.rows.indices.sortedByDescending { abs(origin[it]) }
+            val scoped = source.atScope(source.scope.copy(condition = source.scope.condition.copy(lower = pins, upper = pins)))
+            return ReceivingSearch(model, scoped, center, bits, cutoff, threshold, movable, origin, order, budget)
+        }
 
         fun hasRequiredShape(source: SourceProofContext, center: Sample): Boolean {
             val columns = center.numIntVars

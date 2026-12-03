@@ -94,6 +94,7 @@ internal class LinearAuthorityInvocation(
         override val admission get() = admissionFrom(currentStop)
     }
     private var sliceEnd: ComparableTimeMark? = null
+    val receivingSliceDeadline: ComparableTimeMark? get() = sliceEnd
     private var endWork = Long.MAX_VALUE
     private var startWork = 0L
     private var callback: (Sample, BigFraction) -> Unit = { _, _ -> }

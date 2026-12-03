@@ -51,6 +51,12 @@ class LinearAuthoritySemantics(private val source: SourceProofContext) : SourceS
             else source.semanticsChecker?.witness(sample, scope, cancellation) ?: checked
         }
 
+    internal fun rationalWitness(sample: Sample, scope: SourceScope, cancellation: ExecutionControl): SourceEvidenceCheck =
+        exact.rationalWitness(sample, scope, cancellation).let { checked ->
+            if (checked != SourceEvidenceCheck.Checked) checked
+            else source.semanticsChecker?.witness(sample, scope, cancellation) ?: checked
+        }
+
     override fun objectiveEquals(
         sample: Sample, value: SourceValue, scope: SourceScope, cancellation: ExecutionControl,
     ): SourceEvidenceCheck = if (source.affineObjectiveAvailable) {
@@ -143,6 +149,14 @@ class LinearAuthoritySemantics(private val source: SourceProofContext) : SourceS
  */
 fun SourceProofContext.withLinearAuthority(): SourceProofContext =
     view(checker = LinearAggregateAuthoritySemantics(LinearAuthoritySemantics(this)))
+
+internal fun SourceProofContext.withRationalWitnessAuthority(): SourceProofContext {
+    val authority = LinearAuthoritySemantics(this)
+    return view(checker = LinearAggregateAuthoritySemantics(object : SourceSemanticsChecker by authority {
+        override fun witness(sample: Sample, scope: SourceScope, cancellation: ExecutionControl): SourceEvidenceCheck =
+            authority.rationalWitness(sample, scope, cancellation)
+    }))
+}
 
 private class LinearAggregateAuthoritySemantics(delegate: SourceSemanticsChecker) :
     SourceSemanticsChecker by delegate, SourceIntegerAggregateSemantics
