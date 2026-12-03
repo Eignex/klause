@@ -23,6 +23,7 @@ internal class LpScopedSolver(
     private val componentAdmission: LpComponentAdmission? = null,
     private val monolithicPreparationWork: Long? = null,
     private var preparationAllocationLimit: Long = Long.MAX_VALUE,
+    private val structuralPreparationAllowance: (() -> Long?)? = null,
 ) : AutoCloseable {
     private val queryOwner = context.onQuery?.let { Any() }
     private var querySequence = 0L
@@ -791,10 +792,12 @@ internal class LpScopedSolver(
         append: Boolean,
         compaction: LpLayoutRemap? = null,
     ): Boolean {
-        val preparationGrant = if (preparationWorkLimit == Long.MAX_VALUE) null
+        val liveGrant = structuralPreparationAllowance?.invoke()?.coerceAtLeast(0L)
+        val ownedGrant = if (preparationWorkLimit == Long.MAX_VALUE) Long.MAX_VALUE
         else (preparationWorkLimit - preparationWork).coerceAtLeast(0L)
-        if (preparationGrant != null && preparationGrant == 0L) return false
-        if (preparationGrant == null && !next.state.canProjectWorkingModel(token)) {
+        val preparationGrant = minOf(liveGrant ?: Long.MAX_VALUE, ownedGrant)
+        if (preparationGrant == 0L) return false
+        if (preparationGrant == Long.MAX_VALUE && !next.state.canProjectWorkingModel(token)) {
             if (token()) return false
             retireNumerical()
             if (token()) return false
@@ -831,7 +834,14 @@ internal class LpScopedSolver(
         } else null
         val expected = if (compaction != null) {
             // Seat the disappearing logicals in an isolated old-size owner before deleting their slots.
-            val staging = prepared(state, token) ?: return false
+            val beforeStaging = preparationWork
+            val staging = prepared(state, token, workBudget = replacementWorkLimit,
+                ordinaryBudget = ordinaryWorkLimit) ?: return false
+            if (liveGrant != null) {
+                val remaining = (liveGrant - (preparationWork - beforeStaging)).coerceAtLeast(0L)
+                replacementWorkLimit = minOf(replacementWorkLimit, remaining)
+                ordinaryWorkLimit = minOf(ordinaryWorkLimit, remaining)
+            }
             var failure: Throwable? = null
             try {
                 staging.second.basicVars.map { compaction.column(it) }.filter { it >= 0 }.toIntArray()

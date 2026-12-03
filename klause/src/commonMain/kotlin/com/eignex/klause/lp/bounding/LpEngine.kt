@@ -1673,6 +1673,7 @@ internal class LpEngine(
             nodeQueryWorkBudget() ?: nodeWorkBudget().takeIf { separateNodePreparation }
         },
         onPreparation = if (separateNodePreparation) ::observeNodePreparation else null,
+        structuralPreparationAllowance = if (scopedSearch) ::scopedNodeAllowance else null,
         continuationAllowance = {
             if (sparseRootWork) retainedRootCumulativeWork() else
                 lpEffortGovernor.remainingWork()?.takeIf { rootQueryPolicy == LpRootQueryPolicy.CHECKPOINTED_WORK }

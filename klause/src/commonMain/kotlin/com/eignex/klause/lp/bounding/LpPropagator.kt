@@ -103,6 +103,7 @@ internal class LpPropagator(
     private val continuationAllowance: () -> Long? = { null },
     private val emptyScopeCharge: (componentOwner: Any?, width: Long) -> Long = { _, width -> width },
     private val onOwnerReleased: () -> Unit = {},
+    private val structuralPreparationAllowance: (() -> Long?)? = null,
 ) : SearchComponent,
     SearchBrancher,
     SearchBranchProposal,
@@ -245,6 +246,7 @@ internal class LpPropagator(
             componentSplit = profile.componentSplit,
             componentAdmission = profile.componentAdmission,
             monolithicPreparationWork = profile.monolithicPreparationWork,
+            structuralPreparationAllowance = structuralPreparationAllowance,
         )
     }
 

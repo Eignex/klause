@@ -669,6 +669,33 @@ class LpPropagatorTest {
     }
 
     @Test
+    fun `a carried component owner honors a smaller preparation grant for a cut edit`() {
+        val problem = Problem(0, 4, Array(4) { IntDomain(0, 5) }, listOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
+        ))
+        val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = LongArray(4) { 1L }))
+            .build(PropagationSession(problem))
+        val cuts = LpRetainedCuts()
+        var allowance = 100_000L
+        LpPropagator(object : LpSearchPolicy {},
+            effort = { LpEffortProfile(work = 100_000L, componentSplit = true) },
+            structuralPreparationAllowance = { allowance },
+        ).use { lp ->
+            assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
+            assertTrue(lp.prepare(ExecutionControl.Never, allowance))
+            assertNotNull(lp.componentOwnerIdentity)
+            val before = assertNotNull(lp.state)
+            val edit = assertNotNull(cuts.prepare(before, base,
+                listOf(Cut(intArrayOf(base.intColOf[0]), longArrayOf(1L), Relation.GE, 2L, global = true))))
+            allowance = 1L
+
+            assertFalse(lp.editCuts(edit))
+            assertSame(before, lp.state)
+        }
+    }
+
+    @Test
     fun `source edits should assert live bounds before numerical preparation and retain rollback`() {
         val problem = Problem(
             1,

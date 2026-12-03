@@ -571,8 +571,8 @@ ordinary credit recovers. The root, intervening work and ordinary routes charge
 the shared ledger. Work charged to the startup bucket for an initially
 overdrawn root without a basis also counts against the ordinary ledger.
 All queries charge the containing LP allowance. A private repair grant also
-bounds retained preparation and the next numerical query so LP leaves work for
-repair traversal.
+bounds structural replacement, retained preparation and the next numerical
+query so LP leaves work for repair traversal.
 An automatic fixed-layout owner can defer another root solve after completing an
 optimal query that did not prune. Both cutoffs, the exact root layout and
 assertions and the incumbent phase must agree. Before the first incumbent, a
