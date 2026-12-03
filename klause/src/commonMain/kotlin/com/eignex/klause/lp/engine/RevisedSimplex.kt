@@ -94,6 +94,7 @@ internal class RevisedSimplex(
     LpDirectionalValueSolver {
     private var activeSolve: LpSolveCursor<FloatLpResult?>? = null
     private var solveStarted = false
+    private var observedPreparedCrash = false
     override val currentWork: Long get() = work.ops
     internal val lastDevexWeightCorrections: Int get() = observations.lastDevexWeightCorrections
     internal val lastHarrisMinistepSelections: Int get() = observations.lastHarrisMinistepSelections
@@ -1187,6 +1188,16 @@ internal class RevisedSimplex(
                 null
             } else {
                 basisLifecycle.kept = true
+                if (warm == null && !observedPreparedCrash && numerical.objectiveCostColumn() in 0 until n) {
+                    observedPreparedCrash = true
+                    val started = TimeSource.Monotonic.markNow()
+                    val attempt = triangularCrashBasis(model, token, workLimit = 100_000L)
+                    val sample = attempt.metrics
+                    println("LP_PREPARED_CRASH rows=$m columns=$n candidates=${sample.candidates} " +
+                        "selected=${sample.selected} passes=${sample.passes} work=${sample.workOps} " +
+                        "decline=${sample.decline ?: "NONE"} accepted=${attempt.basis != null} " +
+                        "elapsedNs=${started.elapsedNow().inWholeNanoseconds}")
+                }
                 Basis(basicVar.copyOf(), status.copyOf(), captureEligible = false)
             }
         } catch (primary: BasisArithmeticException) {
