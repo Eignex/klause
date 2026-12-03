@@ -201,7 +201,7 @@ retirement and engine closure release the pending buffers.
 
 Numerical frontier traversal orders alternatives by inherited checked objective
 bounds, visiting unbounded alternatives first. It keeps both children of every
-split, including unresolved leaves. A scoped complementary probe can preserve
+split, including unresolved leaves. A checked branching recommendation can preserve
 the selected parent's scheduling rank for the first child. The other child uses
 the ordinary rank. Improved checked incumbents reawaken those
 leaves for dominance closure. An ancestor bound can close a queued child without

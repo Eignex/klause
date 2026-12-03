@@ -307,7 +307,8 @@ internal class LinearAuthorityTraversal(
 
     fun preferCheckedSplitContinuation(): Boolean {
         val split = current.split as? CoverageSplit.Integer ?: return false
-        if (!split.reliabilityScopedProbeAdvice || split.reliabilityAdviceApplied == null) return false
+        if (split.reliabilityAdviceApplied == null ||
+            (reliabilityCheckedPairs && !split.reliabilityScopedProbeAdvice)) return false
         traceScopedBranch("PreferredParentRank", split.coordinate)
         return true
     }
