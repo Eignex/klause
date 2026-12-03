@@ -76,6 +76,8 @@ internal class SharingMeter {
         exported[channel.ordinal] += count.toLong()
     }
 
+    internal fun clauseExports(): Long = exported[SharingChannel.Clauses.ordinal]
+
     fun imported(channel: SharingChannel, count: Int, cursor: Long = 0L) {
         imported[channel.ordinal] += count.toLong()
         onImport?.invoke(channel, cursor, count)

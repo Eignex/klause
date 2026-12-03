@@ -167,6 +167,25 @@ sealed interface PortfolioEvent {
     ) : PortfolioEvent
 }
 
+internal data class EarlyClaim(
+    val segment: Long,
+    val worker: String,
+    val selection: String,
+    val offeredWork: Long,
+    val nextWork: Long,
+    val work: Long,
+    val charge: Long,
+    val wallNanos: Long,
+    val clauseExports: Long,
+) : PortfolioEvent
+
+internal data class EarlyCoverage(
+    val segment: Long,
+    val worker: String,
+    val leastElapsedNanos: Double,
+    val floorNanos: Double,
+) : PortfolioEvent
+
 /** Observed SAT-optimized feasibility slice with its grant and ordered clause imports. */
 internal data class ProofSlice(
     /** One-based slice number for this proof worker. */

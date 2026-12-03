@@ -9,6 +9,8 @@ import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.ArmFault
+import com.eignex.klause.portfolio.EarlyClaim
+import com.eignex.klause.portfolio.EarlyCoverage
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioBuilder
@@ -184,7 +186,9 @@ internal fun FinitePipeline.portfolioExecutor(
             includeRestartingProof = includeRestartingProof,
             booleanProofTasks = booleanProofTasks,
             onProgress = if (scenario.reportPortfolioProgress) { event ->
-                if (event is ProofSlice) onEvent?.invoke("portfolio", SearchEvent.PortfolioDiagnostic(event))
+                if (event is ProofSlice || event is EarlyClaim || event is EarlyCoverage) {
+                    onEvent?.invoke("portfolio", SearchEvent.PortfolioDiagnostic(event))
+                }
             } else null,
             diagnostics = scenario.diagnosticWorkLimit?.let { limit ->
                 PortfolioDiagnostics(limit, scenario.seed) { event ->

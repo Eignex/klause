@@ -900,6 +900,11 @@ class Portfolio(
         }
     }
 
+    private class EarlyClaimCapture(val selection: String, val previousExports: Long) {
+        var work = 0L
+        var charge = 0L
+    }
+
     // A whole segment is the arm's share of the entire solve, run on a lane of its own until the run ends.
     private class Claim(
         val arm: Int,
@@ -926,6 +931,7 @@ class Portfolio(
         var initializationWork = 0L
         var selectedPhase = PortfolioPhase.FEASIBILITY
         var proofSlice: ProofSliceCapture? = null
+        var earlyCapture: EarlyClaimCapture? = null
 
         fun verified(verdict: Verification<*, *>?) {
             if (verdict != null && verificationWork < Long.MAX_VALUE) verificationWork++
@@ -969,6 +975,8 @@ class Portfolio(
                 workers.indexOfFirst { it.label == "bt/satOptimized" }
             } else -1
         private val proofSlices = if (tracedProofArm >= 0) ArrayList<ProofSlice>(4) else null
+        private val earlyClaims = if (tracedProofArm >= 0) ArrayList<EarlyClaim>(9) else null
+        private val coverageSamples = if (earlyClaims != null) ArrayList<EarlyCoverage>(3) else null
         private val scopedReward = if (rewardPolicy is SourceRateReward)
             rewardPolicy.fresh(workers.map { it.family }) else rewardPolicy
         val pricesAcceptedGains: Boolean get() = scopedReward is SourceRateReward
@@ -1209,6 +1217,8 @@ class Portfolio(
                 diagnostics?.onEvent?.invoke(finished)
                 onProgress?.invoke(finished)
                 proofSlices?.forEach { onProgress?.invoke(it) }
+                earlyClaims?.forEach { onProgress?.invoke(it) }
+                coverageSamples?.forEach { onProgress?.invoke(it) }
             }
             if (failure != null) {
                 notification.exceptionOrNull()?.takeUnless { it === failure }?.let(failure::addSuppressed)
@@ -1245,6 +1255,14 @@ class Portfolio(
                             busy[claim.arm] = false
                             activeSince[claim.arm] = null
                             armNanos[claim.arm] += spent
+                            claim.earlyCapture?.let { capture ->
+                                val worker = workers[claim.arm]
+                                val exports = worker.sharingMeter?.clauseExports() ?: 0L
+                                earlyClaims?.add(EarlyClaim(
+                                    claim.segment, worker.label, capture.selection, claim.handleNodes, sliceWork,
+                                    capture.work, capture.charge, spent, exports - capture.previousExports,
+                                ))
+                            }
                             progressLog.active(claim.arm, spent)
                             totalNanos += spent
                         }
@@ -1288,8 +1306,11 @@ class Portfolio(
                 eligible.filter { preparationRevisits[it] && !busy[it] && !retired[it] }
                     .minByOrNull { (it - nextPreparationArm + workers.size) % workers.size }
             }
-            val owed = if (dedicated || earlyCore != null || probe != null) null
-            else owedArm(eligible) ?: owedCompleteArm(eligible)
+            val traceClaim = earlyClaims != null && segmentIndex < 9
+            val checkCoverage = !dedicated && earlyCore == null && probe == null
+            val shareOwed = if (checkCoverage) owedArm(eligible) else null
+            val coverageOwed = if (checkCoverage && shareOwed == null) owedCompleteArm(eligible, traceClaim) else null
+            val owed = shareOwed ?: coverageOwed
             val arm = when {
                 dedicated -> lane
 
@@ -1345,6 +1366,18 @@ class Portfolio(
             ).also { claim ->
                 claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT
                 else PortfolioPhase.FEASIBILITY
+                if (traceClaim) {
+                    val selection = when {
+                        dedicated -> "dedicated"
+                        earlyCore != null -> "early-core"
+                        probe != null -> "probe"
+                        shareOwed != null -> "minimum-share"
+                        coverageOwed != null -> "feasibility-coverage"
+                        revisit != null -> "preparation-revisit"
+                        else -> "policy"
+                    }
+                    claim.earlyCapture = EarlyClaimCapture(selection, workers[arm].sharingMeter?.clauseExports() ?: 0L)
+                }
                 diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
                     claim.sliceWork))
             }
@@ -1462,7 +1495,7 @@ class Portfolio(
             return free.maxBy { debt.getValue(it) }.takeIf { debt.getValue(it) > 0.0 }
         }
 
-        private fun owedCompleteArm(eligibleArms: List<Int>): Int? {
+        private fun owedCompleteArm(eligibleArms: List<Int>, trace: Boolean = false): Int? {
             if (feasibilityComplete) return null
             val active = eligibleArms.filter { !retired[it] && !workers[it].auxiliaryProof }
             val complete = active.filter { workers[it].family == ArmFamily.Backtrack }
@@ -1476,7 +1509,10 @@ class Portfolio(
             val lag = if (diagnostics != null) baseSliceWork else baseSliceMillis.milliseconds.inWholeNanoseconds
             val covered = (elapsed.values.sum() - lag).coerceAtLeast(0.0)
             val owed = covered / activeFamilyCount / complete.size
-            return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
+            val least = free.minBy { elapsed.getValue(it) }
+            val elapsedLeast = elapsed.getValue(least)
+            if (trace) coverageSamples?.add(EarlyCoverage(segmentIndex, workers[least].label, elapsedLeast, owed))
+            return least.takeIf { elapsedLeast < owed }
         }
 
         private fun policyFamily(arm: Int): ArmFamily {
@@ -1557,6 +1593,10 @@ class Portfolio(
             val searchCharge = if (work > 0L) work else claim.sliceWork
             val checking = if (diagnostics != null) claim.verificationWork else 0L
             val charge = searchCharge + minOf(checking, Long.MAX_VALUE - searchCharge)
+            claim.earlyCapture?.let {
+                it.work = work
+                it.charge = charge
+            }
             armWork[arm] += charge
             chargedWork += minOf(charge, Long.MAX_VALUE - chargedWork)
             diagnostics?.onEvent?.invoke(PortfolioEvent.Charged(claim.segment, arm, work, checking, charge, failed))
