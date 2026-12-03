@@ -1,7 +1,9 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
+import com.eignex.klause.util.PrimaryWorkerStage
 import com.eignex.klause.util.SparseSlices
+import com.eignex.klause.util.measureFloatingWorkerCost
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
@@ -199,7 +201,9 @@ internal class DualSimplexPhase(
                 }
             }
 
-            reducedPricing.prepare(carryPricing && !artificialBounds.active)
+            measureFloatingWorkerCost(PrimaryWorkerStage.LP_FLOAT_DUAL_START) {
+                reducedPricing.prepare(carryPricing && !artificialBounds.active)
+            }
             when (operations.refactorAtSafePoint()) {
                 null -> Unit
 
@@ -312,34 +316,37 @@ internal class DualSimplexPhase(
                 return DualPhaseResult.NUMERICAL_FAILURE
             }
             val leaving = basicVar[r]
-            if (reducedPricing.carried) progress.dualCarriedPricingUsed = true
-            if (choice.flipCount == 0) {
-                profiled(SimplexProfilePhase.PRICING) {
-                    reducedPricing.advance(pivotRow, pivotRowNorm, epoch, touchedCount, q, leaving, spikePivot)
+            val carried = measureFloatingWorkerCost(PrimaryWorkerStage.LP_FLOAT_DUAL_STEP) {
+                if (reducedPricing.carried) progress.dualCarriedPricingUsed = true
+                if (choice.flipCount == 0) {
+                    profiled(SimplexProfilePhase.PRICING) {
+                        reducedPricing.advance(pivotRow, pivotRowNorm, epoch, touchedCount, q, leaving, spikePivot)
+                    }
+                } else {
+                    reducedPricing.clear()
                 }
-            } else {
-                reducedPricing.clear()
-            }
-            flipPassedBreakpoints(elig, choice.flipCount)
-            if (choice.ministep) observations.lastHarrisMinistepSelections++
-            pricingState.update(spike, r)
-            progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
-                ratioBuf[q], tolerance)
-            val enteringSeat = if (carryValues && choice.flipCount == 0 &&
-                valueUpdates < DUAL_VALUE_REFRESH_INTERVAL - 1
-            ) seat(numerical, status[q], q) else Double.NaN
-            val leavingSide = sideStatus(model, leaving, upper = !belowLower)
-            val carried = enteringSeat.isFinite() &&
-                carryPivotValues(beta, spike, r, seat(numerical, leavingSide, leaving), enteringSeat)
-            status[leaving] = leavingSide
-            basicVar[r] = q
-            status[q] = VarStatus.BASIC
-            if (carried) {
-                profiled(SimplexProfilePhase.PRICING) {
-                    leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
+                flipPassedBreakpoints(elig, choice.flipCount)
+                if (choice.ministep) observations.lastHarrisMinistepSelections++
+                pricingState.update(spike, r)
+                progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
+                    ratioBuf[q], tolerance)
+                val enteringSeat = if (carryValues && choice.flipCount == 0 &&
+                    valueUpdates < DUAL_VALUE_REFRESH_INTERVAL - 1
+                ) seat(numerical, status[q], q) else Double.NaN
+                val leavingSide = sideStatus(model, leaving, upper = !belowLower)
+                val carriedValue = enteringSeat.isFinite() &&
+                    carryPivotValues(beta, spike, r, seat(numerical, leavingSide, leaving), enteringSeat)
+                status[leaving] = leavingSide
+                basicVar[r] = q
+                status[q] = VarStatus.BASIC
+                if (carriedValue) {
+                    profiled(SimplexProfilePhase.PRICING) {
+                        leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
+                    }
                 }
+                observations.pivots++
+                carriedValue
             }
-            observations.pivots++
             // Hand the solver back the spike and the pivotal row it just produced, so folding the pivot
             // in costs one FTRAN rather than a recomputation. A rebuild opens a fresh Devex reference
             // frame; a failed one gives up soundly.
