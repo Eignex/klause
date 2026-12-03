@@ -381,6 +381,8 @@ data class BacktrackParams(
     val integerRowAdmission: Boolean = true,
     /** Allow retained rows to serve as arithmetic seeds and endpoint reasons. */
     val integerRowReuse: Boolean = true,
+    /** Order finite integer children using parent-matched sibling LP outcomes in the default LP worker. */
+    internal val lpPairedSiblingOrder: Boolean = false,
 ) : SolverParams {
     init {
         require(arithmeticLearningWork >= 0L && arithmeticLearningAllocationBytes >= 0L)

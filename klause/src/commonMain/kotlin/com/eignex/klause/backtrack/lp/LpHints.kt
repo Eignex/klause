@@ -22,12 +22,15 @@ internal class LpHints(
     private val observe: (String) -> Unit = {},
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
+    pairedSiblingOrder: Boolean = false,
 ) : LpHintSink {
-    private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
-    private val history = LpDirectionalHistory(observe, charge = charge)
-    private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
-    private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
-    private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
+    private val pairSiblings = pairedSiblingOrder && !directionalGains
+    private val collect = (directionalGains || pairSiblings) && numIntVars.toLong() + numBoolVars <= 8192L
+    private val history = LpDirectionalHistory(observe, charge = charge, pairSiblings = pairSiblings)
+    private val passiveChoice = if (collect && directionalGains) LpPassiveVariableChoice(applyAdvice, observe, charge)
+    else null
+    private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge, pairSiblings) else null
+    private val passiveCollection = if (collect && directionalGains) LpPassiveCollection(observe, charge) else null
     private var passivePoint: LpRelaxation? = null
     private var passiveState: LpExactState? = null
     private var freshRecord = false
@@ -54,10 +57,10 @@ internal class LpHints(
     }
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
-        if (passiveChoice != null) {
+        if (collect) {
             charge(2L)
-            observe("PASSIVE_VARIABLE_OPTIMUM_CHECK")
-            passiveChoice.clear()
+            observe(if (pairSiblings) "PASSIVE_SIBLING_OPTIMUM_CHECK" else "PASSIVE_VARIABLE_OPTIMUM_CHECK")
+            passiveChoice?.clear()
             passiveValues?.clear()
             passiveCollection?.clear()
             passiveState = null
@@ -79,7 +82,7 @@ internal class LpHints(
         scopeBooleans = relaxation.colIsBool
         // The scoped constant cancels in every gain; adding it can round away a small difference.
         objectiveRecorded = objective.isFinite()
-        if (passiveChoice != null && passivePoint === relaxation) passiveState = state
+        if (passivePoint === relaxation) passiveState = state
         history.record(objective)
     }
 
@@ -289,8 +292,8 @@ internal class LpHints(
         passivePoint?.model?.exactState === passiveState
 
     private fun clearPassivePoint() {
-        val choice = passiveChoice ?: return
-        choice.clear()
+        if (!collect) return
+        passiveChoice?.clear()
         passiveValues?.clear()
         passiveCollection?.clear()
         passivePoint = null
@@ -302,12 +305,12 @@ internal class LpHints(
         alternatives: List<SearchDecision>,
         cancelled: ExecutionControl,
     ): List<SearchDecision> {
-        val collection = passiveCollection ?: return alternatives
-        val values = checkNotNull(passiveValues)
+        val values = passiveValues ?: return alternatives
+        val collection = passiveCollection
         values.clear()
-        collection.clear()
-        val valueReady = history.hasValueHistory
-        val collectReady = cutoff.isFinite() && collection.available && history.hasCollectionHistory
+        collection?.clear()
+        val valueReady = history.hasValueHistory && (!pairSiblings || cutoff.isFinite())
+        val collectReady = cutoff.isFinite() && collection?.available == true && history.hasCollectionHistory
         if (!history.hasObservations || (!valueReady && !collectReady) ||
             cancelled() || !passivePointCurrent()
         ) return alternatives
@@ -323,7 +326,7 @@ internal class LpHints(
                 cutoff = cutoff - scopeConstant.toDouble(), fresh = current)
             if (values.hasNomination) return advised
         }
-        if (!collectReady || !current()) return alternatives
+        if (collection == null || !collectReady || !current()) return alternatives
         return collection.select(variable, value(variable), alternatives, history, stamp, current)
     }
 
@@ -380,10 +383,10 @@ internal class LpHints(
     }
 
     override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
-        if (passiveChoice != null) {
+        if (collect) {
             charge(2L)
-            observe("PASSIVE_VARIABLE_POINT")
-            passiveChoice.clear()
+            observe(if (pairSiblings) "PASSIVE_SIBLING_POINT" else "PASSIVE_VARIABLE_POINT")
+            passiveChoice?.clear()
             passiveValues?.clear()
             passiveCollection?.clear()
             passivePoint = relaxation

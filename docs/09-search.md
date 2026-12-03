@@ -426,6 +426,16 @@ Value nominations and matching committed changes have separate counters from
 variable advice and missing-direction collection. Withheld advice retains ordinary
 value order while paying the same comparison work.
 
+The pausable finite default LP worker can use completed sibling pairs to order a
+lower-first integer split. A pair comprises two immediate child optima attached to
+one parent branch in a matching LP scope. The worker projects the normalized gains
+of each of the two latest in-age pairs to the current fractional point. It visits
+the upper child first when both pairs predict a strictly smaller gain for that
+child and both children stay below the incumbent gap. This comparison uses each
+pair separately, so a change in gain scale between parents can preserve a
+consistent directional preference. It reuses the same freshness, cancellation,
+replay and exhaustive-split checks as the opt-in child order.
+
 With a finite incumbent cutoff, the same opt-in path can visit an under-observed
 child first to collect missing passive information. It uses a recent positive
 directional estimate for the selected variable and only reorders the two adjacent alternatives

@@ -8,6 +8,7 @@ internal class LpPassiveValueChoice(
     private val applyAdvice: Boolean,
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
+    private val pairSiblings: Boolean = false,
 ) {
     private var nomination: SearchDecision? = null
     private var nominationStamp = -1
@@ -31,11 +32,16 @@ internal class LpPassiveValueChoice(
     ): List<SearchDecision> {
         clear()
         if (alternatives.size != 2) return alternatives
+        if (pairSiblings && (variable !is VarRef.IntVar || alternatives.first() !is SearchDecision.IntAtMost)) {
+            return alternatives
+        }
         charge(20L)
         observe("PASSIVE_VALUE_CHECK")
         if (!fresh()) return alternatives.also { observe("PASSIVE_VALUE_STALE") }
-        val preferUp = history.preferGainDirection(variable, point, cutoff)
-            ?: return alternatives.also { observe("PASSIVE_VALUE_NO_PROPOSAL") }
+        val preferUp = (
+            if (pairSiblings) true.takeIf { history.preferPairedUpperChild(variable, point, cutoff) }
+            else history.preferGainDirection(variable, point, cutoff)
+        ) ?: return alternatives.also { observe("PASSIVE_VALUE_NO_PROPOSAL") }
         val down: SearchDecision
         val up: SearchDecision
         when (variable) {

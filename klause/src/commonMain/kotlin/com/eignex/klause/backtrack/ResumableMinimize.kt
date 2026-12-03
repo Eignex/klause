@@ -586,7 +586,9 @@ internal class ResumableMinimize(
         if (params.lpPlan.branching) {
             LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice)
+                applyAdvice = params.lpDirectionalAdvice,
+                pairedSiblingOrder = params.lpPairedSiblingOrder && pausable && !rebindable &&
+                    problem.numRealVars == 0 && params.lpPlan.bounding)
         } else
             null
 
