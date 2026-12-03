@@ -14,7 +14,9 @@ separate from checked derivations, and the
 
 A source context captures and validates its coordinates, premises and objective once.
 A restricted view or an attached checker shares that immutable source data. Each
-view carries its own scope and checker.
+view carries its own scope and checker. Numeric verification shares an affine
+source's data when there are no Boolean coordinates to substitute. The numeric
+view has no source-specific extension checker.
 
 `SourceScope` captures the original revision and declared semantics, exact
 invocation restrictions, objective identity and direction. Every check compares
@@ -22,6 +24,8 @@ the scope before considering the derivation. Imports must name the same revision
 semantics and objective, may assume only restrictions implied by the importing
 scope, and are rechecked against the same premises. A conditioned refutation cannot
 refute a weaker parent invocation.
+Derived branch conditions share their owned restriction maps and copy the map they
+update. Caller-supplied maps and public views remain independent snapshots.
 An imported refutation can discharge an objective bound only within that compatible
 scope and after its contradiction is freshly checked. It supplies no witness or
 attainment; an optimum still needs both a source witness and complete bound coverage.

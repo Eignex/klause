@@ -982,6 +982,9 @@ push shares its predecessor's captured list; changed assertions receive a fresh
 capture, and caller snapshots remain independent copies.
 Witness cleanup reads that capture with primitive IDs after a pop; a rollback
 that leaves the LP scope unchanged keeps its witness map directly.
+Assertions with increasing witnesses above the retained ceiling need no lookup
+against the captured prefix. Reused or out-of-order witnesses are checked for
+duplicates against the live assertions and earlier entries in the batch.
 Row appends share unchanged immutable matrix columns and validate the added entries.
 Adjacent states with the same base region and active rows expose their changed
 bound columns through an identity token. This token retains no predecessor state;
