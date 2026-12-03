@@ -11,6 +11,29 @@ import kotlin.test.assertTrue
 
 class LpDirectionalHistoryTest {
     @Test
+    fun `ordinary estimate reports its first decline without repeating expiration`() {
+        val variable = VarRef.Bool(0)
+        val observed = ArrayList<String>()
+        val declines = ArrayList<String>()
+        val history = LpDirectionalHistory(observed::add, maxAge = 8L)
+        assertTrue(history.upperEstimate(variable, 0.5, declines::add).isNaN())
+        history.beginNode(0)
+        history.record(0.0)
+        history.branch(variable, 0.5)
+        repeat(2) {
+            history.commit(SearchDecision.Bool(0), 1)
+            history.beginNode(1)
+            history.record(2.0)
+        }
+        assertTrue(history.upperEstimate(variable, 0.5, declines::add).isNaN())
+        repeat(9) { history.beginNode(1) }
+        assertTrue(history.upperEstimate(variable, 0.5, declines::add).isNaN())
+
+        assertEquals(listOf("MISSING_HISTORY", "DOWN_SHORT", "EXPIRED_HISTORY"), declines)
+        assertEquals(1, observed.count { it == "EXPIRED" })
+    }
+
+    @Test
     fun `candidate visits include each mature positive variable once`() {
         val history = LpDirectionalHistory({})
         val variables = (0 until 20).map { VarRef.Bool(it) }

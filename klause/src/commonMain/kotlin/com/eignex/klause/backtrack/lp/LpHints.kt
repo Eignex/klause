@@ -38,6 +38,10 @@ internal class LpHints(
     private var directionalChoice: VarRef? = null
     private var variableAdviceReady = !deferVariableAdviceUntilResume
     private var committedInLpScope = false
+    private var ordinaryReferenceDecline = "UNCLASSIFIED"
+    private val rememberReferenceDecline: (String) -> Unit = { ordinaryReferenceDecline = it }
+    private var lastScopeChange = "INITIAL"
+    private var scopeStartSolve = 0
     private var scopeModel: ExactLpModel? = null
     private var scopeRows: LpScopedRows? = null
 
@@ -72,7 +76,11 @@ internal class LpHints(
         charge(5L)
         val difference = scopeDifference(relaxation, state)
         if (difference != null) {
-            if (scopeModel != null) reportScopeDifference(difference)
+            if (scopeModel != null) {
+                reportScopeDifference(difference)
+                lastScopeChange = difference
+            }
+            scopeStartSolve = solveStamp
             history.clear(report = scopeModel != null)
             scopeModel = state.baseModel
             scopeRows = state.rows
@@ -145,6 +153,7 @@ internal class LpHints(
         if (difference != null) {
             reportScopeDifference(difference)
             resetHistory()
+            lastScopeChange = difference
         }
     }
 
@@ -237,6 +246,7 @@ internal class LpHints(
         if (!current()) return baseline.also { selected(null) }
         if (!reference.isFinite()) {
             observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
+            reportReferenceDecline("INITIAL")
             return baseline.also { selected(null) }
         }
         val gap = if (separatedVariableGainsOnly) history.cutoffGap(cutoff - scopeConstant.toDouble()) else Double.NaN
@@ -271,8 +281,21 @@ internal class LpHints(
         else selectVariable(proposal, baseline, cancelled)
     }
 
-    private fun referenceGain(variable: VarRef, point: Double): Double =
-        if (separatedVariableGainsOnly) history.upperEstimate(variable, point) else history.estimate(variable, point)
+    private fun referenceGain(variable: VarRef, point: Double): Double {
+        if (!separatedVariableGainsOnly) return history.estimate(variable, point)
+        ordinaryReferenceDecline = "UNCLASSIFIED"
+        return history.upperEstimate(variable, point, rememberReferenceDecline)
+    }
+
+    private fun reportReferenceDecline(stage: String) {
+        if (!separatedVariableGainsOnly) return
+        val age = when (solveStamp - scopeStartSolve) {
+            in 0..15 -> "EARLY"
+            in 16..63 -> "MIDDLE"
+            else -> "LATE"
+        }
+        observe("REFERENCE_CENSUS_${stage}__${ordinaryReferenceDecline}__${lastScopeChange}__${age}")
+    }
 
     fun selectVariable(proposal: VarRef?, baseline: VarRef?, cancelled: () -> Boolean = { false }): VarRef? {
         val choice = passiveChoice ?: return baseline
@@ -298,7 +321,10 @@ internal class LpHints(
                 charge(2L)
                 val gain = history.score(proposal, proposed.point)
                 val baselineGain = if (proposal == baseline) gain else referenceGain(baseline, reference.point)
-                if (!baselineGain.isFinite()) observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
+                if (!baselineGain.isFinite()) {
+                    observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
+                    reportReferenceDecline("RECHECK")
+                }
                 history.hasReliableHistory && gain.isFinite() && baselineGain.isFinite() &&
                     (proposal == baseline || gain > baselineGain &&
                         (!separatedVariableGainsOnly || gain - baselineGain > gain * 1e-9))
@@ -382,6 +408,7 @@ internal class LpHints(
     fun resetHistory() {
         clearPassivePoint()
         if (scopeModel != null) {
+            lastScopeChange = "SEARCH_RESET"
             charge(2L)
             history.clear()
         }

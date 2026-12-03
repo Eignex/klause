@@ -241,10 +241,12 @@ internal class LpDirectionalHistory(
         return projectedScore(value, history.down.gain, history.up.gain)
     }
 
-    fun upperEstimate(variable: VarRef, value: Double): Double {
-        val history = reliable(variable, value) ?: return Double.NaN
+    fun upperEstimate(variable: VarRef, value: Double, decline: ((String) -> Unit)? = null): Double {
+        val history = reliable(variable, value, decline) ?: return Double.NaN
         return projectedScore(value, maxOf(history.down.latest, history.down.previous),
-            maxOf(history.up.latest, history.up.previous))
+            maxOf(history.up.latest, history.up.previous)).also {
+            if (!it.isFinite()) decline?.invoke("PROJECTED_SCORE")
+        }
     }
 
     class ChildGainFloor(val weaker: Double, val stronger: Double, val strictWeakGain: Boolean)
@@ -301,14 +303,38 @@ internal class LpDirectionalHistory(
         return if (preferHighGain) up > down else up < down
     }
 
-    private fun reliable(variable: VarRef, value: Double): Gains? {
-        if (!value.isFinite() || (variable is VarRef.Bool && value !in 0.0..1.0)) return null
-        val history = gains[variable] ?: return null
+    private fun reliable(variable: VarRef, value: Double, decline: ((String) -> Unit)? = null): Gains? {
+        if (!value.isFinite() || (variable is VarRef.Bool && value !in 0.0..1.0)) {
+            decline?.invoke("INVALID_POINT")
+            return null
+        }
+        val history = gains[variable] ?: run {
+            decline?.invoke("MISSING_HISTORY")
+            return null
+        }
+        val downBefore = history.down.count
+        val upBefore = history.up.count
         expire(history.down)
         expire(history.up)
-        if (!history.down.stable || !history.up.stable) return null
+        if (!history.down.stable || !history.up.stable) {
+            if (decline != null) {
+                val downShort = history.down.count < RELIABILITY
+                val upShort = history.up.count < RELIABILITY
+                decline(when {
+                    downBefore != history.down.count || upBefore != history.up.count -> "EXPIRED_HISTORY"
+                    downShort && upShort -> "BOTH_DIRECTIONS_SHORT"
+                    downShort -> "DOWN_SHORT"
+                    upShort -> "UP_SHORT"
+                    else -> "UNSTABLE_HISTORY"
+                })
+            }
+            return null
+        }
         val fraction = value - floor(value)
-        if (fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) return null
+        if (fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) {
+            decline?.invoke("INTEGRAL_POINT")
+            return null
+        }
         return history
     }
 
