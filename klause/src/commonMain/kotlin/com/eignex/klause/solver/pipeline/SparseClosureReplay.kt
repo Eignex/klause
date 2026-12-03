@@ -34,7 +34,7 @@ internal fun replaySparseClosure(
     frame: JsonObject,
     originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
     reroute: Boolean,
-    best: Boolean,
+    recenter: Boolean,
     cancellation: ExecutionControl,
 ): JsonObject {
     val center = readFrameSample(frame.getValue("center").jsonObject)
@@ -77,13 +77,46 @@ internal fun replaySparseClosure(
     var baseline: JsonObject? = null
     var closure: JsonObject? = null
     var closed: List<Int> = emptyList()
-    var saving: BigFraction? = null
     var checkedPaths = 0
     val acceptedPaths = mutableListOf<JsonObject>()
     var pathLength: Int? = null
-    var network: FrozenCapacityReroute? = null
+    val networks = mutableListOf<FrozenCapacityReroute>()
     var stopped: String? = null
     val failedWorkingChecks = linkedMapOf<String, Int>()
+    fun proposeFrom(anchor: Sample, anchorValue: BigFraction): Sample? {
+        val network = FrozenCapacityReroute.capture(source, anchor, funding, control) ?: return null
+        networks += network
+        var retained: Sample? = null
+        network.propose(funding, control) { sample, integer, length ->
+            checkedPaths++
+            val checked = evaluate(sample)
+            val value = checked.readOriginalValue()
+            if (value != null && value < cutoff && value < anchorValue) {
+                acceptedPaths += buildJsonObject {
+                    put("coordinate", integer)
+                    put("pathLength", length)
+                    put("from", anchorValue.toString())
+                    put("original", value.toString())
+                    put("work", funding.spent)
+                }
+                retained = sample
+                closure = checked
+                closed = closed + integer
+                pathLength = length
+                status = "Completed"
+                true
+            } else {
+                val stage = when {
+                    value != null -> "OriginalNotImproving"
+                    checked["working"] != JsonNull -> "OriginalUnavailable"
+                    else -> checked.getValue("workingCheck").jsonPrimitive.content
+                }
+                failedWorkingChecks[stage] = (failedWorkingChecks[stage] ?: 0) + 1
+                false
+            }
+        }
+        return retained
+    }
     try {
         baseline = evaluate(center)
         val originalCenter = baseline.readOriginalValue()
@@ -94,40 +127,13 @@ internal fun replaySparseClosure(
             else {
                 closure = evaluate(proposal.sample)
                 closed = proposal.closed
-                saving = proposal.saving
             }
             if (reroute && (closure?.readOriginalValue()?.let { it < cutoff && it < originalCenter } != true)) {
-                network = FrozenCapacityReroute.capture(source, center, funding, control)
-                network?.propose(funding, control) { sample, integer, length ->
-                    checkedPaths++
-                    val checked = evaluate(sample)
-                    val value = checked.readOriginalValue()
-                    if (value != null && value < cutoff && value < originalCenter) {
-                        acceptedPaths += buildJsonObject {
-                            put("coordinate", integer)
-                            put("pathLength", length)
-                            put("original", value.toString())
-                            put("work", funding.spent)
-                        }
-                        if (closure?.readOriginalValue()?.let { value < it } != false) {
-                            closure = checked
-                            closed = listOf(integer)
-                            pathLength = length
-                            saving = originalCenter - value
-                            status = "Completed"
-                        }
-                        !best
-                    } else {
-                        val stage = when {
-                            value != null -> "OriginalNotImproving"
-                            checked["working"] != JsonNull -> "OriginalUnavailable"
-                            else -> checked.getValue("workingCheck").jsonPrimitive.content
-                        }
-                        failedWorkingChecks[stage] = (failedWorkingChecks[stage] ?: 0) + 1
-                        false
-                    }
+                val first = proposeFrom(center, originalCenter)
+                if (first == null) status = "NoCheckedReroute"
+                else if (recenter && !control()) {
+                    proposeFrom(first, requireNotNull(closure?.readOriginalValue()))
                 }
-                if (pathLength == null) status = "NoCheckedReroute"
             }
         }
     } catch (_: IncumbentCheckExhausted) {
@@ -146,11 +152,12 @@ internal fun replaySparseClosure(
         put("center", baseline ?: JsonNull)
         put("candidate", closure ?: JsonNull)
         put("closedCoordinates", JsonArray(closed.map(::JsonPrimitive)))
-        put("saving", saving?.toString())
-        put("networkRecognized", network != null)
-        put("supplyRows", network?.supplyRows ?: 0)
-        put("testedClosures", network?.testedClosures ?: 0)
-        put("foundPaths", network?.foundPaths ?: 0)
+        put("saving", if (centerValue != null && closureValue != null) (centerValue - closureValue).toString() else null)
+        put("networkRecognized", networks.isNotEmpty())
+        put("supplyRows", networks.firstOrNull()?.supplyRows ?: 0)
+        put("networkPasses", networks.size)
+        put("testedClosures", networks.sumOf { it.testedClosures })
+        put("foundPaths", networks.sumOf { it.foundPaths })
         put("checkedPaths", checkedPaths)
         put("acceptedPaths", JsonArray(acceptedPaths))
         put("pathLength", pathLength)
@@ -165,7 +172,7 @@ internal fun replaySparseClosure(
     }
 }
 
-private data class FrozenClosures(val sample: Sample, val closed: List<Int>, val saving: BigFraction)
+private data class FrozenClosures(val sample: Sample, val closed: List<Int>)
 
 private fun frozenClosures(
     source: SourceProofContext,
@@ -219,7 +226,7 @@ private fun frozenClosures(
     }
     val proposed = sample.copy(ints = integers, exactInts = null, exactReals = reals,
         reals = DoubleArray(reals.size) { reals[it].toDouble() })
-    return FrozenClosures(proposed, selected.map { it.key }, savings)
+    return FrozenClosures(proposed, selected.map { it.key })
 }
 
 private fun JsonObject.readOriginalValue(): BigFraction? =
