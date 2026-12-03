@@ -658,7 +658,8 @@ internal class LinearAuthorityTraversal(
                 observe("numericalAggregateSplits")
                 return if (resourceStopped) SearchNodeDisposition.Pause else SearchNodeDisposition.Expand
             }
-            val recommended = if (result.objectiveRelaxationSplit && queried.bound != null) {
+            val competitiveRelaxation = result.objectiveRelaxationSplit && result.fractional.size > 1
+            val recommended = if (competitiveRelaxation && queried.bound != null) {
                 reliability?.recommend(result.fractional)
             } else null
             if (reliability != null && cancellation()) return SearchNodeDisposition.Indeterminate
@@ -673,7 +674,7 @@ internal class LinearAuthorityTraversal(
             }
             if (!reserveSplit()) return SearchNodeDisposition.Pause
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition).also { split ->
-                if (candidate != null && result.objectiveRelaxationSplit) {
+                if (candidate != null && competitiveRelaxation) {
                     split.reliabilityParent = reliability?.parent(candidate, queried.bound, current.condition)
                 }
                 if (recommended != null) split.appliedReliability = applyReliability

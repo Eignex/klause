@@ -203,15 +203,16 @@ Numerical frontier traversal orders alternatives by inherited checked objective
 bounds, visiting unbounded alternatives first. It keeps both children of every
 split, including unresolved leaves. When integer coordinates outnumber real
 coordinates, reliability branching estimates gain from checked parent and child
-objective bounds in their respective scopes. Each side needs two recent,
-consistent observations. The traversal charges history and
+objective bounds in their respective scopes. A parent needs at least two
+fractional split candidates to contribute observations. Each side needs two
+recent, consistent observations. The traversal charges history and
 ranking to source LP funding. It changes the split only when the candidate's
 conservative score exceeds the source-order choice's range. Both children of an
 advised split use the frontier's ordinary bound ordering. Improved checked
 incumbents reawaken unresolved leaves for dominance closure. An ancestor bound
 can close a queued child without another LP query. The traversal can reuse the
-checked ancestor proof for siblings
-whose scopes imply its assumptions. An import keeps the ancestor scope for final
+checked ancestor proof for siblings whose scopes imply its assumptions. An import
+keeps the ancestor scope for final
 verification. A derivation can also check directly in the child's source scope.
 Replayed decisions charge the ordinary work and
 decision allowances; the retained queue is capped at 4,096 alternatives. A failed
