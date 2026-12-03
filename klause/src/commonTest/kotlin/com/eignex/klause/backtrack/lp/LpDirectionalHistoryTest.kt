@@ -23,6 +23,17 @@ class LpDirectionalHistoryTest {
     }
 
     @Test
+    fun `identical sibling gain pairs retain ordinary order`() {
+        val history = LpDirectionalHistory({}, pairSiblings = true)
+        val variable = VarRef.IntVar(0)
+        repeat(2) { recordSiblingFrame(history, variable, downGain = 3.0, upGain = 1.0) }
+        history.beginNode(0)
+        history.record(10.0)
+
+        assertFalse(history.preferPairedUpperChild(variable, 0.5, 20.0))
+    }
+
+    @Test
     fun `unmatched observations cannot form a second sibling pair`() {
         val history = LpDirectionalHistory({}, pairSiblings = true)
         val variable = VarRef.IntVar(0)

@@ -41,13 +41,13 @@ class LpHintsTest {
             hints.record(relaxation, doubleArrayOf(point), DoubleArray(0))
             hints.recordObjective(relaxation, objective)
         }
-        repeat(2) {
+        repeat(2) { pair ->
             record(0, 2.5, 10.0)
             hints.branch(variable)
             hints.commit(down, 1)
-            record(1, 2.0, 14.0)
+            record(1, 2.0, 14.0 + pair)
             hints.commit(up, 1)
-            record(1, 3.0, 11.0)
+            record(1, 3.0, 11.0 + pair)
         }
         record(0, 2.5, 10.0)
         hints.branch(variable)

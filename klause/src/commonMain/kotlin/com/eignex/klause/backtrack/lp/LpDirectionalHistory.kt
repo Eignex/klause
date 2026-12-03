@@ -308,7 +308,14 @@ internal class LpDirectionalHistory(
         charge(3L)
         val samples = pairedGains?.get(variable) ?: return false
         val previous = samples.previous ?: return false
-        return favorsUpper(samples.latest, fraction, gap) && favorsUpper(previous, fraction, gap)
+        val latest = samples.latest
+        if (!favorsUpper(latest, fraction, gap) || !favorsUpper(previous, fraction, gap)) return false
+        charge(2L)
+        if (latest.down == previous.down && latest.up == previous.up) {
+            observe("PASSIVE_SIBLING_PAIR_REPEAT")
+            return false
+        }
+        return true
     }
 
     private fun favorsUpper(pair: SiblingPair, fraction: Double, gap: Double): Boolean {
