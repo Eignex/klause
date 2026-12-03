@@ -52,6 +52,7 @@ import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
@@ -687,7 +688,8 @@ internal class LinearAuthorityTraversal(
                 queried.bound != null && useGuidance && !pointCuts && !pause()
             ) {
                 reliability?.probe(result.fractional, queried.bound, current.condition) { candidate, allowance, report ->
-                    authority.checkDirectionalBounds(branch, useCuts, candidate, allowance, cancellation,
+                    val active = cancellation.includingStop(ExecutionControl { pause() })
+                    authority.checkDirectionalBounds(branch, useCuts, candidate, allowance, active,
                         onProjection = { stage, count -> observe("numericalReliabilityProbe" + stage, count) },
                         observe = report)
                 }
