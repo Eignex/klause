@@ -629,6 +629,10 @@ exact received point that offers a linked capacity exchange with a positive
 saving in fixed objective costs. The worker pays for topology, applicability and
 both source checks within its current grant before using the point to order a
 split. An explicit completion setting takes precedence over automatic selection.
+For a verified signed residual projection, Joint instead uses the checked offer
+as a private target. This target can open even without an ordinary query cutoff
+and is tied to the receiving source version and ordered pins. The existing
+Joint turn pays for projection, private pose work and both source checks.
 
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces

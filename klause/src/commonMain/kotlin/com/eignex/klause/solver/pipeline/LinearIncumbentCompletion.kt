@@ -33,6 +33,7 @@ internal class LinearIncumbentCompletion(
     private val budget: SourceLpBudget,
     private val originalCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
     private val shared: LinearIncumbentSharing? = null,
+    private val boundedExact: Boolean = false,
     private val observe: (String, Long) -> Unit,
 ) : AutoCloseable {
     sealed interface CheckedOffer {
@@ -61,10 +62,12 @@ internal class LinearIncumbentCompletion(
     }
 
     private class ExactCheck(val key: LinearIncumbentSharing.Key, val accepted: Boolean)
+    private class ExactReference(val source: SourceProofContext, val sample: Sample, val accepted: Boolean)
 
     // Entries are never evicted: exhausting retention cannot renew a failed attempt.
     private val attempts = ArrayList<Attempt>()
     private var exactCheck: ExactCheck? = null
+    private var exactReference: ExactReference? = null
     private var receivingOffer: CheckedOffer? = null
     private var closed = false
 
@@ -103,6 +106,7 @@ internal class LinearIncumbentCompletion(
         check(!closed)
         if (cancellation()) return null
         if (seed.exactReals != null) return checkedExact(source, seed, cancellation)
+        if (boundedExact) return null
         val token = metered(cancellation, checking = false)
         if (token()) return null
         if (seed.algebraicReals != null || seed.symbolicReals != null) {
@@ -210,7 +214,13 @@ internal class LinearIncumbentCompletion(
 
     private fun checkedExact(source: SourceProofContext, seed: Sample, cancellation: ExecutionControl): Sample? {
         val original = originalCheck ?: return seed
-        val checking = metered(cancellation, checking = true)
+        val checking = checking(cancellation)
+        val retained = exactReference
+        if (retained != null && retained.source === source && retained.sample === seed) {
+            if (checking()) return null
+            observe(if (retained.accepted) "ExactCheckedReused" else "ExactDeclineReused", 1L)
+            return seed.takeIf { retained.accepted }
+        }
         val previous = exactCheck
         if (previous != null && previous.key.matches(source, seed, original, checking, budget)) {
             if (checking()) return null
@@ -219,14 +229,14 @@ internal class LinearIncumbentCompletion(
         }
         if (checking()) return null
         exactCheck = null
-        val key = exactKey(source, seed, checking)
+        val key = if (boundedExact) null else exactKey(source, seed, checking)
         if (checking()) return null
         val evidence = SourceEvidence(source.scope, SourceClaim.Witness(seed), SourceDerivation.SourceWitness)
         val checked = SourceEvidenceVerifier(source.withLinearAuthority()).verify(evidence, checking)
         if (checked != SourceEvidenceCheck.Checked) {
             observe(if (checked is SourceEvidenceCheck.Rejected) "ExactPointRejected" else "ExactPointUnavailable", 1L)
-            if (checked is SourceEvidenceCheck.Rejected && !checking() && key != null) {
-                exactCheck = ExactCheck(key, accepted = false)
+            if (checked is SourceEvidenceCheck.Rejected && !checking()) {
+                retainExactCheck(source, seed, key, accepted = false)
             }
             return null
         }
@@ -237,8 +247,21 @@ internal class LinearIncumbentCompletion(
             return null
         }
         observe(if (accepted) "ExactOriginalChecked" else "ExactOriginalRejected", 1L)
-        if (key != null) exactCheck = ExactCheck(key, accepted)
+        retainExactCheck(source, seed, key, accepted)
         return seed.takeIf { accepted }
+    }
+
+    private fun retainExactCheck(source: SourceProofContext, seed: Sample, key: LinearIncumbentSharing.Key?,
+        accepted: Boolean) {
+        if (key != null) {
+            exactCheck = ExactCheck(key, accepted)
+        } else if (boundedExact) {
+            val funding = requireNotNull(budget.funding)
+            if (funding.availableWork > 1L && funding.remainingAllocation > 64L && funding.reserveAllocation(64L)) {
+                budget.observe(preparation = 1L)
+                exactReference = ExactReference(source, seed, accepted)
+            }
+        }
     }
 
     private fun exactKey(source: SourceProofContext, seed: Sample,
@@ -341,7 +364,9 @@ internal class LinearIncumbentCompletion(
         observe(stage, count)
     }
 
-    fun checking(cancellation: ExecutionControl): ExecutionControl = metered(cancellation, checking = true)
+    fun checking(cancellation: ExecutionControl): ExecutionControl = if (boundedExact) {
+        BoundedIncumbentCheck(budget, cancellation, pollWork = true)
+    } else metered(cancellation, checking = true)
 
     private fun metered(cancellation: ExecutionControl, checking: Boolean): ExecutionControl =
         object : ExecutionControl() {
@@ -371,6 +396,7 @@ internal class LinearIncumbentCompletion(
         if (closed) return
         closed = true
         receivingOffer = null
+        exactReference = null
         val resources = SearchInvocationResources()
         for (attempt in attempts) attempt.residual?.let(resources::own)
         try {
@@ -386,4 +412,25 @@ internal class LinearIncumbentCompletion(
     private companion object {
         const val MAX_ATTEMPTS = 16
     }
+}
+
+internal class IncumbentCheckExhausted : RuntimeException()
+
+internal class BoundedIncumbentCheck(
+    private val budget: SourceLpBudget,
+    private val cancellation: ExecutionControl,
+    private val pollWork: Boolean,
+) : ExecutionControl() {
+    private val funding = requireNotNull(budget.funding)
+    override val accounting = WorkMeter { units ->
+        val paid = minOf(units, funding.availableWork)
+        budget.observe(boundCertification = paid)
+        if (paid < units) throw IncumbentCheckExhausted()
+    }
+    override fun isCancelled(): Boolean {
+        if (cancellation() || funding.paused) return true
+        if (pollWork) charge(1L)
+        return funding.paused
+    }
+    override fun deadline() = cancellation.deadline()
 }

@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.RuntimeInitializedTest
+import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntBounds
@@ -83,25 +84,88 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
             SourceCoordinate(SourceCoordinate.Kind.Integer, 0) to 0.5,
             SourceCoordinate(SourceCoordinate.Kind.Integer, 1) to 0.0,
         ), budget, ExecutionControl.Never))
-        val events = mutableListOf<JointRepairComparison>()
         val verifier = SourceEvidenceVerifier(source.withLinearAuthority())
+        val originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean = { sample, _, stop ->
+            val witness = SourceClaim.Witness(sample)
+            val evidence = SourceEvidence(source.scope, witness, SourceDerivation.SourceWitness)
+            verifier.verify(evidence, stop) == SourceEvidenceCheck.Checked
+        }
 
-        JointLinearRepair(model, source, objective, TheoryParams(sourceIncumbentCompletion = true, maxFlips = 1),
-            external = { center }, incumbentCompletionCheck = { sample, _, stop ->
-                val evidence = SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
-                verifier.verify(evidence, stop) == SourceEvidenceCheck.Checked
-            }, repairGuidance = guidance, onComparison = events::add).use { repair ->
-            repair.enableMixedResidual()
-            repair.search(adaptive = true).use { search ->
-                assertTrue(search.advance(ExecutionControl.Never, 5_000))
+        for (automatic in listOf(false, true)) {
+            val events = mutableListOf<JointRepairComparison>()
+            val params = TheoryParams(sourceIncumbentCompletion = !automatic, maxFlips = 1)
+            val offered = if (automatic) center.copy(exactReals = null) else center
+            JointLinearRepair(model, source, objective, params, external = { offered },
+                incumbentCompletionCheck = originalCheck.takeUnless { automatic },
+                automaticIncumbentCheck = originalCheck.takeIf { automatic },
+                repairGuidance = guidance, onComparison = events::add,
+            ).use { repair ->
+                if (!automatic) repair.enableMixedResidual()
+                repair.search(adaptive = true).use { search ->
+                    assertTrue(search.advance(ExecutionControl.Never, 5_000))
 
-                val result =
-                    assertIs<MinimizeResult.WithSample>(search.minimizeResult(TerminationReason.BudgetExhausted))
-                assertEquals(BigFraction.ZERO, objective.evaluateExact(result.sample))
-                assertContentEquals(longArrayOf(1, 0), result.sample.ints)
-                assertTrue(events.none { it.phase == "query" })
+                    val result =
+                        assertIs<MinimizeResult.WithSample>(search.minimizeResult(TerminationReason.BudgetExhausted))
+                    assertEquals(BigFraction.ZERO, objective.evaluateExact(result.sample))
+                    assertContentEquals(longArrayOf(1, 0), result.sample.ints)
+                    assertTrue(events.none { it.phase == "query" })
+                }
             }
         }
+    }
+
+    @Test
+    fun `automatic Joint preparation should charge only the available owner work`() {
+        val (model, objective, center) = mixedReceiver()
+        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
+            ExecutionControl.Never))
+        val allowance = 500L
+        var checkingStarted = false
+
+        JointLinearRepair(model, source, objective, TheoryParams(), external = { center },
+            automaticIncumbentCheck = { _, _, token ->
+                checkingStarted = true
+                token.charge(500_000L)
+                true
+            },
+        ).use { repair ->
+            repair.search(adaptive = false).use { search -> search.advance(ExecutionControl.Never, allowance) }
+
+            assertTrue(checkingStarted)
+            val stages = repair.stats.smt.completeSearchStages.orEmpty()
+            assertTrue(requireNotNull(stages["jointRepairFundedWork"]) <= allowance * LP_WORK_PER_NODE)
+        }
+    }
+
+    @Test
+    fun `a checked Joint offer should provide a target without a query cutoff`() {
+        val (model, objective, center) = mixedReceiver()
+        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
+            ExecutionControl.Never))
+        val guidance = LinearRepairGuidance()
+        val budget = SourceLpBudget(funding = SourceLpFunding(100_000, 100_000).also { it.grant(100_000) })
+        assertTrue(guidance.remember(source, mapOf(
+            SourceCoordinate(SourceCoordinate.Kind.Integer, 0) to 0.5,
+            SourceCoordinate(SourceCoordinate.Kind.Integer, 1) to 0.0,
+        ), budget, ExecutionControl.Never))
+        val verifier = SourceEvidenceVerifier(source.withLinearAuthority())
+        var offered: Sample? = null
+        val consumed = mutableListOf<Long>()
+
+        JointLinearRepair(model, source, objective, TheoryParams(maxFlips = 1), external = { offered },
+            externalVersion = { 41L }, onReceivingOfferUsed = consumed::add,
+            automaticIncumbentCheck = { sample, _, stop ->
+                val witness = SourceClaim.Witness(sample)
+                val evidence = SourceEvidence(source.scope, witness, SourceDerivation.SourceWitness)
+                verifier.verify(evidence, stop) == SourceEvidenceCheck.Checked
+            }, repairGuidance = guidance, onComparison = { event ->
+                if (event.phase == "query" && event.cutoff == null) offered = center
+            },
+        ).use { repair ->
+            repair.search(adaptive = false).use { search -> search.advance(ExecutionControl.Never, 5_000) }
+        }
+
+        assertEquals(listOf(41L), consumed)
     }
 
     @Test
@@ -1215,7 +1279,7 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `exact original checking should withhold a tolerance accepted repair point`() {
+    fun `ineligible automatic repair should preserve ordinary witness checking`() {
         val originalSource = LinearSourceProblem(listOf(LinearSourceVariable("r", false,
             SemanticRational.ZERO, SemanticRational.ONE)), emptyList(),
             LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE)), sense = ObjectiveSense.MAXIMIZE),
@@ -1232,9 +1296,12 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
         val endpoint = assertNotNull(BigFraction.ofDouble(1.0000005))
         val condition = ExactNeighborhoodCondition(emptyMap(), mapOf(0 to endpoint), mapOf(0 to endpoint))
 
-        for (checkOriginal in listOf(false, true)) {
-            JointLinearRepair(model, source, objective, TheoryParams(sourceIncumbentCompletion = true),
-                incumbentCompletionCheck = if (checkOriginal) original.incumbentCompletionCheck(null) else null,
+        val check = original.incumbentCompletionCheck(null)
+        for (mode in listOf("ordinary", "explicit", "automatic")) {
+            val checkOriginal = mode == "explicit"
+            JointLinearRepair(model, source, objective, TheoryParams(sourceIncumbentCompletion = checkOriginal),
+                incumbentCompletionCheck = check.takeIf { checkOriginal },
+                automaticIncumbentCheck = check.takeIf { mode == "automatic" },
             ).use { repair ->
                 var result = repair.check(condition, ExecutionControl.Never)
                 repeat(64) {

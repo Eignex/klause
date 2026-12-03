@@ -34,7 +34,6 @@ import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.Vsids
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.ComparableTimeMark
@@ -129,7 +128,8 @@ internal class LinearAuthorityInvocation(
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
         onWork = state.smt::observeSourceLp, funding = funding)
     private val completion = if (params.sourceIncumbentCompletion)
-        LinearIncumbentCompletion(budget, incumbentCompletionCheck, sharedCompletions, ::observeCompletion) else null
+        LinearIncumbentCompletion(budget, incumbentCompletionCheck, sharedCompletions,
+            observe = ::observeCompletion) else null
     val isDone: Boolean get() = result != null
     val hasIncumbent: Boolean get() = incumbent != null
     val incumbentIsImported: Boolean get() = incumbent != null && incumbent === importedIncumbent
@@ -314,8 +314,6 @@ internal class LinearAuthorityInvocation(
 
     fun canPayReceivingReceipt(): Boolean = work < endWork && sliceEnd?.hasPassedNow() != true
 
-    private class AutomaticCheckExhausted : RuntimeException()
-
     private fun checkAutomaticOffer(sample: Sample): Boolean {
         val original = incumbentCompletionCheck ?: return false
         val remaining = (endWork - work).coerceIn(0L, Long.MAX_VALUE / LP_WORK_PER_NODE)
@@ -324,7 +322,7 @@ internal class LinearAuthorityInvocation(
         val started = TimeSource.Monotonic.markNow()
         val exact = try {
             funding.withinWorkAllowance(allowance) { verifyAutomaticOffer(sample, original) }
-        } catch (_: AutomaticCheckExhausted) {
+        } catch (_: IncumbentCheckExhausted) {
             null
         } finally {
             observeCompletion("Nanos", started.elapsedNow().inWholeNanoseconds)
@@ -339,19 +337,7 @@ internal class LinearAuthorityInvocation(
         sample: Sample,
         original: (Sample, BigFraction, ExecutionControl) -> Boolean,
     ): BigFraction? {
-        val checking = object : ExecutionControl() {
-            override val accounting = WorkMeter { units ->
-                val paid = minOf(units, funding.availableWork)
-                budget.observe(boundCertification = paid)
-                if (paid < units) throw AutomaticCheckExhausted()
-            }
-            override fun isCancelled(): Boolean {
-                if (automaticCheckStop() || funding.paused) return true
-                charge(1L)
-                return funding.paused
-            }
-            override fun deadline() = automaticCheckStop.deadline()
-        }
+        val checking = BoundedIncumbentCheck(budget, automaticCheckStop, pollWork = true)
         if (checking()) return null
         automaticCheckedOffer?.takeIf { it.first === sample }?.let {
             observeCompletion("ExactCheckedReused", 1L)
