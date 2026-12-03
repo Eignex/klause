@@ -24,6 +24,7 @@ internal enum class SourceReliabilityBranching(val applyHistory: Boolean, val pr
     Withheld(false),
     CheckedProbe(true, probe = true),
     CheckedProbeWithheld(true, probe = true),
+    CheckedProbeCoverage(true, probe = true),
 }
 
 internal class LinearReliabilityBranching(
