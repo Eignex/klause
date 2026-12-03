@@ -14,6 +14,7 @@ import com.eignex.klause.factor.scheduling.DisjunctivePropagator
 import com.eignex.klause.factor.table.MddPropagator
 import com.eignex.klause.factor.table.TablePropagator
 import com.eignex.klause.util.SharingMemoryObservation
+import kotlin.time.TimeSource
 
 internal enum class FactorFamily { Clause, Pb, Linear, Table, Mdd, Distinct, Scheduling, Integer, Other, Unattributed }
 
@@ -30,7 +31,31 @@ internal fun Propagator.propagationFamily(): FactorFamily = when (this) {
     else -> FactorFamily.Other
 }
 
+internal enum class ProofInterval { ConflictAnalysis, IntegerDerivation, NativePremise, SourceCheck }
+
+internal inline fun <T> PropagationState.measureProofInterval(phase: ProofInterval, action: () -> T): T {
+    val attribution = factorAttribution ?: return action()
+    val before = work
+    val mark = TimeSource.Monotonic.markNow()
+    try {
+        return action()
+    } finally {
+        attribution.proofInterval(phase, work - before, mark.elapsedNow().inWholeNanoseconds)
+    }
+}
+
 internal class FactorAttribution(private val capacity: Int = 1024) {
+    private val proofCounts = LongArray(ProofInterval.entries.size)
+    private val proofWork = LongArray(ProofInterval.entries.size)
+    private val proofNanos = LongArray(ProofInterval.entries.size)
+
+    fun proofInterval(phase: ProofInterval, work: Long, elapsedNs: Long) {
+        val index = phase.ordinal
+        proofCounts[index]++
+        proofWork[index] += work
+        proofNanos[index] += elapsedNs
+    }
+
     private val counts = Array(FactorFamily.entries.size) { LongArray(Metric.entries.size) }
     private data class RetainedReason(val families: Int, val slot: Int)
     private val reasons = HashMap<IntArray, RetainedReason>()
@@ -170,6 +195,12 @@ internal class FactorAttribution(private val capacity: Int = 1024) {
                 val value = counts[family.ordinal][metric.ordinal]
                 if (value != 0L) put("factor${family.name}${metric.name}", value)
             }
+        }
+        for (phase in ProofInterval.entries) {
+            val index = phase.ordinal
+            put("p0033Proof${phase.name}Calls", proofCounts[index])
+            put("p0033Proof${phase.name}Work", proofWork[index])
+            put("p0033Proof${phase.name}Nanos", proofNanos[index])
         }
         put("factorTrackedReasons", reasons.size.toLong())
         put("factorTrackedLearning", learned.size.toLong())

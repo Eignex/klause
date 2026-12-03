@@ -172,21 +172,24 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         return@boundedAnalysis analyzeFromSeed(conflictClause, conflictLevelOf(conflictClause))
     }
 
-    private inline fun boundedAnalysis(analyze: () -> AnalysisResult): AnalysisResult = try {
-        state.finiteWork.begin()
-        if (state.pbLearning || state.integerRowLearning || state.historicalTableReasons || state.reasonPreflight) {
-            state.finiteWork.checkNow()
+    private inline fun boundedAnalysis(analyze: () -> AnalysisResult): AnalysisResult =
+        state.measureProofInterval(ProofInterval.ConflictAnalysis) {
+            try {
+                state.finiteWork.begin()
+                if (state.pbLearning || state.integerRowLearning || state.historicalTableReasons || state.reasonPreflight) {
+                    state.finiteWork.checkNow()
+                }
+                val result = analyze()
+                if (state.pbLearning || state.integerRowLearning || state.historicalTableReasons || state.reasonPreflight) {
+                    state.finiteWork.checkNow()
+                }
+                if (state.runCancelled) AnalysisResult.NotApplicable else result
+            } catch (_: FinitePropagationInterrupted) {
+                state.runCancelled = true
+                state.arithmeticLearningTrace?.record("analysis.cancelled")
+                AnalysisResult.NotApplicable
+            }
         }
-        val result = analyze()
-        if (state.pbLearning || state.integerRowLearning || state.historicalTableReasons || state.reasonPreflight) {
-            state.finiteWork.checkNow()
-        }
-        if (state.runCancelled) AnalysisResult.NotApplicable else result
-    } catch (_: FinitePropagationInterrupted) {
-        state.runCancelled = true
-        state.arithmeticLearningTrace?.record("analysis.cancelled")
-        AnalysisResult.NotApplicable
-    }
 
     // Runs before anything reads a level: a level memoized by the previous conflict belongs to another path.
     private fun beginAnalysis() {
@@ -274,7 +277,9 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                     lastResolvent = clauseResolvent
                     return it
                 }
-                IntegerConflictLearner(state).learn(seedFactorId, currentLevel, it)
+                state.measureProofInterval(ProofInterval.IntegerDerivation) {
+                    IntegerConflictLearner(state).learn(seedFactorId, currentLevel, it)
+                }
             }
             if (fallback !is AnalysisResult.Learned) {
                 state.arithmeticLearningTrace?.record("integer.decline.no-clausal-fallback")

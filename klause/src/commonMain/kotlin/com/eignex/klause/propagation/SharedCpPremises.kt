@@ -27,8 +27,10 @@ internal class CpPublicationPremises(
         if (!state.undoLogging || position != nativePosition || level != sharedLevel) memo.clear()
         nativePosition = position
         sharedLevel = level
-        return state.sharedBoundPremise(variable, upper, context, sourceIntId, rootLevel,
-            if (state.undoLogging) memo else null)
+        return state.measureProofInterval(ProofInterval.NativePremise) {
+            state.sharedBoundPremise(variable, upper, context, sourceIntId, rootLevel,
+                if (state.undoLogging) memo else null)
+        }
     }
 }
 

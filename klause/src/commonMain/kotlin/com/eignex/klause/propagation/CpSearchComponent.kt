@@ -536,7 +536,10 @@ class CpSearchComponent(
      * by the under-propagated state.
      */
     override fun check(context: com.eignex.klause.solver.search.SearchContext): ComponentCheck =
-        if (session.fixpointCancelled) ComponentCheck.Indeterminate else session.checkSelectedProjection(sourceChecks)
+        if (session.fixpointCancelled) ComponentCheck.Indeterminate else
+            session.explanationState.measureProofInterval(ProofInterval.SourceCheck) {
+                session.checkSelectedProjection(sourceChecks)
+            }
 
     override fun blockModel(
         model: com.eignex.klause.solver.search.AssembledSearchModel,
