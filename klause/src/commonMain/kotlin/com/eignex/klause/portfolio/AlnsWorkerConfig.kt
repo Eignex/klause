@@ -3,7 +3,6 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.localsearch.AcceptanceCriterion
 import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
@@ -14,6 +13,7 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
+import com.eignex.klause.meta.alns.DiffnOrderScope
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -146,7 +146,7 @@ internal class AlnsWorkerConfig private constructor(
             acceptanceFor = acceptanceFactory(),
             literalSweep = definitionalSweep,
             connectedRepairLp = connectedRepairLp?.takeIf {
-                objective != null && problem.numRealVars == 0 && problem.factors.any { it is Diffn && it.varSize }
+                objective != null && problem.numRealVars == 0 && DiffnOrderScope.hasSharedRectangle(problem.factors)
             },
             rng = Random(seed + index),
         )

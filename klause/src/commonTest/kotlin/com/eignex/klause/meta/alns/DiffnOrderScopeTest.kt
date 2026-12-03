@@ -11,6 +11,19 @@ import kotlin.test.assertEquals
 
 class DiffnOrderScopeTest {
     @Test
+    fun `a shared rectangle requires common origins in distinct variable size factors`() {
+        val (repeated, first, separate, shared) = listOf(0 to 0, 0 to 1, 2 to 3, 1 to 4).map { (left, right) ->
+            Diffn(
+                intArrayOf(left, right), intArrayOf(left + 5, right + 5), longArrayOf(), longArrayOf(2L, 2L),
+                widthVars = intArrayOf(left + 10, right + 10),
+            )
+        }
+        val cases = listOf(arrayOf(repeated), arrayOf(first, separate), arrayOf(first, shared))
+
+        assertEquals(listOf(false, false, true), cases.map(DiffnOrderScope::hasSharedRectangle))
+    }
+
+    @Test
     fun `a perpendicular separation chain should preserve intermediate geometry`() {
         val pairs = listOf(0 to 1, 1 to 3, 3 to 2, 4 to 5).map { (left, right) ->
             Diffn(

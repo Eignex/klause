@@ -386,8 +386,9 @@ eligible for a later slice, adoption closes the bootstrap handles once, and seed
 acquisition renews no allowance. Imported samples carry no worker state or proof
 authority.
 
-For finite variable-rectangle optimization, the automatic ALNS worker can spend
-part of its existing slice on a connected separation block. A pair with one
+When distinct variable-size rectangle factors share both origin columns of a
+rectangle, the automatic ALNS worker can spend part of its existing slice on
+a connected separation block. A pair with one
 realized separation induces a directed edge on that axis. Inbound and outbound
 closures release the geometry of the connected rectangles, keeping unrelated
 rectangle coordinates fixed. A perpendicular order path can extend the scope

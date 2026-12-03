@@ -1,14 +1,30 @@
 package com.eignex.klause.meta.alns
 
 import com.eignex.klause.factor.scheduling.Diffn
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.addExactOrNull
 import kotlin.math.abs
 
 internal object DiffnOrderScope {
+    fun hasSharedRectangle(factors: Array<out Factor>): Boolean {
+        val owners = MutableLongIntMap()
+        for ((factorId, factor) in factors.withIndex()) {
+            if (factor !is Diffn || !factor.varSize) continue
+            for (box in 0 until factor.n) {
+                val origin = (factor.xs[box].toLong() shl 32) or factor.ys[box].toLong()
+                val owner = owners.getOrDefault(origin, factorId)
+                if (owner != factorId) return true
+                owners.put(origin, factorId)
+            }
+        }
+        return false
+    }
+
     private data class Side(val origin: Int, val dimension: Int, val fixedSize: Long) {
         fun length(center: Sample): Long = if (dimension < 0) fixedSize else center.intValue(dimension)
         fun before(other: Side, center: Sample): Boolean =
