@@ -397,8 +397,10 @@ the search can release the geometry of that component too. If there are no
 outside pins, the repair caps the outside span at the longest span in the
 primary closure, respecting the outside span's root lower bound. It can keep
 the origins of a primary rectangle already at both root lower bounds to
-limit translations of the released geometry. The narrower proposal
-releases the endpoint and fixes unshared columns of intermediate rectangles.
+limit translations of the released geometry. The initial proposal releases
+the endpoint and fixes unshared columns of intermediate rectangles. If it
+finds a checked improvement that shortens the outside span to its scope target,
+the repair can spend the remaining share of the same slice on the wider scope.
 Source disjunctions and dependent coordinates
 remain available to repair. Each scope rebinds one retained LP-first source
 search with a monotone exact cutoff. LP queries read the rebound trail.

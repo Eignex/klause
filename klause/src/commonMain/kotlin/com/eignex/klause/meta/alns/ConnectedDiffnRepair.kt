@@ -18,7 +18,12 @@ internal class ConnectedDiffnRepair(
     private val params: BacktrackParams,
     private val lp: LpConfig,
 ) : AutoCloseable {
-    class Step(val work: Long, val sample: Sample? = null, val nodes: Long = 0L)
+    class Step(
+        val work: Long,
+        val sample: Sample? = null,
+        val nodes: Long = 0L,
+        val widenAfterImprovement: Boolean = false,
+    )
 
     private var cancellation = ExecutionControl.Never
 
@@ -46,6 +51,14 @@ internal class ConnectedDiffnRepair(
         private set
     val rejected: Boolean get() = admission == null && !admitted
     private var installed = false
+    private var preferExpanded = false
+    private var spanTarget: DiffnOrderScope.SpanTarget? = null
+
+    fun onPublication(step: Step) {
+        preferExpanded = step.widenAfterImprovement
+    }
+
+    private fun reachesSpanTarget(sample: Sample): Boolean = spanTarget?.reachedBy(sample) == true
 
     fun advance(
         assumptions: Assumptions,
@@ -85,7 +98,9 @@ internal class ConnectedDiffnRepair(
         val center = acquireCenter()
         if (!bound && proposalCenter !== center) {
             proposalCenter = center
-            proposals = DiffnOrderScope.proposals(source.problem, objective, center)
+            proposals = DiffnOrderScope.proposals(source.problem, objective, center, preferExpanded) {
+                spanTarget = it
+            }
             scope = null
             scopeAssumptions = null
         }
@@ -135,7 +150,8 @@ internal class ConnectedDiffnRepair(
             scope = null
             scopeAssumptions = null
         }
-        return Step(grant - remaining, step.sample, nodes)
+        val widen = step.sample?.let(::reachesSpanTarget) == true
+        return Step(grant - remaining, step.sample, nodes, widen)
     }
 
     private fun open(): RepairSearch {
@@ -144,7 +160,7 @@ internal class ConnectedDiffnRepair(
             lpConfig = lp,
             nodeBudget = decisions,
             toleranceCheck = params.toleranceCheck,
-        ), deferredPreparation = true)
+        ), deferredPreparation = true, yieldOnIncumbent = ::reachesSpanTarget)
     }
 
     override fun close() {

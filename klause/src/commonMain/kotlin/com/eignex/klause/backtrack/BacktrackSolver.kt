@@ -127,6 +127,7 @@ class BacktrackSolver internal constructor(
     @Suppress("TooGenericExceptionCaught") // the repair owner must preserve arbitrary primary and cleanup failures
     internal fun openRepair(
         objective: LinearObjective, params: BacktrackParams, deferredPreparation: Boolean = false,
+        yieldOnIncumbent: (Sample) -> Boolean = { false },
     ): RepairSearch {
         var activeCutoff = Double.POSITIVE_INFINITY
         var activeExactCutoff: BigFraction? = null
@@ -237,7 +238,7 @@ class BacktrackSolver internal constructor(
                     if (deferredPreparation) return RepairSearchStep(best, null)
                     return RepairSearchStep(best, TerminationReason.Cancelled).also { terminal = it }
                 }
-                val result = handle.runSlice(cancellation, millis, work) { best = it.sample }
+                val result = handle.runSlice(cancellation, millis, work, yieldOnIncumbent) { best = it.sample }
                 val reason = when {
                     !deferredPreparation && activeCancellation() -> TerminationReason.Cancelled
                     result is MinimizeResult.BestFound -> result.reason

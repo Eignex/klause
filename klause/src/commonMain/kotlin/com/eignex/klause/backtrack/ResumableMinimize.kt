@@ -880,6 +880,14 @@ internal class ResumableMinimize(
         sliceMillis: Long,
         sliceNodes: Long,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? = runSlice(global, sliceMillis, sliceNodes, { false }, onIncumbent)
+
+    internal fun runSlice(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        yieldOnIncumbent: (Sample) -> Boolean,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
         repaidWork = 0L
         done?.let { return it }
@@ -906,28 +914,33 @@ internal class ResumableMinimize(
             if (rebindable) externalCutoff()
             while (true) {
                 when (val e = runUntilEvent()) {
-                    is StepEvent.Incumbent -> onIncumbent(e.result)
+                    is StepEvent.Incumbent -> {
+                        onIncumbent(e.result)
+                        if (yieldOnIncumbent(e.result.sample)) return pauseSlice()
+                    }
 
                     is StepEvent.Terminal -> return e.result
 
-                    StepEvent.Paused -> {
-                        if (!clauseExchangeEnded) {
-                            if (sliceCancelled())
-                                params.clauseExchange?.onSearchEnd(session)
-                            else
-                                params.clauseExchange?.onSearchPause(session)
-                        }
-                        slice.noteOverspend()
-                        // Restarts sample root fixings too, but an arm that restarts rarely would show none of its own.
-                        sink.search.observeRootFixed(session.rootFixedVariableCount())
-                        return null
-                    }
+                    StepEvent.Paused -> return pauseSlice()
                 }
             }
         } catch (failure: Throwable) {
             closeAfter(failure)
             throw failure
         }
+    }
+
+    private fun pauseSlice(): MinimizeResult? {
+        if (!clauseExchangeEnded) {
+            if (sliceCancelled())
+                params.clauseExchange?.onSearchEnd(session)
+            else
+                params.clauseExchange?.onSearchPause(session)
+        }
+        slice.noteOverspend()
+        // Restarts sample root fixings too, but an arm that restarts rarely would show none of its own.
+        sink.search.observeRootFixed(session.rootFixedVariableCount())
+        return null
     }
 
     private fun scopedLpWorkRemaining(): Long? {
