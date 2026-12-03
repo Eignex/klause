@@ -3,6 +3,8 @@ package com.eignex.klause.lp.engine
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
 
+internal const val OBSERVE_ROOT_FACTOR_REFRESH = false
+
 internal enum class LpColdRootStage {
     COMPLETE_QUERY,
     MODEL_PROJECTION,

@@ -20,6 +20,7 @@ import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.bounding.LpSeparatorGate
 import com.eignex.klause.lp.closeSourceLpOwners
+import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -32,6 +33,7 @@ import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpColdRootStage
 import com.eignex.klause.lp.engine.LpColdRootTrace
 import com.eignex.klause.lp.engine.LpPhaseMetrics
+import com.eignex.klause.lp.engine.LpPostRootQuery
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpVerdict
@@ -227,6 +229,7 @@ class ExactLiraSearchComponent internal constructor(
     private var coldRootTraceStarted = false
     private var coldRootHintQueries: IntArray? = null
     private var coldRootHintQueryCount = 0
+    private var postRootQueryCount = 0
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
     private var sourceCheckedPoint: List<BigFraction>? = null
@@ -1801,6 +1804,10 @@ class ExactLiraSearchComponent internal constructor(
         if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
             val support = if (marginConflict) result.bound?.support else result.conflictSupport
             val explanation = lp.explainConflict(support, context)
+            if (postRootQueryCount > 0) {
+                val literals = explanation?.literals?.joinToString(",")
+                println("POST_ROOT_CONFLICT index=$postRootQueryCount margin=$marginConflict literals=$literals")
+            }
             smtStats?.observeConflict(explanation)
             outcome = ComponentCheck.Infeasible(explanation)
             LpClaim.CONTRADICTION.consumed(primaryLpObserver)
@@ -1837,10 +1844,19 @@ class ExactLiraSearchComponent internal constructor(
         return LpColdRootTrace()
     }
 
-    private fun solvePrimaryLp(claim: LpClaim, coldRootTrace: LpColdRootTrace? = null) =
-        lp.solve(sparsePointRecovery = true, claim = claim, coldRootTrace = coldRootTrace).also {
+    private fun solvePrimaryLp(claim: LpClaim, coldRootTrace: LpColdRootTrace? = null): CertifiedLpResult? {
+        val query = if (coldRootHintQueries == null) null else
+            LpPostRootQuery(++postRootQueryCount, bools.contentHashCode(), context?.decisionLevel ?: -1)
+        return lp.solve(
+            sparsePointRecovery = true,
+            claim = claim,
+            coldRootTrace = coldRootTrace,
+            postRootQuery = query,
+        ).also {
+            query?.finish(it, lp.lastMetrics)
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
+    }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
         val difference = integerDifference ?: return null

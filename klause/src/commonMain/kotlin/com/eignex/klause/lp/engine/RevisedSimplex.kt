@@ -1240,8 +1240,14 @@ internal class RevisedSimplex(
     }
 
     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
+        resolveBoundsWithObservation(allowance, null)
+
+    internal fun resolveBoundsWithObservation(
+        allowance: LpFloatAllowance?,
+        postRootQuery: LpPostRootQuery?,
+    ): FloatLpResult? =
         withFloatAllowance(allowance) {
-            val progress = SolveProgress()
+            val progress = SolveProgress(postRootQuery = postRootQuery)
             immediateLpSolve {
                 runNumericalSolve(progress) { reset ->
                     solveCore(null, reuse = true, reset = reset, progress = progress)
@@ -1605,6 +1611,7 @@ internal class RevisedSimplex(
             solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
         )
         hasImportedParentValues = seeded && useCached
+        progress.postRootQuery?.startDual(kept, useCached, basisLifecycle.current?.updateCount ?: -1, basicVar, status)
         return when (dualPhase.run(
             model, numerical, enforced, progress, finite?.lower, finite?.upper, rowCols, rowVals, useCached,
             objectiveCostColumn() == NO_OBJECTIVE_COST,
