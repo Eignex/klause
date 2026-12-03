@@ -297,7 +297,9 @@ conflict pruning. Heuristic LP seeding consumes floating coordinates directly an
 requests no certificate.
 Exact point reconstruction checks every bound. It skips matrix products for zero
 primal coordinates and objective products for zero objective coefficients. It
-reuses converted coordinates where the source origin is zero. The complete input
+reuses converted coordinates where the source origin is zero. Fixed-width checks
+convert coordinates to arbitrary precision only for witness export, status comparison,
+and complementarity. The complete input
 is admitted before these shortcuts.
 Reconstruction shares a complete immutable coefficient capture across models with
 the same owned matrix. Each invocation repeats input, scalar, work and allocation

@@ -16,7 +16,11 @@ import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.toLong
 import com.eignex.util.numbers.toLongExact
 
-private class ReconstructedPoint(val witness: ExactLpWitness, val coordinates: List<BigFraction>)
+private fun interface ReconstructedCoordinates {
+    operator fun get(column: Int): BigFraction
+}
+
+private class ReconstructedPoint(val witness: ExactLpWitness, val coordinates: ReconstructedCoordinates)
 private class ReconstructedDual(
     val value: BigFraction,
     val reduced: List<BigFraction>,
@@ -128,7 +132,10 @@ private class FixedReconstructionVerifier(
             else value = plus(value, times(from(a.costs[j]), x[j]))
         }
         val sourceObjective = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        val coordinates = x.map { big(it) }
+        val exported = arrayOfNulls<BigFraction>(a.size)
+        val coordinates = ReconstructedCoordinates { column ->
+            exported[column] ?: big(x[column]).also { exported[column] = it }
+        }
         val sourcePrimal = List(a.n) {
             if (a.origins[it].isZero) {
                 meter.step()
@@ -254,7 +261,9 @@ private class BigReconstructionVerifier(
                 coordinates[it]
             } else big(plus(x[it], from(a.origins[it])))
         }
-        return ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
+        return ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), ReconstructedCoordinates { j ->
+            coordinates[j]
+        })
     }
 
     fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {
@@ -476,9 +485,9 @@ private class ReconstructionRun(
         return basic.indices.all { basic[it] == (basis.status[it] == VarStatus.BASIC) }
     }
 
-    private fun statusesMatch(coordinates: List<BigFraction>, basis: Basis?): Boolean {
+    private fun statusesMatch(coordinates: ReconstructedCoordinates, basis: Basis?): Boolean {
         if (!validHeadings(basis)) return false
-        for (j in coordinates.indices) {
+        for (j in 0 until a.size) {
             meter.step()
             val status = requireNotNull(basis).status[j]
             if (status != VarStatus.BASIC && endpoint(j, status) != coordinates[j]) return false
