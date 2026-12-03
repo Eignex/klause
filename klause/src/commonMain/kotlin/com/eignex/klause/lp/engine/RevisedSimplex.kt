@@ -190,6 +190,7 @@ internal class RevisedSimplex(
 
     private val pricingState = SimplexPricingState(m, numVars)
     private val workspace = SimplexWorkspace(m, numVars)
+    private val dualBoundPresence = SimplexDualBoundPresence()
     private val dualRhs = workspace.dualRhs
     private val dualValues = workspace.dualValues
     private val qualityRhs = workspace.qualityRhs
@@ -1118,7 +1119,7 @@ internal class RevisedSimplex(
     private fun refreshNumerical(next: LpModel) {
         val refreshed = numerical.refresh(next)
         if (refreshed != null) {
-            model = next
+            replaceModel(next)
             numerical = refreshed
             pendingNumericalWork.add(refreshed.metrics.work)
             return
@@ -1138,7 +1139,7 @@ internal class RevisedSimplex(
         if (token()) return false
         continuationAvailable = false
         stoppedContinuationBasis = null
-        model = next
+        replaceModel(next)
         numerical = refreshed
         pendingNumericalWork.add(refreshed.metrics.work)
         solveControl.stopToken = token
@@ -1154,7 +1155,7 @@ internal class RevisedSimplex(
     private fun installUnscaledFallback(next: LpModel) {
         val fallback = LpScalingView.identityAfterFallback(next, numerical.metrics)
         val failure = basisLifecycle.retire()
-        model = next
+        replaceModel(next)
         numerical = fallback
         pendingNumericalWork.add(fallback.metrics.work)
         columns = lpColumns(numerical)
@@ -1173,6 +1174,11 @@ internal class RevisedSimplex(
         artificialBounds.clear()
         invalidateBasisDependentState()
         if (failure != null) throw failure
+    }
+
+    private fun replaceModel(next: LpModel) {
+        dualBoundPresence.adopt(model, next)
+        model = next
     }
 
     private fun invalidateUncertainBasisState() {
@@ -1572,16 +1578,7 @@ internal class RevisedSimplex(
         resetGamma()
         // Bounds stay fixed for this solve; the leaving scan otherwise reads every basic column from the
         // exact model on every iteration. Artificial sides count as finite until they are dropped.
-        val finiteLower = if (m > 0 && model.exactState != null) {
-            BooleanArray(numVars) { finiteLowerAt(it) }
-        } else {
-            null
-        }
-        val finiteUpper = if (m > 0 && model.exactState != null) {
-            BooleanArray(numVars) { finiteUpperAt(it) }
-        } else {
-            null
-        }
+        val finite = if (m > 0 && model.exactState != null) dualBoundPresence.capture(model, artificialBounds) else null
         val beta = dualBeta
         // Cached basic values were seated on the real bounds, which an artificial seat does not match.
         val useCached = kept && model.exactState != null && !artificialBounds.active && basicValueCache.restore(
@@ -1591,7 +1588,7 @@ internal class RevisedSimplex(
         )
         hasImportedParentValues = seeded && useCached
         return when (dualPhase.run(
-            model, numerical, enforced, progress, finiteLower, finiteUpper, rowCols, rowVals, useCached,
+            model, numerical, enforced, progress, finite?.lower, finite?.upper, rowCols, rowVals, useCached,
             objectiveCostColumn() == NO_OBJECTIVE_COST,
         )) {
             DualPhaseResult.OPTIMAL -> if (progress.dualCarriedPricingUsed) finishCarriedDual(beta, progress)
