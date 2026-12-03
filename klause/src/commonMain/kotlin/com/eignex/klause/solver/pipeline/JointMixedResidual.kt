@@ -4,6 +4,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.withLinearAuthority
+import com.eignex.klause.lp.optimization.withRationalWitnessAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -250,7 +251,7 @@ internal class JointMixedResidual private constructor(
 
         fun compare(source: SourceProofContext, center: Sample, pins: IntArray, cutoff: BigFraction,
             work: Long, allocation: Long, operations: Int, wallNs: Long, ranked: Boolean,
-            chainWider: Boolean?, frontierPasses: Int, receiverNs: Long?, shortCircuit: Boolean,
+            chainWider: Boolean?, frontierPasses: Int, receiverNs: Long?, shortCircuit: Boolean, rationalRows: Boolean,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): JointRankedReplay {
             val elapsed = TimeSource.Monotonic.markNow()
             val wall = ExecutionControl.after(wallNs.nanoseconds)
@@ -286,7 +287,8 @@ internal class JointMixedResidual private constructor(
             require(orderedPins.size == pins.size)
             val condition = source.scope.condition.copy(lower = orderedPins, upper = orderedPins)
             val scoped = source.atScope(source.scope.copy(condition = condition))
-            val verifier = SourceEvidenceVerifier(scoped.withLinearAuthority())
+            val verifier = SourceEvidenceVerifier(
+                if (rationalRows) scoped.withRationalWitnessAuthority() else scoped.withLinearAuthority())
             var originalAttempts = 0
             var originalAccepts = 0
             var originalWork = 0L
