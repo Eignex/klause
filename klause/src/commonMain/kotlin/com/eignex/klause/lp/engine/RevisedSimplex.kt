@@ -1745,6 +1745,7 @@ internal class RevisedSimplex(
         if (offered <= 0L) return true
         val attempt = triangularCrashBasis(model, cancellation, offered, violatedRows)
         work.add(attempt.metrics.workOps)
+        reportCrashViolations(attempt, violatedRows.count { it })
         val basis = attempt.basis ?: return true
         if (!resourcesRemain(progress)) return true
         val captureEligible = basisCaptureEligible
@@ -1755,6 +1756,59 @@ internal class RevisedSimplex(
         if (refactorize(LpRefactorReason.WARM_START) != SimplexBasisRefactor.FAILED) return true
         basisCaptureEligible = captureEligible
         return false
+    }
+
+    private fun reportCrashViolations(attempt: CrashBasisAttempt, oldRows: Int) {
+        val prefix = "LP_CRASH_ASSESS rows=$m columns=$n selected=${attempt.metrics.selected} " +
+            "work=${attempt.metrics.workOps} oldRows=$oldRows decline=${attempt.metrics.decline ?: "NONE"}"
+        val basis = attempt.basis
+        val order = attempt.pivotRows
+        if (basis == null || order == null || (0 until n).any { column ->
+                basis.status[column] != VarStatus.BASIC &&
+                    currentSeat(status[column], column) != seat(numerical, basis.status[column], column)
+            }
+        ) {
+            println(prefix)
+            return
+        }
+        val residual = basicRhs.copyOf()
+        var oldViolation = 0.0
+        for (row in 0 until m) oldViolation += crashBoundViolation(model.slackCol(row), residual[row])
+        var structuralViolations = 0
+        var newViolation = 0.0
+        for (row in order.reversed()) {
+            val structural = basis.basicVars[row]
+            val logical = model.slackCol(row)
+            var coefficient = 0.0
+            numerical.forEachInColumn(structural) { index, value -> if (index == row) coefficient = value }
+            val logicalSeat = seat(numerical, basis.status[logical], logical)
+            val shift = (residual[row] - logicalSeat) / coefficient
+            val value = currentSeat(status[structural], structural) + shift
+            if (!shift.isFinite() || !value.isFinite()) {
+                println(prefix)
+                return
+            }
+            val violation = crashBoundViolation(structural, value)
+            if (violation > 0.0) structuralViolations++
+            newViolation += violation
+            sparseAxpy(residual, -shift, structural)
+        }
+        var logicalViolations = 0
+        for (row in 0 until m) {
+            val logical = model.slackCol(row)
+            if (basis.basicVars[row] != logical) continue
+            val violation = crashBoundViolation(logical, residual[row])
+            if (violation > 0.0) logicalViolations++
+            newViolation += violation
+        }
+        println("$prefix logicalViolations=$logicalViolations structuralViolations=$structuralViolations " +
+            "oldViolation=$oldViolation newViolation=$newViolation")
+    }
+
+    private fun crashBoundViolation(column: Int, value: Double): Double {
+        val lower = if (model.hasFiniteLower(column)) numerical.lowerD(column) - value else 0.0
+        val upper = if (model.hasFiniteUpper(column)) value - numerical.upperD(column) else 0.0
+        return maxOf(0.0, maxOf(lower, upper) - feasibilityTolerance)
     }
 
     @Suppress("ReturnCount")

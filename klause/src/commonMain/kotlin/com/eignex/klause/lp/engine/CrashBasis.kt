@@ -20,7 +20,7 @@ internal data class CrashBasisMetrics(
     val decline: CrashBasisDecline? = null,
 )
 
-internal class CrashBasisAttempt(val basis: Basis?, val metrics: CrashBasisMetrics)
+internal class CrashBasisAttempt(val basis: Basis?, val metrics: CrashBasisMetrics, val pivotRows: IntArray? = null)
 
 // Triangular crash basis after Bixby, "Implementing the simplex method: the initial basis", ORSA J. Comput. 1992,
 // https://doi.org/10.1287/ijoc.4.3.267. Only a proposal: [RevisedSimplex] factorizes it and checks reduced-cost signs.
@@ -39,10 +39,12 @@ internal fun triangularCrashBasis(
     var candidates = 0
     var selectedCount = 0
     var passes = 0
+    val pivotRows = violatedRows?.let { IntArray(minOf(model.m, model.n)) }
 
     fun result(basis: Basis? = null, decline: CrashBasisDecline? = null) = CrashBasisAttempt(
         basis,
         CrashBasisMetrics(work, candidates, selectedCount, passes, decline),
+        pivotRows?.copyOf(selectedCount),
     )
 
     fun charge(amount: Long): Boolean {
@@ -106,6 +108,7 @@ internal fun triangularCrashBasis(
             // Later structural rows must have zero entries in this column. The other rows keep their logicals.
             for (row in rows) uncovered[row] = false
             headings[pivotRow] = column
+            checkNotNull(pivotRows)[selectedCount] = pivotRow
             selectedCount++
         }
     }
