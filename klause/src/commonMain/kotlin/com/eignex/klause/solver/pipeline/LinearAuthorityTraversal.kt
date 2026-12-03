@@ -153,6 +153,20 @@ internal class LinearAuthorityTraversal(
     fun preferCheckedSplitContinuation(): Boolean =
         (current.split as? CoverageSplit.Integer)?.appliedReliability == true
 
+    fun paidAlternativeObjectiveRank(decision: SearchDecision): BigFraction? {
+        val alternative = (decision as? SearchDecision.Theory)?.decision as? IntegerAlternative ?: return null
+        val split = current.split as? CoverageSplit.Integer ?: return null
+        if (alternative.coordinate != split.coordinate || alternative.threshold != split.threshold) return null
+        val child = if (alternative.upper) split.below else split.above
+        val bound = child.paidBound?.takeIf { it.scope.condition == child.condition } ?: return null
+        val value = ((bound.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value ?: return null
+        if (cancellation() || (budget.funding?.availableWork ?: 0L) < 2L) return null
+        budget.observe(preparation = 2L)
+        observe("numericalReliabilityProbeRankedChildren")
+        return if (source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE) value
+        else value.negated()
+    }
+
     fun prepareReliabilityCommit(decision: SearchDecision): (() -> Unit)? {
         if (decision !is SearchDecision.Theory) return null
         val split = current.split as? CoverageSplit.Integer ?: return null
@@ -573,7 +587,7 @@ internal class LinearAuthorityTraversal(
         val queried = if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
         else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts,
             checkedChild = current.enteredPaidBound.takeIf {
-                reliabilityBranching == SourceReliabilityBranching.CheckedProbeReceiver
+                reliabilityBranching.reuseProbeBound
             })
         else authority.check(branch, cancellation)
         if (childFunding != null) current.childQueryWork += childFunding.spent - workBefore

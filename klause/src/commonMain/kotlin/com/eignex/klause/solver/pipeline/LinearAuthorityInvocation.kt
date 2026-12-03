@@ -213,6 +213,9 @@ internal class LinearAuthorityInvocation(
         prepareDecisionCommit = if (frontierBranching != SourceReliabilityBranching.SourceOrder) {
             component::prepareReliabilityCommit
         } else null,
+        rankChild = if (frontierBranching == SourceReliabilityBranching.CheckedProbeRanked) {
+            { rank, decision -> component.paidAlternativeObjectiveRank(decision)?.let { rank.first to it } }
+        } else null,
     )
 
     private fun frontierRank(): Pair<Int, BigFraction?> {

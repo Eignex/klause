@@ -18,13 +18,16 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 
-internal enum class SourceReliabilityBranching(val applyHistory: Boolean, val probe: Boolean = false) {
+internal enum class SourceReliabilityBranching(
+    val applyHistory: Boolean, val probe: Boolean = false, val reuseProbeBound: Boolean = false,
+) {
     Automatic(true),
     SourceOrder(false),
     Withheld(false),
     CheckedProbe(true, probe = true),
     CheckedProbeWithheld(true, probe = true),
-    CheckedProbeReceiver(true, probe = true),
+    CheckedProbeReceiver(true, probe = true, reuseProbeBound = true),
+    CheckedProbeRanked(true, probe = true, reuseProbeBound = true),
 }
 
 internal class LinearReliabilityBranching(
