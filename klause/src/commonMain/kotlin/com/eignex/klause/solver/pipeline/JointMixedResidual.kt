@@ -33,6 +33,7 @@ internal class JointMixedResidual private constructor(
     private class Residual(val positive: Int, val negative: Int, val rhs: Long, val weights: LongArray)
     private class CheckedResidualPoint(override val context: SourceProofContext, override val sample: Sample) :
         CheckedAffinePoint
+    private class ReceivingWorkExhausted : RuntimeException("mixed receiving work allowance exhausted")
 
     data class Result(val status: String, val visited: Long = 0L, val sample: Sample? = null,
         val value: BigFraction? = null)
@@ -147,6 +148,13 @@ internal class JointMixedResidual private constructor(
         }
 
         fun advance(cancellation: ExecutionControl,
+            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): Result? = try {
+            advanceGranted(cancellation, originalCheck)
+        } catch (_: ReceivingWorkExhausted) {
+            null
+        }
+
+        private fun advanceGranted(cancellation: ExecutionControl,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): Result? {
             val stop = metered(budget, cancellation)
             fun verifies(sample: Sample, value: BigFraction): Boolean {
@@ -211,7 +219,11 @@ internal class JointMixedResidual private constructor(
         private fun metered(budget: SourceLpBudget, cancellation: ExecutionControl) = object : ExecutionControl() {
             override fun isCancelled() = cancellation() || budget.funding?.paused == true
             override fun deadline() = cancellation.deadline()
-            override val accounting = WorkMeter { units -> budget.observe(boundCertification = units) }
+            override val accounting = WorkMeter { units ->
+                val paid = minOf(units, requireNotNull(budget.funding).availableWork)
+                budget.observe(boundCertification = paid)
+                if (paid < units) throw ReceivingWorkExhausted()
+            }
         }
 
         fun startReceiving(source: SourceProofContext, condition: ExactNeighborhoodCondition,
@@ -231,10 +243,12 @@ internal class JointMixedResidual private constructor(
             if (stop() || funding.availableWork <= work || !funding.reserveAllocation(bytes)) return null
             budget.observe(preparation = work)
             var bits = 0L
-            for (id in 0 until model.columns) when (center.exactIntValue(id)) {
-                BIG_ONE -> bits = bits or (1L shl id)
-                BigFraction.ZERO.num -> Unit
-                else -> return null
+            for (id in 0 until model.columns) {
+                when (center.exactIntValue(id)) {
+                    BIG_ONE -> bits = bits or (1L shl id)
+                    BigFraction.ZERO.num -> Unit
+                    else -> return null
+                }
             }
             val pins = linkedMapOf<SourceCoordinate, BigFraction>()
             // The projection has only unconditional premises, so exact pin membership narrows the checked offer.
@@ -246,7 +260,8 @@ internal class JointMixedResidual private constructor(
             val origin = model.residuals(bits)
             if (movable.isEmpty() || origin.maxOf(::abs) != threshold || stop()) return null
             val order = model.rows.indices.sortedByDescending { abs(origin[it]) }
-            val scoped = source.atScope(source.scope.copy(condition = source.scope.condition.copy(lower = pins, upper = pins)))
+            val bounds = source.scope.condition.copy(lower = pins, upper = pins)
+            val scoped = source.atScope(source.scope.copy(condition = bounds))
             return ReceivingSearch(model, scoped, bits, cutoff, threshold, movable, origin, order, budget)
         }
 
@@ -256,7 +271,8 @@ internal class JointMixedResidual private constructor(
             if (columns !in 2..62 || reals !in 4..96 || reals % 2 != 0 || center.numBoolVars != 0 ||
                 source.scope.condition.coordinateRestrictionCount != 0L ||
                 source.scope.condition.integerRowStorageEntries != 0L || !source.objectiveConstant.isZero ||
-                source.scope.objective?.sense != ObjectiveSense.MINIMIZE || !source.affineObjectiveAvailable) return false
+                source.scope.objective?.sense != ObjectiveSense.MINIMIZE || !source.affineObjectiveAvailable
+            ) return false
             // Binary bounds, nonnegativity, shared upper bounds, paired mixed rows and the objective bridge.
             return source.premiseCount == 2 * columns + 3 * reals - 3
         }
@@ -292,7 +308,9 @@ internal class JointMixedResidual private constructor(
             }
             val bridges = rows.filter { it.coefficient(objective) != null }
             val bridge = bridges.firstOrNull() ?: return null
-            if (bridges.size != 2 || !opposite(bridge, bridges[1]) || bridge.supportSize != 2 || !bridge.rhs.isZero) return null
+            if (bridges.size != 2 || !opposite(bridge, bridges[1]) || bridge.supportSize != 2 || !bridge.rhs.isZero) {
+                return null
+            }
             val cap = bridge.coefficients.keys.single { it != objective }.takeIf {
                 it.kind == SourceCoordinate.Kind.Real && it.id in 0 until reals
             } ?: return null
@@ -341,9 +359,9 @@ internal class JointMixedResidual private constructor(
                 val row = pair[0]
                 val first = row.coefficient(real(ids.first))
                 val second = row.coefficient(real(ids.second))
-                if (!(first == BigFraction.ONE && second == BigFraction.MINUS_ONE ||
-                        second == BigFraction.ONE && first == BigFraction.MINUS_ONE) ||
-                    !used.add(ids.first) || !used.add(ids.second)) return null
+                val forward = first == BigFraction.ONE && second == BigFraction.MINUS_ONE
+                val backward = second == BigFraction.ONE && first == BigFraction.MINUS_ONE
+                if ((!forward && !backward) || !used.add(ids.first) || !used.add(ids.second)) return null
                 val (positive, negative) = if (first == BigFraction.ONE) ids else ids.second to ids.first
                 val rhs = whole(row.rhs) ?: return null
                 val weights = LongArray(columns) { index ->

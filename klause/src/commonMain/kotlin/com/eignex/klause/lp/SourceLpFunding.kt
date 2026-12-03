@@ -15,15 +15,27 @@ internal class SourceLpFunding(
     var allocated: Long = 0
         private set
     private var granted = 0L
-    val remainingWork: Long get() = (workLimit - spent).coerceAtLeast(0L)
+    private var scopedLimit = Long.MAX_VALUE
+    val remainingWork: Long get() = (minOf(workLimit, scopedLimit) - spent).coerceAtLeast(0L)
     val remainingAllocation: Long get() = (allocationLimit - allocated).coerceAtLeast(0L)
-    val availableWork: Long get() = minOf(remainingWork, (granted - spent).coerceAtLeast(0L))
+    val availableWork: Long get() = (minOf(workLimit, granted, scopedLimit) - spent).coerceAtLeast(0L)
     val exhausted: Boolean get() = spent >= workLimit || allocated >= allocationLimit
-    val paused: Boolean get() = exhausted || spent >= granted
+    val paused: Boolean get() = exhausted || availableWork == 0L
 
     fun grant(work: Long) {
         require(work >= 0)
         granted = spent + minOf(work, (workLimit - spent).coerceAtLeast(0))
+    }
+
+    fun <T> withinWorkAllowance(work: Long, block: () -> T): T {
+        require(work >= 0L)
+        val enclosingLimit = scopedLimit
+        scopedLimit = spent + minOf(work, availableWork)
+        return try {
+            block()
+        } finally {
+            scopedLimit = enclosingLimit
+        }
     }
 
     fun charge(work: Long, allocation: Long = 0) {

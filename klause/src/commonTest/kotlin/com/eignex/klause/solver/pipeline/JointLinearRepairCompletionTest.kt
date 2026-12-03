@@ -88,14 +88,15 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
 
         JointLinearRepair(model, source, objective, TheoryParams(sourceIncumbentCompletion = true, maxFlips = 1),
             external = { center }, incumbentCompletionCheck = { sample, _, stop ->
-                verifier.verify(SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness),
-                    stop) == SourceEvidenceCheck.Checked
+                val evidence = SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
+                verifier.verify(evidence, stop) == SourceEvidenceCheck.Checked
             }, repairGuidance = guidance, onComparison = events::add).use { repair ->
             repair.enableMixedResidual()
             repair.search(adaptive = true).use { search ->
                 assertTrue(search.advance(ExecutionControl.Never, 5_000))
 
-                val result = assertIs<MinimizeResult.WithSample>(search.minimizeResult(TerminationReason.BudgetExhausted))
+                val result =
+                    assertIs<MinimizeResult.WithSample>(search.minimizeResult(TerminationReason.BudgetExhausted))
                 assertEquals(BigFraction.ZERO, objective.evaluateExact(result.sample))
                 assertContentEquals(longArrayOf(1, 0), result.sample.ints)
                 assertTrue(events.none { it.phase == "query" })
@@ -114,6 +115,42 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
 
         assertContentEquals(longArrayOf(1, 0), assertNotNull(result.sample).ints)
         assertEquals(listOf(BigFraction.ONE, BigFraction.ZERO), checked)
+    }
+
+    @Test
+    fun `a mixed receiving proof should resume within the available work`() {
+        val (model, objective, center) = mixedReceiver()
+        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
+            ExecutionControl.Never))
+        val funding = SourceLpFunding(100_000, 100_000).also { it.grant(100_000) }
+        val budget = SourceLpBudget(funding = funding)
+        val pins = mapOf(1 to BigFraction.ZERO)
+        val condition = ExactNeighborhoodCondition(emptyMap(), pins, pins, BigFraction.ONE)
+        var originalAttempts = 0
+        val original: (Sample, BigFraction, ExecutionControl) -> Boolean = { _, value, control ->
+            if (value == BigFraction.ZERO) {
+                originalAttempts++
+                control.charge(500L)
+            }
+            true
+        }
+        LinearIncumbentCompletion(budget, original) { _, _ -> }.use { completion ->
+            var search: JointMixedResidual.ReceivingSearch? = null
+            completion.completeForReceiving(source, center, ExecutionControl.Never, { true }) { offer ->
+                search = JointMixedResidual.startReceiving(source, condition, offer, BigFraction.ONE,
+                    budget, ExecutionControl.Never, original)
+            }
+            val receiving = assertNotNull(search)
+            val before = funding.spent
+
+            val paused = funding.withinWorkAllowance(250L) { receiving.advance(ExecutionControl.Never, original) }
+
+            assertNull(paused)
+            assertEquals(1, originalAttempts)
+            assertEquals(250L, funding.spent - before)
+            val resumed = funding.withinWorkAllowance(1_000L) { receiving.advance(ExecutionControl.Never, original) }
+            assertEquals(BigFraction.ZERO, assertNotNull(resumed).value)
+        }
     }
 
     private fun receiveMixed(source: SourceProofContext, center: Sample,
@@ -160,7 +197,9 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
     @Test
     fun `an inherited checker should reject an affine receipt from a different source revision`() {
         val (model, objective, center) = mixedReceiver()
-        val first = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE, ExecutionControl.Never))
+        val first = assertNotNull(
+            model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE, ExecutionControl.Never),
+        )
         val foreignScope = first.scope.copy(revision = first.scope.revision.copy(identity = "foreign revision"))
         val second = first.view(scope = foreignScope)
         val checked = mutableListOf<BigFraction>()

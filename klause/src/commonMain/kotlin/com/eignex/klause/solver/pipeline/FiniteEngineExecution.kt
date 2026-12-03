@@ -653,9 +653,13 @@ private fun executePortfolio(
         fundedCompanions = fundedCompanions,
         waitForCompanionImprovement = admission == "progress-funded",
         adaptiveCompanionRepair = adaptiveCompanionRepair,
-        capacityBranchGuidance = request.executionOptions.reader()[ExecutionOption.capacityBranchGuidance] == true,
-        jointCapacityPoses = request.executionOptions.reader()[ExecutionOption.jointCapacityPoses] == true,
-        jointMixedResidual = request.executionOptions.reader()[ExecutionOption.jointMixedResidual] == true,
+        incumbentReuse = request.executionOptions.reader().let { reader ->
+            FiniteIncumbentReuseControls(
+                capacityBranchGuidance = reader[ExecutionOption.capacityBranchGuidance] == true,
+                jointCapacityPoses = reader[ExecutionOption.jointCapacityPoses] == true,
+                jointMixedResidual = reader[ExecutionOption.jointMixedResidual] == true,
+            )
+        },
         bufferedPublications = bufferedPublications,
         privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
             privateScenario !== baseScenario,

@@ -46,7 +46,8 @@ class LinearIncumbentCompletionTest {
     fun `receiving proof should stay bound to the checked source and verifier`() {
         val original: (Sample, BigFraction, ExecutionControl) -> Boolean = { _, _, _ -> true }
         val funding = SourceLpFunding(100_000L, 100_000L).also { it.grant(100_000L) }
-        val other = SourceProofContext(scope, source.coordinates, source.premises, source.objective, source.objectiveConstant)
+        val other =
+            SourceProofContext(scope, source.coordinates, source.premises, source.objective, source.objectiveConstant)
         val exact = seed.copy(reals = doubleArrayOf(third.toDouble()), exactReals = listOf(third))
         var proof: LinearIncumbentCompletion.CheckedOffer? = null
 

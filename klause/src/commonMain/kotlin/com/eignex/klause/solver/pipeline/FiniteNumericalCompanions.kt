@@ -186,11 +186,14 @@ internal class FiniteNumericalCompanions private constructor(
         val repair = slot.own(JointLinearRepair(model, context, objective, limits,
             boundOrdered = true, external = {
                 sharedIncumbent(companion(), sharePoints) { readVersion = it }
-            }, onIncumbentImport = {
+            }, externalVersion = { readVersion }, onIncumbentImport = {
                 importedVersion = readVersion
                 companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_IMPORTED, importedVersion)
             }, onIncumbentUse = {
                 companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
+            }, onReceivingOfferUsed = { version ->
+                companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_IMPORTED, version)
+                companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, version)
             }, publicationLifetime = limits.cancellation or limits.timeout, observeExternalIncumbents = true,
             sharedCompletions = completionSharing,
             repairGuidance = repairGuidance,
@@ -208,8 +211,9 @@ internal class FiniteNumericalCompanions private constructor(
                         candidate == standing -> "tied"
                         else -> "dominated"
                     }
+                    val version = comparison.seedVersion ?: if (comparison.phase == "external") readVersion else 0L
                     report(SearchEvent.CompanionComparison(comparison.condition, comparison.phase,
-                        if (comparison.phase == "external") readVersion else 0L, pool?.version ?: 0L,
+                        version, pool?.version ?: 0L,
                         standing?.toString(), comparison.rawValue?.toString(), comparison.completedValue?.toString(),
                         comparison.cutoff?.toString(), candidate?.toString(), disposition))
                 }
