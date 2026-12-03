@@ -15,6 +15,7 @@ import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
@@ -57,6 +58,96 @@ internal class JointMixedResidual private constructor(
         return Sample(BooleanArray(0), LongArray(columns) { (bits ushr it) and 1L },
             DoubleArray(reals) { values[it].toDouble() },
             exactReals = values.map(BigFraction::ofLong)) to BigFraction.ofLong(bound)
+    }
+
+    private fun searchFrontier(
+        center: Long,
+        movable: List<Int>,
+        funding: SourceLpFunding,
+        stop: ExecutionControl,
+        report: (depth: Int, scored: Int, score: Long?, complete: Boolean) -> Unit,
+        verifyBest: (Long, Long) -> Boolean,
+    ): String {
+        val width = 24
+        val layers = 4
+        val possible = movable.size * (movable.size + 1L) / 2L
+        val setup = 1L + rows.size.toLong() * (columns + 2L)
+        if (stop() || funding.availableWork <= setup ||
+            !funding.reserveAllocation(256L + 16L * width + 8L * rows.size)) return "frontier-setup-stopped"
+        funding.charge(setup)
+        val residual = residuals(center)
+        var parents = longArrayOf(0L)
+        for (depth in 1..layers) {
+            if (stop() || !funding.reserveAllocation(512L + 16L * width + 32L * parents.size * possible)) {
+                return "frontier-layer-stopped"
+            }
+            val seen = LongHashSet()
+            val masks = LongArray(width)
+            val scores = LongArray(width)
+            var size = 0
+            var scored = 0
+            fun insert(mask: Long): Boolean {
+                if (stop() || funding.availableWork <= 2L) return false
+                funding.charge(2L)
+                if (!seen.add(mask)) return true
+                val work = 1L + rows.size.toLong() * (2L + 2L * mask.countOneBits())
+                if (funding.availableWork <= work) return false
+                funding.charge(work)
+                scored++
+                var score = 0L
+                for ((i, row) in rows.withIndex()) {
+                    var value = residual[i]
+                    var changed = mask
+                    while (changed != 0L) {
+                        val id = changed.countTrailingZeroBits()
+                        val bit = 1L shl id
+                        value += if (center and bit == 0L) -row.weights[id] else row.weights[id]
+                        changed = changed xor bit
+                    }
+                    score = maxOf(score, abs(value))
+                }
+                if (funding.availableWork <= width) return false
+                funding.charge(width.toLong())
+                var slot = size
+                while (slot > 0 && (scores[slot - 1] > score ||
+                        (scores[slot - 1] == score && masks[slot - 1] > mask))) slot--
+                if (slot < width) {
+                    val end = minOf(size, width - 1)
+                    for (i in end downTo slot + 1) {
+                        masks[i] = masks[i - 1]
+                        scores[i] = scores[i - 1]
+                    }
+                    masks[slot] = mask
+                    scores[slot] = score
+                    size = minOf(width, size + 1)
+                }
+                return true
+            }
+            var complete = true
+            expand@ for (parent in parents) {
+                for ((position, first) in movable.withIndex()) {
+                    val one = 1L shl first
+                    if (parent and one != 0L) continue
+                    if (!insert(parent or one)) {
+                        complete = false
+                        break@expand
+                    }
+                    for (j in position + 1 until movable.size) {
+                        val two = 1L shl movable[j]
+                        if (parent and two == 0L && !insert(parent or one or two)) {
+                            complete = false
+                            break@expand
+                        }
+                    }
+                }
+            }
+            report(depth, scored, scores.firstOrNull()?.takeIf { size > 0 }, complete)
+            if (!complete) return "frontier-ranking-stopped"
+            if (size == 0) return "frontier-empty"
+            if (!verifyBest(masks[0], scores[0])) return "frontier-recourse-unavailable"
+            parents = masks.copyOf(size)
+        }
+        return "frontier-depth"
     }
 
     companion object {
@@ -158,7 +249,7 @@ internal class JointMixedResidual private constructor(
 
         fun compare(source: SourceProofContext, center: Sample, pins: IntArray, cutoff: BigFraction,
             work: Long, allocation: Long, operations: Int, wallNs: Long, ranked: Boolean,
-            chainWider: Boolean?,
+            chainWider: Boolean?, frontier: Boolean,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): JointRankedReplay {
             val elapsed = TimeSource.Monotonic.markNow()
             val wall = ExecutionControl.after(wallNs.nanoseconds)
@@ -216,6 +307,7 @@ internal class JointMixedResidual private constructor(
             var widePasses = 0
             var chainSetupWork = 0L
             var chainStop = "not-requested"
+            var frontierWork = 0L
             val passes = linkedMapOf<String, String>()
             if (checkedCenter && model != null) {
                 val movable = (0 until columns).filter { pinBits and (1L shl it) == 0L }
@@ -236,7 +328,7 @@ internal class JointMixedResidual private constructor(
                     recourseBytes += funding.allocated - beforeBytes
                     val ids = (0 until columns).filter { mask and (1L shl it) != 0L }
                     val key = ids.joinToString(",")
-                    poses[if (chainWider == null) key else "$target/$key"] =
+                    poses[if (chainWider == null && !frontier) key else "$target/$key"] =
                         if (accepted) "original-checked:$value" else "unresolved:$value"
                     if (accepted) {
                         witness = sample
@@ -274,7 +366,22 @@ internal class JointMixedResidual private constructor(
                     if (!ranked && value < cutoffLong) check(mask, value)
                     return ranked || witness == null
                 }
-                if (chainWider == null) {
+                if (frontier) {
+                    val before = funding.spent
+                    chainStop = model.searchFrontier(bits, movable, funding, stop, { depth, count, score, finished ->
+                        visited += count
+                        passes["frontier/$depth"] = "$count/${score ?: "none"}/$finished"
+                    }) { mask, score ->
+                        if (score >= requireNotNull(whole(target))) true
+                        else if (check(mask, score)) {
+                            target = requireNotNull(checkedValue)
+                            best = score
+                            chainSteps++
+                            true
+                        } else false
+                    }
+                    frontierWork = funding.spent - before - recourseWork
+                } else if (chainWider == null) {
                     origin = model.residuals(bits)
                     complete = (1..4).all { enumerate(0, 0, it, 0L) }
                     if (ranked && bestFlip != 0L && best < cutoffLong) check(bestFlip, best)
@@ -340,6 +447,7 @@ internal class JointMixedResidual private constructor(
                 "checkedObjective" to (checkedValue?.toString() ?: "none"),
                 "chainSteps" to chainSteps.toString(), "chainWidePasses" to widePasses.toString(),
                 "chainCenterWork" to chainSetupWork.toString(), "chainStop" to chainStop,
+                "frontierWork" to frontierWork.toString(),
                 "elapsedNs" to elapsed.elapsedNow().inWholeNanoseconds.toString(),
             ) + passes.mapKeys { (key, _) -> "chainPass/$key" }, poses, witness)
         }
