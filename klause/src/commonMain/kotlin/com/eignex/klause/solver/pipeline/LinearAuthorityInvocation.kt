@@ -36,6 +36,8 @@ import com.eignex.klause.solver.search.Vsids
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.toLongExact
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -128,6 +130,7 @@ internal class LinearAuthorityInvocation(
     private var automaticCheckedOffer: Pair<Sample, BigFraction>? = null
     private var representedOffer: Sample? = null
     private var exactRepresentation: Sample? = null
+    private var zeroLoadProbed = false
     private var result: LinearInvocationResult? = null
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
         onWork = state.smt::observeSourceLp, funding = funding)
@@ -255,6 +258,7 @@ internal class LinearAuthorityInvocation(
                     val exact = exactAutomaticOffer(sample)
                     val supported = exact != null && supportsAutomaticCapacity(exact)
                     checked = supported && (exact === incumbent || checkAutomaticOffer(requireNotNull(exact)))
+                    if (!supported && exact != null && exact !== sample) probeZeroLoadClosure(exact)
                     automaticTurnSpent = (supported || funding.spent != workBefore) &&
                         (!canPayReceivingReceipt() || funding.paused)
                 }
@@ -326,10 +330,14 @@ internal class LinearAuthorityInvocation(
 
     fun canPayReceivingReceipt(): Boolean = work < endWork && sliceEnd?.hasPassedNow() != true
 
+    private fun receivingWorkAllowance(): Long {
+        val remaining = (endWork - work).coerceIn(0L, Long.MAX_VALUE / LP_WORK_PER_NODE)
+        return (remaining * LP_WORK_PER_NODE - funding.spent % LP_WORK_PER_NODE).coerceAtLeast(0L)
+    }
+
     private fun checkAutomaticOffer(sample: Sample): Boolean {
         val original = incumbentCompletionCheck ?: return false
-        val remaining = (endWork - work).coerceIn(0L, Long.MAX_VALUE / LP_WORK_PER_NODE)
-        val allowance = (remaining * LP_WORK_PER_NODE - funding.spent % LP_WORK_PER_NODE).coerceAtLeast(0L)
+        val allowance = receivingWorkAllowance()
         if (allowance == 0L || automaticCheckStop()) return false
         val started = TimeSource.Monotonic.markNow()
         val exact = try {
@@ -369,6 +377,89 @@ internal class LinearAuthorityInvocation(
             automaticCheckedOffer = sample to exact
         }
         return exact
+    }
+
+    private fun probeZeroLoadClosure(sample: Sample) {
+        val original = incumbentCompletionCheck ?: return
+        val allowance = receivingWorkAllowance()
+        if (zeroLoadProbed || allowance == 0L || automaticCheckStop()) return
+        val before = funding.spent
+        val bytes = funding.allocated
+        try {
+            funding.withinWorkAllowance(allowance) {
+                val token = BoundedIncumbentCheck(budget, automaticCheckStop, pollWork = true)
+                val candidate = zeroLoadCandidate(sample, token) ?: return@withinWorkAllowance
+                observeExternalOffer(true, "ZeroLoadAttempted")
+                val initial = verifyAutomaticOffer(sample, original) ?: return@withinWorkAllowance
+                val improved = verifyAutomaticOffer(candidate, original) ?: return@withinWorkAllowance
+                if (improved < initial) {
+                    observeExternalOffer(true, "ZeroLoadCheckedImprovement")
+                    recordWholeZeroLoadValue("Center", initial)
+                    recordWholeZeroLoadValue("Candidate", improved)
+                }
+            }
+        } catch (_: IncumbentCheckExhausted) {
+            observeExternalOffer(true, "ZeroLoadGrantStopped")
+        } finally {
+            val work = funding.spent - before
+            val allocation = funding.allocated - bytes
+            if (work > 0L) {
+                val stage = "numericalZeroLoadProofWork"
+                externalOffers[stage] = (externalOffers[stage] ?: 0L) + work
+            }
+            if (allocation > 0L) {
+                val stage = "numericalZeroLoadProofAllocation"
+                externalOffers[stage] = (externalOffers[stage] ?: 0L) + allocation
+            }
+        }
+    }
+
+    private fun recordWholeZeroLoadValue(stage: String, value: BigFraction) {
+        if (value.den == BIG_ONE && value.num.fitsLong()) {
+            externalOffers["numericalZeroLoadProof${stage}Objective"] = value.num.toLongExact()
+        }
+    }
+
+    private fun zeroLoadCandidate(sample: Sample, checking: ExecutionControl): Sample? {
+        val scanWork = 1L + 24L * context.premiseCount + context.coordinateCount
+        if (!chargeAutomaticCapacityPreparation(scanWork, 128L * context.premiseCount)) return null
+        zeroLoadProbed = true
+        val directCosts = context.objective.filterKeys { it.kind == SourceCoordinate.Kind.Integer }
+            .mapKeys { it.key.id }
+        val bridge = if (directCosts.isEmpty()) JointCapacityPoseRank.activationObjective(context, checking) else null
+        val costs = bridge?.costs ?: directCosts
+        val values = requireNotNull(sample.exactReals)
+        var best = -1
+        for (premise in context.premises.values) {
+            if (checking()) return null
+            val row = premise.inequality
+            if (premise.guardCount != 0 || premise.integerPinCount != 0 || row.strict ||
+                !row.rhs.isZero || row.supportSize != 2
+            ) continue
+            val coefficients = row.coefficients
+            val integer = coefficients.entries.singleOrNull { it.key.kind == SourceCoordinate.Kind.Integer } ?: continue
+            val real = coefficients.entries.singleOrNull { it.key.kind == SourceCoordinate.Kind.Real } ?: continue
+            val column = integer.key.id
+            val cost = costs[column] ?: continue
+            if (column in 0 until sample.numIntVars && real.key.id in values.indices &&
+                integer.value < BigFraction.ZERO && real.value > BigFraction.ZERO &&
+                values[real.key.id].isZero && sample.exactIntValue(column) == BIG_ONE &&
+                cost > (costs[best] ?: BigFraction.ZERO)
+            ) best = column
+        }
+        if (best < 0 || !chargeAutomaticCapacityPreparation(64L + sample.numIntVars + sample.numRealVars,
+                384L + 96L * (sample.numRealVars + sample.numIntVars))) return null
+        val integers = sample.ints.also { it[best] = 0L }
+        val reals = values.toMutableList()
+        if (bridge != null) {
+            if (bridge.column !in reals.indices) return null
+            reals[bridge.column] += requireNotNull(costs[best]) * bridge.coefficient.reciprocal()
+        }
+        var candidate = sample.copy(ints = integers, exactInts = null,
+            reals = DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals)
+        sample.coordinateFrame?.let { candidate = candidate.withCoordinateFrame(it) }
+        sample.semantics?.let { candidate = candidate.withSourceSemantics(it) }
+        return candidate
     }
 
     private fun consumeImport(sample: Sample) {

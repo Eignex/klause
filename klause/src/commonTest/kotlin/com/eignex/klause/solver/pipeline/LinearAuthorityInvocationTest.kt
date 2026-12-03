@@ -362,6 +362,24 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a checked unused capacity can close with the objective bridge updated`() {
+        val (source, received) = capacityOffer(replacementCost = 4L)
+        val floating = received.copy(reals = doubleArrayOf(0.0, 0.0, 3.0), exactReals = null)
+        val checked = mutableListOf<BigFraction>()
+
+        LinearAuthorityInvocation(source, TheoryParams(), external = { floating }, boundOrdered = true,
+            automaticCapacityColumns = floating.numIntVars, incumbentCompletionCheck = { _, value, _ ->
+                checked += value
+                true
+            },
+        ).use { invocation ->
+            invocation.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1_000) { _, _ -> }
+        }
+
+        assertEquals(listOf(BigFraction.ofLong(3L), BigFraction.ZERO), checked)
+    }
+
+    @Test
     fun `automatic numerical receipt should stop at the current turn allowance`() {
         val (source, received) = capacityOffer(replacementCost = 2L)
         var started = false
