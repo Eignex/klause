@@ -1,8 +1,12 @@
 package com.eignex.klause.cli
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.presolve.PresolveBudget
@@ -220,6 +224,7 @@ internal object SolveCore {
         val passes = stats?.passes.orEmpty()
         emit("presolve dry-run:")
         printPresolveDiagnostics(stats, emit)
+        printPreparedRectangles(presolved, emit)
         // A large gap between peak and retained heap points at a structure materialized and dropped.
         sampleHeap()?.let { heap ->
             val peak = heap.peakBytes?.let { "peak: ${it / MIB}MiB, " }.orEmpty()
@@ -270,6 +275,28 @@ internal object SolveCore {
         // Asking the problem for its own `baked` would force a fresh root fixpoint on a rebuilt problem.
         if (stats?.infeasible == true) {
             emit("  INFEASIBLE: presolve proved the problem unsatisfiable")
+        }
+    }
+
+    private fun printPreparedRectangles(problem: Problem, emit: (String) -> Unit) {
+        val geometry = HashSet<Int>()
+        for ((factorId, factor) in problem.factors.withIndex()) {
+            if (factor !is Diffn || !factor.varSize) continue
+            for (box in 0 until factor.n) {
+                val columns = listOf(factor.xs[box], factor.ys[box],
+                    factor.widthVars?.get(box) ?: -1, factor.heightVars?.get(box) ?: -1)
+                geometry.addAll(columns.filter { it >= 0 })
+                emit("prepared rectangle factor=$factorId box=$box columns=${columns.joinToString(",")}")
+            }
+        }
+        for ((factorId, factor) in problem.factors.withIndex()) {
+            for (row in factor.impliedLinearRows) {
+                if (row.size !in 2..4 || !row.isIntegerOnly || row.constants !is IntegerConstants) continue
+                val columns = List(row.size) { Term.intVar(row.ref(it)) }
+                if (columns.none { it in geometry }) continue
+                val terms = columns.indices.joinToString(",") { i -> "${columns[i]}:${row.coeff(i)}" }
+                emit("prepared row factor=$factorId terms=$terms op=${row.relation} bound=${row.bound} guard=${row.activator}")
+            }
         }
     }
 
