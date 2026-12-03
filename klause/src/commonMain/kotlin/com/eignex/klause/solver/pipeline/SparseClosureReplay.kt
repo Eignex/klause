@@ -79,7 +79,7 @@ internal fun replaySparseClosure(
     var saving: BigFraction? = null
     var checkedPaths = 0
     var pathLength: Int? = null
-    var networkAccepted = false
+    var network: FrozenCapacityReroute? = null
     val failedWorkingChecks = linkedMapOf<String, Int>()
     try {
         baseline = evaluate(center)
@@ -94,8 +94,7 @@ internal fun replaySparseClosure(
                 saving = proposal.saving
             }
             if (reroute && (closure?.readOriginalValue()?.let { it < cutoff && it < originalCenter } != true)) {
-                val network = FrozenCapacityReroute.capture(source, center, funding, control)
-                networkAccepted = network != null
+                network = FrozenCapacityReroute.capture(source, center, funding, control)
                 network?.propose(funding, control) { sample, integer, length ->
                     checkedPaths++
                     val checked = evaluate(sample)
@@ -134,7 +133,10 @@ internal fun replaySparseClosure(
         put("candidate", closure ?: JsonNull)
         put("closedCoordinates", JsonArray(closed.map(::JsonPrimitive)))
         put("saving", saving?.toString())
-        put("networkRecognized", networkAccepted)
+        put("networkRecognized", network != null)
+        put("supplyRows", network?.supplyRows ?: 0)
+        put("testedClosures", network?.testedClosures ?: 0)
+        put("foundPaths", network?.foundPaths ?: 0)
         put("checkedPaths", checkedPaths)
         put("pathLength", pathLength)
         put("failedChecks", JsonObject(failedWorkingChecks.mapValues { JsonPrimitive(it.value) }))

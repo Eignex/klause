@@ -15,6 +15,7 @@ private data class ActivatedFlow(val integer: Int, val arc: Int)
 
 internal class FrozenCapacityReroute private constructor(
     private val anchor: Sample,
+    private val point: List<BigFraction>,
     private val objective: SourceInequality,
     private val objectiveColumn: SourceCoordinate,
     private val endpoints: Array<IntArray>,
@@ -22,21 +23,30 @@ internal class FrozenCapacityReroute private constructor(
     private val lower: Array<BigFraction?>,
     private val upper: Array<BigFraction?>,
     private val closing: List<ActivatedFlow>,
+    val supplyRows: Int,
 ) {
+    var testedClosures = 0
+        private set
+    var foundPaths = 0
+        private set
+
     fun propose(funding: SourceLpFunding, control: ExecutionControl, accept: (Sample, Int, Int) -> Boolean) {
-        val point = requireNotNull(anchor.exactReals)
+        val originalReals = requireNotNull(anchor.exactReals)
         for (link in closing) {
             if (control()) break
             val arc = link.arc
             val amount = point[arc]
             if (amount <= BigFraction.ZERO || (lower[arc]?.let { it > BigFraction.ZERO } == true)) continue
             if (!funding.reserveAllocation(512L + 80L * (adjacency.size + point.size))) break
+            testedClosures++
             val steps = reroute(arc, amount, point, control) ?: continue
-            val reals = point.toMutableList()
+            foundPaths++
+            val reals = originalReals.toMutableList()
             val integers = anchor.ints
             integers[link.integer] = 0L
             reals[arc] = BigFraction.ZERO
             for (step in steps) {
+                if (step.arc !in reals.indices) continue
                 reals[step.arc] = reals[step.arc] + if (step.direction == 1) amount else amount.negated()
             }
             var total = objective.rhs
@@ -164,18 +174,51 @@ internal class FrozenCapacityReroute private constructor(
                     if (pairs.add(row) && reverse in pairs) balances += reverse
                 }
             }
-            val incidence = Array(reals.size) { mutableListOf<FlowIncidence>() }
+            val realIncidence = Array(reals.size) { mutableListOf<FlowIncidence>() }
             for ((id, row) in balances.withIndex()) {
                 if (control()) return null
                 row.forEachCoefficient { coordinate, coefficient ->
                     control.charge(8L)
-                    incidence[coordinate.id] += FlowIncidence(id, if (coefficient == BigFraction.ONE) 1 else -1)
+                    realIncidence[coordinate.id] += FlowIncidence(id, if (coefficient == BigFraction.ONE) 1 else -1)
                     true
                 }
             }
-            val directions = orient(incidence, balances.size, control) ?: return null
-            val adjacency = Array(balances.size) { mutableListOf<FlowStep>() }
-            val endpoints = Array(reals.size) { IntArray(0) }
+            val supplies = rows.filter { row ->
+                if (control()) return null
+                control.charge(6L + 10L * row.supportSize)
+                row.supportSize >= 2 && row.forEachCoefficient { coordinate, coefficient ->
+                    coordinate.kind == SourceCoordinate.Kind.Real && coordinate != objectiveColumn &&
+                        coefficient == BigFraction.ONE && realIncidence[coordinate.id].size == 1
+                }
+            }
+            if (!funding.reserveAllocation(384L * supplies.size)) return null
+            val point = reals.toMutableList()
+            val reservoir = balances.size + supplies.size
+            val nodes = if (supplies.isEmpty()) balances.size else reservoir + 1
+            val incidence = Array(reals.size + supplies.size) { arc ->
+                if (arc < reals.size) realIncidence[arc] else mutableListOf()
+            }
+            val capacityLower = lower.copyOf(incidence.size)
+            for ((id, supply) in supplies.withIndex()) {
+                val node = balances.size + id
+                var slack = supply.rhs
+                if (!supply.forEachCoefficient { coordinate, _ ->
+                        if (control()) return@forEachCoefficient false
+                        control.charge(8L)
+                        slack -= reals[coordinate.id]
+                        incidence[coordinate.id] += FlowIncidence(node, 1)
+                        true
+                    } || slack < BigFraction.ZERO
+                ) return null
+                val synthetic = reals.size + id
+                incidence[synthetic] += FlowIncidence(node, 1)
+                incidence[synthetic] += FlowIncidence(reservoir, -1)
+                capacityLower[synthetic] = BigFraction.ZERO
+                point += slack
+            }
+            val directions = orient(incidence, nodes, control) ?: return null
+            val adjacency = Array(nodes) { mutableListOf<FlowStep>() }
+            val endpoints = Array(incidence.size) { IntArray(0) }
             for ((arc, ends) in incidence.withIndex()) {
                 if (arc == objectiveColumn.id && ends.isEmpty()) continue
                 if (ends.size != 2 || control()) return null
@@ -189,7 +232,8 @@ internal class FrozenCapacityReroute private constructor(
                 .filter { costs[it.integer]?.let { cost -> cost > BigFraction.ZERO } == true &&
                     sample.exactIntValue(it.integer) == BIG_ONE && endpoints[it.arc].isNotEmpty() }
                 .sortedWith { first, second -> costs.getValue(second.integer).compareTo(costs.getValue(first.integer)) }
-            return FrozenCapacityReroute(sample, objective, objectiveColumn, endpoints, adjacency, lower, upper, closing)
+            return FrozenCapacityReroute(sample, point, objective, objectiveColumn, endpoints, adjacency,
+                capacityLower, upper.copyOf(incidence.size), closing, supplies.size)
         }
 
         private fun tightenUpper(bounds: Array<BigFraction?>, column: Int, value: BigFraction) {
