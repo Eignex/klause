@@ -184,6 +184,48 @@ class LpBoundingTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `automatic component points supply value ordering after the first incumbent`() {
+        for ((reuse, ownership, hasIncumbent) in listOf(Triple(true, false, false), Triple(true, false, true),
+            Triple(true, true, false), Triple(false, false, false))) {
+            val expected = if (reuse && !ownership) 0 else 1
+            val problem = Problem(0, 2, Array(2) { IntDomain(0, 5) },
+                List(128) { Linear(intArrayOf(1), intArrayOf(it % 2), LinearOp.GE, 1) })
+            val sink = SolveStatsSink("component-point-hints")
+            var points = 0
+            var valuePoints = 0
+            var objectives = 0
+            val hints = object : LpHintSink {
+                override fun clear() = Unit
+                override fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {
+                    valuePoints++
+                }
+                override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
+                    points++
+                }
+                override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
+                    objectives++
+                }
+            }
+            LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1, 1)),
+                LpParams(lpPlan = LpPlan(bounding = true, probe = false, rootCutHarvest = false,
+                    componentReuse = reuse, componentOwnership = ownership)), sink).use { engine ->
+                if (hasIncumbent) assertFalse(engine.componentGuidanceEvidence.permitsPoint(false, true) { _, _, _ -> })
+                engine.hasComponentHintIncumbent = { hasIncumbent }
+                val outcome = engine.sparseSafePrune(assertNotNull(engine.lpRelaxer), PropagationSession(problem),
+                    1000.0, sink, ExecutionControl.Never, -1, true, hints = hints)
+
+                assertFalse(outcome.prune)
+                assertNotNull(outcome.basis)
+                assertEquals(expected, points)
+                assertEquals(expected, objectives)
+                assertEquals(if (reuse && !ownership && hasIncumbent) 1 else 0, valuePoints)
+                if (reuse) assertTrue(checkNotNull(sink.snapshot().lp.phases["COMPONENT_LIFECYCLE_NODE"])
+                    .outcomes.getValue("SOLVED") > 0L)
+            }
+        }
+    }
+
+    @Test
     fun `a nonoptimal cut point supplies no optimum sample`() {
         val problem = triangle(3)
         val sink = SolveStatsSink(backend = "nonoptimal-cut-hints")

@@ -19,6 +19,7 @@ internal class LpScopedRows(entries: List<LpRowIdentity>, val lastId: Long) {
     val activeCount: Int = identities.count { it.active }
     val retainedCount: Int = identities.count { it.active || it.suspendedAt != null }
     val retiredCount: Int get() = size - retainedCount
+    fun hasStableActivityAt(depth: Int): Boolean = retiredCount == 0 && deepestRetraction <= depth
 
     init {
         require(lastId >= -1L)

@@ -21,8 +21,11 @@ import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.engine.LpStructuralColumn
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
-import com.eignex.klause.lp.engine.strongerThan
+import com.eignex.klause.lp.engine.compareStrength
+import com.eignex.klause.lp.engine.exactBounds
+import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PollStride
 import com.eignex.util.numbers.BigFraction
 
 internal class LpSourceEdit(
@@ -42,27 +45,64 @@ internal class LpSourceEdit(
     fun isCurrent(): Boolean = valid()
     fun commit() = publish()
 
-    fun boundAssertions(nextWitness: Long, cancellation: ExecutionControl =
-        ExecutionControl.Never): List<LpBoundAssertion>? {
+    class Tightening(val column: Int, val upper: Boolean, val side: ExactLpSide)
+    class BoundsPlan(val weakenedDepth: Int?, val tightened: List<Tightening> = emptyList())
+
+    private var boundsPlan: BoundsPlan? = null
+
+    fun planBounds(cancellation: ExecutionControl): BoundsPlan? {
+        if (!isCurrent() || cancellation()) return null
+        boundsPlan?.let { return it }
         val before = sourceState
-        if (nextWitness < 0L || bounds.size != before.model.n + columns.size || !isCurrent() || cancellation()) {
-            return null
-        }
-        val assertions = ArrayList<LpBoundAssertion>()
+        if (bounds.size != before.model.n + columns.size) return null
+        var weakened: Int? = null
+        val tightened = ArrayList<Tightening>()
+        val stride = PollStride()
         for (column in bounds.indices) {
-            val previous = if (column < before.model.n) {
+            if (stride.due() && cancellation()) return null
+            val existing = column < before.model.n
+            val previous = if (existing) {
                 before.model.column(column).bounds
             } else {
                 columns[column - before.model.n].column.bounds
             }
-            for (upper in listOf(false, true)) {
-                val side = if (upper) bounds[column].upper else bounds[column].lower
+            val requested = bounds[column]
+            if (requested === previous) continue
+            for (sideIndex in 0..1) {
+                val upper = sideIndex == 1
+                val side = if (upper) requested.upper else requested.lower
                 val active = if (upper) previous.upper else previous.lower
-                if (active != null && (side == null || active.strongerThan(side, upper))) return null
-                if (side == null || (active != null && !side.strongerThan(active, upper))) continue
-                if (nextWitness > Long.MAX_VALUE - assertions.size - 1L || cancellation()) return null
-                assertions.add(LpBoundAssertion(column, upper, side, nextWitness + assertions.size, before.depth))
+                val change = compareSides(side, active, upper)
+                if (change < 0) {
+                    val assertion = if (existing) before.activeSide(column, upper) else null
+                    if (assertion == null || assertion.witness < 0L) return BoundsPlan(-1)
+                    weakened = minOf(weakened ?: assertion.depth, assertion.depth)
+                } else if (change > 0 && weakened == null) {
+                    tightened.add(Tightening(column, upper, requireNotNull(side)))
+                }
             }
+        }
+        if (cancellation()) return null
+        return BoundsPlan(weakened, if (weakened == null) tightened else emptyList()).also { boundsPlan = it }
+    }
+
+    private fun compareSides(requested: ExactLpSide?, active: ExactLpSide?, upper: Boolean): Int = when {
+        requested === active -> 0
+        requested == null -> -1
+        active == null -> 1
+        else -> requested.compareStrength(active, upper)
+    }
+
+    fun boundAssertions(nextWitness: Long, cancellation: ExecutionControl =
+        ExecutionControl.Never): List<LpBoundAssertion>? {
+        if (nextWitness < 0L) return null
+        val plan = planBounds(cancellation) ?: return null
+        if (plan.weakenedDepth != null) return null
+        val assertions = ArrayList<LpBoundAssertion>(plan.tightened.size)
+        for (change in plan.tightened) {
+            if (nextWitness > Long.MAX_VALUE - assertions.size - 1L || cancellation()) return null
+            assertions.add(LpBoundAssertion(change.column, change.upper, change.side,
+                nextWitness + assertions.size, sourceState.depth))
         }
         return assertions.takeUnless { cancellation() }
     }
@@ -141,6 +181,25 @@ internal class LpRetainedSources(
         }
     }
     private class Change(val depth: Int, val index: Int, val previous: Binding?)
+    private class SourceLayout(
+        val columns: List<Column>,
+        val presence: List<CutAuxiliaryDefinition?>,
+        val catalogGeneration: Long,
+        val map: CutSourceMap,
+    ) {
+        fun matches(columns: List<Column>, presence: List<CutAuxiliaryDefinition?>,
+            catalogGeneration: Long, work: CutSourceWorkMeter): Boolean {
+            work.structural(3L)
+            if (this.catalogGeneration != catalogGeneration || this.columns.size != columns.size ||
+                this.presence.size != presence.size
+            ) return false
+            for (index in columns.indices) {
+                work.structural(2L)
+                if (this.columns[index] !== columns[index] || this.presence[index] !== presence[index]) return false
+            }
+            return true
+        }
+    }
     private class CompactionView(
         val columns: List<Column>,
         val uses: IntArray,
@@ -176,8 +235,11 @@ internal class LpRetainedSources(
     private var generation = 0L
     private var columnEpoch = 0L
     private var cached: LpRelaxation? = null
+    private var sourceLayout: SourceLayout? = null
     val depth: Int get() = emissions.depth
     val emittedRegions: Long get() = emissions.emittedRegions
+    val hasFixedLayout: Boolean
+        get() = emissions.domainIndependent && unusedColumns == 0 && auxiliarySources.size == 0
 
     fun retract(targetDepth: Int) {
         require(targetDepth in 0..depth)
@@ -372,6 +434,7 @@ internal class LpRetainedSources(
         ) {
             check(generation == expectedGeneration) { "stale source edit" }
             update.commit()
+            if (added.isNotEmpty()) sourceLayout = null
             columns = staged.toList()
             handles = keys.toMap()
             columnUses = uses
@@ -439,6 +502,7 @@ internal class LpRetainedSources(
             check(generation == expectedGeneration) { "stale source compaction" }
             check(auxiliarySources.generation == catalogGeneration) { "stale auxiliary compaction" }
             auxiliarySources.retain(view.definitions)
+            sourceLayout = null
             columns = descriptors
             handles = keys
             columnUses = uses
@@ -515,29 +579,66 @@ internal class LpRetainedSources(
         }
     }
 
-    fun relaxation(state: LpExactState, domains: RelaxationDomains): LpRelaxation {
+    fun relaxation(
+        state: LpExactState,
+        domains: RelaxationDomains,
+        onWork: ((CutSourceWork) -> Unit)? = null,
+    ): LpRelaxation = measureCutSourceWork(onWork) { work ->
         require(state.model.n == columns.size)
         val model = requireNotNull(state.ownerWorkingModel())
-        cached?.let { return it.withModel(model) }
-        val vars = columns.map { it.variable }.toIntArray()
-        val bools = BooleanArray(columns.size) { columns[it].boolean }
-        val reals = columns.map { it.real }.toIntArray()
-        val signs = columns.map { it.sign }.toIntArray()
-        val integerColumns = IntArray(problem.numIntVars) { -1 }
-        val booleanColumns = IntArray(problem.numBoolVars) { -1 }
+        work.structural()
+        cached?.takeIf { sourceLayout?.catalogGeneration == auxiliarySources.generation }?.let {
+            return@measureCutSourceWork it.withModel(model,
+                it.sourceMap?.withDomainBounds(model, domains, onWork = work::add))
+        }
+        cached = null
+        val vars = IntArray(columns.size) {
+            work.structural()
+            columns[it].variable
+        }
+        val bools = BooleanArray(columns.size) {
+            work.structural()
+            columns[it].boolean
+        }
+        val reals = IntArray(columns.size) {
+            work.structural()
+            columns[it].real
+        }
+        val signs = IntArray(columns.size) {
+            work.structural()
+            columns[it].sign
+        }
+        val integerColumns = IntArray(problem.numIntVars) {
+            work.structural()
+            -1
+        }
+        val booleanColumns = IntArray(problem.numBoolVars) {
+            work.structural()
+            -1
+        }
         for (index in columns.indices) {
+            work.structural()
             val column = columns[index]
             if (column.variable >= 0) {
                 (if (column.boolean) booleanColumns else integerColumns)[column.variable] = index
             }
         }
-        val factors = IntArray(state.model.m) { -1 }
-        val indices = (0 until state.rows.size).associateBy { state.rows.row(it).id }
+        val factors = IntArray(state.model.m) {
+            work.structural()
+            -1
+        }
+        val indices = (0 until state.rows.size).associateBy {
+            work.structural()
+            state.rows.row(it).id
+        }
         val producers = HashSet<Int>()
         val circuits = ArrayList<CircuitArcModel>()
         val hulls = LinkedHashSet<Int>()
-        for (binding in bindings.filterNotNull()) {
+        for (binding in bindings) {
+            work.structural()
+            if (binding == null) continue
             val fragment = binding.emission.relaxation
+            work.structural(binding.columns.size.toLong() + binding.rows.size + fragment.hullFactorIds.size)
             binding.columns.forEach(producers::add)
             for (local in binding.rows.indices) {
                 if (local !in fragment.realUpperRows) {
@@ -546,24 +647,47 @@ internal class LpRetainedSources(
             }
             hulls.addAll(fragment.hullFactorIds.toList())
             for (circuit in fragment.circuitArcs) {
+                work.structural(circuit.cols.size.toLong())
                 circuits.add(CircuitArcModel(
                     circuit.n, circuit.tails, circuit.heads,
                     IntArray(circuit.cols.size) { binding.columns[circuit.cols[it]] },
                 ))
             }
         }
-        val presence = List(columns.size) { if (it in producers) columns[it].definition else null }
-        return LpRelaxation(
-            model, vars, bools, bindings.filterNotNull().firstOrNull()?.emission?.relaxation?.objectiveConstant ?: 0L,
+        val presence = List(columns.size) {
+            work.structural()
+            if (it in producers) columns[it].definition else null
+        }
+        val constant = bindings.firstOrNull {
+            work.structural()
+            it != null
+        }?.emission?.relaxation?.objectiveConstant ?: 0L
+        val layout = sourceLayout?.takeIf { it.matches(columns, presence, auxiliarySources.generation, work) }?.map
+            ?: cpCutSourceLayout(problem, vars, bools, reals, signs, presence, auxiliarySources, work::add).also {
+                sourceLayout = SourceLayout(columns, presence, auxiliarySources.generation, it)
+            }
+        val sourceMap = layout.bindCpLayout(domains, emptyMap(), work::add,
+            boundIdentity = state.boundSnapshotIdentity) { column ->
+            model.exactBounds(column) to model.exactShift(column)
+        }
+        LpRelaxation(
+            model, vars, bools, constant,
             integerColumns, booleanColumns, circuits,
-            colReq = Array(columns.size) { columns[it].required?.copyOf() },
-            colPresentUpper = LongArray(columns.size) { columns[it].presentUpper }, hullFactorIds = hulls.toIntArray(),
+            colReq = Array(columns.size) {
+                work.structural(1L + (columns[it].required?.size ?: 0))
+                columns[it].required?.copyOf()
+            },
+            colPresentUpper = LongArray(columns.size) {
+                work.structural()
+                columns[it].presentUpper
+            }, hullFactorIds = hulls.toIntArray().also { work.structural(it.size.toLong()) },
             colRealId = reals, colRealSign = signs,
-            sourceMap = cpCutSources(
-                model, problem, vars, bools, reals, signs, emptyMap(), presence, auxiliarySources, domains,
-            ),
+            sourceMap = sourceMap,
             colPresence = presence, rowFactorIds = factors,
-            realUpperRows = realDefinitions.entries.associate { requireNotNull(indices[it.value]) to it.key },
+            realUpperRows = realDefinitions.entries.associate {
+                work.structural()
+                requireNotNull(indices[it.value]) to it.key
+            },
         ).also { cached = it }
     }
 

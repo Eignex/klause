@@ -47,6 +47,8 @@ data class LpPlan(
      * operations ([LpEffortGovernor]). Exceeding it without a prune demotes the LP to its floor budget;
      * a prune restores it and restarts its evidence window. `0` disables the rule. A work ratio keeps
      * the demotion point reproducible across machines.
+     * Ordinary optional LP queries earn this much credit per observed node, with bounded warmup credit.
+     * Full query cost spends the credit, and a prune cannot forgive the resulting debt.
      */
     val boundMaxOpsPerNode: Long = 20_000L,
     /**
@@ -279,12 +281,14 @@ data class LpPlan(
     val booleanRlt: Boolean = false,
     /** Harvest globally valid cuts before search. Node separation remains independent. */
     val rootCutHarvest: Boolean = true,
-    /** Retain immutable component owners for node bounds and dispatch tableau cuts within each block. */
+    /** Enable component-composed node hints, retained root guidance and private rounding. */
     val componentOwnership: Boolean = false,
     /** Source-template retention and admission, independent of the enabled numerical techniques. */
     val sourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
     /** Permit completion-time separation for unary and cumulative resources within [cuts] rounds. */
     val schedulingCompletionCuts: Boolean = true,
+    /** Automatically admit selective numerical child reuse independently of root guidance and rounding. */
+    val componentReuse: Boolean = true,
 ) {
     /** Whether Gomory integrality cuts run: [gomory] permits them and [cuts] admits separators. */
     val gomoryEnabled: Boolean get() = cuts && gomory
@@ -295,9 +299,12 @@ data class LpPlan(
 
 internal fun LpPlan.hasDefaultNumericalSettings(): Boolean {
     val comparable = if (!cuts && !schedulingCompletionCuts) copy(schedulingCompletionCuts = true) else this
-    return comparable == DefaultNumericalPlans.byPreparation[sourcePreparation.ordinal]
+    return comparable == DefaultNumericalPlans.byPreparation[sourcePreparation.ordinal][if (componentReuse) 1 else 0]
 }
 
 private object DefaultNumericalPlans {
-    val byPreparation = LpSourcePreparation.entries.map { LpPlan(sourcePreparation = it) }
+    val byPreparation = LpSourcePreparation.entries.map {
+        arrayOf(LpPlan(sourcePreparation = it, componentReuse = false),
+            LpPlan(sourcePreparation = it, componentReuse = true))
+    }
 }

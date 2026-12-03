@@ -331,15 +331,37 @@ explanations cite the selected bound witnesses and all contributing row premises
 every learned literal is false at the conflict and implied by the cited antecedents.
 An advance through empty LP scopes retains a rollback mark and allowance charge
 for each level. The ordinary owner adopts numerical state once at the destination.
+After the first incumbent, an unchanged retained owner whose initial root
+exhausted shared credit without a reusable basis charges one unit for each
+additional empty rollback mark.
 Popping a scope removes witness premises for the discarded assertion suffix.
 A structural remap reconciles the premises against the remaining assertions.
 One integer or disjunction leaf cannot refute its sibling branches.
+A numerical node refutation can check the failed component on the same source state
+and lift its checked row weights into the parent relaxation for learning. The
+clause reads parent row premises and the component's structural bound witnesses.
 
 The bounding callback passes the final node relaxation's primal and dual point to
 finite search hints after cut re-solves. Only an optimal result supplies an
 objective sample; an unfinished cut solve keeps the preceding point, and cancellation
 withholds publication. [Finite guidance](09-search.md#finite-lp-directional-guidance)
 owns selection and history lifetime.
+Publishing a point charges its model pass, and variable selection charges its bounded
+scan to the same LP effort ledger. These costs join numerical and maintenance work
+in the worker's cumulative allowance and per-node effort observations.
+
+Optional node queries earn work credit at the configured per-node effort cap, with
+initial and stored credit bounded by the existing warmup count. The first optional
+node observation opens a cumulative work checkpoint, excluding earlier setup.
+Every later LP charge, including intervening guidance, restart refresh and leaf
+completion, reduces future optional credit exactly once. Query completion and
+failure settle the checkpoint, and each node settles it before replenishing credit
+or checking depth and cadence. An atomic overshoot becomes debt repaid by later
+observed nodes; pruning and restart cannot erase it. Root and required completion
+paths keep their own budgets and bypass optional credit gating. Unfunded nodes
+advance the ordinary cadence counter while
+the ladder's re-probe clock waits for funded eligibility. A zero per-node cap disables
+credit gating.
 
 An exact state appending one bound copies only the changed side; tightening can
 introduce a conflict only at that column, so the state combines it with the
@@ -445,8 +467,141 @@ and target reset, reseed and engine close release the preferences.
 
 ### Immutable component ownership
 
-A direct finite-worker `LpPlan` with component ownership retains one numerical
-owner per independent row-coupled block. Each child keeps its basis
+Cut-source maps capture incoming collections once. Derived maps share immutable
+column expressions, global premises and source definitions while owning their active
+premises and row-parent mappings. A CP bound refresh captures all integer endpoints
+and Boolean pins in private primitive arrays, including variables absent from LP
+columns. Exact endpoint values materialize only for requested premise checks.
+A CP refresh owns its auxiliary exclusions and can share exact LP bound facts.
+Fixed-value checks can combine LP bound directions with the captured CP endpoints.
+Row-parent and premise derivations preserve the capture. A CP refresh replaces it;
+an LP-only bound refresh clears it. Source identities and epochs keep their scope. Source-map and retained-layout binding
+report structural traversal and exact premise work separately, including cached bound
+refreshes and failed attempts. The host charges them with the existing construction
+and exact-work weights to the pending node and cumulative allowance. Refreshes
+report on completion; a slice excess remains work debt.
+Each retained source owner keeps at most one immutable CP source layout, containing
+only ordered column expressions, global facts and auxiliary definitions. Ordered
+column identities, producer presence and auxiliary catalog generation guard reuse.
+Append and compaction release the entry; row refreshes can reuse it while capturing
+fresh active bounds and exclusions. Key checks and binding traversals remain charged,
+and metadata construction is charged on misses.
+LP bound facts can pass between source and cut bindings only under the same immutable
+exact-state identity. Bindings share the captured geometry and its facts without
+holding the state's matrix. Each binding replaces CP snapshots and exclusions.
+For a different exact state it captures new geometry and charges its translation
+before publication.
+The fixed CP adapter reuses each projected exact bound when the live endpoint
+and column origin agree. The current native bounds still drive each assertion
+batch, including its scope and weakening check.
+
+The default `lp-component-reuse` setting requires its bounded owner setup to fit
+within a quarter of the worker's LP work horizon. A remaining node quota supplies
+a deterministic horizon through the per-node LP effort policy; this hint grants no
+work. A cumulative LP allowance narrows it. Deadline-bound workers with neither
+decline component retention. Without a supplied LP horizon or a deadline, retention
+can use its bounded atomic grant. The funding decision is fixed for that worker;
+a decline keeps its ordinary preparation and query policies.
+Funded workers reject small or oversized owners before
+partition allocation. Small independent blocks merge only when their extra tableau-cell
+proxy is less than the fixed workspace work saved by removing one owner. A block whose
+smallest possible merge cannot save that work stays separate; logical-only rows keep
+their own child. Grouping preserves the LP model and leaves guidance and rounding
+partitions separate. Admission uses the grouped partition's size,
+tableau-size reduction and modeled child-model storage. A finite shared basis-entry
+limit is divided among the admitted children. Construction and declined inspection
+spend the containing LP grant separately from each adaptive numerical query. Owner
+preparation has a bounded atomic grant; search accounts any slice excess as work debt.
+A declined partition uses the ordinary monolithic preparation limit and charges
+the inspection to the containing allowance. A bounded working scope also caps
+monolithic preparation at its offered work. Admitted sparse trials keep their
+own query cadence and work accounting. Scalar trail edits preserve a structural
+admission decline. Admitted
+children retain their numerical state through ordinary node edits. Composed component
+points publish variable ranking and directional hints only when the direct finite-worker `LpPlan`
+enables component ownership, which also selects root component guidance, ordering
+and private rounding. Automatic retention
+uses component results for bounds, fixing and separation. Before the first accepted
+incumbent, a finite worker counts optimal composed points and checked component
+refutations. The first guidance opportunity after that incumbent enables composed
+value ordering when it has seen an optimal point and the refutation lead is within
+twice the square root of the total observations. Reseeding a repair
+fragment clears the point and evidence. A composed point supplies
+value ordering for the selected variable through the read-only structural column maps.
+Variable ranking uses the configured selector while a composed value point is active.
+Monolithic points and explicit component guidance publish the ordinary ranking and
+directional history.
+
+The ordinary integer feasibility pump can retain numerical components across
+objective changes. Admission starts from the original root assembly. The owner
+keeps that source layout and its root domain identities together. Later pump
+objectives reuse the layout only while those identities hold and every priced
+coordinate is present. A changed source or an exhausted component allowance
+returns to ordinary assembly and solving. Component preparation and each
+optional numerical query leave work for the ordinary fallback. A funded
+inspection of a failed native pinning round counts the fixed integer domains at
+its last completed fixpoint, including propagated pins. With the same retained
+source, another failed round must increase the best count to earn another LP
+query. Every proposed point still passes native pinning and the pump's acceptance
+check.
+
+Backoff applies to optional queries for an automatically admitted owner in the
+same CP session with a persistent fixed base or domain-independent retained
+emissions. Both paths require stable row activity, no reclaimable layout storage
+and no retained or pooled cuts.
+An empty pruning window backs off those queries, and a pruning probe restores
+their normal cadence. A tighter incumbent cutoff or replacement owner opens
+a fresh window. Node work accounting and query allowances also apply to the probes.
+
+The first paid node consultation can leave its retained owner eligible for
+continuation when it starts at the root and supplies neither a reusable basis
+nor a refutation. Before the first incumbent, the same automatic numerical owner
+can use component offers below the root. When the initial unfinished root
+exhausts ordinary credit, the retained owner can draw on a separate startup
+bucket. An initially funded root that later exhausts ordinary credit can use a
+nonrenewing allowance bounded by the component preparation envelope. Those
+consultations continue to charge ordinary credit. The retained solve receives
+only the late work remaining after preparation. A single consultation costing
+the full ordinary warmup allowance closes the late allowance. Available ordinary
+credit can pay after either form of startup funding expires.
+Preparation confirms the retained route. A different owner, a repair fragment
+or a monolithic fallback follows ordinary credit. An overdrawn root with a
+reusable basis can use the startup bucket for one retained child query before
+ordinary credit recovers. The root, intervening work and ordinary routes charge
+the shared ledger. Work charged to the startup bucket for an initially
+overdrawn root without a basis also counts against the ordinary ledger.
+All queries charge the containing LP allowance. A private repair grant also
+bounds structural replacement, retained preparation and the next numerical
+query so LP leaves work for repair traversal.
+An automatic fixed-layout owner can defer another root solve after completing an
+optimal query that did not prune. Both cutoffs, the exact root layout and
+assertions and the incumbent phase must agree. Before the first incumbent, a
+cheap root requires two completed consultations with identical inputs before it
+can defer. An owner that completes a root consultation costing its ordinary
+warmup allowance has immediate eligibility across cheaper completed roots.
+The first accepted incumbent opens a new consultation for LP guidance. A paused
+solve can continue. Releasing the owner clears eligibility and the retained root
+key.
+
+Automatic retained-component base consultations below the root share a
+per-worker offer budget. The initial allowance covers the ordinary numerical
+warmup. A further offer is earned after 256 finite node LP checks and unused
+offers accumulate up to the initial allowance. This limits repeated
+consultations even when cheap child solves and frequent refutations keep
+numerical funding available. When a full warmup-length window without offers
+more than doubles native propagation work per check and exceeds 8,000 native
+work units per check, the worker returns to
+ordinary numerical funding for subsequent consultations. Work deltas and
+deferred windows stay within one native session and repair fragment. A stable
+numerical layout can defer before assembly. Other layouts check after
+preparation identifies the numerical owner
+and charge that preparation. The budget governs base consultations. Associated
+cut re-solves use the consultation's ordinary work accounting. Strict-source
+checks, shared queries and monolithic queries follow their ordinary policy. A
+deferred offer supplies no pruning or solve outcome.
+
+Finite node bounding retains one numerical owner per admitted row-coupled block.
+Each child keeps its basis
 and exact result authority; empty structural rows form one logical-only child that
 retains feasibility, strict sides and logical costs. Bound, cost, row activation and
 premise changes invalidate only affected children, and unchanged children reuse
@@ -457,8 +612,6 @@ ordinary component root uses the same scoped owner for its initial bound and lat
 node queries; when no owner exists, preparation partitions source and cuts together,
 and a declined live append falls back to the ordinary owner. Finite basis entry
 limits are divided among the blocks.
-If adoption stops after some children change, the numerical collection retires.
-The next preparation rebuilds the numerical owners from the accepted exact trail.
 
 Child bounds stay exact rationals until their sum, isolated-column contributions and
 the objective constant, scale and sense are combined; rounding applies to that
@@ -479,10 +632,48 @@ aggregate. Returned child coordinates can feed a masked rounding guide.
 
 The component plan dispatches root tableau separation to the owning block. Lifted cuts
 keep every row multiplier, bound substitution, integrality premise and source
-address for the ordinary source mapper and cut pool. Rows confined to existing
-blocks replace only those children; cross-block rows, new columns and other
-structural edits retire the collection for the ordinary owner. Callers that need one
-retained basis keep the monolithic constructor.
+address for the ordinary source mapper and cut pool. The replacement checks
+columns by identity or exact prefix and checks row identities before retaining an
+owner. The planner reads exact support from the appended column suffixes. An
+automatically admitted collection rechecks the full resulting layout. Rows confined
+to existing blocks replace their affected structural children. Replacements validate
+their own bases using private retained bases as warm hints. Unchanged children keep
+their checked evidence. Rows joining existing blocks form a
+fresh child for each union after admission checks the complete resulting shape.
+Their private basis headings supply a block-triangular warm hint; appended-row
+logicals complete it, and the fresh child validates and refactors it. Other children
+retain their owners and evidence. New columns and unsupported structural edits
+retire every child. The replacement may form a fresh collection
+under the same admission policy and remaining work grant; a declined collection
+uses the ordinary owner. A component collection retired during partial scalar
+adoption leaves the accepted exact trail in place for the next preparation.
+Callers that need one retained basis keep the monolithic constructor.
+
+A child whose matrix and coordinate origins stay fixed can stage a scalar view
+under the edit's work allowance. The collection installs the view on that child's
+existing factors when every structural replacement is ready. The scalar child
+discards its result and continuation evidence before supplying a fresh result.
+Unsuitable views use ordinary replacement. An explicitly supported factor-copy
+factory can instead prepare private factors within the same staging allowance.
+
+Component staging observations count construction attempts separately for unchanged
+ordered row/column selections with scalar authority changes, added local rows and
+joined blocks. Failed and cancelled attempts remain counted; these observations
+establish neither committed owners nor consumed numerical reuse.
+The scalar-adoption count records published edits that retain the child's numerical
+owner. The scalar-copy count records installed copies after basis preparation.
+Each staged child reserves construction from its own remaining allowance before
+creating an owner. Its active reservations and numerical work narrow live child
+grants. A complete scalar-refresh report or positive engine preparation report
+replaces the construction reservation once;
+an absent or default report retains its reservation as a conservative charge.
+Private workspace initialization uses the same structural work estimate as a
+directional probe. An unstarted attempt releases that reservation; once construction
+starts, initialization stays charged separately from reported scaling work.
+Node and measured-work ledgers use the same completed preparation total: raw work
+minus refundable construction reservations plus reported construction work.
+Initial collections replace their reservation only after every constructed child
+reports preparation; incomplete reports keep the full reservation conservatively.
 
 ### Cuts
 
@@ -805,6 +996,8 @@ sides, and pop restores bounds and deactivates scoped rows.
 Trail edits borrow owned immutable assertion lists for reading. An empty scope
 push shares its predecessor's captured list; changed assertions receive a fresh
 capture, and caller snapshots remain independent copies.
+Witness cleanup reads that capture with primitive IDs after a pop; a rollback
+that leaves the LP scope unchanged keeps its witness map directly.
 Assertions with increasing witnesses above the retained ceiling need no lookup
 against the captured prefix. Reused or out-of-order witnesses are checked for
 duplicates against the live assertions and earlier entries in the batch.
@@ -826,6 +1019,9 @@ objective edits invalidate dependent proofs.
 [LpScopedSolver](../klause/src/commonMain/kotlin/com/eignex/klause/lp/engine/LpScopedSolver.kt)
 and [CpLpAdapter](../klause/src/commonMain/kotlin/com/eignex/klause/lp/bounding/CpLpAdapter.kt)
 hold bound trails, active-row identity and verification caches.
+Retained source rebinds plan weakened and tightened sides against the same exact
+snapshot. Weakened assertions determine the rollback scope. Tightenings acquire
+witness IDs only when applied to the source state they were planned against.
 
 Rows have stable identities. The deepest retractable row scope lets a bound-only pop
 reuse the row layout directly. Deactivation removes slack bounds, strictness and

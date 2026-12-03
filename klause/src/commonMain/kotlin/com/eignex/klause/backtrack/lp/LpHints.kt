@@ -350,6 +350,16 @@ internal class LpHints(
     private val boolRc by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(numBoolVars) { Double.NaN } }
 
     private var recorded = false
+    private var componentValues: ComponentValues? = null
+    val hasComponentValues: Boolean get() = componentValues != null
+
+    private class ComponentValues(val primal: DoubleArray, val integers: IntArray, val booleans: IntArray) {
+        fun value(variable: VarRef): Double {
+            val columns = if (variable is VarRef.Bool) booleans else integers
+            val column = columns.getOrElse(variable.varId) { -1 }
+            return primal.getOrElse(column) { Double.NaN }
+        }
+    }
 
     fun resetHistory() {
         clearPassivePoint()
@@ -367,7 +377,7 @@ internal class LpHints(
     }
 
     override fun clear() {
-        resetHistory()
+        resetScope()
         if (!recorded) return
         intVal.fill(Double.NaN)
         boolVal.fill(Double.NaN)
@@ -379,7 +389,20 @@ internal class LpHints(
         recorded = false
     }
 
+    fun resetScope() {
+        componentValues = null
+        resetHistory()
+    }
+
+    override fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {
+        clearPassivePoint()
+        freshRecord = false
+        objectiveRecorded = false
+        componentValues = ComponentValues(primal, relaxation.intColOf, relaxation.boolColOf)
+    }
+
     override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
+        componentValues = null
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_POINT")
@@ -421,7 +444,7 @@ internal class LpHints(
     fun branchScore(varRef: VarRef): Double = branchScore(varRef.varId, varRef is VarRef.Bool)
 
     fun branchScore(id: Int, isBool: Boolean): Double {
-        if (!recorded) return Double.NaN
+        if (!recorded || componentValues != null) return Double.NaN
         val vals = if (isBool) boolVal else intVal
         if (id < 0 || id >= vals.size) return Double.NaN
         if ((if (isBool) boolStamp else intStamp)[id] != solveStamp) return Double.NaN
@@ -438,15 +461,9 @@ internal class LpHints(
     // the floor separates the LP point between the children. An integral value or a Boolean rounds toward the
     // LP. Lazy for integers, so a wide domain costs O(consumed).
     fun order(varRef: VarRef, values: Sequence<Long>): Sequence<Long> {
-        if (!recorded) return values
-        val id = when (varRef) {
-            is VarRef.IntVar -> varRef.varId
-            is VarRef.Bool -> varRef.varId
-        }
-        val hint: Double
+        val hint = componentValues?.value(varRef) ?: branchValue(varRef)
+        if (hint.isNaN()) return values
         if (varRef is VarRef.IntVar) {
-            hint = intVal.getOrElse(id) { Double.NaN }
-            if (hint.isNaN() || intStamp.getOrElse(id) { -1 } != solveStamp) return values
             val fl = floor(hint)
             val fractional = hint - fl > INT_TOL && hint - fl < 1.0 - INT_TOL
             val target = if (fractional) fl.toLong() else hint.roundToLong()
@@ -455,10 +472,16 @@ internal class LpHints(
                 for (v in values) if (v != target) yield(v)
             }
         }
-        hint = boolVal.getOrElse(id) { Double.NaN }
-        if (hint.isNaN() || boolStamp.getOrElse(id) { -1 } != solveStamp) return values
         val target = hint.roundToLong()
         return values.sortedBy { abs(it - target) }.asSequence()
+    }
+
+    private fun branchValue(variable: VarRef): Double {
+        if (!recorded) return Double.NaN
+        val id = variable.varId
+        val stamps = if (variable is VarRef.Bool) boolStamp else intStamp
+        if (stamps.getOrElse(id) { -1 } != solveStamp) return Double.NaN
+        return (if (variable is VarRef.Bool) boolVal else intVal)[id]
     }
 
     private companion object {

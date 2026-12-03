@@ -80,6 +80,13 @@ their membership fixed.
 single-model corpus inputs and their packed hashes. It verifies each lab-fetched
 input and records its decoded SHA-256 and byte count without parsing or solving it.
 
+`MpsLpAdmission` inspects hash-pinned sources without search. Its optional
+`input-mib=1..64` sets the decoded input cap (default 16 MiB). The 20-second deadline
+starts after decoding and MPS parsing; the 1.65-billion work allowance covers finite
+pipeline preparation. Retained preparation metadata identifies incomplete models
+before optional recipe and shape inspection. Containing lab wall and memory limits
+cover the complete diagnostic.
+
 `FinitePortfolioLpCapture` records bounded queries from an ordinary finite portfolio.
 Its lab profile build requires both `:klause-cli:installJvmDist` and `:klause-bench:installDist`
 because provenance includes the installed CLI distribution.
@@ -942,10 +949,17 @@ default; explicit false selects the comparison control.
 `lp-component-split` supplies separable MPS and MiniZinc sources plus
 `mzn-linked-8x24` as a connected control. `param.lp-component-split=true|false`
 controls component splitting for continuous leaf completion.
-`set=lp-component-lifecycle-v1` selects two binary covering MPS sources for
-ordinary LP comparisons on independent blocks. Each block needs two selected
-columns but has a fractional LP optimum. Pin `param.bt-arm=lp-aggressive` and
-`param.arms=1` to isolate an LP worker.
+`param.lp-component-reuse=true|false` isolates cost-admitted numerical node reuse
+from component guidance and private rounding. Its admission observations retain
+the child count, modeled child-model storage and shared basis-storage reservation
+in `lpPhase_COMPONENT_ADMISSION_*`; sums of reservations are not live memory peaks.
+`lpPhase_COMPONENT_LIFECYCLE_*` records child `SOLVED` and `REUSED` counts through
+the existing route ledger; numerical work, pivots and factors count actual solves.
+`SOLVED` counts invocations, including attempts that stop without a result.
+`set=lp-component-lifecycle-v1` selects two binary covering MPS sources with direct
+additive objectives. Each block needs two selected columns but has a fractional
+LP optimum. There is no objective-definition row connecting the blocks. Pin
+`param.bt-arm=lp-aggressive` and `param.arms=1` to isolate an LP worker.
 
 Cut lifecycle controls retain `lpPhase_CUT_ROOT_*` and `lpPhase_CUT_NODE_*` phases
 alongside the ordinary LP totals. Family tags distinguish construction, mapping,

@@ -23,7 +23,8 @@ buffers. Each reach clears its touched marks before the next solve can use them.
 and widening state. `SimplexBasicValues` retains the coupled basic values, model,
 scaling view and nonbasic statuses, invalidating them together. Its restoration
 adjusts changed nonbasic seats through the retained factors.
-The dual pass retains exact finite-side flags across verified scalar updates.
+Ordinary and staged scalar model adoption refresh the retained exact finite-side
+flags before publishing the replacement model.
 Boxed passes own a separate snapshot so releasing artificial sides cannot edit the retained flags.
 The engine classifies the scaled objective while its cost vector is shared.
 A single nonbasic objective column gives an empty basic transpose RHS and still
@@ -133,6 +134,14 @@ or retiring one owner preserves its siblings. Generation checks reject stale,
 singular, repairing, closed or cancelled producers. Neither offer carries exact-order
 or certificate authority.
 
+Scalar component edits can stage a refreshed scaling view on the same immutable
+matrix and coordinate origins. Successful collection publication installs it on the
+existing private owner and clears result and continuation evidence. A factory that
+offers private factor copies binds the copy to the current exact-state identity and
+ordered headings. Compatibility, scaling, private workspace and factor work are
+funded before their phase starts. Separate factory capabilities preserve custom
+construction and ownership.
+
 ## LP certification
 
 Compact integer authority import determines logical-column integrality by
@@ -148,6 +157,15 @@ claims need different evidence packages; where certification is required, a floa
 optimum or failed check cannot prune or prove a result.
 [LpSolve](../klause/src/commonMain/kotlin/com/eignex/klause/lp/engine/LpSolve.kt)
 owns these checks.
+
+Exact-state rebuilds share unchanged immutable model descriptions and declared-bound
+witnesses. A declared witness matches its column, side and fixed declaration identity;
+an asserted witness cannot become a declaration. Strict logical sides and inactive-row
+metadata are derived into fresh descriptions, and each state keeps its own revision identity.
+Bound-only rebindings also retain unchanged right-hand sides, row metadata and objective
+descriptions after checking their base authority; their fresh column list remains owned.
+Element scans use the worker's shared bounded polling and observe cancellation immediately
+before returning a rebound or unchanged view.
 
 ### Numerical and exact deductions
 

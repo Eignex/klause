@@ -35,8 +35,26 @@ internal class ExactLpNumber private constructor(
     companion object {
         private val minimumLong = bigIntOf(Long.MIN_VALUE)
         private val maximumLong = bigIntOf(Long.MAX_VALUE)
-        fun of(value: Long): ExactLpNumber = ExactLpNumber(BigFraction.ofLong(value), null, value)
-        fun of(value: BigFraction): ExactLpNumber = ExactLpNumber(value, null, integerOf(value))
+        private val zero = ExactLpNumber(BigFraction.ZERO, null, 0L)
+        private val one = ExactLpNumber(BigFraction.ONE, null, 1L)
+        private val negativeOne = ExactLpNumber(BigFraction.ofLong(-1L), null, -1L)
+
+        fun of(value: Long): ExactLpNumber = when (value) {
+            0L -> zero
+            1L -> one
+            -1L -> negativeOne
+            else -> ExactLpNumber(BigFraction.ofLong(value), null, value)
+        }
+
+        fun of(value: BigFraction): ExactLpNumber {
+            val integer = integerOf(value)
+            return when (integer) {
+                0L -> zero
+                1L -> one
+                -1L -> negativeOne
+                else -> ExactLpNumber(value, null, integer)
+            }
+        }
         fun ofIeee(value: Double): ExactLpNumber {
             val exact = requireNotNull(BigFraction.ofDouble(value)) { "exact input must be finite" }
             return ExactLpNumber(exact, value.toRawBits(), integerOf(exact))
