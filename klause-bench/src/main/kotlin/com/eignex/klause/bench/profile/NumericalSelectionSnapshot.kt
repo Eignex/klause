@@ -250,6 +250,12 @@ internal class NumericalSelectionSnapshot(private val stop: ExecutionControl) {
                         put("strict", claim.strict)
                         put("derivation", proof(imported.derivation, depth + 1))
                     }
+                    "SourceRefutationImport" -> {
+                        val imported = field(value, "evidence") as SourceEvidence
+                        put("scope", scope(imported.scope))
+                        put("claim", "Refutation")
+                        put("derivation", proof(imported.derivation, depth + 1))
+                    }
                     else -> error("unsupported captured numerical derivation: ${value::class.simpleName}")
                 }
             }

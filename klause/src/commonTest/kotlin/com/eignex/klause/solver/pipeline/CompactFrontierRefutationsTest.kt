@@ -15,6 +15,7 @@ import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourcePremise
 import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.solver.evidence.SourceRefutationImport
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.util.ExecutionControl
@@ -50,9 +51,10 @@ class CompactFrontierRefutationsTest {
 
         val imported = assertNotNull(learning.establish(evidence))
 
-        assertEquals(required, (imported.derivation as SourceDerivation.Import).evidence.scope.condition)
+        assertEquals(required, (imported.derivation as SourceRefutationImport).evidence.scope.condition)
         assertEquals(SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(source.withLinearAuthority().atScope(evidence.scope)).verify(imported))
+            SourceEvidenceVerifier(source.withLinearAuthority().atScope(evidence.scope), maximumDepth = 1)
+                .verify(imported))
     }
 
     @Test
@@ -124,7 +126,7 @@ class CompactFrontierRefutationsTest {
 
         val learned = assertNotNull(learning.find(child, epoch, CompactRefutation.Side.key(y, upper = false)))
 
-        assertEquals(child, (learned.derivation as SourceDerivation.Import).evidence.scope.condition)
+        assertEquals(child, (learned.derivation as SourceRefutationImport).evidence.scope.condition)
     }
 
     @Test

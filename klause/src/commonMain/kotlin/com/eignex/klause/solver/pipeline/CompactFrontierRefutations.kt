@@ -4,11 +4,11 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.solver.evidence.SourceRefutationImport
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedLifecycle
 import com.eignex.klause.solver.search.LearnedStage
@@ -93,7 +93,7 @@ internal class CompactFrontierRefutations(
             if (!pay(shape, 192L) || !evidence.scope.condition.implies(premises) || stop()) return null
             if (existing == null) confirm(refutation.bounds, evidence.scope.condition, proof, priorProducer)
             producerChecks++
-            return SourceEvidence(evidence.scope, SourceClaim.Refutation, SourceDerivation.Import(proof))
+            return SourceEvidence(evidence.scope, SourceClaim.Refutation, SourceRefutationImport(proof))
         } finally {
             retention += work - before - (verification - beforeVerification)
         }
@@ -138,7 +138,7 @@ internal class CompactFrontierRefutations(
             cached++
             lifecycle.note(LearnedKind.SourceRefutation, LearnedStage.Asserted)
             return SourceEvidence(source.scope.copy(condition = condition), SourceClaim.Refutation,
-                SourceDerivation.Import(entry.proof))
+                SourceRefutationImport(entry.proof))
         } finally {
             matching += work - before
         }

@@ -4,11 +4,13 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.solver.evidence.SourceBoundImport
 import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.solver.evidence.SourceRefutationImport
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.ExecutionControl
@@ -236,6 +238,12 @@ internal class LinearAuthorityCapture(
         return coordinates.indices.associate { coordinates[it] to values[it] }
     }
 
+    private fun proofScope(condition: SourceCondition): Boolean {
+        val booleans = condition.bools.size
+        return spend(1L + booleans, 128L + booleans * 48L) &&
+            (condition.lower.values + condition.upper.values).all(::scalar) && condition.integerRows.all(::row)
+    }
+
     private fun proof(value: SourceDerivation, depth: Int = 0): Boolean {
         if (depth >= 64 || !spend(1L, 64L)) return false
         return when (value) {
@@ -258,12 +266,13 @@ internal class LinearAuthorityCapture(
             is SourceBoundImport -> {
                 val imported = value.evidence
                 val bound = (imported.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational ?: return false
-                val condition = imported.scope.condition
-                val booleans = condition.bools.size
-                spend(1L + booleans, 128L + booleans * 48L) &&
-                    (condition.lower.values + condition.upper.values).all(::scalar) &&
-                    condition.integerRows.all(::row) && scalar(bound.value) &&
+                proofScope(imported.scope.condition) && scalar(bound.value) &&
                     proof(imported.derivation, depth + 1)
+            }
+            is SourceRefutationImport -> {
+                val imported = value.evidence
+                imported.claim == SourceClaim.Refutation && imported.derivation !is SourceRefutationImport &&
+                    proofScope(imported.scope.condition) && proof(imported.derivation, depth)
             }
             is LinearPinnedObjective -> proof(value.bound, depth + 1)
             is LinearPinnedRefutation -> proof(value.conflict, depth + 1)
