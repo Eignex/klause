@@ -751,6 +751,9 @@ when the root already supplies the other Boolean and row conditions. A receiving
 scope must imply both sides. A matching entry materializes the reduced source scope
 and verifies the necessary premises before it can close a leaf. The proof travels
 between compatible frontier regions under the same source revision and objective.
+An exhaustive miss lets a child recheck older entries on its tightened bound and
+new entries since the parent lookup. Positive candidates still receive the full
+lookup and exact scope check.
 Incumbent cutoff claims use their own scope and active incumbent requirement.
 
 ### Leaf completion

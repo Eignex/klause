@@ -55,6 +55,34 @@ class CompactFrontierRefutationsTest {
     }
 
     @Test
+    fun `a parent miss should allow a child to satisfy the second proof bound`() {
+        val learning = learning(source())
+        learning.retain(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+        assertNull(learning.find(partial))
+        val epoch = learning.completeMiss
+        assertEquals(1L, epoch)
+        val tightened = CompactRefutation.Side.key(y, upper = false)
+
+        val learned = learning.find(required, epoch, tightened)
+
+        assertNotNull(learned)
+    }
+
+    @Test
+    fun `a parent miss should allow a proof retained after that lookup`() {
+        val learning = learning(source())
+        assertNull(learning.find(required))
+        val epoch = learning.completeMiss
+        assertEquals(0L, epoch)
+        learning.retain(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+        val unrelated = CompactRefutation.Side.key(branch, upper = true)
+
+        val learned = learning.find(receiver, epoch, unrelated)
+
+        assertNotNull(learned)
+    }
+
+    @Test
     fun `a refutation should decline a producer guard beyond the root scope`() {
         val source = source(guarded = true)
         val learning = learning(source)
@@ -72,6 +100,7 @@ class CompactFrontierRefutationsTest {
 
         stopped = true
         assertNull(learning.find(receiver))
+        assertEquals(-1L, learning.completeMiss)
         stopped = false
 
         assertNotNull(learning.find(receiver))
