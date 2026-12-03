@@ -46,6 +46,7 @@ internal data class PortfolioInvocationControls(
     val improvementProofShare: Double = 0.5,
     val includeRestartingProof: Boolean = false,
     val booleanProofTasks: Boolean? = false,
+    val replaySchedule: List<Pair<Int, Long>>? = null,
 )
 
 internal class PortfolioInvocationPolicy(
@@ -131,6 +132,7 @@ internal class PortfolioInvocation(
             } ?: controls.onProgress,
         ).also {
             it.workerExitReporting = controls.onProgress != null
+            it.replaySchedule = controls.replaySchedule
             it.invocationStarted = started
             it.exactLinearObjective = objective
             it.evidenceVerification = evidence
