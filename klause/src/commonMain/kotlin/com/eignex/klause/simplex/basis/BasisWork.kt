@@ -53,6 +53,17 @@ internal data class BasisOperationWork(
     val update: BasisPhaseWork = BasisPhaseWork(),
     val complete: Boolean = true,
 ) {
+    fun reportedUnits(kind: BasisOperationKind): Long? {
+        if (!complete || saturated) return null
+        return when (kind) {
+            BasisOperationKind.REFACTORIZATION -> refactorization.units
+            BasisOperationKind.REPAIR -> repair.units
+            BasisOperationKind.FTRAN -> ftran.units
+            BasisOperationKind.BTRAN -> btran.units
+            BasisOperationKind.UPDATE -> update.units
+        }
+    }
+
     fun mergedWith(other: BasisOperationWork) = BasisOperationWork(
         refactorization.mergedWith(other.refactorization),
         repair.mergedWith(other.repair),
@@ -77,8 +88,10 @@ internal data class BasisOperationWork(
 }
 
 private val BasisPhaseWork.saturated: Boolean
-    get() = attempts == Long.MAX_VALUE || successes == Long.MAX_VALUE ||
-        declines == Long.MAX_VALUE || units == Long.MAX_VALUE
+    get() = phaseSaturated(attempts, successes, declines, units)
+
+private fun phaseSaturated(attempts: Long, successes: Long, declines: Long, units: Long): Boolean =
+    attempts == Long.MAX_VALUE || successes == Long.MAX_VALUE || declines == Long.MAX_VALUE || units == Long.MAX_VALUE
 
 internal class BasisOperationMeter {
     private val phases = Array(BasisOperationKind.entries.size) { MutableBasisPhase() }
@@ -105,6 +118,16 @@ internal class BasisOperationMeter {
         complete = false
     }
 
+    fun reportedUnits(kind: BasisOperationKind): Long? {
+        if (!complete) return null
+        var total = 0L
+        for (phase in phases) {
+            if (phaseSaturated(phase.attempts, phase.successes, phase.declines, phase.units)) return null
+            total = saturatedAdd(total, phase.units)
+        }
+        return if (total == Long.MAX_VALUE) null else phases[kind.ordinal].units
+    }
+
     fun snapshot(): BasisOperationWork = BasisOperationWork(
         phase(BasisOperationKind.REFACTORIZATION),
         phase(BasisOperationKind.REPAIR),
@@ -125,6 +148,10 @@ internal enum class BasisOperationKind {
     FTRAN,
     BTRAN,
     UPDATE,
+}
+
+internal interface BasisOperationUnitSource {
+    fun operationUnits(kind: BasisOperationKind): Long?
 }
 
 private class MutableBasisPhase(

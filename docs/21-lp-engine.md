@@ -10,7 +10,9 @@ owns fixed-dimension scratch for one engine, with distinct indexed carriers for
 entering spikes, pivotal rows, RHS and dual solves so a basis backend can reuse the
 form it produced. [SimplexBasisLifecycle](../klause/src/commonMain/kotlin/com/eignex/klause/lp/engine/SimplexBasisLifecycle.kt)
 owns headings, statuses and the lazy basis backend, and invalidates them on
-retirement even when close fails. `SimplexPricingState` owns Devex weights and
+retirement even when close fails. Solve and update policies read the basis
+owner's operation units. Complete lifetime reports retain the phase counters
+for retirement and diagnostics. `SimplexPricingState` owns Devex weights and
 `SimplexObservations` per-solve counters. `PrimalSimplexPhases` owns feasibility
 repair and objective iteration through a narrow basis-operations contract, sharing
 the workspace and seated basis. `DualSimplexPhase` owns dual iteration, leaving

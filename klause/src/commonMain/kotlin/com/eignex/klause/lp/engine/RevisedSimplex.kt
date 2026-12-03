@@ -4,6 +4,8 @@ import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisBuildWork
 import com.eignex.klause.simplex.basis.BasisFactorCopy
+import com.eignex.klause.simplex.basis.BasisOperationKind
+import com.eignex.klause.simplex.basis.BasisOperationUnitSource
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.basis.BasisPhaseWork
 import com.eignex.klause.simplex.basis.BasisRepairControl
@@ -793,6 +795,17 @@ internal class RevisedSimplex(
         null
     }
 
+    @Suppress("TooGenericExceptionCaught")
+    private fun operationUnits(solver: BasisSolver, kind: BasisOperationKind): Long? = try {
+        if (solver is BasisOperationUnitSource) solver.operationUnits(kind)
+        else solver.basisOperationWork?.reportedUnits(kind)
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun operationDelta(before: Long?, after: Long?): Long? =
+        if (before != null && after != null && after >= before) after - before else null
+
     private fun sampleSolveQuality(
         solver: BasisSolver,
         rhs: DoubleArray,
@@ -837,10 +850,10 @@ internal class RevisedSimplex(
         carrier.scatter(b)
         chargeSolve(carrier, SimplexBasisOperation.DENSE_FTRAN)
         val solver = solver()
-        val before = operationWork(solver)
+        val before = operationUnits(solver, BasisOperationKind.FTRAN)
         profiled(SimplexProfilePhase.FTRAN) { solver.ftran(carrier, expectedDensity = 1.0) }
         refactorPolicy.recordBasisSolve(
-            operationDelta(before, operationWork(solver)) { it.ftran },
+            operationDelta(before, operationUnits(solver, BasisOperationKind.FTRAN)),
             boundUpdateFtran,
         )
         sampleSolveQuality(solver, b, carrier, transpose = false)
@@ -864,10 +877,10 @@ internal class RevisedSimplex(
     ): DoubleArray {
         chargeSolve(carrier, SimplexBasisOperation.DENSE_BTRAN)
         val solver = solver()
-        val before = operationWork(solver)
+        val before = operationUnits(solver, BasisOperationKind.BTRAN)
         if (objective) observations.objectiveTransposeSolves++
         profiled(SimplexProfilePhase.BTRAN) { solver.btran(carrier, expectedDensity = 1.0) }
-        refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
+        refactorPolicy.recordBasisSolve(operationDelta(before, operationUnits(solver, BasisOperationKind.BTRAN)))
         sampleSolveQuality(solver, b, carrier, transpose = true)
         return carrier.gather(out)
     }
@@ -877,9 +890,9 @@ internal class RevisedSimplex(
         scatterColumn(q, spikeVec)
         chargeSolve(spikeVec, SimplexBasisOperation.ENTERING_FTRAN)
         val solver = solver()
-        val before = operationWork(solver)
+        val before = operationUnits(solver, BasisOperationKind.FTRAN)
         profiled(SimplexProfilePhase.FTRAN) { solver.ftran(spikeVec, ftranDensity) }
-        refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
+        refactorPolicy.recordBasisSolve(operationDelta(before, operationUnits(solver, BasisOperationKind.FTRAN)))
         if (shouldSampleQuality()) {
             sampleSolveQuality(solver, denseColumn(q), spikeVec, transpose = false, cadenceChecked = true)
         }
@@ -898,9 +911,9 @@ internal class RevisedSimplex(
         pivotEtaVec.unit(r)
         chargeSolve(pivotEtaVec, SimplexBasisOperation.PIVOTAL_BTRAN)
         val solver = solver()
-        val before = operationWork(solver)
+        val before = operationUnits(solver, BasisOperationKind.BTRAN)
         profiled(SimplexProfilePhase.BTRAN) { solver.btran(pivotEtaVec, btranDensity) }
-        refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
+        refactorPolicy.recordBasisSolve(operationDelta(before, operationUnits(solver, BasisOperationKind.BTRAN)))
         if (shouldSampleQuality()) {
             val rhs = qualityRhs.also {
                 it.fill(0.0)
@@ -917,12 +930,12 @@ internal class RevisedSimplex(
         work.add(m)
         nnzB += columnNnz(q) - columnNnz(leaving)
         val solver = solver()
-        val before = operationWork(solver)
+        val before = operationUnits(solver, BasisOperationKind.UPDATE)
         val outcome = profiled(SimplexProfilePhase.UPDATE) {
             solver.update(r, q, spikeVec, if (withPivotEta) pivotEtaVec else null)
         }
         if (outcome != BasisUpdate.SINGULAR) {
-            refactorPolicy.recordAcceptedUpdate(operationDelta(before, operationWork(solver)) { it.update })
+            refactorPolicy.recordAcceptedUpdate(operationDelta(before, operationUnits(solver, BasisOperationKind.UPDATE)))
         }
         // APPLIED leaves the factors fit to carry on; REFACTORIZE leaves them fit but worn, and SINGULAR
         // parted them from the basis so only a rebuild recovers. The policy rebuilds on either of the
@@ -1928,7 +1941,7 @@ internal class RevisedSimplex(
         scatterColumn(candidate, pricingSpikeVec)
         if (pricingResourceStopped()) return TheoryProbe.ResourceStopped
         val solver = solver()
-        val before = operationWork(solver)
+        val before = operationUnits(solver, BasisOperationKind.FTRAN)
         var failed = false
         try {
             profiled(SimplexProfilePhase.FTRAN) { solver.ftran(pricingSpikeVec, ftranDensity) }
@@ -1937,7 +1950,7 @@ internal class RevisedSimplex(
         } catch (_: ArithmeticException) {
             failed = true
         } finally {
-            refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
+            refactorPolicy.recordBasisSolve(operationDelta(before, operationUnits(solver, BasisOperationKind.FTRAN)))
         }
         if (pricingResourceStopped()) return TheoryProbe.ResourceStopped
         if (failed) return TheoryProbe.ArithmeticDeclined
