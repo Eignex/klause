@@ -31,6 +31,7 @@ internal fun replaySparseClosure(
     originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
     recourse: Boolean,
     interval: Boolean,
+    alternate: Boolean,
     cancellation: ExecutionControl,
 ): JsonObject {
     val center = readFrameSample(frame.getValue("center").jsonObject)
@@ -62,7 +63,7 @@ internal fun replaySparseClosure(
         stages[stage] = (stages[stage] ?: 0L) + cost
     }
 
-    fun evaluate(sample: Sample, initial: SourceEvidenceCheck): JsonObject {
+    fun evaluate(sample: Sample, initial: SourceEvidenceCheck, onChecked: (Sample) -> Unit = {}): JsonObject {
         var projectedCheck: SourceEvidenceCheck? = null
         var equalityCheck: SourceEvidenceCheck? = null
         val exact = if (initial == SourceEvidenceCheck.Checked) sample else if (!control()) {
@@ -89,6 +90,7 @@ internal fun replaySparseClosure(
         val value = checked?.let { source.linearValue(it, control) }
         val accepted = value != null && !control() && originalCheck(requireNotNull(checked), value, control) &&
             !control()
+        if (accepted) onChecked(requireNotNull(checked))
         return buildJsonObject {
             put("before", initial.toString())
             put("afterBoundProjection", projectedCheck?.toString())
@@ -103,11 +105,42 @@ internal fun replaySparseClosure(
     var status = "Completed"
     var baseline: JsonObject? = null
     var closure: JsonObject? = null
+    var chosenColumn: Int? = null
     try {
         val centerBefore = check(center)
         val closureBefore = check(candidate)
-        baseline = evaluate(center, centerBefore)
-        closure = evaluate(candidate, closureBefore)
+        var exactCenter: Sample? = null
+        baseline = evaluate(center, centerBefore) { exactCenter = it }
+        if (!alternate) closure = evaluate(candidate, closureBefore)
+        else {
+            val anchor = exactCenter
+            val anchorValue = baseline.readOriginalValue()
+            if (anchor != null && anchorValue != null) {
+                val before = funding.spent
+                val bytes = funding.allocated
+                try {
+                    frozenAlternateClosure(source, anchor, funding, control, ::observe) { moved, column ->
+                        val initial = check(moved)
+                        if (initial != SourceEvidenceCheck.Checked) {
+                            observe("AlternateClosureWorkingRejected", 1L)
+                            return@frozenAlternateClosure false
+                        }
+                        val proof = evaluate(moved, initial)
+                        val value = proof.readOriginalValue()
+                        if (value == null || value >= anchorValue || value >= cutoff) {
+                            observe("AlternateClosureOriginalDeclined", 1L)
+                            return@frozenAlternateClosure false
+                        }
+                        closure = proof
+                        chosenColumn = column
+                        true
+                    }
+                } finally {
+                    observe("AlternateClosureWork", funding.spent - before)
+                    observe("AlternateClosureAllocation", funding.allocated - bytes)
+                }
+            }
+        }
     } catch (_: IncumbentCheckExhausted) {
         status = "CheckAllowanceSpent"
     }
@@ -119,6 +152,8 @@ internal fun replaySparseClosure(
         put("status", status)
         put("recourse", recourse)
         put("interval", interval)
+        put("alternate", alternate)
+        put("chosenColumn", chosenColumn)
         put("offeredVersion", version)
         put("cutoff", cutoff.toString())
         put("center", baseline ?: JsonNull)
