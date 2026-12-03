@@ -154,11 +154,14 @@ internal class ConnectedDiffnRepair(
             scopeNodes = 0L
             scopeWorkStarted = search.work
             observe {
+                val fixed = pins.intKeys.indices.joinToString(",") { i ->
+                    "${pins.intKeys[i]}:${pins.intValues[i]}"
+                }
                 val maxima = pins.deductions.intMaxKeys.indices.joinToString(",") { i ->
                     "${pins.deductions.intMaxKeys[i]}:${pins.deductions.intMaxValues[i]}"
                 }
                 "connected Diffn bound ${scopeDescription()} center=${objective.evaluateExact(center)} " +
-                    "pins=${pins.numInts} maxima=$maxima remaining=$remaining spanTarget=$spanTarget"
+                    "pins=${pins.numInts} fixed=$fixed maxima=$maxima remaining=$remaining spanTarget=$spanTarget"
             }
         }
         if (remaining == 0L || stop()) return Step(grant - remaining)
