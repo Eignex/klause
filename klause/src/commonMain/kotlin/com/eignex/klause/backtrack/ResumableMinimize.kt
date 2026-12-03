@@ -29,6 +29,8 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.engine.ceilLong
+import com.eignex.klause.lp.engine.floorLong
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.provesUnbounded
@@ -105,6 +107,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
@@ -626,6 +629,7 @@ internal class ResumableMinimize(
     override val work: Long get() = saturatedAdd(slice.spent(), repairBindingSteps)
 
     private class RepairBinding(val assumptions: Assumptions) {
+        var pinsBound = false
         var initializer: Iterator<ComponentResult?>? = null
     }
 
@@ -1005,7 +1009,7 @@ internal class ResumableMinimize(
         globalToken = baseCancellation.lifetimeCancellation()
         startRebind()
         val seeded = session.reseedFrom(assumptions)
-        if (prepareReboundRoot(seeded)) acceptReboundRoot(searchSession.initialize())
+        if (prepareReboundRoot(seeded is PropagationResult.Unsat)) acceptReboundRoot(searchSession.initialize())
         finishRebind(decisionBudget)
     }
 
@@ -1024,10 +1028,22 @@ internal class ResumableMinimize(
         if (binding.initializer == null) {
             // A logical grant can stop at pin boundaries. The native assertions for one pin can overrun
             // the grant, so they finish under the live stop policy and the containing owner prices the debt.
-            val seeded = session.reseedFrom(assumptions, ::spent)
-            repairBindingSteps++
-            if (session.fixpointCancelled || live()) return false
-            if (!prepareReboundRoot(seeded)) {
+            val pinConflict = if (binding.pinsBound) false else {
+                val seeded = session.reseedFrom(assumptions, ::spent)
+                repairBindingSteps++
+                if (session.fixpointCancelled || live()) return false
+                val conflict = seeded is PropagationResult.Unsat
+                binding.pinsBound = !conflict
+                conflict
+            }
+            if (!pinConflict && spent()) return false
+            val conflict = pinConflict || bindRepairCutoff() is PropagationResult.Unsat
+            if (session.fixpointCancelled || live()) {
+                session.retryInterruptedReseed()
+                binding.pinsBound = false
+                return false
+            }
+            if (!prepareReboundRoot(conflict)) {
                 repairBinding = null
                 finishRebind(decisionBudget)
                 return true
@@ -1052,6 +1068,26 @@ internal class ResumableMinimize(
         return false
     }
 
+    private fun bindRepairCutoff(): PropagationResult? {
+        val column = singleObj ?: return null
+        val cutoff = exactObjectiveBoundSupplier?.invoke() ?: return null
+        val variable = column.varId
+        val coefficient = BigFraction.ofLong(objective.intCoefficientValues[variable])
+        val boundary = (cutoff - BigFraction.ofLong(objective.constant)) * coefficient.reciprocal()
+        val domain = session.intDomain(variable)
+        // The cutoff is a trailing scope decision so another binding can retain its common equality prefix.
+        if (column.ascending) {
+            val maximum = boundary.ceilLong()?.let { addExactOrNull(it, -1L) } ?: return null
+            if (maximum >= domain.max) return null
+            repairBindingSteps++
+            return session.pinIntAtMost(variable, maximum)
+        }
+        val minimum = boundary.floorLong()?.let { addExactOrNull(it, 1L) } ?: return null
+        if (minimum <= domain.min) return null
+        repairBindingSteps++
+        return session.pinIntAtLeast(variable, minimum)
+    }
+
     private fun startRebind() {
         check(rebindable) { "search is not rebindable" }
         check(!closed) { "search is closed" }
@@ -1065,13 +1101,13 @@ internal class ResumableMinimize(
         searchSession.popTo(0)
     }
 
-    private fun prepareReboundRoot(seeded: PropagationResult): Boolean {
+    private fun prepareReboundRoot(conflict: Boolean): Boolean {
         lpEngine.cpAdapter.resetRoot()
         lpHints?.resetScope()
         lpEngine.resetComponentFragmentEvidence()
         cp.rebase()
         searchSession.resetRootFacts()
-        rootIsExhausted = seeded is PropagationResult.Unsat || session.isUnsatAtRoot
+        rootIsExhausted = conflict || session.isUnsatAtRoot
         rootExhausted = null
         return !rootIsExhausted
     }

@@ -82,6 +82,30 @@ class BacktrackSolverRepairTest {
     }
 
     @Test
+    fun `the first private LP query should see the strict integer cutoff propagated at binding`() {
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 20) }, listOf(
+            Linear(intArrayOf(1, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
+        )).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 2L), constant = 3L)
+        val pins = Assumptions.None.withInt(0, 2L)
+        val params = BacktrackParams(lpPlan = LpPlan(bounding = true))
+        val upperBounds = mutableListOf<Double>()
+        val context = LpSolveContext(onQuery = { query ->
+            val model = query.model
+            val column = (0 until model.n).firstOrNull { model.costD(it) != 0.0 }
+            if (column != null) upperBounds += model.loShiftD(column) + model.upperD(column)
+        })
+
+        BacktrackSolver(problem, context).openRepair(objective, params, deferredPreparation = true).use { repair ->
+            assertTrue(repair.prepare(ExecutionControl.Never, 10_000L))
+            assertTrue(repair.beginExact(pins, 100L, BigFraction.ofLong(18L), ExecutionControl.Never))
+            repair.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 10_000L)
+
+            assertEquals(7.0, upperBounds.firstOrNull())
+        }
+    }
+
+    @Test
     fun `deferred repair should resume an interrupted assumption rebind`() {
         val problem = Problem(0, 2, arrayOf(IntDomain(0, 5), IntDomain(0, 5)), emptyArray()).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L))

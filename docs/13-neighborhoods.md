@@ -397,7 +397,9 @@ to a longer outside span. The proposal releases its endpoint rectangle and
 keeps intermediate geometry pinned where its columns are unshared with the
 released rectangles. Source disjunctions and dependent coordinates
 remain available to repair. Each scope rebinds one retained LP-first source
-search with a monotone exact cutoff. LP queries read the rebound trail.
+search with a monotone exact cutoff. When that cutoff bounds a single integer
+column, it propagates as a scope decision before LP initialization. LP queries
+read the rebound trail.
 Numerical preparation and LP query offers use up to half of each bounded
 search grant, leaving allowance for CP. Layout and atomic edits also spend
 the scope's grant, with excess carried forward. The scoped
