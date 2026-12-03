@@ -22,6 +22,19 @@ internal data class CrashBasisMetrics(
 
 internal class CrashBasisAttempt(val basis: Basis?, val metrics: CrashBasisMetrics)
 
+private class CrashColumnSupport(capacity: Int) {
+    val rows = IntArray(capacity)
+    val magnitudes = DoubleArray(capacity)
+    var size = 0
+        private set
+
+    fun add(row: Int, magnitude: Double) {
+        rows[size] = row
+        magnitudes[size] = magnitude
+        size++
+    }
+}
+
 // Triangular crash basis after Bixby, "Implementing the simplex method: the initial basis", ORSA J. Comput. 1992,
 // https://doi.org/10.1287/ijoc.4.3.267. Only a proposal: [RevisedSimplex] factorizes it and checks reduced-cost signs.
 // Basics are exact zero-cost columns, so the proposed duals are zero and each nonbasic side follows the exact cost
@@ -53,23 +66,18 @@ internal fun triangularCrashBasis(
     if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
     if (model.m == 0 || model.n == 0) return result(decline = CrashBasisDecline.NO_STRUCTURAL_BASIS)
 
-    val supportRows = Array(model.n) { IntArray(0) }
-    val supportValues = Array(model.n) { DoubleArray(0) }
+    val pointers = model.doubleView?.colPtr ?: model.csc.colPtr
+    val supports = ArrayList<CrashColumnSupport>(model.n)
     val eligible = BooleanArray(model.n)
     for (column in 0 until model.n) {
         if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
-        val rows = ArrayList<Int>()
-        val values = ArrayList<Double>()
+        val support = CrashColumnSupport(pointers[column + 1] - pointers[column])
         model.forEachInColumnD(column) { row, value ->
-            if (value != 0.0) {
-                rows += row
-                values += value
-            }
+            if (value != 0.0) support.add(row, abs(value))
         }
-        if (!charge(rows.size.toLong() + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
-        supportRows[column] = rows.toIntArray()
-        supportValues[column] = values.toDoubleArray()
-        eligible[column] = model.exactCost(column).isZero && rows.isNotEmpty()
+        if (!charge(support.size.toLong() + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
+        supports += support
+        eligible[column] = model.exactCost(column).isZero && support.size > 0
         if (eligible[column]) candidates++
     }
 
@@ -83,20 +91,19 @@ internal fun triangularCrashBasis(
             return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
         }
         charge(sortWork)
-        val order = argsortByIntKey(model.n) { supportRows[it].size }
+        val order = argsortByIntKey(model.n) { supports[it].size }
         for (column in order) {
             if (!eligible[column]) continue
             if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
-            val rows = supportRows[column]
-            val values = supportValues[column]
-            if (!charge(2L * rows.size + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
+            val support = supports[column]
+            if (!charge(2L * support.size + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
             var pivotRow = -1
             var pivotMagnitude = 0.0
             var largestMagnitude = 0.0
-            for (index in rows.indices) {
-                val magnitude = abs(values[index])
+            for (index in 0 until support.size) {
+                val magnitude = support.magnitudes[index]
                 largestMagnitude = maxOf(largestMagnitude, magnitude)
-                val row = rows[index]
+                val row = support.rows[index]
                 if (uncovered[row] && violatedRows[row] && magnitude > pivotMagnitude) {
                     pivotRow = row
                     pivotMagnitude = magnitude
@@ -106,7 +113,7 @@ internal fun triangularCrashBasis(
                 pivotMagnitude / largestMagnitude < MIN_CRASH_PIVOT_RATIO
             ) continue
             // Later structural rows must have zero entries in this column. The other rows keep their logicals.
-            for (row in rows) uncovered[row] = false
+            for (index in 0 until support.size) uncovered[support.rows[index]] = false
             headings[pivotRow] = column
             selectedCount++
         }
@@ -120,19 +127,18 @@ internal fun triangularCrashBasis(
         for (column in 0 until model.n) {
             if (!eligible[column] || selected[column]) continue
             if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
-            val rows = supportRows[column]
-            val values = supportValues[column]
-            if (!charge(rows.size.toLong() + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
+            val support = supports[column]
+            if (!charge(support.size.toLong() + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
             var remaining = 0
             var pivotRow = -1
             var pivotMagnitude = 0.0
             var largestMagnitude = 0.0
-            for (index in rows.indices) {
-                val magnitude = abs(values[index])
+            for (index in 0 until support.size) {
+                val magnitude = support.magnitudes[index]
                 if (magnitude > largestMagnitude) largestMagnitude = magnitude
-                if (uncovered[rows[index]]) {
+                if (uncovered[support.rows[index]]) {
                     remaining++
-                    pivotRow = rows[index]
+                    pivotRow = support.rows[index]
                     pivotMagnitude = magnitude
                 }
             }
@@ -144,14 +150,14 @@ internal fun triangularCrashBasis(
             val better = when {
                 bestColumn == -1 -> true
                 required != bestRequired -> required
-                rows.size != bestSupport -> rows.size < bestSupport
+                support.size != bestSupport -> support.size < bestSupport
                 ratio != bestRatio -> ratio > bestRatio
                 else -> column < bestColumn
             }
             if (better) {
                 bestColumn = column
                 bestRow = pivotRow
-                bestSupport = rows.size
+                bestSupport = support.size
                 bestRatio = ratio
             }
         }
