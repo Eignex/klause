@@ -14,6 +14,7 @@ internal class CompactRefutation(
     val bounds: Bounds,
     val derivation: LinearPinnedRefutation,
     val premiseIds: Set<String>,
+    val usesIntegerPins: Boolean,
 ) {
     data class Side(val coordinate: SourceCoordinate, val endpoint: BigFraction, val upper: Boolean) {
         val key: Long get() = key(coordinate, upper)
@@ -74,7 +75,7 @@ internal fun compactRefutation(
         if (!reduced) return null
     }
     if (!scan.captureImplicitPins()) return null
-    return CompactRefutation(bounds, derivation, scan.premises)
+    return CompactRefutation(bounds, derivation, scan.premises, scan.usesIntegerPins)
 }
 
 private class RefutationDependencies(
@@ -89,6 +90,8 @@ private class RefutationDependencies(
     private var tooManySides = false
     private val implicitPins = linkedSetOf<SourceCoordinate>()
     val premises = linkedSetOf<String>()
+    var usesIntegerPins = false
+        private set
     val bounds: CompactRefutation.Bounds? get() {
         val left = first ?: return null
         val right = second ?: return null
@@ -121,8 +124,10 @@ private class RefutationDependencies(
     private fun visitPremise(id: String): Boolean {
         val premise = source.premise(id) ?: return false
         if (!retainPremise(id)) return false
+        if (premise.integerPinCount == 0) return true
+        usesIntegerPins = true
         val pins = premise.integerPins
-        if (pins.isNotEmpty() && !pay(2L * pins.size, 96L * pins.size)) return false
+        if (!pay(2L * pins.size, 96L * pins.size)) return false
         for ((coordinate, pinned) in pins) {
             retainSide(coordinate, false)
             retainSide(coordinate, true)

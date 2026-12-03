@@ -49,6 +49,7 @@ internal class CompactFrontierRefutations(
     private var materialized = 0L
     private var cached = 0L
     private var producerChecks = 0L
+    private var directChecks = 0L
     private var incrementalMisses = 0L
     private var incrementalUniqueMatches = 0L
     var completeMiss = -1L
@@ -64,6 +65,7 @@ internal class CompactFrontierRefutations(
         "numericalProofLearningCompactMaterializations" to materialized,
         "numericalProofLearningInfeasibilityCachedMatches" to cached,
         "numericalProofLearningProducerImports" to producerChecks,
+        "numericalProofLearningDirectChecks" to directChecks,
         "numericalProofLearningIncrementalMisses" to incrementalMisses,
         "numericalProofLearningIncrementalUniqueMatches" to incrementalUniqueMatches,
     )
@@ -194,6 +196,15 @@ internal class CompactFrontierRefutations(
     }
 
     private fun verify(refutation: CompactRefutation, proof: SourceEvidence): SourceEvidenceCheck? {
+        val direct = !source.hasBooleanCoordinates && !refutation.usesIntegerPins &&
+            proof.scope.condition.integerRows.isEmpty()
+        if (direct) {
+            if (!pay(1L, 128L)) return null
+            val context = source.view(proof.scope, checker = null)
+            val result = checkNumeric(context, refutation, proof, checkingControl())
+            if (result == SourceEvidenceCheck.Checked) directChecks++
+            return result
+        }
         val premises = linkedMapOf<String, SourcePremise>()
         var capturedWork = 0L
         for (id in refutation.premiseIds) {
@@ -206,14 +217,22 @@ internal class CompactFrontierRefutations(
         val projectionWork = 1L + capturedWork + premises.size
         if (!pay(projectionWork, 48L * projectionWork)) return null
         val projection = source.projectPremises(proof.scope, premises) ?: return null
-        val maxPolls = minOf(4096L, funding.availableWork / 8L)
-        var polls = 0L
-        val checking = ExecutionControl { ++polls > maxPolls || !pay(1L) }
+        val checking = checkingControl()
         return if (!projection.hasBooleanCoordinates && proof.scope.condition.integerRows.isEmpty()) {
-            SourceEvidenceVerifier(projection, maximumSteps = 4096).verify(
-                proof.copy(derivation = refutation.derivation.conflict), checking)
+            checkNumeric(projection, refutation, proof, checking)
         } else SourceEvidenceVerifier(projection.withLinearAuthority(), maximumSteps = 4096).verify(proof, checking)
     }
+
+    private fun checkingControl(): ExecutionControl {
+        val maxPolls = minOf(4096L, funding.availableWork / 8L)
+        var polls = 0L
+        return ExecutionControl { ++polls > maxPolls || !pay(1L) }
+    }
+
+    private fun checkNumeric(
+        context: SourceProofContext, refutation: CompactRefutation, proof: SourceEvidence, checking: ExecutionControl,
+    ): SourceEvidenceCheck = SourceEvidenceVerifier(context, maximumSteps = 4096).verify(
+        proof.copy(derivation = refutation.derivation.conflict), checking)
 
     private fun pay(units: Long, bytes: Long = 0L): Boolean {
         if (stop() || units >= funding.availableWork / 8L || units > MAX_WORK - work ||

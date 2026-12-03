@@ -751,6 +751,8 @@ when the root already supplies the other Boolean and row conditions. The produce
 can close through an exact check of the reduced theorem. A declined reduction
 uses the original producer proof check. Each receiver matches the source
 revision and objective and implies the retained sides and root restrictions.
+An affine contradiction with no Boolean, integer pin or aggregate dependencies
+can check against the captured numeric declarations in its reduced scope.
 An exhaustive miss lets a child recheck older entries on its tightened bound and
 new entries since the parent lookup. A unique candidate proceeds to implication
 checking. Multiple candidates use the full lookup order. Retention uses the
