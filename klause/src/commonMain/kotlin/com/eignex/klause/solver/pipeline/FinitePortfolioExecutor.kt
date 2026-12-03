@@ -14,6 +14,7 @@ import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioBuilder
 import com.eignex.klause.portfolio.PortfolioDiagnostics
 import com.eignex.klause.portfolio.PortfolioEvent
+import com.eignex.klause.portfolio.ProofSlice
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioExecutor
 import com.eignex.klause.portfolio.PortfolioScenario
@@ -176,7 +177,7 @@ internal fun FinitePipeline.portfolioExecutor(
             includeRestartingProof = includeRestartingProof,
             booleanProofTasks = booleanProofTasks,
             onProgress = if (scenario.reportPortfolioProgress) { event ->
-                onEvent?.invoke("portfolio", SearchEvent.PortfolioDiagnostic(event))
+                if (event is ProofSlice) onEvent?.invoke("portfolio", SearchEvent.PortfolioDiagnostic(event))
             } else null,
             diagnostics = scenario.diagnosticWorkLimit?.let { limit ->
                 PortfolioDiagnostics(limit, scenario.seed) { event ->
