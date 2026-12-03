@@ -185,12 +185,16 @@ internal class LpHints(
 
     val hasDirectionalCandidates: Boolean get() = hasDirectionalScore()
 
-    private fun readyDirectionalScore(variable: VarRef, minimumFirstGain: Double = 0.0): Double {
+    private fun readyDirectionalScore(
+        variable: VarRef,
+        minimumFirstGain: Double = 0.0,
+        compareFirstGain: Boolean = false,
+    ): Double {
         charge(1L)
         observe("PASSIVE_VARIABLE_SCORE")
         val point = value(variable)
         if (variable is VarRef.Bool && point !in 0.0..1.0) return Double.NaN
-        return proposalGain(variable, point, minimumFirstGain).also {
+        return proposalGain(variable, point, minimumFirstGain, compareFirstGain).also {
             if (it.isFinite()) observe("PASSIVE_VARIABLE_RELIABLE")
         }
     }
@@ -235,11 +239,17 @@ internal class LpHints(
         }
         val minimumFirstGain = firstGainFloor(baseline, baselinePoint)
         if (!minimumFirstGain.isFinite()) return baseline.also { selected(null) }
+        val compareFirstGain = comparesFirstGain(reference)
+        if (compareFirstGain) observe("PASSIVE_VARIABLE_PRESERVE_DEFERRED")
         var proposal: VarRef? = null
-        var bestScore = if (automaticVariableOrder) reference else minimumScore
+        var bestScore = when {
+            compareFirstGain -> minimumFirstGain
+            automaticVariableOrder -> reference
+            else -> minimumScore
+        }
         history.forEachCandidate(current) { variable ->
             if (available(variable) && (!automaticVariableOrder || usesDownFirst(variable, downFirst))) {
-                val score = readyDirectionalScore(variable, minimumFirstGain)
+                val score = readyDirectionalScore(variable, minimumFirstGain, compareFirstGain)
                 val previous = proposal
                 val precedes = previous != null && if ((variable is VarRef.Bool) == (previous is VarRef.Bool))
                     variable.varId < previous.varId else variable is VarRef.Bool
@@ -267,10 +277,20 @@ internal class LpHints(
     private fun firstGainFloor(variable: VarRef, point: Double): Double =
         if (automaticVariableOrder) history.firstUpperEstimate(variable, point) else 0.0
 
-    private fun proposalGain(variable: VarRef, point: Double, minimumFirstGain: Double): Double = if (automaticVariableOrder)
-        history.deferredGain(variable, point, cutoff - scopeConstant.toDouble(), upper = false,
-            minimumFirstGain = minimumFirstGain)
-    else history.score(variable, point)
+    private fun comparesFirstGain(referenceDeferredGain: Double): Boolean =
+        automaticVariableOrder && history.reachesCutoff(referenceDeferredGain, cutoff - scopeConstant.toDouble())
+
+    private fun proposalGain(
+        variable: VarRef,
+        point: Double,
+        minimumFirstGain: Double,
+        compareFirstGain: Boolean,
+    ): Double {
+        if (!automaticVariableOrder) return history.score(variable, point)
+        val scopedCutoff = cutoff - scopeConstant.toDouble()
+        return if (compareFirstGain) history.firstGainWithDeferredCoverage(variable, point, scopedCutoff)
+        else history.deferredGain(variable, point, scopedCutoff, upper = false, minimumFirstGain = minimumFirstGain)
+    }
 
     private fun referenceGain(variable: VarRef, point: Double): Double =
         if (automaticVariableOrder) history.deferredGain(variable, point, cutoff - scopeConstant.toDouble(), upper = true)
@@ -299,9 +319,17 @@ internal class LpHints(
             reliable = {
                 charge(2L)
                 val minimumFirstGain = firstGainFloor(baseline, reference.point)
-                val gain = if (minimumFirstGain.isFinite()) proposalGain(proposal, proposed.point, minimumFirstGain)
+                val deferred = if (automaticVariableOrder) referenceGain(baseline, reference.point) else Double.NaN
+                val compareFirstGain = comparesFirstGain(deferred)
+                val gain = if (minimumFirstGain.isFinite() && (!automaticVariableOrder || deferred.isFinite()))
+                    proposalGain(proposal, proposed.point, minimumFirstGain, compareFirstGain)
                 else Double.NaN
-                val baselineGain = if (proposal == baseline) gain else referenceGain(baseline, reference.point)
+                val baselineGain = when {
+                    proposal == baseline -> gain
+                    compareFirstGain -> minimumFirstGain
+                    automaticVariableOrder -> deferred
+                    else -> referenceGain(baseline, reference.point)
+                }
                 if (!baselineGain.isFinite()) observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
                 history.hasReliableHistory && gain.isFinite() && baselineGain.isFinite() &&
                     (proposal == baseline || gain > baselineGain &&
