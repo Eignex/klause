@@ -12,15 +12,13 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
-import com.eignex.util.numbers.times
 
 internal fun repairCapacityCenterEqualities(
     source: SourceProofContext,
     sample: Sample,
     funding: SourceLpFunding,
     control: ExecutionControl,
+    arithmetic: CapacityClosureArithmetic,
     observe: (String, Long) -> Unit,
 ): Sample? {
     val exact = requireNotNull(sample.exactReals)
@@ -37,10 +35,18 @@ internal fun repairCapacityCenterEqualities(
         val coordinate = row.singleCoordinate()
         if (coordinate?.kind == SourceCoordinate.Kind.Real) {
             val coefficient = checkNotNull(row.coefficient(coordinate))
-            if (coefficient * real[coordinate.id] == row.rhs) fixed[coordinate.id] = true
+            if (arithmetic.multiply(coefficient, real[coordinate.id]) == row.rhs) fixed[coordinate.id] = true
             continue
         }
-        val opposite = SourceInequality(row.coefficients.mapValues { it.value.negated() }, row.rhs.negated())
+        arithmetic.reserve(128L + 192L * row.supportSize)
+        val negated = linkedMapOf<SourceCoordinate, BigFraction>()
+        if (!row.forEachCoefficient { key, coefficient ->
+                if (control()) return@forEachCoefficient false
+                negated[key] = arithmetic.negate(coefficient)
+                true
+            }
+        ) return null
+        val opposite = SourceInequality(negated, arithmetic.negate(row.rhs))
         if (seen.add(row) && opposite in seen) equalities += opposite
     }
     val objective = source.objective.keys.singleOrNull()?.takeIf {
@@ -61,15 +67,18 @@ internal fun repairCapacityCenterEqualities(
     for (row in equalities) {
         if (control()) return null
         var rhs = row.rhs
+        arithmetic.reserve(128L + 72L * row.supportSize)
         val free = mutableListOf<Pair<Int, BigFraction>>()
         if (!row.forEachCoefficient { key, coefficient ->
                 if (control()) return@forEachCoefficient false
                 val id = key.id
                 control.charge(8L)
                 when (key.kind) {
-                    SourceCoordinate.Kind.Boolean -> if (sample.boolValue(id)) rhs -= coefficient
-                    SourceCoordinate.Kind.Integer -> rhs -= coefficient * BigFraction.of(sample.exactIntValue(id), BIG_ONE)
-                    SourceCoordinate.Kind.Real -> if (fixed[id]) rhs -= coefficient * real[id]
+                    SourceCoordinate.Kind.Boolean -> if (sample.boolValue(id)) rhs = arithmetic.subtract(rhs, coefficient)
+                    SourceCoordinate.Kind.Integer -> rhs = arithmetic.subtract(rhs,
+                        arithmetic.multiply(coefficient, BigFraction.of(sample.exactIntValue(id), BIG_ONE)))
+                    SourceCoordinate.Kind.Real -> if (fixed[id]) rhs = arithmetic.subtract(rhs,
+                        arithmetic.multiply(coefficient, real[id]))
                     else free += column[id] to coefficient
                 }
                 true
@@ -85,24 +94,21 @@ internal fun repairCapacityCenterEqualities(
         free.sortBy { it.first }
         var scale = rhs.den
         for ((_, coefficient) in free) {
-            control.charge(8L)
-            scale = scale / scale.gcd(coefficient.den) * coefficient.den
+            if (control()) return null
+            scale = arithmetic.includeDenominator(scale, coefficient.den)
         }
-        val values = Array(free.size) { index ->
-            control.charge(8L)
-            val term = free[index].second
-            term.num * (scale / term.den)
-        }
+        arithmetic.reserve(160L + 24L * free.size)
+        val values = Array(free.size) { index -> arithmetic.scaleToInteger(free[index].second, scale) }
         rows += SparseIntRow(IntArray(free.size) { free[it].first }, values)
-        right += rhs.num * (scale / rhs.den)
+        right += arithmetic.scaleToInteger(rhs, scale)
     }
     if (rows.isEmpty() || control()) return null
     val entries = rows.size.toLong() * unresolved.size
-    if (!funding.reserveAllocation(128L * entries)) return null
+    arithmetic.reserve(512L + 96L * (rows.size.toLong() + unresolved.size))
     observe("ActiveEqualityRows", rows.size.toLong())
     val upperEntries = entries.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     val reduction = bareissEchelon(rows, unresolved.size, right.toTypedArray(), control,
-        EchelonLimits(unresolved.size, upperEntries, 4096))
+        EchelonLimits(unresolved.size, upperEntries, CAPACITY_RECOVERY_BITS), arithmetic::admitCombination)
     observe("ActiveEqualityPivots", reduction.pivots.size.toLong())
     if (reduction.inconsistent || reduction.pivots.isEmpty() || control()) {
         observe(if (reduction.inconsistent) "ActiveEqualityInconsistent" else "ActiveEqualityUnavailable", 1L)
@@ -123,24 +129,23 @@ internal fun repairCapacityCenterEqualities(
         var derivative = BigFraction.ZERO
         for (entry in 1 until row.index.size) {
             if (control()) return null
-            control.charge(16L)
             val realId = unresolved[row.index[entry]]
             val coefficient = BigFraction.of(row.value[entry], BIG_ONE)
-            rhs -= coefficient * real[realId]
-            derivative -= coefficient * slope[realId]
+            rhs = arithmetic.subtract(rhs, arithmetic.multiply(coefficient, real[realId]))
+            derivative = arithmetic.subtract(derivative, arithmetic.multiply(coefficient, slope[realId]))
         }
         val realId = unresolved[reduction.pivots[index]]
-        val inverse = BigFraction.of(row.value[0], BIG_ONE).reciprocal()
-        real[realId] = rhs * inverse
-        slope[realId] = derivative * inverse
+        val pivot = BigFraction.of(row.value[0], BIG_ONE)
+        real[realId] = arithmetic.divide(rhs, pivot)
+        slope[realId] = arithmetic.divide(derivative, pivot)
     }
-    val value = chooseCapacityCenterParameter(source, sample, real, slope, preferred, control, observe) ?: return null
+    val value = chooseCapacityCenterParameter(source, sample, real, slope, preferred, control, arithmetic, observe)
+        ?: return null
     for (index in real.indices) {
         if (control()) return null
-        control.charge(4L)
-        real[index] += value * slope[index]
+        real[index] = arithmetic.add(real[index], arithmetic.multiply(value, slope[index]))
     }
-    val approx = DoubleArray(real.size) { real[it].toDouble() }
+    val approx = DoubleArray(real.size) { arithmetic.rounded(real[it]) }
     if (control() || approx.any { !it.isFinite() }) return null
     return sample.copy(reals = approx, exactReals = real)
 }
@@ -152,6 +157,7 @@ private fun chooseCapacityCenterParameter(
     slope: List<BigFraction>,
     preferred: BigFraction,
     control: ExecutionControl,
+    arithmetic: CapacityClosureArithmetic,
     observe: (String, Long) -> Unit,
 ): BigFraction? {
     if (source.scope.condition.coordinateRestrictionCount != 0L || source.scope.condition.hasIntegerRows) return null
@@ -173,12 +179,14 @@ private fun chooseCapacityCenterParameter(
                 control.charge(12L)
                 val id = key.id
                 when (key.kind) {
-                    SourceCoordinate.Kind.Boolean -> if (sample.boolValue(id)) available -= coefficient
-                    SourceCoordinate.Kind.Integer -> available -= coefficient *
-                        BigFraction.of(sample.exactIntValue(id), BIG_ONE)
+                    SourceCoordinate.Kind.Boolean -> if (sample.boolValue(id)) {
+                        available = arithmetic.subtract(available, coefficient)
+                    }
+                    SourceCoordinate.Kind.Integer -> available = arithmetic.subtract(available,
+                        arithmetic.multiply(coefficient, BigFraction.of(sample.exactIntValue(id), BIG_ONE)))
                     SourceCoordinate.Kind.Real -> {
-                        available -= coefficient * constant[id]
-                        derivative += coefficient * slope[id]
+                        available = arithmetic.subtract(available, arithmetic.multiply(coefficient, constant[id]))
+                        derivative = arithmetic.add(derivative, arithmetic.multiply(coefficient, slope[id]))
                     }
                 }
                 true
@@ -190,24 +198,26 @@ private fun chooseCapacityCenterParameter(
                 return null
             }
         } else {
-            val bound = available * derivative.reciprocal()
-            if (derivative > BigFraction.ZERO) {
-                if (upper?.let { bound < it } != false) upper = bound
-            } else if (lower?.let { bound > it } != false) lower = bound
+            val bound = arithmetic.divide(available, derivative)
+            if (derivative.signum() > 0) {
+                if (upper?.let { arithmetic.compare(bound, it) < 0 } != false) upper = bound
+            } else if (lower?.let { arithmetic.compare(bound, it) > 0 } != false) lower = bound
         }
     }
-    if (lower != null && upper != null && lower > upper) {
+    if (lower != null && upper != null && arithmetic.compare(lower, upper) > 0) {
         observe("ActiveEqualityIntervalEmpty", 1L)
         return null
     }
     observe("ActiveEqualityIntervalReady", 1L)
     var preferredValue = preferred
-    if (lower != null && preferredValue < lower) preferredValue = lower
-    if (upper != null && preferredValue > upper) preferredValue = upper
+    if (lower != null && arithmetic.compare(preferredValue, lower) < 0) preferredValue = lower
+    if (upper != null && arithmetic.compare(preferredValue, upper) > 0) preferredValue = upper
     var direction = BigFraction.ZERO
     for ((coordinate, coefficient) in source.objective) {
         if (control()) return null
-        if (coordinate.kind == SourceCoordinate.Kind.Real) direction += coefficient * slope[coordinate.id]
+        if (coordinate.kind == SourceCoordinate.Kind.Real) {
+            direction = arithmetic.add(direction, arithmetic.multiply(coefficient, slope[coordinate.id]))
+        }
     }
     return when {
         direction > BigFraction.ZERO -> lower ?: preferredValue
