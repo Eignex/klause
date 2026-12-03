@@ -92,7 +92,7 @@ class DiffnOrderScopeTest {
 
         chainScopes(includeUnrelatedPair = true, preferExpanded = false) { offered.add(it) }.first()
 
-        assertEquals(listOf(DiffnOrderScope.SpanTarget(14, 6L)), offered)
+        assertEquals(DiffnOrderScope.SpanTarget(14, 6L), offered.single())
     }
 
     private fun chainScopes(
