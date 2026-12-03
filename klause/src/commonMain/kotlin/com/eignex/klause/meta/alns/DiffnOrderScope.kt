@@ -69,7 +69,7 @@ internal object DiffnOrderScope {
 
     private data class Anchor(val axis: Int, val origin: Int, val incoming: Boolean, val pressure: Double)
     private data class LinkedComponent(val origins: Set<Int>, val primarySpan: Long)
-    private data class Expansion(val block: Set<Int>, val span: Side, val target: SpanTarget)
+    private data class Expansion(val block: Set<Int>, val span: Side, val target: SpanTarget, val nextOrigin: Int?)
 
     data class SpanTarget(val dimension: Int, val maximum: Long) {
         fun reachedBy(sample: Sample): Boolean = sample.intValue(dimension) <= maximum
@@ -174,6 +174,15 @@ internal object DiffnOrderScope {
                     yield(narrow)
                 }
                 if (expansion != null) {
+                    if (preferExpanded && expansion.nextOrigin != null && expansion.block.size > block.size + 1) {
+                        val extended = scopePins(
+                            rectangles, block + expansion.nextOrigin, anchor.axis, center, keepOrthogonal = false,
+                        )
+                        if (!extended.isEmpty && expandedProposals.add(extended)) {
+                            offered(null)
+                            yield(extended)
+                        }
+                    }
                     val fixed = scopePins(rectangles, expansion.block, anchor.axis, center, keepOrthogonal = false)
                     val scope = if (fixed.isEmpty) {
                         val span = expansion.span
@@ -205,13 +214,27 @@ internal object DiffnOrderScope {
         val span = largest.side(axis)
         block.add(span.origin)
         val expanded = LinkedHashSet(block)
+        var nextOrigin: Int? = null
+        var mostShrinkage = 0uL
         for (box in rectangles) {
             yield(null)
-            if (box.side(1 - axis).origin in perpendicular.origins) expanded.add(box.side(axis).origin)
+            if (box.side(1 - axis).origin !in perpendicular.origins) continue
+            val side = box.side(axis)
+            expanded.add(side.origin)
+            if (side.origin in block || side.dimension < 0) continue
+            val length = side.length(center)
+            val minimum = problem.rootIntDomain(side.dimension).min
+            if (length <= minimum) continue
+            val shrinkage = length.toULong() - minimum.toULong()
+            if (shrinkage > mostShrinkage) {
+                mostShrinkage = shrinkage
+                nextOrigin = side.origin
+            }
         }
         if (expanded.size == block.size) return null
         val minimum = problem.rootIntDomain(span.dimension).min
-        return Expansion(expanded, span, SpanTarget(span.dimension, maxOf(perpendicular.primarySpan, minimum)))
+        val target = SpanTarget(span.dimension, maxOf(perpendicular.primarySpan, minimum))
+        return Expansion(expanded, span, target, nextOrigin)
     }
 
     private suspend fun SequenceScope<Assumptions?>.framePins(

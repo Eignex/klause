@@ -95,13 +95,28 @@ class DiffnOrderScopeTest {
         assertEquals(DiffnOrderScope.SpanTarget(14, 6L), offered.single())
     }
 
+    @Test
+    fun `a wider offer first releases the additional rectangle with the most shrinkable span`() {
+        val scope = chainScopes(includeUnrelatedPair = true, includeSecondLinkedRectangle = true).first()
+
+        assertEquals(
+            mapOf(3 to 8L, 5 to 42L, 9 to 2L, 11 to 0L, 15 to 1L, 17 to 1L, 21 to 2L, 23 to 2L),
+            scope.ints,
+        )
+    }
+
     private fun chainScopes(
         includeUnrelatedPair: Boolean,
         preferExpanded: Boolean = true,
+        includeSecondLinkedRectangle: Boolean = false,
         offered: (DiffnOrderScope.SpanTarget?) -> Unit = {},
     ): Sequence<Assumptions> {
-        val edges = listOf(0 to 1, 1 to 3, 3 to 2)
-        val pairs = (if (includeUnrelatedPair) edges + (4 to 5) else edges).map { (left, right) ->
+        val edges = buildList {
+            addAll(listOf(0 to 1, 1 to 3, 3 to 2))
+            if (includeUnrelatedPair) add(4 to 5)
+            if (includeSecondLinkedRectangle) add(1 to 4)
+        }
+        val pairs = edges.map { (left, right) ->
             Diffn(
                 intArrayOf(left, right), intArrayOf(left + 6, right + 6), longArrayOf(), longArrayOf(),
                 widthVars = intArrayOf(left + 12, right + 12),
@@ -109,10 +124,13 @@ class DiffnOrderScopeTest {
             )
         }
         val problem = Problem(0, 24, Array(24) { IntDomain(0, 50) }, pairs).bake()
-        val center = Sample(
-            booleanArrayOf(),
-            longArrayOf(0, 6, 4, 8, 40, 42, 0, 0, 4, 2, 0, 0, 6, 6, 10, 1, 1, 1, 2, 2, 2, 2, 2, 2),
-        )
+        val geometry = longArrayOf(0, 6, 4, 8, 40, 42, 0, 0, 4, 2, 0, 0, 6, 6, 10, 1, 1, 1, 2, 2, 2, 2, 2, 2)
+        if (includeSecondLinkedRectangle) {
+            geometry[4] = 7L
+            geometry[10] = 6L
+            geometry[16] = 4L
+        }
+        val center = Sample(booleanArrayOf(), geometry)
         return DiffnOrderScope.proposals(problem, LinearObjective(), center, preferExpanded, offered)
             .asSequence().filterNotNull()
     }
