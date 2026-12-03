@@ -705,6 +705,19 @@ internal fun buildPortfolioScenario(
     val companionAfterIncumbent = p[ExecutionOption.companionAfterIncumbent] ?: false
     val companionActiveMillis = p[ExecutionOption.companionActiveMillis] ?: 4_000L
     val portfolioProgress = p[ExecutionOption.portfolioProgress] ?: false
+    val replay = p[ExecutionOption.portfolioReplay]?.let { value ->
+        if (cores != 1 || diagnosticWorkLimit != null) {
+            pipelineConfigError("portfolio-replay requires a single lane and excludes portfolio-work")
+        }
+        value.split(',').map { step ->
+            val slot = step.substringBefore('@').toIntOrNull()
+            val work = step.substringAfter('@', "").toLongOrNull()
+            if (slot == null || slot < 0 || work == null || work <= 0) {
+                pipelineConfigError("portfolio-replay expects comma-separated slot@work entries")
+            }
+            slot to work
+        }
+    }
     if (companionActiveMillis !in 1..60_000) pipelineConfigError("companion-active-ms must be in [1, 60000]")
     val coreRefinement = p[ExecutionOption.coreRefinement] ?: CoreRefinementMode.AUTO
     if (diagnosticWorkLimit != null && (diagnosticWorkLimit <= 0L || cores != 1)) {
@@ -783,6 +796,7 @@ internal fun buildPortfolioScenario(
         companionAfterIncumbent = companionAfterIncumbent,
         companionActiveMillis = companionActiveMillis,
         reportPortfolioProgress = portfolioProgress,
+        replaySchedule = replay,
         rewardPolicy = rewardPolicy,
         explicitArms = armsParam != null || ls != null || bt != null,
         rootMaintenance = rootMaintenance,

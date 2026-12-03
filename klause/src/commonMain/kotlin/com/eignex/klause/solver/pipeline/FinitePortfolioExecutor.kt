@@ -183,6 +183,7 @@ internal fun FinitePipeline.portfolioExecutor(
             rewardPolicy = scenario.rewardPolicy,
             improvementProofShare = improvementProofShare,
             includeRestartingProof = includeRestartingProof,
+            replaySchedule = scenario.replaySchedule,
             booleanProofTasks = booleanProofTasks,
             onProgress = if (scenario.reportPortfolioProgress) { event ->
                 onEvent?.invoke("portfolio", SearchEvent.PortfolioDiagnostic(event))
