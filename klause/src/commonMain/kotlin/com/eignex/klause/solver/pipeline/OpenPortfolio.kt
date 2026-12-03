@@ -478,7 +478,7 @@ internal class OpenPortfolio(
                 ) { slot ->
                     val local = workerParams(slot)
                     lateinit var worker: PortfolioWorker
-                    val startAfterIncumbent = handoff != null && request != null
+                    val deferNeighborhood = lanes == 1 && handoff != null && request != null
                     val owner = lazy(LazyThreadSafetyMode.NONE) {
                         val started = TimeSource.Monotonic.markNow()
                         slot.own(
@@ -493,7 +493,7 @@ internal class OpenPortfolio(
                             handoff?.recordConstruction(slot.index, started.elapsedNow().inWholeNanoseconds)
                         }
                     }
-                    if (!startAfterIncumbent) owner.value
+                    if (!deferNeighborhood) owner.value
                     worker = exactNeighborhoodWorker(
                         if (adaptive) "alns/exact-neighborhood" else "ls/exact-neighborhood",
                         firstArm + index,
@@ -520,7 +520,8 @@ internal class OpenPortfolio(
                         },
                     )
                         .bindEvidence(ModelIdentity.of(sourceModel, objective), provesResults = false)
-                    worker.startAfterIncumbent = startAfterIncumbent
+                    // A single lane can try descent first while keeping the neighborhoods as a feasibility fallback.
+                    worker.improvementOnly = deferNeighborhood
                     worker
                 }
             }
