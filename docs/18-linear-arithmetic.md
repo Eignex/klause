@@ -111,8 +111,11 @@ A check proceeds in four steps:
    checked against every selected source row before it becomes a witness.
 
 In the default single-lane real feasibility portfolio, the complete worker starts
-with source-order Boolean decisions. A traversal that reaches 768 decisions can
-restart once and use conflict-activity order. The restart repropagates retained
+with source-order Boolean decisions. Root assertion and propagation can leave the
+first numerical check pending while an arithmetic Boolean remains free. Numerical
+checking resumes when arithmetic changes or the complete leaf is checked. A
+traversal that reaches 768 decisions can restart once and use conflict-activity
+order. The restart repropagates retained
 learned clauses and spends the same solve-wide allowances.
 
 Retraction pops the LP scope together with the Boolean decisions that justified its

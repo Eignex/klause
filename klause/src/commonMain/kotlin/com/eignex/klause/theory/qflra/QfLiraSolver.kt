@@ -221,6 +221,7 @@ class ExactLiraSearchComponent internal constructor(
     private var outcome: ComponentCheck? = null
     private var unconsumedLpPoint: List<BigFraction>? = null
     private var retainedLpPoint: List<BigFraction>? = null
+    private var deferInitialRootCheck = false
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
     private var sourceCheckedPoint: List<BigFraction>? = null
@@ -400,6 +401,11 @@ class ExactLiraSearchComponent internal constructor(
     internal fun deferAlternatePartialNumericalChecks() {
         check(context == null && completeTraversalObserved && model.numIntVars == 0)
         deferPartialNumericalChecks = true
+    }
+
+    internal fun deferInitialRealRootCheck() {
+        check(context == null && completeTraversalObserved && model.numIntVars == 0)
+        deferInitialRootCheck = true
     }
 
     internal fun partialPointHints(
@@ -1706,6 +1712,18 @@ class ExactLiraSearchComponent internal constructor(
             return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
         }
         if (operationStop()) return ComponentResult.Indeterminate
+        if (deferInitialRootCheck) {
+            deferInitialRootCheck = false
+            if (context.decisionLevel == 0 && retained == null &&
+                solveContext.certificationPolicy === ProductionLpCertificationPolicy &&
+                lp.state?.let { it.conflict == null } == true &&
+                bools.indices.any { bools[it] == UNASSIGNED && it in arithmeticVariables }
+            ) {
+                dirty = false
+                observeCompleteStage("LP_INITIAL_QUERY_DEFERRED")
+                return ComponentResult.Consistent
+            }
+        }
         if (deferPartialNumericalChecks && unassignedBooleans > 0 && retained != null &&
             lp.state?.let { it.conflict == null } == true && !partialNumericalCheckDeferred &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy
