@@ -18,8 +18,8 @@ class IntEventOverflowTest {
         index.subscribe(upper, 12)
         index.subscribeBounds(3, 13)
 
-        assertEquals(listOf(10, 11, 13), assertNotNull(index[lower]).toList())
-        assertEquals(listOf(11, 12, 13), assertNotNull(index[upper]).toList())
+        assertEquals(listOf(10, 11, 13), assertNotNull(index[lower]).toIntArray().toList())
+        assertEquals(listOf(11, 12, 13), assertNotNull(index[upper]).toIntArray().toList())
     }
 
     @Test
