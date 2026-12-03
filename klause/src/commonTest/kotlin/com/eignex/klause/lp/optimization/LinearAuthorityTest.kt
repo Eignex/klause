@@ -43,6 +43,33 @@ class LinearAuthorityTest {
     )
 
     @Test
+    fun `directional bounds should check in their own original source scopes`() {
+        val two = BigFraction.ofLong(2)
+        val source = SourceProofContext(scope, setOf(integer, real), mapOf(
+            "lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+            "upper" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ONE), BigFraction.ONE)),
+            "up edge" to SourcePremise(SourceInequality(mapOf(integer to two, real to two.negated()), BigFraction.ONE)),
+            "down edge" to SourcePremise(SourceInequality(mapOf(integer to two.negated(), real to two.negated()),
+                BigFraction.MINUS_ONE)),
+        ), mapOf(integer to BigFraction.ONE, real to two))
+        val funding = SourceLpFunding(1_000_000L, Long.MAX_VALUE)
+        funding.grant(1_000_000L)
+        LinearAuthority(SourceLpBudget(funding = funding), retainLp = true).use { authority ->
+            val parent = authority.advance(source, ExecutionControl.Never)
+
+            val pair = assertNotNull(authority.checkDirectionalBounds(source, cuts = false,
+                parent.fractional.single(), 20_000L, ExecutionControl.Never) {})
+
+            assertEquals(SourceClaim.Bound(BigFraction.ONE), pair.below.claim)
+            assertEquals(SourceClaim.Bound(two), pair.above.claim)
+            for (bound in listOf(pair.below, pair.above)) {
+                assertEquals(SourceEvidenceCheck.Checked,
+                    SourceEvidenceVerifier(source.atScope(bound.scope).withLinearAuthority()).verify(bound))
+            }
+        }
+    }
+
+    @Test
     fun `an exact fallback should retain a stronger previous bound with its cut families`() {
         for (sense in ObjectiveSense.entries) {
             val active = scope.copy(objective = SourceObjective("x", sense))
