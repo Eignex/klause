@@ -418,7 +418,8 @@ With all directional guidance disabled, the worker collects no history or retain
 history bookkeeping. Ordinary LP value preferences and reduced-cost scores remain available.
 The bounded selector reads reduced-cost scores by primitive variable ID and kind.
 The ordinary variable is selected before directional candidates are visited. Missing
-reliable reference measurements skip that visit. A bounded source-scoped index reuses
+reliable reference measurements skip that visit and the automatic policy's domain
+check for the ordinary split. A bounded source-scoped index reuses
 references for variables that have held reliable positive gains in both directions;
 each visit still checks the variable's own current observations and fractional point.
 Index growth, visits and reclamation charge the LP allowance. Reset invalidates an
