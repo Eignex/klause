@@ -362,6 +362,8 @@ backtrack-only (`cp`) optimization portfolio enables it on `satOptimized`, `sele
 `lp-default` for finite integer models whose sources have only mandatory linear
 rows and integer columns. An explicit integer-learning control, recipe pool, arm
 count or source search annotation uses the configured learning mode.
+The automatic `selector-switch` worker derives rows from the start and admits
+them after it installs its first improving local incumbent.
 
 Mandatory finite `Linear` inequalities and the explaining half of equalities provide integer
 rows. Mandatory `ExactLinear` rows provide the same source when every coordinate is

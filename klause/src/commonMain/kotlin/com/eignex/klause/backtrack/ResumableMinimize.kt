@@ -592,6 +592,8 @@ internal class ResumableMinimize(
 
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
+    private var deferIntegerRowAdmission = solver.admitIntegerRowsAfterLocalIncumbent && !rebindable &&
+        params.integerRowLearning && params.integerRowAdmission
     private val restart = RestartSchedule.from(params)
     private var decisionLimit = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
     private lateinit var brancher: BacktrackBrancher
@@ -691,7 +693,9 @@ internal class ResumableMinimize(
             )).also {
                 if (params.integerRowLearning) it.enableIntegerRowLearning()
                 it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
-                it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
+                it.configureIntegerRowAdmission(
+                    params.integerRowAdmission && !deferIntegerRowAdmission, params.integerRowReuse,
+                )
                 it.configureMixedIntegerBlockFastPath(solver.mixedIntegerBlockFastPath)
                 it.configureAttribution(params.propagationAttribution, params.historicalTableReasons,
                     params.costAwarePropagation, params.reasonPreflight)
@@ -1379,6 +1383,10 @@ internal class ResumableMinimize(
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
+            if (deferIntegerRowAdmission) {
+                session.configureIntegerRowAdmission(enabled = true, reuse = params.integerRowReuse)
+                deferIntegerRowAdmission = false
+            }
             brancher.onSolution(sample)
             params.improvedSolutionSink?.invoke(sample, score.display)
             params.onEvent?.invoke(SearchEvent.Incumbent(score.display))
