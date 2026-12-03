@@ -15,7 +15,7 @@ internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?)
         hints.selected(null)
         return null
     }
-    noteNodeOverhead((problem.numBoolVars.toLong() + problem.numIntVars) * LpNodeOverhead.GUIDANCE)
+    noteNodeOverhead((problem.numBoolVars.toLong() + problem.numIntVars) * LpNodeOverhead.GUIDANCE, "variable-ranking")
     var best: VarRef? = null
     var bestScore = LP_BRANCH_MIN_SCORE
     for (b in 0 until problem.numBoolVars) {
