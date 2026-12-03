@@ -92,6 +92,7 @@ internal class RevisedSimplex(
     LpDirectionalCostSolver,
     LpDirectionalProbeSolver,
     LpDirectionalValueSolver {
+    private val openingCostTrace = if (model.exactState == null) null else OpeningCostTrace()
     private var activeSolve: LpSolveCursor<FloatLpResult?>? = null
     private var solveStarted = false
     override val currentWork: Long get() = work.ops
@@ -588,6 +589,7 @@ internal class RevisedSimplex(
         infeasibleRow = -1
         infeasibleRay = null
         val failure = basisLifecycle.retire()
+        openingCostTrace?.report(m, numVars)
         basicValueCache.invalidate()
         solvedExactState = null
         if (failure != null) {
@@ -1755,16 +1757,27 @@ internal class RevisedSimplex(
     private fun dualFeasible(): Boolean {
         val dual = duals()
         val column = objectiveCostColumn()
+        val before = work.ops
         if (model.exactState == null || column == MULTIPLE_OBJECTIVE_COSTS || (column >= 0 && dualVec.count != 0)) {
-            return checkDualFeasibility(dual, 0, numVars, terminalPricing = false)
+            return checkDualFeasibility(dual, 0, numVars, terminalPricing = false).also { feasible ->
+                openingCostTrace?.recordScan(column, work.ops - before, feasible)
+            }
         }
         // A zero dual over the finite exact projection leaves the sole objective cost as the only possible violation.
-        if (column == NO_OBJECTIVE_COST) return true
+        if (column == NO_OBJECTIVE_COST) {
+            openingCostTrace?.recordDirect(column, 0L, true)
+            return true
+        }
         work.add(1)
-        if (status[column] == VarStatus.BASIC || model.fixed(column)) return true
+        if (status[column] == VarStatus.BASIC || model.fixed(column)) {
+            openingCostTrace?.recordDirect(column, work.ops - before, true)
+            return true
+        }
         val reduced = cost(column)
-        return (reduced.isFinite() && status[column].allowsReducedCost(reduced, tolerance)) ||
+        val feasible = (reduced.isFinite() && status[column].allowsReducedCost(reduced, tolerance)) ||
             recordDualFailure(column, reduced)
+        openingCostTrace?.recordDirect(column, work.ops - before, feasible)
+        return feasible
     }
 
     private fun checkDualFeasibility(y: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
