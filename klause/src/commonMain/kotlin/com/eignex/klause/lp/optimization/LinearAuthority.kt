@@ -504,6 +504,7 @@ internal class LinearAuthority(
 
     fun advance(
         source: SourceProofContext, cancellation: ExecutionControl, cuts: Boolean = false, cutMask: Set<Int>? = null,
+        checkedChild: SourceEvidence? = null,
     ): LinearAuthorityResult {
         val replay = replayCuts
         cutLifecycle.families = when {
@@ -513,11 +514,12 @@ internal class LinearAuthority(
                 (if (aggregateCuts || additionalCuts.isNotEmpty()) setOf(CutFamily.SOURCE_AGGREGATION) else emptySet())
         }
         val recipe = if (!cuts) "NO_CUT" else if (cutMask == null) "CURRENT" else "POINT_SELECTION"
-        return cutLifecycle.containing(recipe) { advanceInternal(source, cancellation, cuts, cutMask) }
+        return cutLifecycle.containing(recipe) { advanceInternal(source, cancellation, cuts, cutMask, checkedChild) }
     }
 
     private fun advanceInternal(
         source: SourceProofContext, cancellation: ExecutionControl, cuts: Boolean, cutMask: Set<Int>?,
+        checkedChild: SourceEvidence?,
     ): LinearAuthorityResult {
         relaxedPoint = emptyMap()
         capture?.discard()
@@ -530,7 +532,8 @@ internal class LinearAuthority(
             return LinearAuthorityResult()
         }
         if (budget.funding?.paused == true) return LinearAuthorityResult(paused = true)
-        val result = checkSource(source, cancellation, guidance = true, cuts = cuts, cutMask = cutMask)
+        val result = checkSource(source, cancellation, guidance = true, cuts = cuts, cutMask = cutMask,
+            checkedChild = checkedChild)
         if (cancellation()) {
             lp.close()
             return LinearAuthorityResult(bound = result.bound, cutBoundFamilies = result.cutBoundFamilies,
@@ -733,6 +736,7 @@ internal class LinearAuthority(
     private fun checkSource(
         source: SourceProofContext, cancellation: ExecutionControl, guidance: Boolean = false, cuts: Boolean = false,
         cutMask: Set<Int>? = null,
+        checkedChild: SourceEvidence? = null,
     ): LinearAuthorityResult {
         val cached = if (retainLp || guidance) query?.takeIf {
             it.matches(source, cuts, cutMask, checkUnselectedCuts(cutMask), retainMaskedCuts(cutMask))
@@ -799,8 +803,10 @@ internal class LinearAuthority(
             return checkedRefutation(weights)
         }
         val closureRows = prepared.closureRows
+        val borrowed = checkedChild?.takeIf { it.scope == source.scope }
+        val borrowedValue = ((borrowed?.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
         val guide = if (guidance) lp.advance(closureRows, costs, constant, source.scope, cancellation, inactive,
-            prepared.unconditionalRows)
+            prepared.unconditionalRows, borrowedValue?.times(sign))
             ?: return LinearAuthorityResult(paused = budget.funding?.paused == true,
                 callerAllocationDeclined = lp.callerAllocationDeclined) else null
         guide?.let {
@@ -859,7 +865,10 @@ internal class LinearAuthority(
         }?.let { point ->
             relaxedPoint = coordinates.indices.associate { coordinates[it] to point[it] }
         }
-        val bound = closure.lowerBound?.let { value ->
+        val bound = if (guide?.recognizedBound == true) {
+            observePrimal("PrimalPaidChildBoundReuse")
+            checkNotNull(borrowed)
+        } else closure.lowerBound?.let { value ->
             fun checkBound(weights: List<BigFraction>): SourceEvidence? =
                 checked(SourceClaim.Bound(value * sign), LinearPinnedObjective(derivation(weights)))?.also {
                     boundFamilies = supportedFamilies(weights)

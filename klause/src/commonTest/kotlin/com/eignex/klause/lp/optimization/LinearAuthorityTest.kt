@@ -69,6 +69,10 @@ class LinearAuthorityTest {
                 assertEquals(SourceEvidenceCheck.Checked,
                     SourceEvidenceVerifier(source.atScope(bound.scope).withLinearAuthority()).verify(bound))
             }
+            val receiver = authority.advance(source.atScope(pair.below.scope), ExecutionControl.Never,
+                checkedChild = pair.below)
+            assertTrue(receiver.bound === pair.below)
+            assertEquals(1L, receiver.primalStages["PrimalPaidChildBoundReuse"])
         }
     }
 

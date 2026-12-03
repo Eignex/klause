@@ -570,7 +570,10 @@ internal class LinearAuthorityTraversal(
         val childFunding = budget.funding.takeIf { reliabilityParent != null }
         val workBefore = childFunding?.spent ?: 0L
         val queried = if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
-        else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts)
+        else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts,
+            checkedChild = current.enteredPaidBound.takeIf {
+                reliabilityBranching == SourceReliabilityBranching.CheckedProbeReceiver
+            })
         else authority.check(branch, cancellation)
         if (childFunding != null) current.childQueryWork += childFunding.spent - workBefore
         if (queried.callerAllocationDeclined) {
@@ -695,7 +698,7 @@ internal class LinearAuthorityTraversal(
             val recommended = historical ?: paid?.candidate
             if (reliability != null && cancellation()) return SearchNodeDisposition.Indeterminate
             val applyReliability = recommended != null && if (paid == null) reliabilityBranching.applyHistory
-                else reliabilityBranching == SourceReliabilityBranching.CheckedProbe
+                else reliabilityBranching != SourceReliabilityBranching.CheckedProbeWithheld
             val candidate = if (applyReliability) recommended
             else if (supportBranching != null && numericalFeedback != null)
                 supportBranching.select(numericalFeedback, result.fractional, cancellation)
