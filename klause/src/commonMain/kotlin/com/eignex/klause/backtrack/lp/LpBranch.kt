@@ -7,7 +7,7 @@ import com.eignex.klause.solver.search.VarRef
 // The unassigned variable with the highest reduced-cost × fractionality score. Advisory only: on null the
 // descent uses the configured selector, and any chosen variable is a sound branch. It lives in the search
 // layer because it reads VarRef and the search-owned LpHints; the engine only records LP solutions.
-internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?): VarRef? {
+internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?, replaying: Boolean): VarRef? {
     hints ?: return null
     if (problem.numBoolVars + problem.numIntVars > LP_BRANCH_SCAN_CAP) return null
     var best: VarRef? = null
@@ -36,7 +36,12 @@ internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?)
                 is VarRef.IntVar -> !session.intDomain(variable.varId).isFixed
             }
         },
-        cancelled = { params.cancellation() })
+        cancelled = { params.cancellation() },
+        downFirst = if (replaying) null else { variable, split ->
+            val domain = session.intDomain(variable)
+            split >= domain.min && split < domain.max &&
+                (split > domain.min || domain.spanOrNull() != null)
+        })
 }
 
 // Below this a variable is effectively LP-integral or cost-free, so the configured selector decides.
