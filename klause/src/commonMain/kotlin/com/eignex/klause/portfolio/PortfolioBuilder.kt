@@ -34,7 +34,7 @@ import com.eignex.util.concurrent.Mutex
  * invocation and its own execution assumptions.
  */
 object PortfolioBuilder {
-    private const val SCOPE_FIRST_SELECTOR_ROW = false
+    private const val SCOPE_FIRST_SELECTOR_ROW = true
     private val integerRowOptimizationWorkers = setOf(
         BacktrackArm.SatOptimized.label, BacktrackArm.SelectorSwitch.label, BacktrackArm.LpDefault.label,
     )
