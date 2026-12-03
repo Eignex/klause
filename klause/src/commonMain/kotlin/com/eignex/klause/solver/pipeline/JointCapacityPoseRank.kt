@@ -86,7 +86,7 @@ internal data class JointCapacityPoseRank(
                 scored.entries.sortedWith { a, b -> b.value.compareTo(a.value) }.map { it.key })
         }
 
-        private fun activationCosts(source: SourceProofContext): Map<Int, BigFraction>? {
+        fun activationCosts(source: SourceProofContext): Map<Int, BigFraction>? {
             val objective = source.objective.entries.singleOrNull() ?: return null
             if (objective.key.kind != SourceCoordinate.Kind.Real || objective.value <= BigFraction.ZERO) return null
             val candidates = source.premises.values.filter { premise ->

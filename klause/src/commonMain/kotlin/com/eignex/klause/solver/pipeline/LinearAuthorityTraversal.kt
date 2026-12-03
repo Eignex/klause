@@ -82,6 +82,7 @@ internal class LinearAuthorityTraversal(
     private val useSourceGap: Boolean = true,
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val guideIncumbent: Boolean = false,
+    private val guideAutomaticIncumbent: (() -> Boolean)? = null,
     private val preferCapacityClosure: ((SourceCoordinate) -> Boolean)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
@@ -633,7 +634,7 @@ internal class LinearAuthorityTraversal(
             return listOf(true, false).map { SearchDecision.Theory(AggregateAlternative(split.row, it)) }
         }
         val split = current.split as? CoverageSplit.Integer ?: return null
-        val ordinaryUpper = if (guideIncumbent && !cancellation() &&
+        val ordinaryUpper = if ((guideIncumbent || guideAutomaticIncumbent?.invoke() == true) && !cancellation() &&
             (budget.funding?.availableWork ?: Long.MAX_VALUE) > 1L) {
             budget.observe(preparation = 1L)
             incumbent()?.first?.let { sample ->

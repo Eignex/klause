@@ -300,6 +300,47 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `automatic numerical reuse should check an offer for a saving linked exchange`() {
+        val alternative = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
+        val replacement = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
+        val objective = SourceCoordinate(SourceCoordinate.Kind.Real, 2)
+        val zero = BigFraction.ZERO
+        val one = BigFraction.ONE
+        val negative = BigFraction.MINUS_ONE
+        val three = BigFraction.ofLong(3)
+        val received = Sample(booleanArrayOf(), longArrayOf(1, 0), doubleArrayOf(1.0, 0.0, 3.0),
+            exactReals = listOf(one, zero, three))
+
+        for (replacementCost in listOf(2L, 4L)) {
+            val costs = mapOf(integer to three, alternative to BigFraction.ofLong(replacementCost),
+                objective to negative)
+            val rows = mapOf(
+                "active" to SourcePremise(SourceInequality(mapOf(real to one, integer to negative), zero)),
+                "replacement" to SourcePremise(
+                    SourceInequality(mapOf(replacement to one, alternative to negative), zero)),
+                "link" to SourcePremise(SourceInequality(mapOf(real to one, replacement to negative), one)),
+                "cost" to SourcePremise(SourceInequality(costs, zero)),
+                "reverseCost" to SourcePremise(SourceInequality(costs.mapValues { it.value.negated() }, zero)),
+            )
+            val source = SourceProofContext(scope, setOf(integer, alternative, real, replacement, objective),
+                rows, mapOf(objective to one))
+            var imported = false
+            val checked = mutableListOf<BigFraction>()
+            LinearAuthorityInvocation(source, TheoryParams(), external = { received }, boundOrdered = true,
+                onIncumbentImport = { imported = true }, automaticCapacity = true,
+                incumbentCompletionCheck = { _, value, _ ->
+                    checked += value
+                    true
+                },
+            ).use { invocation ->
+                invocation.runSlice(ExecutionControl { imported }, Long.MAX_VALUE, 1_000) { _, _ -> }
+            }
+
+            assertEquals(if (replacementCost == 2L) listOf(three) else emptyList(), checked)
+        }
+    }
+
+    @Test
     fun `a checked global relaxation bound should close the declared gap before integer branching`() {
         for (sense in ObjectiveSense.entries) {
             val sign = if (sense == ObjectiveSense.MINIMIZE) BigFraction.ONE else BigFraction.MINUS_ONE

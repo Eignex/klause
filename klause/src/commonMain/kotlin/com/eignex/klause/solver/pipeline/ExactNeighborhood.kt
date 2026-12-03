@@ -55,6 +55,7 @@ internal class ExactNeighborhood(
     private val completionStats: () -> SolveStats = { SolveStats.EMPTY },
     private val onClose: () -> Unit = {},
     private val prepareBooleanCenter: ((ExecutionControl) -> Boolean)? = null,
+    private val prepareWithinWork: ((ExecutionControl, Long) -> Boolean)? = null,
     private val rootBooleanValue: (Int) -> Boolean? = { null },
     private val rootCoordinateValue: ((Int) -> BigFraction?)? = null,
     private val rootCoordinateCount: Int = centers.size,
@@ -86,7 +87,7 @@ internal class ExactNeighborhood(
     private var stalls = 0L
     private var charged = 0L
     private var closed = false
-    private var centerPrepared = prepareBooleanCenter == null
+    private var centerPrepared = prepareBooleanCenter == null && prepareWithinWork == null
     private var centerCopied = centerPrepared
     private var nextCenterBoolean = 0
     private var nextCenterCoordinate = 0
@@ -120,7 +121,8 @@ internal class ExactNeighborhood(
             if (!centerCopied) {
                 if (!centerPrepared) {
                     val before = nativeWork()
-                    centerPrepared = requireNotNull(prepareBooleanCenter)(cancellation)
+                    centerPrepared = prepareWithinWork?.invoke(cancellation, remainingWork(end))
+                        ?: requireNotNull(prepareBooleanCenter)(cancellation)
                     charge(ceil((nativeWork() - before).coerceAtLeast(0) * 0.8).toLong())
                     if (cancellation()) return searchAllowanceSpent()
                     if (!centerPrepared) {
@@ -171,12 +173,9 @@ internal class ExactNeighborhood(
             }
             pending = operator to condition
             val result = completeWithinWork?.invoke(condition, cancellation) {
-                val remaining = minOf(
-                    end - charged, maximumInstructions - charged, nodeBudget?.movesLeft() ?: Long.MAX_VALUE,
-                )
                 // Reserve the unbilled neighborhood moves after any direct node charges by the query.
                 val unpaidWork = (nativeWork() - before).coerceAtLeast(0L)
-                (remaining - 1L - unpaidWork).coerceAtLeast(0L)
+                (remainingWork(end) - 1L - unpaidWork).coerceAtLeast(0L)
             } ?: completion.check(condition, cancellation)
             if (result == ExactNeighborhoodResult.Refuted) {
                 reviseRefutedCenter?.invoke(centers, bools, condition, cancellation)
@@ -217,6 +216,9 @@ internal class ExactNeighborhood(
 
     private fun searchAllowanceSpent(): Boolean = moves >= maximumMoves || charged >= maximumInstructions ||
         improvementAllowanceSpent() || nodeBudget?.exhausted() == true || completionExhausted()
+
+    private fun remainingWork(end: Long): Long =
+        minOf(end - charged, maximumInstructions - charged, nodeBudget?.movesLeft() ?: Long.MAX_VALUE)
 
     private fun charge(cost: Long) {
         charged += minOf(cost, Long.MAX_VALUE - charged)

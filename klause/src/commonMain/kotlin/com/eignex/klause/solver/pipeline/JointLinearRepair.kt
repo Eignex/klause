@@ -69,10 +69,11 @@ internal class JointLinearRepair(
     private val onIncumbentUse: (() -> Unit)? = null,
     private val onReceivingOfferUsed: ((Long) -> Unit)? = null,
     private val observeExternalIncumbents: Boolean = false,
-    sharedCompletions: LinearIncumbentSharing? = null,
+    private val sharedCompletions: LinearIncumbentSharing? = null,
     private val incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
     private val onComparison: ((JointRepairComparison) -> Unit)? = null,
     private val repairGuidance: LinearRepairGuidance? = null,
+    private val automaticMixedResidual: Boolean = false,
     onObservation: ((JointRepairObservation) -> Unit)? = null,
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private class CheckedCenter(val sample: Sample, val value: BigFraction?)
@@ -103,11 +104,13 @@ internal class JointLinearRepair(
     private var observedOperator = 0
     private var observedSchedulingRound = 0L
     private var observedRoots: List<Int> = emptyList()
-    private val completion = if (params.sourceIncumbentCompletion)
+    private var completion = if (params.sourceIncumbentCompletion) newCompletion() else null
+
+    private fun newCompletion(): LinearIncumbentCompletion =
         LinearIncumbentCompletion(budget, incumbentCompletionCheck, sharedCompletions) { stage, count ->
             val key = "jointRepairExternalCompletion$stage"
             stages[key] = combine(key, stages[key] ?: 0L, count)
-        } else null
+        }
     private var comparisonCount = 0
     private var conditionSequence = 0L
     private var importedCenter: Sample? = null
@@ -118,6 +121,8 @@ internal class JointLinearRepair(
     private var mixedResidualEnabled = false
     private var mixedResidualAttempted = false
     private var mixedStructuralAttempted = false
+    private var automaticProjection: JointMixedResidual? = null
+    private var automaticProjectionFinished = false
     private var receivingOffer: ReceivingOffer? = null
     private var receivingReceipt: LinearIncumbentCompletion.CheckedOffer? = null
     private var receivingCutoff: BigFraction? = null
@@ -218,6 +223,7 @@ internal class JointLinearRepair(
     private fun externalIncumbent(cutoff: BigFraction? = pending?.cutoff, allowEqual: Boolean = false,
         receiving: Boolean = false): Sample? {
         val offered = external() ?: return null
+        val completion = completion
         val version = if (receiving) externalVersion() else 0L
         val raw = if (completion != null && offered.exactReals != null && cutoff != null)
             objectiveValue(offered) else comparisonValue(offered)
@@ -247,6 +253,7 @@ internal class JointLinearRepair(
 
     private fun checkedExternalCenter(cutoff: BigFraction? = null, allowEqual: Boolean = false): CheckedCenter? {
         val sample = externalIncumbent(cutoff, allowEqual) ?: return null
+        val completion = completion
         if (completion != null) {
             budget.observe(boundCertification = 1L + model.numBoolVars + model.numIntVars + model.numRealVars)
             if (completion.checking(stop)()) return null
@@ -276,6 +283,7 @@ internal class JointLinearRepair(
 
     private fun refreshedCenter(center: CheckedCenter): CheckedCenter {
         val cutoff = center.value ?: return center
+        val completion = completion
         if (completion == null || stop()) return center
         val sample = external() ?: return center
         if (sample.algebraicReals != null || sample.symbolicReals != null ||
@@ -325,6 +333,7 @@ internal class JointLinearRepair(
     ): ExactNeighborhood {
         var focusedCutoff: BigFraction? = null
         var focusedRemaining = 0
+        val fundedMixedRepair = mixedResidualEnabled || automaticMixedResidual
         return ExactNeighborhood(
             model.numBoolVars, List(model.numIntVars + model.numRealVars) { BigFraction.ZERO }, this, objective,
             coordinateValues = { sample ->
@@ -334,10 +343,13 @@ internal class JointLinearRepair(
             maximumMoves = params.maxFlips, maximumInstructions = params.maxInstructions ?: Long.MAX_VALUE,
             maximumImprovementMoves = if (adaptive) params.alnsIterations.toLong() else null,
             nativeWork = { work }, completionStats = { stats }, onClose = ::close,
-            completeWithinWork = if (mixedResidualEnabled) { condition, cancellation, allowance ->
+            completeWithinWork = if (fundedMixedRepair) { condition, cancellation, allowance ->
                 attempt(condition, cancellation, allowance).result
             } else null,
             prepareBooleanCenter = { prepare(it, bootstrap = !adaptive) }, rootCoordinateValue = ::center,
+            prepareWithinWork = if (automaticMixedResidual) { cancellation, allowance ->
+                prepare(cancellation, bootstrap = !adaptive, automaticAllowance = allowance)
+            } else null,
             rootCoordinateCount = model.numIntVars,
             completionExhausted = { exhausted },
             centerPreparationPending = { rootPreparationPending },
@@ -463,7 +475,7 @@ internal class JointLinearRepair(
     }
 
     private fun requestIncumbentPreparation() {
-        if (completion == null || incumbentTrialPending) return
+        if (!params.sourceIncumbentCompletion || completion == null || incumbentTrialPending) return
         budget.observe(preparation = 1L)
         val seed = external() ?: return
         if (seed.numBoolVars == model.numBoolVars && seed.numIntVars == model.numIntVars &&
@@ -474,9 +486,10 @@ internal class JointLinearRepair(
         }
     }
 
-    private fun prepare(cancellation: ExecutionControl, bootstrap: Boolean): Boolean {
+    private fun prepare(cancellation: ExecutionControl, bootstrap: Boolean, automaticAllowance: Long = 0L): Boolean {
         check(!closed)
         if (stop() || exhausted || cancellation()) return false
+        val workBefore = if (automaticAllowance > 0L) work else 0L
         if (selection == null) {
             val token = stop or cancellation
             val construction = object : ExecutionControl() {
@@ -497,6 +510,9 @@ internal class JointLinearRepair(
         }
         if (rootPoint == null) {
             funding.grant(SOURCE_LP_WORK_QUANTUM)
+            if (automaticAllowance > 0L) {
+                prepareAutomaticProjection(cancellation, (automaticAllowance - (work - workBefore)).coerceAtLeast(0L))
+            }
             requestIncumbentPreparation()
             if (!rootStarted && completion != null) {
                 preparedCenter = preparedCenter ?: checkedExternalCenter()
@@ -636,6 +652,9 @@ internal class JointLinearRepair(
         check(!closed)
         if (stop() || exhausted) return stoppedAttempt()
         if (cancellation()) return JointRepairAttempt(ExactNeighborhoodResult.Paused)
+        if (automaticMixedResidual && !automaticProjectionFinished) {
+            prepareAutomaticProjection(cancellation, receivingAllowance?.invoke() ?: 0L)
+        }
         advanceRankedProbe(condition, cancellation)?.let { return it }
         advanceMixedResidual(condition, cancellation)?.let { return it }
         if (pending != condition) {
@@ -971,6 +990,43 @@ internal class JointLinearRepair(
         mixedResidualEnabled = true
     }
 
+    private fun prepareAutomaticProjection(cancellation: ExecutionControl, allowance: Long) {
+        if (!automaticMixedResidual || automaticProjectionFinished || allowance == 0L ||
+            incumbentCompletionCheck == null || sourceIntegers != null || stop() || cancellation()
+        ) return
+        val sourceWork = minOf(allowance, Long.MAX_VALUE / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
+        val workBefore = funding.spent
+        val allocationBefore = funding.allocated
+        try {
+            funding.withinWorkAllowance(sourceWork) {
+                if (funding.paused || funding.availableWork <= 8L) return@withinWorkAllowance
+                budget.observe(preparation = 8L)
+                val mixed = JointMixedResidual.hasRequiredShape(
+                    source, model.numIntVars, model.numRealVars, model.numBoolVars,
+                )
+                if (!mixed) {
+                    automaticProjectionFinished = true
+                    return@withinWorkAllowance
+                }
+                val beforeProjection = funding.spent
+                val projection = JointMixedResidual.prepare(source, model.numIntVars, model.numRealVars,
+                    model.numBoolVars, budget, cancellation or stop)
+                automaticProjectionFinished = projection != null || funding.spent > beforeProjection
+                if (projection != null && !cancellation() && !stop() && !funding.exhausted) {
+                    automaticProjection = projection
+                    completion = completion ?: newCompletion()
+                    enableMixedResidual()
+                    observe("jointRepairAutomaticResidualSelected")
+                }
+            }
+        } finally {
+            val work = "jointRepairAutomaticResidualWork"
+            val bytes = "jointRepairAutomaticResidualAllocation"
+            stages[work] = combine(work, stages[work] ?: 0L, funding.spent - workBefore)
+            stages[bytes] = combine(bytes, stages[bytes] ?: 0L, funding.allocated - allocationBefore)
+        }
+    }
+
     private fun receivingWindowOpen(): Boolean =
         receivingShape != false && sourceIntegers == null && !stop() && !funding.paused
 
@@ -1054,7 +1110,7 @@ internal class JointLinearRepair(
         val region = neighborhood.binaryNeighborhood(hint, center, model.intBounds, offer.sample.bools, offer.value,
             budget, token, recordSelection = false) ?: return null
         val search = JointMixedResidual.startReceiving(source, region, offer.receipt, offer.value, budget, token,
-            originalCheck)
+            originalCheck, automaticProjection)
         if (search != null) {
             observe("jointRepairLateMixedOpened")
             onReceivingOfferUsed?.invoke(offer.version)
@@ -1094,7 +1150,7 @@ internal class JointLinearRepair(
         val beforeWork = funding.spent
         val beforeAllocation = funding.allocated
         val result = JointMixedResidual.improve(
-            source, condition, checked.sample, cutoff, budget, token,
+            source, condition, checked.sample, cutoff, budget, token, automaticProjection,
         ) { sample, value, checking ->
             val work = funding.spent
             val allocation = funding.allocated
