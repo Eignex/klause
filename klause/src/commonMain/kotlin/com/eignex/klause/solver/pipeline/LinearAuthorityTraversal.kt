@@ -882,7 +882,8 @@ internal class LinearAuthorityTraversal(
         val below = ((pair.first.claim as SourceClaim.Bound).value as SourceValue.Rational).value
         val above = ((pair.second.claim as SourceClaim.Bound).value as SourceValue.Rational).value
         val minimizes = branch.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
-        val value = if (minimizes) minOf(below, above) else maxOf(below, above)
+        val chooseBelow = if (minimizes) below <= above else below >= above
+        val value = if (chooseBelow) below else above
         return SourceEvidence(branch.scope, SourceClaim.Bound(value), SourceDerivation.IntegerSplit(
             coordinate, threshold, pair.first.derivation, pair.second.derivation))
     }
