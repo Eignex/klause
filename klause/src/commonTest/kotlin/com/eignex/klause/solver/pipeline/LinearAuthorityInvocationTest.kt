@@ -348,6 +348,27 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `an exhausted automatic source grant should withhold the ordinary offer`() {
+        val (source, received) = capacityOffer(replacementCost = 2L)
+        val work = 5_000L
+        val funding = SourceLpFunding(work, Long.MAX_VALUE)
+        var imports = 0
+
+        LinearAuthorityInvocation(source, TheoryParams(), external = { received }, boundOrdered = true,
+            funding = funding, onIncumbentImport = { imports++ }, automaticCapacityColumns = received.numIntVars,
+            incumbentCompletionCheck = { _, _, checking ->
+                checking.charge(work)
+                true
+            },
+        ).use { invocation ->
+            invocation.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 64) { _, _ -> }
+        }
+
+        assertEquals(work, funding.spent)
+        assertEquals(0, imports)
+    }
+
+    @Test
     fun `an expired applicability probe should defer the ordinary offer`() {
         val (source, received) = capacityOffer(replacementCost = 2L)
         val clock = TestTimeSource()
