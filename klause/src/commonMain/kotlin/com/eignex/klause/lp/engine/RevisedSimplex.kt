@@ -92,6 +92,7 @@ internal class RevisedSimplex(
     LpDirectionalCostSolver,
     LpDirectionalProbeSolver,
     LpDirectionalValueSolver {
+    private val openingDualCensus = if (model.exactState != null) OpeningDualCensus() else null
     private var activeSolve: LpSolveCursor<FloatLpResult?>? = null
     private var solveStarted = false
     override val currentWork: Long get() = work.ops
@@ -182,7 +183,10 @@ internal class RevisedSimplex(
         require(it.source === model && (!it.applied || !allowUnscaledFallback))
     } ?: LpScalingView.create(model, scalingOptions)
         set(value) {
-            if (!field.sharesCostsWith(value)) objectiveCostColumn = null
+            if (!field.sharesCostsWith(value)) {
+                objectiveCostColumn = null
+                openingDualCensus?.objectiveChanged()
+            }
             field = value
         }
     private var continuationAvailable = false
@@ -588,6 +592,8 @@ internal class RevisedSimplex(
         infeasibleRow = -1
         infeasibleRay = null
         val failure = basisLifecycle.retire()
+        openingDualCensus?.basisChanged()
+        openingDualCensus?.report(m, numVars)
         basicValueCache.invalidate()
         solvedExactState = null
         if (failure != null) {
@@ -712,6 +718,7 @@ internal class RevisedSimplex(
     }
 
     private fun recordFactorization(solver: BasisSolver, basisChanged: Boolean) {
+        openingDualCensus?.basisChanged()
         numericalFailure = false
         observations.factorEntriesBuilt += solver.nnz.toLong()
         // Read off the solver, so unlike the work meter this measures the basis solver in play.
@@ -799,8 +806,10 @@ internal class RevisedSimplex(
         solution: IndexedVector,
         transpose: Boolean,
         cadenceChecked: Boolean = false,
+        openingDual: OpeningDualSample? = null,
     ) {
         if ((!cadenceChecked && !shouldSampleQuality()) || (cadenceChecked && cancellation())) return
+        if (openingDual != null) openingDual.qualitySampled = true
         val quality = try {
             solver.solveQuality(rhs, solution, transpose)
         } catch (_: BasisArithmeticException) {
@@ -861,15 +870,22 @@ internal class RevisedSimplex(
 
     private fun btranPrepared(
         b: DoubleArray, out: DoubleArray, carrier: IndexedVector, objective: Boolean,
-    ): DoubleArray {
+    ): DoubleArray = openingDualCensus?.active.timed(OpeningDualClock.BTRAN) {
+        val openingDual = openingDualCensus?.active
+        if (objective) openingDualCensus?.observeObjectiveRhs(carrier.count)
         chargeSolve(carrier, SimplexBasisOperation.DENSE_BTRAN)
         val solver = solver()
         val before = operationWork(solver)
         if (objective) observations.objectiveTransposeSolves++
-        profiled(SimplexProfilePhase.BTRAN) { solver.btran(carrier, expectedDensity = 1.0) }
+        openingDual.timed(OpeningDualClock.KERNEL) {
+            profiled(SimplexProfilePhase.BTRAN) { solver.btran(carrier, expectedDensity = 1.0) }
+        }
+        if (openingDual != null) openingDual.outputEntries = carrier.count
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
-        sampleSolveQuality(solver, b, carrier, transpose = true)
-        return carrier.gather(out)
+        openingDual.timed(OpeningDualClock.QUALITY) {
+            sampleSolveQuality(solver, b, carrier, transpose = true, openingDual = openingDual)
+        }
+        openingDual.timed(OpeningDualClock.GATHER) { carrier.gather(out) }
     }
 
     // Left exactly as the solver filled it, so [foldPivot] can hand it back without another solve.
@@ -914,6 +930,7 @@ internal class RevisedSimplex(
     // [basicVar] must already name the new basis, since a rebuild here factorizes it. [withPivotEta] offers
     // [pivotEtaVec], which a dual pivot has in hand and a primal one does not.
     private fun foldPivot(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): PivotFold {
+        openingDualCensus?.basisChanged()
         work.add(m)
         nnzB += columnNnz(q) - columnNnz(leaving)
         val solver = solver()
@@ -1752,7 +1769,23 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun dualFeasible(): Boolean = checkDualFeasibility(duals(), 0, numVars, terminalPricing = false)
+    private fun dualFeasible(): Boolean {
+        val census = openingDualCensus ?: return checkDualFeasibility(duals(), 0, numVars, terminalPricing = false)
+        val sample = census.open()
+        try {
+            return sample.timed(OpeningDualClock.TOTAL) {
+                val dual = sample.timed(OpeningDualClock.DUALS) { duals() }
+                val before = work.ops
+                sample.feasible = sample.timed(OpeningDualClock.PRICING) {
+                    checkDualFeasibility(dual, 0, numVars, terminalPricing = false)
+                }
+                sample.pricingWork = work.ops - before
+                sample.feasible
+            }
+        } finally {
+            census.close(sample)
+        }
+    }
 
     private fun checkDualFeasibility(y: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
         for (j in start until end) {
