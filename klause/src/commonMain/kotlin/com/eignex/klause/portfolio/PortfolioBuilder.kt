@@ -7,6 +7,7 @@ import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.InvariantNetworkPreparation
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchPreparation
+import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -255,7 +256,8 @@ object PortfolioBuilder {
             lpCeiling.overrides[LpTechnique.SPARSE_TRIAL] == false ||
             !lpCeiling.resolved(LpTechnique.BOUNDING)
         ) return false
-        return permitsDefaultSparseShape(problem) && !problem.intBounds.hasOpenSides
+        return permitsDefaultSparseShape(problem) && !problem.intBounds.hasOpenSides &&
+            LpAutoConfig.compactSourceExceedsBaseCap(problem)
     }
 
     /**
