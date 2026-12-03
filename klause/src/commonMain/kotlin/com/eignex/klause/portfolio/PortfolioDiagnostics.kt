@@ -167,7 +167,7 @@ sealed interface PortfolioEvent {
     ) : PortfolioEvent
 }
 
-/** Observed SAT-optimized feasibility slice with its actual grant and ordered clause imports. */
+/** Observed selector-switch feasibility slice with its grant and ordered clause imports. */
 internal data class ProofSlice(
     /** One-based slice number for this proof worker. */
     val ordinal: Int,
@@ -191,7 +191,14 @@ internal data class ProofSlice(
     val drainsAtFirstCheck: Int?,
     /** Search-handle work at the first witness check, when present. */
     val workAtFirstCheck: Long?,
-    /** Observed shared-clause drains in call order. */
+    /** Retained handle work at slice entry and before settlement, when present. */
+    val workAtStart: Long?,
+    val workAtEnd: Long?,
+    /** Elapsed time since invocation start when the slice was claimed. */
+    val startedMillis: Long,
+    /** Total observed clause-drain calls, including any outside the recorded prefix. */
+    val drainCount: Int,
+    /** Bounded prefix of shared-clause drains in call order. */
     val clauseImports: List<ClauseDrain>,
 ) : PortfolioEvent
 
