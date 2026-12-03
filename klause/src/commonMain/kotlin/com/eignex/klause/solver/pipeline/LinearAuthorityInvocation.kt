@@ -124,6 +124,7 @@ internal class LinearAuthorityInvocation(
     private var automaticEvaluatedOffer: Sample? = null
     private var automaticOfferHasSaving = false
     private var automaticCapacitySeed: Sample? = null
+    private var guidesIncumbent = guideIncumbent
     private var automaticCheckedOffer: Pair<Sample, BigFraction>? = null
     private var result: LinearInvocationResult? = null
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
@@ -171,7 +172,6 @@ internal class LinearAuthorityInvocation(
         feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent, proofLearning = proofLearning,
-        guideAutomaticIncumbent = if (automaticCapacity) ::guidesAutomaticIncumbent else null,
         preferCapacityClosure = if (automaticCapacity || (capacityBranchGuidance && guideIncumbent))
             ::preferCapacityClosure else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
@@ -207,8 +207,7 @@ internal class LinearAuthorityInvocation(
     )
 
     private fun frontierRank(): Pair<Int, BigFraction?> {
-        val guided = guideIncumbent || guidesAutomaticIncumbent()
-        val depth = if (guided && incumbent != null) session.decisionLevel else 0
+        val depth = if (guidesIncumbent && incumbent != null) session.decisionLevel else 0
         if (depth > 0) guidedFrontierRanks++
         return -depth to component.frontierRank()
     }
@@ -241,11 +240,14 @@ internal class LinearAuthorityInvocation(
             var automaticTurnSpent = false
             external()?.takeUnless { it === incumbent }?.let { sample ->
                 val before = incumbentRevision
-                val workBefore = funding.spent
-                val automatic = automaticCapacity && supportsAutomaticCapacity(sample)
-                val checked = if (automatic) checkAutomaticOffer(sample) else false
-                val attemptedAutomation = automatic || (automaticCapacity && funding.spent != workBefore)
-                automaticTurnSpent = attemptedAutomation && !canPayReceivingReceipt()
+                var checked = false
+                if (automaticCapacity) {
+                    val workBefore = funding.spent
+                    val supported = supportsAutomaticCapacity(sample)
+                    checked = supported && checkAutomaticOffer(sample)
+                    automaticTurnSpent = (supported || funding.spent != workBefore) &&
+                        (!canPayReceivingReceipt() || funding.paused)
+                }
                 if (!checked && !automaticTurnSpent) {
                     val offered = if (params.sourceIncumbentCompletion) completion?.complete(context, sample, stop)
                     else sample
@@ -253,7 +255,7 @@ internal class LinearAuthorityInvocation(
                 }
                 if (incumbentRevision != before) {
                     if (checked) {
-                        automaticCapacitySeed = incumbent
+                        setAutomaticGuidance(incumbent)
                         observeExternalOffer(true, "AutomaticCapacityImported")
                     }
                     importedIncumbents++
@@ -380,7 +382,11 @@ internal class LinearAuthorityInvocation(
         }
     }
 
-    private fun guidesAutomaticIncumbent(): Boolean = incumbent != null && incumbent === automaticCapacitySeed
+    private fun setAutomaticGuidance(seed: Sample?) {
+        automaticCapacitySeed = seed
+        guidesIncumbent = guideIncumbent || seed != null
+        component.setIncumbentGuidance(guidesIncumbent)
+    }
 
     private fun supportsAutomaticCapacity(sample: Sample): Boolean {
         if (sample.exactReals == null) return false
@@ -435,7 +441,7 @@ internal class LinearAuthorityInvocation(
             context.premiseCount > 4_096 || stop() || paused()
         ) return false
         if (seed.exactIntValue(coordinate.id) != BIG_ONE) return false
-        if (guidesAutomaticIncumbent()) {
+        if (seed === automaticCapacitySeed) {
             val links = automaticLinks ?: return false
             if (!chargeAutomaticCapacityPreparation(1L + seed.numIntVars, 0L)) return false
             var linkedOpening = false
@@ -535,6 +541,7 @@ internal class LinearAuthorityInvocation(
             return
         }
         incumbent = sample
+        if (automaticCapacitySeed != null) setAutomaticGuidance(null)
         importedIncumbent = null
         value = exact
         incumbentRevision++
