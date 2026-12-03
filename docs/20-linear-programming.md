@@ -752,8 +752,9 @@ scope must imply both sides. A matching entry materializes the reduced source sc
 and verifies the necessary premises before it can close a leaf. The proof travels
 between compatible frontier regions under the same source revision and objective.
 An exhaustive miss lets a child recheck older entries on its tightened bound and
-new entries since the parent lookup. Positive candidates still receive the full
-lookup and exact scope check.
+new entries since the parent lookup. A unique candidate proceeds to exact scope
+checking. Multiple candidates use the full lookup order. Retention uses the
+smaller of a proof's two bound indexes to check for duplicates.
 Incumbent cutoff claims use their own scope and active incumbent requirement.
 
 ### Leaf completion
