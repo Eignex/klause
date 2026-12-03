@@ -129,6 +129,7 @@ internal class ExactNeighborhood(
         val end = charged + minOf(allowance.coerceAtLeast(0), Long.MAX_VALUE - charged)
         while (!cancellation() && charged < end && moves < maximumMoves && charged < maximumInstructions &&
             !improvementAllowanceSpent() && nodeBudget?.exhausted() != true && !completionExhausted()) {
+            if (pending == null && !receiveCenter(cancellation, end)) return searchAllowanceSpent()
             if (!centerCopied) {
                 if (!centerPrepared) {
                     val before = nativeWork()
@@ -164,7 +165,6 @@ internal class ExactNeighborhood(
                 centerCopied = true
                 continue
             }
-            if (pending == null && !receiveCenter(cancellation, end)) return searchAllowanceSpent()
             val total = centers.size + boolCount
             val operator = pending?.first ?: operator()
             val count = when (operator) {
@@ -251,6 +251,8 @@ internal class ExactNeighborhood(
         bools = incoming.bools
         value = incoming.point.objective
         centerVersion = incoming.point.version
+        // A complete checked center supplies every coordinate that local root preparation would seed.
+        centerCopied = true
         receiving = null
         radius = BigFraction.ONE
         round = 0L

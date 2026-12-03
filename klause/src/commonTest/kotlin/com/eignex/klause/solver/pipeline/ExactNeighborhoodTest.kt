@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.portfolio.PortfolioLifecycleKind
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
@@ -16,6 +17,43 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class ExactNeighborhoodTest {
+    @Test
+    fun `a checked center should reach a query while local center preparation remains paused`() {
+        var preparations = 0
+        var shared: VerifiedIncumbent<Sample, BigFraction>? = null
+        val observations = mutableListOf<PortfolioLifecycleKind>()
+        val six = BigFraction.ofLong(6)
+        val search = ExactNeighborhood(
+            0, listOf(BigFraction.ZERO), ExactNeighborhoodCompletion { _, _ -> error("expected the checked center") },
+            objective = LinearObjective(intCoefficients = longArrayOf(1)), coordinateValues = { emptyList() },
+            maximumMoves = 1,
+            prepareBooleanCenter = {
+                preparations++
+                false
+            },
+            centerPreparationPending = { true },
+            sharedIncumbents = ExactNeighborhoodIncumbents(
+                current = { shared },
+                coordinate = { sample, index -> BigFraction.ofLong(sample.intValue(index)) },
+                check = { condition, _, onConditioned ->
+                    assertEquals(six, condition.cutoff)
+                    assertEquals(BigFraction.ofLong(5), condition.lower[0])
+                    onConditioned()
+                    ExactNeighborhoodResult.Refuted
+                },
+                observe = { kind, _ -> observations += kind },
+            ),
+        )
+        assertFalse(search.advance(ExecutionControl.Never, 10))
+        shared = VerifiedIncumbent(Sample(BooleanArray(0), longArrayOf(6)), six, 1)
+
+        assertTrue(search.advance(ExecutionControl.Never, 10))
+
+        assertEquals(1, preparations)
+        assertEquals(listOf(PortfolioLifecycleKind.INCUMBENT_READ, PortfolioLifecycleKind.INCUMBENT_IMPORTED,
+            PortfolioLifecycleKind.INCUMBENT_CONSUMED), observations)
+    }
+
     @Test
     fun `a borrowed cutoff should keep the worker witness and its own objective`() {
         val local = Sample(BooleanArray(0), longArrayOf(8))
