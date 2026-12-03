@@ -131,30 +131,23 @@ internal class LinearReliabilityBranching(
         candidates: List<Pair<SourceCoordinate, BigFraction>>, bound: SourceEvidence, condition: SourceCondition,
         measure: (Pair<SourceCoordinate, BigFraction>, Long, (LpProbeMetrics) -> Unit) -> LinearCheckedSplit?,
     ): CheckedChoice? {
-        if (probes >= MAX_PROBES || candidates.size < 2 || stop()) return null
+        if (probes > 0 || candidates.size < 2 || stop()) return null
+        if (condition != DIAGNOSTIC_PARENT) return null
+        observe("ProbeTargetParent", 1L)
+        val challenger = candidates.drop(1).firstOrNull {
+            it.first == DIAGNOSTIC_COORDINATE && validFraction(fraction(it))
+        } ?: return null
+        observe("ProbeTargetFractional", 1L)
         val offered = minOf(MAX_PROBE_WORK, funding.availableWork / 8L, funding.remainingAllocation / 64L,
             (funding.spent - probeWork) / 32L - probeWork)
-        if (offered < MIN_PROBE_WORK) return null
+        observe("ProbeTargetOffered", offered.coerceAtLeast(0L))
+        if (offered < MAX_PROBE_WORK) return null
         val reference = boundValue(bound, condition) ?: return null
         val first = candidates.first()
         val firstFraction = fraction(first)
         if (!validFraction(firstFraction)) return null
         val baseline = prediction(first.first, firstFraction)
-        var challenger: Pair<SourceCoordinate, BigFraction>? = null
-        var strongest = 0.0
-        for (index in 1 until minOf(candidates.size, MAX_CANDIDATES)) {
-            if (!pay(8L)) return null
-            val candidate = candidates[index]
-            val fraction = fraction(candidate)
-            if (!validFraction(fraction) || prediction(candidate.first, fraction) != null) continue
-            if (baseline == null && !hasHistory(first.first) && !hasHistory(candidate.first)) continue
-            val balance = minOf(fraction, 1.0 - fraction)
-            if (balance > strongest) {
-                strongest = balance
-                challenger = candidate
-            }
-        }
-        challenger ?: return null
+        if (!pay(8L)) return null
         probes++
         observe("ProbeBatches", 1L)
         observe("ProbeCandidate@" + challenger.first.id, 1L)
@@ -175,6 +168,8 @@ internal class LinearReliabilityBranching(
         val minimizes = source.objective?.sense == ObjectiveSense.MINIMIZE
         val downGain = (if (minimizes) below - reference else reference - below).toDouble()
         val upGain = (if (minimizes) above - reference else reference - above).toDouble()
+        observe("ProbeTargetDownGainBits", downGain.toRawBits())
+        observe("ProbeTargetUpGainBits", upGain.toRawBits())
         if (!downGain.isFinite() || !upGain.isFinite() || minOf(downGain, upGain) <= 0.0 || stop()) return null
         if (baseline != null && score(downGain, upGain) <= baseline.ceiling) return null
         observe("RecommendationsFromProbe", 1L)
@@ -188,15 +183,19 @@ internal class LinearReliabilityBranching(
         funding.charge(0L, modeledAllocation)
         observe("ProbeChildren", metrics.completed.toLong())
         observe("ProbeCertificateWork", metrics.certificateWork)
+        observe("ProbePreparationWork", metrics.preparationWork)
+        observe("ProbeFloatWork", metrics.solveWork)
         observe("ProbeAllocation", modeledAllocation)
+        metrics.preflight?.let {
+            observe("ProbePreflightWorkspaceWork", it.workspaceWork)
+            observe("ProbePreflightScalarWork", it.scalarWork)
+            it.stop?.let { stage -> observe("ProbePreflight" + stage.name, 1L) }
+        }
+        metrics.numerical?.let {
+            observe("ProbePivots", it.pivots.toLong())
+            observe("ProbeNumerical" + (it.termination?.name ?: "UNREPORTED"), 1L)
+        }
         metrics.decline?.let { observe("ProbeDeclined" + it.name, 1L) }
-    }
-
-    private fun hasHistory(coordinate: SourceCoordinate): Boolean {
-        val entry = history[coordinate.id] ?: return false
-        entry.down.gain.expire(stamp, HISTORY_AGE)
-        entry.up.gain.expire(stamp, HISTORY_AGE)
-        return entry.down.gain.observed || entry.up.gain.observed
     }
 
     private fun boundValue(
@@ -254,8 +253,13 @@ internal class LinearReliabilityBranching(
         const val HISTORY_AGE = 128L
         const val DISTANCE_TOLERANCE = 1e-6
         const val MAX_CANDIDATES = 64
-        const val MAX_PROBES = 2
         const val MAX_PROBE_WORK = 131_072L
-        const val MIN_PROBE_WORK = 65_536L
+        val DIAGNOSTIC_COORDINATE = SourceCoordinate(SourceCoordinate.Kind.Integer, 85)
+        val DIAGNOSTIC_PARENT = SourceCondition(
+            lower = mapOf(SourceCoordinate(SourceCoordinate.Kind.Integer, 11) to BigFraction.ONE),
+            upper = listOf(19, 42, 48).associate {
+                SourceCoordinate(SourceCoordinate.Kind.Integer, it) to BigFraction.ZERO
+            },
+        )
     }
 }

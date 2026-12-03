@@ -114,7 +114,7 @@ internal class LinearAuthority(
         val (coordinate, threshold) = candidate.floorSplit()
         val column = parent.coordinates.indexOf(coordinate)
         if (column < 0 || !threshold.num.fitsLong() || cancellation()) return null
-        val projectionWork = allowance / 8L
+        val projectionWork = minOf(8192L, allowance / 8L)
         val certificateAllocation = (allowance - projectionWork) * 16L
         val projectionAllocation = 512L + 192L * (parent.cited.size + parent.costs.size.toLong())
         if (projectionAllocation + certificateAllocation >= funding.remainingAllocation) return null
