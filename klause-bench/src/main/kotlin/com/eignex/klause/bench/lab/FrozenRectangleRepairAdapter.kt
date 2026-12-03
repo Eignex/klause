@@ -120,7 +120,7 @@ private object FrozenRectangleRepair : BenchSuite {
             "screen-target", "target-free", "target-held", "target-geometry"))
         if (policy == "target-geometry") {
             pinnedRectangles(p)
-            p.getValue("pin-origins").toBooleanStrict()
+            pinnedFields(p)
             require(p.getValue("preparation-work").toLong() > 0)
         }
         p["span-max"]?.let { maximum ->
@@ -213,11 +213,7 @@ private object FrozenRectangleRepair : BenchSuite {
         require(retained.all { it.holds(center) })
         require(holds(original, center, ExecutionControl.Never)) { "Center does not satisfy the compiled original" }
         val geometryPins = if (geometry) {
-            val fields = if (p.getValue("pin-origins").toBooleanStrict()) {
-                listOf("c_width", "c_height", "cx_min", "cy_min")
-            } else {
-                listOf("c_width", "c_height")
-            }
+            val fields = pinnedFields(p)
             val rectangles = pinnedRectangles(p)
             rectangles.flatMap { rectangle ->
                 fields.map { name ->
@@ -428,6 +424,15 @@ private fun pinnedRectangles(parameters: Map<String, String>): List<Int> =
     parameters.getValue("pin-rectangle").split(',').map(String::toInt).distinct().also { rectangles ->
         require(rectangles.all { it > 0 })
     }
+
+private fun pinnedFields(parameters: Map<String, String>): List<String> {
+    val sizes = listOf("c_width", "c_height")
+    val geometry = sizes + listOf("cx_min", "cy_min")
+    val fields = parameters["pin-fields"]?.split(',')?.distinct()
+        ?: if (parameters.getValue("pin-origins").toBooleanStrict()) geometry else sizes
+    require(fields.all { it in geometry })
+    return fields
+}
 
 private fun repairScopes(
     program: FlatZincProgram,
