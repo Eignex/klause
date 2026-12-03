@@ -427,8 +427,8 @@ declines publish no factors or rank claim. Sparse admission never changes the de
 exact-continuation caps.
 
 The curated single-core mixed optimization portfolio permits automatic sparse
-admission under the DEFAULT LP ceiling. An explicit `+automatic-sparse` or
-`-automatic-sparse` overrides that choice. Admission applies to pure-integer
+admission in selected LP workers under the DEFAULT LP ceiling. An explicit
+`+automatic-sparse` or `-automatic-sparse` overrides that choice. Admission applies to pure-integer
 optimization over closed declarations whose dense tableau exceeds the ordinary cell
 cap, without component ownership, the best-bound tree or the objective cone. It
 evaluates source and work guards inside the LP owner
@@ -437,15 +437,12 @@ LP path. A scan can decline once its nonzero and fill counts exceed the funded
 pass forecast. The diagnostic observer records completed admission decisions and their evaluated
 guards, including preparation and query allowances at the producer and helper.
 The default screen requires ordering work within the factor cap and total pair
-incidence in rows and columns within eight times the nonzero count. Before
-materializing the portfolio, its integer-linear factor inspection counts declared
-row pairs and nonzeros. The overlap screen can stop once even the most favorable
-remaining rows cannot bring total row pairs within the limit. A qualifying
-declared shape can retain an LP worker beyond
-the dense ceiling. The roster checks the sparse source dimensions, supported row
-forms and hard preparation limits. The worker applies its funded checks when opened. The
-best-bound tree requires dense bounding. The ordinary configuration applies when the ordering size
-exceeds the factor cap or the rows alone exceed the overlap allowance. Eligible
+incidence in rows and columns within eight times the nonzero count. The portfolio
+seats its workers using ordinary eligibility. Before materializing selected
+LP workers on integer-linear sources, it counts declared row pairs and nonzeros.
+The overlap screen can stop once even the most favorable remaining rows cannot
+bring total row pairs within the limit. The setting applies to the selected LP
+bounding recipes. Each owner applies funded checks when opened. Eligible
 owners check source column overlap before assembly and check the emitted layout
 and scalar width before numerical work. Zero coefficients consume source preparation
 work and contribute no incidence. Implied rows and

@@ -6,8 +6,6 @@ import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.bounding.PortfolioLpSupport.DENSE_BOUNDING
-import com.eignex.klause.lp.bounding.PortfolioLpSupport.NONE
 import com.eignex.klause.solver.ProblemClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,7 +17,7 @@ import kotlin.test.assertTrue
 class PortfolioCompositionTest {
     @Test
     fun `an explicit table satisfaction pool should keep its selected recipes`() {
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile, extensionalSupports = true) { NONE }
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile, extensionalSupports = true) { false }
         val scenario = PortfolioScenario.sequential(Kind.CSP).copy(
             btPool = listOf { BacktrackCatalog.byLabel("conflictDriven") },
         )
@@ -33,7 +31,7 @@ class PortfolioCompositionTest {
     fun `finite satisfaction diversity should spend the containing node allowance`() {
         val budget = NodeBudget(limit = 100)
         val scenario = PortfolioScenario.sequential(Kind.CSP).copy(nodeBudget = budget)
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile) { NONE }
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile) { false }
 
         val selected = PortfolioComposition.compose(scenario, facts).filterIsInstance<BacktrackWorkerConfig>()
 
@@ -46,7 +44,7 @@ class PortfolioCompositionTest {
     @Test
     fun `a cuts-off ceiling should keep the second LP emphasis seated`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile, integerLinear = true) { DENSE_BOUNDING }
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile, integerLinear = true) { true }
         val baseline = PortfolioComposition.compose(scenario, facts)
 
         val composed = PortfolioComposition.compose(
@@ -298,7 +296,7 @@ class PortfolioCompositionTest {
     fun `an injected backtrack pool should be built as asked whatever the model offers`() {
         val scenario = PortfolioScenario.sequential(Kind.COP, engine = EngineMix.BACKTRACK, arms = 2)
             .copy(btPool = listOf { BacktrackCatalog.byLabel("lp-default") })
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile, relaxation = { NONE })
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile, relaxation = { false })
 
         val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
 
@@ -340,7 +338,7 @@ class PortfolioCompositionTest {
     @Test
     fun `an optimization roster should seat one arm per needed role before filling by rank`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile) { DENSE_BOUNDING }
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile) { true }
 
         val plan = PortfolioComposition.plan(scenario, facts)
 
@@ -363,7 +361,7 @@ class PortfolioCompositionTest {
     @Test
     fun `a satisfaction roster should seat local search before its proof arm`() {
         val scenario = PortfolioScenario.sequential(Kind.CSP)
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile) { DENSE_BOUNDING }
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile) { true }
 
         val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
 
@@ -388,7 +386,7 @@ class PortfolioCompositionTest {
             ),
         )
         for ((kind, expected) in cases) {
-            val facts = ProblemFacts(ProblemFacts.assumed(kind).profile) { NONE }
+            val facts = ProblemFacts(ProblemFacts.assumed(kind).profile) { false }
 
             val labels = PortfolioComposition.compose(PortfolioScenario.sequential(kind), facts).map { it.label }
 
@@ -401,7 +399,7 @@ class PortfolioCompositionTest {
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val profile = ProblemFacts.assumed(Kind.COP).profile
         for (problemClass in ProblemClass.entries.filter { it != ProblemClass.FiniteCp }) {
-            val facts = ProblemFacts(profile.copy(problemClass = problemClass)) { NONE }
+            val facts = ProblemFacts(profile.copy(problemClass = problemClass)) { false }
 
             val plan = PortfolioComposition.plan(scenario, facts)
 
@@ -412,7 +410,7 @@ class PortfolioCompositionTest {
     @Test
     fun `table satisfaction should seat support ordering for selector diversity`() {
         val scenario = PortfolioScenario.sequential(Kind.CSP)
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile, extensionalSupports = true) { NONE }
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile, extensionalSupports = true) { false }
 
         val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
 
@@ -428,7 +426,7 @@ class PortfolioCompositionTest {
     @Test
     fun `a Boolean objective should seat the core worker`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile, booleanObjective = true) { DENSE_BOUNDING }
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile, booleanObjective = true) { true }
 
         val plan = PortfolioComposition.plan(scenario, facts)
 
@@ -443,8 +441,8 @@ class PortfolioCompositionTest {
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val profile = ProblemFacts.assumed(Kind.COP).profile
         for (facts in listOf(
-            ProblemFacts(profile, integerLinear = true) { DENSE_BOUNDING },
-            ProblemFacts(profile, binaryIntegers = true, binaryEqualityObjective = true) { DENSE_BOUNDING },
+            ProblemFacts(profile, integerLinear = true) { true },
+            ProblemFacts(profile, binaryIntegers = true, binaryEqualityObjective = true) { true },
         )) {
             val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
 
@@ -459,9 +457,7 @@ class PortfolioCompositionTest {
     fun `a role needed twice should seat one arm when only one is eligible`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val profile = ProblemFacts.assumed(Kind.COP).profile
-        val facts = ProblemFacts(profile, integerLinear = true) {
-            if (it == LpEmphasis.CONSERVATIVE) DENSE_BOUNDING else NONE
-        }
+        val facts = ProblemFacts(profile, integerLinear = true) { it == LpEmphasis.CONSERVATIVE }
 
         val plan = PortfolioComposition.plan(scenario, facts)
 
@@ -472,7 +468,7 @@ class PortfolioCompositionTest {
     @Test
     fun `a finite model over binary integers should seat a selector arm beside its relaxation`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile, binaryIntegers = true) { DENSE_BOUNDING }
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile, binaryIntegers = true) { true }
 
         val plan = PortfolioComposition.plan(scenario, facts)
 
@@ -484,7 +480,7 @@ class PortfolioCompositionTest {
     @Test
     fun `a seat should report the role it fills or its rank fill`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile) { DENSE_BOUNDING }
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile) { true }
 
         val plan = PortfolioComposition.plan(scenario, facts)
 
@@ -529,7 +525,7 @@ class PortfolioCompositionTest {
     fun `an injected local search recipe should repeat beside the curated complete arms`() {
         val scenario = PortfolioScenario.sequential(Kind.CSP)
             .copy(lsPool = listOf { LocalSearchCatalog.byLabel("cbls/fixed") })
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile) { DENSE_BOUNDING }
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile) { true }
 
         val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
 
@@ -543,7 +539,7 @@ class PortfolioCompositionTest {
     fun `a continuous objective should keep one LP emphasis`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val profile = ProblemFacts.assumed(Kind.COP, ProblemClass.MixedInteger).profile
-        val facts = ProblemFacts(profile, continuousObjective = true, integerLinear = true) { DENSE_BOUNDING }
+        val facts = ProblemFacts(profile, continuousObjective = true, integerLinear = true) { true }
 
         val plan = PortfolioComposition.plan(scenario, facts)
 
@@ -557,7 +553,7 @@ class PortfolioCompositionTest {
         val budget = NodeBudget(limit = 100)
         for (kind in Kind.entries) {
             val scenario = PortfolioScenario.sequential(kind).copy(annotationArm = annotation, nodeBudget = budget)
-            val facts = ProblemFacts(ProblemFacts.assumed(kind).profile) { DENSE_BOUNDING }
+            val facts = ProblemFacts(ProblemFacts.assumed(kind).profile) { true }
 
             val plan = PortfolioComposition.plan(scenario, facts)
 
@@ -573,7 +569,7 @@ class PortfolioCompositionTest {
     @Test
     fun `a scheduling optimization should lead local search with the primary and full plateau pair`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
-        val scheduling = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile.copy(scheduling = true)) { DENSE_BOUNDING }
+        val scheduling = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile.copy(scheduling = true)) { true }
 
         val local = PortfolioComposition.compose(scenario, scheduling).filterIsInstance<LocalSearchWorkerConfig>()
 
@@ -584,7 +580,7 @@ class PortfolioCompositionTest {
     fun `a smaller roster should be a prefix of a larger one among pools with more arms than cores`() {
         val cases = listOf(
             Kind.COP to ProblemFacts.assumed(Kind.COP),
-            Kind.COP to ProblemFacts(ProblemFacts.assumed(Kind.COP).profile, booleanObjective = true) { NONE },
+            Kind.COP to ProblemFacts(ProblemFacts.assumed(Kind.COP).profile, booleanObjective = true) { false },
             Kind.COP to ProblemFacts.assumed(Kind.COP, ProblemClass.MixedInteger),
             Kind.CSP to ProblemFacts.assumed(Kind.CSP),
             Kind.CSP to ProblemFacts.assumed(Kind.CSP, ProblemClass.Sat),
