@@ -119,18 +119,28 @@ internal object DiffnOrderScope {
                         if (block.add(neighbor)) pending.addLast(neighbor)
                     }
                 }
-                widest[anchor.axis]?.let { largest ->
+                val connectors = widest[anchor.axis]?.let { largest ->
                     releaseLinkedLargest(block, rectangles, graph[1 - anchor.axis], anchor.axis, largest, center)
-                }
+                }.orEmpty()
                 if (!proposed[anchor.axis].add(block)) continue
                 val released = HashSet<Int>()
                 val outside = HashSet<Int>()
+                val connectorOrigins = HashSet<Int>()
+                val outsideDimensions = HashSet<Int>()
                 val orthogonalOrigins = HashSet<Int>()
                 val axisColumns = HashSet<Int>()
                 for (box in rectangles) {
                     yield(null)
                     if (box.side(anchor.axis).origin !in block) {
                         box.mark(outside)
+                        if (connectors.isNotEmpty()) {
+                            if (box.x.dimension >= 0) outsideDimensions.add(box.x.dimension)
+                            if (box.y.dimension >= 0) outsideDimensions.add(box.y.dimension)
+                            if (box.side(1 - anchor.axis).origin in connectors) {
+                                connectorOrigins.add(box.x.origin)
+                                connectorOrigins.add(box.y.origin)
+                            }
+                        }
                         continue
                     }
                     box.mark(released)
@@ -144,19 +154,31 @@ internal object DiffnOrderScope {
                     orthogonalOrigins.filterNot { it in axisColumns }
                 }.sorted()
                 if (fixed.isEmpty()) continue
-                val keys = fixed.toIntArray()
-                val values = LongArray(keys.size)
-                for ((i, variable) in keys.withIndex()) {
-                    yield(null)
-                    values[i] = center.intValue(variable)
+                yieldPins(fixed, center)
+                if (connectorOrigins.isNotEmpty()) {
+                    val relaxed = ArrayList<Int>(fixed.size)
+                    for (variable in fixed) {
+                        yield(null)
+                        if (variable !in connectorOrigins || variable in outsideDimensions) relaxed.add(variable)
+                    }
+                    if (relaxed.isNotEmpty() && relaxed.size < fixed.size) {
+                        yieldPins(relaxed, center)
+                    }
                 }
-                yield(Assumptions(
-                    intArrayOf(), booleanArrayOf(), keys, values,
-                ))
             }
         }.iterator()
 
-    // Perpendicular orders locate the outside span. Keeping intermediate rectangles fixed limits the repair.
+    private suspend fun SequenceScope<Assumptions?>.yieldPins(fixed: List<Int>, center: Sample) {
+        val keys = fixed.toIntArray()
+        val values = LongArray(keys.size)
+        for ((i, variable) in keys.withIndex()) {
+            yield(null)
+            values[i] = center.intValue(variable)
+        }
+        yield(Assumptions(intArrayOf(), booleanArrayOf(), keys, values))
+    }
+
+    // Perpendicular orders identify which connector placements can move without reopening their sizes.
     private suspend fun SequenceScope<Assumptions?>.releaseLinkedLargest(
         block: MutableSet<Int>,
         rectangles: Set<Box>,
@@ -164,9 +186,9 @@ internal object DiffnOrderScope {
         axis: Int,
         largest: Box,
         center: Sample,
-    ) {
+    ): Set<Int> {
         val span = largest.side(axis)
-        if (span.origin in block) return
+        if (span.origin in block) return emptySet()
         val length = span.length(center)
         val otherAxis = 1 - axis
         val targets = HashSet<Int>()
@@ -174,28 +196,38 @@ internal object DiffnOrderScope {
             yield(null)
             val along = box.side(axis)
             if (along.origin !in block) continue
-            if (along.length(center) >= length) return
+            if (along.length(center) >= length) return emptySet()
             targets.add(box.side(otherAxis).origin)
         }
 
         val first = largest.side(otherAxis).origin
         val pending = ArrayDeque<Int>().apply { add(first) }
-        val seen = hashSetOf(first)
+        val parent = hashMapOf(first to first)
         val neighbors = listOf(orders.previous, orders.next)
         while (pending.isNotEmpty()) {
             val node = pending.removeFirst()
             yield(null)
             if (node in targets) {
                 block.add(span.origin)
-                return
+                val connectors = HashSet<Int>()
+                var previous = node
+                while (previous != first) {
+                    yield(null)
+                    previous = parent.getValue(previous)
+                    if (previous != first) connectors.add(previous)
+                }
+                return connectors
             }
             for (direction in neighbors) {
                 for (other in direction[node].orEmpty()) {
                     yield(null)
-                    if (seen.add(other)) pending.addLast(other)
+                    if (other in parent) continue
+                    parent[other] = node
+                    pending.addLast(other)
                 }
             }
         }
+        return emptySet()
     }
 
     private fun side(origin: Int, variables: IntArray?, sizes: LongArray, index: Int): Side =

@@ -390,7 +390,11 @@ For finite variable-rectangle optimization, the automatic ALNS worker can spend
 part of its existing slice on a connected separation block. A pair with one
 realized separation induces a directed edge on that axis. Inbound and outbound
 closures release the geometry of the connected rectangles, keeping unrelated
-rectangle coordinates fixed. Source disjunctions and dependent coordinates
+rectangle coordinates fixed. A perpendicular order path can connect the block
+to a longer outside span. The first scope releases the endpoint. A second
+scope releases intermediate origins while retaining their size pins. Columns
+shared with a released rectangle move together, and a retained size pin also
+holds an origin that uses the same column. Source disjunctions and dependent coordinates
 remain available to repair. Each scope rebinds one retained LP-first source
 search with a monotone exact cutoff. LP queries read the rebound trail.
 Numerical preparation and LP query offers use up to half of each bounded
