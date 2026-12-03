@@ -224,7 +224,6 @@ class ExactLiraSearchComponent internal constructor(
     private var retainedLpPoint: List<BigFraction>? = null
     private var useSourcePolarityAtOpening = false
     private var crashViolatedLogicalsAtOpening = false
-    private var firstNumericalQuery = true
     private var useSourcePolarityForRetainedPoint = false
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
@@ -1736,9 +1735,8 @@ class ExactLiraSearchComponent internal constructor(
         }
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
-        val sourcePolarity = useSourcePolarityAtOpening && firstNumericalQuery && !complete &&
-            context.decisionLevel == 0 && solveContext.certificationPolicy === ProductionLpCertificationPolicy
-        firstNumericalQuery = false
+        val sourcePolarity = useSourcePolarityAtOpening && !complete &&
+            solveContext.certificationPolicy === ProductionLpCertificationPolicy
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
             solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
