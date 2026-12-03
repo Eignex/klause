@@ -170,7 +170,8 @@ internal object DiffnOrderScope {
                             val fixed = scopePins(rectangles, expanded, anchor.axis, center, keepOrthogonal = false)
                             val scope = if (fixed.isEmpty) {
                                 val minimum = problem.rootIntDomain(span.dimension).min
-                                fixed.withTightenedMax(span.dimension, maxOf(perpendicular.primarySpan, minimum))
+                                framePins(problem, rectangles, block, anchor.axis, span, center)
+                                    .withTightenedMax(span.dimension, maxOf(perpendicular.primarySpan, minimum))
                             } else fixed
                             if (expandedProposals.add(scope)) yield(scope)
                         }
@@ -181,6 +182,30 @@ internal object DiffnOrderScope {
                 if (!fixed.isEmpty) yield(fixed)
             }
         }.iterator()
+
+    private suspend fun SequenceScope<Assumptions?>.framePins(
+        problem: BakedProblem,
+        rectangles: Set<Box>,
+        block: Set<Int>,
+        axis: Int,
+        outside: Side,
+        center: Sample,
+    ): Assumptions {
+        for (box in rectangles) {
+            yield(null)
+            val along = box.side(axis).origin
+            if (along !in block || along == outside.origin) continue
+            val x = problem.rootIntDomain(box.x.origin)
+            val y = problem.rootIntDomain(box.y.origin)
+            if (center.intValue(box.x.origin) != x.min || center.intValue(box.y.origin) != y.min) continue
+            // A corner gives the full component a position without fixing either span.
+            var pins = Assumptions.None
+            if (x.min < x.max) pins = pins.withInt(box.x.origin, x.min)
+            if (y.min < y.max) pins = pins.withInt(box.y.origin, y.min)
+            if (!pins.isEmpty) return pins
+        }
+        return Assumptions.None
+    }
 
     private suspend fun SequenceScope<Assumptions?>.scopePins(
         rectangles: Set<Box>,
