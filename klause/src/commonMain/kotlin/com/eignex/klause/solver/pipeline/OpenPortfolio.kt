@@ -511,6 +511,7 @@ internal class OpenPortfolio(
                         },
                     )
                         .bindEvidence(ModelIdentity.of(sourceModel, objective), provesResults = false)
+                    worker.startAfterIncumbent = handoff != null && request != null
                     worker
                 }
             }
