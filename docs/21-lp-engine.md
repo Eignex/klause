@@ -58,6 +58,9 @@ An exact directional bound query uses the private solves' dual candidates and
 the bound-only reconstruction path, trying the exact basis before direct
 binary64 multipliers. Both directions must certify with the
 remaining shared work and certificate allocation before the pair can be used.
+The siblings reuse the coefficient admission and its common denominator.
+The bound check accumulates exact scaled residuals and returns the dual
+multipliers for original-source verification.
 
 A prepared all-logical native basis can seat a dual-infeasible free singleton
 in place of its fixed logical column. The columns are scalar multiples, so the
