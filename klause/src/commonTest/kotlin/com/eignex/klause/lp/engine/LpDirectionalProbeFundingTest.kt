@@ -47,6 +47,29 @@ class LpDirectionalProbeFundingTest {
     }
 
     @Test
+    fun `retained directional bounds price past a finite bound flip`() {
+        val builder = LpBuilder()
+        val split = builder.addVar(0, 2)
+        val short = builder.addVar(0, 1, cost = 1L)
+        val down = builder.addVar(0, 1, cost = 8L)
+        val up = builder.addVar(0, 1, cost = 10L)
+        builder.addRow(intArrayOf(split, short, down, up), longArrayOf(4, 1, 4, -4), Relation.EQ, 2L)
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val model = assertNotNull(state.ownerWorkingModel())
+        RevisedSimplex(model).use { solver ->
+            val point = assertNotNull(solver.solve())
+
+            val bounds = solver.directionalBounds(LpProbeSource(model, point.basis, retainedDualLine = true),
+                intArrayOf(split), longArrayOf(0), 20_000L, ReconstructionLimits(maxAllocation = 100_000L),
+                ProductionLpCertificationPolicy, ExecutionControl.Never) { }
+
+            val pair = assertNotNull(bounds).single()
+            assertEquals(BigFraction.ofLong(3L), pair.down.value)
+            assertEquals(BigFraction.ofLong(5L), pair.up.value)
+        }
+    }
+
+    @Test
     fun `funded parent values reduce complete query work without changing values`() {
         for (rowScale in listOf(1L, 1_000_000L)) {
             val n = 12
