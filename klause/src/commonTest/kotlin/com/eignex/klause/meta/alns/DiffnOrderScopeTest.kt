@@ -85,6 +85,44 @@ class DiffnOrderScopeTest {
     }
 
     @Test
+    fun `a linked side should keep a size whose origin borrows an inside order`() {
+        val origins = intArrayOf(5, 6, 7, 5, 9)
+        val factors = listOf(0 to 1, 2 to 1, 0 to 2, 3 to 4).map { (left, right) ->
+            Diffn(
+                intArrayOf(left, right), intArrayOf(origins[left], origins[right]), longArrayOf(), longArrayOf(),
+                widthVars = intArrayOf(left + 10, right + 10), heightVars = intArrayOf(left + 15, right + 15),
+            )
+        }
+        val problem = Problem(0, 20, Array(20) { IntDomain(0, 50) }, factors).bake()
+        val center = Sample(booleanArrayOf(), longArrayOf(
+            0, 8, 0, 18, 22, 0, 1, 3, 0, 1, 8, 8, 8, 4, 4, 3, 5, 3, 4, 3,
+        ))
+
+        val pins = DiffnOrderScope.proposals(problem, LinearObjective(), center).asSequence().filterNotNull().first()
+
+        assertEquals(4L, pins.intValueOrNull(18))
+    }
+
+    @Test
+    fun `a linked side should keep pins when the other endpoint is shared with the exterior`() {
+        val origins = intArrayOf(5, 6, 7, 6, 9)
+        val factors = listOf(0 to 1, 0 to 2, 3 to 4).map { (left, right) ->
+            Diffn(
+                intArrayOf(left, right), intArrayOf(origins[left], origins[right]), longArrayOf(), longArrayOf(),
+                widthVars = intArrayOf(left + 10, right + 10), heightVars = intArrayOf(left + 15, right + 15),
+            )
+        }
+        val problem = Problem(0, 20, Array(20) { IntDomain(0, 50) }, factors).bake()
+        val center = Sample(booleanArrayOf(), longArrayOf(
+            0, 8, 30, 9, 9, 0, 0, 0, 0, 3, 8, 7, 5, 2, 2, 3, 3, 3, 3, 6,
+        ))
+
+        val pins = DiffnOrderScope.proposals(problem, LinearObjective(), center).asSequence().filterNotNull().first()
+
+        assertEquals(6L, pins.intValueOrNull(19))
+    }
+
+    @Test
     fun `a perpendicular separation chain should preserve intermediate geometry`() {
         val pairs = listOf(0 to 1, 1 to 3, 3 to 2, 4 to 5).map { (left, right) ->
             Diffn(

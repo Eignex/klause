@@ -158,13 +158,16 @@ internal object DiffnOrderScope {
                 val outside = HashSet<Int>()
                 val sharedOutside = HashSet<Int>()
                 val boundary = ArrayList<Side>()
+                val exteriorOrigins = HashSet<Int>()
                 val orthogonalOrigins = HashSet<Int>()
                 val axisColumns = HashSet<Int>()
                 for (box in rectangles) {
                     yield(null)
                     if (box.side(anchor.axis).origin !in block) {
                         box.forEachColumn { if (!outside.add(it)) sharedOutside.add(it) }
-                        boundary.add(box.side(1 - anchor.axis))
+                        val side = box.side(1 - anchor.axis)
+                        boundary.add(side)
+                        exteriorOrigins.add(side.origin)
                         continue
                     }
                     box.forEachColumn { released.add(it) }
@@ -174,7 +177,8 @@ internal object DiffnOrderScope {
                     orthogonalOrigins.add(box.side(1 - anchor.axis).origin)
                 }
                 releasePerpendicularBoundary(
-                    problem, center, graph[1 - anchor.axis], orthogonalOrigins, boundary, sharedOutside, released,
+                    problem, center, graph[1 - anchor.axis], orthogonalOrigins, exteriorOrigins,
+                    boundary, sharedOutside, released,
                 )
                 val fixed = outside.filterNot { it in released }.ifEmpty {
                     // If the block covers the model, keep its orthogonal origins as the scope boundary.
@@ -198,6 +202,7 @@ internal object DiffnOrderScope {
         center: Sample,
         orders: Orders,
         inside: Set<Int>,
+        exteriorOrigins: Set<Int>,
         boundary: List<Side>,
         sharedOutside: Set<Int>,
         released: MutableSet<Int>,
@@ -207,14 +212,14 @@ internal object DiffnOrderScope {
         val directions = listOf(orders.previous, orders.next)
         for (side in boundary) {
             yield(null)
-            if (side.dimension < 0 || side.dimension in released) continue
+            if (side.dimension < 0 || side.origin in released || side.dimension in released) continue
             if (side.origin in sharedOutside || side.dimension in sharedOutside) continue
             val shrink = side.length(center).toDouble() - problem.rootIntDomain(side.dimension).min.toDouble()
             if (shrink <= slack) continue
             for (direction in directions) {
                 for (neighbor in direction[side.origin].orEmpty()) {
                     yield(null)
-                    if (neighbor !in inside) continue
+                    if (neighbor !in inside || neighbor in exteriorOrigins) continue
                     strongest = side
                     slack = shrink
                     break
