@@ -9,6 +9,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
+private const val RANK_CAPACITY_REROUTE_COST = false
+
 private data class FlowIncidence(val row: Int, val sign: Int)
 private data class FlowStep(val arc: Int, val to: Int, val direction: Int)
 private data class ActivatedFlow(val integer: Int, val arc: Int)
@@ -33,14 +35,25 @@ internal class LinearCapacityReroute private constructor(
 
     fun propose(funding: SourceLpFunding, control: ExecutionControl, accept: (Sample, Int, Int) -> Boolean) {
         val originalReals = requireNotNull(anchor.exactReals)
+        val weights = if (RANK_CAPACITY_REROUTE_COST) {
+            if (control() || !funding.reserveAllocation(256L + 48L * point.size)) return
+            control.charge(8L * point.size)
+            // A negative objective coefficient gives the bridge costs the same order as objective changes.
+            Array(point.size) { id ->
+                if (id < originalReals.size) {
+                    objective.coefficient(SourceCoordinate(SourceCoordinate.Kind.Real, id)) ?: BigFraction.ZERO
+                } else BigFraction.ZERO
+            }
+        } else null
         for (link in closing) {
             if (control()) break
             val arc = link.arc
             val amount = point[arc]
             if (amount <= BigFraction.ZERO || (lower[arc]?.let { it > BigFraction.ZERO } == true)) continue
             if (!funding.reserveAllocation(512L + 80L * (adjacency.size + point.size))) break
+            if (weights != null && !funding.reserveAllocation(256L + 80L * adjacency.size)) break
             testedClosures++
-            val steps = reroute(arc, amount, point, control) ?: continue
+            val steps = reroute(arc, amount, point, control, weights) ?: continue
             foundPaths++
             val reals = originalReals.toMutableList()
             val integers = anchor.ints
@@ -80,27 +93,45 @@ internal class LinearCapacityReroute private constructor(
         amount: BigFraction,
         point: List<BigFraction>,
         control: ExecutionControl,
+        weights: Array<BigFraction>?,
     ): List<FlowStep>? {
         val start = endpoints[arc][0]
         val destination = endpoints[arc][1]
         val previous = IntArray(adjacency.size) { -1 }
         val stepTo = arrayOfNulls<FlowStep>(adjacency.size)
         val pending = ArrayDeque<Int>()
+        val depths = if (weights != null) IntArray(adjacency.size) { -1 } else null
+        val costs = if (weights != null) arrayOfNulls<BigFraction>(adjacency.size) else null
         previous[start] = start
+        if (depths != null) depths[start] = 0
+        if (costs != null) costs[start] = BigFraction.ZERO
         pending.addLast(start)
-        while (pending.isNotEmpty() && previous[destination] == -1) {
+        while (pending.isNotEmpty() && (weights != null || previous[destination] == -1)) {
             val current = pending.removeFirst()
+            if (current == destination) break
             for (step in adjacency[current]) {
                 if (control()) return null
                 control.charge(8L)
-                if (step.arc == arc || previous[step.to] != -1) continue
+                if (step.arc == arc) continue
+                val reached = previous[step.to] != -1
+                val depth = depths?.let { it[current] + 1 }
+                if (reached && (depth == null || depths[step.to] != depth)) continue
                 val within = if (step.direction == 1)
                     upper[step.arc]?.let { point[step.arc] + amount <= it } ?: true
                 else lower[step.arc]?.let { point[step.arc] - amount >= it } ?: true
                 if (!within) continue
+                if (costs != null && weights != null && depths != null) {
+                    control.charge(8L)
+                    val weight = weights[step.arc]
+                    val cost = requireNotNull(costs[current]) +
+                        if (step.direction == 1) weight else weight.negated()
+                    if (costs[step.to]?.let { cost >= it } == true) continue
+                    costs[step.to] = cost
+                    depths[step.to] = requireNotNull(depth)
+                }
                 previous[step.to] = current
                 stepTo[step.to] = step
-                pending.addLast(step.to)
+                if (!reached) pending.addLast(step.to)
             }
         }
         if (previous[destination] == -1) return null
