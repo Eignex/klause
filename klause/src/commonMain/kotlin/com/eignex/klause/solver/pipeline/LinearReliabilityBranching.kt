@@ -653,6 +653,7 @@ internal class LinearReliabilityBranching(
                 record(prefix + "RationalCheckpointPhase" + reconstruction.phase.name, reconstruction.work)
                 record(prefix + "RationalCheckpointChecks", reconstruction.dualChecks.toLong())
                 record(prefix + "RationalCheckpointRestarts", reconstruction.verificationRestarts.toLong())
+                if (reconstruction.parentMatrixReused) record(prefix + "RationalCheckpointParentMatrixReused", 1L)
             }
         }
         metrics.decline?.let { record(prefix + "Declined" + it.name, 1L) }

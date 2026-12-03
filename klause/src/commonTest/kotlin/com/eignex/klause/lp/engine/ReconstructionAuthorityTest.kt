@@ -6,8 +6,30 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class ReconstructionAuthorityTest {
+    @Test
+    fun `a paid child should reuse a previously admitted matrix within its grant`() {
+        fun newSource() = assertNotNull(LpBuilder().apply {
+            addVar(0L, 5L)
+            addRow(intArrayOf(0), longArrayOf(3L), Relation.LE, 7L)
+        }.build(Sense.MINIMIZE).authoritativeModel())
+        fun child(source: ExactLpModel) =
+            assertNotNull(LpExactState(source.recentered(listOf(ExactLpNumber.of(1L)))).toWorkingModel())
+        val source = newSource()
+        val parent = assertNotNull(LpExactState(source).toWorkingModel())
+        val coldMeter = ReconstructionMeter()
+        val cold = ReconstructionAuthority(child(newSource()), coldMeter, ProbeReconstructionMatrix())
+        ReconstructionAuthority(parent, ReconstructionMeter())
+        val limited = ReconstructionMeter(ReconstructionLimits(maxWork = coldMeter.spentWork - 1L))
+
+        val warm = ReconstructionAuthority(child(source), limited, ProbeReconstructionMatrix())
+
+        assertTrue(limited.snapshot(null).parentMatrixReused)
+        assertEquals(cold.rhs, warm.rhs)
+    }
+
     @Test
     fun `repeated matrix captures should preserve every admission charge`() {
         val source = assertNotNull(LpBuilder().apply {

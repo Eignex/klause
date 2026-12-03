@@ -93,6 +93,7 @@ internal data class ReconstructionMetrics(
     val basisRepair: ReconstructionBasisMetrics? = null,
     val basisWork: Long = 0L,
     val basisDualRejection: ReconstructionDualRejection? = null,
+    val parentMatrixReused: Boolean = false,
 )
 
 internal class ReconstructedCertificate(
@@ -131,6 +132,7 @@ internal class ReconstructionMeter(
     var basisRepair: ReconstructionBasisMetrics? = null
     var basisWork = 0L
     var basisDualRejection: ReconstructionDualRejection? = null
+    var parentMatrixReused = false
     val spentWork: Long get() = work
     val spentAllocation: Long get() = allocation
 
@@ -240,7 +242,7 @@ internal class ReconstructionMeter(
     fun snapshot(decline: ReconstructionDecline?) = ReconstructionMetrics(
         attempts, pointChecks, dualChecks, rayChecks, pointSuccesses, dualSuccesses, raySuccesses,
         vectorRestarts, verificationRestarts, work, allocation, maxBits, decline, phase, dualRejection, vectorRejection,
-        entryRejection, basisRepair, basisWork, basisDualRejection,
+        entryRejection, basisRepair, basisWork, basisDualRejection, parentMatrixReused,
     )
 
     fun basisLimits(): RationalBasisLimits = RationalBasisLimits(
@@ -380,6 +382,15 @@ internal class ReconstructionAuthority private constructor(
         if (retained != null) {
             val admitted = probeMatrix?.admit(retained.columns, meter) ?: meter.payRetainedMatrix(retained)
             if (admitted) return retained.columns
+            if (probeMatrix != null) {
+                // Exact model copies retain this receipt only when their coefficient storage stays shared.
+                meter.poll()
+                meter.require(retained.entries <= meter.limits.maxEntries, ReconstructionDecline.DIMENSION)
+                meter.admitRetainedBits(retained.maximumBits)
+                probeMatrix.remember(retained.columns, retained.entries, retained.maximumBits)
+                meter.parentMatrixReused = true
+                return retained.columns
+            }
         }
         var entries = 0
         var maximumBits = 0
@@ -393,7 +404,6 @@ internal class ReconstructionAuthority private constructor(
                 meter.step()
                 for ((_, value) in column) admit(value)
             }
-            if (entries > 0) probeMatrix?.remember(retained.columns, entries, maximumBits)
             return retained.columns
         }
         val workStart = meter.spentWork
