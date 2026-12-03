@@ -56,6 +56,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /**
  * The complete theory route runs as one arm on the shared [Portfolio] harness, local-search arms over the source
@@ -477,24 +478,32 @@ internal class OpenPortfolio(
                 ) { slot ->
                     val local = workerParams(slot)
                     lateinit var worker: PortfolioWorker
-                    val adapter = slot.own(
-                        OpenExactNeighborhood(
-                            sourceModel,
-                            local,
-                            objective,
-                            preparedPlan,
-                            invocation = { worker.evidenceInvocation },
-                        )
-                    )
+                    val startAfterIncumbent = handoff != null && request != null
+                    val owner = lazy(LazyThreadSafetyMode.NONE) {
+                        val started = TimeSource.Monotonic.markNow()
+                        slot.own(
+                            OpenExactNeighborhood(
+                                sourceModel,
+                                local,
+                                objective,
+                                preparedPlan,
+                                invocation = { worker.evidenceInvocation },
+                            )
+                        ).also {
+                            handoff?.recordConstruction(slot.index, started.elapsedNow().inWholeNanoseconds)
+                        }
+                    }
+                    if (!startAfterIncumbent) owner.value
                     worker = exactNeighborhoodWorker(
                         if (adaptive) "alns/exact-neighborhood" else "ls/exact-neighborhood",
                         firstArm + index,
                         objective,
                         local.cancellation or local.timeout,
                         timeout = local.timeout,
-                        exhausted = { adapter.exhausted },
-                        declined = { adapter.declined },
+                        exhausted = { owner.isInitialized() && owner.value.exhausted },
+                        declined = { owner.isInitialized() && owner.value.declined },
                         open = {
+                            val adapter = owner.value
                             adapter.search(
                                 adaptive,
                                 slot.baseSeed + slot.index - firstArm,
@@ -511,7 +520,7 @@ internal class OpenPortfolio(
                         },
                     )
                         .bindEvidence(ModelIdentity.of(sourceModel, objective), provesResults = false)
-                    worker.startAfterIncumbent = handoff != null && request != null
+                    worker.startAfterIncumbent = startAfterIncumbent
                     worker
                 }
             }
@@ -608,14 +617,22 @@ internal class OpenPortfolio(
 
 private class OpenNeighborhoodHandoff(val source: IncumbentSource<Sample, OpenIncumbentValue>, seats: Int) {
     private val firstUsed = LongArray(seats)
+    private val constructionNanos = LongArray(seats) { -1 }
 
     fun recordUse(seat: Int, version: Long) {
         if (firstUsed[seat] == 0L) firstUsed[seat] = version
     }
 
+    fun recordConstruction(seat: Int, nanos: Long) {
+        constructionNanos[seat] = nanos
+    }
+
     fun stages(): Map<String, Long> = buildMap {
         for (seat in firstUsed.indices) {
             if (firstUsed[seat] != 0L) put("openNeighborhoodFirstConsumedVersion.$seat", firstUsed[seat])
+            if (constructionNanos[seat] >= 0L) {
+                put("openNeighborhoodOwnerConstructionNanos.$seat", constructionNanos[seat])
+            }
         }
     }
 }

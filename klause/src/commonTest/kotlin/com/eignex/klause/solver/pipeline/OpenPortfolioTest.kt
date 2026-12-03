@@ -17,6 +17,7 @@ import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -91,6 +92,25 @@ class OpenPortfolioTest {
         val witness = assertIs<OpenTheoryResult.Sat>(result)
         assertEquals("7", witness.assignment.intValue(0))
         assertEquals(8, witness.stats.portfolio.arms.size)
+    }
+
+    @Test
+    fun `open optimization should skip neighborhood owner construction without an accepted point`() {
+        val model = openColumns(1,
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
+        )
+        val request = OpenTheoryRequest(model, LinearObjective(intCoefficients = longArrayOf(1)))
+        val result = optimum(OpenTheoryPipeline.executePortfolio(request, params()))
+
+        val proof = assertIs<OpenTheoryOptimum.Infeasible>(result)
+        val arms = proof.stats.portfolio.arms
+        assertTrue(arms.any { it.label == "theory/exact-rational-descent" && it.lifecycle.firstQueryNanos != null })
+        val companions = arms.filter { "/exact-neighborhood" in it.label }
+        assertEquals(3, companions.size)
+        companions.forEach { assertNull(it.lifecycle.firstQueryNanos) }
+        val stages = proof.stats.smt.completeSearchStages.orEmpty()
+        assertTrue(stages.keys.none { it.startsWith("openNeighborhoodOwnerConstructionNanos.") })
     }
 
     @Test
