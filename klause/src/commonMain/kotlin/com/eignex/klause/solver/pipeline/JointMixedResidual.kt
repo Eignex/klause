@@ -31,6 +31,8 @@ internal class JointMixedResidual private constructor(
     private val source: SourceProofContext,
 ) {
     private class Residual(val positive: Int, val negative: Int, val rhs: Long, val weights: LongArray)
+    private class CheckedResidualPoint(override val context: SourceProofContext, override val sample: Sample) :
+        CheckedAffinePoint
 
     data class Result(val status: String, val visited: Long = 0L, val sample: Sample? = null,
         val value: BigFraction? = null)
@@ -73,7 +75,7 @@ internal class JointMixedResidual private constructor(
             condition.bools.isNotEmpty() || condition.integerRowStorageEntries != 0L ||
             condition.lower != condition.upper) return false
         val setup = 1L + 8L * (columns + reals + condition.lower.size)
-        if (stop() || funding.availableWork <= setup || !funding.reserveAllocation(32L + 8L * reals)) return false
+        if (stop() || funding.availableWork <= setup || !funding.reserveAllocation(96L + 8L * reals)) return false
         stop.charge(setup)
         var bits = 0L
         for (id in 0 until columns) {
@@ -103,8 +105,8 @@ internal class JointMixedResidual private constructor(
             }
             if (activity != row.rhs) return false
         }
-        return !stop() && (scope.semanticsChecker?.witness(sample, scope.scope, stop)
-            ?: SourceEvidenceCheck.Checked) == SourceEvidenceCheck.Checked && !stop()
+        return !stop() && checkInheritedWitness(CheckedResidualPoint(scope, sample), stop) ==
+            SourceEvidenceCheck.Checked && !stop()
     }
 
     class ReceivingSearch(
