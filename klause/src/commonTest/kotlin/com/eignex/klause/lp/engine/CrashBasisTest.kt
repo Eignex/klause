@@ -28,6 +28,21 @@ class CrashBasisTest {
     }
 
     @Test
+    fun `a violated row can take a structural column shared with a retained logical row`() {
+        val builder = LpBuilder()
+        val first = builder.addVar(0L, 10L)
+        val second = builder.addVar(0L, 10L)
+        builder.addRow(intArrayOf(first), longArrayOf(1L), Relation.GE, 1L)
+        builder.addRow(intArrayOf(first, second), longArrayOf(1L, 1L), Relation.GE, 0L)
+        builder.addRow(intArrayOf(second), longArrayOf(1L), Relation.GE, 1L)
+        val model = builder.build(Sense.MINIMIZE)
+
+        val attempt = triangularCrashBasis(model, violatedRows = booleanArrayOf(true, false, true))
+
+        assertContentEquals(intArrayOf(first, model.slackCol(1), second), assertNotNull(attempt.basis).basicVars)
+    }
+
+    @Test
     fun `nonbasic seats should follow exact reduced cost signs`() {
         val builder = LpBuilder()
         val basic = builder.addVar(0L, 10L)

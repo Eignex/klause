@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.argsortByIntKey
 import kotlin.math.abs
 
 internal enum class CrashBasisDecline {
@@ -30,8 +31,10 @@ internal fun triangularCrashBasis(
     model: LpModel,
     cancellation: ExecutionControl = ExecutionControl.Never,
     workLimit: Long = 0L,
+    violatedRows: BooleanArray? = null,
 ): CrashBasisAttempt {
     require(workLimit >= 0L)
+    require(violatedRows == null || violatedRows.size == model.m)
     var work = 0L
     var candidates = 0
     var selectedCount = 0
@@ -73,7 +76,40 @@ internal fun triangularCrashBasis(
     val uncovered = BooleanArray(model.m) { true }
     val selected = BooleanArray(model.n)
     val headings = IntArray(model.m) { model.slackCol(it) }
-    while (true) {
+    if (violatedRows != null) {
+        passes++
+        if (!charge(model.n.toLong() * (1L + Int.SIZE_BITS - model.n.countLeadingZeroBits()))) {
+            return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
+        }
+        val order = argsortByIntKey(model.n) { supportRows[it].size }
+        for (column in order) {
+            if (!eligible[column]) continue
+            if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
+            val rows = supportRows[column]
+            val values = supportValues[column]
+            if (!charge(2L * rows.size + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
+            var pivotRow = -1
+            var pivotMagnitude = 0.0
+            var largestMagnitude = 0.0
+            for (index in rows.indices) {
+                val magnitude = abs(values[index])
+                largestMagnitude = maxOf(largestMagnitude, magnitude)
+                val row = rows[index]
+                if (uncovered[row] && violatedRows[row] && magnitude > pivotMagnitude) {
+                    pivotRow = row
+                    pivotMagnitude = magnitude
+                }
+            }
+            if (pivotRow < 0 || !largestMagnitude.isFinite() ||
+                pivotMagnitude / largestMagnitude < MIN_CRASH_PIVOT_RATIO
+            ) continue
+            // Later structural rows must have zero entries in this column. The other rows keep their logicals.
+            for (row in rows) uncovered[row] = false
+            headings[pivotRow] = column
+            selectedCount++
+        }
+    }
+    while (violatedRows == null) {
         passes++
         var bestColumn = -1
         var bestRow = -1

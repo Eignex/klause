@@ -1731,10 +1731,19 @@ internal class RevisedSimplex(
     }
 
     private fun tryPreparedCrashStart(progress: SolveProgress): Boolean {
+        if (!resourcesRemain(progress)) return true
+        adjustedRhs(basicRhs)
+        work.add(m)
+        val violatedRows = BooleanArray(m) { row ->
+            val logical = model.slackCol(row)
+            val value = basicRhs[row]
+            model.hasFiniteLower(logical) && value < numerical.lowerD(logical) - feasibilityTolerance ||
+                model.hasFiniteUpper(logical) && value > numerical.upperD(logical) + feasibilityTolerance
+        }
         val ceiling = solveControl.effectiveWorkLimit
         val offered = if (ceiling <= 0L) 100_000L else minOf(100_000L, (ceiling - work.ops) / 8L)
         if (offered <= 0L) return true
-        val attempt = triangularCrashBasis(model, cancellation, offered)
+        val attempt = triangularCrashBasis(model, cancellation, offered, violatedRows)
         work.add(attempt.metrics.workOps)
         val basis = attempt.basis ?: return true
         if (!resourcesRemain(progress)) return true
