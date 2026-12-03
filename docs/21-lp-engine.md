@@ -261,9 +261,11 @@ primal coordinates and objective products for zero objective coefficients. It
 reuses converted coordinates where the source origin is zero. The complete input
 is admitted before these shortcuts.
 Reconstruction shares a complete immutable coefficient capture across models with
-the same owned matrix. Each invocation repeats input, scalar, work and allocation
-admission; bounds, premises, right-hand sides and objective values are read from
-the current model. A changed matrix has a separate capture.
+the same owned matrix. Its admission totals and coefficient widths allow a later
+invocation to settle the same work and allocation in one check. Tight allowances
+use per-entry admission to preserve the order of refusals. Bounds, premises,
+right-hand sides and objective values always come from the current model.
+A changed matrix has a separate capture.
 
 ### Safe objective bounds
 
