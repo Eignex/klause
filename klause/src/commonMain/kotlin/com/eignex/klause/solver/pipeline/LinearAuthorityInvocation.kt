@@ -53,6 +53,7 @@ internal data class LinearInvocationResult(
 
 private const val PUBLISH_CAPACITY_REROUTE = true
 private const val RECENTER_CAPACITY_REROUTE = true
+private const val ALLOW_UNLOADED_IN_FINAL_WINDOW = false
 
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
@@ -88,6 +89,7 @@ internal class LinearAuthorityInvocation(
     private val automaticCapacityColumns: Int? = null,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     private val rerouteReceipt: ((Sample) -> Pair<Long, BigFraction>?)? = null,
+    private val finalRerouteWindow: () -> Boolean = { false },
     private val onRerouteUse: (Long) -> Unit = {},
 ) : AutoCloseable {
     init {
@@ -365,7 +367,10 @@ internal class LinearAuthorityInvocation(
                     observeExternalOffer(true, "RerouteRepresentationDeclined")
                     return@withinWorkAllowance
                 }
-                val network = LinearCapacityReroute.capture(context, center, funding, token, requireLoaded = true)
+                val finalWindow = finalRerouteWindow()
+                if (finalWindow) observeExternalOffer(true, "RerouteFinalWindowObserved")
+                val requireLoaded = !ALLOW_UNLOADED_IN_FINAL_WINDOW || !finalWindow
+                val network = LinearCapacityReroute.capture(context, center, funding, token, requireLoaded)
                 if (network == null) {
                     observeExternalOffer(true, "RerouteNetworkDeclined")
                     return@withinWorkAllowance
@@ -377,6 +382,7 @@ internal class LinearAuthorityInvocation(
                 }
                 onRerouteUse(version)
                 observeExternalOffer(true, "RerouteCentersChecked")
+                if (network.hasUnloadedActiveCapacity) observeExternalOffer(true, "ReroutePartialCenterChecked")
                 val first = checkedCapacityReroute(network, centerValue, original, token) ?: return@withinWorkAllowance
                 val traceWork = 32L + 16L * (center.numIntVars + center.numRealVars)
                 if (token() || !funding.reserveAllocation(512L + 16L * traceWork)) return@withinWorkAllowance
