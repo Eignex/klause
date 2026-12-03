@@ -21,6 +21,32 @@ import kotlin.test.assertTrue
 
 class LpBoundTrailTest {
     @Test
+    fun `scope markers should preserve the last exact bound delta`() {
+        val zero = ExactLpNumber.of(0L)
+        val model = ExactLpModel(
+            listOf(emptyList()),
+            emptyList(),
+            listOf(ExactLpColumn(ExactLpBounds())),
+            emptyList(),
+            ExactLpObjective(listOf(zero)),
+        )
+        val trail = LpBoundTrail(model)
+        val checked = trail.state
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, false, ExactLpSide(zero, strict = true), 1L))
+        assertTrue(trail.push())
+
+        val columns = ArrayList<Int>()
+        val accepts = trail.state.checkChangedBounds(checked) { column ->
+            columns += column
+            false
+        }
+
+        assertEquals(false, accepts)
+        assertEquals(listOf(0), columns)
+    }
+
+    @Test
     fun `bounded cancellation should not delay an exhausted edit allowance`() {
         val zero = ExactLpNumber.of(0L)
         val model = ExactLpModel(
