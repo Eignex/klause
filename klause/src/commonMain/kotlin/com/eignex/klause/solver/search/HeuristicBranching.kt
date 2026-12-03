@@ -78,17 +78,20 @@ class HeuristicBooleanBranching(
 internal class ActivityRestartBooleanBranching(
     private val numBoolVars: Int,
     private val initialDecisions: Long,
+    initialActivity: Boolean = false,
 ) : BooleanBranching, SearchRestartPolicy, SearchRunObserver, SearchUnassignListener {
     private val sourceOrder = BooleanBranching.SourceOrder(numBoolVars)
-    private var activity: HeuristicBooleanBranching? = null
+    private var activity = if (initialActivity) HeuristicBooleanBranching(Vsids(), numBoolVars) else null
+    private var restarted = false
 
     override fun alternatives(context: SearchContext): List<SearchDecision>? =
         (activity ?: sourceOrder).alternatives(context)
 
     override fun shouldRestart(decisionsThisRun: Long): Boolean =
-        activity == null && decisionsThisRun >= initialDecisions
+        !restarted && decisionsThisRun >= initialDecisions
 
     override fun onRestart() {
+        restarted = true
         activity = HeuristicBooleanBranching(Vsids(), numBoolVars)
     }
 

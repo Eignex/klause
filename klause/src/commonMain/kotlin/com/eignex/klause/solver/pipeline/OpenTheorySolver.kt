@@ -453,7 +453,7 @@ class OpenTheoryEngine internal constructor(
                 )
             }
             val activityRestart = if (automaticRealLinear && model.numBoolVars > 0) {
-                ActivityRestartBooleanBranching(model.numBoolVars, REAL_LINEAR_RESTART_DECISIONS)
+                ActivityRestartBooleanBranching(model.numBoolVars, REAL_LINEAR_RESTART_DECISIONS, initialActivity = true)
             } else null
             val solveParams = SearchSolveParams(
                 maxDecisions = state.remainingDecisions(),
