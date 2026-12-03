@@ -183,6 +183,7 @@ class Sample private constructor(
     internal var witnessCertificate: EvidenceCertificate? = null
     internal var completedSourceWitness: Sample? = null
     internal var capacityBranchWitness: Boolean = false
+    internal var exactCapacityClosureWitness: Boolean = false
     private var capturedSemantics: EffectiveSourceSemantics? = null
     private var capturedFrame: Any? = null
     private var publishedReals: DoubleArray? = null
@@ -297,6 +298,7 @@ class Sample private constructor(
         ) {
             it.witnessCertificate = witnessCertificate
             it.capacityBranchWitness = capacityBranchWitness
+            it.exactCapacityClosureWitness = exactCapacityClosureWitness
             it.capturedSemantics = capturedSemantics
             it.capturedFrame = capturedFrame
             it.publishedReals = publishedReals
