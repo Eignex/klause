@@ -22,7 +22,7 @@ import com.eignex.util.numbers.compareTo
 internal enum class SourceReliabilityBranching(
     val applyHistory: Boolean, val probe: Boolean = false, val cutoffOnly: Boolean = false,
 ) {
-    Automatic(true),
+    Automatic(true, probe = true, cutoffOnly = true),
     SourceOrder(false),
     Withheld(false),
     CheckedProbe(true, probe = true),
@@ -74,6 +74,7 @@ internal class LinearReliabilityBranching(
     private var probes = 0
     private var nearbyParents = 0
     private val attemptedCutoffColumns = IntArray(MAX_CUTOFF_PROBES) { -1 }
+    private var acceptedCutoff = false
 
     class CheckedChoice(val candidate: Pair<SourceCoordinate, BigFraction>, val split: LinearCheckedSplit)
 
@@ -142,7 +143,9 @@ internal class LinearReliabilityBranching(
         measure: (Pair<SourceCoordinate, BigFraction>, Long, Double?, (LpProbeMetrics) -> Unit) -> LinearCheckedSplit?,
     ): CheckedChoice? {
         val probeLimit = if (cutoffOnly) MAX_CUTOFF_PROBES else 1
-        if (probes >= probeLimit || candidates.size < 2 || stop() || (cutoffOnly && cutoff == null)) return null
+        if (probes >= probeLimit || candidates.size < 2 || stop() || (cutoffOnly && (cutoff == null || acceptedCutoff))) {
+            return null
+        }
         if (!cutoffOnly && condition != DIAGNOSTIC_PARENT) {
             if (nearbyParents < MAX_NEARBY_PARENTS && condition.coordinateRestrictionCount in 3L..6L &&
                 candidates.any { it.first == DIAGNOSTIC_COORDINATE } && pay(8L)) {
@@ -215,6 +218,7 @@ internal class LinearReliabilityBranching(
             observe("ProbeCheckedCutoffPair", 1L)
         }
         if (baseline != null && score(downGain, upGain) <= baseline.ceiling) return null
+        if (cutoffOnly) acceptedCutoff = true
         observe("RecommendationsFromProbe", 1L)
         return CheckedChoice(challenger, pair)
     }
