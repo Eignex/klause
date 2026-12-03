@@ -403,6 +403,7 @@ finds a checked improvement that shortens the outside span to its scope target,
 the repair can spend the remaining share of the same slice on the wider scope.
 It first releases the additional rectangle with the most room to shorten on
 the primary axis, then can release the rest of the component.
+The wider pass considers connected expansions before using endpoint fallbacks.
 Source disjunctions and dependent coordinates
 remain available to repair. Each scope rebinds one retained LP-first source
 search with a monotone exact cutoff. LP queries read the rebound trail.
