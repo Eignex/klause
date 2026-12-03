@@ -18,6 +18,7 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpExactSupport
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpLayoutRemap
+import com.eignex.klause.lp.engine.LpPostRootQuery
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpPrimalGuidance
 import com.eignex.klause.lp.engine.LpScopedMetrics
@@ -481,6 +482,7 @@ internal class LpPropagator(
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         coldRootTrace: LpColdRootTrace? = null,
+        postRootQuery: LpPostRootQuery? = null,
     ): CertifiedLpResult? =
         solveOwned {
             floatContinuation = 0L
@@ -493,6 +495,7 @@ internal class LpPropagator(
                 sparsePointRecovery = sparsePointRecovery,
                 claim = claim,
                 coldRootTrace = coldRootTrace,
+                postRootQuery = postRootQuery,
             ).also { solved = true }
         }
 

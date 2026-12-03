@@ -290,12 +290,14 @@ internal class LpScopedSolver(
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         coldRootTrace: LpColdRootTrace? = null,
+        postRootQuery: LpPostRootQuery? = null,
     ): CertifiedLpResult? {
         requireAvailable()
         if (closed || token()) {
             lastMetrics = LpSolveMetrics()
             return null
         }
+        postRootQuery?.recordInput(state, claim)
         if (state.conflict != null) discardFloatProgress()
         certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)?.let {
             if (token()) return null
@@ -304,7 +306,7 @@ internal class LpScopedSolver(
             lastFloatTermination = null
             return it
         }
-        val attempt = solveFloat(warm, token, coldRootTrace = coldRootTrace) ?: return null
+        val attempt = solveFloatQuery(warm, token, null, coldRootTrace, postRootQuery) ?: return null
         if (coldRootTrace != null) {
             coldRootTrace.basis = attempt.second?.basis
             coldRootTrace.floatingPoint = attempt.second?.primal
@@ -337,7 +339,8 @@ internal class LpScopedSolver(
             basisLimits = context.basisLimits,
         ) }
         if (token()) return null
-        if (coldRootTrace != null && certified.exactPrimal != null && state.depth == 0 && !preparationRestricted &&
+        if (OBSERVE_ROOT_FACTOR_REFRESH && coldRootTrace != null && certified.exactPrimal != null &&
+            state.depth == 0 && !preparationRestricted &&
             workLimit == 0L && iterationLimit == 0
         ) {
             val rootSolver = attempt.first as? RevisedSimplex
@@ -450,6 +453,7 @@ internal class LpScopedSolver(
         token: ExecutionControl,
         allowance: LpFloatAllowance?,
         coldRootTrace: LpColdRootTrace? = null,
+        postRootQuery: LpPostRootQuery? = null,
     ): Pair<LpSolver, FloatLpResult?>? {
         requireAvailable()
         discardFloatProgress()
@@ -474,6 +478,8 @@ internal class LpScopedSolver(
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
                 coldRootTrace.measure(LpColdRootStage.FLOATING) {
                     when {
+                        warm == null && current is RevisedSimplex && postRootQuery != null ->
+                            current.resolveBoundsWithObservation(queryAllowance, postRootQuery)
                         warm == null -> current.resolveBounds(queryAllowance)
                         allowance != null && current is PersistentLpSolver ->
                             current.withFloatAllowance(allowance) { current.solve(warm) }

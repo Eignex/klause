@@ -177,6 +177,7 @@ internal class DualSimplexPhase(
                     }
                 }
                 if (r == -1) {
+                    progress.postRootQuery?.step("OPTIMAL", -1, -1, -1, operations.updateCount, 0.0)
                     return DualPhaseResult.OPTIMAL // primal feasible ⇒ optimal
                 }
                 // Pivot row ρ = e_r^T B⁻¹ = B⁻ᵀ e_r, kept indexed: it is the hypersparse vector of a
@@ -295,6 +296,7 @@ internal class DualSimplexPhase(
                     continue
                 }
                 infeasibleRow = r
+                progress.postRootQuery?.step("INFEASIBLE", r, basicVar[r], -1, operations.updateCount, beta[r])
                 return DualPhaseResult.INFEASIBLE
             }
 
@@ -312,6 +314,9 @@ internal class DualSimplexPhase(
                 return DualPhaseResult.NUMERICAL_FAILURE
             }
             val leaving = basicVar[r]
+            progress.postRootQuery?.step(
+                "P${choice.flipCount}${if (belowLower) "L" else "U"}", r, leaving, q, operations.updateCount, beta[r],
+            )
             if (reducedPricing.carried) progress.dualCarriedPricingUsed = true
             if (choice.flipCount == 0) {
                 profiled(SimplexProfilePhase.PRICING) {
