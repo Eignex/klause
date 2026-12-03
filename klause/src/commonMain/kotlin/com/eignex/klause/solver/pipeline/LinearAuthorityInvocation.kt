@@ -358,6 +358,8 @@ internal class LinearAuthorityInvocation(
         try {
             funding.withinWorkAllowance(allowance) {
                 val control = BoundedIncumbentCheck(budget, stop or ExecutionControl { !canPayReceivingReceipt() })
+                val available = funding.availableWork
+                val allocationAvailable = funding.remainingAllocation
                 if (!capacitySupportReady) {
                     if (!funding.reserveAllocation(384L)) return@withinWorkAllowance
                     val captured = UnloadedCapacityClosures.capture(context, sample, funding, control)
@@ -376,9 +378,18 @@ internal class LinearAuthorityInvocation(
                 observeExactCapacity("Openings", 1L)
                 val proof = trial.search(sample, cutoff, support) { onExactCapacityUse(version) }
                     ?: return@withinWorkAllowance
+                val traceWork = 64L + 16L * (sample.numIntVars + sample.numRealVars)
+                if (control() || !funding.reserveAllocation(512L + 64L * traceWork)) return@withinWorkAllowance
+                control.charge(traceWork)
+                if (control()) return@withinWorkAllowance
+                val integers = sample.ints.joinToString(",")
+                val reals = (0 until sample.numRealVars).joinToString(",") { sample.approximateRealValue(it).toBits().toString() }
                 if (control()) return@withinWorkAllowance
                 exactCapacityProved = true
                 observeExactCapacity("Proofs", 1L)
+                println("c % exact-capacity-group version=$version cutoff=$cutoff center=${proof.centerValue} " +
+                    "candidate=${proof.value} work=${funding.spent - before} bytes=${funding.allocated - bytes} " +
+                    "available=$available allocationAvailable=$allocationAvailable pins=0 ints=$integers reals=$reals")
                 proof.point.exactCapacityClosureWitness = true
                 callback(proof.point, proof.value)
                 observeExactCapacity("Emitted", 1L)

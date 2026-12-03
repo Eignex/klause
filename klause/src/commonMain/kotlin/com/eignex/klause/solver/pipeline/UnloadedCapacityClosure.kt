@@ -8,6 +8,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
+private const val TRY_GROUPED_CAPACITY_CLOSURES = false
+
 internal class UnloadedCapacityClosures private constructor(
     private val objective: JointCapacityPoseRank.Companion.ActivationObjective,
     private val ordered: List<Activation>,
@@ -25,6 +27,7 @@ internal class UnloadedCapacityClosures private constructor(
         observe: (String, Long) -> Unit, accept: (Sample) -> Boolean,
     ) {
         val reals = requireNotNull(center.exactReals)
+        if (TRY_GROUPED_CAPACITY_CLOSURES && tryGrouped(center, reals, funding, control, observe, accept)) return
         for (activation in ordered) {
             if (control()) return
             control.charge(1L + activation.reals.size)
@@ -40,8 +43,56 @@ internal class UnloadedCapacityClosures private constructor(
             val candidate = center.copy(ints = integers, exactInts = null, exactReals = values,
                 reals = DoubleArray(values.size) { values[it].toDouble() })
             observe("CandidateChecks", 1L)
-            if (accept(candidate)) return
+            if (accept(candidate)) {
+                observe("AcceptedClosures", 1L)
+                return
+            }
         }
+    }
+
+    private fun tryGrouped(
+        center: Sample,
+        reals: List<BigFraction>,
+        funding: SourceLpFunding,
+        control: ExecutionControl,
+        observe: (String, Long) -> Unit,
+        accept: (Sample) -> Boolean,
+    ): Boolean {
+        if (control() || !funding.reserveAllocation(256L + 16L * ordered.size)) return false
+        val choices = buildList {
+            for (activation in ordered) {
+                if (control()) return false
+                control.charge(1L + activation.reals.size)
+                if (center.exactIntValue(activation.column) == BIG_ONE && activation.reals.all { reals[it].isZero }) {
+                    add(activation)
+                }
+            }
+        }
+        var size = choices.size
+        while (size > 1) {
+            val vectors = reals.size + center.numIntVars
+            if (control() || !funding.reserveAllocation(384L + 96L * vectors + 16L * size)) return false
+            control.charge(64L + vectors + 8L * size)
+            val integers = center.ints
+            val values = reals.toMutableList()
+            var saving = BigFraction.ZERO
+            for (i in 0 until size) {
+                val activation = choices[i]
+                integers[activation.column] = 0L
+                saving += activation.cost
+            }
+            values[objective.column] += saving * objective.coefficient.reciprocal()
+            val candidate = center.copy(ints = integers, exactInts = null, exactReals = values,
+                reals = DoubleArray(values.size) { values[it].toDouble() })
+            observe("CandidateChecks", 1L)
+            observe("GroupedCandidateChecks", 1L)
+            if (accept(candidate)) {
+                observe("AcceptedClosures", size.toLong())
+                return true
+            }
+            size /= 2
+        }
+        return false
     }
 
     companion object {
