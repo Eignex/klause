@@ -117,7 +117,7 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
         if (proposedOrder == null && policy.maxEntries == Long.MAX_VALUE && policy.maxWork == Long.MAX_VALUE) {
             buildDiagonal(columns, units, policy.absoluteTolerance)?.let { return it }
         }
-        fun attempt(order: SymbolicLu?) = LuConstruction(source, columns, units, policy, order, buffers).build()
+        fun attempt(order: SymbolicLu?) = LuConstruction(ownedSource, columns, units, policy, order, buffers).build()
 
         val proposal = proposedOrder?.let { copyOrderProposal(it, dimension) }
         if (proposal != null) {
@@ -235,16 +235,18 @@ private fun LuAttemptResult.result(report: LuBuildReport): LuBuildResult = when 
 }
 
 private class LuConstruction(
-    private val source: SparseMatrix,
+    private val ownedSource: BasisSource,
     private val basisColumns: IntArray,
     private val unitRows: IntArray,
     private val policy: LuPivotPolicy,
     private val proposedOrder: SymbolicLu?,
     buffers: LuBuffers,
 ) {
+    private val source = ownedSource.matrix
     private val n = source.rows
-    private val columns = Array(n) { MutableIntDoubleMap() }
-    private val rows = Array(n) { IntHashSet() }
+    private lateinit var columns: Array<MutableIntDoubleMap>
+    private lateinit var rows: Array<IntHashSet>
+    private var sparsePrefix: LuSparsePrefix? = null
     private val rowBuckets = LuCountBuckets(n)
     private val columnBuckets = LuCountBuckets(n)
     private val columnMax = DoubleArray(n) { -1.0 }
@@ -316,7 +318,10 @@ private class LuConstruction(
                 inKernel = true
                 kernelDimension = n - pivots
             }
-            val pivot = proposed ?: singleton ?: markowitz()
+            val pivot = proposed ?: singleton ?: run {
+                materializePrefix()
+                markowitz()
+            }
                 ?: return rejected(stopReason(LuBuildRejection.NO_USABLE_PIVOT))
             if (!eliminate(pivot)) return rejected(stopReason(LuBuildRejection.ARITHMETIC_BREAKDOWN))
             if (singleton != null) singletonPivots++
@@ -333,6 +338,18 @@ private class LuConstruction(
     }
 
     private fun load(): Boolean {
+        if (!limited && prefixCanIndexEntries()) {
+            val prefix = LuSparsePrefix(ownedSource, basisColumns, unitRows, activeRows)
+            sparsePrefix = prefix
+            inputEntries = prefix.inputEntries
+            if (!prefix.finite) return false
+            for (i in n - 1 downTo 0) {
+                rowBuckets.move(i, prefix.rowDegree[i])
+                columnBuckets.move(i, prefix.columnDegree[i])
+            }
+            return true
+        }
+        allocateMutableEntries()
         var finite = true
         for (j in 0 until n) {
             val unitRow = unitRows[j]
@@ -360,18 +377,55 @@ private class LuConstruction(
         return finite
     }
 
+    private fun prefixCanIndexEntries(): Boolean {
+        var stored = 0L
+        for (slot in 0 until n) {
+            val column = basisColumns[slot]
+            stored += if (unitRows[slot] >= 0) 1 else ownedSource.pointers[column + 1] - ownedSource.pointers[column]
+        }
+        return stored <= Int.MAX_VALUE
+    }
+
+    private fun allocateMutableEntries() {
+        columns = Array(n) { MutableIntDoubleMap() }
+        rows = Array(n) { IntHashSet() }
+    }
+
+    private fun materializePrefix() {
+        val prefix = sparsePrefix ?: return
+        allocateMutableEntries()
+        for (column in 0 until n) {
+            prefix.forEachLiveInColumn(column) { row, value ->
+                columns[column].put(row, value)
+                rows[row].add(column)
+            }
+        }
+        sparsePrefix = null
+    }
+
+    private fun valueAt(row: Int, column: Int): Double =
+        sparsePrefix?.valueAt(row, column) ?: columns[column].getOrDefault(row, 0.0)
+
+    private fun columnSize(column: Int): Int = sparsePrefix?.columnDegree?.get(column) ?: columns[column].size
+
     private fun singleton(): LuPivot? {
         var j = columnBuckets.first(1)
         while (j >= 0) {
             var row = -1
-            columns[j].forEach { i, _ -> row = i }
+            val prefix = sparsePrefix
+            if (prefix == null) columns[j].forEach { i, _ -> row = i }
+            else prefix.forEachLiveInColumn(j) { i, _ -> row = i }
             if (acceptable(row, j)) return LuPivot(row, j)
             j = columnBuckets.next(j)
         }
         var i = rowBuckets.first(1)
         while (i >= 0) {
-            var column = -1
-            rows[i].forEach { column = it }
+            val prefix = sparsePrefix
+            val column = if (prefix != null) prefix.singleColumn(i) else {
+                var found = -1
+                rows[i].forEach { found = it }
+                found
+            }
             if (acceptable(i, column)) return LuPivot(i, column)
             i = rowBuckets.next(i)
         }
@@ -380,9 +434,9 @@ private class LuConstruction(
 
     private fun acceptable(row: Int, column: Int): Boolean {
         candidates++
-        val magnitude = abs(columns[column].getOrDefault(row, 0.0))
+        val magnitude = abs(valueAt(row, column))
         if (!(magnitude > 0.0 && magnitude >= policy.absoluteTolerance)) return false
-        if (columns[column].size == 1) return true
+        if (columnSize(column) == 1) return true
         val cached = columnMax[column]
         if (cached >= 0.0) return magnitude >= policy.relativeThreshold * cached
         if (!permitted()) return false
@@ -451,7 +505,12 @@ private class LuConstruction(
     private fun eliminate(pivot: LuPivot): Boolean {
         val i = pivot.row
         val j = pivot.column
-        val diagonal = columns[j].getOrDefault(i, 0.0)
+        val currentPrefix = sparsePrefix
+        if (currentPrefix != null && currentPrefix.rowDegree[i] > 1 && currentPrefix.columnDegree[j] > 1) {
+            materializePrefix()
+        }
+        val prefix = sparsePrefix
+        val diagonal = valueAt(i, j)
         val affectedRowCount = collectAffectedRows(i, j)
         val affectedColumnCount = collectAffectedColumns(i)
         if (!recordMultipliers(j, diagonal, affectedRowCount)) return false
@@ -460,30 +519,40 @@ private class LuConstruction(
         columnBuckets.remove(j)
         for (position in 0 until affectedColumnCount) {
             val column = affectedColumns[position]
-            val top = columns[column].getOrDefault(i, 0.0)
+            val top = valueAt(i, column)
             if (!reserveEntry()) return false
             upper.add(pivots, column, top)
-            columns[column].remove(i)
+            if (prefix == null) columns[column].remove(i) else prefix.columnDegree[column]--
             if (column == j) continue
             if (!schurUpdate(column, top, affectedRowCount)) return false
-            columnBuckets.move(column, columns[column].size)
+            columnBuckets.move(column, columnSize(column))
             // Singleton elimination can retire several entries before any pivot tests this column.
             columnMax[column] = -1.0
         }
         detachPivotColumn(j, affectedRowCount)
-        columns[j].clear()
-        rows[i].clear()
+        if (prefix == null) {
+            columns[j].clear()
+            rows[i].clear()
+        } else {
+            prefix.retireColumn(j)
+        }
         return true
     }
 
     private fun collectAffectedRows(i: Int, j: Int): Int {
         var count = 0
-        columns[j].forEach { row, _ -> if (row != i) affectedRows[count++] = row }
-        affectedRows.sort(0, count)
+        val prefix = sparsePrefix
+        if (prefix == null) {
+            columns[j].forEach { row, _ -> if (row != i) affectedRows[count++] = row }
+            affectedRows.sort(0, count)
+        } else {
+            prefix.forEachLiveInColumn(j) { row, _ -> if (row != i) affectedRows[count++] = row }
+        }
         return count
     }
 
     private fun collectAffectedColumns(i: Int): Int {
+        sparsePrefix?.let { return it.collectColumns(i, affectedColumns) }
         var count = 0
         rows[i].forEach { column -> affectedColumns[count++] = column }
         affectedColumns.sort(0, count)
@@ -493,7 +562,7 @@ private class LuConstruction(
     // Each affected row's multiplier into [multipliers] and the lower factor; false on a zero or nonfinite one.
     private fun recordMultipliers(j: Int, diagonal: Double, affectedRowCount: Int): Boolean {
         for (k in 0 until affectedRowCount) {
-            val multiplier = columns[j].getOrDefault(affectedRows[k], 0.0) / diagonal
+            val multiplier = valueAt(affectedRows[k], j) / diagonal
             if (!multiplier.isFinite() || multiplier == 0.0) return false
             multipliers[k] = multiplier
             if (!reserveEntry()) return false
@@ -532,10 +601,16 @@ private class LuConstruction(
     }
 
     private fun detachPivotColumn(j: Int, affectedRowCount: Int) {
+        val prefix = sparsePrefix
         for (position in 0 until affectedRowCount) {
             val row = affectedRows[position]
-            rows[row].remove(j)
-            rowBuckets.move(row, rows[row].size)
+            if (prefix == null) {
+                rows[row].remove(j)
+                rowBuckets.move(row, rows[row].size)
+            } else {
+                prefix.rowDegree[row]--
+                rowBuckets.move(row, prefix.rowDegree[row])
+            }
         }
     }
 
@@ -557,11 +632,13 @@ private class LuConstruction(
 
     private fun stageColumn(column: Int): Int {
         var count = 0
-        columns[column].forEach { row, value ->
+        val stage: (Int, Double) -> Unit = { row, value ->
             stagedRows[count] = row
             stagedValues[count] = value
             count++
         }
+        val prefix = sparsePrefix
+        if (prefix == null) columns[column].forEach(stage) else prefix.forEachLiveInColumn(column, stage)
         return count
     }
 

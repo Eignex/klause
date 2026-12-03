@@ -123,6 +123,33 @@ class BasisFactorsTest {
     }
 
     @Test
+    fun `singleton prefix and mutable elimination should publish the same mixed factors`() {
+        val matrix = sparse(arrayOf(
+            doubleArrayOf(1.0, 0.0, 0.0),
+            doubleArrayOf(2.0, 4.0, 1.0),
+            doubleArrayOf(3.0, 1.0, 3.0),
+        ))
+        val builder = BasisFactors(matrix)
+        val basis = intArrayOf(0, 1, 2)
+        val units = intArrayOf(-1, -1, -1)
+        val mutablePolicy = LuPivotPolicy(maxWork = 1_000L)
+        val reversedCore = SymbolicLu(intArrayOf(0, 2, 1), intArrayOf(0, 2, 1))
+
+        for (order in listOf(null, reversedCore)) {
+            val prefix = assertIs<LuBuildResult.Built>(builder.build(basis, units, proposedOrder = order))
+            val mutable = assertIs<LuBuildResult.Built>(builder.build(basis, units, mutablePolicy, order))
+
+            assertEquals(mutable.work, prefix.work)
+            assertTrue(mutable.factors.symbolic.rowOrder.contentEquals(prefix.factors.symbolic.rowOrder))
+            assertTrue(mutable.factors.symbolic.columnOrder.contentEquals(prefix.factors.symbolic.columnOrder))
+            assertEquals(mutable.factors.lower, prefix.factors.lower)
+            assertEquals(mutable.factors.upper, prefix.factors.upper)
+            assertEquals(mutable.factors.lowerTranspose, prefix.factors.lowerTranspose)
+            assertEquals(mutable.factors.upperTranspose, prefix.factors.upperTranspose)
+        }
+    }
+
+    @Test
     fun `rank deficient selection should decline and a later valid build should recover`() {
         val matrix = sparse(arrayOf(doubleArrayOf(1.0, 0.0, 0.0), doubleArrayOf(0.0, 1.0, 0.0)))
         val builder = BasisFactors(matrix)

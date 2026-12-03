@@ -114,7 +114,12 @@ repair, indexed forward/transpose solves and rational factors. Each owner has fi
 dimension, both permutations and three-valued update results. Mutable coefficient
 inputs are captured defensively before use. A fresh permuted diagonal basis can
 publish its full-size factors directly, sharing each diagonal factor with its
-transpose. Budgeted elimination and proposed orders follow the ordinary pivot path.
+transpose. The diagonal shortcut applies to fresh builds without finite entry
+or work allowances.
+Unlimited sparse builds borrow the source coefficients until a pivot with both
+row and column couplings needs mutable Schur updates. Row and column degrees
+track the live pattern and the remaining core materializes in the same pivot
+coordinates. The Forrest–Tomlin owner receives full-size factors.
 Dense partial-pivot LU is selected only
 for dimensions 2–6 with at least 50% density in the selected basis and a pivot policy
 without entry or work limits; it produces the
