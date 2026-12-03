@@ -738,7 +738,10 @@ internal class ResumableMinimize(
             lpHints = LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains || automatic,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice, automaticVariableOrder = automatic,
-                deferAutomaticAdviceUntilResume = automatic && pausable && !rebindable)
+                deferAutomaticAdviceUntilResume = automatic && pausable && !rebindable,
+                traceVariable = if (automatic) params.onEvent?.let { emit -> { row ->
+                    emit(SearchEvent.FiniteVariableTrace(row))
+                } } else null)
         }
         lpEngine.lpHints = lpHints
         yield(Unit)

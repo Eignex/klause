@@ -24,10 +24,23 @@ internal class LpHints(
     private val applyAdvice: Boolean = true,
     private val automaticVariableOrder: Boolean = false,
     deferAutomaticAdviceUntilResume: Boolean = false,
+    private val traceVariable: ((String) -> Unit)? = null,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
-    private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
+    private var tracedVariables = 0
+    private var tracedCollections = 0
+    private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge,
+        trace = traceVariable?.let { emit -> { baseline, proposal, stamp, decision ->
+            if (tracedVariables < 16) {
+                tracedVariables++
+                emit("stamp=$stamp gap=${history.traceGap(cutoff - scopeConstant.toDouble())} " +
+                    "baseline=${baseline.variable} point=${baseline.point} " +
+                    "gains=${history.traceProjectedGains(baseline.variable, baseline.point)} " +
+                    "proposal=${proposal.variable} point=${proposal.point} " +
+                    "gains=${history.traceProjectedGains(proposal.variable, proposal.point)} decision=$decision")
+            }
+        } }) else null
     private val passiveValues = if (collect && !automaticVariableOrder) LpPassiveValueChoice(applyAdvice, observe, charge)
     else null
     private var passiveCollection = if (collect && !automaticVariableOrder) LpPassiveCollection(observe, charge) else null
@@ -167,7 +180,11 @@ internal class LpHints(
             passiveChoice.commit(decision) { !cancelled() && passivePointCurrent() }
         }
         passiveValues?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
-        passiveCollection?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
+        val changedCollection = passiveCollection?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
+        if (changedCollection == true && traceVariable != null && tracedCollections < 16) {
+            tracedCollections++
+            traceVariable("collection stamp=$solveStamp decision=$decision")
+        }
         if (collect && scopeModel != null) {
             val matched = history.commit(decision, depth)
             if (matched && !variableAdviceReady) committedLpSplit = true

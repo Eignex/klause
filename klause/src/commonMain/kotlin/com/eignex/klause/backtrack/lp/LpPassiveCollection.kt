@@ -73,15 +73,16 @@ internal class LpPassiveCollection(
         return if (differs) alternatives.reversed() else alternatives
     }
 
-    internal inline fun commit(decision: SearchDecision, stamp: Int, crossinline fresh: () -> Boolean) {
-        val expected = nomination ?: return
+    internal inline fun commit(decision: SearchDecision, stamp: Int, crossinline fresh: () -> Boolean): Boolean {
+        val expected = nomination ?: return false
         charge(4L)
         observe("PASSIVE_COLLECTION_COMMIT_CHECK")
         val accepted = expected == decision && nominationStamp == stamp && fresh()
         val wasChanged = changed
         clear()
-        if (!accepted) return
+        if (!accepted) return false
         observe("PASSIVE_COLLECTION_COMMITTED")
         if (wasChanged) observe("PASSIVE_COLLECTION_COMMIT_CHANGED")
+        return wasChanged
     }
 }
