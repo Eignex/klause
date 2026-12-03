@@ -44,13 +44,14 @@ internal class ConnectedDiffnRepair(
     private var bound = false
     var debt = 0L
         private set
+    val rejected: Boolean get() = admission == null && !admitted
     private var installed = false
 
     fun advance(
-        center: Sample,
         assumptions: Assumptions,
         control: ExecutionControl,
         offer: Long,
+        acquireCenter: () -> Sample,
     ): Step {
         cancellation = control
         val grant = minOf(offer, params.nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
@@ -80,7 +81,8 @@ internal class ConnectedDiffnRepair(
                 }
             }
         }
-        if (!admitted) return Step(grant - remaining)
+        if (!admitted || remaining == 0L || stop()) return Step(grant - remaining)
+        val center = acquireCenter()
         if (!bound && proposalCenter !== center) {
             proposalCenter = center
             proposals = DiffnOrderScope.proposals(source.problem, objective, center)

@@ -429,7 +429,7 @@ internal class Alns(
             sliceWork: Long,
             instructionsPerWork: Double,
         ): Long {
-            val repair = connected ?: return 0L
+            val repair = connected?.takeUnless { it.rejected } ?: return 0L
             val instructions = params.maxInstructions?.takeUnless { it == Long.MAX_VALUE } ?: CONNECTED_INSTRUCTIONS
             val slice = minOf((instructions / instructionsPerWork).toLong(),
                 if (sliceWork < 0L) Long.MAX_VALUE else sliceWork)
@@ -438,12 +438,13 @@ internal class Alns(
             val work = slice / CONNECTED_SHARE + fractional / CONNECTED_SHARE
             connectedWorkRemainder = fractional % CONNECTED_SHARE
             if (work == 0L) return 0L
-            pooled.acquire(bestSample, params.cancellation)?.let { sample ->
-                if (adopt(sample, publish = false)) onIncumbent?.invoke(result())
-            }
             val started = TimeSource.Monotonic.markNow()
-            val step = repair.advance(bestSample, params.assumptions,
-                params.cancellation.shorten(1.0 / CONNECTED_SHARE), work)
+            val step = repair.advance(params.assumptions, params.cancellation.shorten(1.0 / CONNECTED_SHARE), work) {
+                pooled.acquire(bestSample, params.cancellation)?.let { sample ->
+                    if (adopt(sample, publish = false)) onIncumbent?.invoke(result())
+                }
+                bestSample
+            }
             telemetry.repairNanos += started.elapsedNow().inWholeNanoseconds
             telemetry.repairCpNodes += step.nodes
             if (params.cancellation.workScheduled()) telemetry.repairDebt = repair.debt
