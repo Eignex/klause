@@ -511,7 +511,8 @@ internal class OpenPortfolio(
                         },
                     )
                         .bindEvidence(ModelIdentity.of(sourceModel, objective), provesResults = false)
-                    worker.startAfterIncumbent = handoff != null && request != null
+                    // A single lane can try descent first while keeping the neighborhoods as a feasibility fallback.
+                    worker.improvementOnly = lanes == 1 && handoff != null && request != null
                     worker
                 }
             }
