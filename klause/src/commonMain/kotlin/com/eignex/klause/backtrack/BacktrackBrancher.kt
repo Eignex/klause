@@ -76,7 +76,7 @@ internal class BacktrackBrancher(
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-        val variable = branching.pick(session)
+        val variable = branching.pick(session, replaying = hint != null)
             ?.takeIf(::isOpen)
             ?: variables.pick(session, rng)
             ?: return null
@@ -236,7 +236,7 @@ internal interface BacktrackBranching {
 
     fun onRestart() {}
 
-    fun pick(session: PropagationSession): VarRef? = null
+    fun pick(session: PropagationSession, replaying: Boolean): VarRef? = null
 
     fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> = values
 
