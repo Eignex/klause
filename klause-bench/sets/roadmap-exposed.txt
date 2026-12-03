@@ -364,3 +364,9 @@ klause-generated-4653-v1/storage-reservation
 # Protocol: https://github.com/Eignex/klause/issues/3843#issuecomment-7350822210
 klause-generated-3843-v1/lineage-a
 klause-generated-3843-v1/lineage-b
+
+# #4652 first use covers two numerical branching confirmation families and their related encodings.
+# Custody: https://github.com/Eignex/klause/pull/4931
+# Protocol: https://github.com/Eignex/klause/issues/4652#issuecomment-7393107962
+klause-generated-4652-v1/harbor-slotting
+klause-generated-4652-v1/coolant-delivery
