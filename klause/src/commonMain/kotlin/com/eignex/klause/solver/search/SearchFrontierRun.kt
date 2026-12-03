@@ -11,6 +11,7 @@ internal class SearchFrontierRun<K>(
     private val pause: () -> Boolean,
     private val revision: () -> Long = { 0L },
     private val maximumPending: Int = 4096,
+    private val preferFirstChild: (() -> Boolean)? = null,
 ) {
     private class Path(val parent: Path?, val decision: SearchDecision) {
         val depth: Int = (parent?.depth ?: 0) + 1
@@ -23,6 +24,7 @@ internal class SearchFrontierRun<K>(
     private var current: Path? = null
     private var started = false
     private var sequence = 0L
+    private var preferredSequence = Long.MIN_VALUE
     private var observedRevision = revision()
     private var committed = 0L
     private var terminal: SearchRunEvent? = null
@@ -66,7 +68,11 @@ internal class SearchFrontierRun<K>(
                         return finish(SearchRunEvent.Indeterminate.Budget)
                     }
                     val key = rank()
-                    for (decision in alternatives) enqueue(Entry(Path(entry.path, decision), key, sequence++))
+                    val prefer = preferFirstChild?.invoke() == true
+                    for (index in alternatives.indices) {
+                        val order = if (index == 0 && prefer) preferredSequence++ else sequence++
+                        enqueue(Entry(Path(entry.path, alternatives[index]), key, order))
+                    }
                     selected = null
                 }
             }

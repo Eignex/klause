@@ -275,6 +275,13 @@ internal class LinearAuthorityTraversal(
             coordinate.id.toLong()
     }
 
+    fun preferCheckedSplitContinuation(): Boolean {
+        val split = current.split as? CoverageSplit.Integer ?: return false
+        if (!split.reliabilityScopedProbeAdvice || split.reliabilityAdviceApplied == null) return false
+        traceScopedBranch("PreferredAtEqualRank", split.coordinate)
+        return true
+    }
+
     private fun linkCapture(scope: SourceScope) {
         val capture = authority.capture ?: return
         val parent = path.getOrNull(path.lastIndex - 1)?.second

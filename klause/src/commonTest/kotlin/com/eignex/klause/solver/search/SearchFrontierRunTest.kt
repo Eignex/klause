@@ -6,6 +6,33 @@ import kotlin.test.assertIs
 
 class SearchFrontierRunTest {
     @Test
+    fun `frontier should continue a preferred child before a tied region`() {
+        val session = SearchSession(emptyList())
+        val visited = ArrayList<String>()
+        session.initialize()
+        val policy = object : SearchNodePolicy {
+            override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
+                val left = context.boolValue(0) ?: return SearchNodeDisposition.Expand
+                val right = context.boolValue(1)
+                val leftLabel = if (left) "1" else "0"
+                visited += leftLabel + when (right) {
+                    true -> "1"
+                    false -> "0"
+                    null -> "-"
+                }
+                return if (right == null) SearchNodeDisposition.Expand else SearchNodeDisposition.Prune
+            }
+        }
+        val run = SearchFrontierRun(session, SearchSolveParams(), BooleanBranching.SourceOrder(2), policy,
+            SearchDecisionBudget.Unlimited, { 0 }, Comparator<Int> { left, right -> left.compareTo(right) },
+            { false }, preferFirstChild = { session.boolValue(0) == false && session.boolValue(1) == null })
+
+        assertIs<SearchRunEvent.Exhausted>(run.next())
+
+        assertEquals(listOf("0-", "00", "1-", "01", "10", "11"), visited)
+    }
+
+    @Test
     fun `frontier should resume in bound order without dropping siblings`() {
         val session = SearchSession(emptyList())
         val visited = ArrayList<String>()

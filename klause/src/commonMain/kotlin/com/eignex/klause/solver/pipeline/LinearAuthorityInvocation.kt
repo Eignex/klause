@@ -192,6 +192,7 @@ internal class LinearAuthorityInvocation(
                 else -> requireNotNull(left.second).compareTo(requireNotNull(right.second))
             }
         }, ::paused, { incumbentRevision },
+        preferFirstChild = if (reliabilityCheckedPairs) component::preferCheckedSplitContinuation else null,
     )
 
     private fun frontierRank(): Pair<Int, BigFraction?> {
