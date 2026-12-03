@@ -80,6 +80,7 @@ internal class LinearAuthorityInvocation(
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     private val capacityBranchGuidance: Boolean = false,
     private val shareCapacityTopology: Boolean = false,
+    proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
     private val automaticCapacityColumns: Int? = null,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
 ) : AutoCloseable {
@@ -169,7 +170,7 @@ internal class LinearAuthorityInvocation(
         aggregateCuts = boundOrdered && params.sourceAggregateCuts, latestFeedback = latestFeedback,
         feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
-        guideIncumbent = guideIncumbent,
+        guideIncumbent = guideIncumbent, proofLearning = proofLearning,
         guideAutomaticIncumbent = if (automaticCapacity) ::guidesAutomaticIncumbent else null,
         preferCapacityClosure = if (automaticCapacity || (capacityBranchGuidance && guideIncumbent))
             ::preferCapacityClosure else null)
@@ -334,8 +335,10 @@ internal class LinearAuthorityInvocation(
 
     private fun offer(sample: Sample) = offer(sample, external = false)
 
-    private fun verifyAutomaticOffer(sample: Sample, original: (Sample, BigFraction, ExecutionControl) -> Boolean):
-        BigFraction? {
+    private fun verifyAutomaticOffer(
+        sample: Sample,
+        original: (Sample, BigFraction, ExecutionControl) -> Boolean,
+    ): BigFraction? {
         val checking = object : ExecutionControl() {
             override val accounting = WorkMeter { units ->
                 val paid = minOf(units, funding.availableWork)
@@ -364,7 +367,9 @@ internal class LinearAuthorityInvocation(
         observeCompletion(if (accepted) "ExactOriginalChecked" else "ExactOriginalRejected", 1L)
         if (!accepted) return null
         // The source exchange owns the sample, so retention needs only two references.
-        if (funding.reserveAllocation(64L)) automaticCheckedOffer = sample to exact
+        if (funding.remainingAllocation > 64L && funding.reserveAllocation(64L)) {
+            automaticCheckedOffer = sample to exact
+        }
         return exact
     }
 

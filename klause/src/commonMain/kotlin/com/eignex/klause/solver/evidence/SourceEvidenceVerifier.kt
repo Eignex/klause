@@ -249,6 +249,22 @@ class SourceEvidenceVerifier(
             }
         }
 
+        private fun refutationImport(
+            claim: SourceClaim, imported: SourceEvidence, scope: SourceScope, depth: Int,
+        ): SourceEvidenceCheck {
+            if (claim != SourceClaim.Refutation && (claim !is SourceClaim.Bound || scope.objective == null)) {
+                return reject("refutation import requires a contradiction or an objective bound")
+            }
+            if (imported.claim != SourceClaim.Refutation || imported.scope.revision != scope.revision ||
+                imported.scope.objective != scope.objective || !scope.condition.implies(imported.scope.condition)
+            ) return reject("refutation import has a foreign source, objective or stronger assumptions")
+            if (imported.derivation is SourceRefutationImport || !validCondition(imported.scope.condition)) {
+                return reject("refutation import requires an original derivation and declared source coordinates")
+            }
+            // A scoped refutation replaces the original contradiction at its coverage leaf.
+            return claim(SourceClaim.Refutation, imported.derivation, imported.scope, depth)
+        }
+
         private fun validCondition(condition: SourceCondition): Boolean =
             condition.usesDeclaredCoordinates(context::containsCoordinate) &&
                 condition.integerRows.size <= 128 && condition.integerRows.all { validIntegerRow(it) }
@@ -303,6 +319,7 @@ class SourceEvidenceVerifier(
                 }
                 is SourceIntegerRowAssumption -> Unit
                 is SourceBoundImport -> return boundImport(claim, derivation.evidence, scope, depth)
+                is SourceRefutationImport -> return refutationImport(claim, derivation.evidence, scope, depth)
                 is SourceDerivation.Extension -> {
                     if (scope.condition.integerRows.isNotEmpty() &&
                         context.semanticsChecker !is SourceIntegerAggregateSemantics) {

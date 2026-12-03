@@ -84,6 +84,7 @@ internal class LinearAuthorityTraversal(
     private val guideIncumbent: Boolean = false,
     private val guideAutomaticIncumbent: (() -> Boolean)? = null,
     private val preferCapacityClosure: ((SourceCoordinate) -> Boolean)? = null,
+    private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val booleanCoordinates = source.coordinates.asSequence()
@@ -96,6 +97,14 @@ internal class LinearAuthorityTraversal(
         !propagateRefutations) LinearAggregateBranches(budget) else null
 
     private val ownsAuthority = borrowedAuthority == null
+    private val frontierRefutations = budget.funding?.takeIf {
+        val semantics = source.semantics
+        val exactFeasibility = semantics?.relaxesFeasibility != true && semantics?.usesFeasibilityEnvelope != true
+        proofLearning != SourceProofLearning.Disabled && ownsAuthority && !useRefutationReuse &&
+            !propagateRefutations && !source.hasBooleanCoordinates && !source.scope.condition.hasIntegerRows &&
+            exactFeasibility &&
+            source.coordinates.any { it.kind == SourceCoordinate.Kind.Integer }
+    }?.let { CompactFrontierRefutations(source, budget, it, cancellation) }
     private val authority = borrowedAuthority ?: LinearAuthority(budget, { shape ->
         observations["numericalLpInputMaxRows"] =
             maxOf(observations["numericalLpInputMaxRows"] ?: 0L, shape.inputRows.toLong())
@@ -108,7 +117,7 @@ internal class LinearAuthorityTraversal(
             shape.phase?.let { observe("numericalSparseLpPhase$it") }
             if (!shape.admitted) observe("numericalSparseLpDeclines")
         } else if (!shape.admitted) observe("numericalLpShapesOutsideDimensionGuard")
-    }, retainLp = true, aggregateCuts = aggregateCuts)
+    }, retainLp = true, aggregateCuts = aggregateCuts, establishRefutation = frontierRefutations?.let { it::establish })
     private val initialCutObservations = authority.cutObservations()
     private val activeRows = if (useActiveRows || composeBooleanBranches)
         LinearActiveRows(source, budget, composeBranches = composeBooleanBranches) else null
@@ -136,6 +145,7 @@ internal class LinearAuthorityTraversal(
         activeRows?.close()
         feedback?.detach(authority)
         refutations?.clear()
+        frontierRefutations?.clear()
         if (ownsAuthority) authority.close()
     }
     private val root = CoverageNode(source.scope.condition)
@@ -188,7 +198,7 @@ internal class LinearAuthorityTraversal(
             mapOf("numericalSupportConsultations" to it.consultations,
                 "numericalSupportSelections" to it.selections, "numericalSupportFallbacks" to it.fallbacks)
         }
-            ?: emptyMap()) + refutations?.observations().orEmpty()
+            ?: emptyMap()) + refutations?.observations().orEmpty() + frontierRefutations?.observations().orEmpty()
 
     private fun observe(stage: String) {
         observations[stage] = (observations[stage] ?: 0L) + 1L
@@ -465,6 +475,32 @@ internal class LinearAuthorityTraversal(
                 it.evidence != null || current.coveredBound != null -> SearchNodeDisposition.Prune
                 current.split != null -> SearchNodeDisposition.Expand
                 else -> SearchNodeDisposition.Indeterminate
+            }
+        }
+        if (frontierRefutations != null && !current.pending && current.split == null) {
+            val parent = path.getOrNull(path.lastIndex - 1)?.second
+            val split = parent?.split as? CoverageSplit.Integer
+            val changedSide = if (split == null) -1L else when (current) {
+                split.below -> CompactRefutation.Side.key(split.coordinate, upper = true)
+                split.above -> CompactRefutation.Side.key(split.coordinate, upper = false)
+                else -> -1L
+            }
+            val learned = frontierRefutations.find(current.condition, parent?.frontierRefutationMiss ?: -1L,
+                changedSide)
+            current.frontierRefutationMiss = frontierRefutations.completeMiss
+            if (cancellation()) return SearchNodeDisposition.Indeterminate
+            if (learned != null) {
+                if (proofLearning == SourceProofLearning.Withheld) {
+                    observe("numericalProofLearningWithheld")
+                } else {
+                    current.result = LinearAuthorityResult(evidence = learned)
+                    pending--
+                    frontierRefutations.consumed()
+                    observe("numericalProofLearningInfeasibleClosure")
+                    observe("numericalClosedLeaves")
+                    observe("numericalAvoidedQueries")
+                    return SearchNodeDisposition.Prune
+                }
             }
         }
         if (refutations != null && !current.pending && current.split == null) {
@@ -795,6 +831,7 @@ private data class IntegerAlternative(
 private data class AggregateAlternative(val row: SourceInequality, val upper: Boolean) : SearchTheoryDecision
 
 private class CoverageNode(val condition: SourceCondition) {
+    var frontierRefutationMiss = -1L
     var assertion: SearchDecision? = null
     var unit: RegisteredTheoryDecision? = null
     var split: CoverageSplit? = null
