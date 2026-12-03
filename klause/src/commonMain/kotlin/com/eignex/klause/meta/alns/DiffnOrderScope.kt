@@ -1,5 +1,6 @@
 package com.eignex.klause.meta.alns
 
+import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Factor
@@ -11,6 +12,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.addExactOrNull
+import com.eignex.util.numbers.subExactOrNull
 import kotlin.math.abs
 
 internal object DiffnOrderScope {
@@ -71,6 +73,7 @@ internal object DiffnOrderScope {
     }
 
     private data class Anchor(val axis: Int, val origin: Int, val incoming: Boolean, val pressure: Double)
+    private data class Separation(val before: Side, val after: Side)
 
     // Null steps let the caller meter the source scan, graph traversal and pin construction separately
     // from the retained search. All original disjunctions and their booleans remain available to repair.
@@ -81,6 +84,7 @@ internal object DiffnOrderScope {
             val differenceSystems = ArrayList<DifferenceSystem>()
             val extentRows = ArrayList<IndexedValue<Linear>>()
             val linkedEnds = DiffnEndIndex()
+            val separations = LinkedHashSet<Separation>()
             for ((factorId, factor) in problem.factors.withIndex()) {
                 yield(null)
                 when (factor) {
@@ -113,9 +117,11 @@ internal object DiffnOrderScope {
                         if (orders.count { it } != 1) continue
                         val order = orders.indexOf(true)
                         val axis = order / 2
-                        val first = a.side(axis).origin
-                        val second = b.side(axis).origin
-                        if (order % 2 == 0) graph[axis].add(first, second) else graph[axis].add(second, first)
+                        val first = a.side(axis)
+                        val second = b.side(axis)
+                        val separation = if (order % 2 == 0) Separation(first, second) else Separation(second, first)
+                        graph[axis].add(separation.before.origin, separation.after.origin)
+                        separations.add(separation)
                     }
                 }
             }
@@ -206,6 +212,13 @@ internal object DiffnOrderScope {
                         for (system in differenceSystems) for (edge in system.edges) {
                             yield(null)
                             indexed.add(edge)
+                        }
+                        for ((before, after) in separations) {
+                            yield(null)
+                            val end = linkedEnds.link(before.origin, before.dimension) ?: continue
+                            val offset = addExactOrNull(end.cellOffset, 1L) ?: continue
+                            val bound = subExactOrNull(0L, offset) ?: continue
+                            indexed.add(DifferenceEdge(after.origin, end.variable, bound))
                         }
                         supportGraph = indexed
                     }

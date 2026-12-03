@@ -396,7 +396,8 @@ rectangle coordinates fixed. A perpendicular order path can extend the scope
 to a longer outside span. The proposal releases its endpoint rectangle and
 keeps intermediate geometry pinned where its columns are unshared with the
 released rectangles. An active difference path bounding the largest released
-span can select an outside rectangle through its linked end. The scope releases
+span can select an outside rectangle through its linked end. The path can
+follow the incumbent's sole realized rectangle separations. The scope releases
 both sides of the first such box along the path when its columns are unshared
 with the rest of the exterior. An outside rectangle directly joined by a
 perpendicular order with unambiguous endpoints can release its unshared origin

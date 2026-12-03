@@ -72,7 +72,7 @@ class DiffnOrderScopeTest {
     }
 
     @Test
-    fun `a supported boundary end should release its box before a perpendicular side`() {
+    fun `a realized rectangle separation should connect an exterior end to the span support`() {
         val rectangles = listOf(0 to 1, 1 to 3, 2 to 3).map { (left, right) ->
             Diffn(
                 intArrayOf(left, right), intArrayOf(left + 4, right + 4), longArrayOf(), longArrayOf(),
@@ -81,15 +81,15 @@ class DiffnOrderScopeTest {
         }
         val ends = (0..3).map { box ->
             Linear(longArrayOf(1, 1, -1), intArrayOf(box, box + 8, box + 16), LinearOp.EQ, 0L)
-        }
-        val support = listOf(DifferenceEdge(16, 18, -1L), DifferenceEdge(18, 0, -6L))
+        } + Linear(longArrayOf(1, 1, -1), intArrayOf(7, 15, 20), LinearOp.EQ, 0L)
+        val support = listOf(DifferenceEdge(16, 6, 1L), DifferenceEdge(20, 18, 0L), DifferenceEdge(18, 0, -7L))
         val rows = support.map { edge ->
             Linear(longArrayOf(1, -1), intArrayOf(edge.target, edge.source), LinearOp.LE, edge.bound)
         }
-        val problem = Problem(0, 20, Array(20) { IntDomain(0, 50) },
+        val problem = Problem(0, 21, Array(21) { IntDomain(0, 50) },
             rectangles + ends + rows + DifferenceSystem(support)).bake()
         val center = Sample(booleanArrayOf(), longArrayOf(
-            0, 8, 2, 7, 0, 0, 9, 5, 8, 7, 5, 4, 3, 3, 3, 3, 8, 15, 7, 11,
+            0, 8, 2, 7, 0, 0, 9, 5, 8, 7, 6, 4, 3, 3, 3, 3, 8, 15, 8, 11, 8,
         ))
 
         val pins = DiffnOrderScope.proposals(problem, LinearObjective(), center).asSequence().filterNotNull().first()
