@@ -631,8 +631,8 @@ private fun executePortfolio(
         onSession = request.onPortfolioSession,
         onRootPoint = request.onPortfolioRootPoint,
         numericalCompanions = request.numericalCompanionParams?.let {
-            FiniteNumericalOptions(it, request.executionOptions.reader()[ExecutionOption.sourceReliabilityCheckedPairs] ==
-                true)
+            val checkedPairs = request.executionOptions.reader()[ExecutionOption.sourceReliabilityCheckedPairs] == true
+            FiniteNumericalOptions(it, checkedPairs)
         },
         sourceHints = request.sourceInvocation?.let { invocation ->
             { strategies ->
