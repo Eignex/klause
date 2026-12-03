@@ -11,7 +11,7 @@ internal class DualLeavingPricing(
     private val observations: SimplexObservations,
     private val tolerance: Double,
 ) {
-    private val sparseLimit = basicVar.size / 8
+    private val sparseLimit = indexCapacity(basicVar.size)
     private var collect = false
     private var storage: DualLeavingRows? = null
     private var active: DualLeavingRows? = null
@@ -20,7 +20,7 @@ internal class DualLeavingPricing(
     val belowLower: Boolean get() = selectedViolation < 0.0
 
     fun begin(carryValues: Boolean) {
-        collect = carryValues && basicVar.size >= MIN_INDEXED_ROWS
+        collect = carryValues && admitsIndex(basicVar.size)
         active = null
     }
 
@@ -142,8 +142,13 @@ internal class DualLeavingPricing(
 
     private fun score(row: Int, violation: Double): Double = violation * violation / gamma[row]
 
-    private companion object {
-        const val MIN_INDEXED_ROWS = 64
+    companion object {
+        fun admitsIndex(rows: Int, violations: Int = 0): Boolean =
+            rows >= MIN_INDEXED_ROWS && violations <= indexCapacity(rows)
+
+        private fun indexCapacity(rows: Int): Int = rows / 8
+
+        private const val MIN_INDEXED_ROWS = 64
     }
 }
 
