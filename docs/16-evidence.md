@@ -14,7 +14,9 @@ separate from checked derivations, and the
 
 A source context captures and validates its coordinates, premises and objective once.
 A restricted view or an attached checker shares that immutable source data. Each
-view carries its own scope and checker.
+view carries its own scope and checker. Numeric verification shares an affine
+source's data when there are no Boolean coordinates to substitute. The numeric
+view has no source-specific extension checker.
 
 `SourceScope` captures the original revision and declared semantics, exact
 invocation restrictions, objective identity and direction. Every check compares
