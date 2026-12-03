@@ -22,7 +22,7 @@ internal class ConnectedDiffnRepair(
         val work: Long,
         val sample: Sample? = null,
         val nodes: Long = 0L,
-        val widenAfterImprovement: Boolean = false,
+        val wideningAxis: Int? = null,
     )
 
     private var cancellation = ExecutionControl.Never
@@ -51,11 +51,11 @@ internal class ConnectedDiffnRepair(
         private set
     val rejected: Boolean get() = admission == null && !admitted
     private var installed = false
-    private var preferExpanded = false
+    private var preferredWideningAxis: Int? = null
     private var spanTarget: DiffnOrderScope.SpanTarget? = null
 
     fun onPublication(step: Step) {
-        preferExpanded = step.widenAfterImprovement
+        preferredWideningAxis = step.wideningAxis
     }
 
     private fun reachesSpanTarget(sample: Sample): Boolean = spanTarget?.reachedBy(sample) == true
@@ -98,7 +98,7 @@ internal class ConnectedDiffnRepair(
         val center = acquireCenter()
         if (!bound && proposalCenter !== center) {
             proposalCenter = center
-            proposals = DiffnOrderScope.proposals(source.problem, objective, center, preferExpanded) {
+            proposals = DiffnOrderScope.proposals(source.problem, objective, center, preferredWideningAxis) {
                 spanTarget = it
             }
             scope = null
@@ -150,8 +150,9 @@ internal class ConnectedDiffnRepair(
             scope = null
             scopeAssumptions = null
         }
-        val widen = step.sample?.let(::reachesSpanTarget) == true
-        return Step(grant - remaining, step.sample, nodes, widen)
+        val wideningAxis = spanTarget?.takeIf { target -> step.sample?.let(target::reachedBy) == true }
+            ?.let { 1 - it.axis }
+        return Step(grant - remaining, step.sample, nodes, wideningAxis)
     }
 
     private fun open(): RepairSearch {

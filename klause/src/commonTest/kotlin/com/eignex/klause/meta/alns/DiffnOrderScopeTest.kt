@@ -92,7 +92,7 @@ class DiffnOrderScopeTest {
 
         chainScopes(includeUnrelatedPair = true, preferExpanded = false) { offered.add(it) }.first()
 
-        assertEquals(DiffnOrderScope.SpanTarget(14, 6L), offered.single())
+        assertEquals(DiffnOrderScope.SpanTarget(0, 14, 6L), offered.single())
     }
 
     @Test
@@ -113,6 +113,29 @@ class DiffnOrderScopeTest {
             mapOf(4 to 30L, 5 to 46L, 10 to 0L, 11 to 0L, 16 to 14L, 17 to 14L, 22 to 2L, 23 to 2L),
             scope.ints,
         )
+    }
+
+    @Test
+    fun `the wider offer first releases a connected block on the preferred axis`() {
+        val pairs = listOf(0 to 1, 1 to 3, 3 to 2, 4 to 5, 5 to 7, 7 to 6).map { (left, right) ->
+            Diffn(
+                intArrayOf(left, right), intArrayOf(left + 8, right + 8), longArrayOf(), longArrayOf(),
+                widthVars = intArrayOf(left + 16, right + 16), heightVars = intArrayOf(left + 24, right + 24),
+            )
+        }
+        val problem = Problem(0, 32, Array(32) { IntDomain(0, 50) }, pairs).bake()
+        val geometry = longArrayOf(
+            0, 8, 4, 10, 0, 0, 4, 2,
+            0, 0, 4, 2, 0, 6, 4, 8,
+            8, 8, 12, 1, 2, 2, 2, 2,
+            2, 2, 2, 2, 6, 6, 10, 1,
+        )
+        val center = Sample(booleanArrayOf(), geometry)
+
+        val scope = DiffnOrderScope.proposals(problem, LinearObjective(), center, preferredWideningAxis = 1)
+            .asSequence().filterNotNull().first()
+
+        assertEquals(listOf(0..3, 8..11, 16..19, 24..27).flatten().associateWith { geometry[it] }, scope.ints)
     }
 
     private fun chainScopes(
@@ -151,7 +174,8 @@ class DiffnOrderScopeTest {
             geometry[17] = 14L
         }
         val center = Sample(booleanArrayOf(), geometry)
-        return DiffnOrderScope.proposals(problem, LinearObjective(), center, preferExpanded, offered)
+        val preferredWideningAxis = if (preferExpanded) 0 else null
+        return DiffnOrderScope.proposals(problem, LinearObjective(), center, preferredWideningAxis, offered)
             .asSequence().filterNotNull()
     }
 }

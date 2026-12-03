@@ -459,7 +459,7 @@ internal class Alns(
                 if (step.sample == null || !adopt(step.sample)) break
                 repair.onPublication(step)
                 onIncumbent?.invoke(result())
-            } while (step.widenAfterImprovement && remaining > 0L && !stop())
+            } while (step.wideningAxis != null && remaining > 0L && !stop())
             return charged
         }
 

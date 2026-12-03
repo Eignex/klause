@@ -72,7 +72,7 @@ internal object DiffnOrderScope {
     private data class Expansion(val block: Set<Int>, val span: Side, val target: SpanTarget, val nextOrigin: Int?)
     private data class NarrowOffer(val axis: Int, val origins: Set<Int>)
 
-    data class SpanTarget(val dimension: Int, val maximum: Long) {
+    data class SpanTarget(val axis: Int, val dimension: Int, val maximum: Long) {
         fun reachedBy(sample: Sample): Boolean = sample.intValue(dimension) <= maximum
     }
 
@@ -82,7 +82,7 @@ internal object DiffnOrderScope {
         problem: BakedProblem,
         objective: LinearObjective,
         center: Sample,
-        preferExpanded: Boolean = false,
+        preferredWideningAxis: Int? = null,
         offered: (SpanTarget?) -> Unit = {},
     ): Iterator<Assumptions?> =
         sequence {
@@ -145,6 +145,7 @@ internal object DiffnOrderScope {
                     }
                 }
             }
+            val preferExpanded = preferredWideningAxis != null
             val proposed = Array(2) { HashSet<Set<Int>>() }
             val expandedProposals = HashSet<Assumptions>()
             val deferredNarrow = ArrayList<NarrowOffer>()
@@ -152,7 +153,12 @@ internal object DiffnOrderScope {
                 var best = 0
                 for (i in 1 until anchors.size) {
                     yield(null)
-                    if (anchors[i].pressure > anchors[best].pressure) best = i
+                    val candidate = anchors[i]
+                    val current = anchors[best]
+                    val preferred = candidate.axis == preferredWideningAxis
+                    val currentPreferred = current.axis == preferredWideningAxis
+                    val better = if (preferred != currentPreferred) preferred else candidate.pressure > current.pressure
+                    if (better) best = i
                 }
                 val anchor = anchors.removeAt(best)
                 val orders = graph[anchor.axis]
@@ -242,7 +248,7 @@ internal object DiffnOrderScope {
         }
         if (expanded.size == block.size) return null
         val minimum = problem.rootIntDomain(span.dimension).min
-        val target = SpanTarget(span.dimension, maxOf(perpendicular.primarySpan, minimum))
+        val target = SpanTarget(axis, span.dimension, maxOf(perpendicular.primarySpan, minimum))
         return Expansion(expanded, span, target, nextOrigin)
     }
 
