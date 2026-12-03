@@ -36,7 +36,7 @@ internal class LpPostRootQuery(private val index: Int, private val booleans: Int
         val builds = "${metrics.initialRefactorizations},${metrics.warmStartRefactorizations}," +
             "${metrics.backendRequestedRefactorizations},${metrics.updateLimitRefactorizations}," +
             "${metrics.numericalRecoveryRefactorizations},${metrics.primalRefactorizations}"
-        println("POST_ROOT_QUERY index=$index bools=$booleans level=$level input=$input " +
+        println("; POST_ROOT_QUERY index=$index bools=$booleans level=$level input=$input " +
             "starts=${starts.joinToString("|")} steps=${steps.joinToString("|")} stepCount=$stepCount " +
             "pivots=${metrics.pivots} builds=$builds work=${metrics.workOps} verdict=${result?.verdict} " +
             "point=$point basis=$basis bound=${result?.lowerBound} rows=$rows sides=$sides")

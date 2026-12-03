@@ -1806,7 +1806,7 @@ class ExactLiraSearchComponent internal constructor(
             val explanation = lp.explainConflict(support, context)
             if (postRootQueryCount > 0) {
                 val literals = explanation?.literals?.joinToString(",")
-                println("POST_ROOT_CONFLICT index=$postRootQueryCount margin=$marginConflict literals=$literals")
+                println("; POST_ROOT_CONFLICT index=$postRootQueryCount margin=$marginConflict literals=$literals")
             }
             smtStats?.observeConflict(explanation)
             outcome = ComponentCheck.Infeasible(explanation)
