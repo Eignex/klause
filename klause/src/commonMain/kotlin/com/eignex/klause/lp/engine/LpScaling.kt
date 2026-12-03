@@ -13,7 +13,7 @@ internal data class LpScalingOptions(val enabled: Boolean = true, val equilibrat
 
 private const val MAX_EQUILIBRATION_PASSES = 8
 internal const val NO_OBJECTIVE_COST = -1
-internal const val MULTIPLE_OBJECTIVE_COSTS = -2
+private const val MULTIPLE_OBJECTIVE_COSTS = -2
 
 internal enum class LpScalingDecline {
     DISABLED,

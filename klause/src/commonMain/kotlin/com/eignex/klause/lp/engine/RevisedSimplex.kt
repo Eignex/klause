@@ -1861,11 +1861,10 @@ internal class RevisedSimplex(
     private fun dualFeasible(): Boolean {
         val dual = duals()
         val column = objectiveCostColumn()
-        if (model.exactState == null || column == MULTIPLE_OBJECTIVE_COSTS || (column >= 0 && dualVec.count != 0)) {
+        if (model.exactState == null || column < 0 || dualVec.count != 0) {
             return checkDualFeasibility(dual, 0, numVars, terminalPricing = false)
         }
         // A zero dual over the finite exact projection leaves the sole objective cost as the only possible violation.
-        if (column == NO_OBJECTIVE_COST) return true
         work.add(1)
         if (status[column] == VarStatus.BASIC || model.fixed(column)) return true
         val reduced = cost(column)
