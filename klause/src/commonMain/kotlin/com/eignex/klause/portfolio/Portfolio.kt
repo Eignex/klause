@@ -550,7 +550,7 @@ class Portfolio(
             if (claim.fault != null || !incumbents.isImproving(candidate.objective)) return
             claim.proofSlice?.let { slice ->
                 if (slice.drainsAtFirstCheck == null) {
-                    slice.drainsAtFirstCheck = slice.imports.size
+                    slice.drainsAtFirstCheck = slice.drainCount
                     slice.workAtFirstCheck = run.handles[claim.arm]?.work
                 }
             }
@@ -735,6 +735,7 @@ class Portfolio(
             claim.proofSlice?.let { slice ->
                 slice.offeredMillis = offeredMillis
                 slice.repaidWork = (handle as? SliceWorkAccounting)?.repaidWork
+                slice.workAtEnd = handle?.work
             }
             run.locked {
                 run.observeContinuation(claim, handle, !opening, work, offeredMillis, terminal, failure)
@@ -882,12 +883,19 @@ class Portfolio(
         return if (reason == null) Verification.Accepted(Candidate(sample, value)) else Verification.Rejected(reason)
     }
 
-    private class ProofSliceCapture(val ordinal: Int) {
+    private class ProofSliceCapture(val ordinal: Int, val startedMillis: Long, val workAtStart: Long?) {
         val imports = mutableListOf<ClauseDrain>()
+        var drainCount = 0
+        var workAtEnd: Long? = null
         var offeredMillis: Long? = null
         var repaidWork: Long? = null
         var drainsAtFirstCheck: Int? = null
         var workAtFirstCheck: Long? = null
+
+        fun recordDrain(drain: ClauseDrain) {
+            drainCount++
+            if (imports.size < 64) imports.add(drain)
+        }
     }
 
     // A whole segment is the arm's share of the entire solve, run on a lane of its own until the run ends.
@@ -955,10 +963,10 @@ class Portfolio(
         traceProofSlices: Boolean = false,
     ) {
         private val tracedProofArm =
-            if (traceProofSlices && lanes == 1 && diagnostics == null && onProgress != null) {
-                workers.indexOfFirst { it.label == "bt/satOptimized" }
+            if (traceProofSlices && lanes == 1 && diagnostics == null && workerExitReporting) {
+                workers.indexOfFirst { it.label == "bt/selector-switch" }
             } else -1
-        private var tracedProofSlices = 0
+        private val proofSlices = if (tracedProofArm >= 0) ArrayList<ProofSlice>(9) else null
         private val scopedReward = if (rewardPolicy is SourceRateReward)
             rewardPolicy.fresh(workers.map { it.family }) else rewardPolicy
         val pricesAcceptedGains: Boolean get() = scopedReward is SourceRateReward
@@ -1198,6 +1206,7 @@ class Portfolio(
             val notification = runCatching {
                 diagnostics?.onEvent?.invoke(finished)
                 onProgress?.invoke(finished)
+                proofSlices?.forEach { onProgress?.invoke(it) }
             }
             if (failure != null) {
                 notification.exceptionOrNull()?.takeUnless { it === failure }?.let(failure::addSuppressed)
@@ -1215,13 +1224,16 @@ class Portfolio(
                 while (!token() && (diagnostics == null || chargedWork < diagnostics.workLimit)) {
                     val claim = claim(index) ?: break
                     val started = runTimeSource.markNow()
-                    val tracedMeter = if (claim.arm == tracedProofArm && tracedProofSlices < 4 &&
+                    val slices = proofSlices
+                    val tracedMeter = if (slices != null && claim.arm == tracedProofArm && slices.size < 9 &&
                         claim.selectedPhase == PortfolioPhase.FEASIBILITY
                     ) {
-                        val capture = ProofSliceCapture(++tracedProofSlices)
+                        val capture = ProofSliceCapture(
+                            slices.size + 1, epoch.elapsedNow().inWholeMilliseconds, handles[claim.arm]?.work,
+                        )
                         claim.proofSlice = capture
                         workers[claim.arm].sharingMeter?.also { meter ->
-                            meter.onClauseDrain = { capture.imports.add(it) }
+                            meter.onClauseDrain = capture::recordDrain
                         }
                     } else null
                     try {
@@ -1577,10 +1589,11 @@ class Portfolio(
             progressLog.record(settled, claim.checkingNanos)
             onProgress?.invoke(PortfolioEvent.Progressed(settled))
             claim.proofSlice?.let { slice ->
-                onProgress?.invoke(ProofSlice(
+                proofSlices?.add(ProofSlice(
                     slice.ordinal, claim.segment, claim.handleNodes, slice.offeredMillis, slice.repaidWork,
                     work, claim.trialTime.inWholeMilliseconds, claim.verificationWork, claim.improved,
-                    slice.drainsAtFirstCheck, slice.workAtFirstCheck, slice.imports,
+                    slice.drainsAtFirstCheck, slice.workAtFirstCheck, slice.workAtStart, slice.workAtEnd,
+                    slice.startedMillis, slice.drainCount, slice.imports,
                 ))
             }
             val reward = if (failed || claim.fault != null) {
