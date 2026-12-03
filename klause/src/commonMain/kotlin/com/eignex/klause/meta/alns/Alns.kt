@@ -277,10 +277,11 @@ internal class Alns(
             check(!closed) { "the ALNS neighborhood search is closed" }
             currentCancellation = params.cancellation
             val instructionBudget = params.maxInstructions
+            val nodeBudget = params.nodeBudget
             val offeredWork = connectedOffer(params, sliceWork, instructionsPerWork)
-            // A new scope can start from an ordinary improvement in this slice. Give a bound scope its resume grant.
+            // A bound scope or an offer that can take the entire containing allowance keeps first priority.
             val deferOffer = iter > 0 && connected?.hasBoundScope == false && instructionBudget != null &&
-                instructionBudget != Long.MAX_VALUE
+                instructionBudget != Long.MAX_VALUE && (nodeBudget == null || offeredWork < nodeBudget.decisionsLeft())
             var reservation = if (deferOffer) connectedCharge(offeredWork, params, instructionsPerWork) else 0L
             var instructionsUsed = if (reservation == 0L) {
                 advanceConnected(params, onIncumbent, offeredWork, instructionsPerWork)
@@ -305,7 +306,6 @@ internal class Alns(
                 }
             }
             if (initializationInterrupted) return result()
-            val nodeBudget = params.nodeBudget
 
             fun useReservation() {
                 if (reservation == 0L) return

@@ -2,6 +2,7 @@ package com.eignex.klause.meta.alns
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Cardinality
@@ -91,11 +92,21 @@ class AlnsTest {
         val seed = Sample(booleanArrayOf(false), longArrayOf(0, 4, 0, 0, 2, 2, 7, 0, 2))
         val ordinary = Sample(booleanArrayOf(false), longArrayOf(0, 3, 0, 0, 2, 2, 7, 0, 2))
         var repairs = 0
+        var followingCenter: Long? = null
         val alns = Alns(inner = NoFeasibleLs(problem),
             destroyOperators = listOf(DestroyOperator { _, _, _, _, _ -> FreedVars(intArrayOf(0), intArrayOf(1)) }),
-            repairOperators = listOf(RepairOperator { if (++repairs == 2) ordinary else null }),
+            repairOperators = listOf(RepairOperator { context ->
+                when (++repairs) {
+                    2 -> ordinary
+                    3 -> {
+                        followingCenter = context.incumbent.intValue(1)
+                        null
+                    }
+                    else -> null
+                }
+            }),
             backtrack = BacktrackSolver(problem), backtrackParams = BacktrackParams(randomSeed = 7L),
-            maxIterations = 2, flipsPerIteration = 4L, connectedRepairLp = LpConfig.AUTO)
+            maxIterations = 3, flipsPerIteration = 4L, connectedRepairLp = LpConfig.AUTO)
         val handle = assertIs<InstructionSlicedSearch>(
             alns.resumable(objective, LocalSearchParams(initialAssignment = seed)),
         )
@@ -109,6 +120,31 @@ class AlnsTest {
         }
 
         assertEquals(listOf(3L, 2L), published)
+        assertEquals(2L, followingCenter)
+    }
+
+    @Test
+    fun `connected repair should run first when its offer could exhaust the shared work`() {
+        val problem = connectedRectanglesProblem()
+        val objective = LinearObjective(intCoefficients = longArrayOf(0, 1))
+        val seed = Sample(booleanArrayOf(false), longArrayOf(0, 4, 0, 0, 2, 2, 7, 0, 2))
+        val budget = NodeBudget(2_000L)
+        val alns = Alns(inner = NoFeasibleLs(problem),
+            destroyOperators = listOf(DestroyOperator { _, _, _, _, _ -> FreedVars(intArrayOf(0), intArrayOf(1)) }),
+            repairOperators = listOf(RepairOperator { null }), backtrack = BacktrackSolver(problem),
+            backtrackParams = BacktrackParams(randomSeed = 7L, nodeBudget = budget),
+            maxIterations = 2, flipsPerIteration = 32_000L, connectedRepairLp = LpConfig.AUTO)
+        val handle = assertIs<InstructionSlicedSearch>(
+            alns.resumable(objective, LocalSearchParams(initialAssignment = seed, nodeBudget = budget)),
+        )
+        var incumbent = seed
+
+        handle.use { search ->
+            search.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 4L) {}
+            search.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 32_000L) { incumbent = it.sample }
+        }
+
+        assertEquals(2L, incumbent.intValue(1))
     }
 
     private fun connectedRectanglesProblem(): BakedProblem {

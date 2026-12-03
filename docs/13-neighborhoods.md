@@ -404,7 +404,9 @@ search with a monotone exact cutoff. LP queries read the rebound trail.
 When ALNS resumes in a finite slice, a bound scope receives its grant first.
 A fresh scope reserves its grant until an ordinary improvement provides a
 center, or until ordinary work reaches its instruction or iteration limit.
-The reservation counts against the same slice allowance.
+The reservation counts against the same slice allowance. An offer that can
+take the entire remaining solve-wide work allowance runs first. Any ordinary
+work during a deferral can consume that containing allowance.
 Numerical preparation and LP query offers use up to half of each bounded
 search grant, leaving allowance for CP. Layout and atomic edits also spend
 the scope's grant, with excess carried forward. The scoped
