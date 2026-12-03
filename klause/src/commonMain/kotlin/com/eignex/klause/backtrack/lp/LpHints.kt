@@ -185,12 +185,12 @@ internal class LpHints(
 
     val hasDirectionalCandidates: Boolean get() = hasDirectionalScore()
 
-    private fun readyDirectionalScore(variable: VarRef): Double {
+    private fun readyDirectionalScore(variable: VarRef, minimumFirstGain: Double = 0.0): Double {
         charge(1L)
         observe("PASSIVE_VARIABLE_SCORE")
         val point = value(variable)
         if (variable is VarRef.Bool && point !in 0.0..1.0) return Double.NaN
-        return proposalGain(variable, point).also {
+        return proposalGain(variable, point, minimumFirstGain).also {
             if (it.isFinite()) observe("PASSIVE_VARIABLE_RELIABLE")
         }
     }
@@ -226,17 +226,20 @@ internal class LpHints(
                 stamp == solveStamp && passivePointCurrent()
         }
         charge(1L)
-        val reference = referenceGain(baseline, value(baseline))
+        val baselinePoint = value(baseline)
+        val reference = referenceGain(baseline, baselinePoint)
         if (!current()) return baseline.also { selected(null) }
         if (!reference.isFinite()) {
             observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
             return baseline.also { selected(null) }
         }
+        val minimumFirstGain = firstGainFloor(baseline, baselinePoint)
+        if (!minimumFirstGain.isFinite()) return baseline.also { selected(null) }
         var proposal: VarRef? = null
         var bestScore = if (automaticVariableOrder) reference else minimumScore
         history.forEachCandidate(current) { variable ->
             if (available(variable) && (!automaticVariableOrder || usesDownFirst(variable, downFirst))) {
-                val score = readyDirectionalScore(variable)
+                val score = readyDirectionalScore(variable, minimumFirstGain)
                 val previous = proposal
                 val precedes = previous != null && if ((variable is VarRef.Bool) == (previous is VarRef.Bool))
                     variable.varId < previous.varId else variable is VarRef.Bool
@@ -261,8 +264,12 @@ internal class LpHints(
         return supported
     }
 
-    private fun proposalGain(variable: VarRef, point: Double): Double = if (automaticVariableOrder)
-        history.deferredGain(variable, point, cutoff - scopeConstant.toDouble(), upper = false)
+    private fun firstGainFloor(variable: VarRef, point: Double): Double =
+        if (automaticVariableOrder) history.firstUpperEstimate(variable, point) else 0.0
+
+    private fun proposalGain(variable: VarRef, point: Double, minimumFirstGain: Double): Double = if (automaticVariableOrder)
+        history.deferredGain(variable, point, cutoff - scopeConstant.toDouble(), upper = false,
+            minimumFirstGain = minimumFirstGain)
     else history.score(variable, point)
 
     private fun referenceGain(variable: VarRef, point: Double): Double =
@@ -291,7 +298,9 @@ internal class LpHints(
             fresh = current,
             reliable = {
                 charge(2L)
-                val gain = proposalGain(proposal, proposed.point)
+                val minimumFirstGain = firstGainFloor(baseline, reference.point)
+                val gain = if (minimumFirstGain.isFinite()) proposalGain(proposal, proposed.point, minimumFirstGain)
+                else Double.NaN
                 val baselineGain = if (proposal == baseline) gain else referenceGain(baseline, reference.point)
                 if (!baselineGain.isFinite()) observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
                 history.hasReliableHistory && gain.isFinite() && baselineGain.isFinite() &&
