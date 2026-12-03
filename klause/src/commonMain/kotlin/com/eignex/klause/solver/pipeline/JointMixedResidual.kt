@@ -78,10 +78,11 @@ internal class JointMixedResidual private constructor(
         val residual = residuals(center)
         var parents = longArrayOf(0L)
         for (depth in 1..layers) {
-            if (stop() || !funding.reserveAllocation(512L + 16L * width + 32L * parents.size * possible)) {
+            val candidates = parents.size * possible
+            if (stop() || !funding.reserveAllocation(512L + 16L * width + 40L * candidates)) {
                 return "frontier-layer-stopped"
             }
-            val seen = LongHashSet()
+            val seen = LongHashSet(candidates.toInt())
             val masks = LongArray(width)
             val scores = LongArray(width)
             var size = 0
@@ -249,7 +250,7 @@ internal class JointMixedResidual private constructor(
 
         fun compare(source: SourceProofContext, center: Sample, pins: IntArray, cutoff: BigFraction,
             work: Long, allocation: Long, operations: Int, wallNs: Long, ranked: Boolean,
-            chainWider: Boolean?, frontier: Boolean,
+            chainWider: Boolean?, frontierPasses: Int,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): JointRankedReplay {
             val elapsed = TimeSource.Monotonic.markNow()
             val wall = ExecutionControl.after(wallNs.nanoseconds)
@@ -308,6 +309,7 @@ internal class JointMixedResidual private constructor(
             var chainSetupWork = 0L
             var chainStop = "not-requested"
             var frontierWork = 0L
+            var completedFrontiers = 0
             val passes = linkedMapOf<String, String>()
             if (checkedCenter && model != null) {
                 val movable = (0 until columns).filter { pinBits and (1L shl it) == 0L }
@@ -328,7 +330,7 @@ internal class JointMixedResidual private constructor(
                     recourseBytes += funding.allocated - beforeBytes
                     val ids = (0 until columns).filter { mask and (1L shl it) != 0L }
                     val key = ids.joinToString(",")
-                    poses[if (chainWider == null && !frontier) key else "$target/$key"] =
+                    poses[if (chainWider == null && frontierPasses == 0) key else "$target/$key"] =
                         if (accepted) "original-checked:$value" else "unresolved:$value"
                     if (accepted) {
                         witness = sample
@@ -366,19 +368,29 @@ internal class JointMixedResidual private constructor(
                     if (!ranked && value < cutoffLong) check(mask, value)
                     return ranked || witness == null
                 }
-                if (frontier) {
+                if (frontierPasses > 0) {
+                    require(frontierPasses <= 2)
                     val before = funding.spent
-                    chainStop = model.searchFrontier(bits, movable, funding, stop, { depth, count, score, finished ->
-                        visited += count
-                        passes["frontier/$depth"] = "$count/${score ?: "none"}/$finished"
-                    }) { mask, score ->
-                        if (score >= requireNotNull(whole(target))) true
-                        else if (check(mask, score)) {
-                            target = requireNotNull(checkedValue)
-                            best = score
-                            chainSteps++
-                            true
-                        } else false
+                    for (pass in 0 until frontierPasses) {
+                        var nextCenter = bits
+                        val stage = if (pass == 0) "frontier" else "frontier-recenter"
+                        chainStop = model.searchFrontier(bits, movable, funding, stop, { depth, count, score, finished ->
+                            visited += count
+                            passes["$stage/$depth"] = "$count/${score ?: "none"}/$finished"
+                        }) { mask, score ->
+                            if (score >= requireNotNull(whole(target))) true
+                            else if (check(mask, score)) {
+                                nextCenter = bits xor mask
+                                target = requireNotNull(checkedValue)
+                                best = score
+                                chainSteps++
+                                true
+                            } else false
+                        }
+                        if (chainStop != "frontier-depth") break
+                        completedFrontiers++
+                        if (bits == nextCenter) break
+                        bits = nextCenter
                     }
                     frontierWork = funding.spent - before - recourseWork
                 } else if (chainWider == null) {
@@ -448,6 +460,7 @@ internal class JointMixedResidual private constructor(
                 "chainSteps" to chainSteps.toString(), "chainWidePasses" to widePasses.toString(),
                 "chainCenterWork" to chainSetupWork.toString(), "chainStop" to chainStop,
                 "frontierWork" to frontierWork.toString(),
+                "completedFrontiers" to completedFrontiers.toString(),
                 "elapsedNs" to elapsed.elapsedNow().inWholeNanoseconds.toString(),
             ) + passes.mapKeys { (key, _) -> "chainPass/$key" }, poses, witness)
         }

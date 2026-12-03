@@ -110,7 +110,8 @@ internal object FinitePortfolioLpCapture {
             it in setOf("timeout-ms", "captures", "cutoff-bits", "capture-worker", "capture-route", "capture-guidance",
                 "portfolio-policy", "portfolio-progress", "capture-mode", "inspect-rays",
                 "source-refutation-center-step", "capture-root-points", "lp-ceiling", "automatic-sparse",
-                "source-archive-sha256", "frozen-opening", "frozen-opening-sha256", "mixed-chain", "mixed-frontier")
+                "source-archive-sha256", "frozen-opening", "frozen-opening-sha256", "mixed-chain", "mixed-frontier",
+                "mixed-frontier-recenter")
         })
         val mode = options["capture-mode"] ?: "portfolio"
         require(mode in setOf("portfolio", "joint-before", "joint-ordinary", "joint-handoff", "joint-ranked"))
@@ -422,7 +423,7 @@ internal object FinitePortfolioLpCapture {
                         if (frozen == null) rankedOpening?.let { replayRankedOpening(it, out, sourceHash, seed) }
                         else replayMixedOpening(requireNotNull(mixedReplaySource) { "mixed replay source unavailable" },
                             out, sourceHash, seed, frozen, options["mixed-chain"] == "true",
-                            options["mixed-frontier"] == "true")
+                            options["mixed-frontier"] == "true", options["mixed-frontier-recenter"] == "true")
                         val finite = (result as? SourceExecutionResult.Finite)?.result?.outcome
                             as? FiniteSolveOutcome.Completed
                         val rootLibraryFailures = finite?.stats?.lp?.phases
@@ -596,6 +597,7 @@ internal object FinitePortfolioLpCapture {
 
     private fun replayMixedOpening(
         opening: Any, out: File, sourceHash: String, seed: Long, text: String, chain: Boolean, frontier: Boolean,
+        recenter: Boolean,
     ) {
         val source = get(opening, "Source") as SourceProofContext
         val system = NumericalFrontierSnapshot.system(source).toString()
@@ -640,14 +642,19 @@ internal object FinitePortfolioLpCapture {
         val allocation = field("remainingAllocation").toLong()
         val operations = field("remainingOperations").toInt()
         val wallNs = minOf(1_000_000_000L, field("ownerRemainingNs").toLong())
-        val arms = if (frontier) listOf("widened-chain" to true, "residual-frontier" to true)
+        val arms = if (recenter) listOf("residual-frontier" to true, "recentered-frontier" to true)
+        else if (frontier) listOf("widened-chain" to true, "residual-frontier" to true)
         else if (chain) listOf("pair-chain" to false, "widened-chain" to true)
         else listOf("distance-first" to false, "residual-ranked" to true)
         out.resolve("mixed-replay.jsonl").bufferedWriter().use { rows ->
             for ((name, wider) in arms) {
                 val replay = requireNotNull(call(opening, "replayMixed", center, pins, cutoff, work, allocation,
-                    operations, wallNs, chain || frontier || wider, wider.takeIf { chain || frontier },
-                    name == "residual-frontier"))
+                    operations, wallNs, chain || frontier || recenter || wider, wider.takeIf { chain || frontier },
+                    when (name) {
+                        "residual-frontier" -> 1
+                        "recentered-frontier" -> 2
+                        else -> 0
+                    }))
                 rows.appendLine(buildJsonObject {
                     put("arm", name)
                     put("openingSha256", hash)
