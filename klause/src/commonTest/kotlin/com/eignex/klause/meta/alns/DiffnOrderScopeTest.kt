@@ -76,7 +76,14 @@ class DiffnOrderScopeTest {
     fun `a model wide component caps the outside span at the longest primary span`() {
         val scope = chainScopes(includeUnrelatedPair = false).first()
 
-        assertEquals(Assumptions.None.withTightenedMax(14, 6L), scope)
+        assertEquals(6L, scope.deductions.intMaxOrNull(14))
+    }
+
+    @Test
+    fun `a model wide component keeps an incumbent rectangle at the root corner`() {
+        val scope = chainScopes(includeUnrelatedPair = false).first()
+
+        assertEquals(mapOf(0 to 0L, 6 to 0L), scope.ints)
     }
 
     private fun chainScopes(includeUnrelatedPair: Boolean): Sequence<Assumptions> {
