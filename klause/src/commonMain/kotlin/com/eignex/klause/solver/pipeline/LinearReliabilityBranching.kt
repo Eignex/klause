@@ -142,7 +142,8 @@ internal class LinearReliabilityBranching(
         val first = candidates.first()
         val firstFraction = fraction(first)
         if (!validFraction(firstFraction)) return null
-        val baseline = prediction(first.first, firstFraction)
+        val baseline = prediction(first.first, firstFraction) ?: return null
+        observe("ProbeStableReference", 1L)
         val challenger = probeCandidate(candidates) ?: return null
         if (!pay(8L)) return null
         probes++
@@ -168,7 +169,7 @@ internal class LinearReliabilityBranching(
         val upGain = (if (minimizes) above - reference else reference - above).toDouble()
         if (!downGain.isFinite() || !upGain.isFinite() || minOf(downGain, upGain) <= 0.0 || stop()) return null
         observe("ProbePositivePairs", 1L)
-        if (baseline != null && score(downGain, upGain) <= baseline.ceiling) return null
+        if (score(downGain, upGain) <= baseline.ceiling) return null
         observe("RecommendationsFromProbe", 1L)
         return CheckedChoice(challenger, pair)
     }
