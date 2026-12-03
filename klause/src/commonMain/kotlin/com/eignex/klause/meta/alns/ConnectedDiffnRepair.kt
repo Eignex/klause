@@ -49,6 +49,7 @@ internal class ConnectedDiffnRepair(
         private set
     internal var bindings = 0L
         private set
+    internal val memberBindings = 0L
     internal var work = 0L
         private set
     internal var retirements = 0L

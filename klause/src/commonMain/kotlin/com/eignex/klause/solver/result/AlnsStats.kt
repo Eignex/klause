@@ -24,6 +24,8 @@ data class AlnsStats(
     val connectedInstallations: Long = 0,
     /** Number of completely bound connected repair scopes. */
     val connectedBindings: Long = 0,
+    /** Number of bound scopes that release a rectangle through a shared member. */
+    val connectedMemberBindings: Long = 0,
     /** Scheduled work spent preparing and searching connected repair scopes. */
     val connectedWork: Long = 0,
     /** Complete-search nodes inside connected repair scopes. */
@@ -46,6 +48,7 @@ data class AlnsStats(
         connectedProposalWork + other.connectedProposalWork,
         connectedInstallations + other.connectedInstallations,
         connectedBindings + other.connectedBindings,
+        connectedMemberBindings + other.connectedMemberBindings,
         connectedWork + other.connectedWork,
         connectedNodes + other.connectedNodes,
         connectedRetirements + other.connectedRetirements,

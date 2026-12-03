@@ -444,6 +444,7 @@ internal fun portfolioStatPairs(stats: SolveStats): List<Pair<String, String>> {
         "alnsConnectedProposalWork" to "${alns.connectedProposalWork}",
         "alnsConnectedInstalled" to "${alns.connectedInstallations}",
         "alnsConnectedScopes" to "${alns.connectedBindings}",
+        "alnsConnectedMemberScopes" to "${alns.connectedMemberBindings}",
         "alnsConnectedWork" to "${alns.connectedWork}",
         "alnsConnectedNodes" to "${alns.connectedNodes}",
         "alnsConnectedRetirements" to "${alns.connectedRetirements}",
