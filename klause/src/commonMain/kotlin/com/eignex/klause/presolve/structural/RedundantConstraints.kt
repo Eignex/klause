@@ -132,8 +132,14 @@ internal object RedundantConstraints {
                 continue
             }
             // Shallow collision: the full keys decide. The first factor's key is built once, here.
-            val keys = keysByShallow.getOrPut(sk) { hashSetOf(fullKey(first, scan)) }
-            if (keys.add(fullKey(f, scan))) deduped.add(f)
+            val keys = keysByShallow.getOrPut(sk) {
+                visit(scan, SUBSUME_WORK_WEIGHT * first.structuralKeyWeight)
+                hashSetOf(first.structuralKey())
+            }
+            visit(scan, SUBSUME_WORK_WEIGHT * f.structuralKeyWeight)
+            // Equal literal sequences have equal canonical clause keys.
+            if (f is Clause && first is Clause && f.literals.contentEquals(first.literals)) continue
+            if (keys.add(f.structuralKey())) deduped.add(f)
         }
         // Unit-coefficient clause rows have the same bound; their duplicates were removed by keys.
         if (deduped.all {
@@ -631,11 +637,6 @@ internal object RedundantConstraints {
             vsum += splitmix64(v.toLong() or BOOL_VAR_MARK)
         }
         return vsum * 31 + f.structuralKeyWeight
-    }
-
-    private fun fullKey(factor: Factor, scan: ScanMeter): StructuralKey {
-        visit(scan, SUBSUME_WORK_WEIGHT * factor.structuralKeyWeight)
-        return factor.structuralKey()
     }
 }
 
