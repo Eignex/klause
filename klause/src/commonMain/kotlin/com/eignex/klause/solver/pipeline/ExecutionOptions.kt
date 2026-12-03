@@ -601,6 +601,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         internal val jointCapacityPoses: ExecutionOption<Boolean> =
             ExecutionOption("source-joint-capacity-poses", ValueKind.BOOLEAN)
 
+        internal val jointMixedResidual: ExecutionOption<Boolean> =
+            ExecutionOption("source-joint-mixed-residual", ValueKind.BOOLEAN)
+
         /** Stream physical phase and lifecycle progress independently of deterministic work diagnostics. */
         val portfolioProgress: ExecutionOption<Boolean> = ExecutionOption("portfolio-progress", ValueKind.BOOLEAN)
 
@@ -685,7 +688,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 clauseShareLen, sliceWork, sliceMaxWork, sliceGrowth, portfolioWork, coreEarly, companionIntegers,
                 rootMaintenance, sharingMemory, sharingMemoryWork, sharingMemoryScratch, sharingMemoryBytes,
                 coreRefinement, companionAfterIncumbent, companionActiveMillis, companionAdmission, companionRepair,
-                capacityBranchGuidance, jointCapacityPoses,
+                capacityBranchGuidance, jointCapacityPoses, jointMixedResidual,
                 portfolioProgress,
                 phaseRetention, portfolioReward, portfolioProofShare, portfolioProofWorkers, portfolioLpStart,
                 booleanProofTasks,

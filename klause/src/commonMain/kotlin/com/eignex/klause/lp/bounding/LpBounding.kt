@@ -134,11 +134,17 @@ internal fun LpEngine.solveNode(
     continuationWorkAllowance: (() -> Long?)? = null,
     queryAdmission: ((Boolean) -> Boolean)? = null,
 ): Pair<LpSolver, FloatLpResult?>? {
+    val scopedAllowance = this::scopedNodeAllowance
+    scopedAllowance()?.let { work ->
+        propagator.resetSolveMetrics()
+        if (work == 0L) return null
+    }
+    val queryAllowance = this::retainedNodeQueryAllowance
     nodeUsesTrail = cpAdapter.currentModel === model
     if (nodeUsesTrail) {
         return propagator.solveFloat(
             warm, cancellation, continuationWorkAllowance,
-            queryAllowance = this::lateStartupQueryWorkAllowance, queryAdmission = queryAdmission,
+            queryAllowance = queryAllowance, queryAdmission = queryAdmission, preparationAllowance = scopedAllowance,
         )
     }
     model.authoritativeModel()?.let { exact ->
@@ -147,11 +153,12 @@ internal fun LpEngine.solveNode(
         if (!propagator.install(model, exact)) return null
         return propagator.solveFloat(
             warm, cancellation, continuationWorkAllowance,
-            queryAllowance = this::lateStartupQueryWorkAllowance, queryAdmission = queryAdmission,
+            queryAllowance = queryAllowance, queryAdmission = queryAdmission, preparationAllowance = scopedAllowance,
         )
     }
     if (queryAdmission?.invoke(false) == false) return null
     noteNodeOverhead(model.extent() * LpNodeOverhead.SETUP)
+    if (scopedAllowance() == 0L) return null
     val fresh = newPersistentLpSolver(
         model,
         cancellation,
@@ -442,13 +449,14 @@ internal fun LpEngine.sparseSafePrune(
             spread.rowRatio,
         )
     }
-    val strictSourceCheck = !numericalDeductions && model.rowStrict.any { it }
+    val strictSource = !numericalDeductions && model.rowStrict.any { it }
+    val strictSourceCheck = strictSource && scopedNodeAllowance() == null
     if (strictSourceCheck) {
         sink.lp.observeSolve()
         strictSourcePrune(relaxation, session, bound, sink, cancellation, learn)?.let { return it }
     }
     val attempted = solveNode(model, warm, cancellation,
-        queryAdmission = queryAdmissionFor(session, strictSourceCheck))
+        queryAdmission = queryAdmissionFor(session, strictSource))
     if (nodeQueryDeferred) return LpNodeOutcome(false, null, queryDeferred = true)
     if (!strictSourceCheck) sink.lp.observeSolve()
     if (attempted == null) {
@@ -843,6 +851,7 @@ internal fun LpEngine.sparseCertifiedPrune(
     if (relaxation.model.n == 0 && relaxation.model.m == 0) return LpNodeOutcome(false, null)
     sink.lp.observeSolve()
     noteNodeOverhead(relaxation.model.extent() * LpNodeOverhead.SETUP)
+    if (scopedNodeAllowance() == 0L) return LpNodeOutcome(false, null)
     val recoverySimplex = dualSimplex(
         relaxation.model, cancellation, workLimit = nodeQueryWorkBudget() ?: nodeWorkBudget(),
     )

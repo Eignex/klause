@@ -108,7 +108,7 @@ internal class FiniteNumericalCompanions private constructor(
 
     fun factories(plan: PreparedSourcePlan, firstArm: Int, sharePoints: Boolean = true,
         gap: OptimalityGap? = null, capacityBranchGuidance: Boolean = false,
-        jointCapacityPoses: Boolean = false): List<PortfolioArmFactory> {
+        jointCapacityPoses: Boolean = false, jointMixedResidual: Boolean = false): List<PortfolioArmFactory> {
         val identity = ModelIdentity.of(model, objective)
         val guideCapacityClosures = capacityBranchGuidance && sharePoints && model.binaryIntegers &&
             incumbentCompletionCheck != null
@@ -152,15 +152,18 @@ internal class FiniteNumericalCompanions private constructor(
                 repairGuidance?.let(slot::own)
                 lateinit var companion: PortfolioWorker
                 val limits = local(slot)
-                val worker = context?.let { repairWorker(slot, firstArm + 1, limits, it, sharePoints) { companion } }
+                val worker = context?.let {
+                    repairWorker(slot, firstArm + 1, limits, it, sharePoints, jointMixedResidual) { companion }
+                }
                 companion = PortfolioWorker.ofMinimize(FiniteCompanionArms.JOINT_REPAIR, firstArm + 1,
                     countsInstructions = true,
                     resumable = {
                         val search = if (worker != null) requireNotNull(worker.newResumableSearch(incumbents::bound))
                         else DeferredCompanionSearch({ requireNotNull(admission).declineReason }) { global, millis ->
                             requireNotNull(admission).contextForStart(global, millis)?.let {
-                                requireNotNull(repairWorker(slot, firstArm + 1, limits, it, sharePoints) { companion }
-                                    .newResumableSearch(incumbents::bound))
+                                val deferred = repairWorker(slot, firstArm + 1, limits, it, sharePoints,
+                                    jointMixedResidual) { companion }
+                                requireNotNull(deferred.newResumableSearch(incumbents::bound))
                             }
                         }
                         BoundedCompanionSearch(search,
@@ -176,17 +179,21 @@ internal class FiniteNumericalCompanions private constructor(
     }
 
     private fun repairWorker(slot: PortfolioWorkerSlot, arm: Int, limits: TheoryParams,
-        context: SourceProofContext, sharePoints: Boolean, companion: () -> PortfolioWorker): PortfolioWorker {
+        context: SourceProofContext, sharePoints: Boolean, jointMixedResidual: Boolean,
+        companion: () -> PortfolioWorker): PortfolioWorker {
         var readVersion = 0L
         var importedVersion = 0L
         val repair = slot.own(JointLinearRepair(model, context, objective, limits,
             boundOrdered = true, external = {
                 sharedIncumbent(companion(), sharePoints) { readVersion = it }
-            }, onIncumbentImport = {
+            }, externalVersion = { readVersion }, onIncumbentImport = {
                 importedVersion = readVersion
                 companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_IMPORTED, importedVersion)
             }, onIncumbentUse = {
                 companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
+            }, onReceivingOfferUsed = { version ->
+                companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_IMPORTED, version)
+                companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, version)
             }, publicationLifetime = limits.cancellation or limits.timeout, observeExternalIncumbents = true,
             sharedCompletions = completionSharing,
             repairGuidance = repairGuidance,
@@ -204,12 +211,14 @@ internal class FiniteNumericalCompanions private constructor(
                         candidate == standing -> "tied"
                         else -> "dominated"
                     }
+                    val version = comparison.seedVersion ?: if (comparison.phase == "external") readVersion else 0L
                     report(SearchEvent.CompanionComparison(comparison.condition, comparison.phase,
-                        if (comparison.phase == "external") readVersion else 0L, pool?.version ?: 0L,
+                        version, pool?.version ?: 0L,
                         standing?.toString(), comparison.rawValue?.toString(), comparison.completedValue?.toString(),
                         comparison.cutoff?.toString(), candidate?.toString(), disposition))
                 }
             }))
+        if (jointMixedResidual) repair.enableMixedResidual()
         return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, objective,
             limits.cancellation, limits.timeout, { repair.exhausted },
             pendingIncumbentTrial = { repair.incumbentTrialPending },

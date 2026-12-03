@@ -194,6 +194,25 @@ class LpPropagatorTest {
     }
 
     @Test
+    fun `spent preparation allowance leaves a cold numerical owner unprepared`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
+        val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L)))
+            .build(PropagationSession(problem))
+        val factory = RecordingLpEngineFactory()
+        LpPropagator(object : LpSearchPolicy {},
+            effort = { LpEffortProfile(work = 100_000L) },
+            solveContext = LpSolveContext(factory),
+            onPreparation = {},
+        ).use { lp ->
+            assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
+
+            assertNull(lp.solveFloat(preparationAllowance = { 0L }))
+
+            assertTrue(factory.calls.isEmpty())
+        }
+    }
+
+    @Test
     fun `interrupted cold preparation cannot repeat a previous query charge`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
         val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L)))

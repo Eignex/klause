@@ -765,7 +765,9 @@ class PropagationSession private constructor(
      * beyond the pins, or the first [PropagationResult.Unsat] a push hits. An interrupted push retracts to the
      * completed prefix and sets [fixpointCancelled]; a later call retries under its current cancellation token.
      */
-    fun reseedFrom(desired: Assumptions): PropagationResult {
+    fun reseedFrom(desired: Assumptions): PropagationResult = reseedFrom(desired, null)
+
+    internal fun reseedFrom(desired: Assumptions, pauseBetweenPins: (() -> Boolean)?): PropagationResult {
         bakedUnsat?.let { return it }
         if (interruptedReseed) {
             state.runCancelled = false
@@ -794,7 +796,7 @@ class PropagationSession private constructor(
         val bv = desired.boolValues
         for (i in bk.indices) {
             if (boolPinned[bk[i]] != -1) continue
-            if (stopReseeding()) return PropagationResult.Implied.EMPTY
+            if (stopReseeding(pauseBetweenPins)) return PropagationResult.Implied.EMPTY
             val r = pushBool(bk[i], bv[i])
             if (r is PropagationResult.Unsat) return r
             if (state.runCancelled) return retractInterruptedSeed()
@@ -803,7 +805,7 @@ class PropagationSession private constructor(
         val iv = desired.intValues
         for (i in ik.indices) {
             if (intPinnedSet[ik[i]]) continue
-            if (stopReseeding()) return PropagationResult.Implied.EMPTY
+            if (stopReseeding(pauseBetweenPins)) return PropagationResult.Implied.EMPTY
             val r = pushInt(ik[i], iv[i])
             if (r is PropagationResult.Unsat) return r
             if (state.runCancelled) return retractInterruptedSeed()
@@ -811,9 +813,13 @@ class PropagationSession private constructor(
         return computeImplied()
     }
 
-    private fun stopReseeding(): Boolean {
+    internal fun retryInterruptedReseed() {
+        if (state.runCancelled) interruptedReseed = true
+    }
+
+    private fun stopReseeding(pauseBetweenPins: (() -> Boolean)?): Boolean {
         if (state.runCancelled) return true
-        if (!cancellation()) return false
+        if (!cancellation() && pauseBetweenPins?.invoke() != true) return false
         interruptedReseed = true
         state.runCancelled = true
         return true

@@ -386,6 +386,24 @@ eligible for a later slice, adoption closes the bootstrap handles once, and seed
 acquisition renews no allowance. Imported samples carry no worker state or proof
 authority.
 
+When distinct variable-size rectangle factors share both origin columns of a
+rectangle, the automatic ALNS worker can spend part of its existing slice on
+a connected separation block. It charges the shared-origin scan to that slice
+and can resume it in a later one. A pair with one realized separation induces a
+directed edge on that axis. Inbound and outbound closures release the geometry
+of the connected rectangles, keeping unrelated
+rectangle coordinates fixed. A perpendicular order path can extend the scope
+to a longer outside span. The proposal releases its endpoint rectangle and
+keeps intermediate geometry pinned where its columns are unshared with the
+released rectangles. Source disjunctions and dependent coordinates
+remain available to repair. Each scope rebinds one retained LP-first source
+search with a monotone exact cutoff. LP queries read the rebound trail.
+Numerical preparation and LP query offers use up to half of each bounded
+search grant, leaving allowance for CP. Layout and atomic edits also spend
+the scope's grant, with excess carried forward. The scoped
+search can contribute checked improvements to the worker and supplies no
+source-level exhaustion claim.
+
 ### Handles and exclusive ownership
 
 Local-search handles retain assignment, RNG, factor payloads, restart progress and

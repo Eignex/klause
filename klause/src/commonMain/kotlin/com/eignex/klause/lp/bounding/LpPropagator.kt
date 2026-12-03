@@ -137,6 +137,11 @@ internal class LpPropagator(
         private set
     var lastMetrics = LpSolveMetrics()
         private set
+
+    fun resetSolveMetrics() {
+        lastMetrics = LpSolveMetrics()
+    }
+
     val state: LpExactState? get() = owner?.state
     val metrics: LpScopedMetrics? get() = owner?.metrics
     val floatTermination get() = owner?.lastFloatTermination
@@ -465,8 +470,9 @@ internal class LpPropagator(
         continuationWorkAllowance: (() -> Long?)? = null,
         queryAllowance: (() -> Long?)? = null,
         queryAdmission: ((Boolean) -> Boolean)? = null,
+        preparationAllowance: () -> Long? = { null },
     ): Pair<LpSolver, FloatLpResult?>? =
-        solveOwned(token.takeIf { onPreparation != null }, queryAdmission) { current ->
+        solveOwned(token.takeIf { onPreparation != null }, queryAdmission, preparationAllowance) { current ->
             val standard = queryWorkAllowance()
             val requested = queryAllowance?.invoke()
             val offered = when {
@@ -515,13 +521,14 @@ internal class LpPropagator(
     private inline fun <T> solveOwned(
         prepareToken: ExecutionControl? = null,
         noinline queryAdmission: ((Boolean) -> Boolean)? = null,
+        preparationAllowance: () -> Long? = { null },
         action: (LpScopedSolver) -> T,
     ): T? = withOwner { current ->
         var queryStarted = false
         try {
             if (prepareToken != null) {
                 val ready = withPreparationReport(current) {
-                    current.prepare(prepareToken)
+                    current.prepare(prepareToken, preparationAllowance())
                 }
                 if (!ready) return@withOwner null
             }
