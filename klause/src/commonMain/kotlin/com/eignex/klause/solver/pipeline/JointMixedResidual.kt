@@ -250,19 +250,23 @@ internal class JointMixedResidual private constructor(
 
         fun compare(source: SourceProofContext, center: Sample, pins: IntArray, cutoff: BigFraction,
             work: Long, allocation: Long, operations: Int, wallNs: Long, ranked: Boolean,
-            chainWider: Boolean?, frontierPasses: Int,
+            chainWider: Boolean?, frontierPasses: Int, receiverNs: Long?, shortCircuit: Boolean,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): JointRankedReplay {
             val elapsed = TimeSource.Monotonic.markNow()
             val wall = ExecutionControl.after(wallNs.nanoseconds)
+            var receiver: ExecutionControl? = null
             val funding = SourceLpFunding(work, allocation)
             funding.grant(work)
             val stop = object : ExecutionControl() {
-                override fun isCancelled() = wall() || funding.exhausted
-                override fun deadline() = wall.deadline()
+                override fun isCancelled() = wall() || receiver?.invoke() == true || funding.exhausted
+                override fun deadline() = receiver?.deadline() ?: wall.deadline()
                 override val accounting = WorkMeter { units -> funding.charge(units) }
             }
             val poses = linkedMapOf<String, String>()
             val model = prepare(source, center, funding, stop)
+            val projectionNs = elapsed.elapsedNow().inWholeNanoseconds
+            val receiving = receiverNs?.let { TimeSource.Monotonic.markNow() }
+            receiver = receiverNs?.let { ExecutionControl.after(it.nanoseconds) }
             val cutoffLong = requireNotNull(whole(cutoff))
             val projectionWork = funding.spent
             val columns = center.numIntVars
@@ -283,10 +287,19 @@ internal class JointMixedResidual private constructor(
             val condition = source.scope.condition.copy(lower = orderedPins, upper = orderedPins)
             val scoped = source.atScope(source.scope.copy(condition = condition))
             val verifier = SourceEvidenceVerifier(scoped.withLinearAuthority())
-            fun verifies(sample: Sample, objective: BigFraction) =
-                verifier.verify(SourceEvidence(scoped.scope, SourceClaim.Witness(sample),
-                    SourceDerivation.SourceWitness), stop) == SourceEvidenceCheck.Checked &&
-                    originalCheck(sample, objective, stop)
+            var originalAttempts = 0
+            var originalAccepts = 0
+            var originalWork = 0L
+            fun verifies(sample: Sample, objective: BigFraction): Boolean {
+                if (verifier.verify(SourceEvidence(scoped.scope, SourceClaim.Witness(sample),
+                        SourceDerivation.SourceWitness), stop) != SourceEvidenceCheck.Checked) return false
+                val before = funding.spent
+                originalAttempts++
+                val accepted = originalCheck(sample, objective, stop)
+                originalWork += funding.spent - before
+                if (accepted) originalAccepts++
+                return accepted
+            }
             val beforeCenter = funding.spent
             val pinWork = 1L + pins.size * 16L
             val checkedCenter = model != null && funding.availableWork > pinWork &&
@@ -298,7 +311,10 @@ internal class JointMixedResidual private constructor(
             var visited = 0
             var recourseWork = 0L
             var recourseBytes = 0L
+            var recourseAttempts = 0
             var proposalsWork = 0L
+            var scoredRows = 0L
+            var scoreSetupWork = 0L
             var witness: Sample? = null
             var checkedValue: BigFraction? = null
             var best = Long.MAX_VALUE
@@ -314,6 +330,7 @@ internal class JointMixedResidual private constructor(
             if (checkedCenter && model != null) {
                 val movable = (0 until columns).filter { pinBits and (1L shl it) == 0L }
                 var origin = LongArray(0)
+                var rowOrder = model.rows.indices.toList()
                 val flip = IntArray(4)
                 var target = cutoff
                 fun check(mask: Long, estimate: Long): Boolean {
@@ -323,9 +340,10 @@ internal class JointMixedResidual private constructor(
                     val bytes = 256L + 64L * (columns + model.reals)
                     if (stop() || funding.availableWork <= price || !funding.reserveAllocation(bytes)) return false
                     funding.charge(price)
+                    recourseAttempts++
                     val (sample, value) = model.witness(bits xor mask)
                     check(value == BigFraction.ofLong(estimate))
-                    val accepted = value < target && verifies(sample, value)
+                    val accepted = value < target && verifies(sample, value) && !stop()
                     recourseWork += funding.spent - before
                     recourseBytes += funding.allocated - beforeBytes
                     val ids = (0 until columns).filter { mask and (1L shl it) != 0L }
@@ -347,20 +365,27 @@ internal class JointMixedResidual private constructor(
                         }
                         return true
                     }
-                    val cost = 1L + model.rows.size.toLong() * (2L + 2L * radius)
+                    val rowCost = 2L + 2L * radius
+                    val cost = 1L + model.rows.size.toLong() * rowCost
                     if (funding.availableWork <= cost) return false
-                    funding.charge(cost)
-                    proposalsWork += cost
                     visited++
                     var value = 0L
-                    for ((i, row) in model.rows.withIndex()) {
+                    var evaluated = 0L
+                    for (i in rowOrder) {
+                        val row = model.rows[i]
                         var residual = origin[i]
                         for (position in 0 until radius) {
                             val id = flip[position]
                             if (bits and (1L shl id) != 0L) residual += row.weights[id] else residual -= row.weights[id]
                         }
                         value = maxOf(value, abs(residual))
+                        evaluated++
+                        if (shortCircuit && value >= cutoffLong) break
                     }
+                    val paid = 1L + evaluated * rowCost
+                    funding.charge(paid)
+                    proposalsWork += paid
+                    scoredRows += evaluated
                     if (value < best) {
                         best = value
                         bestFlip = mask
@@ -394,9 +419,19 @@ internal class JointMixedResidual private constructor(
                     }
                     frontierWork = funding.spent - before - recourseWork
                 } else if (chainWider == null) {
-                    origin = model.residuals(bits)
-                    complete = (1..4).all { enumerate(0, 0, it, 0L) }
-                    if (ranked && bestFlip != 0L && best < cutoffLong) check(bestFlip, best)
+                    val setup = 1L + model.rows.size.toLong() * (2L + columns) +
+                        if (shortCircuit) model.rows.size.toLong() * model.rows.size else 0L
+                    if (receiverNs == null || (!stop() && funding.availableWork > setup &&
+                            funding.reserveAllocation(64L + 32L * model.rows.size))) {
+                        if (receiverNs != null) {
+                            scoreSetupWork = setup
+                            funding.charge(setup)
+                        }
+                        origin = model.residuals(bits)
+                        if (shortCircuit) rowOrder = rowOrder.sortedByDescending { abs(origin[it]) }
+                        complete = (1..4).all { enumerate(0, 0, it, 0L) }
+                        if (ranked && bestFlip != 0L && best < cutoffLong) check(bestFlip, best)
+                    }
                 } else {
                     require(ranked)
                     chainStop = "step-limit"
@@ -452,6 +487,13 @@ internal class JointMixedResidual private constructor(
                 "operationLimit" to operations.toString(), "wallLimitNs" to wallNs.toString(), "lpOperations" to "0",
                 "projectionWork" to projectionWork.toString(), "centerCheckWork" to centerWork.toString(),
                 "proposalWork" to proposalsWork.toString(), "recourseWork" to recourseWork.toString(),
+                "recourseAttempts" to recourseAttempts.toString(), "scoredRows" to scoredRows.toString(),
+                "originalAttempts" to originalAttempts.toString(), "originalAccepts" to originalAccepts.toString(),
+                "originalWork" to originalWork.toString(),
+                "scoreSetupWork" to scoreSetupWork.toString(),
+                "projectionNs" to projectionNs.toString(), "receiverLimitNs" to (receiverNs?.toString() ?: "none"),
+                "receiverElapsedNs" to (receiving?.elapsedNow()?.inWholeNanoseconds?.toString() ?: "none"),
+                "receiverExpired" to (receiver?.invoke() == true).toString(),
                 "recourseAllocation" to recourseBytes.toString(), "totalWork" to funding.spent.toString(),
                 "totalAllocation" to funding.allocated.toString(), "visited" to visited.toString(),
                 "exhaustiveRadiusFour" to complete.toString(), "wallExpired" to wall().toString(),

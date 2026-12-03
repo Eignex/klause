@@ -111,7 +111,7 @@ internal object FinitePortfolioLpCapture {
                 "portfolio-policy", "portfolio-progress", "capture-mode", "inspect-rays",
                 "source-refutation-center-step", "capture-root-points", "lp-ceiling", "automatic-sparse",
                 "source-archive-sha256", "frozen-opening", "frozen-opening-sha256", "mixed-chain", "mixed-frontier",
-                "mixed-frontier-recenter")
+                "mixed-frontier-recenter", "mixed-receiver-probe")
         })
         val mode = options["capture-mode"] ?: "portfolio"
         require(mode in setOf("portfolio", "joint-before", "joint-ordinary", "joint-handoff", "joint-ranked"))
@@ -423,7 +423,8 @@ internal object FinitePortfolioLpCapture {
                         if (frozen == null) rankedOpening?.let { replayRankedOpening(it, out, sourceHash, seed) }
                         else replayMixedOpening(requireNotNull(mixedReplaySource) { "mixed replay source unavailable" },
                             out, sourceHash, seed, frozen, options["mixed-chain"] == "true",
-                            options["mixed-frontier"] == "true", options["mixed-frontier-recenter"] == "true")
+                            options["mixed-frontier"] == "true", options["mixed-frontier-recenter"] == "true",
+                            options["mixed-receiver-probe"] == "true")
                         val finite = (result as? SourceExecutionResult.Finite)?.result?.outcome
                             as? FiniteSolveOutcome.Completed
                         val rootLibraryFailures = finite?.stats?.lp?.phases
@@ -597,7 +598,7 @@ internal object FinitePortfolioLpCapture {
 
     private fun replayMixedOpening(
         opening: Any, out: File, sourceHash: String, seed: Long, text: String, chain: Boolean, frontier: Boolean,
-        recenter: Boolean,
+        recenter: Boolean, receiver: Boolean,
     ) {
         val source = get(opening, "Source") as SourceProofContext
         val system = NumericalFrontierSnapshot.system(source).toString()
@@ -642,21 +643,26 @@ internal object FinitePortfolioLpCapture {
         val allocation = field("remainingAllocation").toLong()
         val operations = field("remainingOperations").toInt()
         val wallNs = minOf(1_000_000_000L, field("ownerRemainingNs").toLong())
-        val arms = if (recenter) listOf("residual-frontier" to true, "recentered-frontier" to true)
+        val arms = if (receiver) listOf("score-all-95" to false, "reject-row-95" to false,
+            "score-all-18" to false, "reject-row-18" to false)
+        else if (recenter) listOf("residual-frontier" to true, "recentered-frontier" to true)
         else if (frontier) listOf("widened-chain" to true, "residual-frontier" to true)
         else if (chain) listOf("pair-chain" to false, "widened-chain" to true)
         else listOf("distance-first" to false, "residual-ranked" to true)
         out.resolve("mixed-replay.jsonl").bufferedWriter().use { rows ->
-            for ((name, wider) in arms) {
+            val passes = if (receiver) listOf(arms, listOf(arms[1], arms[0], arms[3], arms[2])) else listOf(arms)
+            for ((repetition, order) in passes.withIndex()) for ((name, wider) in order) {
+                val receiverNs = if (receiver) name.substringAfterLast('-').toLong() * 1_000_000L else null
                 val replay = requireNotNull(call(opening, "replayMixed", center, pins, cutoff, work, allocation,
                     operations, wallNs, chain || frontier || recenter || wider, wider.takeIf { chain || frontier },
                     when (name) {
                         "residual-frontier" -> 1
                         "recentered-frontier" -> 2
                         else -> 0
-                    }))
+                    }, receiverNs, receiver && name.startsWith("reject-row-")))
                 rows.appendLine(buildJsonObject {
                     put("arm", name)
+                    if (receiver) put("repetition", repetition)
                     put("openingSha256", hash)
                     put("stats", NumericalResidualProfile.json(get(replay, "Stats")))
                     put("poses", NumericalResidualProfile.json(get(replay, "Outcomes")))
