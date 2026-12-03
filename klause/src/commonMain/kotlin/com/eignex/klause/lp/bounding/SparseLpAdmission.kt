@@ -122,7 +122,7 @@ internal class SparseSourceRowOverlap(private val rowCount: Int) {
         val nonzeros = sourceRowNonzeros(factor).toLong()
         excess += nonzeros * (nonzeros - ROW_EXCESS_AXIS)
         // Even a row at the minimum of the excess quadratic cannot offset more than this.
-        if (excess > MAX_SOURCE_ROW_OFFSET * (rowCount - inspectedRows)) supported = false
+        if (inspectedRows == rowCount && excess > MAX_SOURCE_ROW_OFFSET * (rowCount - inspectedRows)) supported = false
     }
 }
 
