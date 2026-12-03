@@ -8,6 +8,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSession
 import com.eignex.klause.localsearch.RepairEndpoint
 import com.eignex.klause.localsearch.RepairTrace
+import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.IncumbentBootstrapSearch
@@ -86,6 +87,7 @@ internal class Alns(
     // to LocalSearchParams.pooledIncumbents.
     val pooledIncumbents: IncumbentExchange<Sample, Double>? = null,
     private val literalSweep: DefinitionalSweep? = null,
+    private val connectedRepairLp: LpConfig? = null,
 ) : ResumableOptimizer<LocalSearchParams> {
 
     init {
@@ -229,6 +231,12 @@ internal class Alns(
         private var incumbentObj = bestObj
         private val acceptancePolicy = acceptanceFor?.invoke(bestObj) ?: acceptance
         private var repairSearch: RepairSearch? = null
+        private var connectedWorkRemainder = 0L
+        private val connected = connectedRepairLp?.let { lp ->
+            val solver = backtrack as? BacktrackSolver ?: return@let null
+            val params = backtrackParams ?: return@let null
+            ConnectedDiffnRepair(solver, objective, params, lp)
+        }
         private var tracedRepair: RepairTrace.Attempt? = null
         private var repairOpened = false
         private var closed = false
@@ -263,9 +271,14 @@ internal class Alns(
         fun advance(
             params: LocalSearchParams,
             onIncumbent: ((MinimizeResult.BestFound) -> Unit)? = null,
+            sliceWork: Long = -1L,
+            instructionsPerWork: Double = LS_INSTRUCTIONS_PER_WORK,
         ): MinimizeResult.BestFound {
             check(!closed) { "the ALNS neighborhood search is closed" }
             currentCancellation = params.cancellation
+            val instructionBudget = params.maxInstructions
+            val connectedInstructions = advanceConnected(params, onIncumbent, sliceWork, instructionsPerWork)
+            if (instructionBudget != null && connectedInstructions >= instructionBudget) return result()
             var initializationInterrupted = false
             if (!repairOpened && !params.cancellation()) {
                 val started = TimeSource.Monotonic.markNow()
@@ -285,8 +298,7 @@ internal class Alns(
                 }
             }
             if (initializationInterrupted) return result()
-            val instructionBudget = params.maxInstructions
-            var instructionsUsed = 0L
+            var instructionsUsed = connectedInstructions
             val nodeBudget = params.nodeBudget
 
             while (iter < maxIterations && (instructionBudget == null || instructionsUsed < instructionBudget)) {
@@ -411,6 +423,38 @@ internal class Alns(
             return result()
         }
 
+        private fun advanceConnected(
+            params: LocalSearchParams,
+            onIncumbent: ((MinimizeResult.BestFound) -> Unit)?,
+            sliceWork: Long,
+            instructionsPerWork: Double,
+        ): Long {
+            val repair = connected ?: return 0L
+            val instructions = params.maxInstructions?.takeUnless { it == Long.MAX_VALUE } ?: CONNECTED_INSTRUCTIONS
+            val slice = minOf((instructions / instructionsPerWork).toLong(),
+                if (sliceWork < 0L) Long.MAX_VALUE else sliceWork)
+            if (slice == 0L || params.cancellation() || params.nodeBudget?.allowance?.movesLeft() == 0L) return 0L
+            val fractional = slice % CONNECTED_SHARE + connectedWorkRemainder
+            val work = slice / CONNECTED_SHARE + fractional / CONNECTED_SHARE
+            connectedWorkRemainder = fractional % CONNECTED_SHARE
+            if (work == 0L) return 0L
+            pooled.acquire(bestSample, params.cancellation)?.let { sample ->
+                if (adopt(sample, publish = false)) onIncumbent?.invoke(result())
+            }
+            val started = TimeSource.Monotonic.markNow()
+            val step = repair.advance(bestSample, params.assumptions,
+                params.cancellation.shorten(1.0 / CONNECTED_SHARE), work)
+            telemetry.repairNanos += started.elapsedNow().inWholeNanoseconds
+            telemetry.repairCpNodes += step.nodes
+            if (params.cancellation.workScheduled()) telemetry.repairDebt = repair.debt
+            val charged = ceil(step.work * instructionsPerWork).toLong().coerceAtMost(instructions)
+            telemetry.outerAllowance += charged
+            if (step.sample != null && adopt(step.sample)) {
+                onIncumbent?.invoke(result())
+            }
+            return charged
+        }
+
         fun result() = MinimizeResult.BestFound(
             sample = bestSample,
             objective = bestObj,
@@ -424,7 +468,7 @@ internal class Alns(
             closed = true
             repairTrace?.finish(tracedRepair, RepairEndpoint.Censored)
             tracedRepair = null
-            repairSearch?.close()
+            closeSearches(listOf(repairSearch, connected))
         }
     }
 
@@ -477,6 +521,7 @@ internal class Alns(
 
         override var chargedInstructions = 0L
             private set
+        override val auxiliaryWork: Long get() = telemetry.repairDebt
 
         override val isDone: Boolean get() = verdict != null
         override val bootstrapPending: Boolean get() = neighborhood == null && !closed
@@ -508,6 +553,17 @@ internal class Alns(
             global: ExecutionControl,
             sliceMillis: Long,
             sliceInstructions: Long,
+            onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ): MinimizeResult? = runScheduledSlice(
+            global, sliceMillis, sliceInstructions, -1L, LS_INSTRUCTIONS_PER_WORK, onIncumbent,
+        )
+
+        override fun runScheduledSlice(
+            global: ExecutionControl,
+            sliceMillis: Long,
+            sliceInstructions: Long,
+            sliceWork: Long,
+            instructionsPerWork: Double,
             onIncumbent: (MinimizeResult.WithSample) -> Unit,
         ): MinimizeResult? {
             verdict?.let { return it }
@@ -543,7 +599,7 @@ internal class Alns(
                 } ?: Long.MAX_VALUE
                 search.advance(
                     params.copy(cancellation = token, maxInstructions = minOf(sliceInstructions, remaining)),
-                    { onIncumbent(it.copy(stats = stats)) },
+                    { onIncumbent(it.copy(stats = stats)) }, sliceWork, instructionsPerWork,
                 )
                 return if (search.finished(params)) finish(search.result()) else null
             } catch (failure: Throwable) {
@@ -675,25 +731,6 @@ internal class Alns(
             closeSearches(bootstrap) { observeBootstrapWork(bootstrap[0], bootstrap[1]) }
         }
 
-        private fun closeSearches(searches: List<AutoCloseable?>, afterClose: () -> Unit = {}) {
-            var failure: Throwable? = null
-            for (search in searches) {
-                try {
-                    search?.close()
-                } catch (closeFailure: Throwable) {
-                    val primary = failure
-                    if (primary == null) failure = closeFailure else primary.addSuppressed(closeFailure)
-                }
-            }
-            try {
-                afterClose()
-            } catch (observationFailure: Throwable) {
-                val primary = failure
-                if (primary == null) failure = observationFailure else primary.addSuppressed(observationFailure)
-            }
-            failure?.let { throw it }
-        }
-
         override fun close() {
             if (closed) return
             closed = true
@@ -706,6 +743,26 @@ internal class Alns(
                 activeSearch = false
             }
         }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // keep the primary error while releasing every retained search
+    private fun closeSearches(searches: List<AutoCloseable?>, afterClose: () -> Unit = {}) {
+        var failure: Throwable? = null
+        for (search in searches) {
+            try {
+                search?.close()
+            } catch (closeFailure: Throwable) {
+                val primary = failure
+                if (primary == null) failure = closeFailure else primary.addSuppressed(closeFailure)
+            }
+        }
+        try {
+            afterClose()
+        } catch (observationFailure: Throwable) {
+            val primary = failure
+            if (primary == null) failure = observationFailure else primary.addSuppressed(observationFailure)
+        }
+        failure?.let { throw it }
     }
 
     private fun withTelemetry(result: MinimizeResult, telemetry: AlnsStats): MinimizeResult {
@@ -730,6 +787,7 @@ internal class Alns(
         var bootstrapCpMillis = 0L
         var bootstrapLsMillis = 0L
         var repairNanos = 0L
+        var repairDebt = 0L
 
         fun snapshot() = AlnsStats(
             bootstrapCpNodes, bootstrapLsMoves, repairCpNodes, repairLsMoves, outerAllowance,
@@ -742,5 +800,7 @@ internal class Alns(
 
         // Bounds the bootstrap on a deadline-free run, where `shorten` cannot bound by time.
         const val BOOTSTRAP_DECISIONS = 50_000L
+        const val CONNECTED_INSTRUCTIONS = 120_000L
+        const val CONNECTED_SHARE = 4L
     }
 }

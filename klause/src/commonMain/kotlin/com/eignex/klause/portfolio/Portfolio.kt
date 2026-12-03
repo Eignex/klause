@@ -897,6 +897,7 @@ class Portfolio(
         var initializationNanos = 0L
         var initializationWork = 0L
         var selectedPhase = PortfolioPhase.FEASIBILITY
+        var includesWorkRepayment = false
 
         fun verified(verdict: Verification<*, *>?) {
             if (verdict != null && verificationWork < Long.MAX_VALUE) verificationWork++
@@ -1504,7 +1505,7 @@ class Portfolio(
             val proofWork = workers[arm].auxiliaryProof && work > 0L
             if ((!proofStarted && claim.improved) || proofWork) siblingWork.fill(0L)
             if (proofWork) proofStarted = true
-            val searchCharge = if (work > 0L) work else claim.sliceWork
+            val searchCharge = if (work > 0L || claim.includesWorkRepayment) work else claim.sliceWork
             val checking = if (diagnostics != null) claim.verificationWork else 0L
             val charge = searchCharge + minOf(checking, Long.MAX_VALUE - searchCharge)
             armWork[arm] += charge
@@ -1738,7 +1739,8 @@ class Portfolio(
             instructions >= instructionsOf(claim) -> claim.sliceWork
             else -> minOf(spent, claim.sliceWork)
         }
-        return native + auxiliaryWork.coerceIn(0L, Long.MAX_VALUE - native)
+        claim.includesWorkRepayment = auxiliaryWork < 0L
+        return native + auxiliaryWork.coerceIn(-native, Long.MAX_VALUE - native)
     }
 
     // The time slice, or probeSliceMillis for a counted arm's probe, capped at remainingShare of the time the run has

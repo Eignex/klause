@@ -149,6 +149,8 @@ internal interface IncumbentBootstrapSearch : ResumableSearch {
 internal interface InstructionSlicedSearch : ResumableSearch {
     /** Cumulative scheduling instructions; LNS allowances can differ from observed inner-engine work. */
     val chargedInstructions: Long get() = stats.ls.moves.sum.toLong()
+
+    // Work outside the charged instructions. Its balance can fall when a later offer repays an earlier overrun.
     val auxiliaryWork: Long get() = 0L
 
     fun runScheduledSlice(
@@ -180,11 +182,12 @@ interface ResumableSolver<P : SolverParams> : Solver<P> {
 internal interface RepairSearch : AutoCloseable {
     val stats: SolveStats get() = SolveStats.EMPTY
     val work: Long get() = stats.search.nodes.sum.toLong()
+    fun prepare(cancellation: ExecutionControl, work: Long): Boolean = true
 
     fun begin(assumptions: Assumptions, decisionBudget: Long, cutoff: Double, cancellation: ExecutionControl)
 
     fun beginExact(assumptions: Assumptions, decisionBudget: Long, cutoff: BigFraction,
-        cancellation: ExecutionControl): Unit =
+        cancellation: ExecutionControl, work: Long = -1L): Boolean =
         throw UnsupportedOperationException("exact repair cutoffs are unavailable")
 
     fun runSlice(cancellation: ExecutionControl, millis: Long, work: Long): RepairSearchStep

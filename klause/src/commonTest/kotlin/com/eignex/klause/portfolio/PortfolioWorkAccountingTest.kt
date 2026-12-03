@@ -130,6 +130,44 @@ class PortfolioWorkAccountingTest {
     }
 
     @Test
+    fun `repaying an overrun should charge its work once across both offers`() {
+        for ((offer, overrun) in listOf(7L to 3L, 1L to 1L)) {
+            var slices = 0
+            val charges = ArrayList<Long>()
+            val handle = object : ResumableSearch by TrackingResumableSearch(null), InstructionSlicedSearch {
+                override var chargedInstructions = 0L
+                    private set
+                override var auxiliaryWork = 0L
+                    private set
+
+                override fun runInstructionSlice(
+                    global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
+                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
+                ): MinimizeResult? {
+                    chargedInstructions += sliceInstructions
+                    auxiliaryWork = if (++slices == 1) overrun else 0L
+                    return null
+                }
+            }
+            val arms = listOf(
+                PortfolioWorker.ofMinimize("lns", 0, countsInstructions = true, resumable = { handle }) { _, _, _, _ ->
+                    error("retained search required")
+                }.also { it.family = ArmFamily.Lns },
+            )
+
+            val diagnostics = PortfolioDiagnostics(100L) { event ->
+                if (event is PortfolioEvent.Charged) charges += event.charge
+            }
+            Portfolio(arms, fixedBandit(1, arm = 0), baseSliceWork = offer, maxSliceWork = offer,
+                lsInstructionsPerWork = 1.5, diagnostics = diagnostics).use {
+                it.minimize(ExecutionControl { slices >= 2 })
+            }
+
+            assertEquals(listOf(offer + overrun, offer - overrun), charges)
+        }
+    }
+
+    @Test
     fun `scheduled satisfaction should charge auxiliary work beyond its native instructions`() {
         var auxiliary = 0L
         val offers = ArrayList<Pair<Long, Long>>()

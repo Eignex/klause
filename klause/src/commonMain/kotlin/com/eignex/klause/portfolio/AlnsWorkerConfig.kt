@@ -3,12 +3,15 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.localsearch.AcceptanceCriterion
 import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.schedule.Geometric
+import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.propagation.BakedProblem
@@ -39,6 +42,7 @@ internal class AlnsWorkerConfig private constructor(
     private val sharingMemoryWork: Long = 32_768L,
     private val sharingMemoryScratch: Int = 4_096,
     private val sharingMemoryBytes: Long? = null,
+    private val connectedRepairLp: LpConfig? = null,
 ) :
     WorkerConfig {
     constructor(
@@ -51,30 +55,42 @@ internal class AlnsWorkerConfig private constructor(
         AlnsWorkerConfig(
             profile, nodeBudget, numericalCompletion, check,
             workScheduled, sharingMemory, sharingMemoryWork, sharingMemoryScratch, sharingMemoryBytes,
+            connectedRepairLp,
         )
 
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig =
         AlnsWorkerConfig(
             profile, budget, numericalCompletion, toleranceCheck,
             workScheduled, sharingMemory, sharingMemoryWork, sharingMemoryScratch, sharingMemoryBytes,
+            connectedRepairLp,
         )
 
     fun withNumericalCompletion(): AlnsWorkerConfig =
         AlnsWorkerConfig(
             profile, nodeBudget, true, toleranceCheck,
             workScheduled, sharingMemory, sharingMemoryWork, sharingMemoryScratch, sharingMemoryBytes,
+            connectedRepairLp,
         )
 
     fun withWorkScheduling(): AlnsWorkerConfig =
         AlnsWorkerConfig(
             profile, nodeBudget, numericalCompletion, toleranceCheck,
             true, sharingMemory, sharingMemoryWork, sharingMemoryScratch, sharingMemoryBytes,
+            connectedRepairLp,
         )
 
     fun withSharingMemory(enabled: Boolean, work: Long, scratch: Int, bytes: Long? = null): AlnsWorkerConfig =
         AlnsWorkerConfig(
             profile, nodeBudget, numericalCompletion, toleranceCheck,
             workScheduled, enabled, work, scratch, bytes,
+            connectedRepairLp,
+        )
+
+    fun withConnectedRepairLp(ceiling: LpConfig): AlnsWorkerConfig =
+        AlnsWorkerConfig(
+            profile, nodeBudget, numericalCompletion, toleranceCheck,
+            workScheduled, sharingMemory, sharingMemoryWork, sharingMemoryScratch, sharingMemoryBytes,
+            LpConfig.AUTO.cappedUnder(ceiling).takeIf { it.resolved(LpTechnique.BOUNDING) },
         )
 
     override val label: String get() = "alns-${profile.label}"
@@ -129,6 +145,9 @@ internal class AlnsWorkerConfig private constructor(
             pooledIncumbents = matchedPools?.solutions,
             acceptanceFor = acceptanceFactory(),
             literalSweep = definitionalSweep,
+            connectedRepairLp = connectedRepairLp?.takeIf {
+                objective != null && problem.numRealVars == 0 && problem.factors.any { it is Diffn && it.varSize }
+            },
             rng = Random(seed + index),
         )
         val params = LocalSearchParams(
