@@ -29,6 +29,8 @@ update. Caller-supplied maps and public views remain independent snapshots.
 An imported refutation can discharge an objective bound only within that compatible
 scope and after its contradiction is freshly checked. It supplies no witness or
 attainment; an optimum still needs both a source witness and complete bound coverage.
+An original refutation retained by the numerical frontier checks at the receiving
+coverage leaf's depth under its retained assumptions.
 A scoped rational bound import can prove a weaker objective bound in a stronger
 region. The verifier checks the direction, strictness and scope of each import.
 Consecutive uses of the same original proof can share its check within one

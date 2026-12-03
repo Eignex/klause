@@ -88,6 +88,7 @@ internal class FiniteExecutionRequest(
     val anchoredTour: PreparedAnchoredTour? = null,
     val sourceControls: SourceFiniteControls? = null,
     val numericalCompanionParams: TheoryParams? = null,
+    val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
     val objectiveCoordinates: ObjectiveCoordinateView? = null,
     val onPortfolioLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
     val onPortfolioGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
@@ -630,7 +631,9 @@ private fun executePortfolio(
         onJointRepair = request.onPortfolioJointRepair,
         onSession = request.onPortfolioSession,
         onRootPoint = request.onPortfolioRootPoint,
-        numericalCompanions = request.numericalCompanionParams,
+        numericalCompanions = request.numericalCompanionParams?.let {
+            FiniteNumericalOptions(it, request.frontierProofLearning)
+        },
         sourceHints = request.sourceInvocation?.let { invocation ->
             { strategies ->
                 invocation.heuristicHints(
