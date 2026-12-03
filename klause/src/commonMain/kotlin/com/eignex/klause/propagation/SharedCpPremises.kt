@@ -138,9 +138,13 @@ private fun PropagationState.sharedPremise(
         if (runCancelled) return SearchAtomPremise.Unavailable
         if (antecedents == null) {
             // Inherited integer proofs can contain Unavailable below a conjunction.
-            val premise = sharedIntegerLeaf(atom, Lit.isPositive(literal), context, sourceIntId)
+            var directlyNamed = false
+            val premise = sharedIntegerLeaf(atom, Lit.isPositive(literal), context, sourceIntId) {
+                directlyNamed = true
+            }
             if (premise === SearchAtomPremise.Unavailable) return premise
-            remember(literal, premise, memo != null && namedIntegerLeaf(premise, context))
+            val reusable = memo != null && if (directlyNamed) !runCancelled else namedIntegerLeaf(premise, context)
+            remember(literal, premise, reusable)
             continue
         }
         val active = visiting ?: IntHashSet().also { visiting = it }
@@ -197,11 +201,12 @@ private fun PropagationState.namedIntegerLeaf(premise: SearchAtomPremise, contex
     return true
 }
 
-private fun PropagationState.sharedIntegerLeaf(
+private inline fun PropagationState.sharedIntegerLeaf(
     atom: Int,
     positive: Boolean,
     context: SearchContext,
     sourceIntId: (Int) -> Int,
+    onAllNamesActive: () -> Unit,
 ): SearchAtomPremise {
     val variable = sourceIntId(atoms.intVar[atom])
     val threshold = atoms.threshold[atom]
@@ -228,17 +233,23 @@ private fun PropagationState.sharedIntegerLeaf(
             return SearchAtomPremise.Unavailable
         }
     }
+    var named = 0
     val premises = decisions.map { decision ->
-        val premise = context.sharedIntegerPremise(decision)
+        val premise = context.sharedIntegerPremise(decision) { named++ }
         if (premise === SearchAtomPremise.Unavailable) return premise
         premise
     }
+    if (named == premises.size) onAllNamesActive()
     return SearchAtomPremise.All(premises)
 }
 
-private fun SearchContext.sharedIntegerPremise(decision: SearchDecision): SearchAtomPremise {
+private inline fun SearchContext.sharedIntegerPremise(
+    decision: SearchDecision,
+    onActiveName: () -> Unit = {},
+): SearchAtomPremise {
     val literal = atomLiteral(decision)
     if (literal != null && boolValue(literal ushr 1) == Lit.isPositive(literal)) {
+        onActiveName()
         return SearchAtomPremise.Asserted(decision)
     }
     return when (decision) {
