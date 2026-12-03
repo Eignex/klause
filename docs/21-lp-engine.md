@@ -311,6 +311,10 @@ objective coefficients against the combined scale before pricing the child box.
 The reduced-cost dot product factors its coefficient and multiplier scales.
 Columns use checked wide integers when the factored operands fit in signed machine
 words. Wider operands or overflow use arbitrary precision for that column.
+A paid child bound can retain its checked multipliers under the probe allowance.
+A receiving query checks the exact LP and objective before offering those
+multipliers to its original-source proof check. A declined import leaves the
+ordinary certification path available.
 
 ### Safe objective bounds
 

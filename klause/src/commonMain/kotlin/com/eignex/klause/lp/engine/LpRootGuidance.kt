@@ -30,6 +30,7 @@ internal fun LpScopedSolver.advanceRootGuidance(
     cancellation: ExecutionControl = ExecutionControl.Never,
     observer: LpCertificationObserver? = null,
     policy: LpCertificationPolicy = proofPolicy,
+    paidBound: (() -> CertifiedLpBound?)? = null,
 ): LpRootGuidance {
     val token = cancellation or cancellationToken
     val attempt = advanceFloat(quantum, allowance, token, retainFundingStop = true)
@@ -54,6 +55,13 @@ internal fun LpScopedSolver.advanceRootGuidance(
             else LpRootGuidancePhase.FLOAT, floatPaused && !floatFundingStopped, lastFloatTermination)
     }
     val point = result.primal.takeIf { it.size == state.model.n && it.all(Double::isFinite) }
+    val retained = paidBound?.invoke()
+    if (retained != null && !token()) {
+        return LpRootGuidance(point, retained,
+            if (result.optimal) LpRootGuidancePhase.COMPLETE else LpRootGuidancePhase.FLOAT, false,
+            lastFloatTermination, maxLuFill = result.luMaxFill, maxLuDensity = result.luMaxDensity,
+            optimalCandidate = result.optimal)
+    }
     val checked = certifyLpBoundOnly(
         requireNotNull(state.ownerWorkingModel()), result.duals, certificateLimits, token, observer, policy,
         basis = result.basis,

@@ -6,6 +6,7 @@ import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpDecline
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
+import com.eignex.klause.lp.engine.CertifiedLpBound
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpModel
@@ -169,6 +170,7 @@ internal class LinearAuthoritySession(
         cancellation: ExecutionControl,
         policy: SparseSourceLpPolicy,
         observer: LpCertificationObserver,
+        paidBound: ((ExactLpModel, SparseSourceLp, ExecutionControl) -> CertifiedLpBound?)? = null,
         consume: (LpRootGuidance, SparseSourceLp, ExecutionControl) -> T?,
     ): T? {
         callerAllocationDeclined = false
@@ -244,8 +246,9 @@ internal class LinearAuthoritySession(
             if (quantum <= 0L) return@resumeSparse null
             val preparation = current.metrics.preparationWork
             try {
+                val paid = paidBound?.let { offer -> { offer(current.state.model, prepared, token) } }
                 val guidance = current.advanceRootGuidance(quantum, profile,
-                    policy.certificate, token, observer)
+                    policy.certificate, token, observer, paidBound = paid)
                     .also {
                         val work = it.certificateMetrics?.work ?: 0L
                         if (it.termination == LpFloatTermination.INFEASIBLE_CANDIDATE) {

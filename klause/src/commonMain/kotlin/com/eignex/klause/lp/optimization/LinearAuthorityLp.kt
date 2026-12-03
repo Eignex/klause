@@ -1,9 +1,11 @@
 package com.eignex.klause.lp.optimization
 
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
 import com.eignex.klause.lp.admittedSourcePoint
+import com.eignex.klause.lp.engine.CertifiedLpBound
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -19,6 +21,7 @@ import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpPaidBranchBound
 import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpProbeBranch
 import com.eignex.klause.lp.engine.LpProbeMetrics
@@ -203,6 +206,8 @@ internal class LinearAuthorityLp(
         cancellation: ExecutionControl,
         inactive: Set<Int>,
         unconditionalRows: Boolean,
+        paid: LpPaidBranchBound? = null,
+        checkPaid: ((BigFraction, List<BigFraction>) -> Boolean)? = null,
     ): LinearAuthorityLpGuidance? {
         val retained = session ?: LinearAuthoritySession(budget, onCutMetric).also { session = it }
         if (cancellation()) {
@@ -224,10 +229,17 @@ internal class LinearAuthorityLp(
         }
         var phase: String? = null
         var workingRows = packed.rows.size
+        var sourceAlreadyChecked = false
         val policy = if (unconditionalRows) guidancePolicy else
             guidancePolicy.copy(rowPolicy = SparseSourceLpRowPolicy.IDENTITY)
+        val offered: ((ExactLpModel, SparseSourceLp, ExecutionControl) -> CertifiedLpBound?)? =
+            if (paid == null || checkPaid == null) null else { model, prepared, token ->
+                val bound = reusePaidBound(paid, model, prepared, packed, costs, token, checkPaid)
+                sourceAlreadyChecked = bound != null
+                bound
+            }
         return retained.advance(
-            packed, costs, constant, scope, cancellation, policy, observer,
+            packed, costs, constant, scope, cancellation, policy, observer, paidBound = offered,
         ) guideResult@{ guide, prepared, token ->
             guide.maxLuFill?.let {
                 onCutMetric("QueryFillSamples", 1L)
@@ -236,7 +248,7 @@ internal class LinearAuthorityLp(
             phase = guide.phase.name
             workingRows = prepared.emittedRowCount
             val bound = guide.bound?.takeIf { listOf(it.value).admittedSourcePoint() }
-            val weights = bound?.dualMultipliers?.map { it.negated() }
+            val weights = bound?.takeUnless { sourceAlreadyChecked }?.dualMultipliers?.map { it.negated() }
                 ?.let { prepared.sourceRowWeights(it, token) }
                 ?.let { packed.lift(it, costs.map { cost -> cost.negated() }, token) }
             val conflict = guide.conflict
@@ -260,6 +272,38 @@ internal class LinearAuthorityLp(
             onShape(LinearAuthorityLpShape(rows.size, workingRows, costs.size, it != null,
                 sparse = true, phase = phase))
         }
+    }
+
+    private fun reusePaidBound(
+        paid: LpPaidBranchBound,
+        current: ExactLpModel,
+        prepared: SparseSourceLp,
+        packed: LinearAuthorityModel,
+        costs: List<BigFraction>,
+        token: ExecutionControl,
+        check: (BigFraction, List<BigFraction>) -> Boolean,
+    ): CertifiedLpBound? {
+        val funding = budget.funding ?: return null
+        if (!paid.match(current, token) { work ->
+            if (work >= funding.availableWork) false else {
+                budget.observe(preparation = work)
+                true
+            }
+        }) {
+            onCutMetric("PaidChildModelDeclined", 1L)
+            return null
+        }
+        val bound = paid.bound
+        val bytes = 192L + 64L * (prepared.emittedRowCount.toLong() + costs.size)
+        if (bytes > funding.remainingAllocation || token() || funding.paused) return null
+        funding.charge(0L, bytes)
+        if (!listOf(bound.value).admittedSourcePoint()) return null
+        val weights = bound.dualMultipliers?.map { it.negated() }
+            ?.let { prepared.sourceRowWeights(it, token) }
+            ?.let { packed.lift(it, costs.map { cost -> cost.negated() }, token) } ?: return null
+        if (!check(bound.value, weights) || token()) return null
+        onCutMetric("PaidChildBoundConsumed", 1L)
+        return bound
     }
 
     override fun close() {

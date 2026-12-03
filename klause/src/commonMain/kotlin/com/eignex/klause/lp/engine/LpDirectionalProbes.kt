@@ -12,6 +12,19 @@ internal data class LpDirectionalGain(val down: Double, val up: Double)
 
 internal data class LpProbeBranch(val column: Int, val split: Long, val upper: Boolean)
 
+internal class LpPaidBranchBound(
+    val branch: LpProbeBranch,
+    private val source: ExactLpModel,
+    val bound: CertifiedLpBound,
+) {
+    fun match(current: ExactLpModel, stop: ExecutionControl, pay: (Long) -> Boolean): Boolean {
+        if (source.n != current.n || source.m != current.m || stop()) return false
+        val work = source.numVars.toLong() * 4L + source.m * 2L +
+            (0 until source.n).sumOf { source.columnEntries(it).size.toLong() }
+        return pay(work) && current.sameAuthority(source) && !stop()
+    }
+}
+
 internal class LpProbeGainSample(val candidate: Int, val gain: LpDirectionalGain, val checked: Boolean)
 
 internal class LpProbeFirstChild(val candidate: Int, val upper: Boolean, val gain: Double)
@@ -104,6 +117,7 @@ internal class LpProbeCheckpointReceipt(
     val basisWork: Long = 0L,
     val reconstruction: ReconstructionMetrics? = null,
     val checkedMinimizingBound: BigFraction? = null,
+    val portableBound: LpPaidBranchBound? = null,
 )
 
 internal data class LpProbeMetrics(
@@ -353,6 +367,8 @@ internal class LpDirectionalProbes(
             budget.prepareMetered(projection.work, projection.allocation)
         }
         child ?: return budget.stop(LpProbeDecline.CHILD)
+        val provedBranch = if (checkedReference == null) null else
+            LpProbeBranch(column, if (upper) endpoint else endpoint - 1L, upper)
         val reusable = sourceView != null
         val existing = budget.owner
         val matrixEntries = (child.doubleView?.colPtr ?: child.csc.colPtr)[child.n].toLong() + child.m
@@ -437,7 +453,8 @@ internal class LpDirectionalProbes(
                 if (result?.optimal != true && checkpointReference != null && !token()) {
                     val duals = solver.takeProbeCheckpoint(child)
                     if (duals != null) {
-                        return checkedCheckpointGain(child, duals, checkpointReference, checkedReference, budget, token)
+                        return checkedCheckpointGain(child, duals, checkpointReference, checkedReference, budget, token,
+                            provedBranch = provedBranch)
                     }
                 }
                 if (result == null || !result.optimal || token()) {
@@ -451,7 +468,7 @@ internal class LpDirectionalProbes(
                 if (checkedReference != null) {
                     if (result.exactState !== child.exactState) return budget.stop(LpProbeDecline.CHILD)
                     return checkedCheckpointGain(child, result.duals, checkNotNull(parentObjective), checkedReference,
-                        budget, token, basis = result.basis)
+                        budget, token, basis = result.basis, provedBranch = provedBranch)
                 }
                 val scan = solver.probeObjectiveReadWork()
                 if (scan > budget.remaining()) return budget.stop(LpProbeDecline.ALLOWANCE)
@@ -508,6 +525,7 @@ internal class LpDirectionalProbes(
         budget: ProbeSession,
         token: ExecutionControl,
         basis: Basis? = null,
+        provedBranch: LpProbeBranch? = null,
     ): Double? {
         val model = checkNotNull(child.exactState).model
         val objective = model.objective
@@ -541,9 +559,13 @@ internal class LpDirectionalProbes(
             return allowance.gain(objective, checked.value, checked.metrics, parentObjective, checkedReference, token)
                 .also {
                     val receipt = it.receipt
+                    val retained = if (provedBranch != null && it.gain != null) {
+                        allowance.retainCheckedBound(provedBranch, model, checked, token)
+                    } else null
                     budget.rationalCheckpoint = if (checkedReference == null) receipt else
                         LpProbeCheckpointReceipt(receipt.outcome, receipt.work, basisWork = receipt.basisWork,
-                            reconstruction = checked.metrics, checkedMinimizingBound = receipt.checkedMinimizingBound)
+                            reconstruction = checked.metrics, checkedMinimizingBound = receipt.checkedMinimizingBound,
+                            portableBound = retained)
                 }.gain
         }
         val gain = if (rationalFirst) rationalGain() ?: fixedGain() else fixedGain() ?: rationalGain()
@@ -574,6 +596,18 @@ internal class LpDirectionalProbes(
         }
 
         fun available(token: ExecutionControl): Boolean = limits.maxWork > 0L && limits.maxAllocation > 0L && !token()
+
+        fun retainCheckedBound(
+            branch: LpProbeBranch, source: ExactLpModel, checked: CheckedLpProbeBound, token: ExecutionControl,
+        ): LpPaidBranchBound? {
+            val value = checked.value ?: return null
+            val multipliers = checked.multipliers ?: return null
+            val work = 1L + multipliers.size
+            val bytes = 128L + 8L * multipliers.size
+            if (work > limits.maxWork || bytes > limits.maxAllocation || token()) return null
+            charge(work, bytes)
+            return LpPaidBranchBound(branch, source, CertifiedLpBound(value, dualMultipliers = multipliers))
+        }
 
         fun gain(
             objective: ExactLpObjective,

@@ -7,6 +7,7 @@ import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpDirectionalGain
+import com.eignex.klause.lp.engine.LpPaidBranchBound
 import com.eignex.klause.lp.engine.LpProbeBranch
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
@@ -19,6 +20,7 @@ import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -100,6 +102,7 @@ internal class LinearAuthority(
     private var capturedQuery: LinearAuthorityQuery? = null
     private var capturedTemplate: LinearAuthorityTemplate? = null
     private var pointListener: ((LinearAuthorityQuery, List<BigFraction>) -> Unit)? = null
+    private var paidChildBounds: MutableMap<SourceScope, LpPaidBranchBound>? = null
 
     fun directionalGains(
         source: SourceProofContext, cuts: Boolean, candidates: List<Pair<SourceCoordinate, BigFraction>>,
@@ -118,7 +121,31 @@ internal class LinearAuthority(
             splits[index] = split.toLongExact()
         }
         return lp.directionalGains(columns, splits, allowance, cancellation, roundoffUlps,
-            checkedReference?.let { it * prepared.sign }, observe)
+            checkedReference?.let { it * prepared.sign }) { metrics ->
+            observe(metrics)
+            metrics.rationalCheckpoint?.portableBound?.let { proof ->
+                val index = columns.indexOf(proof.branch.column)
+                if (index >= 0) rememberPaidBound(source.scope, candidates[index].first, proof, cancellation)
+            }
+        }
+    }
+
+    private fun rememberPaidBound(
+        opening: SourceScope, coordinate: SourceCoordinate, paid: LpPaidBranchBound, token: ExecutionControl,
+    ) {
+        val funding = budget.funding ?: return
+        val work = 8L + opening.condition.coordinateRestrictionCount
+        val bytes = 192L + 64L * work
+        if (work >= funding.availableWork || bytes >= funding.remainingAllocation || token()) return
+        budget.observe(preparation = work)
+        funding.charge(0L, bytes)
+        val branch = paid.branch
+        val floor = BigFraction.ofLong(branch.split)
+        val endpoint = if (branch.upper) floor else floor + BigFraction.ONE
+        val scope = opening.copy(condition = opening.condition.bound(coordinate, endpoint, branch.upper))
+        val retained = paidChildBounds ?: linkedMapOf<SourceScope, LpPaidBranchBound>().also { paidChildBounds = it }
+        if (retained.size == 4 && scope !in retained) retained.remove(retained.keys.first())
+        retained[scope] = paid
     }
 
     fun directionalGain(
@@ -182,6 +209,7 @@ internal class LinearAuthority(
     }
 
     override fun close() {
+        paidChildBounds = null
         replayCuts = null
         template = null
         query = null
@@ -721,12 +749,21 @@ internal class LinearAuthority(
                 if (weight.isZero) null
                 else SourceDerivation.Combination.Term(weight, cited[id].second)
             })
-        fun checked(claim: SourceClaim, proof: SourceDerivation): SourceEvidence? {
+        fun checked(
+            claim: SourceClaim, proof: SourceDerivation, token: ExecutionControl = cancellation,
+        ): SourceEvidence? {
             val evidence = SourceEvidence(source.scope, claim, proof)
             return evidence.takeIf {
-                SourceEvidenceVerifier(context).verify(it, cancellation) == SourceEvidenceCheck.Checked
+                SourceEvidenceVerifier(context).verify(it, token) == SourceEvidenceCheck.Checked
             }
         }
+        fun checkBound(
+            value: BigFraction, weights: List<BigFraction>, token: ExecutionControl = cancellation,
+        ): SourceEvidence? = checked(SourceClaim.Bound(value * sign), LinearPinnedObjective(derivation(weights)), token)
+            ?.also {
+                boundFamilies = supportedFamilies(weights)
+                observeCutConsumption(boundFamilies, "CHECKED_BOUND")
+            }
         fun refutation(result: LinearAuthorityLpResult): SourceEvidence? {
             if (result.result.verdict != LpVerdict.INFEASIBLE) return null
             result.conflictWeights?.let { weights ->
@@ -746,10 +783,28 @@ internal class LinearAuthority(
             }
         }
         val closureRows = prepared.closureRows
+        val paid = paidChildBounds?.takeIf { it.isNotEmpty() }?.get(source.scope)
+        var sourcePaidBound: SourceEvidence? = null
+        val checkPaid: ((BigFraction, List<BigFraction>) -> Boolean)? = paid?.let {
+            { value, weights ->
+                val funding = checkNotNull(budget.funding)
+                val bytes = 192L + 96L * weights.size
+                val limit = minOf(4096L, funding.availableWork / 8L)
+                if (bytes >= funding.remainingAllocation || limit <= 0L) false else {
+                    funding.charge(0L, bytes)
+                    var polls = 0L
+                    val token = ExecutionControl { cancellation() || ++polls > limit }
+                    sourcePaidBound = checkBound(value, weights, token)
+                    budget.observe(boundCertification = polls)
+                    sourcePaidBound != null
+                }
+            }
+        }
         val guide = if (guidance) lp.advance(closureRows, costs, constant, source.scope, cancellation, inactive,
-            prepared.unconditionalRows)
+            prepared.unconditionalRows, paid, checkPaid)
             ?: return LinearAuthorityResult(paused = budget.funding?.paused == true,
                 callerAllocationDeclined = lp.callerAllocationDeclined) else null
+        if (guide?.paused == false && paid != null) paidChildBounds?.remove(source.scope)
         guide?.let {
             observePrimal("PrimalGuidancePhase${it.phase?.name ?: "Unavailable"}")
             observePrimal("PrimalGuidanceTermination${it.termination?.name ?: "Unavailable"}")
@@ -807,15 +862,10 @@ internal class LinearAuthority(
         }?.let { point ->
             relaxedPoint = coordinates.indices.associate { coordinates[it] to point[it] }
         }
-        val bound = closure.lowerBound?.let { value ->
-            fun checkBound(weights: List<BigFraction>): SourceEvidence? =
-                checked(SourceClaim.Bound(value * sign), LinearPinnedObjective(derivation(weights)))?.also {
-                    boundFamilies = supportedFamilies(weights)
-                    observeCutConsumption(boundFamilies, "CHECKED_BOUND")
-                }
-            val retained = solved.boundWeights?.let(::checkBound)
+        val bound = sourcePaidBound.takeIf { paid?.bound === closure.bound } ?: closure.lowerBound?.let { value ->
+            val retained = solved.boundWeights?.let { checkBound(value, it) }
             if (retained != null || guidance) retained else
-                combination(costs.map { it.negated() }, constant - value, false)?.let(::checkBound)
+                combination(costs.map { it.negated() }, constant - value, false)?.let { checkBound(value, it) }
         }
         if (guide != null) {
             var point = guide.point

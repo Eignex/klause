@@ -6,12 +6,41 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ReconstructionAuthorityTest {
+    @Test
+    fun `a paid branch bound should require the same exact child box`() {
+        val source = assertNotNull(LpBuilder().apply {
+            addVar(0L, 7L, cost = 1L)
+        }.build(Sense.MINIMIZE).authoritativeModel())
+        val opening = LpExactState(source)
+        val child = assertNotNull(opening.probeBound(0, upper = true, endpoint = 4L, meter = LpProjectionMeter()))
+        val proof = LpPaidBranchBound(
+            LpProbeBranch(0, 4L, true), child.model, CertifiedLpBound(BigFraction.ZERO),
+        )
+
+        assertTrue(proof.match(child.model.copy(), ExecutionControl.Never) { true })
+        assertFalse(proof.match(opening.model, ExecutionControl.Never) { true })
+    }
+
+    @Test
+    fun `a checked paid dual should retain its accepted exact row weights`() {
+        val model = LpBuilder().apply {
+            addRealVar(0.0, 4.0)
+            addRealRow(intArrayOf(0), doubleArrayOf(-0.125), Relation.LE, 0.0)
+        }.build(Sense.MINIMIZE)
+
+        val checked = checkLpProbeBound(model, doubleArrayOf(-1.0), ReconstructionLimits(), ExecutionControl.Never,
+            basis = null, matrix = ProbeReconstructionMatrix())
+
+        assertEquals(listOf(BigFraction.MINUS_ONE), checked.multipliers)
+    }
+
     @Test
     fun `a paid dual should price a fractional residual at the selected upper bound`() {
         val model = LpBuilder().apply {

@@ -340,6 +340,8 @@ private class ReconstructionRun(
     var complementary = false
     var boundUsesBasis = false
         private set
+    var probeDual: List<BigFraction>? = null
+        private set
 
     fun point(candidate: List<BigFraction>, basis: Basis?) {
         meter.phase = ReconstructionPhase.POINT
@@ -408,6 +410,7 @@ private class ReconstructionRun(
                 bound = proof
                 dual = checked
                 boundUsesBasis = usesBasis
+                if (!retainSupport) probeDual = candidate
             }
         }
     }
@@ -754,6 +757,7 @@ private fun reconstructCandidates(
         meter.snapshot(decline),
         run?.pointRejection.takeIf { decline == ReconstructionDecline.CANDIDATE },
         boundUsesBasis = run?.boundUsesBasis == true,
+        probeDual = run?.probeDual,
     )
 }
 
@@ -1087,7 +1091,11 @@ internal fun certifyLpBoundOnly(
     return checked
 }
 
-internal class CheckedLpProbeBound(val value: BigFraction?, val metrics: ReconstructionMetrics)
+internal class CheckedLpProbeBound(
+    val value: BigFraction?,
+    val metrics: ReconstructionMetrics,
+    val multipliers: List<BigFraction>? = null,
+)
 
 internal fun checkLpProbeBound(
     model: LpModel,
@@ -1099,7 +1107,7 @@ internal fun checkLpProbeBound(
 ): CheckedLpProbeBound {
     val checked = certifyLpBoundOnlyWithin(model, duals, limits, cancellation, basis = basis,
         preferBasis = basis != null, probeMatrix = matrix)
-    return CheckedLpProbeBound(checked.bound?.value, checked.metrics)
+    return CheckedLpProbeBound(checked.bound?.value, checked.metrics, checked.probeDual)
 }
 
 private fun certifyLpBoundOnlyWithin(
@@ -1139,5 +1147,6 @@ private fun certifyLpBoundOnlyWithin(
     }
     timer.finish(metrics.decline?.name ?: if (accepted != null) "BOUND" else "REFUSED", metrics.work)
     return ReconstructedCertificate(null, accepted, null, null, false, false, metrics,
-        boundUsesBasis = accepted != null && checked.boundUsesBasis)
+        boundUsesBasis = accepted != null && checked.boundUsesBasis,
+        probeDual = checked.probeDual.takeIf { accepted != null })
 }

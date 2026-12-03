@@ -109,6 +109,7 @@ internal class ReconstructedCertificate(
     val metrics: ReconstructionMetrics,
     val pointRejection: LpPointRejection? = null,
     val boundUsesBasis: Boolean = false,
+    val probeDual: List<BigFraction>? = null,
 )
 
 internal class ReconstructionOverflow : RuntimeException()
