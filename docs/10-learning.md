@@ -360,7 +360,8 @@ kinds or unnameable atoms withhold a complete-incidence claim.
 `integerRowLearning` is independent of pseudo-Boolean learning. The curated single-core
 backtrack-only (`cp`) optimization portfolio enables it on `satOptimized`, `selector-switch` and
 `lp-default` for finite integer models whose sources have only mandatory linear
-rows and integer columns. An explicit integer-learning control, recipe pool, arm
+rows and integer columns. The `selector-switch` worker performs integer analysis
+and attaches the clausal fallback. An explicit integer-learning control, recipe pool, arm
 count or source search annotation uses the configured learning mode.
 
 Mandatory finite `Linear` inequalities and the explaining half of equalities provide integer
