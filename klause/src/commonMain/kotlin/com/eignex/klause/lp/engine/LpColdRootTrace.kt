@@ -19,6 +19,7 @@ internal class LpColdRootTrace {
     private val nanos = LongArray(LpColdRootStage.entries.size)
     var basis: Basis? = null
     var floatingPoint: DoubleArray? = null
+    var reseated = false
 
     fun record(stage: LpColdRootStage, elapsed: Long) {
         nanos[stage.ordinal] += elapsed
@@ -32,7 +33,7 @@ internal class LpColdRootTrace {
         val exact = point?.joinToString(",") { "${it.num}/${it.den}" } ?: "-"
         val suggestions = hints?.joinToString(",") ?: "-"
         println("COLD_ROOT_TRACE ns=$clocks headings=$headings seats=$seats floating=$doubles " +
-            "exact=$exact hints=$suggestions used=$used")
+            "exact=$exact hints=$suggestions used=$used reseated=$reseated")
     }
 }
 

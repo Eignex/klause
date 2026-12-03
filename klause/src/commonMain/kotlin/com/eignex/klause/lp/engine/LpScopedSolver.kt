@@ -337,8 +337,33 @@ internal class LpScopedSolver(
             basisLimits = context.basisLimits,
         ) }
         if (token()) return null
+        if (coldRootTrace != null && certified.exactPrimal != null) {
+            attempt.second?.basis?.let { basis -> reseatObservedRoot(basis, token, coldRootTrace) }
+            if (token()) return null
+        }
         lastResult = certified
         return certified
+    }
+
+    private fun reseatObservedRoot(basis: Basis, token: ExecutionControl, trace: LpColdRootTrace) {
+        val previous = solver ?: return
+        if (closed || token() || state.depth != 0 || componentSplit || preparationRestricted ||
+            workLimit > 0L || iterationLimit > 0
+        ) return
+        val warmOwner = trace.measure(LpColdRootStage.FULL_WARM_PREPARATION) {
+            prepared(state, token, warm = basis, allowComponents = false)
+        } ?: return
+        val (replacement, expanded) = warmOwner
+        if (token() || !expanded.basicVars.contentEquals(basis.basicVars) ||
+            !expanded.status.contentEquals(basis.status)
+        ) {
+            closeOwner(replacement)
+            return
+        }
+        // Keep the ordinary certified result and exact-state caches while changing the numerical owner.
+        solver = replacement
+        closeOwner(previous)
+        trace.reseated = true
     }
 
     fun directionalGains(
