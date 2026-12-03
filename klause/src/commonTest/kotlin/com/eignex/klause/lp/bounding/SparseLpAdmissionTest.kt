@@ -468,6 +468,25 @@ class SparseLpAdmissionTest {
     }
 
     @Test
+    fun `admitted sparse roots retain the monolithic numerical route on separable models`() {
+        val problem = Problem(0, 96, Array(96) { IntDomain(0, 1) },
+            (0 until 95).filter { it != 47 }.map {
+                Linear(intArrayOf(1, 1), intArrayOf(it, it + 1), LinearOp.GE, 1)
+            }, settings = ProblemSettings(lpCeilingTableauCells = 1L))
+        val queries = mutableListOf<Boolean>()
+        val context = LpSolveContext(onQuery = { queries += it.componentSplit })
+        LpEngine(problem, LinearObjective(intCoefficients = LongArray(96) { 1L }),
+            LpParams(lpConfig = LpConfig.parse("default,+sparse-trial")), SolveStatsSink("separable-sparse"), context,
+        ).use { engine ->
+            assertTrue(engine.sparseTrialActive)
+
+            engine.rootLpRelaxationBound(requireNotNull(engine.lpRelaxer), emptyList())
+
+            assertTrue(queries.isNotEmpty() && queries.none { it })
+        }
+    }
+
+    @Test
     fun `sparse root slices share one numerical continuation grant`() {
         val problem = Problem(0, 32, Array(32) { IntDomain(0, 1) },
             List(31) { Linear(intArrayOf(1, 1), intArrayOf(it, it + 1), LinearOp.GE, 1) },
@@ -543,6 +562,26 @@ class SparseLpAdmissionTest {
             engine.checkContinuedRootBound(model, result, ExecutionControl.Never)
 
             assertNull(engine.continuedRootLowerBound)
+        }
+    }
+
+    @Test
+    fun `admitted sparse queries should keep their cadence after ordinary node credit would run out`() {
+        val problem = boundedLpEngineProblem().withSettings(
+            ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1L)).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L, 3L))
+        val params = LpParams(lpConfig = LpConfig.parse("default,+sparse-trial"),
+            lpPlan = LpPlan(boundEvery = 2, boundMaxOpsPerNode = 1L))
+        val sink = SolveStatsSink("sparse-node-cadence")
+        LpEngine(problem, objective, params, sink).use { engine ->
+            assertTrue(engine.sparseTrialActive)
+            val session = PropagationSession(problem)
+            engine.pruneNode(session, 100.0, -1, true)
+            engine.noteNodeOverhead(128L)
+
+            engine.pruneNode(session, 100.0, -1, true)
+
+            assertEquals(1.0, sink.snapshot().lp.nodePasses.sum)
         }
     }
 

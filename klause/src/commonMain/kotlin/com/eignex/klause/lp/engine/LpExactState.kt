@@ -14,7 +14,7 @@ internal data class LpMatrixProjectionStatus(val underflows: Int, val overflows:
 internal class LpProjectionStop : RuntimeException()
 
 internal class LpProjectionMeter(
-    private val workLimit: Long = Long.MAX_VALUE,
+    private var workLimit: Long = Long.MAX_VALUE,
     private val allocationLimit: Long = Long.MAX_VALUE,
     private val cancellation: ExecutionControl = ExecutionControl.Never,
 ) {
@@ -34,6 +34,16 @@ internal class LpProjectionMeter(
 
     fun poll() {
         if (cancellation.pollStop()) stop(ContinuationDecline.CANCELLED)
+    }
+
+    fun restrictWork(limit: Long) {
+        setWorkLimit(minOf(workLimit, limit))
+    }
+
+    fun setWorkLimit(limit: Long) {
+        require(limit >= 0L)
+        workLimit = limit
+        if (work > workLimit) throw LpProjectionStop()
     }
 
     fun reserveVectors(model: ExactLpModel, materialize: Boolean = true) {
@@ -105,6 +115,7 @@ internal class LpExactState internal constructor(
 
     // Tokens identify adjacent scalar revisions without retaining a predecessor's state or cached vectors.
     private val scalarIdentity = Any()
+    internal val boundSnapshotIdentity: Any get() = scalarIdentity
     private var scalarPredecessor: Any? = null
     private val boundPredecessor: Any?
     private val changedBounds: Set<Int>
@@ -179,7 +190,7 @@ internal class LpExactState internal constructor(
             assertionWitnessCeiling = validateAssertions(0, -1L)
             lower = arrayOfNulls(baseModel.numVars)
             upper = arrayOfNulls(baseModel.numVars)
-            for (j in 0 until baseModel.numVars) seedDeclared(j)
+            for (j in 0 until baseModel.numVars) seedDeclared(j, previous)
             for (assertion in activeAssertions) tighten(assertion)
             model = fullModel()
             inconsistent = BooleanArray(model.numVars) { !model.column(it).bounds.consistent }
@@ -208,7 +219,7 @@ internal class LpExactState internal constructor(
             } else {
                 lower = if (touched.isEmpty()) source.lower else source.lower.copyOf()
                 upper = if (touched.isEmpty()) source.upper else source.upper.copyOf()
-                for (j in touched) seedDeclared(j)
+                for (j in touched) seedDeclared(j, source)
                 if (touched.isNotEmpty()) {
                     for (assertion in activeAssertions) if (assertion.column in touched) tighten(assertion)
                 }
@@ -286,7 +297,7 @@ internal class LpExactState internal constructor(
         return k
     }
 
-    private fun seedDeclared(j: Int) {
+    private fun seedDeclared(j: Int, previous: LpExactState?) {
         lower[j] = null
         upper[j] = null
         if (j >= baseModel.n && !rows.row(j - baseModel.n).active) return
@@ -298,8 +309,14 @@ internal class LpExactState internal constructor(
         } else {
             declared
         }
-        lower[j] = bounds.lower?.let { LpBoundAssertion(j, false, it, -2L * j - 1L, 0) }
-        upper[j] = bounds.upper?.let { LpBoundAssertion(j, true, it, -2L * j - 2L, 0) }
+        lower[j] = bounds.lower?.let { side ->
+            previous?.lower?.getOrNull(j)?.takeIf { it.witness == -2L * j - 1L && it.side == side }
+                ?: LpBoundAssertion(j, false, side, -2L * j - 1L, 0)
+        }
+        upper[j] = bounds.upper?.let { side ->
+            previous?.upper?.getOrNull(j)?.takeIf { it.witness == -2L * j - 2L && it.side == side }
+                ?: LpBoundAssertion(j, true, side, -2L * j - 2L, 0)
+        }
     }
 
     private fun tighten(assertion: LpBoundAssertion) {
@@ -325,29 +342,34 @@ internal class LpExactState internal constructor(
     }
 
     private fun fullModel(): ExactLpModel {
-        val columns = List(baseModel.numVars) { column(it) }
-        return if (rows.activeCount == rows.size) {
-            baseModel.copy(columns = columns)
-        } else {
-            baseModel.copy(
-                columns = columns,
-                rows = List(baseModel.m) {
-                    val row = baseModel.row(it)
-                    if (rows.row(it).active || !row.strict) row else row.copy(strict = false)
-                },
-            )
+        var columns: MutableList<ExactLpColumn>? = null
+        for (j in 0 until baseModel.numVars) {
+            val next = column(j)
+            if (next === baseModel.column(j)) continue
+            if (columns == null) columns = MutableList(baseModel.numVars) { baseModel.column(it) }
+            columns[j] = next
         }
+        val bounded = columns?.let { baseModel.withBoundColumns(it) } ?: baseModel
+        if (rows.activeCount == rows.size) return bounded
+        var metadata: MutableList<ExactLpRow>? = null
+        for (i in 0 until baseModel.m) {
+            val row = baseModel.row(i)
+            if (rows.row(i).active || !row.strict) continue
+            if (metadata == null) metadata = MutableList(baseModel.m) { baseModel.row(it) }
+            metadata[i] = row.copy(strict = false)
+        }
+        return metadata?.let { bounded.copy(rows = it) } ?: bounded
     }
 
     private fun boundsProject(j: Int): Boolean {
         val bounds = model.column(j).bounds
-        return (bounds.lower == null || bounds.lower.number.project() != null) &&
-            (bounds.upper == null || bounds.upper.number.project() != null)
+        return (bounds.lower == null || !bounds.lower.number.project().isNaN()) &&
+            (bounds.upper == null || !bounds.upper.number.project().isNaN())
     }
 
-    private fun objectiveProjects(): Boolean = model.objective.constant.project() != null &&
-        model.objective.scale.project(nonzeroRequired = true) != null &&
-        model.objective.externalConstant.project() != null
+    private fun objectiveProjects(): Boolean = !model.objective.constant.project().isNaN() &&
+        !model.objective.scale.project(nonzeroRequired = true).isNaN() &&
+        !model.objective.externalConstant.project().isNaN()
 
     fun activeSide(column: Int, upper: Boolean): LpBoundAssertion? = if (upper) this.upper[column] else lower[column]
 
@@ -406,12 +428,13 @@ internal class LpExactState internal constructor(
         }
         if (previous.scalarsProjectable == true) {
             scalarsProjectable = columns.all { boundsProject(it) } &&
-                projectionCosts.all { model.objective.cost(it).project(nonzeroRequired = true) != null } &&
+                projectionCosts.all { !model.objective.cost(it).project(nonzeroRequired = true).isNaN() } &&
                 (!projectionObjective || objectiveProjects())
         }
     }
 
     val matrixProjectionStatus: LpMatrixProjectionStatus? get() = projection?.status
+    val projectedMatrixNonzeros: Int? get() = projection?.nonzeros
     val matrixProjectionDeclined: Boolean get() = projectionAttempted && projection == null
     fun projectionLostNonzero(working: LpModel): Boolean? = vectors?.lostNonzero(working)
 
@@ -543,27 +566,31 @@ internal class LpExactState internal constructor(
     ): Double? {
         for (i in 0 until model.m) {
             meter.poll()
-            val value = model.rhs(i).project() ?: return null
+            val value = model.rhs(i).project()
+            if (value.isNaN()) return null
             if (rhs != null) rhs[i] = value
         }
         for (j in 0 until model.numVars) {
             meter.poll()
-            val cost = model.objective.cost(j).project(nonzeroRequired = true) ?: return null
+            val cost = model.objective.cost(j).project(nonzeroRequired = true)
+            if (cost.isNaN()) return null
             if (costs != null) costs[j] = cost
-            model.column(j).bounds.lower?.let { if (it.number.project() == null) return null }
+            model.column(j).bounds.lower?.let { if (it.number.project().isNaN()) return null }
             model.column(j).bounds.upper?.let {
-                val upper = it.number.project() ?: return null
+                val upper = it.number.project()
+                if (upper.isNaN()) return null
                 if (uppers != null) uppers[j] = upper
                 if (hasUpper != null) hasUpper[j] = true
             }
             if (j < model.n) {
-                val origin = model.column(j).origin.project() ?: return null
+                val origin = model.column(j).origin.project()
+                if (origin.isNaN()) return null
                 if (origins != null) origins[j] = origin
             }
         }
-        val constant = model.objective.constant.project() ?: return null
-        if (model.objective.scale.project(nonzeroRequired = true) == null ||
-            model.objective.externalConstant.project() == null
+        val constant = model.objective.constant.project()
+        if (constant.isNaN() || model.objective.scale.project(nonzeroRequired = true).isNaN() ||
+            model.objective.externalConstant.project().isNaN()
         ) {
             return null
         }
@@ -574,15 +601,22 @@ internal class LpExactState internal constructor(
 
 private fun LpBoundAssertion.storageUnits(): Long = 5L + (side.premises?.size ?: 0L)
 
-internal fun ExactLpSide.strongerThan(other: ExactLpSide, upper: Boolean): Boolean {
-    val comparison = number.value.compareTo(other.number.value)
-    return (if (upper) comparison < 0 else comparison > 0) ||
-        (comparison == 0 && strict && !other.strict)
+internal fun ExactLpSide.strongerThan(other: ExactLpSide, upper: Boolean): Boolean =
+    compareStrength(other, upper) > 0
+
+internal fun ExactLpSide.compareStrength(other: ExactLpSide, upper: Boolean): Int {
+    val comparison = if (upper) {
+        other.number.value.compareTo(number.value)
+    } else {
+        number.value.compareTo(other.number.value)
+    }
+    return if (comparison == 0) strict.compareTo(other.strict) else comparison
 }
 
-private fun ExactLpNumber.project(nonzeroRequired: Boolean = false): Double? {
+// Successful scalar projections are finite; NaN keeps failure out of the boxed numeric path.
+private fun ExactLpNumber.project(nonzeroRequired: Boolean = false): Double {
     val result = approximation
-    return result.takeIf { it.isFinite() && (!nonzeroRequired || it != 0.0 || value.isZero) }
+    return if (result.isFinite() && (!nonzeroRequired || result != 0.0 || value.isZero)) result else Double.NaN
 }
 
 private class LpProjectionLayout(model: ExactLpModel) {
@@ -709,8 +743,10 @@ private class LpVectorProjection(
         for (column in columns) {
             meter.poll()
             val bounds = model.column(column).bounds
-            bounds.lower?.let { if (it.number.project() == null) return null }
-            val value = bounds.upper?.number?.project() ?: if (bounds.upper == null) 0.0 else return null
+            bounds.lower?.let { if (it.number.project().isNaN()) return null }
+            val bound = bounds.upper
+            val value = if (bound == null) 0.0 else bound.number.project()
+            if (value.isNaN()) return null
             if (upper[column].toRawBits() != value.toRawBits()) {
                 if (nextUpper === upper) {
                     meter.reserve(upper.size.toLong(), upper.size * 8L, matrix = false)
@@ -744,7 +780,8 @@ private class LpVectorProjection(
         var nextCost = cost
         for (column in columns) {
             meter.poll()
-            val value = model.objective.cost(column).project(nonzeroRequired = true) ?: return null
+            val value = model.objective.cost(column).project(nonzeroRequired = true)
+            if (value.isNaN()) return null
             if (cost[column].toRawBits() != value.toRawBits()) {
                 if (nextCost === cost) {
                     meter.reserve(cost.size.toLong(), cost.size * 8L, matrix = false)
@@ -753,9 +790,9 @@ private class LpVectorProjection(
                 nextCost[column] = value
             }
         }
-        val nextConstant = model.objective.constant.project() ?: return null
-        if (model.objective.scale.project(nonzeroRequired = true) == null ||
-            model.objective.externalConstant.project() == null
+        val nextConstant = model.objective.constant.project()
+        if (nextConstant.isNaN() || model.objective.scale.project(nonzeroRequired = true).isNaN() ||
+            model.objective.externalConstant.project().isNaN()
         ) {
             return null
         }
@@ -769,6 +806,7 @@ private class LpMatrixProjection(
     val colPtr: IntArray,
     val rowIdx: IntArray,
     val values: DoubleArray,
+    val nonzeros: Int,
     val status: LpMatrixProjectionStatus,
 ) {
     val csc = Csc(colPtr, rowIdx, LongArray(values.size))
@@ -781,17 +819,18 @@ private class LpMatrixProjection(
             meter.reserve(size, size * 32L + 64L, matrix = true)
             var underflows = 0
             var overflows = 0
+            var zeros = 0
             val pointers = IntArray(model.n + 1)
             for (j in 0 until model.n) {
                 meter.poll()
-                val count = pointers[j].toLong() + model.entries(j).size
+                val count = pointers[j].toLong() + model.columnEntries(j).size
                 if (count > Int.MAX_VALUE) return null
                 pointers[j + 1] = count.toInt()
             }
             val indices = IntArray(pointers.last())
             val values = DoubleArray(indices.size)
             for (j in 0 until model.n) {
-                for ((k, entry) in model.entries(j).withIndex()) {
+                for ((k, entry) in model.columnEntries(j).withIndex()) {
                     indices[pointers[j] + k] = entry.row
                     meter.poll()
                     val approximation = entry.number.approximation
@@ -802,7 +841,12 @@ private class LpMatrixProjection(
                             if (entry.number.value.signum() < 0) -Double.MAX_VALUE else Double.MAX_VALUE
                         }
 
-                        approximation == 0.0 && !entry.number.value.isZero -> {
+                        approximation == 0.0 && entry.number.value.isZero -> {
+                            zeros++
+                            approximation
+                        }
+
+                        approximation == 0.0 -> {
                             underflows++
                             if (entry.number.value.signum() < 0) -0.0 else 0.0
                         }
@@ -812,7 +856,9 @@ private class LpMatrixProjection(
                 }
             }
             meter.poll()
-            return LpMatrixProjection(pointers, indices, values, LpMatrixProjectionStatus(underflows, overflows))
+            return LpMatrixProjection(
+                pointers, indices, values, values.size - zeros, LpMatrixProjectionStatus(underflows, overflows),
+            )
         }
     }
 }
