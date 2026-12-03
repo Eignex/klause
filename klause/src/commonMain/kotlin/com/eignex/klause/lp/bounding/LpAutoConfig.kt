@@ -429,6 +429,10 @@ object LpAutoConfig {
         return plan
     }
 
+    // A compact integer source contributes at most one row per factor.
+    internal fun compactSourceExceedsBaseCap(problem: Problem): Boolean =
+        tableauCells(problem.factors.size.toLong(), problem.numIntVars.toLong()) > problem.settings.lpMaxTableauCells
+
     // Size proxy, not an allocation: m rows times n structural columns plus m slacks and the rhs.
     private fun tableauCells(rows: Long, cols: Long): Long = rows * (cols + rows + 1L)
 
