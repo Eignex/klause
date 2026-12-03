@@ -51,6 +51,14 @@ internal data class LinearAuthorityResult(
 
 internal class LinearCheckedSplit(val below: SourceEvidence, val above: SourceEvidence)
 
+internal val LpProbeMetrics.modeledAllocation: Long
+    get() {
+        val cappedWork = minOf(preparationWork, Long.MAX_VALUE / 32L) +
+            minOf(solveWork, Long.MAX_VALUE / 32L)
+        val bytes = 32L * minOf(cappedWork, Long.MAX_VALUE / 32L)
+        return bytes + minOf(certificateAllocation, Long.MAX_VALUE - bytes)
+    }
+
 internal class LinearAuthority(
     private val budget: SourceLpBudget,
     onLpShape: (LinearAuthorityLpShape) -> Unit = {},
@@ -107,20 +115,31 @@ internal class LinearAuthority(
 
     fun checkDirectionalBounds(
         source: SourceProofContext, cuts: Boolean, candidate: Pair<SourceCoordinate, BigFraction>, allowance: Long,
-        cancellation: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+        cancellation: ExecutionControl, onProjection: (String, Long) -> Unit = { _, _ -> },
+        observe: (LpProbeMetrics) -> Unit,
     ): LinearCheckedSplit? {
         val parent = query?.takeIf { it.matches(source, cuts = cuts) } ?: return null
         val funding = budget.funding ?: return null
         val (coordinate, threshold) = candidate.floorSplit()
         val column = parent.coordinates.indexOf(coordinate)
         if (column < 0 || !threshold.num.fitsLong() || cancellation()) return null
-        val projectionWork = minOf(8192L, allowance / 8L)
-        val certificateAllocation = (allowance - projectionWork) * 16L
+        val projectionReserve = minOf(8192L, allowance / 8L)
+        val certificateAllocation = (allowance - projectionReserve) * 16L
         val projectionAllocation = 512L + 192L * (parent.cited.size + parent.costs.size.toLong())
         if (projectionAllocation + certificateAllocation >= funding.remainingAllocation) return null
-        val grant = LpCertificationGrant(allowance - projectionWork, certificateAllocation)
-        return lp.withDirectionalBounds(parent, column, threshold.num.toLongExact(), grant, cancellation, observe) {
+        val grant = LpCertificationGrant(allowance - projectionReserve, certificateAllocation)
+        val before = funding.spent
+        fun charge(metrics: LpProbeMetrics) {
+            budget.observe(preparation = metrics.preparationWork, floatWork = metrics.solveWork,
+                boundCertification = metrics.certificateWork)
+            funding.charge(0L, metrics.modeledAllocation)
+            observe(metrics)
+        }
+        return lp.withDirectionalBounds(parent, column, threshold.num.toLongExact(), grant, cancellation, ::charge) {
             bounds, packed, emitted, active ->
+            val projectionWork = minOf(allowance - (funding.spent - before), funding.availableWork)
+            if (projectionWork <= parent.costs.size) return@withDirectionalBounds null
+            onProjection("ProjectionOffered", projectionWork)
             if (!funding.reserveAllocation(projectionAllocation)) return@withDirectionalBounds null
             var work = parent.costs.size.toLong()
             val stop = ExecutionControl {
@@ -129,7 +148,6 @@ internal class LinearAuthority(
                     false
                 }
             }
-            if (work >= projectionWork) return@withDirectionalBounds null
             val target = parent.costs.map { it.negated() }
             fun project(bound: CertifiedLpBound, upper: Boolean): SourceEvidence? {
                 if (stop()) return null
@@ -158,10 +176,14 @@ internal class LinearAuthority(
             }
             try {
                 val below = project(bounds.down, true) ?: return@withDirectionalBounds null
+                onProjection("VerifiedBelow", 1L)
                 val above = project(bounds.up, false) ?: return@withDirectionalBounds null
+                onProjection("VerifiedAbove", 1L)
                 LinearCheckedSplit(below, above)
             } finally {
                 budget.observe(boundCertification = work)
+                onProjection("ProjectionWork", work)
+                if (work >= projectionWork) onProjection("ProjectionExhausted", 1L)
             }
         }
     }

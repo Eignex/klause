@@ -230,8 +230,8 @@ internal class LinearAuthorityTraversal(
         }
             ?: emptyMap()) + refutations?.observations().orEmpty() + frontierRefutations?.observations().orEmpty()
 
-    private fun observe(stage: String) {
-        observations[stage] = (observations[stage] ?: 0L) + 1L
+    private fun observe(stage: String, count: Long = 1L) {
+        observations[stage] = (observations[stage] ?: 0L) + count
     }
 
     private fun linkCapture(scope: SourceScope) {
@@ -504,7 +504,10 @@ internal class LinearAuthorityTraversal(
             current.paidBound = null
             if (paid.scope.condition == current.condition) {
                 current.partialBound = strongerLinearBound(current.partialBound, paid)
-                if (current.partialBound === paid) observe("numericalReliabilityProbeBoundsConsumed")
+                if (current.partialBound === paid) {
+                    current.enteredPaidBound = paid
+                    observe("numericalReliabilityProbeBoundsEntered")
+                }
             }
         }
         if (closeCurrentBound()) return SearchNodeDisposition.Prune
@@ -597,6 +600,7 @@ internal class LinearAuthorityTraversal(
         current.pending = false
         current.result = LinearAuthorityResult(evidence = result.evidence, bound = result.bound,
             cutBoundFamilies = result.cutBoundFamilies)
+        recordPaidBoundUse(result.bound)
         if (current === root) rootBound = result.bound
         result.incumbent?.let(::offerWitness)
         if (current === root && repairGuidance?.remember(source, result.relaxedPoint, budget, cancellation) == true) {
@@ -683,7 +687,9 @@ internal class LinearAuthorityTraversal(
                 queried.bound != null && useGuidance && !pointCuts && !pause()
             ) {
                 reliability?.probe(result.fractional, queried.bound, current.condition) { candidate, allowance, report ->
-                    authority.checkDirectionalBounds(branch, useCuts, candidate, allowance, cancellation, report)
+                    authority.checkDirectionalBounds(branch, useCuts, candidate, allowance, cancellation,
+                        onProjection = { stage, count -> observe("numericalReliabilityProbe" + stage, count) },
+                        observe = report)
                 }
             } else null
             val recommended = historical ?: paid?.candidate
@@ -796,11 +802,18 @@ internal class LinearAuthorityTraversal(
         current.pending = false
         current.coveredBound = bound
         current.coveredCutFamilies = families
+        recordPaidBoundUse(bound)
         authority.observeCutConsumption(families, "BOUND_PRUNE")
         pending--
         observe("numericalIncumbentBoundClosures")
         observe("numericalClosedLeaves")
         return true
+    }
+
+    private fun recordPaidBoundUse(bound: SourceEvidence?) {
+        val paid = current.enteredPaidBound ?: return
+        if (paid === bound) observe("numericalReliabilityProbeBoundsConsumed")
+        current.enteredPaidBound = null
     }
 
     private fun closeInheritedBound(): Boolean {
@@ -924,6 +937,7 @@ private class CoverageNode(val condition: SourceCondition) {
     var capacityClosures = 0
     var partialBound: SourceEvidence? = null
     var paidBound: SourceEvidence? = null
+    var enteredPaidBound: SourceEvidence? = null
     var childQueryWork = 0L
     var partialCutFamilies: Set<CutFamily> = emptySet()
     var coveredCutFamilies: Set<CutFamily> = emptySet()
