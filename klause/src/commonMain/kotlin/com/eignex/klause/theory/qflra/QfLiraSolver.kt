@@ -221,6 +221,7 @@ class ExactLiraSearchComponent internal constructor(
     private var outcome: ComponentCheck? = null
     private var unconsumedLpPoint: List<BigFraction>? = null
     private var retainedLpPoint: List<BigFraction>? = null
+    private val observedLpPoints = ArrayList<List<BigFraction>>()
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
     private var sourceCheckedPoint: List<BigFraction>? = null
@@ -1055,6 +1056,7 @@ class ExactLiraSearchComponent internal constructor(
         partialLinearSharedInputs.clear()
         partialLinearInputModel = null
         retainedLpPoint = null
+        observedLpPoints.clear()
         sourceCheckedPoint = null
         sourceCheckedBooleans = null
         if (systemDelegate.isInitialized()) system.releasePoint()
@@ -1720,8 +1722,19 @@ class ExactLiraSearchComponent internal constructor(
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
+        val observePoints = observeEarlierPoints() && lp.state?.let { it.conflict == null } == true
+        val earlierPointRank = if (observePoints) observeEarlierPointRank(retained) else 0
+        val numericalStart = if (observePoints) TimeSource.Monotonic.markNow() else null
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
             solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
+        }
+        if (numericalStart != null) {
+            val ns = numericalStart.elapsedNow().inWholeNanoseconds
+            observeCompleteStage("EARLIER_LP_POINT_NUMERICAL_NS", ns)
+            if (earlierPointRank > 0) {
+                observeCompleteStage("EARLIER_LP_POINT_MATCH_NUMERICAL_NS", ns)
+                observeCompleteStage("EARLIER_LP_POINT_MATCH_OUTCOME_${result?.verdict?.name ?: "NONE"}")
+            }
         }
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
@@ -1768,7 +1781,14 @@ class ExactLiraSearchComponent internal constructor(
         }
         candidate = result.exactPrimal?.takeIf(system::hasPositiveMargin)
             ?.take(model.numRealVars + model.numIntVars)
-        if (candidate != null) retainedLpPoint = result.exactPrimal?.take(system.pointColumns)
+        if (candidate != null) {
+            retainedLpPoint = result.exactPrimal?.take(system.pointColumns)
+            if (observePoints) retainedLpPoint?.let { point ->
+                observedLpPoints.remove(point)
+                observedLpPoints.add(point)
+                observeCompleteStage("EARLIER_LP_POINT_CAPTURED")
+            }
+        }
         unconsumedLpPoint = candidate
         val marginConflict = system.usesStrictMargin && result.lowerBound?.let { it >= BigFraction.ZERO } == true
         if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
@@ -1802,6 +1822,37 @@ class ExactLiraSearchComponent internal constructor(
         lp.solve(sparsePointRecovery = true, claim = claim).also {
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
+
+    private fun observeEarlierPoints() = completeTraversalObserved && smtStats != null &&
+        model.numIntVars == 0 && system.usesStrictMargin &&
+        solveContext.certificationPolicy === ProductionLpCertificationPolicy
+
+    private fun observeEarlierPointRank(retained: List<BigFraction>?): Int {
+        observeCompleteStage("EARLIER_LP_POINT_ELIGIBLE_RESOLVES")
+        val started = TimeSource.Monotonic.markNow()
+        val stop = ExecutionControl { operationStop() }
+        var rank = 0
+        var attempted = 0L
+        for (index in observedLpPoints.indices.reversed()) {
+            val point = observedLpPoints[index]
+            if (point == retained) continue
+            if (stop()) break
+            attempted++
+            if (system.observesPointWithoutCaching(point, stop)) {
+                rank = attempted.toInt()
+                break
+            }
+        }
+        val ns = started.elapsedNow().inWholeNanoseconds
+        observeCompleteStage("EARLIER_LP_POINT_TRIED", attempted)
+        observeCompleteStage("EARLIER_LP_POINT_CHECK_NS", ns)
+        if (attempted > 0L) observeCompleteStage("EARLIER_LP_POINT_RESOLVES_WITH_HISTORY")
+        if (rank > 0) {
+            observeCompleteStage("EARLIER_LP_POINT_MATCH_RANK_$rank")
+            observeCompleteStage("EARLIER_LP_POINT_MATCH_CHECK_NS", ns)
+        }
+        return rank
+    }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
         val difference = integerDifference ?: return null

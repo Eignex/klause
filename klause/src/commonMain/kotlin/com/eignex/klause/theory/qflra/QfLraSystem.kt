@@ -242,6 +242,22 @@ internal class LiveQfLraSystem(
         point?.getOrNull(it)?.signum()?.let { sign -> sign > 0 } == true
     } ?: (point != null)
 
+    fun observesPointWithoutCaching(point: List<BigFraction>, stop: ExecutionControl): Boolean {
+        val savedPoint = checkedPoint
+        val savedState = checkedState
+        val savedDefinitions = definitionPoint
+        val savedSources = sourcePoint
+        releasePoint()
+        return try {
+            acceptsPoint(point, stop)
+        } finally {
+            checkedPoint = savedPoint
+            checkedState = savedState
+            definitionPoint = savedDefinitions
+            sourcePoint = savedSources
+        }
+    }
+
     fun acceptsPoint(point: List<BigFraction>, stop: ExecutionControl): Boolean {
         val state = lp.state ?: return false
         if (point.size != pointColumns || !hasPositiveMargin(point) || state.conflict != null || stop()) return false
