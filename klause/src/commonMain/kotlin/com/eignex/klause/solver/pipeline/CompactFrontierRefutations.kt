@@ -35,7 +35,7 @@ internal class CompactFrontierRefutations(
     )
 
     private class Pending(
-        val bounds: CompactRefutation.Bounds, val origin: SourceCondition, val proof: SourceEvidence,
+        val bounds: CompactRefutation.Bounds, val origin: SourceCondition, val proof: SourceEvidence?,
     )
 
     private val root = source.scope.condition
@@ -79,11 +79,7 @@ internal class CompactFrontierRefutations(
         try {
             val refutation = compactRefutation(source, evidence, ::pay) ?: return null
             lifecycle.note(LearnedKind.SourceRefutation, LearnedStage.Constructed)
-            val first = refutation.bounds.first.key
-            val second = refutation.bounds.second.key
-            val firstWatch = watched[first]
-            val secondWatch = watched[second]
-            val duplicates = if ((firstWatch?.size ?: 0) <= (secondWatch?.size ?: 0)) firstWatch else secondWatch
+            val duplicates = duplicateBucket(refutation.bounds)
             if (!pay(5L + (duplicates?.size ?: 0) * 2L, 640L)) return null
             val existing = duplicates?.firstOrNull { it.bounds == refutation.bounds }
             val priorProducer = pending?.takeIf { it.bounds == refutation.bounds }
@@ -99,6 +95,40 @@ internal class CompactFrontierRefutations(
         }
     }
 
+    fun retainChecked(evidence: SourceEvidence) {
+        val before = work
+        val beforeVerification = verification
+        try {
+            val refutation = compactRefutation(source, evidence, ::pay) ?: return
+            lifecycle.note(LearnedKind.SourceRefutation, LearnedStage.Constructed)
+            val bounds = refutation.bounds
+            val origin = evidence.scope.condition
+            val duplicates = duplicateBucket(bounds)
+            if (!pay(5L + (duplicates?.size ?: 0) * 2L, 192L) ||
+                duplicates?.any { it.bounds == bounds } == true
+            ) return
+            val previous = pending
+            if (previous == null || previous.bounds != bounds) {
+                remember(bounds, origin, null)
+                return
+            }
+            val comparison = 1L + origin.coordinateRestrictionCount + origin.integerRowStorageEntries
+            if (!pay(comparison) || previous.origin == origin) return
+            val proof = prove(refutation) ?: return
+            if (stop()) return
+            pending = null
+            retain(bounds, proof)
+        } finally {
+            retention += work - before - (verification - beforeVerification)
+        }
+    }
+
+    private fun duplicateBucket(bounds: CompactRefutation.Bounds): List<Entry>? {
+        val first = watched[bounds.first.key]
+        val second = watched[bounds.second.key]
+        return if ((first?.size ?: 0) <= (second?.size ?: 0)) first else second
+    }
+
     private fun confirm(
         bounds: CompactRefutation.Bounds, origin: SourceCondition, proof: SourceEvidence, priorProducer: Pending?,
     ) {
@@ -109,6 +139,10 @@ internal class CompactFrontierRefutations(
             retain(bounds, proof)
             return
         }
+        remember(bounds, origin, proof)
+    }
+
+    private fun remember(bounds: CompactRefutation.Bounds, origin: SourceCondition, proof: SourceEvidence?) {
         if (entries.size == MAX_ENTRIES) evict()
         pending = Pending(bounds, origin, proof)
         firstProducers++

@@ -753,6 +753,10 @@ reduced theorem checks against the captured numeric declarations and can close
 the producing leaf. A single pending proof enters the receiver index after a
 distinct producer offers the same two bounds. Each receiver matches the source
 revision and objective and implies the retained sides and root restrictions.
+For a source with positive feasibility tolerance and a checked incumbent, the
+ordinary producer check finishes before its conflict is considered for retention.
+A repeated pair from separate scopes establishes the reduced proof for future
+receivers. Tolerance envelopes use their ordinary traversal policy.
 An exhaustive miss lets a child recheck older entries on its tightened bound and
 new entries since the parent lookup. A unique candidate proceeds to implication
 checking. Multiple candidates use the full lookup order. Retention uses the

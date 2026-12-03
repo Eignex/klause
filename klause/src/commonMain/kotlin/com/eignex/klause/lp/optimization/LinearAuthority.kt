@@ -53,6 +53,7 @@ internal class LinearAuthority(
     additionalCuts: List<LinearAuthorityCut> = emptyList(),
     private val aggregateCuts: Boolean = false,
     private val establishRefutation: ((SourceEvidence) -> SourceEvidence?)? = null,
+    private val onCheckedRefutation: ((SourceEvidence) -> Unit)? = null,
 ) : AutoCloseable {
     init {
         require(additionalCuts.size <= 64)
@@ -687,6 +688,8 @@ internal class LinearAuthority(
             if (claim == SourceClaim.Refutation) establishRefutation?.invoke(evidence)?.let { return it }
             return evidence.takeIf {
                 SourceEvidenceVerifier(context).verify(it, cancellation) == SourceEvidenceCheck.Checked
+            }?.also {
+                if (claim == SourceClaim.Refutation) onCheckedRefutation?.invoke(it)
             }
         }
         fun checkedRefutation(weights: List<BigFraction>, observeCheck: Boolean = true): SourceEvidence? {

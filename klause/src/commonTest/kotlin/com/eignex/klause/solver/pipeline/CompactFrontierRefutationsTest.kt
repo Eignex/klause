@@ -113,6 +113,22 @@ class CompactFrontierRefutationsTest {
     }
 
     @Test
+    fun `ordinary checked producers should confirm a refutation for a later receiver`() {
+        val source = source()
+        val learning = learning(source)
+        val first = SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof)
+        val second = SourceEvidence(scope.copy(condition = differentProducer), SourceClaim.Refutation, proof)
+        learning.retainChecked(first)
+        assertNull(learning.find(receiver))
+
+        learning.retainChecked(second)
+
+        val learned = assertNotNull(learning.find(receiver))
+        assertEquals(SourceEvidenceCheck.Checked,
+            SourceEvidenceVerifier(source.withLinearAuthority().atScope(learned.scope)).verify(learned))
+    }
+
+    @Test
     fun `several matches after a parent miss should keep the full lookup order`() {
         val learning = learning(source())
         val tighterX = required.bound(x, BigFraction.ofLong(2L), upper = false)
