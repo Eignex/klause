@@ -112,7 +112,7 @@ internal object FinitePortfolioLpCapture {
                 "source-refutation-center-step", "capture-root-points", "lp-ceiling", "automatic-sparse",
                 "source-archive-sha256", "frozen-opening", "frozen-opening-sha256", "mixed-chain", "mixed-frontier",
                 "mixed-frontier-recenter", "mixed-receiver-probe", "mixed-receiver-rational", "mixed-suffix-bound",
-                "mixed-receiver-cursor", "mixed-candidate-certification")
+                "mixed-receiver-cursor", "mixed-candidate-certification", "mixed-affine-proof-reuse")
         })
         val mode = options["capture-mode"] ?: "portfolio"
         require(mode in setOf("portfolio", "joint-before", "joint-ordinary", "joint-handoff", "joint-ranked"))
@@ -427,7 +427,7 @@ internal object FinitePortfolioLpCapture {
                             options["mixed-frontier"] == "true", options["mixed-frontier-recenter"] == "true",
                             options["mixed-receiver-probe"] == "true", options["mixed-receiver-rational"] == "true",
                             options["mixed-suffix-bound"] == "true", options["mixed-receiver-cursor"] == "true",
-                            options["mixed-candidate-certification"])
+                            options["mixed-candidate-certification"], options["mixed-affine-proof-reuse"] == "true")
                         val finite = (result as? SourceExecutionResult.Finite)?.result?.outcome
                             as? FiniteSolveOutcome.Completed
                         val rootLibraryFailures = finite?.stats?.lp?.phases
@@ -602,7 +602,7 @@ internal object FinitePortfolioLpCapture {
     private fun replayMixedOpening(
         opening: Any, out: File, sourceHash: String, seed: Long, text: String, chain: Boolean, frontier: Boolean,
         recenter: Boolean, receiver: Boolean, rationalReceiver: Boolean, suffixBound: Boolean, receiverCursor: Boolean,
-        candidateCertification: String?,
+        candidateCertification: String?, affineProofReuse: Boolean,
     ) {
         val source = get(opening, "Source") as SourceProofContext
         val system = NumericalFrontierSnapshot.system(source).toString()
@@ -671,9 +671,12 @@ internal object FinitePortfolioLpCapture {
                 for ((repetition, arms) in listOf(order, order.reversed()).withIndex()) {
                     for (nanos in listOf(95_000_000L, 9_850_000L, 2_500_000L)) for (integral in arms) {
                         val replay = requireNotNull(call(opening, "replayMixedCandidate", center, witness, pins,
-                            cutoff, target, work, allocation, operations, wallNs, nanos, integral))
+                            cutoff, target, work, allocation, operations, wallNs, nanos, affineProofReuse || integral,
+                            affineProofReuse && integral))
                         output.appendLine(buildJsonObject {
-                            put("arm", if (integral) "integral" else "rational")
+                            put("arm", if (affineProofReuse) {
+                                if (integral) "reuse-affine" else "recheck-affine"
+                            } else if (integral) "integral" else "rational")
                             put("repetition", repetition)
                             put("inputSha256", candidateHash)
                             put("openingSha256", hash)

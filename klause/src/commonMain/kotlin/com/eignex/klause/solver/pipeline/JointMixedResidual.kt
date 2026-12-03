@@ -33,6 +33,8 @@ internal class JointMixedResidual private constructor(
     private val rows: List<Residual>,
 ) {
     private class Residual(val positive: Int, val negative: Int, val rhs: Long, val weights: LongArray)
+    private class CheckedResidualPoint(override val context: SourceProofContext, override val sample: Sample) :
+        CheckedAffinePoint
 
     private class ResidualCursor(private val movable: List<Int>) {
         private val positions = IntArray(4)
@@ -124,14 +126,15 @@ internal class JointMixedResidual private constructor(
     }
 
     private fun integralWorkingWitness(sample: Sample, scope: SourceProofContext, value: BigFraction,
-        cutoff: BigFraction, funding: SourceLpFunding, stop: ExecutionControl): Boolean {
+        cutoff: BigFraction, funding: SourceLpFunding, stop: ExecutionControl, reuseInherited: Boolean): Boolean {
         val exact = sample.exactReals ?: return false
         val condition = scope.scope.condition
         if (sample.numBoolVars != 0 || sample.numIntVars != columns || exact.size != reals ||
             sample.algebraicReals != null || sample.symbolicReals != null || condition.bools.isNotEmpty() ||
             condition.integerRowStorageEntries != 0L || condition.lower != condition.upper) return false
         val setup = 1L + 8L * (columns + reals + condition.lower.size)
-        if (stop() || funding.availableWork <= setup || !funding.reserveAllocation(32L + 8L * reals)) return false
+        val bytes = 32L + 8L * reals + if (reuseInherited) 64L else 0L
+        if (stop() || funding.availableWork <= setup || !funding.reserveAllocation(bytes)) return false
         funding.charge(setup)
         var bits = 0L
         for (id in 0 until columns) {
@@ -161,8 +164,10 @@ internal class JointMixedResidual private constructor(
             }
             if (activity != row.rhs) return false
         }
-        return !stop() && (scope.semanticsChecker?.witness(sample, scope.scope, stop)
-            ?: SourceEvidenceCheck.Checked) == SourceEvidenceCheck.Checked && !stop()
+        if (stop()) return false
+        val checked = if (reuseInherited) checkInheritedWitness(CheckedResidualPoint(scope, sample), stop)
+        else scope.semanticsChecker?.witness(sample, scope.scope, stop) ?: SourceEvidenceCheck.Checked
+        return checked == SourceEvidenceCheck.Checked && !stop()
     }
 
     private fun searchFrontier(
@@ -355,7 +360,7 @@ internal class JointMixedResidual private constructor(
 
         fun compareCandidate(source: SourceProofContext, center: Sample, archived: Sample, pins: IntArray,
             cutoff: BigFraction, target: BigFraction, work: Long, allocation: Long, operations: Int,
-            wallNs: Long, receiverNs: Long, integral: Boolean,
+            wallNs: Long, receiverNs: Long, integral: Boolean, reuseInherited: Boolean,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): JointRankedReplay {
             val began = TimeSource.Monotonic.markNow()
             val wall = ExecutionControl.after(wallNs.nanoseconds)
@@ -404,7 +409,8 @@ internal class JointMixedResidual private constructor(
             val start = TimeSource.Monotonic.markNow()
             val deadline = ExecutionControl.after(receiverNs.nanoseconds)
             receiver = deadline
-            val working = if (integral) model.integralWorkingWitness(sample, scoped, value, cutoff, funding, stop)
+            val working = if (integral) model.integralWorkingWitness(sample, scoped, value, cutoff, funding, stop,
+                reuseInherited)
             else rationalCheck(sample) && !stop()
             val workingNs = start.elapsedNow().inWholeNanoseconds
             val workingWork = funding.spent - beforeWork
