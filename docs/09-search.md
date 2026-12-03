@@ -206,11 +206,11 @@ coordinates, reliability branching estimates gain from checked parent and child
 objective bounds in their respective scopes. Each side needs two recent,
 consistent observations. The traversal charges history and
 ranking to source LP funding. It changes the split only when the candidate's
-conservative score exceeds the source-order choice's range. The first advised
-child can inherit the parent's scheduling rank. Its complementary child receives
-the ordinary rank. Improved checked incumbents reawaken unresolved
-leaves for dominance closure. An ancestor bound can close a queued child without
-another LP query. The traversal can reuse the checked ancestor proof for siblings
+conservative score exceeds the source-order choice's range. Both children of an
+advised split use the frontier's ordinary bound ordering. Improved checked
+incumbents reawaken unresolved leaves for dominance closure. An ancestor bound
+can close a queued child without another LP query. The traversal can reuse the
+checked ancestor proof for siblings
 whose scopes imply its assumptions. An import keeps the ancestor scope for final
 verification. A derivation can also check directly in the child's source scope.
 Replayed decisions charge the ordinary work and
