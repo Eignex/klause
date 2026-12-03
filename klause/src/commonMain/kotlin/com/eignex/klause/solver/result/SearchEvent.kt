@@ -84,6 +84,9 @@ sealed interface SearchEvent {
         val event: PortfolioEvent,
     ) : SearchEvent
 
+    /** A bounded observation of a changed finite sibling decision. */
+    data class FiniteSiblingTrace(val row: String) : SearchEvent
+
     /** The backtrack engine completed a restart. [index] counts restarts from 1 within the solve;
      *  [steps] is the decisions spent in the run that just ended. Local-search restarts are not reported. */
     data class Restart(val index: Long, val steps: Long) : SearchEvent

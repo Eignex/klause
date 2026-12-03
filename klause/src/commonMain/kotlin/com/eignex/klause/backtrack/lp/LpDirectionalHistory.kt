@@ -12,6 +12,7 @@ internal class LpDirectionalHistory(
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
     private val pairSiblings: Boolean = false,
+    private val onRepeatedPair: ((VarRef, Double, SiblingForecast) -> Unit)? = null,
 ) {
     private class Direction {
         var count = 0
@@ -315,6 +316,9 @@ internal class LpDirectionalHistory(
         charge(8L)
         if (sameSiblingGain(latest.down, previous.down) || sameSiblingGain(latest.up, previous.up)) {
             observe("PASSIVE_SIBLING_PAIR_REPEAT")
+            if (onRepeatedPair != null) {
+                traceSiblingForecast(variable, value)?.let { onRepeatedPair.invoke(variable, value, it) }
+            }
             return false
         }
         return true
@@ -322,6 +326,26 @@ internal class LpDirectionalHistory(
 
     private fun sameSiblingGain(first: Double, second: Double): Boolean =
         abs(first - second) <= 1e-9 * maxOf(1.0, first, second)
+
+    data class SiblingForecast(
+        val parent: Double,
+        val recentDown: Double,
+        val recentUp: Double,
+        val recentAge: Long,
+        val priorDown: Double,
+        val priorUp: Double,
+        val priorAge: Long,
+    )
+
+    fun traceSiblingForecast(variable: VarRef, value: Double): SiblingForecast? {
+        if (variable !is VarRef.IntVar) return null
+        val pair = pairedGains?.get(variable.varId) ?: return null
+        val prior = pair.previous ?: return null
+        val recent = pair.latest
+        val fraction = value - floor(value)
+        return SiblingForecast(objective, recent.down * fraction, recent.up * (1.0 - fraction), stamp - recent.stamp,
+            prior.down * fraction, prior.up * (1.0 - fraction), stamp - prior.stamp)
+    }
 
     private fun favorsUpper(pair: SiblingPair, fraction: Double, gap: Double): Boolean {
         if (stamp - pair.stamp > maxAge) return false

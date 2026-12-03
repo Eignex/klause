@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.lp.LpHints
+import com.eignex.klause.backtrack.lp.LpSiblingDecisionTrace
 import com.eignex.klause.backtrack.lp.lbTreeSearch
 import com.eignex.klause.backtrack.lp.lpBranchPick
 import com.eignex.klause.backtrack.lp.lpFeasibilityPump
@@ -733,11 +734,15 @@ internal class ResumableMinimize(
         lpEngine.preparation().forEach { yield(Unit) }
         if (params.lpPlan.branching) {
             val plan = lpEngine.params.lpPlan
+            val siblingOrder = params.lpPairedSiblingOrder && pausable && !rebindable &&
+                problem.numRealVars == 0 && plan.bounding && plan.branching
             lpHints = LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice,
-                pairedSiblingOrder = params.lpPairedSiblingOrder && pausable && !rebindable &&
-                    problem.numRealVars == 0 && plan.bounding && plan.branching)
+                pairedSiblingOrder = siblingOrder,
+                siblingTrace = params.onEvent?.takeIf { siblingOrder && !params.lpDirectionalGains }?.let { emit ->
+                    LpSiblingDecisionTrace({ emit(SearchEvent.FiniteSiblingTrace(it)) }, tracePrefix = true)
+                })
         }
         lpEngine.lpHints = lpHints
         lpEngine.hasComponentHintIncumbent = { incumbents.current() != null }
@@ -1834,7 +1839,12 @@ internal class ResumableMinimize(
             lpHints?.commit(decision, depth, params.cancellation)
         }
 
+        override fun onAssertion(decision: SearchDecision, status: String) {
+            lpHints?.siblingTrace?.assertion(decision, status)
+        }
+
         override fun onRestart() {
+            lpHints?.siblingTrace?.restart()
             lpHints?.resetHistory()
             restartRootTargetsPending = incumbents.current() == null &&
                 lpEngine.rootPrimalTargets?.components?.offered == true
@@ -1864,6 +1874,7 @@ internal class ResumableMinimize(
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
             val ordered = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
+            lpHints?.traceNomination(ordered, session.decisionLevel + 1)
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
@@ -1895,9 +1906,15 @@ internal class ResumableMinimize(
             slice.charge()
             if (pausable && slice.workExpired()) return SearchNodeDisposition.Pause
             when (simplify(context, false)) {
-                SearchRunDisposition.Exhausted -> return SearchNodeDisposition.Prune
+                SearchRunDisposition.Exhausted -> {
+                    lpHints?.siblingTrace?.finish(context.decisionLevel, "simplification-closed")
+                    return SearchNodeDisposition.Prune
+                }
                 SearchRunDisposition.Pause -> return SearchNodeDisposition.Pause
-                SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
+                SearchRunDisposition.Indeterminate -> {
+                    lpHints?.siblingTrace?.finish(context.decisionLevel, "simplification-indeterminate")
+                    return SearchNodeDisposition.Indeterminate
+                }
                 SearchRunDisposition.Continue -> Unit
             }
             val externalBound = externalCutoff()
@@ -1939,6 +1956,7 @@ internal class ResumableMinimize(
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)
             lpEngine.fixingCutoff = Double.NaN
             lpHints?.finishNode(lpEngine.cpAdapter.currentModel?.exactState)
+            lpHints?.siblingTrace?.finish(context.decisionLevel, if (pruned) "bound-pruned" else "expanded")
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on
             // the gap; it and everything learned from it hold only for points below the recorded bound.
             val gap = params.optimalityGap
