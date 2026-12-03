@@ -166,6 +166,10 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         internal val sourceProofLearning: ExecutionOption<String> =
             ExecutionOption("source-proof-learning", ValueKind.STRING)
 
+        /** Choose automatic, source-order or withheld numerical reliability branching. */
+        internal val sourceReliabilityBranching: ExecutionOption<String> =
+            ExecutionOption("source-reliability-branching", ValueKind.STRING)
+
         /** Bounded numerical source-bound aggregation control. */
         val sourceAggregateCuts: ExecutionOption<Boolean> = ExecutionOption("source-aggregate-cuts", ValueKind.BOOLEAN)
 
@@ -658,8 +662,8 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 presolveAbortFraction, presolveMaxRounds,
                 presolveProbePerVar, presolveProbeTotal,
                 nodeLimit, openWorkLimit, sourceLpWorkLimit, sourceLpAllocationLimit, sourceLpOperations, sourceCuts,
-                sourcePointCuts, sourceCutBranching, sourceProofLearning, sourceAggregateCuts,
-                sourceIncumbentCompletion,
+                sourcePointCuts, sourceCutBranching, sourceProofLearning, sourceReliabilityBranching,
+                sourceAggregateCuts, sourceIncumbentCompletion,
                 sourceRefutationCenterStep,
                 sourceRefutationReuse,
                 sourceRefutationPropagation,

@@ -359,6 +359,7 @@ internal fun FinitePipeline.solve(
     onPortfolioSession: ((String, PropagationSession) -> Unit)? = null,
     onPortfolioRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
     frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
+    frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
 ): FiniteSolveResult {
     require(request.engine == FiniteEngine.FIXED || lpSolveContext == request.lpSolveContext) {
         "custom LP dependencies require the fixed finite route"
@@ -556,6 +557,7 @@ internal fun FinitePipeline.solve(
             sourceControls = request.sourceControls,
             numericalCompanionParams = numericalCompanions,
             frontierProofLearning = frontierProofLearning,
+            frontierBranching = frontierBranching,
             objectiveCoordinates = objectiveCoordinates,
             optimalityGap = if (request.shape.optimize) {
                 invocation?.let { sourceOptimalityGap(it, preparation) }
