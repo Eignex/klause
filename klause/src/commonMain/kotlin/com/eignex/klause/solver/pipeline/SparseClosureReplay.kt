@@ -63,13 +63,23 @@ internal fun replaySparseClosure(
 
     fun evaluate(sample: Sample, initial: SourceEvidenceCheck): JsonObject {
         var projectedCheck: SourceEvidenceCheck? = null
-        val exact = if (initial == SourceEvidenceCheck.Checked) sample else if (recourse && !control()) {
+        var equalityCheck: SourceEvidenceCheck? = null
+        val exact = if (initial == SourceEvidenceCheck.Checked) sample else if (!control()) {
             val projected = projectFrozenRealBounds(source, sample, funding, control, ::observe)
             if (projected != null) projectedCheck = check(projected)
             if (projectedCheck == SourceEvidenceCheck.Checked) projected
-            else LinearIncumbentCompletion(budget, observe = ::observe).use {
-                it.complete(source, (projected ?: sample).copy(exactReals = null), cancellation)
-            }
+            else if (recourse && projected != null && !control()) {
+                val before = funding.spent
+                val bytes = funding.allocated
+                try {
+                    val repaired = repairFrozenEqualities(source, projected, funding, control, ::observe)
+                    if (repaired != null) equalityCheck = check(repaired)
+                    repaired.takeIf { equalityCheck == SourceEvidenceCheck.Checked }
+                } finally {
+                    observe("ActiveEqualityWork", funding.spent - before)
+                    observe("ActiveEqualityAllocation", funding.allocated - bytes)
+                }
+            } else null
         } else null
         val checked = exact?.takeIf {
             it.ints.contentEquals(sample.ints) && it.bools.contentEquals(sample.bools) &&
@@ -81,6 +91,7 @@ internal fun replaySparseClosure(
         return buildJsonObject {
             put("before", initial.toString())
             put("afterBoundProjection", projectedCheck?.toString())
+            put("afterActiveEqualities", equalityCheck?.toString())
             put("working", value?.toString())
             put("original", value?.toString().takeIf { accepted })
             put("withinCutoff", accepted && requireNotNull(value) < cutoff)
