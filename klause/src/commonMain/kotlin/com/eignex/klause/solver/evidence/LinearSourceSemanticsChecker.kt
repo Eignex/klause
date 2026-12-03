@@ -40,6 +40,9 @@ class LinearSourceSemanticsChecker(
     override fun witness(sample: Sample, scope: SourceScope, cancellation: ExecutionControl): SourceEvidenceCheck =
         checked(cancellation) { algebraic -> point(sample, scope, algebraic) }
 
+    internal fun rationalWitness(sample: Sample, scope: SourceScope, cancellation: ExecutionControl): SourceEvidenceCheck =
+        checked(cancellation) { algebraic -> point(sample, scope, algebraic, rationalRows = true) }
+
     override fun objectiveEquals(
         sample: Sample, value: SourceValue, scope: SourceScope, cancellation: ExecutionControl,
     ): SourceEvidenceCheck = checked(cancellation) { algebraic ->
@@ -94,7 +97,8 @@ class LinearSourceSemanticsChecker(
             else SourceEvidenceCheck.Rejected("ray does not improve the objective")
         }
 
-    private fun point(sample: Sample, scope: SourceScope, algebraic: AlgebraicArithmetic): SourceEvidenceCheck {
+    private fun point(sample: Sample, scope: SourceScope, algebraic: AlgebraicArithmetic,
+        rationalRows: Boolean = false): SourceEvidenceCheck {
         if (sample.numBoolVars != count(SourceCoordinate.Kind.Boolean) ||
             sample.numIntVars != count(SourceCoordinate.Kind.Integer) ||
             sample.numRealVars != count(SourceCoordinate.Kind.Real)
@@ -104,6 +108,7 @@ class LinearSourceSemanticsChecker(
         }
         val condition = scope.condition.checkWitness(sample, algebraic)
         if (condition != SourceEvidenceCheck.Checked) return condition
+        if (rationalRows && sample.algebraicReals == null) return rationalPremises(sample, algebraic.arithmetic)
         for (premise in premises) {
             algebraic.arithmetic.step()
             if (!active(premise, sample)) continue
@@ -120,6 +125,38 @@ class LinearSourceSemanticsChecker(
         }
         return SourceEvidenceCheck.Checked
     }
+
+    private fun rationalPremises(sample: Sample, arithmetic: PolynomialArithmetic): SourceEvidenceCheck =
+        arithmetic.execution.operation {
+            val integers = arrayOfNulls<BigFraction>(sample.numIntVars)
+            for (premise in premises) {
+                arithmetic.step()
+                if (!active(premise, sample)) continue
+                val row = premise.inequality
+                var activity = BigFraction.ZERO
+                row.forEachCoefficient { coordinate, coefficient ->
+                    val id = coordinate.id
+                    val value = when (coordinate.kind) {
+                        SourceCoordinate.Kind.Boolean ->
+                            if (sample.boolValue(id)) BigFraction.ONE else BigFraction.ZERO
+                        SourceCoordinate.Kind.Integer -> integers[id]
+                            ?: BigFraction.of(sample.exactIntValue(id), BIG_ONE).also { integers[id] = it }
+                        SourceCoordinate.Kind.Real -> checkNotNull(sample.exactReals)[id]
+                    }
+                    arithmetic.step(value, coefficient)
+                    val term = value * coefficient
+                    arithmetic.step(activity, term)
+                    activity += term
+                    true
+                }
+                arithmetic.step(activity, row.rhs)
+                val comparison = activity.compareTo(row.rhs)
+                if (comparison > 0 || (comparison == 0 && row.strict)) {
+                    return@operation SourceEvidenceCheck.Rejected("witness violates an original-source premise")
+                }
+            }
+            SourceEvidenceCheck.Checked
+        }
 
     private fun count(kind: SourceCoordinate.Kind): Int = coordinates.count { it.kind == kind }
 
