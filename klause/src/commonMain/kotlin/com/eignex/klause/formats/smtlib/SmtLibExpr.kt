@@ -101,6 +101,11 @@ internal fun Compiler.Builder.assert(top: SExpr) {
 }
 
 internal fun Compiler.Builder.forceTrue(lit: Int) {
+    if (trueLitCache >= 0 && lit == trueLitCache) {
+        // Definition pruning can remove the cached unit, so keep its first source assertion.
+        if (trueAssertionEmitted) return
+        trueAssertionEmitted = true
+    }
     factors.add(Clause(intArrayOf(lit)))
 }
 
