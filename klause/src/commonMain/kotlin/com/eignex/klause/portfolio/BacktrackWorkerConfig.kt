@@ -18,6 +18,7 @@ import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
+import com.eignex.klause.propagation.ArithmeticLearningTrace
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
@@ -118,8 +119,36 @@ internal class BacktrackWorkerConfig(
         lateinit var worker: PortfolioWorker
         val matchedPools = pools?.takeIf { it.identity?.matches(evidenceModel) != false }
         val workerLabel = "bt/${recipe.label}"
-        val workerEvent = onEvent?.let { sink -> { e: SearchEvent -> sink(workerLabel, e) } }
-        var params = recipe.build(seed + 1000L + index, workerEvent)
+        var attachmentSession: PropagationSession? = null
+        val observedRecipe = if (onEvent != null && label == BacktrackArm.SelectorSwitch.label) {
+            withSessionObserver { _, session ->
+                session.explanationState.arithmeticLearningTrace = ArithmeticLearningTrace(1024, 65536).apply {
+                    captureFirstInteger = true
+                    captureFirstIntegerAttachment = true
+                }
+                attachmentSession = session
+            }.recipe
+        } else recipe
+        val workerEvent = onEvent?.let { sink -> { event: SearchEvent ->
+            if (event is SearchEvent.Incumbent) {
+                attachmentSession?.let { session ->
+                    val trace = checkNotNull(session.explanationState.arithmeticLearningTrace)
+                    session.explanationState.arithmeticLearningTrace = null
+                    attachmentSession = null
+                    val observations = trace.events.filter {
+                        it.kind.startsWith("attachment.") || it.kind.startsWith("consumer.") ||
+                            it.kind == "integer.fallback" || it.kind == "integer.native-target" ||
+                            it.kind.startsWith("integer.derived") || it.kind == "analysis.mapped-target" ||
+                            it.kind == "integer.stored"
+                    }.map { "${it.kind} ${it.data.joinToString(",")}" }
+                    sink(workerLabel, SearchEvent.FirstSelectorAttachment(
+                        trace.truncated, trace.omittedPayloads, observations,
+                    ))
+                }
+            }
+            sink(workerLabel, event)
+        } }
+        var params = observedRecipe.build(seed + 1000L + index, workerEvent)
         // The gap is in the portfolio's objective units, which only a worker on the pooled model shares.
         params = params.copy(zeroObjectivePricing = zeroObjectivePricing, toleranceCheck = toleranceCheck,
             optimalityGap = optimalityGap?.takeIf { objective != null && matchedPools?.identity != null })

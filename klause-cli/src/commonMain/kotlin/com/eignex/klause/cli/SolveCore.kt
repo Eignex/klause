@@ -550,6 +550,9 @@ internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): Str
         is SearchEvent.Restart -> "[$t ms]$who restart #${e.index} after ${e.steps} decisions"
         is SearchEvent.LearnedDbSweep -> "[$t ms]$who learned-DB sweep: kept ${e.kept}, dropped ${e.dropped}"
         is SearchEvent.Incumbent -> "[$t ms]$who incumbent objective ${e.objective}"
+        is SearchEvent.FirstSelectorAttachment ->
+            "selector-attachment truncated=${e.truncated} omitted=${e.omittedPayloads}:\n" +
+                e.observations.joinToString("\n") { "selector-attachment $it" }
         is SearchEvent.WorkerAdmission -> "admission ${e.recipe} admitted=${e.admitted} " +
             "selected=${e.selected}${e.role?.let { role -> " role=$role" }.orEmpty()} " +
             "${e.requirements} declines=${e.declines}"
