@@ -65,6 +65,27 @@ internal class JointMixedResidual private constructor(
             exactReals = values.map(BigFraction::ofLong)) to BigFraction.ofLong(bound)
     }
 
+    fun reconstruct(center: Sample, budget: SourceLpBudget, stop: ExecutionControl): Sample? {
+        if (center.numBoolVars != 0 || center.numIntVars != columns || center.numRealVars != reals ||
+            center.algebraicReals != null || center.symbolicReals != null || stop()
+        ) return null
+        val funding = checkNotNull(budget.funding)
+        val work = 1L + columns + rows.size.toLong() * (2L + columns) + reals
+        val bytes = 256L + 64L * (columns + reals)
+        if (funding.availableWork <= work || !funding.reserveAllocation(bytes)) return null
+        budget.observe(preparation = work)
+        var bits = 0L
+        for (id in 0 until columns) {
+            if (stop()) return null
+            when (center.exactIntValue(id)) {
+                BIG_ONE -> bits = bits or (1L shl id)
+                BigFraction.ZERO.num -> Unit
+                else -> return null
+            }
+        }
+        return witness(bits).first.takeUnless { stop() }
+    }
+
     private fun integralWorkingWitness(sample: Sample, scope: SourceProofContext, value: BigFraction,
         cutoff: BigFraction, funding: SourceLpFunding, stop: ExecutionControl): Boolean {
         val exact = sample.exactReals ?: return false

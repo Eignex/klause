@@ -87,8 +87,8 @@ internal class LinearAuthorityInvocation(
         }
     }
     private val started = TimeSource.Monotonic.markNow()
-    private val automaticCapacity = automaticCapacityColumns != null && automaticCapacityColumns in 2..96 &&
-        context.coordinateCount <= 512 && context.premiseCount <= 4_096 &&
+    private val automaticCapacity = !params.sourceIncumbentCompletion && automaticCapacityColumns != null &&
+        automaticCapacityColumns in 2..96 && context.coordinateCount <= 512 && context.premiseCount <= 4_096 &&
         context.scope.objective?.sense == ObjectiveSense.MINIMIZE
     private var closed = false
     private var currentStop = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -240,19 +240,14 @@ internal class LinearAuthorityInvocation(
             external()?.takeUnless { it === incumbent }?.let { sample ->
                 val before = incumbentRevision
                 val automatic = automaticCapacity && supportsAutomaticCapacity(sample)
-                val completed = when {
-                    params.sourceIncumbentCompletion -> completion?.complete(context, sample, stop)
-                    automatic -> completion?.complete(context, sample, automaticCheckStop)
-                    else -> sample
-                }
-                val offered = completed ?: sample.takeIf {
-                    automatic && !params.sourceIncumbentCompletion && canPayReceivingReceipt()
-                }
-                if (offered != null && offered !== incumbent) {
-                    offer(offered, external = true, automaticallyCompleted = automatic && completed != null)
+                val checked = if (automatic) checkAutomaticOffer(sample) else false
+                if (!checked && (!automatic || canPayReceivingReceipt())) {
+                    val offered = if (params.sourceIncumbentCompletion) completion?.complete(context, sample, stop)
+                    else sample
+                    if (offered != null && offered !== incumbent) offer(offered, external = true)
                 }
                 if (incumbentRevision != before) {
-                    if (automatic && completed != null) {
+                    if (checked) {
                         automaticCapacitySeed = incumbent
                         observeExternalOffer(true, "AutomaticCapacityImported")
                     }
@@ -264,6 +259,7 @@ internal class LinearAuthorityInvocation(
             if (stop()) return finish(null, if (params.timeout()) TerminationReason.Timeout
             else TerminationReason.Cancelled)
             if (funding.exhausted) return finish(null, TerminationReason.BudgetExhausted)
+            if (automaticCapacity && paused()) return null
             if (!initialized) {
                 initialized = true
                 if (session.initialize() !is ComponentResult.Consistent) {
@@ -312,6 +308,18 @@ internal class LinearAuthorityInvocation(
     private fun paused(): Boolean = work > startWork && (work >= endWork || sliceEnd?.hasPassedNow() == true)
 
     fun canPayReceivingReceipt(): Boolean = work < endWork && sliceEnd?.hasPassedNow() != true
+
+    private fun checkAutomaticOffer(sample: Sample): Boolean {
+        val remaining = (endWork - work).coerceIn(0L, Long.MAX_VALUE / LP_WORK_PER_NODE)
+        val allowance = (remaining * LP_WORK_PER_NODE - funding.spent % LP_WORK_PER_NODE).coerceAtLeast(0L)
+        if (allowance == 0L || automaticCheckStop()) return false
+        return budget.withinChargedWorkAllowance(allowance) {
+            val checked = completion?.complete(context, sample, automaticCheckStop)
+                ?: return@withinChargedWorkAllowance false
+            if (checked !== incumbent) offer(checked, external = true, automaticallyCompleted = true)
+            true
+        } == true
+    }
 
     private fun offer(sample: Sample) = offer(sample, external = false)
 

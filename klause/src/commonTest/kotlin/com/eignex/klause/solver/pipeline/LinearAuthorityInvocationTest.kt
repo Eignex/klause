@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.RuntimeInitializedTest
+import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
@@ -338,8 +339,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
 
             assertTrue(started)
             val stages = invocation.stats.smt.completeSearchStages.orEmpty()
-            assertEquals(1L, stages["numericalExternalCompletionExactOriginalUnavailable"])
             assertEquals(0L, stages["numericalExternalAutomaticCapacityImported"] ?: 0L)
+            assertTrue(requireNotNull(stages["numericalFundedWork"]) <= 64 * LP_WORK_PER_NODE)
         }
     }
 

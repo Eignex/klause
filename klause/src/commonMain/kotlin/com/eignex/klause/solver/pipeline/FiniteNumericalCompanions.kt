@@ -209,8 +209,8 @@ internal class FiniteNumericalCompanions private constructor(
             }, publicationLifetime = limits.cancellation or limits.timeout, observeExternalIncumbents = true,
             sharedCompletions = completionSharing,
             repairGuidance = guidance,
-            automaticMixedResidual = automaticMixedResidual,
-            incumbentCompletionCheck = incumbentCompletionCheck,
+            automaticIncumbentCheck = incumbentCompletionCheck.takeIf { automaticMixedResidual },
+            incumbentCompletionCheck = incumbentCompletionCheck.takeIf { limits.sourceIncumbentCompletion },
             onObservation = onObservation?.let { report -> { observation -> report(slot.seed, observation) } },
             onComparison = onComparison?.let { report ->
                 { comparison ->

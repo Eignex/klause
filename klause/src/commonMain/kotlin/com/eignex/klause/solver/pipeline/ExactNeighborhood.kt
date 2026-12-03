@@ -60,6 +60,8 @@ internal class ExactNeighborhood(
     private val rootCoordinateValue: ((Int) -> BigFraction?)? = null,
     private val rootCoordinateCount: Int = centers.size,
     private val proposal: ExactNeighborhoodProposal? = null,
+    private val withProposalAllowance:
+    ((ExecutionControl, Long, () -> ExactNeighborhoodCondition) -> ExactNeighborhoodCondition)? = null,
     private val completionExhausted: () -> Boolean = { false },
     private val centerPreparationPending: () -> Boolean = { false },
     private val onProposalOperator: ((Int, Long) -> Unit)? = null,
@@ -163,8 +165,12 @@ internal class ExactNeighborhood(
             }
             val before = nativeWork()
             if (pending == null) onProposalOperator?.invoke(operator, round)
-            val condition = pending?.second ?: proposal?.propose(centers, bools, count,
-                moves, radius, value) ?: run {
+            val condition = pending?.second ?: proposal?.let { propose ->
+                if (withProposalAllowance == null) propose.propose(centers, bools, count, moves, radius, value)
+                else withProposalAllowance(cancellation, (remainingWork(end) - 1L).coerceAtLeast(0L)) {
+                    propose.propose(centers, bools, count, moves, radius, value)
+                }
+            } ?: run {
                 val selected = if (moves == 0L) emptySet() else (0 until total).shuffled(random).take(count).toSet()
                 val lower = centers.indices.associateWith { if (it in selected) centers[it] - radius else centers[it] }
                 val upper = centers.indices.associateWith { if (it in selected) centers[it] + radius else centers[it] }
