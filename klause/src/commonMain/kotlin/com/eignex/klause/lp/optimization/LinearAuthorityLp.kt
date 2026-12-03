@@ -284,12 +284,13 @@ internal class LinearAuthorityLp(
         check: (BigFraction, List<BigFraction>) -> Boolean,
     ): CertifiedLpBound? {
         val funding = budget.funding ?: return null
-        if (!paid.match(current, token) { work ->
+        val matched = paid.match(current, token) { work ->
             if (work >= funding.availableWork) false else {
                 budget.observe(preparation = work)
                 true
             }
-        }) {
+        }
+        if (!matched) {
             onCutMetric("PaidChildModelDeclined", 1L)
             return null
         }
