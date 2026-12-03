@@ -331,12 +331,31 @@ class LpEngineTest {
         LpEngine(problem, LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L }),
             LpParams(lpPlan = LpPlan(bounding = true), solveBudgetMillis = 1L),
             SolveStatsSink("branch-guidance-work")).use { engine ->
+            val session = PropagationSession(problem)
+            val relaxation = assertNotNull(engine.lpRelaxer).build(session)
+            hints.record(relaxation, DoubleArray(relaxation.model.n) { 0.5 }, DoubleArray(relaxation.model.m))
             engine.noteNodeOverhead(4_999L)
             assertFalse(engine.lpWorkAllowanceSpent())
 
-            engine.lpBranchPick(PropagationSession(problem), hints)
+            assertNotNull(engine.lpBranchPick(session, hints))
 
             assertTrue(engine.lpWorkAllowanceSpent())
+        }
+    }
+
+    @Test
+    fun `branch selection without an LP point leaves the LP allowance available`() {
+        val problem = boundedLpEngineProblem()
+        val hints = LpHints(problem.numIntVars, 0)
+        LpEngine(problem, LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L }),
+            LpParams(lpPlan = LpPlan(bounding = true), solveBudgetMillis = 1L),
+            SolveStatsSink("branch-guidance-unavailable")).use { engine ->
+            val session = PropagationSession(problem)
+            engine.noteNodeOverhead(4_999L)
+
+            assertNull(engine.lpBranchPick(session, hints))
+
+            assertFalse(engine.lpWorkAllowanceSpent())
         }
     }
 

@@ -351,7 +351,7 @@ internal class LpHints(
 
     private var recorded = false
     private var componentValues: ComponentValues? = null
-    val hasComponentValues: Boolean get() = componentValues != null
+    val hasRankingPoint: Boolean get() = recorded && componentValues == null
 
     private class ComponentValues(val primal: DoubleArray, val integers: IntArray, val booleans: IntArray) {
         fun value(variable: VarRef): Double {
@@ -444,7 +444,7 @@ internal class LpHints(
     fun branchScore(varRef: VarRef): Double = branchScore(varRef.varId, varRef is VarRef.Bool)
 
     fun branchScore(id: Int, isBool: Boolean): Double {
-        if (!recorded || componentValues != null) return Double.NaN
+        if (!hasRankingPoint) return Double.NaN
         val vals = if (isBool) boolVal else intVal
         if (id < 0 || id >= vals.size) return Double.NaN
         if ((if (isBool) boolStamp else intStamp)[id] != solveStamp) return Double.NaN
