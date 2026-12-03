@@ -15,7 +15,7 @@ internal class ExactCapacityClosureSearch(
     private val checkOriginal: (Sample, BigFraction, ExecutionControl) -> Boolean,
     private val observe: (String, Long) -> Unit,
 ) {
-    data class Proof(val point: Sample, val value: BigFraction)
+    data class Proof(val centerValue: BigFraction, val point: Sample, val value: BigFraction)
 
     fun search(offered: Sample, cutoff: BigFraction, support: UnloadedCapacityClosures,
         onCenterUsed: () -> Unit,
@@ -48,7 +48,7 @@ internal class ExactCapacityClosureSearch(
                 return@tryFrom false
             }
             observe("CandidatesChecked", 1L)
-            proof = Proof(candidate, value)
+            proof = Proof(centerValue, candidate, value)
             true
         }
         return proof
