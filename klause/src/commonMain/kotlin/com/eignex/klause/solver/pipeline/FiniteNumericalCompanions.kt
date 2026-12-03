@@ -151,7 +151,7 @@ internal class FiniteNumericalCompanions private constructor(
             factory(firstArm + 1, ArmFamily.LocalSearch) { slot ->
                 repairGuidance?.let(slot::own)
                 lateinit var companion: PortfolioWorker
-                val limits = local(slot)
+                val limits = local(slot).copy(sourceIncumbentCompletion = false, sourceRefutationCenterStep = false)
                 val worker = context?.let {
                     repairWorker(slot, firstArm + 1, limits, it, sharePoints, jointMixedResidual) { companion }
                 }
