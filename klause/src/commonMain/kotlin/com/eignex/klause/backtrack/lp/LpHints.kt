@@ -23,6 +23,7 @@ internal class LpHints(
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
     pairedSiblingOrder: Boolean = false,
+    val siblingTrace: LpSiblingDecisionTrace? = null,
 ) : LpHintSink {
     private val pairSiblings = pairedSiblingOrder && !directionalGains
     private val collect = (directionalGains || pairSiblings) && numIntVars.toLong() + numBoolVars <= 8192L
@@ -45,9 +46,11 @@ internal class LpHints(
     private var scopeConstant = 0L
     private var scopeCutoff = Double.NaN
     private var cutoff = Double.NaN
+    private var traceParent: LpSiblingDecisionTrace.Parent? = null
 
     fun beginNode(depth: Int, bound: Double) {
         clearPassivePoint()
+        siblingTrace?.beforeLp(depth, bound)
         if (scopeModel != null) charge(1L)
         cutoff = bound
         freshRecord = false
@@ -57,6 +60,7 @@ internal class LpHints(
     }
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
+        siblingTrace?.optimum(relaxation, objective)
         if (collect) {
             charge(2L)
             observe(if (pairSiblings) "PASSIVE_SIBLING_OPTIMUM_CHECK" else "PASSIVE_VARIABLE_OPTIMUM_CHECK")
@@ -125,6 +129,7 @@ internal class LpHints(
     }
 
     override fun recordInfeasible() {
+        siblingTrace?.infeasible()
         clearPassivePoint()
         history.infeasible()
     }
@@ -147,6 +152,7 @@ internal class LpHints(
     }
 
     fun branch(variable: VarRef) {
+        traceParent = null
         passiveValues?.clear()
         passiveCollection?.clear()
         passiveChoice?.branch(variable, if (passivePointCurrent()) solveStamp else -1)
@@ -160,11 +166,14 @@ internal class LpHints(
     }
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {
+        siblingTrace?.replaced(depth)
         if (passiveChoice?.nominatedVariable != null) {
             charge(2L)
             passiveChoice.commit(decision) { !cancelled() && passivePointCurrent() }
         }
-        passiveValues?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
+        val childChanged = passiveValues?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() } == true
+        if (childChanged) traceParent?.let { siblingTrace?.commit(it, decision, depth, applyAdvice) }
+        traceParent = null
         passiveCollection?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
         if (collect && scopeModel != null) {
             history.commit(decision, depth)
@@ -293,6 +302,7 @@ internal class LpHints(
 
     private fun clearPassivePoint() {
         if (!collect) return
+        traceParent = null
         passiveChoice?.clear()
         passiveValues?.clear()
         passiveCollection?.clear()
@@ -306,6 +316,7 @@ internal class LpHints(
         cancelled: ExecutionControl,
     ): List<SearchDecision> {
         val values = passiveValues ?: return alternatives
+        traceParent = null
         val collection = passiveCollection
         values.clear()
         collection?.clear()
@@ -322,9 +333,19 @@ internal class LpHints(
                 stamp == solveStamp && passivePointCurrent()
         }
         if (valueReady) {
-            val advised = values.select(variable, value(variable), alternatives, history, stamp,
+            val lpValue = value(variable)
+            val advised = values.select(variable, lpValue, alternatives, history, stamp,
                 cutoff = cutoff - scopeConstant.toDouble(), fresh = current)
-            if (values.hasNomination) return advised
+            if (values.hasNomination) {
+                if (siblingTrace?.started == false && variable is VarRef.IntVar && point != null && state != null) {
+                    val forecast = history.traceSiblingForecast(variable, lpValue)
+                    if (forecast != null) {
+                        traceParent = LpSiblingDecisionTrace.Parent(stamp, variable.varId, lpValue, point, state,
+                            cutoff, forecast)
+                    }
+                }
+                return advised
+            }
         }
         if (collection == null || !collectReady || !current()) return alternatives
         return collection.select(variable, value(variable), alternatives, history, stamp, current)

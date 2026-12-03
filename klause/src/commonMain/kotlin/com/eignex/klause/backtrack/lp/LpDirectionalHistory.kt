@@ -311,6 +311,25 @@ internal class LpDirectionalHistory(
         return favorsUpper(samples.latest, fraction, gap) && favorsUpper(previous, fraction, gap)
     }
 
+    data class SiblingForecast(
+        val parent: Double,
+        val recentDown: Double,
+        val recentUp: Double,
+        val recentAge: Long,
+        val priorDown: Double,
+        val priorUp: Double,
+        val priorAge: Long,
+    )
+
+    fun traceSiblingForecast(variable: VarRef, value: Double): SiblingForecast? {
+        val pair = pairedGains?.get(variable) ?: return null
+        val prior = pair.previous ?: return null
+        val recent = pair.latest
+        val fraction = value - floor(value)
+        return SiblingForecast(objective, recent.down * fraction, recent.up * (1.0 - fraction), stamp - recent.stamp,
+            prior.down * fraction, prior.up * (1.0 - fraction), stamp - prior.stamp)
+    }
+
     private fun favorsUpper(pair: SiblingPair, fraction: Double, gap: Double): Boolean {
         if (stamp - pair.stamp > maxAge) return false
         charge(4L)
