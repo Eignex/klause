@@ -16,7 +16,9 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -32,6 +34,7 @@ internal fun replaySparseClosure(
     recourse: Boolean,
     interval: Boolean,
     alternate: Boolean,
+    bundle: Boolean,
     cancellation: ExecutionControl,
 ): JsonObject {
     val center = readFrameSample(frame.getValue("center").jsonObject)
@@ -105,7 +108,7 @@ internal fun replaySparseClosure(
     var status = "Completed"
     var baseline: JsonObject? = null
     var closure: JsonObject? = null
-    var chosenColumn: Int? = null
+    var chosenColumns = IntArray(0)
     try {
         val centerBefore = check(center)
         val closureBefore = check(candidate)
@@ -119,7 +122,7 @@ internal fun replaySparseClosure(
                 val before = funding.spent
                 val bytes = funding.allocated
                 try {
-                    frozenAlternateClosure(source, anchor, funding, control, ::observe) { moved, column ->
+                    frozenAlternateClosure(source, anchor, funding, control, ::observe, bundle) { moved, columns ->
                         val initial = check(moved)
                         if (initial != SourceEvidenceCheck.Checked) {
                             observe("AlternateClosureWorkingRejected", 1L)
@@ -132,7 +135,7 @@ internal fun replaySparseClosure(
                             return@frozenAlternateClosure false
                         }
                         closure = proof
-                        chosenColumn = column
+                        chosenColumns = columns
                         true
                     }
                 } finally {
@@ -153,7 +156,8 @@ internal fun replaySparseClosure(
         put("recourse", recourse)
         put("interval", interval)
         put("alternate", alternate)
-        put("chosenColumn", chosenColumn)
+        put("bundle", bundle)
+        put("chosenColumns", JsonArray(chosenColumns.map(::JsonPrimitive)))
         put("offeredVersion", version)
         put("cutoff", cutoff.toString())
         put("center", baseline ?: JsonNull)

@@ -14,7 +14,8 @@ internal fun frozenAlternateClosure(
     funding: SourceLpFunding,
     control: ExecutionControl,
     observe: (String, Long) -> Unit,
-    accept: (Sample, Int) -> Boolean,
+    bundle: Boolean,
+    accept: (Sample, IntArray) -> Boolean,
 ) {
     val reals = requireNotNull(center.exactReals)
     if (control() || !funding.reserveAllocation(512L + 128L * source.premiseCount)) return
@@ -42,16 +43,38 @@ internal fun frozenAlternateClosure(
             cost > BigFraction.ZERO && center.exactIntValue(column) == BIG_ONE
     }.sortedWith { first, second -> second.value.compareTo(first.value) }
     observe("AlternateClosureEligible", choices.size.toLong())
-    for ((column, cost) in choices) {
-        if (control() || !funding.reserveAllocation(384L + 96L * (reals.size + center.numIntVars))) return
-        control.charge(64L + reals.size + center.numIntVars)
+    fun propose(start: Int, end: Int): Boolean {
+        val extra = end - start - 1
+        if (control() || !funding.reserveAllocation(384L + 96L * (reals.size + center.numIntVars) + 16L * extra)) {
+            return false
+        }
+        control.charge(64L + reals.size + center.numIntVars + 8L * extra)
         val integers = center.ints
-        integers[column] = 0L
+        val columns = IntArray(end - start)
+        var saving = BigFraction.ZERO
+        for (index in start until end) {
+            val (column, cost) = choices[index]
+            columns[index - start] = column
+            integers[column] = 0L
+            saving += cost
+        }
         val values = reals.toMutableList()
-        values[objective.column] += cost * objective.coefficient.reciprocal()
+        values[objective.column] += saving * objective.coefficient.reciprocal()
         val candidate = center.copy(ints = integers, exactInts = null, exactReals = values,
             reals = DoubleArray(values.size) { values[it].toDouble() })
         observe("AlternateClosureChecks", 1L)
-        if (accept(candidate, column)) return
+        if (extra > 0) observe("BundleChecks", 1L)
+        return accept(candidate, columns)
+    }
+
+    if (bundle) {
+        var size = choices.size
+        while (size > 1 && !control()) {
+            if (propose(0, size)) return
+            size /= 2
+        }
+    }
+    for (index in choices.indices) {
+        if (control() || propose(index, index + 1)) return
     }
 }
