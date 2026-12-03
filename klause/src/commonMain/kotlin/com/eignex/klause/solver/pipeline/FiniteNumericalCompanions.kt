@@ -129,7 +129,7 @@ internal class FiniteNumericalCompanions private constructor(
             factory(firstArm, ArmFamily.Backtrack) { slot ->
                 lateinit var worker: PortfolioWorker
                 worker = PortfolioWorker.ofMinimize(FiniteCompanionArms.NUMERICAL_TRAVERSAL, firstArm, resumable = {
-                    val limits = local(slot)
+                    val limits = local(slot).copy(sourceIncumbentCompletion = false, sourceRefutationCenterStep = false)
                     val search = if (admission == null) {
                         numericalSearch(limits, worker, requireNotNull(context), sharePoints, gap,
                             guideCapacityClosures, jointCapacityPoses)
