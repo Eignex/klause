@@ -68,6 +68,23 @@ class DiffnOrderScopeTest {
     }
 
     @Test
+    fun `a linked side should keep pins shared with the primary axis`() {
+        val heights = intArrayOf(9, 10, 2)
+        val factors = listOf(0 to 1, 1 to 2).map { (left, right) ->
+            Diffn(
+                intArrayOf(left, right), intArrayOf(left + 3, right + 3), longArrayOf(), longArrayOf(),
+                widthVars = intArrayOf(left + 6, right + 6), heightVars = intArrayOf(heights[left], heights[right]),
+            )
+        }
+        val problem = Problem(0, 11, Array(11) { IntDomain(0, 50) }, factors).bake()
+        val center = Sample(booleanArrayOf(), longArrayOf(0, 8, 9, 0, 0, 3, 8, 7, 4, 3, 3))
+
+        val pins = DiffnOrderScope.proposals(problem, LinearObjective(), center).asSequence().filterNotNull().first()
+
+        assertEquals(mapOf(2 to 9L, 5 to 3L, 8 to 4L), pins.ints)
+    }
+
+    @Test
     fun `a perpendicular separation chain should preserve intermediate geometry`() {
         val pairs = listOf(0 to 1, 1 to 3, 3 to 2, 4 to 5).map { (left, right) ->
             Diffn(

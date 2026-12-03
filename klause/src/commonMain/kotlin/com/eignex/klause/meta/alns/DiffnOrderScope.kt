@@ -48,11 +48,11 @@ internal object DiffnOrderScope {
 
     private data class Box(val x: Side, val y: Side) {
         fun side(axis: Int) = if (axis == 0) x else y
-        fun mark(columns: MutableSet<Int>) {
-            columns.add(x.origin)
-            columns.add(y.origin)
-            if (x.dimension >= 0) columns.add(x.dimension)
-            if (y.dimension >= 0) columns.add(y.dimension)
+        inline fun forEachColumn(add: (Int) -> Unit) {
+            add(x.origin)
+            add(y.origin)
+            if (x.dimension >= 0) add(x.dimension)
+            if (y.dimension >= 0) add(y.dimension)
         }
     }
 
@@ -156,24 +156,25 @@ internal object DiffnOrderScope {
                 if (!proposed[anchor.axis].add(block)) continue
                 val released = HashSet<Int>()
                 val outside = HashSet<Int>()
+                val sharedOutside = HashSet<Int>()
                 val boundary = ArrayList<Side>()
                 val orthogonalOrigins = HashSet<Int>()
                 val axisColumns = HashSet<Int>()
                 for (box in rectangles) {
                     yield(null)
                     if (box.side(anchor.axis).origin !in block) {
-                        box.mark(outside)
+                        box.forEachColumn { if (!outside.add(it)) sharedOutside.add(it) }
                         boundary.add(box.side(1 - anchor.axis))
                         continue
                     }
-                    box.mark(released)
+                    box.forEachColumn { released.add(it) }
                     val along = box.side(anchor.axis)
                     axisColumns.add(along.origin)
                     if (along.dimension >= 0) axisColumns.add(along.dimension)
                     orthogonalOrigins.add(box.side(1 - anchor.axis).origin)
                 }
                 releasePerpendicularBoundary(
-                    problem, center, graph[1 - anchor.axis], orthogonalOrigins, boundary, released,
+                    problem, center, graph[1 - anchor.axis], orthogonalOrigins, boundary, sharedOutside, released,
                 )
                 val fixed = outside.filterNot { it in released }.ifEmpty {
                     // If the block covers the model, keep its orthogonal origins as the scope boundary.
@@ -198,16 +199,19 @@ internal object DiffnOrderScope {
         orders: Orders,
         inside: Set<Int>,
         boundary: List<Side>,
+        sharedOutside: Set<Int>,
         released: MutableSet<Int>,
     ) {
         var strongest: Side? = null
         var slack = 0.0
+        val directions = listOf(orders.previous, orders.next)
         for (side in boundary) {
             yield(null)
             if (side.dimension < 0 || side.dimension in released) continue
+            if (side.origin in sharedOutside || side.dimension in sharedOutside) continue
             val shrink = side.length(center).toDouble() - problem.rootIntDomain(side.dimension).min.toDouble()
             if (shrink <= slack) continue
-            for (direction in listOf(orders.previous, orders.next)) {
+            for (direction in directions) {
                 for (neighbor in direction[side.origin].orEmpty()) {
                     yield(null)
                     if (neighbor !in inside) continue
