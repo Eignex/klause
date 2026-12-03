@@ -51,11 +51,14 @@ internal data class LinearAuthorityResult(
 
 internal class LinearCheckedSplit(val below: SourceEvidence, val above: SourceEvidence)
 
+private const val PROBE_NUMERICAL_BYTES_PER_WORK = 32L
+private const val PROBE_CERTIFICATE_BYTES_PER_WORK = 16L
+
 internal val LpProbeMetrics.modeledAllocation: Long
     get() {
-        val cappedWork = minOf(preparationWork, Long.MAX_VALUE / 32L) +
-            minOf(solveWork, Long.MAX_VALUE / 32L)
-        val bytes = 32L * minOf(cappedWork, Long.MAX_VALUE / 32L)
+        val limit = Long.MAX_VALUE / PROBE_NUMERICAL_BYTES_PER_WORK
+        val cappedWork = minOf(preparationWork, limit) + minOf(solveWork, limit)
+        val bytes = PROBE_NUMERICAL_BYTES_PER_WORK * minOf(cappedWork, limit)
         return bytes + minOf(certificateAllocation, Long.MAX_VALUE - bytes)
     }
 
@@ -123,12 +126,14 @@ internal class LinearAuthority(
         val funding = budget.funding ?: return null
         val (coordinate, threshold) = candidate.floorSplit()
         val column = parent.coordinates.indexOf(coordinate)
-        if (column < 0 || !threshold.num.fitsLong() || cancellation()) return null
+        if (column < 0 || !threshold.num.fitsLong() || allowance <= 0L || cancellation()) return null
         val projectionReserve = minOf(8192L, allowance / 8L)
-        val certificateAllocation = (allowance - projectionReserve) * 16L
+        val engineWork = allowance - projectionReserve
         val projectionAllocation = 512L + 192L * (parent.cited.size + parent.costs.size.toLong())
-        if (projectionAllocation + certificateAllocation >= funding.remainingAllocation) return null
-        val grant = LpCertificationGrant(allowance - projectionReserve, certificateAllocation)
+        val engineAllocation = funding.remainingAllocation - projectionAllocation
+        val bytesPerWork = PROBE_NUMERICAL_BYTES_PER_WORK + PROBE_CERTIFICATE_BYTES_PER_WORK
+        if (engineAllocation <= 0L || engineWork > (engineAllocation - 1L) / bytesPerWork) return null
+        val grant = LpCertificationGrant(engineWork, engineWork * PROBE_CERTIFICATE_BYTES_PER_WORK)
         val before = funding.spent
         fun charge(metrics: LpProbeMetrics) {
             budget.observe(preparation = metrics.preparationWork, floatWork = metrics.solveWork,
@@ -136,13 +141,15 @@ internal class LinearAuthority(
             funding.charge(0L, metrics.modeledAllocation)
             observe(metrics)
         }
-        return lp.withDirectionalBounds(parent, column, threshold.num.toLongExact(), grant, cancellation,
-            minimumGain, ::charge) {
-            bounds, packed, emitted, active ->
+        return lp.withDirectionalBounds(
+            parent, column, threshold.num.toLongExact(), grant, cancellation, minimumGain, ::charge,
+        ) { bounds, packed, emitted, active ->
             val projectionWork = minOf(allowance - (funding.spent - before), funding.availableWork)
             if (projectionWork <= parent.costs.size) return@withDirectionalBounds null
             onProjection("ProjectionOffered", projectionWork)
             if (!funding.reserveAllocation(projectionAllocation)) return@withDirectionalBounds null
+            onProjection("ProjectionAllocation", projectionAllocation)
+            onProjection("Allocation", projectionAllocation)
             var work = parent.costs.size.toLong()
             val stop = ExecutionControl {
                 if (active() || work >= projectionWork) true else {
@@ -165,15 +172,18 @@ internal class LinearAuthority(
                 for ((index, weight) in weights.withIndex()) {
                     if (stop()) return null
                     if (weight.isZero) continue
-                    val premise = if (index == parent.cited.size) SourceDerivation.Assumption(coordinate, upper)
-                        else parent.cited[index].second
+                    val premise = if (index == parent.cited.size) {
+                        SourceDerivation.Assumption(coordinate, upper)
+                    } else {
+                        parent.cited[index].second
+                    }
                     terms += SourceDerivation.Combination.Term(weight, premise)
                 }
                 val proof = LinearPinnedObjective(SourceDerivation.Combination(terms))
                 val evidence = SourceEvidence(scope, SourceClaim.Bound(bound.value * parent.sign), proof)
                 return evidence.takeIf {
-                    SourceEvidenceVerifier(parent.context.view(scope)).verify(it, stop) == SourceEvidenceCheck.Checked &&
-                        !stop()
+                    val checked = SourceEvidenceVerifier(parent.context.view(scope)).verify(it, stop)
+                    checked == SourceEvidenceCheck.Checked && !stop()
                 }
             }
             try {

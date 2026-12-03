@@ -85,6 +85,7 @@ internal class LinearAuthorityTraversal(
     private val preferCapacityClosure: ((SourceCoordinate) -> Boolean)? = null,
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
     private val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
+    private val probeCutoff: () -> BigFraction? = { incumbent()?.second },
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val booleanCoordinates = source.coordinates.asSequence()
@@ -135,8 +136,13 @@ internal class LinearAuthorityTraversal(
     private val supportBranching = feedback?.takeIf { useSupportBranching }?.let {
         LinearSupportBranching(requireNotNull(budget.funding), it)
     }
+    private val useHistoricalAdvice = reliabilityBranching != SourceReliabilityBranching.SourceOrder &&
+        source.coordinates.count { it.kind == SourceCoordinate.Kind.Integer } >
+        source.coordinates.count { it.kind == SourceCoordinate.Kind.Real }
+    private val useCutoffProbes = reliabilityBranching != SourceReliabilityBranching.SourceOrder &&
+        source.objective.keys.any { it.kind == SourceCoordinate.Kind.Real }
     private val reliability = budget.funding?.takeIf {
-        reliabilityBranching != SourceReliabilityBranching.SourceOrder && ownsAuthority &&
+        (useHistoricalAdvice || useCutoffProbes) && ownsAuthority &&
             !useSupportBranching && source.scope.objective != null
     }?.takeIf {
         source.coordinates.count { it.kind == SourceCoordinate.Kind.Integer } >= 2
@@ -146,9 +152,6 @@ internal class LinearAuthorityTraversal(
             observations[key] = (observations[key] ?: 0L) + count
         }
     }
-    private val useHistoricalAdvice = reliability != null &&
-        source.coordinates.count { it.kind == SourceCoordinate.Kind.Integer } >
-        source.coordinates.count { it.kind == SourceCoordinate.Kind.Real }
 
     fun preferCheckedSplitContinuation(): Boolean =
         (current.split as? CoverageSplit.Integer)?.appliedReliability == true
@@ -160,8 +163,12 @@ internal class LinearAuthorityTraversal(
         return {
             observe(if (applied) "numericalReliabilityCommittedChanges" else "numericalReliabilityCommittedWithheld")
             if (split.paidAdvice) {
-                observe(if (applied) "numericalReliabilityProbeCommittedChanges"
-                    else "numericalReliabilityProbeCommittedWithheld")
+                val stage = if (applied) {
+                    "numericalReliabilityProbeCommittedChanges"
+                } else {
+                    "numericalReliabilityProbeCommittedWithheld"
+                }
+                observe(stage)
             }
             split.appliedReliability = null
         }
@@ -685,17 +692,18 @@ internal class LinearAuthorityTraversal(
             val historical = if (useHistoricalAdvice && result.objectiveRelaxationSplit && queried.bound != null) {
                 reliability?.recommend(result.fractional)
             } else null
-            val paid = if (reliability != null && historical == null && result.objectiveRelaxationSplit &&
-                queried.bound != null && useGuidance && !pointCuts && !pause()
+            val paid = if (useCutoffProbes && reliability != null && historical == null &&
+                result.objectiveRelaxationSplit && queried.bound != null && useGuidance && !pointCuts && !pause()
             ) {
-                incumbent()?.second?.let { cutoff ->
-                    reliability.probe(result.fractional, queried.bound, current.condition, cutoff) {
-                        candidate, allowance, minimumGain, report ->
-                        authority.checkDirectionalBounds(branch, useCuts, candidate, allowance, cancellation,
-                            minimumGain = minimumGain,
-                            onProjection = { stage, count -> observe("numericalReliabilityProbe" + stage, count) },
-                            observe = report)
-                    }
+                reliability.probe(
+                    result.fractional, queried.bound, current.condition, probeCutoff,
+                ) { candidate, allowance, minimumGain, report ->
+                    authority.checkDirectionalBounds(
+                        branch, useCuts, candidate, allowance, cancellation,
+                        minimumGain = minimumGain,
+                        onProjection = { stage, count -> observe("numericalReliabilityProbe" + stage, count) },
+                        observe = report,
+                    )
                 }
             } else null
             val recommended = historical ?: paid?.candidate

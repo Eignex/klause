@@ -626,7 +626,8 @@ private fun reconstructCandidates(
         }
         val rho = if (pointComplete) null else ray?.invoke(meter)
         if (goal != ReconstructionGoal.POINT) checkPoint()
-        val basisFirst = preferBasis && basis != null && goal == ReconstructionGoal.BOUND && limits.maxAttempts > 0
+        val basisFirst = preferBasis && y != null && basis != null && goal == ReconstructionGoal.BOUND &&
+            limits.maxAttempts > 0
         if (y != null) {
             if (basisFirst) {
                 meter.attempts++
@@ -640,16 +641,17 @@ private fun reconstructCandidates(
             current.dual(rho, ray = true)
             if (current.conflict == null) current.dual(rho.map { meter.fraction(it.negated()) }, ray = true)
         }
+        val remainingAttempts = limits.maxAttempts - if (basisFirst) 1 else 0
         if (!current.attained() && current.conflict == null &&
             (goal != ReconstructionGoal.POINT || current.point == null) &&
-            (goal != ReconstructionGoal.BOUND || (current.bound == null && limits.maxAttempts > 0))
+            (goal != ReconstructionGoal.BOUND || (current.bound == null && remainingAttempts > 0))
         ) {
             var violation = if (goal == ReconstructionGoal.BOUND) null else
                 reconstructionViolation(authority, x, y ?: rho, ray = y == null && rho != null, meter)
             var correction = BigFraction.ofLong(2L)
             var previous: BigInt? = null
             var round = 0
-            for (attempt in 0 until limits.maxAttempts) {
+            for (attempt in 0 until remainingAttempts) {
                 val repairBasis = !basisFirst && goal == ReconstructionGoal.BOUND &&
                     y != null && basis != null && attempt == 0
                 if (repairBasis) {

@@ -51,9 +51,13 @@ class LinearAuthorityTest {
             "lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE), BigFraction.ZERO)),
             "upper" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ONE), BigFraction.ONE)),
             "lower decrease" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "lower increase" to SourcePremise(SourceInequality(mapOf(increase to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+            "lower increase" to SourcePremise(
+                SourceInequality(mapOf(increase to BigFraction.MINUS_ONE), BigFraction.ZERO),
+            ),
             "edge upper" to SourcePremise(SourceInequality(edge, BigFraction.ONE)),
-            "edge lower" to SourcePremise(SourceInequality(edge.mapValues { it.value.negated() }, BigFraction.MINUS_ONE)),
+            "edge lower" to SourcePremise(
+                SourceInequality(edge.mapValues { it.value.negated() }, BigFraction.MINUS_ONE),
+            ),
         ), mapOf(real to BigFraction.ofLong(3L), increase to BigFraction.ofLong(5L)))
         val funding = SourceLpFunding(1_000_000L, Long.MAX_VALUE)
         funding.grant(1_000_000L)

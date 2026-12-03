@@ -127,7 +127,7 @@ internal class LinearReliabilityBranching(
 
     fun probe(
         candidates: List<Pair<SourceCoordinate, BigFraction>>, bound: SourceEvidence, condition: SourceCondition,
-        cutoff: BigFraction,
+        incumbent: () -> BigFraction?,
         measure: (Pair<SourceCoordinate, BigFraction>, Long, Double, (LpProbeMetrics) -> Unit) -> LinearCheckedSplit?,
     ): CheckedChoice? {
         if (probes >= MAX_CUTOFF_PROBES || candidates.size < 2 || stop() || acceptedCutoff) return null
@@ -135,6 +135,7 @@ internal class LinearReliabilityBranching(
             (funding.spent - probeWork) / 32L - probeWork)
         if (offered < MIN_SCOPED_WORK) return null
         val reference = boundValue(bound, condition) ?: return null
+        val cutoff = incumbent() ?: return null
         val minimizes = source.objective?.sense == ObjectiveSense.MINIMIZE
         val difference = if (minimizes) cutoff - reference else reference - cutoff
         val minimumGain = difference.toDouble()

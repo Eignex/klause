@@ -208,8 +208,8 @@ consistent observations. The traversal charges history and
 ranking to source LP funding. It changes the split only when the candidate's
 conservative score exceeds the source-order choice's range. The first advised
 child can inherit the parent's scheduling rank. Its complementary child receives
-the ordinary rank. At an objective relaxation split with a checked incumbent, the
-traversal can spend a bounded share of its LP funding on an unreliable challenger.
+the ordinary rank. For an objective with real coordinates, a relaxation split with a
+checked incumbent can spend a bounded share of LP funding on an unreliable challenger.
 It consults the retained basis when the ordinary history supplies no change. Both
 strict gains must verify against the original source in their respective split
 scopes, and at least one bound must meet the incumbent cutoff. The traversal
