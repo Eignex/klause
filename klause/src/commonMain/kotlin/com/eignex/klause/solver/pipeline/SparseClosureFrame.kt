@@ -75,7 +75,7 @@ internal fun sparseClosureFrame(
     }
 }
 
-private fun framePoint(sample: Sample): JsonObject = buildJsonObject {
+internal fun framePoint(sample: Sample): JsonObject = buildJsonObject {
     put("bools", JsonArray((0 until sample.numBoolVars).map { JsonPrimitive(sample.boolValue(it)) }))
     put("integers", JsonArray((0 until sample.numIntVars).map { JsonPrimitive(sample.exactIntValue(it).toString()) }))
     put("reals", JsonArray(requireNotNull(sample.exactReals).map { JsonPrimitive(it.toString()) }))
