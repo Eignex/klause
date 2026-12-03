@@ -83,6 +83,23 @@ class CompactFrontierRefutationsTest {
     }
 
     @Test
+    fun `several matches after a parent miss should keep the full lookup order`() {
+        val learning = learning(source())
+        val tighterX = producer.bound(x, BigFraction.ofLong(2L), upper = false)
+        val tighterY = producer.bound(y, one, upper = false)
+        learning.retain(SourceEvidence(scope.copy(condition = tighterX), SourceClaim.Refutation, proof))
+        learning.retain(SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof))
+        assertNull(learning.find(partial))
+        val epoch = learning.completeMiss
+        learning.retain(SourceEvidence(scope.copy(condition = tighterY), SourceClaim.Refutation, proof))
+        val child = partial.bound(y, one, upper = false)
+
+        val learned = assertNotNull(learning.find(child, epoch, CompactRefutation.Side.key(y, upper = false)))
+
+        assertEquals(child, (learned.derivation as SourceDerivation.Import).evidence.scope.condition)
+    }
+
+    @Test
     fun `a refutation should decline a producer guard beyond the root scope`() {
         val source = source(guarded = true)
         val learning = learning(source)
