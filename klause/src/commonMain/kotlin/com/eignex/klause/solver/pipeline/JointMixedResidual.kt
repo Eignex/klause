@@ -34,6 +34,40 @@ internal class JointMixedResidual private constructor(
 ) {
     private class Residual(val positive: Int, val negative: Int, val rhs: Long, val weights: LongArray)
 
+    private class ResidualCursor(private val movable: List<Int>) {
+        private val positions = IntArray(4)
+        var radius = 1
+            private set
+        val exhausted get() = radius > minOf(4, movable.size)
+
+        fun reset() {
+            radius = 1
+            positions[0] = 0
+        }
+
+        fun mask(flips: IntArray): Long {
+            var mask = 0L
+            for (i in 0 until radius) {
+                val id = movable[positions[i]]
+                flips[i] = id
+                mask = mask or (1L shl id)
+            }
+            return mask
+        }
+
+        fun advance() {
+            for (i in radius - 1 downTo 0) {
+                if (positions[i] < movable.size - radius + i) {
+                    positions[i]++
+                    for (j in i + 1 until radius) positions[j] = positions[j - 1] + 1
+                    return
+                }
+            }
+            radius++
+            if (!exhausted) for (i in 0 until radius) positions[i] = i
+        }
+    }
+
     private class RowSuffixBound(row: Residual, center: Long, movable: List<Int>) {
         val delta = LongArray(movable.size) { i ->
             val id = movable[i]
@@ -280,7 +314,7 @@ internal class JointMixedResidual private constructor(
         fun compare(source: SourceProofContext, center: Sample, pins: IntArray, cutoff: BigFraction,
             work: Long, allocation: Long, operations: Int, wallNs: Long, ranked: Boolean,
             chainWider: Boolean?, frontierPasses: Int, receiverNs: Long?, shortCircuit: Boolean, rationalRows: Boolean,
-            suffixBounds: Boolean,
+            suffixBounds: Boolean, windows: Int, keepCursor: Boolean,
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): JointRankedReplay {
             val elapsed = TimeSource.Monotonic.markNow()
             val wall = ExecutionControl.after(wallNs.nanoseconds)
@@ -296,7 +330,7 @@ internal class JointMixedResidual private constructor(
             val model = prepare(source, center, funding, stop)
             val projectionNs = elapsed.elapsedNow().inWholeNanoseconds
             val receiving = receiverNs?.let { TimeSource.Monotonic.markNow() }
-            receiver = receiverNs?.let { ExecutionControl.after(it.nanoseconds) }
+            if (windows == 0) receiver = receiverNs?.let { ExecutionControl.after(it.nanoseconds) }
             val cutoffLong = requireNotNull(whole(cutoff))
             val projectionWork = funding.spent
             val columns = center.numIntVars
@@ -416,7 +450,7 @@ internal class JointMixedResidual private constructor(
                         best = value
                         bestFlip = mask
                     }
-                    if (!ranked && value < cutoffLong) check(mask, value)
+                    if (windows == 0 && !ranked && value < cutoffLong) check(mask, value)
                     return ranked || witness == null
                 }
                 fun enumerate(start: Int, depth: Int, radius: Int, mask: Long): Boolean {
@@ -460,6 +494,41 @@ internal class JointMixedResidual private constructor(
                         open(0, 0, radius, 0L, origin[first], origin[second])
                     }
                 }
+                fun enumerateWindows(): Boolean {
+                    val nanos = requireNotNull(receiverNs)
+                    if (stop() || funding.availableWork <= 1L || !funding.reserveAllocation(160L)) return false
+                    funding.charge(1L)
+                    val cursor = ResidualCursor(movable)
+                    for (window in 0 until windows) {
+                        if (wall() || funding.availableWork <= 64L || witness != null) break
+                        if (!keepCursor) {
+                            cursor.reset()
+                            best = Long.MAX_VALUE
+                            bestFlip = 0L
+                        }
+                        val before = funding.spent
+                        val beforePoses = visited
+                        val mark = TimeSource.Monotonic.markNow()
+                        receiver = ExecutionControl.after(nanos.nanoseconds)
+                        funding.charge(8L)
+                        while (!stop()) {
+                            if (best < cutoffLong) {
+                                if (check(bestFlip, best) || stop()) break
+                                best = Long.MAX_VALUE
+                                bestFlip = 0L
+                            }
+                            if (cursor.exhausted || funding.availableWork <= 64L) break
+                            funding.charge(1L + 2L * cursor.radius)
+                            if (!score(cursor.radius, cursor.mask(flip))) break
+                            cursor.advance()
+                        }
+                        passes["receiver/$window"] = "${funding.spent - before}/${visited - beforePoses}/" +
+                            "${best.takeIf { it < cutoffLong } ?: "none"}/${checkedValue ?: "none"}/" +
+                            "${mark.elapsedNow().inWholeNanoseconds}/${requireNotNull(receiver).invoke()}"
+                        if (cursor.exhausted && best >= cutoffLong) return true
+                    }
+                    return false
+                }
                 if (frontierPasses > 0) {
                     require(frontierPasses <= 2)
                     val before = funding.spent
@@ -496,7 +565,11 @@ internal class JointMixedResidual private constructor(
                         }
                         origin = model.residuals(bits)
                         if (shortCircuit) rowOrder = rowOrder.sortedByDescending { abs(origin[it]) }
-                        complete = if (suffixBounds) enumerateBounded() else (1..4).all { enumerate(0, 0, it, 0L) }
+                        complete = when {
+                            windows > 0 -> enumerateWindows()
+                            suffixBounds -> enumerateBounded()
+                            else -> (1..4).all { enumerate(0, 0, it, 0L) }
+                        }
                         if (ranked && bestFlip != 0L && best < cutoffLong) check(bestFlip, best)
                     }
                 } else {
@@ -561,6 +634,7 @@ internal class JointMixedResidual private constructor(
                 "boundSetupWork" to boundSetupWork.toString(), "boundWork" to boundWork.toString(),
                 "prunedPrefixes" to prunedPrefixes.toString(),
                 "projectionNs" to projectionNs.toString(), "receiverLimitNs" to (receiverNs?.toString() ?: "none"),
+                "receiverWindows" to windows.toString(), "retainsCursor" to keepCursor.toString(),
                 "receiverElapsedNs" to (receiving?.elapsedNow()?.inWholeNanoseconds?.toString() ?: "none"),
                 "receiverExpired" to (receiver?.invoke() == true).toString(),
                 "recourseAllocation" to recourseBytes.toString(), "totalWork" to funding.spent.toString(),
