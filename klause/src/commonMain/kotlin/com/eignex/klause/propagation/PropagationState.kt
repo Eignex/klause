@@ -295,6 +295,7 @@ class PropagationState private constructor(
     val intMaxReason: IntArray = prepared?.intMaxReason ?: (IntArray(problem.numIntVars) { -1 })
 
     internal var integerRowLearning = false
+    internal var integerRowDerivationEnabled = true
     internal var integerRowAdmission = true
     internal var integerRowReuse = true
     internal var mixedIntegerBlockFastPath = false

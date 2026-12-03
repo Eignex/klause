@@ -160,6 +160,28 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `deferred integer derivation should resume with existing bound reasons`() {
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            )), pbLearning = false).apply {
+            enableIntegerRowLearning()
+            configureIntegerRowDerivation(enabled = false)
+            assertIs<PropagationResult.Implied>(pinIntAtMost(2, 7))
+        }
+
+        val deferred = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+        native.popToLevel(1)
+        native.configureIntegerRowDerivation(enabled = true)
+        val resumed = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+
+        val clause = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(deferred.learnedClause)
+        val row = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(resumed.learnedClause)
+        assertEquals(clause, row.fallbackClause)
+    }
+
+    @Test
     fun `disabled row admission should keep the completed derivation and clause fallback`() {
         val sessions = listOf(false, true).map { admission ->
             PropagationSession(Problem(0, 3,

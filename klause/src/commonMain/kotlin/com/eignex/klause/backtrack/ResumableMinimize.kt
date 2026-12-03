@@ -592,6 +592,8 @@ internal class ResumableMinimize(
 
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
+    private var awaitingIntegerIncumbent = solver.deferIntegerDerivationUntilIncumbent &&
+        params0.integerRowLearning && !rebindable
     private val restart = RestartSchedule.from(params)
     private var decisionLimit = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
     private lateinit var brancher: BacktrackBrancher
@@ -690,6 +692,7 @@ internal class ResumableMinimize(
                 cumulativeUnarySubsets = problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
             )).also {
                 if (params.integerRowLearning) it.enableIntegerRowLearning()
+                if (awaitingIntegerIncumbent) it.configureIntegerRowDerivation(enabled = false)
                 it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
                 it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
                 it.configureMixedIntegerBlockFastPath(solver.mixedIntegerBlockFastPath)
@@ -1119,6 +1122,9 @@ internal class ResumableMinimize(
         try {
             done?.let { return StepEvent.Terminal(it) }
             check(!closed) { "search is closed" }
+            if (awaitingIntegerIncumbent && params.pooledIncumbents?.current() != null) {
+                enableIntegerDerivationAfterIncumbent()
+            }
             if (rootIsExhausted) return terminal(terminalExhausted(rootExhausted))
             if (leafPending) return traversalEvent()
             if (run.learnedPropagationPending) {
@@ -1377,6 +1383,7 @@ internal class ResumableMinimize(
             return null
         }
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
+        enableIntegerDerivationAfterIncumbent()
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
             brancher.onSolution(sample)
@@ -1386,6 +1393,12 @@ internal class ResumableMinimize(
         // A caller that stops consuming the stream holds only the last step it saw, so each incumbent carries the
         // counters as they stand.
         return MinimizeResult.BestFound(sample, score.display, TerminationReason.BudgetExhausted, sink.snapshot())
+    }
+
+    private fun enableIntegerDerivationAfterIncumbent() {
+        if (!awaitingIntegerIncumbent) return
+        session.configureIntegerRowDerivation(enabled = true)
+        awaitingIntegerIncumbent = false
     }
 
     private fun guideByClausePrimalCandidate() {

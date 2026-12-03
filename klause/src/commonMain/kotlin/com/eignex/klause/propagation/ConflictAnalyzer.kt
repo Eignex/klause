@@ -256,7 +256,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 state.arithmeticLearningTrace?.clause("integer.fallback", it.literals, state)
             }
             val row = (fallback as? AnalysisResult.Learned)?.takeIf {
-                state.hasIntegerArithmeticSource(seedFactorId).also { supported ->
+                state.integerRowDerivationEnabled && state.hasIntegerArithmeticSource(seedFactorId).also { supported ->
                     if (!supported) state.arithmeticLearningTrace?.record("integer.decline.seed-source")
                 }
             }?.let {
