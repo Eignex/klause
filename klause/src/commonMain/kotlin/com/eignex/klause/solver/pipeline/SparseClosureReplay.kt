@@ -35,6 +35,7 @@ internal fun replaySparseClosure(
     allowUnloaded: Boolean,
     recenter: Boolean,
     splitPaths: Boolean,
+    rankCost: Boolean,
     cancellation: ExecutionControl,
 ): JsonObject {
     val center = readFrameSample(frame.getValue("center").jsonObject)
@@ -87,7 +88,7 @@ internal fun replaySparseClosure(
         val network = FrozenCapacityReroute.capture(source, anchor, funding, control, requireLoaded) ?: return null
         networks += network
         var retained: Sample? = null
-        network.propose(funding, control, splitPaths) { sample, integer, length ->
+        network.propose(funding, control, splitPaths, rankCost) { sample, integer, length ->
             checkedPaths++
             val checked = evaluate(sample)
             val value = checked.readOriginalValue()
@@ -144,6 +145,7 @@ internal fun replaySparseClosure(
         put("cutoff", cutoff.toString())
         put("allowUnloaded", allowUnloaded)
         put("splitPaths", splitPaths)
+        put("rankCost", rankCost)
         put("center", baseline ?: JsonNull)
         put("candidate", closure ?: JsonNull)
         put("closedCoordinates", JsonArray(closed.map(::JsonPrimitive)))

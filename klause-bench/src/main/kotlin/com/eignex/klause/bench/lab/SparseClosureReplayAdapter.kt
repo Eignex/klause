@@ -54,10 +54,11 @@ private object SparseClosureReplaySuite : BenchSuite {
     override fun describe() = BenchDescriptor("sparse-closure-replay", "Exact verification of a frozen working frame")
 
     override fun plan(request: BenchRequest): List<BenchCase> {
-        require(request.parameters.keys == setOf("cases", "allow-unloaded", "recenter", "split-paths"))
+        require(request.parameters.keys == setOf("cases", "allow-unloaded", "recenter", "split-paths", "rank-cost"))
         val allowUnloaded = request.parameters.getValue("allow-unloaded").toBooleanStrict()
         val recenter = request.parameters.getValue("recenter").toBooleanStrict()
         val split = request.parameters.getValue("split-paths").toBooleanStrict()
+        val rankCost = request.parameters.getValue("rank-cost").toBooleanStrict()
         val cases = BenchProtocol.json.decodeFromString<List<BenchCase>>(request.parameters.getValue("cases"))
         require(cases.size in 1..4 && cases.map { it.id }.distinct().size == cases.size)
         return cases.map { case ->
@@ -66,7 +67,7 @@ private object SparseClosureReplaySuite : BenchSuite {
             require(case.parameters.keys == setOf("frame", "frame-sha256", "plain-sha256"))
             require(case.attributes.getValue("suite") == "miplib3" && case.attributes.getValue("problem") == "pp08aCUTS")
             case.copy(parameters = case.parameters + mapOf("allow-unloaded" to allowUnloaded.toString(),
-                    "recenter" to recenter.toString(), "split-paths" to split.toString()),
+                    "recenter" to recenter.toString(), "split-paths" to split.toString(), "rank-cost" to rankCost.toString()),
                 resources = BenchResources(1, 4096, 90))
         }
     }
@@ -111,7 +112,8 @@ private object SparseClosureReplaySuite : BenchSuite {
         val output = replay.invoke(null, working, frame, checker,
             case.parameters.getValue("allow-unloaded").toBooleanStrict(),
             case.parameters.getValue("recenter").toBooleanStrict(),
-            case.parameters.getValue("split-paths").toBooleanStrict(), stop) as JsonObject
+            case.parameters.getValue("split-paths").toBooleanStrict(),
+            case.parameters.getValue("rank-cost").toBooleanStrict(), stop) as JsonObject
         val details = buildJsonObject {
             put("sourceSha256", sourceHash)
             put("frameSha256", frameHash)
