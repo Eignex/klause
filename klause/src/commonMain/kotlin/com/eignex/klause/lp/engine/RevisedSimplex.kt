@@ -1043,6 +1043,24 @@ internal class RevisedSimplex(
 
     override fun prepareBasis(basis: Basis, token: ExecutionControl): Basis? = prepareSourceBasis(basis, token)
 
+    internal fun refreshAcceptedFactorsForObservation(basis: Basis, token: ExecutionControl): Boolean {
+        if (token() || activeSolve != null || !basisLifecycle.kept || !basisLifecycle.factorized ||
+            optimalBasis !== basis || solvedExactState == null || solvedExactState !== model.exactState ||
+            !basicVar.contentEquals(basis.basicVars) || !status.contentEquals(basis.status)
+        ) return false
+        // A fresh backend removes the update chain while the numerical owner keeps its value cache and scaling.
+        basisLifecycle.retire()?.let { throw it }
+        solveControl.stopToken = token
+        val refreshed = try {
+            refactorize(LpRefactorReason.WARM_START) == SimplexBasisRefactor.UNCHANGED &&
+                basicVar.contentEquals(basis.basicVars) && status.contentEquals(basis.status)
+        } finally {
+            solveControl.chargeWork()
+        }
+        basisLifecycle.kept = refreshed
+        return refreshed
+    }
+
     override fun retainedBasis(): Basis? {
         if (activeSolve != null) return null
         if (!basisLifecycle.kept || !basisLifecycle.factorized || basicVar.distinct().size != m ||

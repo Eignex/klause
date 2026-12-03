@@ -337,6 +337,18 @@ internal class LpScopedSolver(
             basisLimits = context.basisLimits,
         ) }
         if (token()) return null
+        if (coldRootTrace != null && certified.exactPrimal != null && state.depth == 0 && !preparationRestricted &&
+            workLimit == 0L && iterationLimit == 0
+        ) {
+            val rootSolver = attempt.first as? RevisedSimplex
+            val basis = attempt.second?.basis
+            if (rootSolver != null && basis != null && solver === rootSolver) {
+                coldRootTrace.factorsRefreshed = coldRootTrace.measure(LpColdRootStage.FACTOR_REFRESH) {
+                    rootSolver.refreshAcceptedFactorsForObservation(basis, token)
+                }
+            }
+            if (token()) return null
+        }
         lastResult = certified
         return certified
     }
