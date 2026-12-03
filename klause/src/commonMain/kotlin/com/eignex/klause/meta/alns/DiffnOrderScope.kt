@@ -1,9 +1,12 @@
 package com.eignex.klause.meta.alns
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.DiffnEndIndex
+import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.collections.MutableLongIntMap
@@ -75,8 +78,18 @@ internal object DiffnOrderScope {
         sequence {
             val rectangles = LinkedHashSet<Box>()
             val graph = Array(2) { Orders() }
-            for (factor in problem.factors) {
+            val differenceSystems = ArrayList<DifferenceSystem>()
+            val extentRows = ArrayList<IndexedValue<Linear>>()
+            val linkedEnds = DiffnEndIndex()
+            for ((factorId, factor) in problem.factors.withIndex()) {
                 yield(null)
+                when (factor) {
+                    is DifferenceSystem -> if (!factor.privateVertices && factor.indexGuards.isEmpty()) {
+                        differenceSystems.add(factor)
+                    }
+                    is Linear -> if (factor.vars.size in 2..3) extentRows.add(IndexedValue(factorId, factor))
+                    else -> Unit
+                }
                 if (factor !is Diffn || !factor.varSize) continue
                 val boxes = ArrayList<Box>(factor.n)
                 for (i in 0 until factor.n) {
@@ -86,7 +99,9 @@ internal object DiffnOrderScope {
                         side(factor.ys[i], factor.heightVars, factor.heights, i),
                     )
                     boxes.add(box)
-                    rectangles.add(box)
+                    if (rectangles.add(box)) {
+                        linkedEnds.addRectangle(box.x.origin, box.y.origin, box.x.dimension, box.y.dimension)
+                    }
                 }
                 for ((i, a) in boxes.withIndex()) {
                     for (j in i + 1 until boxes.size) {
@@ -132,6 +147,8 @@ internal object DiffnOrderScope {
                     }
                 }
             }
+            val paths = arrayOfNulls<IntArray>(graph.size)
+            var supportGraph: DiffnScopePaths? = null
             val proposed = Array(2) { HashSet<Set<Int>>() }
             while (anchors.isNotEmpty()) {
                 var best = 0
@@ -157,7 +174,7 @@ internal object DiffnOrderScope {
                 val released = HashSet<Int>()
                 val outside = HashSet<Int>()
                 val sharedOutside = HashSet<Int>()
-                val boundary = ArrayList<Side>()
+                val boundary = ArrayList<Box>()
                 val exteriorOrigins = HashSet<Int>()
                 val orthogonalOrigins = HashSet<Int>()
                 val axisColumns = HashSet<Int>()
@@ -165,9 +182,8 @@ internal object DiffnOrderScope {
                     yield(null)
                     if (box.side(anchor.axis).origin !in block) {
                         box.forEachColumn { if (!outside.add(it)) sharedOutside.add(it) }
-                        val side = box.side(1 - anchor.axis)
-                        boundary.add(side)
-                        exteriorOrigins.add(side.origin)
+                        boundary.add(box)
+                        exteriorOrigins.add(box.side(1 - anchor.axis).origin)
                         continue
                     }
                     box.forEachColumn { released.add(it) }
@@ -176,10 +192,39 @@ internal object DiffnOrderScope {
                     if (along.dimension >= 0) axisColumns.add(along.dimension)
                     orthogonalOrigins.add(box.side(1 - anchor.axis).origin)
                 }
-                releasePerpendicularBoundary(
-                    problem, center, graph[1 - anchor.axis], orthogonalOrigins, exteriorOrigins,
-                    boundary, sharedOutside, released,
-                )
+                val supportedSpan = widest[anchor.axis]?.side(anchor.axis)?.takeIf {
+                    boundary.size > 1 && it.origin in block
+                }
+                if (supportedSpan != null && differenceSystems.isNotEmpty() && paths[anchor.axis] == null) {
+                    if (supportGraph == null) {
+                        repeat(problem.numIntVars) { yield(null) }
+                        val indexed = DiffnScopePaths(center)
+                        for ((id, row) in extentRows) {
+                            yield(null)
+                            linkedEnds.addRow(id, row)
+                        }
+                        for (system in differenceSystems) for (edge in system.edges) {
+                            yield(null)
+                            indexed.add(edge)
+                        }
+                        supportGraph = indexed
+                    }
+                    val end = linkedEnds.link(supportedSpan.origin, supportedSpan.dimension)?.variable ?: -1
+                    paths[anchor.axis] = with(checkNotNull(supportGraph)) {
+                        this@sequence.support(supportedSpan.origin, end, supportedSpan.length(center))
+                    }
+                }
+                val blockingBox = paths[anchor.axis]?.takeIf { supportedSpan != null }?.let { support ->
+                    firstBoundaryOnSupport(support, boundary, sharedOutside, linkedEnds, anchor.axis)
+                }
+                if (blockingBox != null) {
+                    blockingBox.forEachColumn { released.add(it) }
+                } else {
+                    releasePerpendicularBoundary(
+                        problem, center, graph[1 - anchor.axis], orthogonalOrigins, exteriorOrigins,
+                        boundary, 1 - anchor.axis, sharedOutside, released,
+                    )
+                }
                 val fixed = outside.filterNot { it in released }.ifEmpty {
                     // If the block covers the model, keep its orthogonal origins as the scope boundary.
                     orthogonalOrigins.filterNot { it in axisColumns }
@@ -197,21 +242,52 @@ internal object DiffnOrderScope {
             }
         }.iterator()
 
+    private suspend fun SequenceScope<Assumptions?>.firstBoundaryOnSupport(
+        support: IntArray,
+        boundary: List<Box>,
+        sharedOutside: Set<Int>,
+        linkedEnds: DiffnEndIndex,
+        axis: Int,
+    ): Box? {
+        if (support.isEmpty()) return null
+        val byEnd = HashMap<Int, Box>()
+        val repeated = HashSet<Int>()
+        for (box in boundary) {
+            yield(null)
+            if (box.x.dimension < 0 || box.y.dimension < 0) continue
+            if (box.x.origin in sharedOutside || box.y.origin in sharedOutside ||
+                box.x.dimension in sharedOutside || box.y.dimension in sharedOutside
+            ) continue
+            val side = box.side(axis)
+            val end = linkedEnds.link(side.origin, side.dimension)?.variable ?: continue
+            if (end < 0) continue
+            if (byEnd.put(end, box) != null) repeated.add(end)
+        }
+        for (end in support) {
+            yield(null)
+            if (end in repeated) continue
+            byEnd[end]?.let { return it }
+        }
+        return null
+    }
+
     private suspend fun SequenceScope<Assumptions?>.releasePerpendicularBoundary(
         problem: BakedProblem,
         center: Sample,
         orders: Orders,
         inside: Set<Int>,
         exteriorOrigins: Set<Int>,
-        boundary: List<Side>,
+        boundary: List<Box>,
+        axis: Int,
         sharedOutside: Set<Int>,
         released: MutableSet<Int>,
     ) {
         var strongest: Side? = null
         var slack = 0.0
         val directions = listOf(orders.previous, orders.next)
-        for (side in boundary) {
+        for (box in boundary) {
             yield(null)
+            val side = box.side(axis)
             if (side.dimension < 0 || side.origin in released || side.dimension in released) continue
             if (side.origin in sharedOutside || side.dimension in sharedOutside) continue
             val shrink = side.length(center).toDouble() - problem.rootIntDomain(side.dimension).min.toDouble()
