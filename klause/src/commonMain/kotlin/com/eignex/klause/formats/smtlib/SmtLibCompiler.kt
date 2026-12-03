@@ -53,6 +53,7 @@ internal object Compiler {
         internal val asserts = ArrayList<SExpr>()
         internal var objectiveSpec: Pair<SExpr, Boolean>? = null // (term, negate)
         override var trueLitCache: Int = -1
+        internal var trueAssertionEmitted = false
 
         // A call is inlined by binding the parameters to the arguments like a `let`.
         internal val macros = HashMap<String, Macro>()

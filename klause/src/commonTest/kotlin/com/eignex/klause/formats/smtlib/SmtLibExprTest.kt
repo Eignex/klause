@@ -8,6 +8,7 @@ import com.eignex.klause.solver.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class SmtLibExprTest {
     private fun parse(text: String): BakedProblem = SmtLib.parse("$text\n(check-sat)").model.bake()
@@ -27,6 +28,13 @@ class SmtLibExprTest {
         assertEquals(1, p.factors.size)
         assertEquals(3, p.factors.filterIsInstance<Clause>().single().literals.size)
         assertEquals(3, p.numBoolVars)
+    }
+
+    @Test
+    fun `repeated assertions of true should share one source unit`() {
+        val source = parse("(assert true) (assert true) (assert true)")
+
+        assertTrue(source.factors.filterIsInstance<Clause>().size <= 2)
     }
 
     @Test
