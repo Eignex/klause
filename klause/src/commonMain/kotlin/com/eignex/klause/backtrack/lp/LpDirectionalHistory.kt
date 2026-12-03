@@ -264,6 +264,16 @@ internal class LpDirectionalHistory(
         return gain
     }
 
+    fun traceProjection(variable: VarRef, value: Double): String {
+        val pair = checkNotNull(gains[variable])
+        val fraction = value - floor(value)
+        val down = pair.down
+        val up = pair.up
+        return "$objective,${maxOf(down.latest, down.previous) * fraction}," +
+            "${minOf(up.latest, up.previous) * (1.0 - fraction)},${maxOf(up.latest, up.previous) * (1.0 - fraction)}," +
+            "${stamp - down.previousStamp},${stamp - up.previousStamp}"
+    }
+
     private fun projectedScore(value: Double, downGain: Double, upGain: Double): Double {
         if (downGain == 0.0 || upGain == 0.0) return 0.0
         charge(2L)

@@ -235,6 +235,7 @@ internal fun LpEngine.lpBoundAndFix(
 } catch (_: CheckedLongOverflowException) {
     sparseCertifiedPrune(relaxer, session, bound, sink, cancellation)
 } catch (_: LpAssemblyCancelled) {
+    hints?.recordInterrupted()
     LpNodeOutcome(false, null)
 } finally {
     sink.lp.clockStop()
@@ -330,7 +331,10 @@ internal fun LpEngine.sparseSafePrune(
     warm: Basis? = null,
     cutsAllowed: Boolean = false,
 ): LpNodeOutcome {
-    if (cancellation.pollStop()) return LpNodeOutcome(false, null)
+    if (cancellation.pollStop()) {
+        hints?.recordInterrupted()
+        return LpNodeOutcome(false, null)
+    }
     // Gated residual fast path: re-solve the persistent node-invariant gated model with its kept LU
     // factorization. Sound as a filter because the gated rows' inactive forms are implied by the box, so
     // both models share a feasible set; a feasible verdict deduces only "keep", hence satisfaction only.
@@ -390,7 +394,10 @@ internal fun LpEngine.sparseSafePrune(
     }
     val relaxation = nodeRelaxation(relaxer, session) ?: return LpNodeOutcome(false, null)
     activateCutAttribution(relaxation)
-    if (cancellation.pollStop()) return LpNodeOutcome(false, null)
+    if (cancellation.pollStop()) {
+        hints?.recordInterrupted()
+        return LpNodeOutcome(false, null)
+    }
     if (relaxation.model.n == 0 && relaxation.model.m == 0 && cutPool.size == 0) return LpNodeOutcome(false, null)
     sink.lp.observeSolve()
     val model = relaxation.model
@@ -423,7 +430,10 @@ internal fun LpEngine.sparseSafePrune(
     } else {
         observeSolveCost(sink, simplex)
     }
-    if (cancellation.pollStop()) return LpNodeOutcome(false, null)
+    if (cancellation.pollStop()) {
+        hints?.recordInterrupted()
+        return LpNodeOutcome(false, null)
+    }
     // Candidate points supply degeneracy feedback; a missing point requires an explicit termination policy.
     floatResult?.let {
         observeNodeWork(it.optimal, simplex.lastDegenerateColumns, simplex.lastColumns, model.m)
@@ -466,7 +476,10 @@ internal fun LpEngine.sparseSafePrune(
         if (rowMeter != null && applyMixedRowBounds(relaxation, session, sink, learn, cancellation, rowMeter)) {
             return LpNodeOutcome(true, null)
         }
-        if (cancellation.pollStop()) return LpNodeOutcome(false, optimalBasis)
+        if (cancellation.pollStop()) {
+            hints?.recordInterrupted()
+            return LpNodeOutcome(false, optimalBasis)
+        }
         val constant = cutPool.constantContradiction()
         if (constant == null) {
             hints?.recordPoint(relaxation, result)
@@ -475,7 +488,10 @@ internal fun LpEngine.sparseSafePrune(
         val outcome = solveSelectedCuts(
             session, LpCutOutcome.Solved(relaxation, result), listOf(constant), cancellation, sink, learn,
         )
-        if (cancellation.pollStop()) return LpNodeOutcome(false, null)
+        if (cancellation.pollStop()) {
+            hints?.recordInterrupted()
+            return LpNodeOutcome(false, null)
+        }
         return when (outcome) {
             is LpCutOutcome.Pruned -> {
                 hints?.recordInfeasible()
@@ -495,7 +511,10 @@ internal fun LpEngine.sparseSafePrune(
         return LpNodeOutcome(true, null, cutOutcome.explanation)
     }
     val cutSolved = cutOutcome as LpCutOutcome.Solved
-    if (cancellation.pollStop()) return LpNodeOutcome(false, null)
+    if (cancellation.pollStop()) {
+        hints?.recordInterrupted()
+        return LpNodeOutcome(false, null)
+    }
     var boundRel = cutSolved.relaxation
     var boundRes = cutSolved.result
     val cutCancellation = if (cutsAllowed && session.decisionLevel in 1..params.lpPlan.cutSearchMaxDepth &&
@@ -551,9 +570,15 @@ internal fun LpEngine.sparseSafePrune(
     }
     // One certificate backs the prune bound, the objective-bound reason and reduced-cost fixing. A null
     // exact certificate sends each to its sound certificate-less path.
-    if (cancellation.pollStop()) return LpNodeOutcome(false, null)
+    if (cancellation.pollStop()) {
+        hints?.recordInterrupted()
+        return LpNodeOutcome(false, null)
+    }
     hints?.recordPoint(boundRel, boundRes)
-    if (cancellation.pollStop()) return LpNodeOutcome(false, null)
+    if (cancellation.pollStop()) {
+        hints?.recordInterrupted()
+        return LpNodeOutcome(false, null)
+    }
     activateCutAttribution(boundRel)
     val additionalCertificates = ArrayList<LpDeductionCertificate>(2)
     val nodeView = if (numericalDeductions) FloatNodeView(boundRel.model) else null
@@ -610,7 +635,10 @@ internal fun LpEngine.sparseSafePrune(
         null
     }
     observeCutUse(boundRel, cert, "BINDING_CERTIFICATE")
-    if (cancellation.pollStop()) return LpNodeOutcome(false, null)
+    if (cancellation.pollStop()) {
+        hints?.recordInterrupted()
+        return LpNodeOutcome(false, null)
+    }
     val rationalCutoff = if (canPrune &&
         (cert?.let { permitsIntegralObjectiveCutoff(it) } == true || !boundRel.model.hasIntegralObjective())
     ) {
@@ -713,7 +741,10 @@ internal fun LpEngine.sparseSafePrune(
         return LpNodeOutcome(true, null)
     }
     if (canFix && cert != null) for ((index, candidate) in additionalCertificates.withIndex()) {
-        if (cancellation.pollStop()) return LpNodeOutcome(false, optimalBasis)
+        if (cancellation.pollStop()) {
+            hints?.recordInterrupted()
+            return LpNodeOutcome(false, optimalBasis)
+        }
         val additional = solveContext.certificationPolicy.acceptNullable(LpCertifier.INTEGER, candidate) ?: continue
         val phase = if (index == 0) LpSolvePhase.NODE_SECONDARY_FIXING else LpSolvePhase.NODE_TERTIARY_FIXING
         if (observeNodeFixing(sink, phase) {

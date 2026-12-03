@@ -237,7 +237,7 @@ class SearchRun internal constructor(
 
                 SearchModelContinuation.BlockAtRoot -> when (session.blockModelAtRoot(checkNotNull(lastModel))) {
                     ComponentResult.Consistent -> {
-                        frames.clear()
+                        clearObservedFrames("model-block")
                         consumedModel = true
                         lifecycle.onModelBlocked(session).toEvent(SearchComponentStop.Site.ModelBlocked)
                             ?.let { return it }
@@ -435,7 +435,7 @@ class SearchRun internal constructor(
                         session.blockModelAtRoot(checkNotNull(lastModel))
                     ) {
                         ComponentResult.Consistent -> {
-                            frames.clear()
+                            clearObservedFrames("model-block")
                             consumedModel = true
                             lifecycle.onModelBlocked(session).toEvent(SearchComponentStop.Site.ModelBlocked)
                                 ?.let { return it }
@@ -504,7 +504,10 @@ class SearchRun internal constructor(
                     return Advance.Budget
                 }
                 decision = frame.decisions[frame.next++]
-                if (!decision.tightens(session)) continue
+                if (!decision.tightens(session)) {
+                    branchObserver?.onAlternativeDisposition(decision, "already-implied")
+                    continue
+                }
                 if (!session.executionControls.canCommitDecision()) return Advance.Budget
                 branchObserver?.onAttempt(decision, session)
                 result = if (consumedModel) session.pushAfterModelBlock(decision) else session.push(decision)
@@ -515,6 +518,7 @@ class SearchRun internal constructor(
                     is ComponentCheck.Infeasible -> result = ComponentResult.Conflict(checked.explanation)
                     ComponentCheck.Indeterminate -> result = ComponentResult.Indeterminate
                     ComponentCheck.Paused -> {
+                        branchObserver?.onAlternativeDisposition(decision, "assertion-paused")
                         unfinishedDecision = decision
                         pendingAdvance = true
                         return Advance.Paused
@@ -523,7 +527,10 @@ class SearchRun internal constructor(
             }
             when (result) {
                 ComponentResult.Consistent -> {
-                    if (!session.lastPushCreatedLevel()) continue
+                    if (!session.lastPushCreatedLevel()) {
+                        branchObserver?.onAlternativeDisposition(decision, "no-level")
+                        continue
+                    }
                     if (!session.executionControls.recordDecision(decision)) return Advance.Budget
                     decisions++
                     decisionsSinceRestart++
@@ -537,6 +544,8 @@ class SearchRun internal constructor(
 
                 ComponentResult.Indeterminate -> {
                     val interrupted = session.cancelled()
+                    branchObserver?.onAlternativeDisposition(decision,
+                        if (interrupted) "assertion-interrupted" else "assertion-indeterminate")
                     session.popTo(level)
                     if (interrupted) {
                         // Retraction restores the completed parent; the unrefuted alternative must be retried.
@@ -568,8 +577,20 @@ class SearchRun internal constructor(
                 }
             }
         }
-        frames.removeLast()
+        removeObservedFrame("exhausted")
         return Advance.Exhausted
+    }
+
+    private fun removeObservedFrame(reason: String) {
+        val frame = frames.removeLast()
+        branchObserver?.onFrameDiscard(frame.decisions, reason)
+    }
+
+    private fun clearObservedFrames(reason: String) {
+        branchObserver?.let { observer ->
+            for (frame in frames) observer.onFrameDiscard(frame.decisions, reason)
+        }
+        frames.clear()
     }
 
     private fun SearchDecision.tightens(context: SearchContext): Boolean = when (this) {
@@ -673,7 +694,7 @@ class SearchRun internal constructor(
             params.restart.recordConflict(conflict.lbd, session.decisionLevel)
             observer.onLearnedConflict(conflict)
             session.popTo(conflict.decisionLevel)
-            while (frames.isNotEmpty() && frames.last().level >= conflict.decisionLevel) frames.removeLast()
+            while (frames.isNotEmpty() && frames.last().level >= conflict.decisionLevel) removeObservedFrame("backjump")
             when (val result = conflict.apply(session)) {
                 SearchLearnedConflictResult.Resume,
                 SearchLearnedConflictResult.Exhausted,
@@ -765,7 +786,7 @@ class SearchRun internal constructor(
 
     private fun restart(): SearchRunEvent? = when (session.restartAt(queryRoot)) {
         ComponentResult.Consistent -> {
-            frames.clear()
+            clearObservedFrames("restart")
             params.restart.onRestart()
             observer.onRestart(decisionsSinceRestart)
             decisionsSinceRestart = 0L
@@ -806,6 +827,7 @@ class SearchRun internal constructor(
             session.boolValue(literal ushr 1) != (literal and 1 == 0)) return false
         // The peer owns the complementary region; descendant frames and their charged work stay here.
         frames.removeAt(0)
+        branchObserver?.onFrameDiscard(frame.decisions, "retained-root")
         queryRoot = frame.level + 1
         return true
     }
@@ -820,7 +842,7 @@ class SearchRun internal constructor(
     fun reset() {
         check(session.decisionLevel == minimumDecisionLevel) { "a search run may only reset at its root" }
         queryRoot = minimumDecisionLevel
-        frames.clear()
+        clearObservedFrames("reset")
         decisions = 0L
         decisionsSinceRestart = 0L
         sawIndeterminate = false
@@ -911,6 +933,10 @@ interface SearchRunObserver {
 interface SearchBranchAttemptObserver : SearchRunObserver {
     /** A tightening alternative is entering its assertion, including alternatives that conflict immediately. */
     fun onAttempt(decision: SearchDecision, context: SearchContext)
+
+    fun onAlternativeDisposition(decision: SearchDecision, reason: String) {}
+
+    fun onFrameDiscard(decisions: List<SearchDecision>, reason: String) {}
 }
 
 /** Supplies Boolean alternatives before component-owned residual splits. */

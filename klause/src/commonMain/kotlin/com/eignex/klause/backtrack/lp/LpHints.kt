@@ -23,6 +23,7 @@ internal class LpHints(
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
     private val automaticVariableOrder: Boolean = false,
+    val deferredTrace: LpDeferredOutcomeTrace? = null,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
@@ -56,6 +57,7 @@ internal class LpHints(
     }
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
+        deferredTrace?.optimum(relaxation, objective)
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_OPTIMUM_CHECK")
@@ -124,8 +126,17 @@ internal class LpHints(
     }
 
     override fun recordInfeasible() {
+        deferredTrace?.lpObservation("lp-infeasible")
         clearPassivePoint()
         history.infeasible()
+    }
+
+    override fun recordInterrupted() {
+        deferredTrace?.lpObservation("lp-interrupted")
+    }
+
+    override fun recordPruned(bound: Double) {
+        deferredTrace?.lpObservation("lp-pruned", "bound=$bound")
     }
 
     fun finishNode(state: LpExactState? = null) {
@@ -159,10 +170,12 @@ internal class LpHints(
     }
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {
+        var changed = false
         if (passiveChoice?.nominatedVariable != null) {
             charge(2L)
-            passiveChoice.commit(decision) { !cancelled() && passivePointCurrent() }
+            changed = passiveChoice.commit(decision) { !cancelled() && passivePointCurrent() }
         }
+        deferredTrace?.decision(decision, if (changed) "changed-commit" else "committed")
         passiveValues?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
         passiveCollection?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
         if (collect && scopeModel != null) {
@@ -201,6 +214,7 @@ internal class LpHints(
     }
 
     fun beginPassiveSelection() {
+        deferredTrace?.parent = null
         passiveChoice?.clear()
         if (!collect || !history.hasReliableHistory) return
         charge(4L)
@@ -303,6 +317,13 @@ internal class LpHints(
             directionalChoice = null
             observe("PASSIVE_VARIABLE_STALE")
             return baseline
+        }
+        if (deferredTrace != null && proposal != baseline && choice.nominatedVariable != null &&
+            point != null && state != null
+        ) {
+            deferredTrace.parent = LpDeferredOutcomeTrace.Parent(stamp, state, cutoff, point, reference, proposed,
+                if (applyAdvice) proposed else reference, history.traceProjection(baseline, reference.point),
+                history.traceProjection(proposal, proposed.point))
         }
         directionalChoice = choice.nominatedVariable.takeIf { applyAdvice }
         return selected

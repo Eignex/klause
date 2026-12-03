@@ -1918,6 +1918,7 @@ internal class LpEngine(
                 warm = warm,
                 cutsAllowed = cutsAllowed,
             )
+            if (outcome.prune) lpHints?.recordPruned(lastPruneBound)
             lpEffortGovernor.observeSolve(pendingSolveOps, outcome.prune,
                 nodeWorkStoppedAfterProgress && outcome.basis == null)
             pendingSolveOps = 0L

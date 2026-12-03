@@ -123,6 +123,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+        branching.onAlternativeDisposition(decision, "attempt")
         branchObserver?.onAttempt(decision, context)
         branchObserver.observeGuidance(PooledGuidanceKind.ATTEMPT) {
             PooledGuidanceObservation(PooledGuidanceKind.ATTEMPT, hint != null,
@@ -146,6 +147,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onConflict(decision: SearchDecision?) {
+        if (decision != null) branching.onAlternativeDisposition(decision, "propagation-conflict")
         sink?.search?.observeFail()
         // A prune without a decision, or a refuted hinted decision, shows the replayed point cannot lead further.
         if (decision == null || decision in hinted) clearHint()
@@ -154,6 +156,14 @@ internal class BacktrackBrancher(
         if (conflict == null) variables.onConflict(variable) else variables.onConflict(variable, conflict)
         values.onConflict(variable, value)
         phase.onConflictTick()
+    }
+
+    override fun onAlternativeDisposition(decision: SearchDecision, reason: String) {
+        branching.onAlternativeDisposition(decision, reason)
+    }
+
+    override fun onFrameDiscard(decisions: List<SearchDecision>, reason: String) {
+        branching.onFrameDiscard(decisions, reason)
     }
 
     fun onCascadeConflict(conflict: PropagationResult.Unsat) {
@@ -233,6 +243,10 @@ internal interface BacktrackBranching {
     fun onBranch(variable: VarRef) {}
 
     fun onCommit(decision: SearchDecision, depth: Int) {}
+
+    fun onAlternativeDisposition(decision: SearchDecision, reason: String) {}
+
+    fun onFrameDiscard(decisions: List<SearchDecision>, reason: String) {}
 
     fun onRestart() {}
 

@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.backtrack.lp.LpDeferredOutcomeTrace
 import com.eignex.klause.backtrack.lp.LpHints
 import com.eignex.klause.backtrack.lp.lbTreeSearch
 import com.eignex.klause.backtrack.lp.lpBranchPick
@@ -573,6 +574,7 @@ internal class ResumableMinimize(
 
     // The engine records each node's LP solution here; the descent reads it for variable and value order.
     private var lpHints: LpHints? = null
+    private var deferredOutcomeVisit = 0
 
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
@@ -702,7 +704,13 @@ internal class ResumableMinimize(
                 problem.numRealVars == 0 && plan.bounding && plan.branching
             lpHints = LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains || automatic,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice, automaticVariableOrder = automatic)
+                applyAdvice = params.lpDirectionalAdvice, automaticVariableOrder = automatic,
+                deferredTrace = params.onEvent?.takeIf { automatic }?.let { emit ->
+                    LpDeferredOutcomeTrace { row ->
+                        emit(SearchEvent.FiniteBranchTrace(
+                            "visit=$deferredOutcomeVisit lpWork=${lpEngine.totalSolveWork()} $row"))
+                    }
+                })
         }
         lpEngine.lpHints = lpHints
         yield(Unit)
@@ -835,6 +843,7 @@ internal class ResumableMinimize(
             if (!admitted) return null
         }
         rootRoundingAttempted = false
+        if (lpHints?.deferredTrace != null) deferredOutcomeVisit++
         clauseExchangeEnded = false
         // A counted budget only means something if the search polls on a counted cadence: the run stops
         // where it polls, and the default cadence is tuned by elapsed time, so the pause would land on a
@@ -1696,6 +1705,14 @@ internal class ResumableMinimize(
             lpHints?.commit(decision, depth, params.cancellation)
         }
 
+        override fun onAlternativeDisposition(decision: SearchDecision, reason: String) {
+            lpHints?.deferredTrace?.decision(decision, reason)
+        }
+
+        override fun onFrameDiscard(decisions: List<SearchDecision>, reason: String) {
+            lpHints?.deferredTrace?.discard(decisions, reason)
+        }
+
         override fun onRestart() {
             lpHints?.resetHistory()
             restartRootTargetsPending = incumbents.current() == null &&
@@ -1726,6 +1743,7 @@ internal class ResumableMinimize(
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
             val ordered = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
+            lpHints?.deferredTrace?.frame(ordered, session.decisionLevel)
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
@@ -1755,11 +1773,24 @@ internal class ResumableMinimize(
     private inner class LpNodePolicy : SearchNodePolicy {
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
             slice.charge()
-            if (pausable && slice.workExpired()) return SearchNodeDisposition.Pause
+            val trace = lpHints?.deferredTrace
+            if (pausable && slice.workExpired()) {
+                trace?.nodeStopped(context.decisionLevel, "node-paused", terminal = false)
+                return SearchNodeDisposition.Pause
+            }
             when (simplify(context, false)) {
-                SearchRunDisposition.Exhausted -> return SearchNodeDisposition.Prune
-                SearchRunDisposition.Pause -> return SearchNodeDisposition.Pause
-                SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
+                SearchRunDisposition.Exhausted -> {
+                    trace?.nodeStopped(context.decisionLevel, "simplification-closed")
+                    return SearchNodeDisposition.Prune
+                }
+                SearchRunDisposition.Pause -> {
+                    trace?.nodeStopped(context.decisionLevel, "simplification-paused", terminal = false)
+                    return SearchNodeDisposition.Pause
+                }
+                SearchRunDisposition.Indeterminate -> {
+                    trace?.nodeStopped(context.decisionLevel, "simplification-indeterminate")
+                    return SearchNodeDisposition.Indeterminate
+                }
                 SearchRunDisposition.Continue -> Unit
             }
             val externalBound = externalCutoff()
@@ -1776,7 +1807,10 @@ internal class ResumableMinimize(
                     lpEngine.linearBoundDominates(session, exactBound)
                 else
                     lpEngine.linearBoundDominates(session, effectiveBound)
-                if (dominated) return SearchNodeDisposition.Prune
+                if (dominated) {
+                    trace?.nodeStopped(context.decisionLevel, "objective-dominated")
+                    return SearchNodeDisposition.Prune
+                }
             }
             // Persistent LP fixings may use only a cutoff that survives every later repair. Elsewhere a node whose
             // bound lies within the optimality gap of the incumbent holds no point the search must still find.
@@ -1784,6 +1818,7 @@ internal class ResumableMinimize(
             else params.optimalityGap?.cutoff(effectiveBound) ?: effectiveBound
             val gapCutoff = lpBound < effectiveBound
             lpEngine.fixingCutoff = if (gapCutoff) effectiveBound else Double.NaN
+            trace?.beforeLp(context.decisionLevel, lpBound)
             lpHints?.beginNode(context.decisionLevel, lpBound)
             if (restartRootTargetsPending && context.decisionLevel == 0 && incumbents.current() == null) {
                 restartRootTargetsPending = false
@@ -1801,6 +1836,7 @@ internal class ResumableMinimize(
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)
             lpEngine.fixingCutoff = Double.NaN
             lpHints?.finishNode(lpEngine.cpAdapter.currentModel?.exactState)
+            trace?.nodeStopped(context.decisionLevel, if (pruned) "bound-pruned" else "expanded")
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on
             // the gap; it and everything learned from it hold only for points below the recorded bound.
             val gap = params.optimalityGap

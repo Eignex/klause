@@ -38,5 +38,9 @@ internal interface LpHintSink {
 
     fun recordInfeasible() {}
 
+    fun recordInterrupted() {}
+
+    fun recordPruned(bound: Double) {}
+
     fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray)
 }

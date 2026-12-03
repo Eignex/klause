@@ -58,17 +58,18 @@ internal class LpPassiveVariableChoice(
         if (!branched) clear()
     }
 
-    internal inline fun commit(decision: SearchDecision, crossinline fresh: () -> Boolean) {
-        val current = nomination ?: return
+    internal inline fun commit(decision: SearchDecision, crossinline fresh: () -> Boolean): Boolean {
+        val current = nomination ?: return false
         observe("PASSIVE_VARIABLE_COMMIT_CHECK")
         charge(4L)
         val accepted = branched && current.matches(decision) && fresh()
         val wasChanged = changed
         clear()
-        if (!accepted) return
+        if (!accepted) return false
         observe(if (applyAdvice) "PASSIVE_VARIABLE_COMMITTED" else "PASSIVE_VARIABLE_COMMIT_WITHHELD")
         if (wasChanged) observe(if (applyAdvice) "PASSIVE_VARIABLE_COMMIT_CHANGED"
         else "PASSIVE_VARIABLE_COMMIT_WITHHELD_CHANGED")
+        return wasChanged
     }
 
     private fun Candidate.fractional(): Boolean {

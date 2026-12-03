@@ -25,6 +25,36 @@ import kotlin.test.assertTrue
 
 class LpHintsTest {
     @Test
+    fun `deferred trace follows only the recorded adjacent alternative`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 10, cost = 1L)
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
+            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        val scope = assertNotNull(relaxation.model.exactState)
+        val reference = LpPassiveVariableChoice.Candidate(VarRef.IntVar(1), 0.25)
+        val proposed = LpPassiveVariableChoice.Candidate(VarRef.IntVar(0), 2.25)
+        val rows = mutableListOf<String>()
+        val trace = LpDeferredOutcomeTrace(rows::add)
+        trace.parent = LpDeferredOutcomeTrace.Parent(1, scope, 8.0, relaxation, reference, proposed, proposed,
+            "3.0,1.0,2.0,3.0,1,1", "3.0,1.0,5.0,7.0,1,1")
+        val deferred = SearchDecision.IntAtLeast(0, 3)
+        val alternatives = listOf(SearchDecision.IntAtMost(0, 2), deferred)
+        trace.frame(alternatives, 2)
+
+        trace.decision(SearchDecision.IntAtLeast(0, 3), "attempt")
+        trace.decision(deferred, "attempt")
+        trace.decision(deferred, "changed-commit")
+        trace.beforeLp(3, 8.0)
+        trace.optimum(relaxation, 8.5)
+        trace.nodeStopped(3, "bound-pruned")
+
+        assertEquals(listOf("frame", "attempt", "changed-commit", "lp-node", "lp-optimum", "bound-pruned"),
+            rows.map { it.substringAfter(" event=").substringBefore(" ") })
+        assertTrue(rows[4].endsWith("objective=8.5 sameScope=true"))
+    }
+
+    @Test
     fun `cancellation discards a reliable variable commitment`() {
         val builder = LpBuilder()
         builder.addVar(0, 10, cost = 1L)
