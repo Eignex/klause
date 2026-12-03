@@ -17,13 +17,12 @@ import kotlin.test.assertEquals
 class DiffnOrderScopeTest {
     @Test
     fun `a shared rectangle requires common origins in distinct variable size factors`() {
-        val (repeated, first, separate, shared) = listOf(0 to 0, 0 to 1, 2 to 3, 1 to 4).map { (left, right) ->
-            Diffn(
-                intArrayOf(left, right), intArrayOf(left + 5, right + 5), longArrayOf(), longArrayOf(2L, 2L),
-                widthVars = intArrayOf(left + 10, right + 10),
-            )
-        }
-        val cases = listOf(arrayOf(repeated), arrayOf(first, separate), arrayOf(first, shared))
+        fun rectangle(left: Int, right: Int) = Diffn(
+            intArrayOf(left, right), intArrayOf(left + 5, right + 5), longArrayOf(), longArrayOf(2L, 2L),
+            widthVars = intArrayOf(left + 10, right + 10),
+        )
+        val first = rectangle(0, 1)
+        val cases = listOf(arrayOf(rectangle(0, 0)), arrayOf(first, rectangle(2, 3)), arrayOf(first, rectangle(1, 4)))
 
         assertEquals(listOf(false, false, true), cases.map { factors ->
             DiffnOrderScope.sharedRectangleAdmission(factors).asSequence().filterNotNull().single()
